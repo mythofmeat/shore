@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import type { ClientMessage } from "../src/protocol/ClientMessage.ts";
+import type { HistoryDelta } from "../src/protocol/HistoryDelta.ts";
+import type { ImageRef } from "../src/protocol/ImageRef.ts";
+import type { Message } from "../src/protocol/Message.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
 import { DEFAULT_HANDSHAKE, type HistorySnapshot } from "../src/swp/handshake.ts";
 import { Server, type LocalClientOptions, type LocalPeer } from "../src/swp/server.ts";
@@ -16,6 +19,11 @@ const snapshot = (character: string | null, thread: string | null | undefined, c
 
 const full = (config: string): ServerMessage => ({ type: "history", messages: [], config, selected_character: "ada", selected_thread: "main", revision: 1 });
 const chunk = (text: string): ServerMessage => ({ type: "stream_chunk", rid: "r", text, content_type: "text", subagent: null, task_id: null });
+const picture = (path: string, data?: string | null): ImageRef => data === undefined ? { path } : { path, data };
+const reply = (id: string, images: ImageRef[]): Message => ({ msg_id: id, role: "assistant", content: id, images, content_blocks: [], timestamp: "2026-11-29T09:00:00Z" });
+const pictures = (revision: number, messages: Message[], delta: HistoryDelta | null): ServerMessage =>
+  ({ type: "history", messages, config: "pictures", selected_character: "ada", selected_thread: "main", revision, delta });
+const BROWSER_LIKE = ["history-deltas", "multimodal-tool-results"];
 
 interface World {
   readonly server: Server;
@@ -205,6 +213,32 @@ describe("what a local peer is sent", () => {
     expect(await take(deltas, 1)).toEqual([delta]);
     expect(await take(whole, 1)).toEqual([{ type: "history", messages: [], config: "fresh", selected_thread: "main", selected_character: "ada", revision: 0 }]);
     expect(w.fetched.at(-1)).toEqual(["ada", "main"]);
+  });
+
+  test("a picture's bytes go to a peer once: a delta carries only the path of one it already has, and a whole history carries them all again and starts over", async () => {
+    const shown = (message: ServerMessage | undefined): Message[] => message?.type === "history" ? message.messages : [];
+    const opening = [reply("a1", [picture("a.png", "A"), picture("gone.png", null)]), reply("a2", [picture("a.png", "A")])];
+    const w = await world((character, thread) => Promise.resolve({ ...snapshot(character, thread), messages: opening }));
+    const peer = await w.attach({ capabilities: BROWSER_LIKE });
+    expect(shown((await take(peer, 1))[0])).toEqual(opening);
+    w.server.broadcast(pictures(1, [reply("a2", [picture("a.png", "A")]), reply("a3", [picture("b.png", "B"), picture("gone.png", "G")])], { base_revision: 0, after: "a1" }));
+    expect(await take(peer, 1)).toEqual([pictures(1, [reply("a2", [picture("a.png")]), reply("a3", [picture("b.png", "B"), picture("gone.png", "G")])], { base_revision: 0, after: "a1" })]);
+    w.server.broadcast(pictures(2, [reply("a3", [picture("b.png", "B"), picture("gone.png", "G")])], { base_revision: 1, after: "a2" }));
+    expect(shown((await take(peer, 1))[0])).toEqual([reply("a3", [picture("b.png"), picture("gone.png")])]);
+    const whole = pictures(3, [reply("a3", [picture("b.png", "B")])], null);
+    w.server.broadcast(whole);
+    expect(await take(peer, 1)).toEqual([whole]);
+    w.server.broadcast(pictures(4, [reply("a3", [picture("b.png", "B")]), reply("a4", [picture("a.png", "A")])], { base_revision: 3, after: "a2" }));
+    expect(shown((await take(peer, 1))[0])).toEqual([reply("a3", [picture("b.png")]), reply("a4", [picture("a.png", "A")])]);
+  });
+
+  test("a history with nothing to hold back reaches every peer as the one message broadcast, which is encoded once for all of them", async () => {
+    const w = await world();
+    const peers = [await w.attach({ capabilities: BROWSER_LIKE }), await w.attach({ capabilities: BROWSER_LIKE })];
+    for (const peer of peers) await take(peer, 1);
+    const fresh = pictures(1, [reply("a1", [picture("a.png", "A")])], { base_revision: 0, after: null });
+    w.server.broadcast(fresh);
+    for (const peer of peers) expect((await take(peer, 1))[0]).toBe(fresh);
   });
 
   test("a peer that falls behind on broadcasts is told how far, and cut off only if it has limits", async () => {

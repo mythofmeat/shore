@@ -44,11 +44,9 @@ function FilePicker({ pinned, pick, close }: { pinned: readonly string[]; pick: 
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
-    let alive = true;
     workspace.actions.run("workspace_files", {})
-      .then((listing) => { if (alive) setFiles(listing.files); })
-      .catch((failure: unknown) => { if (alive) setError(errorText(failure)); });
-    return () => { alive = false; };
+      .then((listing) => { setFiles(listing.files); })
+      .catch((failure: unknown) => { setError(errorText(failure)); });
   }, []);
   const needle = query.trim().toLowerCase();
   const matching = useMemo(() => (files ?? []).filter((file) => file.toLowerCase().includes(needle)), [files, needle]);
