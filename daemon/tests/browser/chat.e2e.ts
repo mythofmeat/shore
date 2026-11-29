@@ -612,7 +612,7 @@ async function expectPanelInsideWindow(page: Page): Promise<void> {
   expect(await panel.evaluate((element: Sized & { querySelectorAll: (selector: string) => Iterable<Sized> }) => [element, ...element.querySelectorAll("*")].every((part) => part.scrollWidth <= part.clientWidth))).toBe(true);
 }
 
-async function expectFooterInsideSidebar(page: Page, connection: string): Promise<void> {
+async function expectFooterInsideSidebar(page: Page, connection: string, place?: "beside Settings" | "below Settings"): Promise<void> {
   const sidebar = page.getByRole("complementary", { name: "Characters and threads" });
   await sidebar.evaluate(async (side: { getAnimations: () => { finished: Promise<unknown> }[] }) => { await Promise.all(side.getAnimations().map((animation) => animation.finished)); });
   const edges = async (part: Locator) => {
@@ -620,9 +620,10 @@ async function expectFooterInsideSidebar(page: Page, connection: string): Promis
     if (box === null) throw new Error("a part of the sidebar's footer is not on the page");
     return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height, middle: box.y + box.height / 2 };
   };
+  const settingsButton = page.getByRole("button", { name: "Settings", exact: true });
   const around = await edges(sidebar);
   const status = await edges(page.getByRole("button", { name: /^Your status/ }));
-  const settings = await edges(page.getByRole("button", { name: "Settings", exact: true }));
+  const settings = await edges(settingsButton);
   const link = await edges(page.getByText(connection, { exact: true }));
   expect(await sidebar.evaluate((side: Sized) => side.scrollWidth - side.clientWidth)).toBe(0);
   for (const part of [status, settings, link]) {
@@ -630,12 +631,20 @@ async function expectFooterInsideSidebar(page: Page, connection: string): Promis
     expect(part.right).toBeLessThanOrEqual(around.right);
     expect(part.bottom).toBeLessThanOrEqual(around.bottom);
   }
+  expect(await settingsButton.locator(".sidebar-name").evaluate((name: Sized) => name.scrollWidth - name.clientWidth), `"Settings" is cut short with "${connection}"`).toBe(0);
   expect(status.bottom).toBeLessThanOrEqual(settings.top);
-  expect(settings.right).toBeLessThanOrEqual(link.left);
-  expect(Math.abs(settings.middle - link.middle)).toBeLessThanOrEqual(1);
+  expect(Math.abs(link.right - status.right), `"${connection}" keeps to the right edge`).toBeLessThanOrEqual(1);
+  const below = link.top >= settings.bottom;
+  if (place !== undefined) expect(below ? "below Settings" : "beside Settings", `where "${connection}" is`).toBe(place);
+  if (below) {
+    expect(Math.abs(settings.right - status.right), "Settings fills its own row").toBeLessThanOrEqual(1);
+  } else {
+    expect(settings.right).toBeLessThanOrEqual(link.left);
+    expect(Math.abs(settings.middle - link.middle)).toBeLessThanOrEqual(1);
+  }
 }
 
-test("the sidebar's footer keeps the user's status, settings and the connection inside the sidebar, with the longest status and the largest text, while reconnecting and on the narrowest phone", async ({ page }) => {
+test("the sidebar's footer keeps the user's status, Settings and the connection whole and inside the sidebar, with the longest status and the largest text, while reconnecting and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   let cut = false;
   let live: WebSocketRoute | undefined;
@@ -648,7 +657,7 @@ test("the sidebar's footer keeps the user's status, settings and the connection 
   await createCharacter(page, "plover");
   const status = page.getByRole("button", { name: /^Your status/ });
   await expect(status).toHaveText("Set status");
-  await expectFooterInsideSidebar(page, "Connected");
+  await expectFooterInsideSidebar(page, "Connected", "beside Settings");
 
   await status.click();
   const panel = page.getByRole("dialog", { name: "Your status" });
@@ -669,7 +678,7 @@ test("the sidebar's footer keeps the user's status, settings and the connection 
   await expectPanelInsideWindow(page);
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
-  await expectFooterInsideSidebar(page, "Connected");
+  await expectFooterInsideSidebar(page, "Connected", "beside Settings");
 
   await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
   await page.reload();
@@ -680,16 +689,21 @@ test("the sidebar's footer keeps the user's status, settings and the connection 
   await expectPanelInsideWindow(page);
   await page.keyboard.press("Escape");
 
+  await page.setViewportSize({ width: 280, height: 653 });
+  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
+  await expectFooterInsideSidebar(page, "Connected");
+
   cut = true;
   await live?.close();
   await expect(page.getByText("Reconnecting…", { exact: true })).toBeVisible();
   await expectFooterInsideSidebar(page, "Reconnecting…");
-
-  await page.setViewportSize({ width: 280, height: 653 });
-  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  await expectFooterInsideSidebar(page, "Reconnecting…");
   await status.click();
   await expectPanelInsideWindow(page);
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.locator(".shell")).toHaveAttribute("data-layout", "desktop");
+  await expectFooterInsideSidebar(page, "Reconnecting…");
   await finish();
 });
 

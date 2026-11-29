@@ -391,17 +391,23 @@ button.sidebar-search:hover {
 }
 
 .sidebar-footer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px 8px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 
+.sidebar-footer > .sidebar-item {
+  flex: auto;
+  width: auto;
+}
+
 .sidebar-status {
   position: relative;
-  grid-column: 1 / -1;
+  flex-basis: 100%;
+  min-width: 0;
 }
 
 .sidebar-status .unset {
@@ -516,6 +522,7 @@ button.sidebar-search:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
   padding-right: 8px;
   color: var(--text-3);
   font-size: calc(12px * var(--font-scale));
