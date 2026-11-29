@@ -1245,7 +1245,7 @@ describe("what a browser's socket takes and refuses", () => {
     const pending = "Too many pending requests; wait for a result";
     for (const [rid, message] of [["overfills", pending], ["whole-queue", pending], ["too-large", "Request is too large; maximum is 4096 bytes"]] as const) {
       const error = { rid, code: "invalid_request" as const, message };
-      expect([browser.messages.find((frame) => frame.type === "error" && frame.rid === rid), await browser.frame("request_finished", rid)])
+      expect([await browser.frame("error", rid), await browser.frame("request_finished", rid)])
         .toEqual([{ type: "error", ...error }, { type: "request_finished", rid, outcome: "failed", error }]);
     }
     expect(["overfills", "whole-queue", "too-large"].filter((rid) => taken(f, rid))).toEqual([]);
