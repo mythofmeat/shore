@@ -43,6 +43,7 @@ function ConfigRow({ entry, effective, fallback, sources, saved }: { entry: Conf
   return <div className="config-row">
     <div className="config-main">
       <div className="config-key"><span className="mono">{entry.key}</span>{entry.restart_required ? <span className="tag muted-tag">restart</span> : null}{entry.secret ? <span className="tag muted-tag">secret</span> : null}</div>
+      {entry.description === undefined ? null : <div className="setting-description">{entry.description}</div>}
       <div className="config-value">{summary(effective, entry.secret)}{!entry.secret && fallback !== null && fallback !== undefined && JSON.stringify(fallback) !== JSON.stringify(effective) ? <span className="muted"> · default {summary(fallback, false)}</span> : null}</div>
     </div>
     {editing ? null : <button type="button" className="button ghost" onClick={() => { setValue(entry.secret ? "" : effective ?? undefined); setEditing(true); }}>Edit</button>}

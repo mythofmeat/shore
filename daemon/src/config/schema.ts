@@ -218,6 +218,87 @@ const PROMPT_DESCRIPTIONS: Record<string, string> = {
   shore: "A part Shore writes: system_prompt is the file the model's system_prompt setting names, thread says which side thread this is, and thread_pins is what is pinned to that thread. thread is only in side threads; thread_pins is in any thread with pins, home included.",
 };
 
+const SETTING_DESCRIPTIONS: Record<string, string> = {
+  "chat.display_name": "Your name as the character knows it, which {{user}} stands for in templates. Unset uses $USER, or User without it.",
+  "chat.user_timestamps": "When your messages show the model the time they were sent. auto shows it after a gap of 30 minutes or more, an hour after the last time shown, and on the first message when earlier ones are left out; always shows it on every message; never leaves it off. Defaults to auto.",
+  "chat.reasoning_replay": "Whether the model gets back the reasoning of earlier replies: all sends it; none leaves it out, apart from reasoning that goes with a tool call. A model's or its provider's own setting wins. Defaults to all.",
+  "chat.max_retries": "Times a model call is tried again after a network error, a cut-off stream, a rate limit, a timeout or a server error. A key that is refused isn't retried: the call moves on to the next key. Defaults to 5.",
+  "chat.retry_backoff": "Wait before retrying a failed model call. It doubles with each retry, or is as long as the provider asks, up to 30s. Defaults to 2s.",
+  "compaction.idle_after": "Quiet time after which a conversation with at least min_turns of your turns is compacted. 0 turns this off. Defaults to 2h.",
+  "compaction.archive_after": "Quiet time after which a conversation is archived whole, apart from replies you haven't read and the character's latest wake messages. 0, the default, turns this off.",
+  "compaction.min_turns": "Fewest of your turns a conversation needs before max_turns, max_context_tokens or idle_after compact it. A conversation that has run out of room is compacted anyway. Defaults to 12.",
+  "compaction.max_turns": "Your turns after which a conversation is compacted. 0 turns this off. Defaults to 30.",
+  "compaction.max_context_tokens": "Context size after which a conversation is compacted. 0 turns this off. Defaults to 200,000.",
+  "compaction.keep_recent_turns": "Your latest turns that stay in a conversation when it is compacted; everything before them is archived. Defaults to 2.",
+  "compaction.label_segments": "Give each archived segment a short label, written by one call to the thread's chat model. Defaults to true.",
+  "compaction.git_push": "Push the character's workspace to its git remote after the commit made each time a conversation is archived. Defaults to false.",
+  "daemon.cache_forensics": "Write a line for each model call to cache_forensics.jsonl in the cache folder, saying where its prompt-cache breakpoints went and what the provider cached. For working out why the cache misses. Defaults to false.",
+  "daemon.web.bind_addr": "Address and port the web server listens on, as host:port. The CLI connects here too. Defaults to 127.0.0.1:7340, which only this machine can reach.",
+  "daemon.web.public_origin": "The address people open Shore at when a proxy sits in front of it, as an origin such as https://shore.example.com, with no path. Pages there are let in even when the proxy doesn't pass on the original Host header.",
+  "daemon.web.tls_cert": "Certificate file for serving HTTPS. Set it together with tls_key.",
+  "daemon.web.tls_key": "Private key file for serving HTTPS. Set it together with tls_cert.",
+  "daemon.web.max_connections": "Most browser connections open at once, from 1 to 256. As many sign-ins can be under way at a time. Defaults to 16.",
+  "daemon.web.max_queued_bytes": "Most bytes waiting to go out to one browser connection, from 1 KiB to 128 MiB. A browser that falls further behind is disconnected and catches up when it reconnects. Defaults to 32 MiB.",
+  "daemon.web.session_lifetime": "How long a browser stays signed in, from 1m to 365d. An open Shore page keeps renewing it. Defaults to 30d.",
+  "matrix.homeserver_url": "Address of the Matrix homeserver the bridge signs in to. The bridge's access token comes from $SHORE_MATRIX_ACCESS_TOKEN, or its password from $SHORE_MATRIX_PASSWORD.",
+  "matrix.user_id": "Matrix user the bridge signs in as, such as @shore:example.org.",
+  "matrix.room_id": "Room the bridge talks in when it starts, as a room id or an alias.",
+  "matrix.mirror_user_messages": "Post the messages you send from other clients into the Matrix room too, so the room holds the whole conversation. Defaults to true.",
+  "notifications.min_generation_duration": "Shortest time a reply must take to send a message_complete notification. 0, the default, notifies for every reply.",
+  "notifications.url": "ntfy server notifications go to when via is ntfy. Defaults to https://ntfy.sh.",
+  "notifications.topic": "ntfy topic notifications go to when via is ntfy, on the server in notifications.url. ntfy needs one.",
+  "notifications.token_env": "Environment variable holding an access token for the ntfy server, for a topic that needs one.",
+  "notifications.command": "Program and arguments run for each notification when via is command. {title} and {body} in an argument are replaced with the notification's title and text.",
+  "tools.max_result_chars": "Most characters of a tool's result the model gets. A longer result keeps its start and end and loses its middle. 0 sends results whole. Defaults to 50,000.",
+  "tools.timeout": "Longest a tool call may run before it is stopped. 0 means no limit. Defaults to 5m.",
+  "usage.timezone": "Time zone that usage counts days, weeks and months in: local or utc. Defaults to local.",
+};
+
+const MODEL_DESCRIPTIONS: Record<string, string> = {
+  sdk: "API the model is called through: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent or nanogpt.",
+  temperature: "Sampling temperature, from 0 to 2; higher is more varied.",
+  top_p: "Nucleus sampling, from 0 to 1.",
+  max_output_tokens: "Most tokens a reply may have.",
+  max_context_tokens: "Context window, in tokens.",
+  reasoning_effort: "How hard the model thinks, as one of the levels it offers, such as low, medium or high.",
+  reasoning_replay: "Overrides chat.reasoning_replay: all or none.",
+  cache_ttl: "How long the provider keeps the prompt cache, such as 5m or 1h, where it lets you choose.",
+  supports_images: "Whether the model takes images. Unset goes by what model discovery found and by any image the model has refused.",
+  gemini_thinking_mode: "How a Gemini model is told how much to think: level, as Gemini 3 and later take it, or budget, as earlier ones do. auto picks by the model's generation.",
+  zai_clear_reasoning: "Z.ai only: sent as clear_thinking, which tells Z.ai whether to drop the reasoning of earlier turns. Unset leaves it to Z.ai.",
+  openrouter_routing: "OpenRouter only: provider routing preferences, sent to OpenRouter as given.",
+};
+
+const INSTANCE_DESCRIPTIONS: Record<string, Record<string, string>> = {
+  chat: MODEL_DESCRIPTIONS,
+  providers: {
+    ...Object.fromEntries(Object.entries(MODEL_DESCRIPTIONS).map(([field, text]) => [field, `${text} Set here, it applies to each of the provider's models that doesn't set its own.`])),
+    sdk: "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent or nanogpt.",
+    base_url: "Address of the provider's API, when it isn't the usual one for its sdk, such as a model server on this machine.",
+    api_key_env: "Environment variable holding the provider's API key. For more than one key, list them as [[providers.<name>.keys]] instead; a provider can't have both.",
+    subscription: "Calls to this provider are paid for by a subscription, so usage and budgets give them no cost. On by default for opencode-go, opencode, zai-sub and claude_agent, and for a provider on the claude_agent sdk.",
+    ignore_models: "Models to leave out of the provider's list, as glob patterns on the model id. A pattern starting with ! brings matching models back, and a later pattern wins over an earlier one.",
+  },
+  mcp: {
+    command: "Program that starts this server, for a server spoken to over stdio.",
+    args: "Arguments given to command.",
+    env: "An environment variable set for this stdio server.",
+    working_dir: "Folder this stdio server starts in. Unset starts it in the daemon's working folder, or in its user's home when it runs as a user of its own.",
+    url: "Address of this server, for a server spoken to over HTTP.",
+    headers: "An HTTP header sent with every request to this server.",
+  },
+  subagents: {
+    description: "What the subagent is for. It is the description of the character's ask tool for it, so the character reads it to decide when to ask. A template ({{char}}, {{user}}).",
+    prompt: "The subagent's system prompt. A template ({{char}}, {{user}}), with prompt macros expanded.",
+    tools: "Tools the subagent can use, by name.",
+    timeout: "Longest one ask of the subagent may take. A timeout set for its ask tool under [tools] wins. Defaults to 1h.",
+  },
+  tools: {
+    max_result_chars: "Overrides tools.max_result_chars for this tool.",
+    timeout: "Overrides tools.timeout for this tool. For a subagent's ask tool it overrides the subagent's own timeout too.",
+  },
+};
+
 function describeText(path: readonly string[]): string | undefined {
   if (path[0] !== "texts") return undefined;
   const spec = TEXT_SPECS.get(path[1] ?? "");
@@ -227,6 +308,8 @@ function describeText(path: readonly string[]): string | undefined {
 function describeOption(path: readonly string[]): string {
   const text = describeText(path);
   if (text !== undefined) return text;
+  const own = SETTING_DESCRIPTIONS[path.join(".")] ?? INSTANCE_DESCRIPTIONS[path[0] ?? ""]?.[path[2] ?? ""];
+  if (own !== undefined) return own;
   const leaf = path.at(-1) ?? "configuration";
   const prompt = path[0] === "prompt" ? PROMPT_DESCRIPTIONS[leaf] : undefined;
   if (prompt !== undefined) return prompt;

@@ -6,6 +6,7 @@ import { setTomlValue, TomlEditError } from "../src/config/toml_edit.ts";
 import { clearConfigKey, commitConfigEdits, config, type ConfigContext, type ConfigRuntime } from "../src/commands/config.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { configSchema } from "../src/config/schema.ts";
+import { parseConfigPath } from "../src/config/surface.ts";
 import { shoreLog } from "../src/log.ts";
 import { setTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -369,9 +370,38 @@ test("a setting is described by what its section says of it, a user by the secti
   expect(described("notifications.push_topic")).toBe(
     "ntfy topic a message the character sends with `push` goes to, on the server in notifications.url. Give it a topic of its own, apart from notifications.topic. Unset means the character can't push.",
   );
-  expect(described("mcp.weather.command")).toBe("command for mcp.");
-  expect(described("usage.timezone")).toBe("timezone for usage.");
+  expect(described("usage.timezone")).toBe("Time zone that usage counts days, weeks and months in: local or utc. Defaults to local.");
+  expect(described('budgets."<index>".period')).toBe("period for budgets.");
   expect(described("notifications.push_every_sound")).toBeUndefined();
+});
+
+test("every setting the configuration page lists says what it does, and a server's, a provider's, a model's, a subagent's or a tool's says it whatever the one it belongs to is called", () => {
+  const named: Record<string, string[]> = { chat: ["local:llama"], mcp: ["weather"], "mcp.weather.env": ["TOKEN"], providers: ["local"], subagents: ["notes"], tools: ["read"] };
+  const entries = configSchema({ instancesAt: (path) => named[path] ?? ["one"] });
+  const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
+  const listed = entries.filter((entry) => entry.settable && !entry.key.includes("<"));
+  const byName = (entry: { key: string }): string => { const path = parseConfigPath(entry.key); return `${(path.at(-1) ?? "").replaceAll("_", " ")} for ${path[0] ?? ""}.`; };
+  expect(listed.length).toBeGreaterThan(600);
+  expect(listed.filter((entry) => entry.description === byName(entry)).map((entry) => entry.key)).toEqual([]);
+  expect(described("daemon.web.bind_addr")).toStartWith("Address and port the web server listens on, as host:port.");
+  expect([described("compaction.max_context_tokens"), described('chat."local:llama".max_context_tokens'), described("providers.local.max_context_tokens")]).toEqual([
+    "Context size after which a conversation is compacted. 0 turns this off. Defaults to 200,000.",
+    "Context window, in tokens.",
+    "Context window, in tokens. Set here, it applies to each of the provider's models that doesn't set its own.",
+  ]);
+  expect([described('chat."local:llama".sdk'), described("providers.local.sdk")]).toEqual([
+    "API the model is called through: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent or nanogpt.",
+    "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent or nanogpt.",
+  ]);
+  expect([described("tools.timeout"), described("tools.read.timeout")]).toEqual([
+    "Longest a tool call may run before it is stopped. 0 means no limit. Defaults to 5m.",
+    "Overrides tools.timeout for this tool. For a subagent's ask tool it overrides the subagent's own timeout too.",
+  ]);
+  expect([described("mcp.weather.command"), described("mcp.weather.env.TOKEN"), described("subagents.notes.timeout")]).toEqual([
+    "Program that starts this server, for a server spoken to over stdio.",
+    "An environment variable set for this stdio server.",
+    "Longest one ask of the subagent may take. A timeout set for its ask tool under [tools] wins. Defaults to 1h.",
+  ]);
 });
 
 test("the prompt list and each kind of part are described as parts of the prompt, apart from a subagent's prompt", () => {
@@ -381,7 +411,7 @@ test("the prompt list and each kind of part are described as parts of the prompt
   expect(described('prompt."<index>".file')).toStartWith("File in the config directory, relative to it; the character can't read it.");
   expect(described('prompt."<index>".workspace')).toStartWith("File in the character's workspace, relative to its root;");
   expect(described('prompt."<index>".shore')).toStartWith("A part Shore writes: system_prompt is the file");
-  expect(described("subagents.notes.prompt")).toBe("prompt for subagents.");
+  expect(described("subagents.notes.prompt")).toBe("The subagent's system prompt. A template ({{char}}, {{user}}), with prompt macros expanded.");
 });
 
 test("the schema lists each key once, in key order, with a table above each group of keys, and says which keys can be set, which may be left out and what unit a number is in", () => {
