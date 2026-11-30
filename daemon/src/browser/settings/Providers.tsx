@@ -336,14 +336,14 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
         <span className="mono">{credential.name}</span>
         {credential.in_use ? <span className="tag">In use</span> : null}
         {credential.pinned ? <span className="tag">Pinned</span> : null}
-        {credential.enabled ? null : <span className="tag muted-tag">Disabled</span>}
+        {credential.enabled ? null : <span className="tag muted-tag">Turned off</span>}
       </div>
-      <span className="setting-description">{credentialSource(credential)}</span>
-      {credential.detail === null || credential.standing === "works" || (login && credential.standing === "over_quota") || credential.detail.toLowerCase() === standing.label.toLowerCase() ? null : <span className="setting-description">{credential.detail}</span>}
+      <span className="setting-description">{credential.standing === "missing" && credential.detail !== null ? credential.detail : credentialSource(credential)}</span>
+      {credential.detail === null || credential.standing === "works" || credential.standing === "missing" || (login && credential.standing === "over_quota") || credential.detail.toLowerCase() === standing.label.toLowerCase() ? null : <span className="setting-description">{credential.detail}</span>}
       {credential.windows.map((window) => <span key={window.window} className="setting-description">{windowLine(window)}</span>)}
       <span className="setting-description">
         {[
-          credential.usage === null ? "" : `${formatCost(credential.usage.cost_usd)} in the last 30 days, ${formatNumber(credential.usage.calls)} calls`,
+          credential.usage === null ? "" : `${formatCost(credential.usage.cost_usd)} in the last 30 days, ${formatNumber(credential.usage.calls)} ${credential.usage.calls === 1 ? "call" : "calls"}`,
           credential.limit === null ? "" : `Limit ${formatCost(credential.limit.cost_usd)} a ${credential.limit.period}: ${formatCost(credential.limit.spent_usd)} spent${credential.limit.at_limit ? ", at the limit" : ""}`,
           credential.checked_at === null ? "" : `Checked ${formatTime(credential.checked_at)}`,
         ].filter(Boolean).join(" · ")}
@@ -361,8 +361,8 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
           { label: "Move down", disabled: index >= count - 1, onSelect: () => move(1) },
           "separator",
           credential.enabled
-            ? { label: "Disable", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: false })) }
-            : { label: "Enable", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: true })) },
+            ? { label: "Turn off", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: false })) }
+            : { label: "Turn on", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: true })) },
           { label: credential.limit === null ? "Set a spending limit…" : "Change spending limit…", onSelect: () => open({ kind: "limit", credential }) },
           { label: "Rename…", onSelect: () => open({ kind: "rename", credential }) },
           ...(credential.kind === "api_key" ? [{ label: "Replace key…", onSelect: () => open({ kind: "replace", credential }) }] : []),
@@ -383,8 +383,8 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
           ...(credential.name === "subscription" ? [] : [{ label: "Rename…", onSelect: () => open({ kind: "rename", credential }) }]),
           "separator",
           credential.enabled
-            ? { label: "Disable", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: false })) }
-            : { label: "Enable", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: true })) },
+            ? { label: "Turn off", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: false })) }
+            : { label: "Turn on", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: true })) },
           ...(credential.name === "subscription" ? [] : ["separator" as const, { label: "Remove…", danger: true, onSelect: () => open({ kind: "remove", credential }) }]),
         ]} />
       </> : null}
@@ -419,50 +419,70 @@ function TransportForm({ provider, sdks, close, done }: { provider: ProviderStat
   </FormDialog>;
 }
 
+function providerStanding(provider: ProviderStatus): { label: string; tone: string; ready: boolean } {
+  if (provider.no_auth) return { label: "Ready", tone: "ok", ready: true };
+  const logins = provider.credential_kind === "login";
+  const standings = provider.credentials.filter((credential) => credential.enabled).map((credential) => credential.standing);
+  if (standings.includes("works")) return { label: "Ready", tone: "ok", ready: true };
+  if (standings.includes("not_checked")) return { label: "Not checked yet", tone: "off", ready: true };
+  if (standings.includes("over_quota")) return { label: logins ? "At a limit" : "Over quota", tone: "warn", ready: false };
+  if (provider.credentials.length === 0) return { label: logins ? "Not signed in" : "No key yet", tone: "warn", ready: false };
+  if (standings.length === 0) return { label: logins ? "No login turned on" : "No key turned on", tone: "warn", ready: false };
+  return { label: logins ? "Not signed in" : "No working key", tone: "warn", ready: false };
+}
+
+function modelsLine(provider: ProviderStatus): string {
+  if (!provider.discovery_enabled) return "Only those named in the configuration";
+  if (!provider.cache.present) return "From the provider’s list, not fetched yet";
+  return `${String(provider.cache.visible)} from the provider’s list${provider.cache.hidden === 0 ? "" : `, ${String(provider.cache.hidden)} more ignored`}, fetched ${formatTime(provider.cache.fetched_at)}`;
+}
+
 function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnapshot; provider: ProviderStatus; sdks: readonly string[]; refreshed: () => void }) {
   const [models, setModels] = useState(false);
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<CredentialDialog>();
   const { busy, run } = useAction();
-  const usable = provider.no_auth || provider.credentials.some((credential) => credential.enabled && credential.standing !== "missing" && credential.standing !== "invalid" && credential.standing !== "signed_out");
-  const logins = provider.credentials.some((credential) => credential.kind === "login");
+  const off = !provider.enabled;
+  const standing = providerStanding(provider);
+  const logins = provider.credential_kind === "login";
   const close = () => setDialog(undefined);
   const keyCount = provider.credentials.filter((credential) => credential.kind === "api_key" || credential.kind === "env").length;
-  return <div className={`provider ${provider.enabled ? "" : "disabled"}`}>
+  const turn = (enabled: boolean) => void run(async () => { const result = await workspace.actions.run("update_provider", { provider: provider.name, enabled }); refreshed(); return result.message; });
+  return <div className={`provider ${off ? "disabled" : ""}`}>
     <div className="provider-head">
       <div className="provider-title">
         <span className="setting-label">{provider.name}</span>
         <span className="setting-description">{provider.sdk}{provider.base_url === null ? "" : ` · ${provider.base_url}`}</span>
       </div>
       <div className="actions-row tight">
-        <span className={`status-pill ${!provider.enabled ? "off" : usable ? "ok" : "warn"}`}>{!provider.enabled ? "Disabled" : usable ? "Ready" : logins ? "Not signed in" : "No working key"}</span>
+        {off ? <button type="button" className="button" disabled={busy} onClick={() => turn(true)}>Turn on</button> : <span className={`status-pill ${standing.tone}`}>{standing.label}</span>}
         <Menu label={`Actions for ${provider.name}`} items={[
           { label: "Settings…", onSelect: () => setEditing(true) },
-          provider.enabled
-            ? { label: "Disable", onSelect: () => void run(async () => { const result = await workspace.actions.run("update_provider", { provider: provider.name, enabled: false }); refreshed(); return result.message; }) }
-            : { label: "Enable", onSelect: () => void run(async () => { const result = await workspace.actions.run("update_provider", { provider: provider.name, enabled: true }); refreshed(); return result.message; }) },
+          ...(off ? [] : [{ label: "Turn off", onSelect: () => turn(false) }]),
           "separator",
           { label: "Remove…", danger: true, onSelect: () => setDialog({ kind: "remove-provider" }) },
         ]} />
       </div>
     </div>
-    <dl className="kv">
-      <div className="kv-row"><dt>Uses</dt><dd>{provider.no_auth ? "No key" : provider.pinned !== null ? `Only ${provider.pinned}` : provider.selection === "room" ? "A login with room, preferring the week that resets soonest" : "The first key that works, in this order"}</dd></div>
-      {provider.selection_detail === undefined ? null : <div className="kv-row"><dt>Right now</dt><dd>{provider.selection_detail}</dd></div>}
-      <div className="kv-row"><dt>Model discovery</dt><dd>{provider.discovery_enabled ? provider.cache.present ? `${String(provider.cache.visible)} models (${String(provider.cache.hidden)} hidden), refreshed ${formatTime(provider.cache.fetched_at)}` : "On, not refreshed yet" : "Off"}</dd></div>
-      {provider.ignore_models.length === 0 ? null : <div className="kv-row"><dt>Ignored models</dt><dd className="mono">{provider.ignore_models.join(", ")}</dd></div>}
-    </dl>
-    {provider.no_auth ? null : <ul className="credential-list" aria-label={`${provider.name} ${logins ? "logins" : "keys"}`}>
-      {provider.credentials.map((credential, index) => <CredentialRow key={credential.name} provider={provider} credential={credential} index={index} count={keyCount} open={setDialog} refreshed={refreshed} />)}
-    </ul>}
-    <div className="actions-row">
-      {provider.credential_kind === "login" ? <button type="button" className="button" onClick={() => setDialog({ kind: "sign-in" })}>Sign in a login</button> : null}
-      {logins || provider.no_auth ? null : <button type="button" className="button" onClick={() => setDialog({ kind: "add" })}>Add key</button>}
-      <button type="button" className="button ghost" aria-expanded={models} onClick={() => setModels(!models)}>{models ? "Hide models" : "Show models"}</button>
-      {provider.discovery_enabled && provider.enabled ? <button type="button" className="button ghost" disabled={busy} onClick={() => void run(async () => {
-        const result = await workspace.actions.run("refresh_provider_models", { provider: provider.name }); refreshed(); return `Found ${String(result.model_count)} models on ${provider.name}`;
-      })}>{busy ? "Refreshing…" : "Refresh models"}</button> : null}
-    </div>
+    {off ? null : <>
+      <dl className="kv">
+        {provider.no_auth ? <div className="kv-row"><dt>Key</dt><dd>None needed</dd></div> : provider.credentials.length < 2 ? null : <div className="kv-row"><dt>Uses</dt><dd>{provider.pinned !== null ? `Only ${provider.pinned}` : provider.selection === "room" ? "A login with room, preferring the week that resets soonest" : "The first key that works, in this order"}</dd></div>}
+        {provider.selection_detail === undefined ? null : <div className="kv-row"><dt>Right now</dt><dd>{provider.selection_detail}</dd></div>}
+        <div className="kv-row"><dt>Models</dt><dd>{modelsLine(provider)}</dd></div>
+        {provider.ignore_models.length === 0 ? null : <div className="kv-row"><dt>Ignored models</dt><dd className="mono">{provider.ignore_models.join(", ")}</dd></div>}
+      </dl>
+      {provider.no_auth ? null : <ul className="credential-list" aria-label={`${provider.name} ${logins ? "logins" : "keys"}`}>
+        {provider.credentials.map((credential, index) => <CredentialRow key={credential.name} provider={provider} credential={credential} index={index} count={keyCount} open={setDialog} refreshed={refreshed} />)}
+      </ul>}
+      <div className="actions-row">
+        {logins ? <button type="button" className="button" onClick={() => setDialog({ kind: "sign-in" })}>Sign in a login</button> : null}
+        {logins || provider.no_auth ? null : <button type="button" className="button" onClick={() => setDialog({ kind: "add" })}>Add key</button>}
+        <button type="button" className="button ghost" aria-expanded={models} onClick={() => setModels(!models)}>{models ? "Hide models" : "Show models"}</button>
+        {provider.discovery_enabled ? <button type="button" className="button ghost" disabled={busy} onClick={() => void run(async () => {
+          const result = await workspace.actions.run("refresh_provider_models", { provider: provider.name }); refreshed(); return `Found ${String(result.model_count)} models on ${provider.name}`;
+        })}>{busy ? "Fetching…" : "Fetch the model list"}</button> : null}
+      </div>
+    </>}
     {models ? <ProviderModels state={state} provider={provider.name} /> : null}
     {editing ? <TransportForm provider={provider} sdks={sdks} close={() => setEditing(false)} done={refreshed} /> : null}
     {dialog?.kind === "add" ? <KeyDialog provider={provider} close={close} done={refreshed} /> : null}
@@ -487,22 +507,30 @@ export function ProvidersPage({ state }: { state: ChromeSnapshot }) {
   const [adding, setAdding] = useState(false);
   const { busy, run } = useAction();
   const sdks = presets.data?.sdks ?? [];
+  const all = providers.data?.providers ?? [];
+  const groups: [string, string | undefined, ProviderStatus[]][] = [
+    ["Needs attention", "These can’t make calls right now.", all.filter((provider) => provider.enabled && !providerStanding(provider).ready)],
+    ["Ready", undefined, all.filter((provider) => provider.enabled && providerStanding(provider).ready)],
+    ["Turned off", "The daemon doesn’t use these until they’re turned on.", all.filter((provider) => !provider.enabled)],
+  ];
   return <>
-    <p className="settings-description">Model providers on the daemon and the keys or logins they use. A key added here is saved on the daemon in a file only it can read, and is never shown again; a key can also come from an environment variable on the daemon’s machine. A Claude login signs in through a link you open here, wherever the daemon runs.</p>
-    <SettingsSection title="Providers" actions={<div className="actions-row">
+    <p className="settings-description">The services the daemon sends model calls to, and the keys or logins it uses for each. Any that can’t make calls right now come first.</p>
+    <div className="actions-row">
       <button type="button" className="button primary" disabled={presets.data === undefined} onClick={() => setAdding(true)}>Add provider</button>
-      <button type="button" className="button" disabled={busy} onClick={() => void run(async () => {
+      {all.some((provider) => provider.enabled && provider.discovery_enabled) ? <button type="button" className="button" disabled={busy} onClick={() => void run(async () => {
         const result = await workspace.actions.run("refresh_all_provider_models", {});
         providers.refresh();
-        const failed = result.results.filter((item) => !item.ok);
-        return failed.length === 0 ? `Refreshed ${String(result.results.length)} providers` : `Refreshed with errors: ${failed.map((item) => item.provider).join(", ")}`;
-      })}>{busy ? "Refreshing…" : "Refresh all"}</button>
-    </div>}>
-      <Loading error={providers.error} ready={providers.data !== undefined}>
-        {providers.data?.providers.length === 0 ? <p className="settings-empty">No providers yet. Add one to start choosing its models.</p> : null}
-        <div className="provider-list">{providers.data?.providers.map((provider) => <ProviderCard key={provider.name} state={state} provider={provider} sdks={sdks} refreshed={providers.refresh} />)}</div>
-      </Loading>
-    </SettingsSection>
+        const failed = result.results.flatMap((item) => item.ok ? [] : [`${item.provider} (${item.error})`]);
+        if (failed.length > 0) throw new Error(`Couldn’t fetch the model list from ${failed.join(", ")}`);
+        return `Fetched the model lists from ${result.results.map((item) => item.provider).join(", ")}`;
+      })}>{busy ? "Fetching…" : "Fetch all model lists"}</button> : null}
+    </div>
+    <Loading error={providers.error} ready={providers.data !== undefined}>
+      {all.length === 0 ? <p className="settings-empty">No providers yet. Add one to start choosing its models.</p> : null}
+      {groups.map(([title, description, members]) => members.length === 0 ? null : <SettingsSection key={title} title={title} description={description}>
+        <div className="provider-list">{members.map((provider) => <ProviderCard key={provider.name} state={state} provider={provider} sdks={sdks} refreshed={providers.refresh} />)}</div>
+      </SettingsSection>)}
+    </Loading>
     {adding && presets.data !== undefined ? <AddProviderDialog presets={presets.data.presets} sdks={sdks} close={() => setAdding(false)} done={providers.refresh} /> : null}
   </>;
 }

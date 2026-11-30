@@ -201,6 +201,11 @@
   align-items: center;
 }
 
+.provider-head > .actions-row {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
 .provider-title,
 .archive-main {
   display: flex;

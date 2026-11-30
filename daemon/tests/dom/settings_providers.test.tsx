@@ -80,6 +80,12 @@ const shown = (part: Element) => [
   [...part.querySelectorAll(".actions-row button")].map((item) => item.getAttribute("aria-label") ?? item.textContent),
   part.classList.contains("disabled"),
 ];
+const sections = (root: ParentNode) => [...root.querySelectorAll(".settings-section")].map((section) => [
+  section.querySelector("h2")?.textContent, section.querySelector(".settings-section-head .settings-description")?.textContent ?? null,
+  [...section.querySelectorAll(".provider-title .setting-label")].map((item) => item.textContent),
+]);
+const pageActions = (root: Element) => [...root.querySelectorAll(":scope > .actions-row button")].map((item) => [item.textContent, (item as HTMLButtonElement).disabled]);
+const empty = (root: ParentNode) => root.querySelector(".settings-empty")?.textContent ?? null;
 const dialog = (root: ParentNode) => root.querySelector("dialog");
 const dialogTitle = (root: ParentNode) => dialog(root)?.querySelector("h2")?.textContent ?? null;
 const named = (since: number, name: string) => app.sent(since).filter((request) => request["name"] === name).map((request) => request["args"]);
@@ -119,23 +125,85 @@ async function submit(root: ParentNode) {
 }
 
 describe("the providers page", () => {
-  test("says of each provider whether it can be used, what it picks, how it finds models and what each key or login is doing", async () => {
-    const { formatCost, formatNumber, formatTime } = await formats();
+  test("puts the providers that can't make calls first, then the ready ones, then those turned off, and says the same of each provider as of its keys", async () => {
+    const { formatTime } = await formats();
     providers = [
       provider("fixture", {
         base_url: "http://models.test/v1", discovery_enabled: true, ignore_models: ["vendor/*"], cache: { present: true, models: 3, visible: 2, hidden: 1, fetched_at: FETCHED },
+        credentials: [key("default", { kind: "env", env: "FIXTURE_KEY", standing: "not_checked", in_use: true }), key("spare")],
+      }),
+      claude([login("work", { pinned: true, in_use: true }), login("home", { standing: "over_quota", enabled: false })], { pinned: "work", selection_detail: "pinned to work", discovery_enabled: true }),
+      provider("local", { no_auth: true, sdk: "anthropic", credential_kind: "none", credentials: [key("none", { kind: "none", hint: null })] }),
+      provider("off", { enabled: false, discovery_enabled: true, credentials: [key("main")] }),
+      provider("missing", { credentials: [key("ci", { kind: "env", env: "CI_KEY", hint: null, standing: "missing", detail: "CI_KEY is not set on the daemon" })] }),
+      provider("rejected", { credentials: [key("bad", { standing: "invalid" }), key("old", { standing: "invalid" })] }),
+      provider("idle", { credentials: [key("parked", { enabled: false })] }),
+      provider("credit", { credentials: [key("spent", { standing: "over_quota" })] }),
+      claude([login("gone", { standing: "signed_out" })], { name: "lapsed" }),
+      provider("unchecked", { discovery_enabled: true, cache: { present: true, models: 4, visible: 4, hidden: 0, fetched_at: FETCHED }, credentials: [key("new", { standing: "not_checked" })] }),
+      claude([login("full", { standing: "over_quota" }), login("also", { standing: "over_quota" })], { name: "capped" }),
+      provider("empty"),
+      claude([], { name: "fresh" }),
+      claude([login("away", { enabled: false })], { name: "resting" }),
+      provider("parked", { enabled: false }),
+    ];
+    serve();
+    const view = await page();
+    expect([dialog(view.host), empty(view.host)], "nothing is open yet, and the list isn't empty").toEqual([null, null]);
+    expect(sections(view.host)).toEqual([
+      ["Needs attention", "These can’t make calls right now.", ["missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "resting"]],
+      ["Ready", null, ["fixture", "claude_agent", "local", "unchecked"]],
+      ["Turned off", "The daemon doesn’t use these until they’re turned on.", ["off", "parked"]],
+    ]);
+    const names = ["fixture", "claude_agent", "local", "unchecked", "missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "resting", "off"];
+    const cards = names.map((name) => card(view.host, name));
+    expect(cards.map(head)).toEqual([
+      ["openai · http://models.test/v1", "Ready", "ok", false], ["claude_agent", "Ready", "ok", false], ["anthropic", "Ready", "ok", false], ["openai", "Not checked yet", "off", false],
+      ["openai", "No working key", "warn", false], ["openai", "No working key", "warn", false], ["openai", "No key turned on", "warn", false], ["openai", "Over quota", "warn", false],
+      ["claude_agent", "Not signed in", "warn", false], ["claude_agent", "At a limit", "warn", false], ["openai", "No key yet", "warn", false], ["claude_agent", "Not signed in", "warn", false],
+      ["claude_agent", "No login turned on", "warn", false], ["openai", undefined, null, true],
+    ]);
+    const byName = new Map(names.map((name, index) => [name, cards[index] as Element]));
+    const at = (name: string) => byName.get(name) as Element;
+    expect(["fixture", "claude_agent", "local", "unchecked", "missing", "rejected", "capped", "off"].map((name) => facts(at(name)))).toEqual([
+      [["Uses", "The first key that works, in this order"], ["Models", `2 from the provider’s list, 1 more ignored, fetched ${formatTime(FETCHED)}`], ["Ignored models", "vendor/*"]],
+      [["Uses", "Only work"], ["Right now", "pinned to work"], ["Models", "From the provider’s list, not fetched yet"]],
+      [["Key", "None needed"], ["Models", "Only those named in the configuration"]],
+      [["Models", `4 from the provider’s list, fetched ${formatTime(FETCHED)}`]],
+      [["Models", "Only those named in the configuration"]],
+      [["Uses", "The first key that works, in this order"], ["Models", "Only those named in the configuration"]],
+      [["Uses", "A login with room, preferring the week that resets soonest"], ["Models", "Only those named in the configuration"]],
+      [],
+    ]);
+    expect(cards.map(listName)).toEqual([
+      "fixture keys", "claude_agent logins", null, "unchecked keys", "missing keys", "rejected keys", "idle keys", "credit keys", "lapsed logins", "capped logins", "empty keys", "fresh logins", "resting logins", null,
+    ]);
+    expect(["fixture", "claude_agent", "local", "unchecked", "lapsed", "off"].map((name) => footer(at(name)))).toEqual([
+      ["Add key", "Show models", "Fetch the model list"], ["Sign in a login", "Show models", "Fetch the model list"], ["Show models"], ["Add key", "Show models", "Fetch the model list"], ["Sign in a login", "Show models"], [],
+    ]);
+    expect([...at("off").querySelectorAll(".provider-head button")].map((item) => item.getAttribute("aria-label") ?? item.textContent)).toEqual(["Turn on", "Actions for off"]);
+    await view.unmount();
+  });
+
+  test("says what each key or login is doing, once, in the words its provider uses", async () => {
+    const { formatCost, formatNumber, formatTime } = await formats();
+    providers = [
+      provider("fixture", {
         credentials: [
           key("default", { kind: "env", env: "FIXTURE_KEY", standing: "not_checked", in_use: true }),
           key("spare", { usage: { cost_usd: 1.5, calls: 1234, since: CHECKED }, limit: limit(5, "month", 1.5), checked_at: CHECKED }),
+          key("once", { usage: { cost_usd: 0.25, calls: 1, since: CHECKED } }),
         ],
       }),
       claude([
         login("work", { pinned: true, in_use: true, windows: [window("session", 0.27, { resets_at: RESETS }), window("weekly", 0.84, { limit: 0.9, limit_set: true, at_limit: true })] }),
         login("home", { standing: "over_quota", detail: "weekly limit reached", enabled: false, plan: undefined, hint: "home@example.com" }),
-      ], { pinned: "work", selection_detail: "pinned to work", discovery_enabled: true }),
-      provider("local", { no_auth: true, sdk: "anthropic" }),
-      provider("off", { enabled: false, discovery_enabled: true, credentials: [key("main")] }),
-      provider("missing", { credentials: [key("ci", { kind: "env", env: "CI_KEY", hint: null, standing: "missing", detail: "CI_KEY is not set on the daemon" })] }),
+      ], { pinned: "work" }),
+      provider("missing", { credentials: [
+        key("ci", { kind: "env", env: "CI_KEY", hint: null, standing: "missing", detail: "CI_KEY is not set on the daemon" }),
+        key("lost", { standing: "missing", detail: "no key saved on the daemon" }),
+        key("blank", { standing: "missing" }),
+      ] }),
       provider("rejected", { credentials: [key("bad", { standing: "invalid", detail: "rejected: HTTP 401" }), key("old", { standing: "invalid", detail: "REJECTED" })] }),
       provider("idle", { credentials: [key("parked", { enabled: false, detail: "ok" })] }),
       provider("credit", { credentials: [key("spent", { standing: "over_quota", detail: "out of credit", limit: limit(5, "day", 5, true) })] }),
@@ -143,41 +211,62 @@ describe("the providers page", () => {
     ];
     serve();
     const view = await page();
-    expect(dialog(view.host), "nothing is open yet").toBeNull();
-    const cards = ["fixture", "claude_agent", "local", "off", "missing", "rejected", "idle", "credit", "lapsed"].map((name) => card(view.host, name));
-    expect(cards.map(head)).toEqual([
-      ["openai · http://models.test/v1", "Ready", "ok", false], ["claude_agent", "Ready", "ok", false], ["anthropic", "Ready", "ok", false], ["openai", "Disabled", "off", true],
-      ["openai", "No working key", "warn", false], ["openai", "No working key", "warn", false], ["openai", "No working key", "warn", false], ["openai", "Ready", "ok", false], ["claude_agent", "Not signed in", "warn", false],
-    ]);
-    const [fixture, agent, local, off, , , , , lapsed] = cards as [Element, Element, Element, Element, Element, Element, Element, Element, Element];
-    expect([facts(fixture), facts(agent), facts(local), facts(off), facts(lapsed)]).toEqual([
-      [["Uses", "The first key that works, in this order"], ["Model discovery", `2 models (1 hidden), refreshed ${formatTime(FETCHED)}`], ["Ignored models", "vendor/*"]],
-      [["Uses", "Only work"], ["Right now", "pinned to work"], ["Model discovery", "On, not refreshed yet"]],
-      [["Uses", "No key"], ["Model discovery", "Off"]],
-      [["Uses", "The first key that works, in this order"], ["Model discovery", "On, not refreshed yet"]],
-      [["Uses", "A login with room, preferring the week that resets soonest"], ["Model discovery", "Off"]],
-    ]);
-    expect(cards.map(listName)).toEqual(["fixture keys", "claude_agent logins", null, "off keys", "missing keys", "rejected keys", "idle keys", "credit keys", "lapsed logins"]);
-    expect([footer(fixture), footer(agent), footer(local), footer(off), footer(lapsed)]).toEqual([
-      ["Add key", "Show models", "Refresh models"], ["Sign in a login", "Show models", "Refresh models"], ["Show models"], ["Add key", "Show models"], ["Sign in a login", "Show models"],
-    ]);
-
-    expect([
-      shown(row(fixture, "default")), shown(row(fixture, "spare")), shown(row(agent, "work")), shown(row(agent, "home")), shown(row(view.host, "ci")),
-      shown(row(view.host, "bad")), shown(row(view.host, "old")), shown(row(view.host, "parked")), shown(row(view.host, "spent")), shown(row(lapsed, "gone")),
-    ]).toEqual([
+    expect(["default", "spare", "once", "work", "home", "ci", "lost", "blank", "bad", "old", "parked", "spent", "gone"].map((name) => shown(row(view.host, name)))).toEqual([
       [["In use"], ["$FIXTURE_KEY …-key", ""], "Not checked yet", "off", ["Test", "Actions for default"], false],
       [[], ["Saved on the daemon …-key", `${formatCost(1.5)} in the last 30 days, ${formatNumber(1234)} calls · Limit ${formatCost(5)} a month: ${formatCost(1.5)} spent · Checked ${formatTime(CHECKED)}`], "Works", "ok", ["Test", "Actions for spare"], false],
+      [[], ["Saved on the daemon …-key", `${formatCost(0.25)} in the last 30 days, 1 call`], "Works", "ok", ["Test", "Actions for once"], false],
       [["In use", "Pinned"], ["Claude login · pro", `Session 27%, resets ${formatTime(RESETS)}`, "Week 84%, limit 90%, reached", ""], "Works", "ok", ["Check", "Actions for work"], false],
-      [["Disabled"], ["Claude login · home@example.com", ""], "At a limit", "warn", ["Check", "Actions for home"], true],
-      [[], ["$CI_KEY", "CI_KEY is not set on the daemon", ""], "Missing", "warn", ["Test", "Actions for ci"], false],
+      [["Turned off"], ["Claude login · home@example.com", ""], "At a limit", "warn", ["Check", "Actions for home"], true],
+      [[], ["CI_KEY is not set on the daemon", ""], "Missing", "warn", ["Test", "Actions for ci"], false],
+      [[], ["no key saved on the daemon", ""], "Missing", "warn", ["Test", "Actions for lost"], false],
+      [[], ["Saved on the daemon …-key", ""], "Missing", "warn", ["Test", "Actions for blank"], false],
       [[], ["Saved on the daemon …-key", "rejected: HTTP 401", ""], "Rejected", "warn", ["Test", "Actions for bad"], false],
       [[], ["Saved on the daemon …-key", ""], "Rejected", "warn", ["Test", "Actions for old"], false],
-      [["Disabled"], ["Saved on the daemon …-key", ""], "Works", "ok", ["Test", "Actions for parked"], true],
+      [["Turned off"], ["Saved on the daemon …-key", ""], "Works", "ok", ["Test", "Actions for parked"], true],
       [[], ["Saved on the daemon …-key", "out of credit", `Limit ${formatCost(5)} a day: ${formatCost(5)} spent, at the limit`], "Over quota", "warn", ["Test", "Actions for spent"], false],
       [[], ["Claude login", "the saved sign-in expired", ""], "Signed out", "warn", ["Sign in", "Actions for gone"], false],
     ]);
     await view.unmount();
+  });
+
+  test("an empty list says so, and the page's own buttons add a provider once the presets are in and fetch every model list", async () => {
+    providers = [];
+    const toasts = await toastSpy();
+    serve({ provider_presets: () => HOLD, refresh_all_provider_models: () => HOLD });
+    const view = await page();
+    expect([empty(view.host), sections(view.host), pageActions(view.host), dialog(view.host)]).toEqual(["No providers yet. Add one to start choosing its models.", [], [["Add provider", true]], null]);
+    await release("provider_presets", { presets: [{ name: "openrouter", sdk: "openai", base_url: "https://openrouter.ai/api/v1", api_key_env: "OPENROUTER_API_KEY", discover: true, configured: false, credential_kind: "api_key" }], sdks: ["openai"] });
+    expect(pageActions(view.host)).toEqual([["Add provider", false]]);
+    await click(button(view.host, "Add provider"));
+    expect(dialogTitle(view.host)).toBe("Add provider");
+    await click(button(dialog(view.host) ?? view.host, "Cancel"));
+    expect(dialog(view.host)).toBeNull();
+    await view.unmount();
+
+    for (const shelf of [[provider("plain")], [provider("plain"), provider("off", { enabled: false, discovery_enabled: true })]]) {
+      providers = shelf;
+      const quiet = await page();
+      await release("provider_presets", { presets: [], sdks: ["openai"] });
+      expect([pageActions(quiet.host), empty(quiet.host)]).toEqual([[["Add provider", false]], null]);
+      await quiet.unmount();
+    }
+
+    providers = [provider("fixture", { discovery_enabled: true }), provider("broken", { discovery_enabled: true })];
+    const view2 = await page();
+    await release("provider_presets", { presets: [], sdks: ["openai"] });
+    expect(pageActions(view2.host)).toEqual([["Add provider", false], ["Fetch all model lists", false]]);
+    const ok = (name: string) => ({ provider: name, ok: true, model_count: 2, fetched_at: FETCHED, cache_path: "/srv/shore/models.json" });
+    for (const [results, toast] of [
+      [[ok("fixture"), ok("broken")], ["Fetched the model lists from fixture, broken", "info"]],
+      [[ok("fixture"), { provider: "broken", ok: false, error: "HTTP 500" }], ["Couldn’t fetch the model list from broken (HTTP 500)", "error"]],
+    ] as const) {
+      const listed = lists();
+      await click(button(view2.host, "Fetch all model lists"));
+      expect(pageActions(view2.host)).toEqual([["Add provider", false], ["Fetching…", true]]);
+      await release("refresh_all_provider_models", { results, skipped: [] });
+      expect([pageActions(view2.host), lists() - listed, toasts().at(-1)]).toEqual([[["Add provider", false], ["Fetch all model lists", false]], 1, [...toast]]);
+    }
+    await view2.unmount();
   });
 
   test("a key's menu pins, unpins, reorders, disables and enables it, and opens its limit, rename, replace and remove dialogs", async () => {
@@ -193,9 +282,9 @@ describe("the providers page", () => {
     const fixture = card(view.host, "fixture");
     const [first, second, third] = ["first", "second", "third"].map((name) => row(fixture, name)) as [Element, Element, Element];
     expect([await menu(first, "first"), await menu(second, "second"), await menu(third, "third")]).toEqual([
-      [["Use only this key", null, false, false], ["Move up", null, true, false], ["Move down", null, false, false], "—", ["Disable", null, false, false], ["Set a spending limit…", null, false, false], ["Rename…", null, false, false], "—", ["Remove…", null, false, true]],
-      [["Pick keys automatically", "First that works, in order", false, false], ["Move up", null, false, false], ["Move down", null, false, false], "—", ["Disable", null, false, false], ["Change spending limit…", null, false, false], ["Rename…", null, false, false], ["Replace key…", null, false, false], "—", ["Remove…", null, false, true]],
-      [["Use only this key", null, true, false], ["Move up", null, false, false], ["Move down", null, true, false], "—", ["Enable", null, false, false], ["Set a spending limit…", null, false, false], ["Rename…", null, false, false], ["Replace key…", null, false, false], "—", ["Remove…", null, false, true]],
+      [["Use only this key", null, false, false], ["Move up", null, true, false], ["Move down", null, false, false], "—", ["Turn off", null, false, false], ["Set a spending limit…", null, false, false], ["Rename…", null, false, false], "—", ["Remove…", null, false, true]],
+      [["Pick keys automatically", "First that works, in order", false, false], ["Move up", null, false, false], ["Move down", null, false, false], "—", ["Turn off", null, false, false], ["Change spending limit…", null, false, false], ["Rename…", null, false, false], ["Replace key…", null, false, false], "—", ["Remove…", null, false, true]],
+      [["Use only this key", null, true, false], ["Move up", null, false, false], ["Move down", null, true, false], "—", ["Turn on", null, false, false], ["Set a spending limit…", null, false, false], ["Rename…", null, false, false], ["Replace key…", null, false, false], "—", ["Remove…", null, false, true]],
     ]);
 
     const since = app.socket().sent.length;
@@ -204,8 +293,8 @@ describe("the providers page", () => {
     await choose(second, "second", "Pick keys automatically");
     await choose(first, "first", "Move down");
     await choose(third, "third", "Move up");
-    await choose(second, "second", "Disable");
-    await choose(third, "third", "Enable");
+    await choose(second, "second", "Turn off");
+    await choose(third, "third", "Turn on");
     expect([named(since, "select_credential"), named(since, "order_credentials"), named(since, "update_credential")]).toEqual([
       [{ provider: "fixture", credential: "first" }, { provider: "fixture", credential: null }],
       [{ provider: "fixture", order: ["second", "first", "third"] }, { provider: "fixture", order: ["first", "third", "second"] }],
@@ -264,7 +353,7 @@ describe("the providers page", () => {
     const view = await page();
     const agent = card(view.host, "claude_agent");
     const [work, home, spare, gone, subscription] = ["work", "home", "spare", "gone", "subscription"].map((name) => row(agent, name)) as [Element, Element, Element, Element, Element];
-    const end = (enabled: boolean): MenuEntry[] => ["—", [enabled ? "Disable" : "Enable", null, false, false]];
+    const end = (enabled: boolean): MenuEntry[] => ["—", [enabled ? "Turn off" : "Turn on", null, false, false]];
     const tail: MenuEntry[] = ["—", ["Remove…", null, false, true]];
     expect([await menu(work, "work"), await menu(home, "home"), await menu(spare, "spare"), await menu(gone, "gone"), await menu(subscription, "subscription")]).toEqual([
       [["Pick logins automatically", "One with room, whose week resets soonest", false, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ["Rename…", null, false, false], ...end(true), ...tail],
@@ -278,8 +367,8 @@ describe("the providers page", () => {
     const listed = lists();
     await choose(work, "work", "Pick logins automatically");
     await choose(home, "home", "Use only this login");
-    await choose(home, "home", "Disable");
-    await choose(spare, "spare", "Enable");
+    await choose(home, "home", "Turn off");
+    await choose(spare, "spare", "Turn on");
     await click(button(home, "Check"));
     await settle();
     expect([named(since, "select_credential"), named(since, "update_credential"), named(since, "test_credential"), lists() - listed, toasts()]).toEqual([
@@ -337,23 +426,24 @@ describe("the providers page", () => {
 
     const since = app.socket().sent.length;
     let listed = lists();
-    await click(button(fixture, "Refresh models"));
+    await click(button(fixture, "Fetch the model list"));
     await settle();
     expect([named(since, "refresh_provider_models"), lists() - listed, toasts().at(-1)]).toEqual([[{ provider: "fixture" }], 1, ["Found 7 models on fixture", "info"]]);
     refreshing = true;
-    await click(button(fixture, "Refresh models"));
-    expect(button(fixture, "Refreshing…").disabled).toBe(true);
+    await click(button(fixture, "Fetch the model list"));
+    expect(button(fixture, "Fetching…").disabled).toBe(true);
     await release("refresh_provider_models", { provider: "fixture", model_count: 8, fetched_at: FETCHED, cache_path: "/srv/shore/models.json" });
-    expect([button(fixture, "Refresh models").disabled, toasts().at(-1)]).toEqual([false, ["Found 8 models on fixture", "info"]]);
+    expect([button(fixture, "Fetch the model list").disabled, toasts().at(-1)]).toEqual([false, ["Found 8 models on fixture", "info"]]);
 
     expect([await menu(fixture, "fixture"), await menu(off, "off")]).toEqual([
-      [["Settings…", null, false, false], ["Disable", null, false, false], "—", ["Remove…", null, false, true]],
-      [["Settings…", null, false, false], ["Enable", null, false, false], "—", ["Remove…", null, false, true]],
+      [["Settings…", null, false, false], ["Turn off", null, false, false], "—", ["Remove…", null, false, true]],
+      [["Settings…", null, false, false], "—", ["Remove…", null, false, true]],
     ]);
     await click(document.body);
     listed = lists();
-    await choose(agent, "claude_agent", "Disable");
-    await choose(off, "off", "Enable");
+    await choose(agent, "claude_agent", "Turn off");
+    await click(button(off, "Turn on"));
+    await settle();
     expect([named(since, "update_provider"), lists() - listed, toasts().slice(-2)]).toEqual([
       [{ provider: "claude_agent", enabled: false }, { provider: "off", enabled: true }], 2, [["claude_agent off", "info"], ["off on", "info"]],
     ]);
@@ -362,7 +452,7 @@ describe("the providers page", () => {
     expect(dialogTitle(view.host)).toBe("claude_agent settings");
     await click(button(dialog(view.host) ?? view.host, "Cancel"));
     expect(dialog(view.host)).toBeNull();
-    for (const [part, label, title] of [[agent, "Sign in a login", "Sign in a Claude login"], [off, "Add key", "Add a key to off"]] as const) {
+    for (const [part, label, title] of [[agent, "Sign in a login", "Sign in a Claude login"], [fixture, "Add key", "Add a key to fixture"]] as const) {
       await click(button(part, label));
       expect(dialogTitle(view.host)).toBe(title);
       await click(button(dialog(view.host) ?? view.host, "Cancel"));
