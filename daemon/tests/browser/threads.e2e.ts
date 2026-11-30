@@ -150,7 +150,7 @@ test("another character's unread replies and threads marked for later count on i
   await signIn(page);
   await createCharacter(page, "kestrel");
   await createThread(page, "kestrel", "quiet");
-  await page.keyboard.press("Control+Shift+L");
+  await page.keyboard.press("ControlOrMeta+Shift+L");
   await expect(page.locator(".sidebar-threads .thread-row", { has: page.getByText("quiet", { exact: true }) }).locator(".sidebar-later")).toBeVisible();
   await createCharacter(page, "wren");
   await expect(page).toHaveTitle("main · wren");

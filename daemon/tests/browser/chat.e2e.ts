@@ -251,7 +251,7 @@ test("vim mode edits with vim keys, keeps the draft over a reload, attaches past
   await createCharacter(page, "vesper");
   await page.evaluate("location.hash = '#settings/keyboard'");
   await page.getByRole("switch", { name: "Vim mode", exact: true }).click();
-  await expect(page.getByText("Switch to normal mode (Stop ends a response)")).toBeVisible();
+  await expect(page.getByText("Stop a response, or move focus to the thread, in insert mode (Esc itself switches to normal mode)", { exact: true })).toBeVisible();
   await page.evaluate("location.hash = ''");
   const box = page.getByRole("textbox", { name: "Message", exact: true }).and(page.locator("[contenteditable]"));
   await expect(box).toBeFocused();
@@ -307,7 +307,7 @@ test("compacting from the palette starts on Enter and archives all but the turns
   await send(page, "Archive this turn");
   await send(page, "Keep the recent turn");
 
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.getByLabel("Search commands").fill("Compact context");
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Compact context" });
