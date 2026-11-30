@@ -455,7 +455,7 @@ test("the daily sweep's timer doesn't keep the daemon alive, and stopping releas
     const timer = set.mock.results[index]?.value as ReturnType<typeof setInterval>;
     expect(timer.hasRef()).toBe(false);
     const stopped = sweeping.stop();
-    expect(cleared).toHaveBeenCalledWith(timer);
+    expect(cleared.mock.calls.some(([handle]) => handle === timer), "the sweep's own timer is the one stopped").toBe(true);
     await stopped;
     await gate.withSnapshot(async () => {});
   } finally {

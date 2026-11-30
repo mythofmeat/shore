@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,11 +19,23 @@ for (const tool of ["kwin_wayland", "dbus-run-session"]) {
   process.exit(1);
 }
 
+async function endLeftovers(marker: string): Promise<void> {
+  const pids = (await readdir("/proc").catch(() => [])).filter((entry) => /^\d+$/.test(entry));
+  await Promise.all(pids.map(async (pid) => {
+    const environment = await readFile(join("/proc", pid, "environ"), "utf8").catch(() => "");
+    if (!environment.split("\0").includes(marker)) return;
+    try {
+      process.kill(Number(pid), "SIGKILL");
+    } catch {}
+  }));
+}
+
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const home = await mkdtemp(join(tmpdir(), "shore-desktop-e2e-"));
 const display = `shore-desktop-e2e-${String(process.pid)}`;
 const status = join(home, "status");
 const session = join(home, "session.sh");
+const kwinLog = join(home, "kwin.log");
 try {
   await Promise.all(["config", "data", "cache", "state"].map((name) => mkdir(join(home, name))));
   const playwright = [PLAYWRIGHT, "test", ...process.argv.slice(2)].map(quote).join(" ");
@@ -36,7 +48,7 @@ try {
       ...process.env, DISPLAY: "", WAYLAND_DISPLAY: display, SHORE_DESKTOP_E2E_DISPLAY: display,
       XDG_CONFIG_HOME: join(home, "config"), XDG_DATA_HOME: join(home, "data"), XDG_CACHE_HOME: join(home, "cache"), XDG_STATE_HOME: join(home, "state"),
     },
-    stdout: "inherit", stderr: "pipe", detached: true,
+    stdout: "inherit", stderr: Bun.file(kwinLog), detached: true,
   });
   const endSession = () => {
     try {
@@ -44,10 +56,10 @@ try {
     } catch {}
   };
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, endSession);
-  const output = new Response(kwin.stderr).text();
   const code = await kwin.exited;
   endSession();
-  const log = await output;
+  await endLeftovers(`SHORE_DESKTOP_E2E_DISPLAY=${display}`);
+  const log = await readFile(kwinLog, "utf8").catch(() => "");
   const result = await readFile(status, "utf8").then((text) => Number(text.trim()), () => undefined);
   if (result === undefined) console.error(`KWin exited (${String(code)}) before the journeys finished:\n${log.slice(-4000)}`);
   process.exitCode = result ?? 1;
