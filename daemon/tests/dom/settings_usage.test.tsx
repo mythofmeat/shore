@@ -23,11 +23,30 @@ const summary = (extra: Record<string, unknown> = {}) => ({
 });
 const totals = { call_count: 1234, total_input: 1, total_output: 2, total_cache_read: 3, total_cache_write: 4, total_cost: 0.5 };
 
+function serve(reports: { summary?: () => unknown; grouped?: (args: Record<string, unknown>) => unknown; anomalies?: () => unknown; exported?: (args: Record<string, unknown>) => unknown } = {}) {
+  app.answer((request) => {
+    if (request["name"] !== "usage") return undefined;
+    const args = request["args"] as Record<string, unknown>;
+    if (args["export_csv"] === true || args["export_tsv"] === true) return reports.exported?.(args) ?? HOLD;
+    if (args["anomalies"] === true) return reports.anomalies?.() ?? HOLD;
+    if (args["group_by"] !== undefined) return reports.grouped?.(args) ?? { mode: "summary_by", dimension: args["group_by"], period: "day", summary: [] };
+    return reports.summary?.() ?? summary();
+  });
+}
+
 async function page() {
   const { UsagePage } = await import("../../src/browser/settings/Usage.tsx");
   const view = await mount(<UsagePage state={app.state().workspace.getSnapshot()} />);
   await settle();
-  return view;
+  const section = (title: string) => [...view.host.querySelectorAll(".settings-section")].find((each) => each.querySelector("h2")?.textContent === title);
+  return {
+    ...view,
+    section,
+    titles: () => [...view.host.querySelectorAll(".settings-section h2")].map((title) => title.textContent),
+    lines: () => [...(section("Worth a look")?.querySelectorAll(".diagnosis p") ?? [])].map((line) => line.textContent),
+    stats: () => [...view.host.querySelectorAll(".usage-totals .stat")].map((stat) => [stat.querySelector(".stat-label")?.textContent, stat.querySelector(".stat-value")?.textContent]),
+    options: (label: string) => [...view.host.querySelectorAll(`select[aria-label='${label}'] option`)].map((option) => [option.getAttribute("value"), option.textContent]),
+  };
 }
 
 async function formats() {
@@ -35,152 +54,187 @@ async function formats() {
   return { cost: formatCost, time: formatTime };
 }
 
-const table = (root: ParentNode) => ({
-  head: [...root.querySelectorAll("thead th")].map((cell) => [cell.textContent, cell.className]),
-  rows: [...root.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("td")].map((cell) => [cell.textContent, cell.className])),
-  empty: root.querySelector(".table-wrap .settings-empty")?.textContent ?? null,
+const table = (root: ParentNode | undefined) => ({
+  head: [...(root?.querySelectorAll("thead th") ?? [])].map((cell) => [cell.textContent, cell.className]),
+  rows: [...(root?.querySelectorAll("tbody tr") ?? [])].map((row) => [...row.querySelectorAll("td")].map((cell) => [cell.textContent, cell.className])),
+  empty: root?.querySelector(".table-wrap .settings-empty")?.textContent ?? null,
 });
-const bars = (root: ParentNode) => [...root.querySelectorAll(".budgets .budget")].map((item) => ({
+const bars = (root: ParentNode | undefined) => [...(root?.querySelectorAll(".budgets .budget") ?? [])].map((item) => ({
   head: [...item.querySelectorAll(".budget-head > span")].map((part) => part.textContent),
   tracks: [...item.querySelectorAll("[role=progressbar]")].map((track) => [track.className, track.getAttribute("aria-label"), track.getAttribute("aria-valuemin"), track.getAttribute("aria-valuemax"), track.getAttribute("aria-valuenow"), track.querySelector("span")?.style.width, track.getAttribute("title")]),
   notes: [...item.querySelectorAll(".setting-description")].map((note) => note.textContent),
 }));
-const facts = (root: ParentNode) => [...root.querySelectorAll(".usage-facts .kv-row")].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent]);
 const usageArgs = (since: number) => app.sent(since).filter((request) => request["name"] === "usage").map((request) => request["args"]);
 
 describe("the usage page", () => {
-  test("a summary lists usage by model with budgets, plan limits, accounts and the facts behind them", async () => {
+  test("the limits come first, each budget, plan limit and account with how much of it is used, whatever the period", async () => {
     const format = await formats();
-    app.answer((request) => request["name"] === "usage" ? summary({
-      summary: [{ provider: "anthropic", model: "opus", ...totals }], period_since: DAY, timezone: "Europe/London", anomaly_count_7d: 3, call_attempts: attempts(0, 1),
+    serve({ summary: () => summary({
       budgets: [budget("daily", { percent_used: 1.006, current_cost: 2.012, over_limit: true, effective_action: "block", status: "over_limit", pace: pace(0.5) }), budget("tiny", { percent_used: 0.004 })],
       claude_plan_limits: plans([limit("five_hour", { percent_used: 1.2, over_limit: true, action: "pause_background", status: "over_limit" }), limit("seven_day", { percent_used: 0.004, resets_at: null })], [
         account("work", { in_use: true, email: "a@b.c", subscription_type: "max", state: "limited", detail: "5-hour window full", login_command: "claude login",
           windows: [{ window: "five_hour", percent_used: 1.5, resets_at: DAY }, { window: "seven_day", percent_used: 0.004, resets_at: null }] }),
         account("home", { email: "home", state: "unknown", detail: "never checked", windows: [{ window: "seven_day", percent_used: 0.25, resets_at: null }] }),
       ]),
-      cost_sources: [{ cost_source: "catalog", calls: 10, unpriced_calls: 0, total_cost: 1.5 }, { cost_source: "estimate", calls: 2, unpriced_calls: 1, total_cost: 0 }],
-      cache_health: [{ character: "ada", state: "warm", streak: 1 }, { character: "bo", state: "cold", streak: 2 }],
-      rate_limits: [{ host: "api.example", observed_at: DAY, requests_remaining: 40, requests_limit: 50, resets_at: DAY }, { host: "other", observed_at: DAY, requests_remaining: 5 }, { host: "quiet", observed_at: DAY }],
-    }) : undefined);
+    }) });
     const view = await page();
-    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Token usage and costs recorded by the daemon’s ledger.");
-    const number = "number";
-    expect(table(view.host)).toEqual({
-      head: [["Provider", ""], ["Model", ""], ["Calls", number], ["Input", number], ["Output", number], ["Cache read", number], ["Cache write", number], ["Cost", number]],
-      rows: [[["anthropic", ""], ["opus", ""], [(1234).toLocaleString(), number], ["1", number], ["2", number], ["3", number], ["4", number], [format.cost(0.5), number]]],
-      empty: null,
-    });
+    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("What the daemon has spent on models, and how close it is to each limit. The costs come from the daemon’s record of every call.");
+    expect(view.titles()).toEqual(["Limits", "Spending", "Worth a look", "In the chat"]);
+    expect(view.section("Limits")?.querySelector(".settings-description")?.textContent).toBe("How much of each limit is used. Each has its own window, whatever the period below.");
     const resets = format.time(DAY);
     const track = (name: string, valueNow: string, width: string, kind = "ok", title: string | null = null) => [`budget-track ${kind}`, name, "0", "100", valueNow, width, title];
-    expect(bars(view.host)).toEqual([
-      { head: ["daily", `${format.cost(2.012)} of ${format.cost(2)}`], tracks: [track("daily budget", "100", "100%", "over_limit")], notes: [`101% used · day · resets ${resets} · over limit (block) · pace 50%`] },
-      { head: ["tiny", `${format.cost(0.5)} of ${format.cost(2)}`], tracks: [track("tiny budget", "0", "0.4%")], notes: [`0% used · day · resets ${resets}`] },
+    expect(bars(view.section("Limits"))).toEqual([
       { head: ["Claude 5-hour limit", "120% of the plan"], tracks: [track("Claude 5-hour limit", "100", "100%", "over_limit")], notes: [`resets ${resets} · past its 90% limit, so it pauses background work`] },
       { head: ["Claude weekly limit", "0% of the plan"], tracks: [track("Claude weekly limit", "0", "0.4%")], notes: ["no reset reported"] },
       { head: ["work (in use)", "a@b.c · max"], tracks: [track("work Claude 5-hour limit", "100", "100%", "over_limit", `Claude 5-hour limit: 100%, resets ${resets}`), track("work Claude weekly limit", "0", "0.4%", "over_limit", "Claude weekly limit: 0%")], notes: ["at a limit: 5-hour window full", "Sign in with claude login"] },
       { head: ["home", ""], tracks: [track("home Claude weekly limit", "25", "25%", "ok", "Claude weekly limit: 25%")], notes: ["not checked: never checked"] },
+      { head: ["daily", `${format.cost(2.012)} of ${format.cost(2)}`], tracks: [track("daily budget", "100", "100%", "over_limit")], notes: [`101% used · day · resets ${resets} · over limit (block) · pace 50%`] },
+      { head: ["tiny", `${format.cost(0.5)} of ${format.cost(2)}`], tracks: [track("tiny budget", "0", "0.4%")], notes: [`0% used · day · resets ${resets}`] },
     ]);
-    expect(facts(view.host)).toEqual([
-      ["Period", `day since ${resets} (Europe/London)`],
-      ["Anomalies (7 days)", "3"],
-      ["Unresolved calls", `0 pending, 1 unresolved, up to ${format.cost(0.25)} at risk`],
-      ["Cost source: catalog", `10 calls, ${format.cost(1.5)}`],
-      ["Cost source: estimate", `2 calls (1 unpriced), ${format.cost(0)}`],
-      ["Prompt cache: ada", "warm"],
-      ["Prompt cache: bo", "cold (2 in a row)"],
-      ["Rate limit: api.example", `40/50 requests, resets ${resets}`],
-      ["Rate limit: other", "5/? requests"],
-      ["Rate limit: quiet", ""],
-    ]);
+    expect(view.section("Limits")?.querySelector(".settings-empty")).toBeNull();
   });
 
-  test("a quiet summary says nothing was recorded and shows unresolved calls only when there are some", async () => {
-    const answers = [summary({ call_attempts: attempts(0, 0) }), summary({ call_attempts: attempts(2, 2) }), summary({ call_attempts: attempts(1, 0), period: "week" })];
-    app.answer((request) => request["name"] === "usage" ? answers.shift() : undefined);
+  test("with no limits set the page says how to set one, and a plan limit or a budget alone shows on its own", async () => {
+    const answers = [summary(), summary({ claude_plan_limits: plans([limit("seven_day")]) }), summary({ budgets: [budget("daily")] })];
+    for (const [heads, empty] of [[[], "No spending limits are set. Add a [[budgets]] section to the configuration to cap what is spent."], [["Claude weekly limit"], null], [["daily"], null]] as const) {
+      const next = answers.shift();
+      serve({ summary: () => next });
+      const view = await page();
+      expect([bars(view.section("Limits")).map((bar) => bar.head[0]), view.section("Limits")?.querySelector(".settings-empty")?.textContent ?? null]).toEqual([[...heads], empty]);
+      await view.unmount();
+    }
+  });
+
+  test("spending adds up the period's cost and calls, says when the period began, and splits them as chosen", async () => {
+    const format = await formats();
+    serve({
+      summary: () => summary({ summary: [{ provider: "anthropic", model: "opus", ...totals }, { provider: "openai", model: "gpt", ...totals, call_count: 6, total_cost: 0.25 }], period_since: DAY, timezone: "Europe/London" }),
+      grouped: (args) => ({ mode: "summary_by", dimension: args["group_by"], period: "day", summary: args["group_by"] === "model" ? [{ group: "anthropic opus", ...totals }] : [] }),
+    });
     const view = await page();
-    expect([table(view.host).empty, view.host.querySelector(".budgets"), facts(view.host).map(([name]) => name)]).toEqual(["No usage recorded for this period.", null, ["Period", "Anomalies (7 days)"]]);
-    expect(facts(view.host)[0]).toEqual(["Period", "day (UTC)"]);
-    await type(view.host.querySelector("select[aria-label=Period]"), "today");
+    expect(view.stats()).toEqual([["Spent", format.cost(0.75)], ["Calls", (1240).toLocaleString()]]);
+    expect(view.section("Spending")?.querySelector(":scope > .settings-description")?.textContent).toBe(`Since ${format.time(DAY)} (Europe/London time).`);
+    const number = "number";
+    expect(table(view.section("Spending"))).toEqual({
+      head: [["Model", ""], ["Calls", number], ["Cost", number], ["Input", number], ["Output", number], ["Cache read", number], ["Cache write", number]],
+      rows: [[["anthropic opus", ""], [(1234).toLocaleString(), number], [format.cost(0.5), number], ["1", number], ["2", number], ["3", number], ["4", number]]],
+      empty: null,
+    });
+    expect(view.options("Split by")).toEqual([
+      ["model", "By model"], ["provider", "By provider"], ["call_type", "By what it was for"], ["kind", "By kind of call"], ["api_key", "By API key"], ["trigger", "By wake trigger"], ["cost_source", "By where the price came from"],
+    ]);
+    await type(view.host.querySelector("select[aria-label='Split by']"), "trigger");
     await settle();
-    expect(facts(view.host)[2]?.[0]).toBe("Unresolved calls");
-    await type(view.host.querySelector("select[aria-label=Period]"), "week");
-    await settle();
-    expect(facts(view.host).map(([name]) => name)).toEqual(["Period", "Anomalies (7 days)", "Unresolved calls"]);
+    const split = table(view.section("Spending"));
+    expect([split.head[0], split.rows, split.empty]).toEqual([["Wake trigger", ""], [], "No usage recorded for this period."]);
+    const quiet = await (async () => { await view.unmount(); serve(); return await page(); })();
+    expect([quiet.stats(), quiet.section("Spending")?.querySelector(":scope > .settings-description")]).toEqual([[["Spent", format.cost(0)], ["Calls", "0"]], null]);
   });
 
-  test("each kind of report asks with its own arguments, as do the period and the filters", async () => {
+  test("the period starts at the budget window when there is one, and otherwise at today, without saying today twice", async () => {
+    serve({ summary: () => summary({ period: "budget" }) });
+    const windowed = await page();
+    expect(windowed.options("Period")).toEqual([["", "This budget window"], ["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]]);
+    await windowed.unmount();
+    serve({ summary: () => summary({ period: "today" }) });
+    const daily = await page();
+    expect(daily.options("Period")).toEqual([["", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]]);
+  });
+
+  test("the period, the split and each filter ask again with their own arguments", async () => {
     const before = app.socket().sent.length;
     app.answer((request) => request["name"] === "usage" ? HOLD : undefined);
     const view = await page();
-    const checked = () => ["Summary", "Breakdown", "Budgets", "Anomalies"].map((name) => button(view.host, name).getAttribute("aria-checked"));
-    expect([checked(), view.host.querySelector("select[aria-label='Group by']"), view.host.querySelector(".settings-empty [role=status]") !== null]).toEqual([["true", "false", "false", "false"], null, true]);
-    await click(button(view.host, "Breakdown"));
-    expect(checked()).toEqual(["false", "true", "false", "false"]);
-    expect([...view.host.querySelectorAll("select[aria-label='Group by'] option")].map((option) => [option.getAttribute("value"), option.textContent])).toEqual([
-      ["model", "By model"], ["provider", "By provider"], ["call_type", "By call type"], ["kind", "By kind"], ["api_key", "By api key"], ["cost_source", "By cost source"], ["trigger", "By trigger"],
-    ]);
-    await type(view.host.querySelector("select[aria-label='Group by']"), "call_type");
-    await click(button(view.host, "Budgets"));
-    await click(button(view.host, "Anomalies"));
-    await click(button(view.host, "Summary"));
-    expect([...view.host.querySelectorAll("select[aria-label=Period] option")].map((option) => [option.getAttribute("value"), option.textContent])).toEqual([
-      ["", "Current budget window"], ["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"],
-    ]);
+    expect(view.host.querySelectorAll(".settings-empty [role=status]").length, "both reports are on their way").toBe(2);
     await type(view.host.querySelector("select[aria-label=Period]"), "30d");
+    await type(view.host.querySelector("select[aria-label='Split by']"), "call_type");
     const filter = (name: string) => [...view.host.querySelectorAll(".filter-grid label")].find((label) => label.querySelector("span")?.textContent === name)?.querySelector("input");
-    expect([...view.host.querySelectorAll(".filter-grid label span")].map((label) => label.textContent)).toEqual(["Provider", "Model", "API key", "Call type", "Character"]);
+    expect([view.host.querySelector(".usage-filters summary")?.textContent, [...view.host.querySelectorAll(".filter-grid label span")].map((label) => label.textContent)]).toEqual(["Only calls that match", ["Provider", "Model", "API key", "Call type", "Character"]]);
     await type(filter("Provider"), "  anthropic ");
     await type(filter("Model"), "   ");
     await type(filter("API key"), "main");
     await type(filter("Call type"), "chat");
     await type(filter("Character"), "ada");
     await settle();
+    const filtered = { last: "30d", provider: "anthropic", api_key: "main", call_type: "chat", character: "ada" };
     expect(usageArgs(before)).toEqual([
-      {}, { group_by: "model" }, { group_by: "call_type" }, { budget: true }, { anomalies: true }, {}, { last: "30d" },
-      { last: "30d", provider: "anthropic" }, { last: "30d", provider: "anthropic", api_key: "main" }, { last: "30d", provider: "anthropic", api_key: "main", call_type: "chat" },
-      { last: "30d", provider: "anthropic", api_key: "main", call_type: "chat", character: "ada" },
+      {}, { group_by: "model" },
+      { last: "30d" }, { last: "30d", group_by: "model" },
+      { last: "30d", group_by: "call_type" },
+      { last: "30d", provider: "anthropic" }, { last: "30d", provider: "anthropic", group_by: "call_type" },
+      { last: "30d", provider: "anthropic", api_key: "main" }, { last: "30d", provider: "anthropic", api_key: "main", group_by: "call_type" },
+      { last: "30d", provider: "anthropic", api_key: "main", call_type: "chat" }, { last: "30d", provider: "anthropic", api_key: "main", call_type: "chat", group_by: "call_type" },
+      filtered, { ...filtered, group_by: "call_type" },
     ]);
   });
 
-  test("breakdowns, anomalies, budgets and exports each show their own report", async () => {
+  test("worth a look says which calls cost more than they should have, which may be missing from the costs, which caches stay cold, and how much each rate limit allows", async () => {
     const format = await formats();
-    const answers: unknown[] = [
-      { mode: "summary_by", dimension: "call_type", period: "day", summary: [{ group: "chat", ...totals }] },
-      { mode: "anomalies", anomalies: [{ ts: DAY, character: "ada", model: "opus", call_type: "chat", anomaly: null, cache_read_tokens: 1000, cache_write_tokens: 2 }, { ts: DAY, character: "bo", model: "haiku", call_type: "wake", anomaly: "cache miss", cache_read_tokens: 0, cache_write_tokens: 5 }] },
-      { mode: "budget", timezone: "UTC", budgets: [], call_attempts: attempts(0, 0) },
-      { mode: "budget", timezone: "UTC", budgets: [], call_attempts: attempts(0, 0), claude_plan_limits: plans([limit("seven_day")]) },
-      { mode: "budget", timezone: "UTC", budgets: [budget("daily")], call_attempts: attempts(0, 0) },
-      { mode: "csv", data: "a,b\n1,2" },
-      { mode: "tsv", data: "a\tb" },
-    ];
-    app.answer((request) => request["name"] === "usage" ? answers.shift() : undefined);
+    serve({ summary: () => summary({
+      anomaly_count_7d: 8, anomaly_counts_7d: [["unexpected_write", 1], ["keepalive_miss", 2], ["cold_keepalive", 1], ["keepalive_rewrote", 1], ["keepalive_double_miss", 2], ["odd", 1]].map(([anomaly, calls]) => ({ anomaly, calls, cache_write_tokens: 10 })),
+      call_attempts: attempts(2, 1),
+      cost_sources: [{ cost_source: "catalog", calls: 10, unpriced_calls: 0, total_cost: 1.5 }, { cost_source: "estimate", calls: 2, unpriced_calls: 1, total_cost: 0 }, { cost_source: "guess", calls: 4, unpriced_calls: 3, total_cost: 0 }],
+      cache_health: [{ character: "ada", state: "warm", streak: 5 }, { character: "bo", state: "cold", streak: 2 }, { character: "cy", state: "cold", streak: 1 }],
+      rate_limits: [{ host: "api.example", observed_at: DAY, requests_remaining: 40, requests_limit: 50, resets_at: DAY }, { host: "other", observed_at: DAY, requests_remaining: 5 }, { host: "quiet", observed_at: DAY }],
+    }), anomalies: () => ({ mode: "anomalies", anomalies: [
+      { ts: DAY, character: "ada", model: "opus", call_type: "message", anomaly: "unexpected_write", cache_read_tokens: 1000, cache_write_tokens: 2 },
+      { ts: DAY, character: "bo", model: "haiku", call_type: "wake", anomaly: "strange", cache_read_tokens: 0, cache_write_tokens: 5 },
+      { ts: DAY, character: "bo", model: "haiku", call_type: "keepalive", anomaly: null, cache_read_tokens: 0, cache_write_tokens: 0 },
+    ] }) });
     const view = await page();
-    expect(table(view.host)).toMatchObject({ head: [["Call type", ""], ["Calls", "number"], ["Input", "number"], ["Output", "number"], ["Cache read", "number"], ["Cache write", "number"], ["Cost", "number"]], rows: [[["chat", ""], [(1234).toLocaleString(), "number"], ["1", "number"], ["2", "number"], ["3", "number"], ["4", "number"], [format.cost(0.5), "number"]]] });
-    const period = view.host.querySelector("select[aria-label=Period]");
-    const next = async (value: string) => { await type(period, value); await settle(); };
-    await next("today");
-    expect(table(view.host)).toEqual({
-      head: [["Time", ""], ["Character", ""], ["Model", ""], ["Call type", ""], ["Issue", ""], ["Cache read", "number"], ["Cache write", "number"]],
+    expect(view.section("Worth a look")?.querySelector(".settings-description")?.textContent).toBe("Calls that cost more than they should have, or that these costs may not show.");
+    expect(view.lines()).toEqual([
+      "1 call in the last 7 days wrote the prompt cache again instead of reading it.",
+      "2 calls in the last 7 days found the cache expired while it was being kept warm.",
+      "1 call in the last 7 days kept the cache warm after it had already gone cold.",
+      "1 call in the last 7 days kept the cache warm by writing much of it again.",
+      "2 calls in the last 7 days kept the cache warm and missed it twice in a row.",
+      "1 call in the last 7 days had “odd”.",
+      `3 calls haven’t said how they ended, so up to ${format.cost(0.25)} may be missing from these costs.`,
+      "1 call had no price, so it counts as nothing here.",
+      "3 calls had no price, so they count as nothing here.",
+      "bo’s prompt cache has been cold for 2 calls in a row.",
+      `api.example allows 40 of 50 requests now, until ${format.time(DAY)}.`,
+      "other allows 5 of — requests now.",
+      "quiet allows an unknown number of requests now.",
+    ]);
+    const since = app.socket().sent.length;
+    const more = view.section("Worth a look")?.querySelector<HTMLDetailsElement>("details.usage-anomalies");
+    expect([more?.querySelector("summary")?.textContent, usageArgs(since)]).toEqual(["The calls that cost more", []]);
+    await acting(() => { if (more !== null && more !== undefined) { more.open = true; more.dispatchEvent(new Event("toggle")); } });
+    await settle();
+    expect(usageArgs(since)).toEqual([{ anomalies: true }]);
+    expect(table(more ?? undefined)).toEqual({
+      head: [["When", ""], ["Character", ""], ["Model", ""], ["For", ""], ["What happened", ""], ["Cache read", "number"], ["Cache write", "number"]],
       rows: [
-        [[format.time(DAY), ""], ["ada", ""], ["opus", ""], ["chat", ""], ["—", ""], [(1000).toLocaleString(), "number"], ["2", "number"]],
-        [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["wake", ""], ["cache miss", ""], ["0", "number"], ["5", "number"]],
+        [[format.time(DAY), ""], ["ada", ""], ["opus", ""], ["message", ""], ["wrote the prompt cache again instead of reading it", ""], [(1000).toLocaleString(), "number"], ["2", "number"]],
+        [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["wake", ""], ["strange", ""], ["0", "number"], ["5", "number"]],
+        [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["keepalive", ""], ["—", ""], ["0", "number"], ["0", "number"]],
       ],
       empty: null,
     });
-    await next("week");
-    expect([view.host.querySelector(".settings-section .settings-empty")?.textContent, view.host.querySelector(".budgets")]).toEqual(["No budgets are configured. Add a [[budgets]] section to the daemon configuration.", null]);
-    await next("month");
-    expect([view.host.querySelector(".settings-section .settings-empty"), bars(view.host).map((bar) => bar.head[0])]).toEqual([null, ["Claude weekly limit"]]);
-    await next("7d");
-    expect([view.host.querySelector(".settings-section .settings-empty"), bars(view.host).map((bar) => bar.head[0])]).toEqual([null, ["daily"]]);
-    await next("30d");
-    expect(view.host.querySelector(".settings-section > .settings-description")?.textContent).toBe(`CSV export ready (${(7).toLocaleString()} characters).`);
-    await next("all");
-    expect(view.host.querySelector(".settings-section > .settings-description")?.textContent).toBe("TSV export ready (3 characters).");
   });
 
-  test("exports the report as CSV or TSV without its view, and says when no export came back", async () => {
+  test("worth a look says when nothing is unusual, and hides the costly calls when there were none", async () => {
+    serve({ summary: () => summary({ call_attempts: attempts(1, 0), cost_sources: [{ cost_source: "catalog", calls: 1, unpriced_calls: 0, total_cost: 1 }], cache_health: [{ character: "ada", state: "cold", streak: 1 }] }) });
+    const view = await page();
+    expect([view.lines(), view.section("Worth a look")?.querySelector("details")]).toEqual([[`1 call hasn’t said how it ended, so up to ${(await formats()).cost(0.25)} may be missing from these costs.`], null]);
+    await view.unmount();
+    serve();
+    const calm = await page();
+    expect(calm.lines()).toEqual(["Nothing unusual."]);
+  });
+
+  test("a report that can't be read says why where it would be", async () => {
+    app.answer((request) => {
+      if (request["name"] !== "usage") return undefined;
+      throw new Error((request["args"] as Record<string, unknown>)["group_by"] === undefined ? "no ledger" : "no split");
+    });
+    const view = await page();
+    expect([[...view.host.querySelectorAll("[role=alert]")].map((alert) => alert.textContent), view.titles()]).toEqual([["no ledger", "no split"], ["Spending", "In the chat"]]);
+  });
+
+  test("exports the report as CSV or TSV, and says when no export came back", async () => {
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
     const shown = spyOn(toasts, "show");
     const made = spyOn(URL, "createObjectURL").mockReturnValue("blob:usage");
@@ -189,13 +243,8 @@ describe("the usage page", () => {
     const clicks = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push([this.href, this.download]); });
     app.restores.push(() => { shown.mockRestore(); made.mockRestore(); revoked.mockRestore(); clicks.mockRestore(); });
     let exporting: (args: Record<string, unknown>) => unknown = () => HOLD;
-    app.answer((request) => {
-      if (request["name"] !== "usage") return undefined;
-      const args = request["args"] as Record<string, unknown>;
-      return args["export_csv"] === true || args["export_tsv"] === true ? exporting(args) : summary();
-    });
+    serve({ exported: (args) => exporting(args) });
     const view = await page();
-    await click(button(view.host, "Breakdown"));
     await type(view.host.querySelector("select[aria-label=Period]"), "week");
     await settle();
     const before = app.socket().sent.length;
@@ -211,11 +260,7 @@ describe("the usage page", () => {
     await settle();
     await click(button(view.host, "Export CSV"));
     await settle();
-    expect(usageArgs(before)).toEqual([
-      { last: "week", group_by: null, budget: null, anomalies: null, export_csv: true },
-      { last: "week", group_by: null, budget: null, anomalies: null, export_tsv: true },
-      { last: "week", group_by: null, budget: null, anomalies: null, export_csv: true },
-    ]);
+    expect(usageArgs(before)).toEqual([{ last: "week", export_csv: true }, { last: "week", export_tsv: true }, { last: "week", export_csv: true }]);
     const blobs = await Promise.all(made.mock.calls.map(async ([blob]) => [(blob as Blob).type, await (blob as Blob).text()]));
     expect([blobs, saved]).toEqual([[["text/csv", "a,b"], ["text/tab-separated-values", "a\tb"]], [["blob:usage", "shore-usage.csv"], ["blob:usage", "shore-usage.tsv"]]]);
     expect(shown.mock.calls).toEqual([["The daemon didn’t return an export", "error"]]);
@@ -227,20 +272,17 @@ describe("the usage page", () => {
     const kept = { ...display.getSnapshot().values };
     const shown = spyOn(toasts, "show");
     app.restores.push(() => { shown.mockRestore(); display.change("usage", kept.usage); display.change("budget", kept.budget); });
-    const answers = [summary({ budgets: [budget("daily"), budget("odd:name")] }), { mode: "summary_by", dimension: "model", period: "day", summary: [] }, { mode: "budget", timezone: "UTC", budgets: [budget("weekly")], call_attempts: attempts(0, 0) }];
-    app.answer((request) => request["name"] === "usage" ? answers.shift() : undefined);
+    serve({ summary: () => summary({ budgets: [budget("daily"), budget("odd:name")] }) });
     const view = await page();
     const usage = view.host.querySelector<HTMLSelectElement>("select[aria-label='Usage display']");
     const chosen = view.host.querySelector<HTMLSelectElement>("select[aria-label=Budget]");
     const measure = view.host.querySelector<HTMLSelectElement>("select[aria-label='Budget measure']");
-    const names = () => [...chosen?.querySelectorAll("option") ?? []].map((option) => [option.getAttribute("value"), option.textContent]);
-    expect([...view.host.querySelectorAll(".setting-row .setting-text")].map((row) => [row.querySelector(".setting-label")?.textContent, row.querySelector(".setting-description")?.textContent])).toEqual([
+    expect([...(view.section("In the chat")?.querySelectorAll(".setting-row .setting-text") ?? [])].map((row) => [row.querySelector(".setting-label")?.textContent, row.querySelector(".setting-description")?.textContent])).toEqual([
       ["Usage display", "Show a budget chip in the top bar."], ["Budget focus", "Which budget the chip follows, and whether it tracks the cap or the pace."],
     ]);
-    expect([...view.host.querySelectorAll(".settings-section-head")].map((head) => [head.querySelector("h2")?.textContent, head.querySelector(".settings-description")?.textContent]).at(-1)).toEqual(["In the chat", "Kept by the daemon, so every browser and device shows the same."]);
-    expect([...usage?.querySelectorAll("option") ?? []].map((option) => [option.getAttribute("value"), option.textContent])).toEqual([["off", "Never"], ["warn", "Only near a limit"], ["always", "Always"]]);
-    expect([...measure?.querySelectorAll("option") ?? []].map((option) => [option.getAttribute("value"), option.textContent])).toEqual([["auto", "Whichever is higher"], ["cap", "Spending cap"], ["pace", "Pace"]]);
-    expect([usage?.value, chosen?.value, measure?.value, names()]).toEqual(["off", "", "auto", [["", "Most used"], ["daily", "daily"], ["odd:name", "odd:name"]]]);
+    expect(view.section("In the chat")?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Kept by the daemon, so every browser and device shows the same.");
+    expect([view.options("Usage display"), view.options("Budget measure")]).toEqual([[["off", "Never"], ["warn", "Only near a limit"], ["always", "Always"]], [["auto", "Whichever is higher"], ["cap", "Spending cap"], ["pace", "Pace"]]]);
+    expect([usage?.value, chosen?.value, measure?.value, view.options("Budget")]).toEqual(["off", "", "auto", [["", "Most used"], ["daily", "daily"], ["odd:name", "odd:name"]]]);
     await type(usage, "warn");
     const steps: [HTMLSelectElement | null, string][] = [[chosen, "daily"], [measure, "cap"], [chosen, ""], [measure, "pace"], [chosen, "daily"], [measure, "auto"], [chosen, ""]];
     const seen: string[] = [];
@@ -252,11 +294,9 @@ describe("the usage page", () => {
     expect([chosen?.value, measure?.value]).toEqual(["", "auto"]);
     await type(chosen, "odd:name");
     expect([display.getSnapshot().values.budget, shown.mock.calls]).toEqual(["auto", [["Error: Invalid display preference: budget", "error"]]]);
-    await click(button(view.host, "Breakdown"));
-    await settle();
-    expect(names()).toEqual([["", "Most used"]]);
-    await click(button(view.host, "Budgets"));
-    await settle();
-    expect(names()).toEqual([["", "Most used"], ["weekly", "weekly"]]);
+    await view.unmount();
+    app.answer((request) => request["name"] === "usage" ? HOLD : undefined);
+    const waiting = await page();
+    expect(waiting.options("Budget")).toEqual([["", "Most used"]]);
   });
 });

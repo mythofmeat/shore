@@ -11,7 +11,7 @@ import { FolderDialogs, ThreadDialogs } from "../chat/thread_dialogs.tsx";
 import { FOLDER_DIALOG_EVENT, THREAD_DIALOG_EVENT, type FolderDialogRequest, type ThreadDialogRequest } from "./intents.ts";
 import { Palette } from "./Palette.tsx";
 import { navigate, openSettings, useRoute } from "./route.ts";
-import { adjacent, globalAction, nextUnread } from "./shortcuts.ts";
+import { adjacent, currentBindings, globalAction, nextUnread } from "./shortcuts.ts";
 import { useThreadUrl } from "./thread_url.ts";
 import { laterThread } from "../chat/actions.ts";
 import { perform, useCollapsedFolders, workspace } from "./state.ts";
@@ -56,7 +56,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]") !== null) return;
       const target = event.composedPath()[0];
       const typing = target instanceof Element && target.closest("input, textarea, select, [contenteditable='true']") !== null;
-      const action = globalAction(event, typing);
+      const action = globalAction(event, typing, currentBindings());
       if (action === undefined) return;
       event.preventDefault();
       switch (action) {

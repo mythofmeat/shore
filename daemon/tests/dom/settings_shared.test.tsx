@@ -313,23 +313,6 @@ describe("pages and banners", () => {
     await odd.unmount();
   });
 
-  test("the keyboard page lists the shortcuts as the switches set them, and keeps the switches", async () => {
-    const { KeyboardPage } = await import("../../src/browser/settings/Keyboard.tsx");
-    const { shortcutsFor, keyLabel } = await import("../../src/browser/app/shortcuts.ts");
-    const snapshot = app.state().workspace.getSnapshot();
-    const view = await mount(<KeyboardPage state={snapshot} />);
-    const listed = () => [...view.host.querySelectorAll(".setting-control.keys")].map((keys) => [...keys.querySelectorAll("kbd")].map((key) => key.textContent).join("+"));
-    expect(listed()).toEqual(shortcutsFor(true, false).map((item) => item.keys.map(keyLabel).join("+")));
-    expect([...view.host.querySelectorAll("h2")].map((title) => title.textContent)).toEqual(["Writing messages", "Anywhere", "Message box", "Thread"]);
-    expect(view.host.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Kept by the daemon, so every browser and device shows the same.");
-    expect(view.host.textContent).toContain(`${keyLabel("Mod")}+Enter sends`);
-    await click(view.host.querySelector("[aria-label='Enter sends']"));
-    await click(view.host.querySelector("[aria-label='Vim mode']"));
-    expect(listed()).toEqual(shortcutsFor(false, true).map((item) => item.keys.map(keyLabel).join("+")));
-    expect([localStorage.getItem("shore.enter-sends"), localStorage.getItem("shore.vim-mode")]).toEqual(["false", "true"]);
-    localStorage.clear();
-  });
-
   test("the debug page needs a character, runs each control, and shows its last result", async () => {
     const { DebugPage } = await import("../../src/browser/settings/Debug.tsx");
     const { toasts } = await import("../../src/browser/ui/toast.tsx");

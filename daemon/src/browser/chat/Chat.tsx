@@ -5,8 +5,7 @@ import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { ConnectionBanner } from "../app/banner.tsx";
 import { threadLabel } from "../sidebar/Sidebar.tsx";
-import { conversation, errorText, readMarks, streamReplies, useConversationActive, useWorkspaceValue, workspace } from "../app/state.ts";
-import { toasts } from "../ui/toast.tsx";
+import { readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { holdThread, makeHome, unarchiveThread } from "./actions.ts";
 import { readOnlyThread } from "../sidebar/order.ts";
 import { ContextChip } from "./context_use.tsx";
@@ -34,13 +33,12 @@ function SidebarToggle({ open, mobile, toggle, unread }: { open: boolean; mobile
 function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean }) {
   const [dialog, setDialog] = useState<ConversationDialog | "gallery" | null>(null);
   useEffect(() => {
-    const open = (event: Event) => { const name = (event as CustomEvent<string>).detail; if (["reason", "system", "compact", "gallery"].includes(name)) setDialog(name as ConversationDialog | "gallery"); };
+    const open = (event: Event) => { const name = (event as CustomEvent<string>).detail; if (["take", "system", "compact", "gallery"].includes(name)) setDialog(name as ConversationDialog | "gallery"); };
     addEventListener(CONVERSATION_DIALOG_EVENT, open);
     return () => removeEventListener(CONVERSATION_DIALOG_EVENT, open);
   }, []);
   useLayoutEffect(() => { setDialog(null); }, [state.character, state.thread]);
   const busy = useConversationActive({ character: state.character, thread: state.thread });
-  const hasTurns = useWorkspaceValue((live) => live.messages.some((message) => message.role !== "system"));
   const character = state.characters.find((item) => item.name === state.character);
   const thread = state.threads.find((item) => item.id === state.thread);
   const openingThread = state.threads.find((item) => item.id === state.opening?.thread);
@@ -52,11 +50,6 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chro
     { label: "Images…", icon: "image", onSelect: () => setDialog("gallery") },
     { label: "Compact context…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
     { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", threadId), disabled: !ready },
-    "separator",
-    ...(readOnlyThread(thread) ? [] : [
-      { label: "Another take", icon: "shuffle" as const, onSelect: () => { void conversation.regenerate({ anotherTake: true }, streamReplies()).catch((error: unknown) => toasts.show(errorText(error), "error")); }, disabled: !ready || busy || !hasTurns },
-      { label: "Regenerate with a reason…", icon: "regenerate" as const, onSelect: () => setDialog("reason"), disabled: !ready || busy || !hasTurns },
-    ]),
     "separator",
     ...(thread === undefined ? [] : [laterItem(thread, ready)]),
     ...(thread === undefined || thread.home || readOnlyThread(thread) ? [] : [{ label: "Make home", icon: "home" as const, onSelect: () => { void makeHome(thread); }, disabled: !ready }]),

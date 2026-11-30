@@ -10,6 +10,11 @@ function giveTheEventLoopATimerToSleepOn(): void {
   setInterval(() => {}, LONGEST_TIMER_DELAY_MS);
 }
 
+function readKeysAsOnLinuxWhateverTheMachine(): void {
+  Object.defineProperty(globalThis.navigator, "platform", { value: "Linux x86_64", configurable: true });
+}
+
+readKeysAsOnLinuxWhateverTheMachine();
 process.env["USER"] = "peggy";
 process.env["TMPDIR"] = testRunRoot();
 

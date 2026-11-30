@@ -72,10 +72,12 @@ test("at phone width the diagnostics page puts nested status values under their 
   const configDir = await row(section(page, "Folders"), "Config dir").locator(":scope > dd").textContent();
   if (configDir === null) throw new Error("the folders section shows no config dir");
   await writeFile(join(configDir, "characters/ada/workspace/TRIGGERS.toml"), TRIGGERS);
-  await page.locator(".settings-section").filter({ has: page.getByRole("heading", { name: "Status", exact: true }) }).getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).first().click();
   await select.selectOption("triggers");
   const triggers = section(page, "Triggers");
   await expect(triggers).toContainText('every day at 18:00, wakes ada, "Ask how the day went."');
+  const nextWake = page.locator(".settings-section").filter({ has: page.getByRole("heading", { name: "Next wake", exact: true }) });
+  await expect(nextWake.locator("table").first()).toContainText('every day at 18:00, wakes ada, "Ask how the day went."');
 
   await resize(page, { width: 390, height: 844 });
   expect(await cutWords(triggers)).toEqual([]);

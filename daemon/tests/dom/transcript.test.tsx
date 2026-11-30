@@ -64,7 +64,7 @@ async function transcript(extra: { readOnly?: boolean } = {}) {
     log,
     ids: () => [...view.host.querySelectorAll("article.message[data-msg-id]")].map((row) => row.getAttribute("data-msg-id")),
     last: () => [...view.host.querySelectorAll("article.message.last")].map((row) => row.getAttribute("data-msg-id")),
-    regenerate: () => view.host.querySelector<HTMLButtonElement>("article.message.last [aria-label='Regenerate']"),
+    regenerate: () => view.host.querySelector<HTMLButtonElement>("article.message.last [aria-label='Another take…']"),
   };
 }
 
@@ -164,7 +164,7 @@ test("a reply saved while its stream still runs is shown once, as the stream", a
   expect([view.ids(), view.host.querySelectorAll(".message.streaming").length], "the saved part shows inside the stream").toEqual([["m_1"], 1]);
 });
 
-test("the last reply can't be regenerated while a reply is still finishing, here or from another tab", async () => {
+test("the last reply can't be taken again while a reply is still finishing, here or from another tab", async () => {
   const view = await transcript();
   await history([message("m_1", "user"), message("m_2")]);
   expect(view.regenerate()?.disabled).toBe(false);

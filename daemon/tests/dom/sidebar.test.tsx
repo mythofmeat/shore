@@ -228,6 +228,21 @@ test("the open character's row, drawn at its size and marked on, has a menu from
   expect(shown().map((item) => item[2]), "nothing in it works while the daemon is away").toEqual([true, true]);
 });
 
+test("the sidebar's search names the palette's keys as they are now, and none once it has none", async () => {
+  app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
+  app.restores.push(() => { localStorage.clear(); });
+  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const { storedChanged } = await import("../../src/browser/stored.ts");
+  const view = await mount(<Sidebar state={chromeOf(undefined, app.state().workspace.getSnapshot())} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} />);
+  const hint = () => view.host.querySelector("button.sidebar-search kbd")?.textContent ?? null;
+  expect(hint()).toBe("Ctrl K");
+  await acting(() => { localStorage.setItem("shore.key-bindings", JSON.stringify({ palette: ["Alt+Shift+P", "Mod+K"] })); storedChanged(); });
+  expect(hint()).toBe("Alt Shift P");
+  await acting(() => { localStorage.setItem("shore.key-bindings", JSON.stringify({ palette: [] })); storedChanged(); });
+  expect(hint()).toBeNull();
+});
+
 test("the search at the top of the sidebar opens the switcher, closing the phone drawer first, and every character stays listed", async () => {
   app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");

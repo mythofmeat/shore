@@ -316,13 +316,13 @@ test("the wakes thread is for reading: a note stands in for the composer, its me
   expect(reading.view.host.querySelector(".composer-note")?.textContent).toBe("Shore keeps the working from ada's wakes here, to read. Write to ada in another thread.");
   expect(reading.view.host.querySelector("textarea, .cm-editor")).toBeNull();
   expect(reading.actions).toEqual(["Copy"]);
-  expect(reading.offered.filter((label) => ["Another take", "Regenerate with a reason…", "Make home"].includes(label))).toEqual([]);
+  expect(reading.offered.filter((label) => label === "Make home")).toEqual([]);
   await reading.view.unmount();
 
   const talking = await chat({ ...kept, threads: chrome.threads.map((thread) => ({ ...thread, home: false })) });
   expect(talking.view.host.querySelector(".composer-note")).toBeNull();
   expect(talking.actions).toContain("Delete");
-  expect(talking.offered.filter((label) => ["Another take", "Regenerate with a reason…", "Make home"].includes(label))).toEqual(["Another take", "Regenerate with a reason…", "Make home"]);
+  expect(talking.offered.filter((label) => label === "Make home")).toEqual(["Make home"]);
   await talking.view.unmount();
 
   const palette = await mount(<Palette state={kept} close={() => {}} newThread={() => {}} newCharacter={() => {}} />);

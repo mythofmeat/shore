@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
-import { toasts } from "../ui/toast.tsx";
 import { makeHome } from "../chat/actions.ts";
 import { readOnlyThread, threadsByCharacter } from "../sidebar/order.ts";
 import { threadLabel } from "../sidebar/Sidebar.tsx";
@@ -10,8 +9,8 @@ import { UnreadBadge } from "../sidebar/ThreadRow.tsx";
 import { previousVisit, switcherThreads } from "./recent.ts";
 import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch } from "./intents.ts";
 import { navigate, SETTINGS_PAGES } from "./route.ts";
-import { keyLabel, paletteMatches, shortcutsFor } from "./shortcuts.ts";
-import { conversation as requests, enterSends, errorText, perform, streamReplies, workspace } from "./state.ts";
+import { chordText, currentBindings, paletteMatches, shortcutRows } from "./shortcuts.ts";
+import { enterSends, perform, workspace } from "./state.ts";
 
 export type PaletteScope = "full" | "shortcuts" | "config";
 interface Command { id: string; label: string; detail?: string; keywords?: string; unread?: number; icon: IconName; group: string; run: () => void }
@@ -29,7 +28,7 @@ export function Palette({ state, close, newThread, newCharacter, initialScope = 
   }, [scope, keys.length, state.status]);
   const commands = useMemo<Command[]>(() => {
     const run = (work: () => void) => () => { close(); work(); };
-    if (scope === "shortcuts") return shortcutsFor(enterSends()).map((item, index) => ({ id: `shortcut:${String(index)}`, label: item.description, detail: item.keys.map(keyLabel).join(" "), icon: "info", group: item.where, run: run(() => navigate({ view: "settings", page: "keyboard" })) }));
+    if (scope === "shortcuts") return shortcutRows(currentBindings(), enterSends()).map((item, index) => ({ id: `shortcut:${String(index)}`, label: item.description, detail: item.keys.length === 0 ? "No key" : item.keys.map((chord) => chordText(chord)).join(", "), icon: "info", group: item.where, run: run(() => navigate({ view: "settings", page: "keyboard" })) }));
     if (scope === "config") return keys.map((key) => ({ id: `config:${key}`, label: key, icon: "settings", group: "Settings keys", run: run(() => { requestConfigSearch(key); navigate({ view: "settings", page: "configuration" }); }) }));
     const current = state.thread;
     const openThread = state.threads.find((thread) => thread.id === current);
@@ -44,10 +43,9 @@ export function Palette({ state, close, newThread, newCharacter, initialScope = 
         label: { settings: "Thread settings", fork: "Fork thread", archive: "Archive thread" }[kind],
       }))),
       ...(openThread === undefined || openThread.home || readOnlyThread(openThread) ? [] : [{ id: "make-home", label: "Make home", icon: "home" as const, group: "Thread", run: run(() => { void makeHome(openThread); }) }]),
-      ...(readOnlyThread(openThread) ? [] : [{ id: "another-take", label: "Another take", icon: "shuffle" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); void requests.regenerate({ anotherTake: true }, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error")); }) }]),
-      ...(["reason", "system", "compact", "gallery", "model"] as const).map((name) => ({
+      ...([...(readOnlyThread(openThread) ? [] : ["take"] as const), "system", "compact", "gallery", "model"] as const).map((name) => ({
         id: `dialog:${name}`, icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(() => openConversationDialog(name)); }),
-        label: { reason: "Regenerate with a reason", system: "Add system message", compact: "Compact context", gallery: "Images", model: "Choose a model" }[name],
+        label: { take: "Another take", system: "Add system message", compact: "Compact context", gallery: "Images", model: "Choose a model" }[name],
       })),
       { id: "effort", label: "Change reasoning effort", icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(openEffortMenu); }) },
     ];

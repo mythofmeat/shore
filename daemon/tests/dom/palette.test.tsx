@@ -115,15 +115,23 @@ test("other characters' threads are listed under their names, the visit before f
   ]);
 });
 
-test("Another take from the palette asks for a different reply, in the chat", async () => {
+test("Another take from the palette opens its dialog in the chat, and isn't offered for a thread kept to read", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
+  const { CONVERSATION_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
+  const heard: unknown[] = [];
+  const hear = (event: Event) => { heard.push((event as CustomEvent).detail); };
+  addEventListener(CONVERSATION_DIALOG_EVENT, hear);
+  app.restores.push(() => { removeEventListener(CONVERSATION_DIALOG_EVENT, hear); });
   navigate({ view: "settings", page: "models" });
   const view = await palette(await chrome());
   const since = app.socket().sent.length;
   await view.choose("Another take");
-  await settle();
-  expect([location.hash, app.sent(since).filter((request) => request["type"] === "regen").map((request) => request["another_take"])]).toEqual(["", [true]]);
+  await frame();
+  expect([location.hash, heard, app.sent(since).filter((request) => request["type"] === "regen")]).toEqual(["", ["take"], []]);
+  await view.unmount();
+  const kept = await palette(await chrome({ threads: [{ ...HOME, archived: "2026-11-27T10:00:00Z" }, ...LAMPS] }));
+  expect(kept.labels().filter((label) => label.includes("take"))).toEqual([]);
 });
 
 test("a thread is found by its name or its label", async () => {
@@ -184,6 +192,16 @@ test("typing, the pointer and the arrow keys pick a command, the pick stays put 
   await settle();
   expect([closed, location.hash]).toEqual([1, ""]);
   expect(asked(since, "switch_thread")).toEqual([{ name: "lamp-a", resync: true }]);
+});
+
+test("the palette's shortcuts show the keys the user chose, and say when one has none", async () => {
+  localStorage.setItem("shore.key-bindings", JSON.stringify({ palette: ["Mod+P", "Mod+K"], focus: [] }));
+  app.restores.push(() => { localStorage.clear(); });
+  const view = await palette(await chrome());
+  await view.scope("Shortcuts");
+  const details = () => [...view.host.querySelectorAll("[role=option]")].map((item) => [item.querySelector(".palette-label")?.textContent, item.querySelector(".palette-detail")?.textContent]);
+  expect(details().slice(0, 4)).toEqual([["Open the command palette", "Ctrl+P, Ctrl+K"], ["Focus the message box", "No key"], ["New thread", "Ctrl+Shift+O"], ["Previous thread", "Alt+↑"]]);
+  expect(details().slice(-2)).toEqual([["Stop a response, or move focus to the thread", "Esc"], ["Scroll the thread", "↑, ↓, PgUp, PgDn, Home, End"]]);
 });
 
 test("the palette lists the keyboard shortcuts, and the settings keys once they load, each starting from its first", async () => {

@@ -307,12 +307,9 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   const assistant = message.role === "assistant";
   const notes = display.notes === "on" ? message.notes ?? [] : [];
   const copy = () => { void copyText(message.content).then(() => toasts.show("Copied")).catch((error: unknown) => toasts.show(errorText(error), "error")); };
-  const regenerate = (choice = {}) => { void conversation.regenerate(choice, streamReplies()).catch((error: unknown) => toasts.show(errorText(error), "error")); };
-  const reply = last ? assistant ? { label: "Regenerate", icon: "regenerate" as const } : { label: "Generate reply", icon: "send" as const } : undefined;
-  const takes: MenuItem[] = last && assistant ? [
-    { label: "Another take", icon: "shuffle", onSelect: () => regenerate({ anotherTake: true }), disabled: busy },
-    { label: "Regenerate with a reason…", icon: "regenerate", onSelect: () => openConversationDialog("reason"), disabled: busy },
-  ] : [];
+  const reply = () => { void conversation.regenerate({}, streamReplies()).catch((error: unknown) => toasts.show(errorText(error), "error")); };
+  const answer = last && !assistant;
+  const take = last && assistant;
   if (message.origin === "autonomous" && !assistant) {
     const opener = message.role === "user" ? OPENER.exec(message.content) ?? undefined : undefined;
     if (opener === undefined && truncatedLine(message.content) === message.content.trim()) return <div className="system-note"><Markdown text={message.content} /><Notes notes={notes} places={EVERY_PLACE} /></div>;
@@ -329,8 +326,8 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   const actions: MenuItem[] = readOnly ? [{ label: "Copy", icon: "copy", onSelect: copy }] : [
     { label: "Copy", icon: "copy", onSelect: copy },
     { label: "Edit", icon: "edit", onSelect: () => setMode("edit") },
-    ...(reply === undefined ? [] : [{ ...reply, onSelect: () => regenerate(), disabled: busy }]),
-    ...takes,
+    ...(answer ? [{ label: "Generate reply", icon: "send" as const, onSelect: reply, disabled: busy }] : []),
+    ...(take ? [{ label: "Another take…", icon: "shuffle" as const, onSelect: () => openConversationDialog("take"), disabled: busy }] : []),
     { label: "Delete", icon: "trash", onSelect: () => setMode("delete"), danger: true },
   ];
   const time = display.timestamps === "off" ? "" : timeLabel(message.timestamp);
@@ -341,8 +338,8 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       <IconButton icon="copy" label="Copy" onClick={copy} />
       {readOnly ? null : <>
         <IconButton icon="edit" label="Edit" onClick={() => setMode("edit")} />
-        {reply === undefined ? null : <IconButton icon={reply.icon} label={reply.label} disabled={busy} onClick={() => regenerate()} />}
-        {takes.length === 0 ? null : <Menu label="Other ways to regenerate" items={takes} icon="chevronDown" />}
+        {answer ? <IconButton icon="send" label="Generate reply" disabled={busy} onClick={reply} /> : null}
+        {take ? <IconButton icon="shuffle" label="Another take…" disabled={busy} onClick={() => openConversationDialog("take")} /> : null}
         <IconButton icon="trash" label="Delete" onClick={() => setMode("delete")} />
       </>}
     </div> : null}

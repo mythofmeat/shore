@@ -437,6 +437,11 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/web/server.ts:stop: 「active = false; → {}」",
   "src/web/server.ts:stop: active = 「false → true」;",
   "src/web/server.ts:stop: 「await drained; → {}」",
+  "src/browser/chat/VimEditor.tsx:VimEditor: if (node === null) 「return; → {}」",
+  "src/browser/chat/Composer.tsx:Composer: return () => { 「alive = false; → {}」 unsubscribe(); };",
+  "src/browser/chat/Composer.tsx:Composer: return () => { alive = 「false → true」; unsubscribe(); };",
+  "src/browser/chat/Composer.tsx:Composer: …nt)) { event.preventDefault(); 「return; → {}」 }",
+  "src/browser/app/shortcuts.ts:bindingsFrom: …rse(stored ?? \"{}\"); } catch { 「saved = {}; → {}」 }",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {

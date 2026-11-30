@@ -14,7 +14,7 @@ export interface VimEditorProps {
   autoFocus: boolean;
   change: (text: string) => void;
   submit: (mod: boolean) => boolean;
-  blank: (key: string) => boolean;
+  pressed: (event: KeyboardEvent) => boolean;
   paste: (files: File[]) => void;
 }
 
@@ -61,7 +61,7 @@ export default function VimEditor({ ref, text, placeholder, editable, autoFocus,
             { key: "Enter", run: (target) => inserting(target) && (latest.current.submit(false) || insertNewline(target)) },
             { key: "Shift-Enter", run: (target) => inserting(target) && insertNewline(target) },
             { key: "Alt-Enter", run: (target) => inserting(target) && insertNewline(target) },
-            ...["ArrowUp", "ArrowLeft", "ArrowRight"].map((key) => ({ key, run: (target: EditorView) => inserting(target) && latest.current.blank(key) })),
+            { any: (target, event) => inserting(target) && latest.current.pressed(event) },
           ])),
           history(),
           drawSelection(),
@@ -74,7 +74,7 @@ export default function VimEditor({ ref, text, placeholder, editable, autoFocus,
             paste: (event) => {
               const pasted = [...event.clipboardData?.files ?? []].filter((file) => file.type.startsWith("image/"));
               if (pasted.length === 0) return false;
-              event.preventDefault(); latest.current.paste(pasted);
+              latest.current.paste(pasted);
               return true;
             },
             drop: (event) => event.dataTransfer?.types.includes("Files") === true,
