@@ -13,7 +13,7 @@ import { toasts } from "../ui/toast.tsx";
 import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { FolderRow } from "./FolderRow.tsx";
 import { PresenceStore, StatusPicker } from "./StatusPicker.tsx";
-import { ARCHIVED_GROUP, HELD_GROUP, laterIn, shownUnread, threadSections, threadsByCharacter, totalUnread, type CharacterThreadsView } from "./order.ts";
+import { ARCHIVED_GROUP, laterIn, shownUnread, threadSections, threadsByCharacter, totalUnread, type CharacterThreadsView } from "./order.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
 import { useRowMenu } from "./row_menu.ts";
 import { LaterCount, THREAD_DRAG_TYPE, ThreadRow, UnreadBadge, type ThreadNeighbours } from "./ThreadRow.tsx";
@@ -67,27 +67,11 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
         {shown.map((thread) => row(thread, ids, folder.byActivity, folder.name))}
       </div>;
     })}
-    {sections.held.length === 0 && sections.archived.length === 0 ? null : <hr className="sidebar-divider" />}
-    {sections.held.length === 0 ? null : <HeldGroup character={character} shut={collapsed.has(HELD_GROUP)} unread={sections.held.reduce((total, thread) => total + unreadOf(thread), 0)} later={laterIn(sections.held)}>
-      {(collapsed.has(HELD_GROUP) ? sections.held.filter((thread) => thread.id === state.thread) : sections.held).map((thread) => row(thread, sections.held.map((each) => each.id), true))}
-    </HeldGroup>}
+    {sections.wakes.length === 0 && sections.archived.length === 0 ? null : <hr className="sidebar-divider" />}
+    {sections.wakes.map((thread) => row(thread, [], true))}
     {sections.archived.length === 0 ? null : <ArchivedGroup character={character} open={collapsed.has(ARCHIVED_GROUP)} count={sections.archived.length}>
       {(collapsed.has(ARCHIVED_GROUP) ? sections.archived : sections.archived.filter((thread) => thread.id === state.thread)).map((thread) => row(thread, [], looseByActivity))}
     </ArchivedGroup>}
-  </div>;
-}
-
-function HeldGroup({ character, shut, unread, later, children }: { character: string; shut: boolean; unread: number; later: number; children: ReactNode }) {
-  return <div className="thread-folder" role="group" aria-label="On hold"
-    onDragStartCapture={(event) => { event.preventDefault(); }} onDragOverCapture={(event) => { event.stopPropagation(); }}>
-    <div className="thread-row folder-row">
-      <button type="button" className="sidebar-item thread folder system" aria-expanded={!shut} onClick={() => collapsedFolders.toggle(character, HELD_GROUP)}>
-        <Icon name="pause" size={14} /><span className="sidebar-name">On hold</span>
-        {shut && later > 0 ? <LaterCount count={later} /> : null}
-        {shut && unread > 0 ? <UnreadBadge count={unread} /> : null}
-      </button>
-    </div>
-    {children}
   </div>;
 }
 

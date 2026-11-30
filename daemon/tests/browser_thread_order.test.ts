@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ConfigSchemaEntry } from "../src/protocol/ConfigSchemaEntry.ts";
 import type { ThreadView } from "../src/protocol/ThreadView.ts";
-import { ARCHIVED_GROUP, HELD_GROUP, moveInThreads, readOnlyThread, sortThreads, threadSections, threadsOnScreen } from "../src/browser/sidebar/order.ts";
+import { ARCHIVED_GROUP, moveInThreads, readOnlyThread, sortThreads, threadSections, threadsOnScreen } from "../src/browser/sidebar/order.ts";
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 
 function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
@@ -42,19 +42,30 @@ describe("the sidebar's thread order", () => {
     expect(ids(threadsOnScreen(threads, folders, new Set(["work", "fiction"]), null))).toEqual(["main", "busy", "orphan", "old", "pinned"]);
   });
 
-  test("threads on hold leave their sections for one of their own at the end, most recently active first, which shuts like a folder", () => {
+  test("threads on hold keep their places among the others", () => {
     const held = [
       ...threads,
       thread("paused", { folder: "work", position: 0, on_hold: true, created_at: "2026-11-02T00:00:00Z" }),
       thread("stalled", { on_hold: true, last_active: "2026-11-08T00:00:00Z" }),
     ];
     const sections = threadSections(held, folders);
-    expect([ids(sections.loose), ids(sections.folders[0]?.threads ?? []), ids(sections.held)]).toEqual([
-      ["busy", "orphan", "old", "pinned"], ["unplaced", "placed1", "placed2"], ["stalled", "paused"],
-    ]);
-    expect(ids(sortThreads(held, folders)).slice(-3)).toEqual(["story", "stalled", "paused"]);
-    expect(ids(threadsOnScreen(held, folders, new Set(), null)).slice(-3)).toEqual(["story", "stalled", "paused"]);
-    expect(ids(threadsOnScreen(held, folders, new Set([HELD_GROUP]), "paused")).slice(-2)).toEqual(["story", "paused"]);
+    expect([ids(sections.loose), ids(sections.folders[0]?.threads ?? [])]).toEqual([["busy", "stalled", "orphan", "old", "pinned"], ["unplaced", "paused", "placed1", "placed2"]]);
+    expect(ids(sortThreads(held, folders))).toEqual(["main", "busy", "stalled", "orphan", "old", "pinned", "unplaced", "paused", "placed1", "placed2", "story"]);
+    expect(ids(threadsOnScreen(held, folders, new Set(["work"]), "paused")), "a shut folder hides one on hold like any other").toEqual(["main", "busy", "stalled", "orphan", "old", "pinned", "paused", "story"]);
+  });
+
+  test("the wakes thread leaves its section for a place of its own after the folders and before the archived threads, shown whatever is shut", () => {
+    const kept = [
+      ...threads,
+      thread("wakes", { wakes: true, folder: "work", last_active: "2026-11-10T00:00:00Z" }),
+      thread("gone", { archived: "2026-11-02T00:00:00Z" }),
+    ];
+    const sections = threadSections(kept, folders);
+    expect([ids(sections.wakes), ids(sections.loose).includes("wakes"), ids(sections.folders[0]?.threads ?? []).includes("wakes")]).toEqual([["wakes"], false, false]);
+    expect(ids(sortThreads(kept, folders)).slice(-3)).toEqual(["story", "wakes", "gone"]);
+    expect(ids(threadsOnScreen(kept, folders, new Set(["work", "fiction"]), null))).toEqual(["main", "busy", "orphan", "old", "pinned", "wakes"]);
+    expect(ids(threadSections([thread("main", { home: true, wakes: true })]).wakes), "home stays home").toEqual([]);
+    expect(ids(threadSections([thread("wakes", { wakes: true, archived: "2026-11-02T00:00:00Z" })]).wakes), "an archived one is archived").toEqual([]);
   });
 
   test("archived threads come last, latest archived first, out of every other group, and Alt and the arrows reach them only while their group is open", () => {
@@ -65,11 +76,11 @@ describe("the sidebar's thread order", () => {
       thread("stalled", { on_hold: true }),
     ];
     const sections = threadSections(archived, folders);
-    expect([ids(sections.held), ids(sections.archived), ids(sections.folders[0]?.threads ?? []).includes("long-gone"), ids(sections.loose).includes("gone")]).toEqual([["stalled"], ["gone", "long-gone"], false, false]);
-    expect(ids(sortThreads(archived, folders)).slice(-3)).toEqual(["stalled", "gone", "long-gone"]);
-    expect(ids(threadsOnScreen(archived, folders, new Set(), null)).slice(-2), "the archived group starts shut").toEqual(["story", "stalled"]);
-    expect(ids(threadsOnScreen(archived, folders, new Set(), "long-gone")).slice(-2)).toEqual(["stalled", "long-gone"]);
-    expect(ids(threadsOnScreen(archived, folders, new Set([ARCHIVED_GROUP]), null)).slice(-3)).toEqual(["stalled", "gone", "long-gone"]);
+    expect([ids(sections.archived), ids(sections.folders[0]?.threads ?? []).includes("long-gone"), ids(sections.loose).includes("gone"), ids(sections.loose).includes("stalled")]).toEqual([["gone", "long-gone"], false, false, true]);
+    expect(ids(sortThreads(archived, folders)).slice(-3)).toEqual(["story", "gone", "long-gone"]);
+    expect(ids(threadsOnScreen(archived, folders, new Set(), null)).slice(-1), "the archived group starts shut").toEqual(["story"]);
+    expect(ids(threadsOnScreen(archived, folders, new Set(), "long-gone")).slice(-2)).toEqual(["story", "long-gone"]);
+    expect(ids(threadsOnScreen(archived, folders, new Set([ARCHIVED_GROUP]), null)).slice(-3)).toEqual(["story", "gone", "long-gone"]);
     expect([readOnlyThread(undefined), readOnlyThread(thread("x")), readOnlyThread(thread("x", { wakes: true })), readOnlyThread(thread("x", { archived: "2026-11-02T00:00:00Z" }))]).toEqual([false, false, true, true]);
   });
 

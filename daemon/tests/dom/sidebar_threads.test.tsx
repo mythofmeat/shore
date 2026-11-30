@@ -104,17 +104,39 @@ test("a shut folder counts its threads' unread messages and still shows the open
   expect([view.names(), view.badge("A")]).toEqual([["story", "A", "old"], "3"]);
 });
 
-test("threads on hold sit in a group of their own below a line under the folders; shut, it counts their unread messages and still shows the open one", async () => {
-  const threads = [HOME, thread("side"), thread("paused", { on_hold: true, unread: 2, folder: "A" }), thread("stalled", { on_hold: true, unread: 1, last_active: "2026-11-05T00:00:00Z" })];
+test("a thread on hold stays where it was, loose or in its folder, drawn dimmer with the pause icon, and drags, takes drops and counts toward a shut folder like any other", async () => {
+  const { Icon } = await import("../../src/browser/ui/icons.tsx");
+  const drawn = await mount(<Icon name="pause" size={14} />);
+  const pause = drawn.host.innerHTML;
+  await drawn.unmount();
+  const threads = [HOME, thread("side", { last_active: "2026-11-04T00:00:00Z" }), thread("stalled", { on_hold: true, unread: 1, last_active: "2026-11-05T00:00:00Z" }), thread("paused", { on_hold: true, unread: 2, folder: "A" }), thread("draft", { folder: "A" })];
+  const view = await sidebar({ threads, folders: [{ name: "A" }], manualOrder: true });
+  const item = (name: string) => view.named(name)?.querySelector(".sidebar-item");
+  expect(view.names()).toEqual(["story", "stalled", "side", "A", "paused", "draft"]);
+  expect(view.host.querySelector("hr"), "a thread on hold needs no line").toBeNull();
+  expect(["stalled", "paused", "side"].map((name) => item(name)?.classList.contains("held"))).toEqual([true, true, false]);
+  expect([item("stalled")?.querySelector(".sidebar-icon")?.innerHTML, item("stalled")?.getAttribute("aria-description"), item("side")?.querySelector(".sidebar-icon")?.innerHTML]).toEqual([pause, "on hold", ""]);
+  expect([view.badge("stalled"), view.badge("paused")]).toEqual(["1", "2"]);
+  expect([view.named("stalled")?.getAttribute("draggable"), (await dragOnto(view.named("stalled"), "side"))[0]]).toEqual(["true", true]);
+  await click(view.named("A")?.querySelector("button.folder"));
+  expect([view.names(), view.badge("A")]).toEqual([["story", "stalled", "side", "A"], "2"]);
+  const offered = (await view.menu("Options for stalled")).map((each) => each.textContent);
+  expect(offered.filter((label) => ["Resume", "Move up", "Move down", "Move to folder…"].includes(label))).toEqual(["Resume", "Move up", "Move down", "Move to folder…"]);
+});
+
+test("the wakes thread sits below the line, ahead of the archived group, wherever it was filed and however lately it was active, and stays put", async () => {
+  const threads = [HOME, thread("side"), thread("wakes", { wakes: true, folder: "A", last_active: "2026-11-09T00:00:00Z" }), thread("draft", { folder: "A" })];
   const view = await sidebar({ threads, folders: [{ name: "A" }] });
-  expect(view.names()).toEqual(["story", "side", "A", "On hold", "stalled", "paused"]);
-  const list = [...view.host.querySelectorAll(".sidebar-threads > *")];
-  expect(list.slice(-3).map((each) => each.tagName === "HR" ? "line" : each.getAttribute("aria-label"))).toEqual(["Folder A", "line", "On hold"]);
-  expect([view.badge("On hold"), view.badge("stalled"), view.badge("paused")]).toEqual([null, "1", "2"]);
-  await click(view.named("On hold")?.querySelector("button.folder"));
-  expect([view.names(), view.badge("On hold")]).toEqual([["story", "side", "A", "On hold"], "3"]);
-  await view.rerender({ thread: "paused" });
-  expect([view.names(), view.badge("On hold")]).toEqual([["story", "side", "A", "On hold", "paused"], "1"]);
+  const tail = (count: number) => [...view.host.querySelectorAll(".sidebar-threads > *")].slice(-count).map((each) => each.tagName === "HR" ? "line" : each.getAttribute("aria-label") ?? each.querySelector(".sidebar-name")?.textContent);
+  expect(view.names()).toEqual(["story", "side", "A", "draft", "wakes"]);
+  expect(tail(3)).toEqual(["Folder A", "line", "wakes"]);
+  await click(view.named("A")?.querySelector("button.folder"));
+  expect(view.names(), "shutting the folder it was filed in doesn't hide it").toEqual(["story", "side", "A", "wakes"]);
+  await view.rerender({ threads: [...threads, thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
+  expect(tail(3)).toEqual(["line", "wakes", "Archived"]);
+  expect(view.named("wakes")?.getAttribute("draggable")).toBe("false");
+  const offered = (await view.menu("Options for wakes")).map((each) => each.textContent);
+  expect(offered).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Archive…"]);
 });
 
 test("archived threads sit last in a group with the archive icon that starts shut and counts them, shut still shows the open one, and opened lists them latest first", async () => {
@@ -129,15 +151,15 @@ test("archived threads sit last in a group with the archive icon that starts shu
   const view = await sidebar({ threads });
   const group = () => view.named("Archived")?.querySelector<HTMLButtonElement>("button.folder");
   const shown = () => [group()?.getAttribute("aria-expanded"), group()?.querySelector("svg")?.outerHTML, view.named("Archived")?.querySelector(".sidebar-time")?.textContent ?? null];
-  expect(view.names()).toEqual(["story", "side", "On hold", "paused", "Archived"]);
+  expect(view.names()).toEqual(["story", "side", "paused", "Archived"]);
   expect([...view.host.querySelectorAll(".sidebar-threads > *")].at(-1)?.getAttribute("aria-label")).toBe("Archived");
   expect(shown()).toEqual(["false", await drawn("archive"), "2"]);
   expect(group()?.textContent).toBe("Archived2(2 threads)");
   await click(group());
-  expect([view.names(), ...shown()]).toEqual([["story", "side", "On hold", "paused", "Archived", "gone", "long-gone"], "true", await drawn("archive"), null]);
+  expect([view.names(), ...shown()]).toEqual([["story", "side", "paused", "Archived", "gone", "long-gone"], "true", await drawn("archive"), null]);
   await click(group());
   await view.rerender({ thread: "long-gone" });
-  expect(view.names()).toEqual(["story", "side", "On hold", "paused", "Archived", "long-gone"]);
+  expect(view.names()).toEqual(["story", "side", "paused", "Archived", "long-gone"]);
   await view.rerender({ thread: "long-gone", threads: threads.filter((each) => each.id !== "gone") });
   expect(group()?.textContent).toBe("Archived1(1 thread)");
   await view.rerender({ thread: "long-gone" });
@@ -151,50 +173,19 @@ test("archived threads sit last in a group with the archive icon that starts shu
   await view.rerender({ threads: [HOME, thread("side"), thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
   expect([...view.host.querySelectorAll(".sidebar-threads > *")].slice(-2).map((each) => each.tagName === "HR" ? "line" : each.getAttribute("aria-label")), "archived threads alone get the line too").toEqual(["line", "Archived"]);
   await view.rerender({ threads: [HOME, thread("side")] });
-  expect([view.named("Archived"), view.host.querySelector("hr")], "no archived or held threads, no group and no line").toEqual([undefined, null]);
+  expect([view.named("Archived"), view.host.querySelector("hr")], "no archived threads and no wakes thread, no group and no line").toEqual([undefined, null]);
 });
 
-test("a shut folder and the shut group of threads on hold count their threads marked for later apart from their unread messages", async () => {
+test("a shut folder counts its threads marked for later apart from their unread messages", async () => {
   const marked = "2026-11-27T10:00:00Z";
-  const threads = [HOME, thread("side", { folder: "A", later: marked }), thread("near", { folder: "A", later: marked, unread: 1 }), thread("far", { folder: "A" }), thread("paused", { on_hold: true, later: marked })];
+  const threads = [HOME, thread("side", { folder: "A", later: marked }), thread("near", { folder: "A", later: marked, unread: 1 }), thread("far", { folder: "A" })];
   const view = await sidebar({ threads, folders: [{ name: "A" }] });
   const later = (name: string) => view.named(name)?.querySelector(".sidebar-later-count")?.textContent ?? null;
-  expect([later("A"), later("On hold")], "open, each row shows its own mark").toEqual([null, null]);
+  expect(later("A"), "open, each row shows its own mark").toBeNull();
   await click(view.named("A")?.querySelector("button.folder"));
-  await click(view.named("On hold")?.querySelector("button.folder"));
-  expect([later("A"), view.badge("A"), later("On hold"), view.badge("On hold")]).toEqual(["2(2 marked for later)", "1", "1(1 marked for later)", null]);
+  expect([later("A"), view.badge("A")]).toEqual(["2(2 marked for later)", "1"]);
   await view.rerender({ threads: threads.map(({ later: _later, ...each }) => each) });
-  expect([later("A"), later("On hold")], "nothing marked, nothing counted").toEqual([null, null]);
-});
-
-test("the group of threads on hold shows the pause icon open or shut, shut shows no count when nothing is unread, and its threads keep to the order they were last active in", async () => {
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const icon = async (name: "pause") => {
-    const drawn = await mount(<Icon name={name} size={14} />);
-    const html = drawn.host.innerHTML;
-    await drawn.unmount();
-    return html;
-  };
-  const view = await sidebar({ threads: [HOME, thread("stalled", { on_hold: true, last_active: "2026-11-05T00:00:00Z" }), thread("paused", { on_hold: true })], manualOrder: true });
-  const toggle = () => view.named("On hold")?.querySelector("button.folder");
-  const shows = () => [toggle()?.getAttribute("aria-expanded"), toggle()?.querySelector("svg")?.outerHTML, view.badge("On hold")];
-  expect(shows()).toEqual(["true", await icon("pause"), null]);
-  const moves = (await view.menu("Options for paused")).filter((item) => item.textContent.startsWith("Move ") && !item.textContent.includes("folder")).map((item) => [item.textContent, item.disabled]);
-  expect(moves, "held threads keep to the order they were last active in").toEqual([]);
-  await click(toggle());
-  expect(shows()).toEqual(["false", await icon("pause"), null]);
-});
-
-test("a thread on hold can't be dragged out of its group, and nothing can be dropped on one", async () => {
-  const view = await sidebar({ threads: [HOME, thread("side"), thread("paused", { on_hold: true })] });
-  const started = (row: Element | undefined) => {
-    const event = new Event("dragstart", { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "dataTransfer", { value: new DataTransfer() });
-    row?.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
-  expect([started(view.named("side")), started(view.named("paused"))]).toEqual([false, true]);
-  expect([(await dragOnto(view.named("side"), "paused"))[0], (await dragOnto(view.named("paused"), "side"))[0]]).toEqual([true, false]);
+  expect(later("A"), "nothing marked, nothing counted").toBeNull();
 });
 
 test("the thread opening is marked busy, unless it is already the one shown", async () => {

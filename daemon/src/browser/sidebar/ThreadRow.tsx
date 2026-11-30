@@ -25,7 +25,7 @@ export function laterItem(thread: ThreadView, ready: boolean): Exclude<MenuItem,
 
 export function threadMenuItems(thread: ThreadView, ready: boolean, neighbours: ThreadNeighbours): MenuItem[] {
   if (thread.archived !== undefined) return [{ label: "Unarchive", icon: "archive", onSelect: () => void unarchiveThread(thread), disabled: !ready }];
-  const movable = !thread.home;
+  const movable = !thread.home && thread.wakes !== true;
   return [
     { label: "Thread settings…", icon: "settings", onSelect: () => openThreadDialog("settings", thread.id), disabled: !ready },
     { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", thread.id), disabled: !ready },
@@ -69,7 +69,8 @@ export function UnreadBadge({ count }: { count: number }) {
 
 export function rowIcon(thread: ThreadView): { name: IconName; says: string } | undefined {
   if (thread.home) return { name: "home", says: "home" };
-  return thread.wakes === true ? { name: "clock", says: "where wakes are kept" } : undefined;
+  if (thread.wakes === true) return { name: "clock", says: "where wakes are kept" };
+  return thread.on_hold === true ? { name: "pause", says: "on hold" } : undefined;
 }
 
 export function ThreadRow({ thread, label, current, unread, drafted, replying, opening, ready, select, neighbours, drop }: {
@@ -78,7 +79,7 @@ export function ThreadRow({ thread, label, current, unread, drafted, replying, o
 }) {
   const menu = useRowMenu();
   const [target, setTarget] = useState<"before" | "after" | null>(null);
-  const movable = !thread.home && thread.archived === undefined;
+  const movable = !thread.home && thread.wakes !== true && thread.archived === undefined;
   const icon = rowIcon(thread);
   const time = rowTime(thread.last_active, useNow());
   const open = () => { if (ready && !menu.swallowClick()) select(); };
@@ -94,7 +95,7 @@ export function ThreadRow({ thread, label, current, unread, drafted, replying, o
       event.stopPropagation();
       if (dragged !== thread.id) drop(dragged, place(event) === "after");
     }}>
-    <div role="button" tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
+    <div role="button" tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""} ${thread.on_hold === true ? "held" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
       title={thread.purpose === undefined || thread.purpose === "" ? label : `${label}\n${thread.purpose}`} aria-description={icon?.says}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
       <span className="sidebar-icon" aria-hidden="true">{icon === undefined ? null : <Icon name={icon.name} size={14} />}</span>
