@@ -82,15 +82,13 @@ export interface ArchivalPlan {
 }
 
 function messagesFromJsonl(content: string): Message[] {
-  const messages: Message[] = [];
-  for (const line of nonBlankLines(content)) {
+  return nonBlankLines(content).flatMap((line) => {
     try {
-      messages.push(normalizeMessage(JSON.parse(line) as Message));
+      return [normalizeMessage(JSON.parse(line) as Message)];
     } catch {
-      continue;
+      return [];
     }
-  }
-  return messages;
+  });
 }
 
 export function conversationView(messages: readonly Message[]): ConversationMessage[] {
