@@ -9,7 +9,7 @@ import { UnreadBadge } from "../sidebar/ThreadRow.tsx";
 import { previousVisit, switcherThreads } from "./recent.ts";
 import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch } from "./intents.ts";
 import { navigate, SETTINGS_PAGES } from "./route.ts";
-import { keyLabel, paletteMatches, shortcutsFor } from "./shortcuts.ts";
+import { chordText, currentBindings, paletteMatches, shortcutRows } from "./shortcuts.ts";
 import { enterSends, perform, workspace } from "./state.ts";
 
 export type PaletteScope = "full" | "shortcuts" | "config";
@@ -28,7 +28,7 @@ export function Palette({ state, close, newThread, newCharacter, initialScope = 
   }, [scope, keys.length, state.status]);
   const commands = useMemo<Command[]>(() => {
     const run = (work: () => void) => () => { close(); work(); };
-    if (scope === "shortcuts") return shortcutsFor(enterSends()).map((item, index) => ({ id: `shortcut:${String(index)}`, label: item.description, detail: item.keys.map(keyLabel).join(" "), icon: "info", group: item.where, run: run(() => navigate({ view: "settings", page: "keyboard" })) }));
+    if (scope === "shortcuts") return shortcutRows(currentBindings(), enterSends()).map((item, index) => ({ id: `shortcut:${String(index)}`, label: item.description, detail: item.keys.length === 0 ? "No key" : item.keys.map((chord) => chordText(chord)).join(", "), icon: "info", group: item.where, run: run(() => navigate({ view: "settings", page: "keyboard" })) }));
     if (scope === "config") return keys.map((key) => ({ id: `config:${key}`, label: key, icon: "settings", group: "Settings keys", run: run(() => { requestConfigSearch(key); navigate({ view: "settings", page: "configuration" }); }) }));
     const current = state.thread;
     const openThread = state.threads.find((thread) => thread.id === current);

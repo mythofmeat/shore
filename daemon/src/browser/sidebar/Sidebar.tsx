@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { keyLabel } from "../app/shortcuts.ts";
+import { chordParts } from "../app/shortcuts.ts";
+import { useKeyBindings } from "../app/key_bindings.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import type { ThreadView } from "../../protocol/ThreadView.ts";
 import { Avatar } from "../ui/avatar.tsx";
@@ -125,6 +126,8 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
   state: ChromeSnapshot; mobile: boolean; close: () => void; collapse: () => void; newCharacter: () => void; newThread: () => void; openSwitcher: () => void;
 }) {
   useActiveRequests();
+  const [bindings] = useKeyBindings();
+  const palette = bindings.palette[0];
   const ready = state.status === "ready";
   const opening = state.opening;
   const shownCharacter = opening?.character ?? state.character;
@@ -149,7 +152,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
       </div>
     </div>
     <button type="button" className="sidebar-search" onClick={() => { if (mobile) close(); openSwitcher(); }}>
-      <Icon name="search" size={16} /><span className="sidebar-search-text">Find a thread or command</span>{mobile ? null : <kbd>{`${keyLabel("Mod")} K`}</kbd>}
+      <Icon name="search" size={16} /><span className="sidebar-search-text">Find a thread or command</span>{mobile || palette === undefined ? null : <kbd>{chordParts(palette).join(" ")}</kbd>}
     </button>
     <nav className="sidebar-list" aria-label="Characters">
       {state.characters.map((character, index) => {

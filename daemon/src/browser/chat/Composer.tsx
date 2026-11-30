@@ -12,6 +12,7 @@ import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { conversation, enterSends, errorText, streamReplies, useConversationActive, useWorkspaceValue, VIM_MODE_KEY, workspace } from "../app/state.ts";
 import { useStoredFlag } from "../ui/hooks.ts";
+import { boxAction, chordOf, currentBindings, type KeyInput } from "../app/shortcuts.ts";
 import { swipe } from "./actions.ts";
 import { EffortChip } from "./effort.tsx";
 import { ModelChip } from "./models.tsx";
@@ -33,7 +34,7 @@ async function readImage(file: File): Promise<ImageUpload> {
   return imageUpload(file, data);
 }
 
-let vimEditor: typeof VimEditorView | undefined;
+export const vimEditorModule: { loaded: typeof VimEditorView | undefined; load: () => Promise<{ default: typeof VimEditorView }> } = { loaded: undefined, load: () => import("./VimEditor.tsx") };
 
 export function Composer({ state, character, mobile }: { state: ChromeSnapshot; character: string; mobile: boolean }) {
   const key = JSON.stringify([state.character, state.thread]);
@@ -47,7 +48,7 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
   const area = useRef<HTMLTextAreaElement>(null);
   const [vimMode] = useStoredFlag(VIM_MODE_KEY, false);
   const vim = vimMode && !mobile;
-  const [VimEditor, setVimEditor] = useState(() => vimEditor);
+  const [VimEditor, setVimEditor] = useState(() => vimEditorModule.loaded);
   const [vimFailed, setVimFailed] = useState(false);
   const vimInput = useRef<VimInput>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -83,7 +84,7 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
   useEffect(() => {
     if (!vim || VimEditor !== undefined || vimFailed) return;
     let alive = true;
-    import("./VimEditor.tsx").then((module) => { vimEditor = module.default; if (alive) setVimEditor(() => module.default); }, (error: unknown) => { if (alive) { setVimFailed(true); toasts.show(`Vim mode couldn’t load: ${errorText(error)}`, "error"); } });
+    vimEditorModule.load().then((module) => { vimEditorModule.loaded = module.default; if (alive) setVimEditor(() => module.default); }, (error: unknown) => { if (alive) { setVimFailed(true); toasts.show(`Vim mode couldn’t load: ${errorText(error)}`, "error"); } });
     return () => { alive = false; };
   }, [vim, VimEditor, vimFailed]);
   const quoted = useRef(false);
@@ -168,13 +169,19 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
     }
   };
   const submits = (mod: boolean, shift = false, alt = false) => mod || (!mobile && enterSends() && !shift && !alt);
-  const blankKey = (pressed: string): boolean => {
-    if (current.current.text !== "" || current.current.images.length > 0) return false;
-    if (pressed === "ArrowUp") { dispatchEvent(new CustomEvent("shore:edit-last")); return true; }
-    if ((pressed !== "ArrowLeft" && pressed !== "ArrowRight") || streaming) return false;
+  const boxKey = (event: KeyInput): boolean => {
+    const action = boxAction(event, currentBindings());
+    if (action === "stop") {
+      if (streaming) { setStopping(true); conversation.cancel(); }
+      else document.querySelector<HTMLElement>(".transcript")?.focus();
+      return true;
+    }
+    if (action === undefined || current.current.text !== "" || current.current.images.length > 0) return false;
+    if (action === "edit-last") { dispatchEvent(new CustomEvent("shore:edit-last")); return true; }
+    if (streaming) return false;
     const last = workspace.getSnapshot().messages.findLast((message) => message.role === "assistant");
     if (last === undefined) return false;
-    void swipe(last, pressed === "ArrowLeft" ? "prev" : "next", true).catch((error: unknown) => toasts.show(errorText(error), "error"));
+    void swipe(last, action === "previous-response" ? "prev" : "next", true).catch((error: unknown) => toasts.show(errorText(error), "error"));
     return true;
   };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -195,20 +202,13 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
         </div>)}
       </div>}
       {vim && VimEditor !== undefined ? <VimEditor ref={vimInput} text={draft.text} placeholder={`Message ${character}`} editable={loaded && state.opening === null} autoFocus={loaded}
-        change={(text) => void change({ ...current.current, text })} paste={(list) => void attach(list)} blank={blankKey}
+        change={(text) => void change({ ...current.current, text })} paste={(list) => void attach(list)} pressed={(event) => chordOf(event) !== "Escape" && boxKey(event)}
         submit={(mod) => { if (!submits(mod)) return false; void send(); return true; }} />
       : <textarea ref={area} id="message-composer" aria-label="Message" placeholder={`Message ${character}`} rows={1} value={draft.text} readOnly={state.opening !== null} disabled={!loaded || (vim && !vimFailed)}
         onChange={(event) => void change({ ...current.current, text: event.target.value })} onPaste={onPaste}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
-          const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-          if (event.key === "Escape") {
-            event.preventDefault();
-            if (streaming) { setStopping(true); conversation.cancel(); }
-            else document.querySelector<HTMLElement>(".transcript")?.focus();
-            return;
-          }
-          if (plain && blankKey(event.key)) { event.preventDefault(); return; }
+          if (boxKey(event)) { event.preventDefault(); return; }
           if (event.key !== "Enter") return;
           if (submits(event.ctrlKey || event.metaKey, event.shiftKey, event.altKey)) { event.preventDefault(); void send(); }
         }} />}

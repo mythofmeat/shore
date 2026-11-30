@@ -549,7 +549,17 @@
 }
 
 .keys {
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.chord {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.key-recorder {
+  width: 170px;
 }
 
 kbd {

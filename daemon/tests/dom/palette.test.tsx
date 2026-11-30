@@ -194,6 +194,16 @@ test("typing, the pointer and the arrow keys pick a command, the pick stays put 
   expect(asked(since, "switch_thread")).toEqual([{ name: "lamp-a", resync: true }]);
 });
 
+test("the palette's shortcuts show the keys the user chose, and say when one has none", async () => {
+  localStorage.setItem("shore.key-bindings", JSON.stringify({ palette: ["Mod+P", "Mod+K"], focus: [] }));
+  app.restores.push(() => { localStorage.clear(); });
+  const view = await palette(await chrome());
+  await view.scope("Shortcuts");
+  const details = () => [...view.host.querySelectorAll("[role=option]")].map((item) => [item.querySelector(".palette-label")?.textContent, item.querySelector(".palette-detail")?.textContent]);
+  expect(details().slice(0, 4)).toEqual([["Open the command palette", "Ctrl+P, Ctrl+K"], ["Focus the message box", "No key"], ["New thread", "Ctrl+Shift+O"], ["Previous thread", "Alt+↑"]]);
+  expect(details().slice(-2)).toEqual([["Stop a response, or move focus to the thread", "Esc"], ["Scroll the thread", "↑, ↓, PgUp, PgDn, Home, End"]]);
+});
+
 test("the palette lists the keyboard shortcuts, and the settings keys once they load, each starting from its first", async () => {
   app.answer((request) => request["name"] === "config_schema" ? HOLD : undefined);
   const { navigate } = await import("../../src/browser/app/route.ts");

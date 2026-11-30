@@ -15,7 +15,7 @@ const frame = async () => { await acting(async () => { await new Promise<void>((
 const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
 const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false };
 const NOTES: ThreadView = { id: "notes", created_at: "2026-11-03T00:00:00Z", compaction: false, home: false, current: false };
-const MOD = { ctrlKey: true, metaKey: true };
+const MOD = { ctrlKey: true };
 const START = "/workspace/ada/story";
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
@@ -155,6 +155,16 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   await shell();
   await press("?");
   expect([location.hash, switched(since)]).toEqual(["#settings/keyboard", []]);
+});
+
+test("the shortcuts follow the keys the user chose, so a moved key works and the one it left does nothing", async () => {
+  localStorage.setItem("shore.key-bindings", JSON.stringify({ palette: ["Mod+P"], help: [] }));
+  const view = await shell();
+  expect((await press("k", MOD)).defaultPrevented).toBe(false);
+  expect((await press("?")).defaultPrevented).toBe(false);
+  expect([view.dialog(), location.hash]).toEqual([undefined, ""]);
+  expect((await press("p", MOD)).defaultPrevented).toBe(true);
+  expect(view.dialog()).toBe("Command palette");
 });
 
 test("Mod, Shift and L mark the open thread for later or clear its mark, once connected, and do nothing else", async () => {
