@@ -68,7 +68,7 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
       </div>;
     })}
     {sections.wakes.length === 0 && sections.archived.length === 0 ? null : <hr className="sidebar-divider" />}
-    {sections.wakes.map((thread) => row(thread, [], true))}
+    {sections.wakes.map((thread) => row(thread, [], looseByActivity))}
     {sections.archived.length === 0 ? null : <ArchivedGroup character={character} open={collapsed.has(ARCHIVED_GROUP)} count={sections.archived.length}>
       {(collapsed.has(ARCHIVED_GROUP) ? sections.archived : sections.archived.filter((thread) => thread.id === state.thread)).map((thread) => row(thread, [], looseByActivity))}
     </ArchivedGroup>}
