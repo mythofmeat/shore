@@ -28,6 +28,8 @@ let loads = 0;
 async function load(path = "/workspace/ada/story"): Promise<State> {
   history.replaceState(null, "", path);
   loads += 1;
+  const { followStoredWrites } = await import("../../src/browser/stored.ts");
+  restores.push(followStoredWrites(() => {}));
   const state = await import(`../../src/browser/app/state.ts?load=${String(loads)}`) as State;
   loaded.push(state);
   return state;

@@ -10,7 +10,11 @@ export function writeStored(key: string, value: string): void {
   follower?.(key, value);
 }
 
-export function followStoredWrites(next: (key: string, value: string) => void): void { follower = next; }
+export function followStoredWrites(next: (key: string, value: string) => void): () => void {
+  const before = follower;
+  follower = next;
+  return () => { follower = before; };
+}
 
 export function subscribeStored(listener: () => void): () => void {
   listeners.add(listener);
