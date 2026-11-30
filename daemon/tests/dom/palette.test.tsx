@@ -21,7 +21,7 @@ async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapsho
 
 async function palette(state: ChromeSnapshot, closed: () => void = () => {}) {
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
-  const element = (next: ChromeSnapshot) => <Palette state={next} close={closed} newThread={() => {}} newCharacter={() => {}} />;
+  const element = (next: ChromeSnapshot) => <Palette state={next} close={closed} newThread={() => {}} newCharacter={() => {}} openCharacters={() => {}} />;
   const view = await mount(element(state));
   const options = () => [...view.host.querySelectorAll<HTMLButtonElement>("[role=option]")];
   const label = (item: Element) => item.querySelector(".palette-label")?.textContent ?? "";

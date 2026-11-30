@@ -341,7 +341,7 @@ test("the palette offers another take once and the thread menu not at all, and t
   expect(document.body.querySelector("dialog h2")?.textContent).toBe("Another take");
   await view.unmount();
 
-  const palette = await mount(<Palette state={chrome} close={() => {}} newThread={() => {}} newCharacter={() => {}} />);
+  const palette = await mount(<Palette state={chrome} close={() => {}} newThread={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const offered = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.querySelector(".palette-label")?.textContent ?? "");
   expect(offered.filter((label) => /take|regenerate|with a reason/i.test(label))).toEqual(["Another take"]);
 });
@@ -594,14 +594,14 @@ test("the palette offers another take and a model for the open thread, and takin
   const { navigate } = await import("../../src/browser/app/route.ts");
   const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
   const offered = async (state: typeof chrome) => {
-    const palette = await mount(<Palette state={state} close={() => {}} newThread={() => {}} newCharacter={() => {}} />);
+    const palette = await mount(<Palette state={state} close={() => {}} newThread={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
     const labels = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.textContent ?? "");
     await palette.unmount();
     return [labels.some((label) => label.startsWith("Another take")), labels.some((label) => label.startsWith("Choose a model"))];
   };
   expect(await offered(chrome)).toEqual([true, true]);
   navigate({ view: "settings", page: "models" });
-  const palette = await mount(<Palette state={chrome} close={() => {}} newThread={() => {}} newCharacter={() => {}} />);
+  const palette = await mount(<Palette state={chrome} close={() => {}} newThread={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   await click([...palette.host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith("Another take")));
   expect(location.hash).toBe("");
 });

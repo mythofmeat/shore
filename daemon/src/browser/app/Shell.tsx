@@ -4,6 +4,7 @@ import { Sidebar, threadLabel } from "../sidebar/Sidebar.tsx";
 import { sortThreads, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
 import { Chat } from "../chat/Chat.tsx";
 import { Settings } from "../settings/Settings.tsx";
+import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog, NewThreadDialog } from "../sidebar/dialogs.tsx";
 import { Toasts, toasts } from "../ui/toast.tsx";
 import { useEscape, useMediaQuery, useStoredFlag, useWindowFocused } from "../ui/hooks.ts";
@@ -21,7 +22,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const mobile = useMediaQuery("(max-width: 860px)");
   const [expanded, setExpanded] = useStoredFlag("shore.sidebar", true);
   const [drawer, setDrawer] = useState(false);
-  const [dialog, setDialog] = useState<"character" | "thread" | "palette" | null>(null);
+  const [dialog, setDialog] = useState<"character" | "characters" | "thread" | "palette" | null>(null);
   const [threadDialog, setThreadDialog] = useState<ThreadDialogRequest | null>(null);
   const [folderDialog, setFolderDialog] = useState<FolderDialogRequest | null>(null);
   const collapsed = useCollapsedFolders(state.character);
@@ -91,13 +92,14 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   });
   return <div className="shell" data-sidebar={open ? "open" : "closed"} data-layout={mobile ? "mobile" : "desktop"}>
     {mobile && drawer ? <button type="button" className="scrim" aria-label="Close sidebar" tabIndex={-1} onClick={closeDrawer} /> : null}
-    {open ? <Sidebar state={state} mobile={mobile} close={closeDrawer} collapse={() => setExpanded(false)} newCharacter={() => setDialog("character")} newThread={() => setDialog("thread")} openSwitcher={() => setDialog("palette")} /> : null}
+    {open ? <Sidebar state={state} mobile={mobile} close={closeDrawer} collapse={() => setExpanded(false)} newCharacter={() => setDialog("character")} newThread={() => setDialog("thread")} openSwitcher={() => setDialog("palette")} openCharacters={() => setDialog("characters")} /> : null}
     <div className="main">
       {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} /> : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />}
     </div>
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}
+    {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}
     {dialog === "thread" && state.character !== null ? <NewThreadDialog character={state.character} taken={state.threads.map((thread) => thread.id)} close={() => setDialog(null)} /> : null}
-    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} newThread={() => setDialog("thread")} newCharacter={() => setDialog("character")} /> : null}
+    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} newThread={() => setDialog("thread")} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     {folderDialog === null ? null : <FolderDialogs request={folderDialog} close={() => setFolderDialog(null)} />}
     <Toasts />
