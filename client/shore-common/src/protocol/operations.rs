@@ -192,6 +192,9 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         pub key_source: Option<ConfigSource>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub description: Option<String>,
     }
 
     #[serde(deny_unknown_fields)]

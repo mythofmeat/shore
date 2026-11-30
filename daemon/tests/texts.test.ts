@@ -170,7 +170,7 @@ test("each text's key in config says where the text goes, and whether it can be 
   expect(described("texts.time")).toBe(required(TEXT_SPECS.get("time")).where);
   expect(described("texts.label")).toBe(`${required(TEXT_SPECS.get("label")).where} It can't be switched off.`);
   expect(described("texts.thread")).toBe(required(TEXT_SPECS.get("thread")).where);
-  expect(described("mcp.time.command")).toBe("command for mcp.");
+  expect(described("mcp.time.command")).toBe("Program that starts this server, for a server spoken to over stdio.");
 });
 
 test("a tool's text and each of its parameters' texts are named after the tool and the parameter", () => {

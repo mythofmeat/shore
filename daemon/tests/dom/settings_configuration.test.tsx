@@ -10,8 +10,8 @@ const entry = (key: string, extra: Record<string, unknown> = {}) => ({ key, kind
 const SOURCES = { chat_models: ["opus", "haiku"], tools: ["read"], subagents: [], characters: ["ada"], providers: ["anthropic", "local"] };
 const SCHEMA = { sources: SOURCES, schema: [
   entry("model", { source: "chat_models" }),
-  entry("chat.temperature", { kind: "float" }),
-  entry("chat.max_tokens", { kind: "integer", restart_required: true }),
+  entry("chat.temperature", { kind: "float", description: "Sampling temperature, from 0 to 2." }),
+  entry("chat.max_tokens", { kind: "integer", restart_required: true, description: "Most tokens a reply may have." }),
   entry("chat.stream", { kind: "boolean" }),
   entry("providers.<name>.key"),
   entry("hidden.thing", { settable: false }),
@@ -80,7 +80,7 @@ const row = (root: ParentNode, key: string) => {
 const configReads = (since: number) => app.sent(since).filter((request) => request["name"] === "config" && JSON.stringify(request["args"]) === "{}").length;
 
 describe("the configuration page", () => {
-  test("groups the settable settings by their first part and shows each value, its tags and a default that differs", async () => {
+  test("groups the settable settings by their first part and shows each value, what it does, its tags and a default that differs", async () => {
     serve();
     const view = await page();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("The daemon’s configuration file, as it applies to ada. Tables such as providers and budgets are edited in the file itself.");
@@ -104,6 +104,11 @@ describe("the configuration page", () => {
       ["misc.provider", "Not set"],
       ["misc.level", "low"],
     ]);
+    expect([...view.host.querySelectorAll(".config-row")].flatMap((item) => { const text = item.querySelector(".setting-description")?.textContent; return text === undefined ? [] : [[item.querySelector(".config-key .mono")?.textContent, text]]; })).toEqual([
+      ["chat.temperature", "Sampling temperature, from 0 to 2."],
+      ["chat.max_tokens", "Most tokens a reply may have."],
+    ]);
+    expect([...(row(view.host, "chat.temperature").querySelector(".config-main")?.children ?? [])].map((part) => part.className)).toEqual(["config-key", "setting-description", "config-value"]);
     expect([...row(view.host, "chat.max_tokens").querySelectorAll(".tag")].map((tag) => [tag.className, tag.textContent])).toEqual([["tag muted-tag", "restart"]]);
     expect(row(view.host, "model").querySelector(".config-value .muted")?.textContent).toBe(" · default haiku");
     expect([view.host.querySelector(".config-search svg")?.getAttribute("width"), view.host.querySelector(".config-group summary svg")?.getAttribute("width"), view.host.querySelector(".config-group summary svg")?.getAttribute("class")]).toEqual(["16", "14", "config-chevron"]);
