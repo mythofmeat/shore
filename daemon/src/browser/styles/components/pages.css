@@ -51,6 +51,10 @@
   color: var(--danger);
 }
 
+.usage-totals {
+  margin: 12px 0;
+}
+
 .diagnosis + .table-wrap,
 .table-wrap + .table-wrap,
 .table-wrap + .diagnosis {
