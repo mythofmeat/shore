@@ -306,7 +306,7 @@ describe("the diagnostics page", () => {
     app.answer((asked) => { if (asked["name"] !== "status") return undefined; reads += 1; return report(); });
     const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada" }} />);
     await settle();
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("What the daemon knows about ada right now.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("What ada is doing, when it next wakes, and how its recent calls to the model went. Everything the daemon reports is at the end.");
     expect([...view.host.querySelectorAll(".stat")].map((stat) => [stat.querySelector(".stat-label")?.textContent, stat.querySelector(".stat-value")?.textContent])).toEqual([
       ["Turns", "56"], ["Context tokens", (7890).toLocaleString()], ["Model", "opus"],
     ]);
@@ -317,7 +317,7 @@ describe("the diagnostics page", () => {
     expect([...view.host.querySelectorAll(".status-section .kv-row dt")].map((term) => term.textContent)).toEqual(["Config dir", "Data dir", "Cache dir"]);
     await type(select, "autonomy");
     expect(view.host.querySelector(".status-section > span")?.textContent, "a section of one field shows that field alone").toBe("—");
-    await click(view.host.querySelector(".settings-section .settings-section-head button"));
+    await click(view.host.querySelector(":scope > .settings-section-head button"));
     await settle();
     expect(reads).toBe(2);
   });

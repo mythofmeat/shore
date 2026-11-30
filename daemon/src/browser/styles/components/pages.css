@@ -42,6 +42,21 @@
   padding: 16px 18px;
 }
 
+.diagnosis p {
+  margin: 0;
+  color: var(--text-body);
+}
+
+.data-table .bad-row td {
+  color: var(--danger);
+}
+
+.diagnosis + .table-wrap,
+.table-wrap + .table-wrap,
+.table-wrap + .diagnosis {
+  margin-top: 12px;
+}
+
 .actions-row.tight {
   margin-top: 0;
 }
