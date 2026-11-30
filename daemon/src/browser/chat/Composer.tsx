@@ -110,7 +110,7 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
       node.focus();
       node.setSelectionRange(node.value.length, node.value.length);
       node.scrollTop = node.scrollHeight;
-    } else return;
+    }
     quoted.current = false;
   }, [draft.text]);
 

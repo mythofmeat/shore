@@ -93,7 +93,8 @@ test("in insert mode every other key is offered to the message box first, and on
   await view.press("Escape", { keyCode: 27 });
   const before = view.calls.length;
   await view.press("ArrowUp", { keyCode: 38 });
-  expect(view.calls.slice(before).filter(([name]) => name === "pressed"), "normal mode keeps its keys").toEqual([]);
+  await view.press("s", { keyCode: 83, altKey: true });
+  expect(view.calls.slice(before).filter(([name]) => name === "pressed"), "normal mode keeps its keys, even ones it has no use for").toEqual([]);
 });
 
 test("what is typed is reported, a new draft from outside replaces the text without being reported back, and the same draft leaves the selection alone", async () => {
@@ -106,9 +107,10 @@ test("what is typed is reported, a new draft from outside replaces the text with
   expect([view.doc(), view.head(), view.calls.length]).toEqual(["hey", 3, 1]);
   await view.rerender({ text: "a much longer draft" });
   expect([view.doc(), view.head()]).toEqual(["a much longer draft", 3]);
-  await acting(() => { view.cm.dispatch({ selection: EditorSelection.range(2, 6) }); });
-  await view.rerender({ text: "a much longer draft", handlers: { change: () => { view.calls.push(["changed again"]); } } });
-  expect([view.cm.state.selection.main.anchor, view.head()]).toEqual([2, 6]);
+  await acting(() => { view.cm.dispatch({ changes: { from: 0, insert: "(" }, selection: EditorSelection.range(2, 6) }); });
+  expect(view.calls.at(-1)).toEqual(["change", "(a much longer draft"]);
+  await view.rerender({ text: "(a much longer draft", handlers: { change: () => { view.calls.push(["changed again"]); } } });
+  expect([view.doc(), view.cm.state.selection.main.anchor, view.head()], "what was typed, handed back, leaves the selection as it was").toEqual(["(a much longer draft", 2, 6]);
   await acting(() => { view.cm.dispatch({ changes: { from: 0, insert: ">" } }); });
   expect(view.calls.at(-1), "the newest handler hears it").toEqual(["changed again"]);
 });

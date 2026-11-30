@@ -133,7 +133,7 @@ describe("the providers page", () => {
         credentials: [key("default", { kind: "env", env: "FIXTURE_KEY", standing: "not_checked", in_use: true }), key("spare")],
       }),
       claude([login("work", { pinned: true, in_use: true }), login("home", { standing: "over_quota", enabled: false })], { pinned: "work", selection_detail: "pinned to work", discovery_enabled: true }),
-      provider("local", { no_auth: true, sdk: "anthropic", credential_kind: "none", credentials: [key("none", { kind: "none", hint: null })] }),
+      provider("local", { no_auth: true, sdk: "anthropic", credential_kind: "none", credentials: [key("none", { kind: "none", hint: null, standing: "not_checked" })] }),
       provider("off", { enabled: false, discovery_enabled: true, credentials: [key("main")] }),
       provider("missing", { credentials: [key("ci", { kind: "env", env: "CI_KEY", hint: null, standing: "missing", detail: "CI_KEY is not set on the daemon" })] }),
       provider("rejected", { credentials: [key("bad", { standing: "invalid" }), key("old", { standing: "invalid" })] }),

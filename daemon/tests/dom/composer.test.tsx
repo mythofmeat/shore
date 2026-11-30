@@ -138,6 +138,9 @@ test("what is typed is kept as the draft and comes back with the box, and a draf
   await failing.type("Not kept");
   expect([failing.box()?.value, failing.status(), app.state().workspace.getSnapshot().error]).toEqual(["Not kept", "Draft not saved in this browser", "The disk is full"]);
   await acting(() => { app.state().workspace.dismissError(); });
+  const since = app.socket().sent.length;
+  await failing.press("Enter");
+  expect(messages(since).map((request) => request["text"]), "what the box shows still goes").toEqual(["Not kept"]);
 });
 
 test("a draft changed elsewhere shows in the box, and says it isn't kept only once it is done trying", async () => {
@@ -213,9 +216,10 @@ test("on a computer the box takes the focus once its draft is there, after any o
   expect(document.activeElement === box).toBe(true);
   await view.unmount();
 
+  Reflect.deleteProperty(store, "load");
   (document.activeElement as HTMLElement | null)?.blur();
-  const phone = await composer({ mobile: true });
-  expect(document.activeElement === phone.box()).toBe(false);
+  const phone = await composer({ mobile: true, draft: { text: "On the phone", images: [] } });
+  expect([phone.box()?.value, phone.box()?.disabled, document.activeElement === phone.box()], "its draft is there, and still it waits").toEqual(["On the phone", false, false]);
 });
 
 test("a quote is added under what is written, with the caret after it, once the draft is there, and anything else sent that way is left alone", async () => {
@@ -245,9 +249,11 @@ test("a quote is added under what is written, with the caret after it, once the 
   });
   await settle();
   expect([box?.value, selected.length]).toEqual(["Mine", 1]);
+  await view.type("Mine, still");
+  expect(selected.length, "a quote that added nothing leaves the next typing alone").toBe(1);
   await view.unmount();
   await acting(() => { dispatchEvent(new CustomEvent(QUOTE_EVENT, { detail: "After" })); });
-  expect((await draftStore()).current?.text, "a box that is gone stops listening").toBe("Mine");
+  expect((await draftStore()).current?.text, "a box that is gone stops listening").toBe("Mine, still");
 });
 
 test("a quote waits for the draft to load", async () => {
@@ -280,27 +286,35 @@ test("pictures are attached from the button, a paste or a drop, shown with a way
   input?.addEventListener("click", () => { picked += 1; });
   await click(view.attach());
   expect(picked).toBe(1);
+  let chosen = "";
+  Object.defineProperty(input, "value", { configurable: true, get: () => chosen, set: (next: string) => { chosen = next; } });
   const choose = async (files: File[]) => {
     Object.defineProperty(input, "files", { configurable: true, get: () => files });
+    chosen = files.length === 0 ? "" : `C:\\fakepath\\${files[0]?.name ?? ""}`;
     await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle(20);
   };
   await choose([picture("one.png"), picture("two.gif", "image/gif")]);
   const shown = () => [...view.host.querySelectorAll(".attachment img")].map((image) => [image.getAttribute("alt"), image.getAttribute("src")]);
   expect(shown()).toEqual([["one.png", "data:image/png;base64,QUFB"], ["two.gif", "data:image/gif;base64,QUFB"]]);
-  expect([input?.value, view.send()?.disabled]).toEqual(["", false]);
+  expect([input?.value, view.send()?.disabled], "the same picture can be chosen again").toEqual(["", false]);
   const remove = view.host.querySelector<HTMLButtonElement>("[aria-label='Remove one.png']");
   expect(remove?.querySelector("svg")?.getAttribute("width")).toBe("12");
   await click(remove);
   await settle();
   expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
+  const saved = spyOn(view.store, "save");
+  app.restores.push(() => { saved.mockRestore(); });
   await choose([]);
-  expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
+  expect([shown().map(([alt]) => alt), saved.mock.calls.length], "choosing nothing leaves the draft alone").toEqual([["two.gif"], 0]);
+  saved.mockRestore();
 
   await choose([picture("note.txt", "text/plain")]);
   await choose([picture("huge.png", "image/png", 5 * 1024 * 1024 + 1)]);
-  await choose(Array.from({ length: 16 }, (_, index) => picture(`${String(index)}.png`)));
-  expect(view.toasts()).toEqual([["Choose PNG, JPEG, WebP or GIF images", "error"], ["Choose images no larger than 5 MiB", "error"], ["Attach at most 16 images", "error"]]);
+  await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("note.txt", "text/plain") : picture(`${String(index)}.png`)));
+  await choose([picture(`${"x".repeat(300)}.png`)]);
+  expect(view.toasts(), "too many is said before any is read").toEqual([["Choose PNG, JPEG, WebP or GIF images", "error"], ["Choose images no larger than 5 MiB", "error"], ["Attach at most 16 images", "error"], ["Image filename or media type is too long", "error"]]);
+  expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
   await choose(Array.from({ length: 15 }, (_, index) => picture(`${String(index)}.png`)));
   expect(shown().length, "sixteen is allowed").toBe(16);
 
@@ -359,8 +373,19 @@ test("while a reply is on its way here the box offers Stop instead of Send, whic
   expect([view.stop()?.textContent, view.stop()?.disabled, cancelled.mock.calls.length, view.stop()?.querySelector(".spinner") !== null]).toEqual(["Stopping…", true, 1, true]);
   await frame({ type: "stream_end", metadata: META, rid: "r_live", content: "Hello", is_final: true });
   expect([view.send() !== null, view.stop()]).toEqual([true, null]);
+  const spinners: Node[] = [];
+  const watcher = new MutationObserver((records) => { spinners.push(...records.flatMap((record) => [...record.addedNodes, ...record.removedNodes]).filter((node) => node instanceof Element && node.classList.contains("spinner"))); });
+  watcher.observe(view.host, { subtree: true, childList: true });
   await frame({ type: "stream_start", rid: "r_next", regen: false });
-  expect([view.stop()?.textContent, view.stop()?.disabled], "the next one can be stopped again").toEqual(["Stop", false]);
+  watcher.disconnect();
+  expect([view.stop()?.textContent, view.stop()?.disabled, spinners.length], "the next one can be stopped again, with no moment of Stopping… first").toEqual(["Stop", false, 0]);
+  await view.unmount();
+
+  const { Composer } = await import("../../src/browser/chat/Composer.tsx");
+  const opened = await mount(<Composer state={await chrome()} character="ada" mobile={false} />);
+  await settle(20);
+  const late = opened.host.querySelector<HTMLButtonElement>("button.stop");
+  expect([late?.textContent, late?.disabled], "a box opened while a reply is on its way can stop it").toEqual(["Stop", false]);
 });
 
 test("a message sent from this tab shows Stop until the daemon is done with it", async () => {
@@ -580,14 +605,14 @@ test("a message is sent once however fast the keys come, and the next one after 
   const view = await composer();
   const store = view.store;
   const send = store.send.bind(store);
-  let release: () => void = () => {};
-  replace(app.restores, store, "send", (rid: string, sent: DraftContent) => new Promise<void>((resolve) => { release = () => { void send(rid, sent).then(resolve); }; }));
+  const waiting: (() => void)[] = [];
+  replace(app.restores, store, "send", (rid: string, sent: DraftContent) => new Promise<void>((resolve) => { waiting.push(() => { void send(rid, sent).then(resolve); }); }));
   await view.type("Once");
   const since = app.socket().sent.length;
   await acting(() => {
     for (let count = 0; count < 2; count += 1) view.box()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   });
-  await acting(async () => { release(); await Bun.sleep(10); });
+  await acting(async () => { for (const release of waiting.splice(0)) release(); await Bun.sleep(10); });
   const sent = messages(since);
   expect(sent.map((request) => request["text"])).toEqual(["Once"]);
   await finish(sent[0]?.["rid"], "completed");
@@ -643,6 +668,16 @@ test("a message the daemon never took comes back to the box, saying why unless i
     await settle(20);
     expect([view.box()?.value, view.toasts().slice(before).at(0)]).toEqual([`Sent ${outcome}`, said]);
   }
+
+  const { forgetSending } = await import("../../src/browser/drafts.ts");
+  await view.type("Taken back elsewhere");
+  const since = app.socket().sent.length;
+  await view.press("Enter");
+  const rid = messages(since)[0]?.["rid"];
+  await acting(async () => { await forgetSending(String(rid)); });
+  await finish(rid, "failed", {});
+  await settle(20);
+  expect(view.box()?.value, "a message already put back somewhere else doesn't come back twice").toBe("");
 });
 
 test("a message cut off by the connection is left for the page to recover, and one that fails to go comes back, unless the daemon had taken it", async () => {

@@ -74,7 +74,7 @@ export default function VimEditor({ ref, text, placeholder, editable, autoFocus,
             paste: (event) => {
               const pasted = [...event.clipboardData?.files ?? []].filter((file) => file.type.startsWith("image/"));
               if (pasted.length === 0) return false;
-              event.preventDefault(); latest.current.paste(pasted);
+              latest.current.paste(pasted);
               return true;
             },
             drop: (event) => event.dataTransfer?.types.includes("Files") === true,

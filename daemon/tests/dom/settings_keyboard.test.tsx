@@ -136,3 +136,18 @@ test("a change made in another browser shows here once the daemon's settings arr
   await acting(() => { storedChanged(); });
   expect(view.keys("Show or hide the sidebar")).toEqual([["Ctrl+B", "Ctrl B"]]);
 });
+
+test("a key changed here shows at once wherever else the app names it, such as the sidebar's search", async () => {
+  app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
+  app.restores.push(() => { localStorage.clear(); });
+  const { KeyboardPage } = await import("../../src/browser/settings/Keyboard.tsx");
+  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const snapshot = app.state().workspace.getSnapshot();
+  const view = await mount(<><KeyboardPage state={snapshot} /><Sidebar state={chromeOf(undefined, snapshot)} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} /></>);
+  const hint = () => view.host.querySelector("button.sidebar-search kbd")?.textContent ?? null;
+  expect(hint()).toBe("Ctrl K");
+  await click(button(view.host, "Change the keys for Open the command palette"));
+  await acting(() => { view.host.querySelector("input.key-recorder")?.dispatchEvent(new KeyboardEvent("keydown", { key: "p", ctrlKey: true, bubbles: true, cancelable: true })); });
+  expect(hint()).toBe("Ctrl P");
+});

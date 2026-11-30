@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { useApp } from "./app.ts";
+import { HOLD, useApp } from "./app.ts";
 import { acting, click, mount } from "./dom.ts";
 
 const app = useApp();
@@ -87,18 +87,20 @@ async function diagnose(status: Record<string, unknown>, { calls = { enabled: tr
 describe("the diagnostics page's answers", () => {
   test("lengths of time read in milliseconds, seconds, or minutes and seconds", async () => {
     const { seconds } = await import("../../src/browser/settings/Diagnostics.tsx");
-    expect([0, 999, 1000, 2450, 59_940, 60_000, 125_400].map(seconds)).toEqual(["0 ms", "999 ms", "1.0 s", "2.5 s", "59.9 s", "1 min 0 s", "2 min 5 s"]);
+    expect([0, 999, 1000, 2450, 59_940, 60_000, 61_500, 125_400].map(seconds)).toEqual(["0 ms", "999 ms", "1.0 s", "2.5 s", "59.9 s", "1 min 0 s", "1 min 2 s", "2 min 5 s"]);
   });
 
   test("right now says what the character is running here and how long for, whether the daemon is stopping, and whether it wakes on its own", async () => {
     const view = await diagnose({ ...report, running: { work: [
       { kind: "message", character: "ada", thread: "story", started_at: STARTED, running_secs: 12 },
       { kind: "wake", character: "ada", thread: null, started_at: STARTED, running_secs: 75 },
+      { kind: "message", character: "ada", thread: "aside", started_at: STARTED, running_secs: 59 },
       { kind: "message", character: "bo", thread: "else", started_at: STARTED, running_secs: 3 },
     ], shutdown: { requested_at: STARTED, deadline: "2026-11-18T12:05:00+00:00" } }, autonomy: { state: "Active", wakes_without_user: 1, dormant_after_wakes: 3, dormant_after_idle_time_secs: 60, recent_events: [] } });
     expect(view.lines("Right now")).toEqual([
       [`Replying in “story” for 12.0 s, since ${at(STARTED)}.`, ""],
       [`Waking for 1 min 15 s, since ${at(STARTED)}.`, ""],
+      [`Replying in “aside” for 59.0 s, since ${at(STARTED)}.`, ""],
       [`The daemon is stopping. Work already running has until ${at("2026-11-18T12:05:00+00:00")} to finish.`, "status-text wait"],
       ["Awake: ada wakes on its own, and rests after 3 wakes in a row without you. That count is at 1.", ""],
     ]);
@@ -159,6 +161,8 @@ describe("the diagnostics page's answers", () => {
     expect([empty.section("Recent calls to the model")?.querySelector(".settings-empty")?.textContent, empty.lines("Recent calls to the model")]).toEqual(["No calls yet.", []]);
     const off = await diagnose({ ...report }, { calls: { enabled: false, entries: [] }, errors: { errors: { count: 0, recent: [] }, key_fallbacks: { count: 1, recent: [{ timestamp: STARTED, provider: "openai", model: "gpt", character: "ada", from_key: "a", to_key: "b", kind: "quota", reason: "full" }] } } });
     expect([[...(off.section("Recent calls to the model")?.querySelectorAll(".settings-empty") ?? [])].map((note) => note.textContent), off.lines("Recent calls to the model")]).toEqual([["Calls aren’t being kept.", "No calls yet."], [[`${at(STARTED)}: openai moved from its key a to b for gpt, because full.`, ""]]]);
+    const one = await diagnose({ ...report }, { calls: { enabled: true, entries: [call(1)] }, errors: HOLD });
+    expect([one.table("Recent calls to the model"), one.section("Recent calls to the model")?.querySelector(".diagnosis")]).toEqual([[["", at(STARTED), "Reply", "opus", "2.4 s", "Finished"]], null]);
     const inspected = await diagnose({ ...report }, { calls: { enabled: true, call: { ...call(1), request: { messages: [] }, response: "text" }, wire: [] } });
     expect([inspected.section("Recent calls to the model")?.querySelector("table"), inspected.section("Recent calls to the model")?.querySelector(".settings-empty")]).toEqual([null, null]);
   });
