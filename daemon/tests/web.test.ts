@@ -106,6 +106,10 @@ function connectBrowser(origin: string, cookie: string, protocol = WEB_SUBPROTOC
   return browser;
 }
 
+async function untilSignInsTaken(f: Awaited<ReturnType<typeof fixture>>, path = "/api/login"): Promise<void> {
+  await untilAsync(async () => (await f.api(path)).status === 429, "the held sign-in to get under way");
+}
+
 describe("browser authentication boundary", () => {
   test("LAN, Tailscale and arbitrary DNS hostnames and ports support authenticated HTTP and WebSocket", async () => {
     const f = await fixture({ config: { ...defaultWebConfig(), enabled: true, bind_addr: "0.0.0.0:0" } }); f.web.activate();
@@ -858,7 +862,7 @@ describe("the daemon's password", () => {
       method: "POST", signal: holding.signal, headers: { origin: f.web.origin, "content-type": "application/json" },
       body: new ReadableStream({ start(output) { output.enqueue(new TextEncoder().encode('{"pass')); } }), duplex: "half",
     }).catch(() => undefined);
-    await Bun.sleep(50);
+    await untilSignInsTaken(f, "/api/password");
     expect(await said(await f.api("/api/password", "", { password: PASSWORD }))).toEqual([429, { code: "too_many_requests", message: "Too many sign-in attempts; try again in a minute" }]);
     holding.abort();
     await held;
@@ -928,7 +932,7 @@ describe("signing a browser in", () => {
   });
 
   test("a sign-in still arriving when the daemon stops is told the daemon is stopping", async () => {
-    const f = await fixture(); f.web.activate();
+    const f = await fixture({ config: { ...defaultWebConfig(), enabled: true, bind_addr: "127.0.0.1:0", max_connections: 1 } }); f.web.activate();
     const token = await f.code();
     let rest = (): void => {};
     const body = new ReadableStream<Uint8Array>({ start(output) {
@@ -936,7 +940,7 @@ describe("signing a browser in", () => {
       rest = () => { output.enqueue(new TextEncoder().encode(JSON.stringify(token) + "}")); output.close(); };
     } });
     const answer = fetch(`${f.web.origin}/api/login`, { method: "POST", body, duplex: "half", headers: { origin: f.web.origin, "content-type": "application/json" } });
-    await Bun.sleep(50);
+    await untilSignInsTaken(f);
     const stopping = f.web.stop();
     rest();
     const refused = await answer;
@@ -952,7 +956,7 @@ describe("signing a browser in", () => {
       method: "POST", signal: holding.signal, headers: { origin: f.web.origin, "content-type": "application/json" },
       body: new ReadableStream({ start(output) { output.enqueue(new TextEncoder().encode('{"tok')); } }), duplex: "half",
     }).catch(() => undefined);
-    await Bun.sleep(50);
+    await untilSignInsTaken(f);
     const refused = await f.api("/api/login", "", { code: "wrong" });
     expect([refused.status, await refused.json()]).toEqual([429, { code: "too_many_requests", message: "Too many sign-in attempts; try again in a minute" }]);
     holding.abort();
