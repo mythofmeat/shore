@@ -8,7 +8,7 @@ import { threadLabel } from "../sidebar/Sidebar.tsx";
 import { compactionSummary } from "./transcript.ts";
 import { ContextLimits } from "./context_use.tsx";
 
-export type ConversationDialog = "compact" | "reason" | "system";
+export type ConversationDialog = "compact" | "take" | "system";
 
 export function useSubmit(close: () => void) {
   const [busy, setBusy] = useState(false);
@@ -33,21 +33,23 @@ export function Form({ title, close, submit, busy, error, action, danger = false
 }
 
 
-function ReasonForm({ close, busy, error }: { close: () => void; busy: boolean; error: string }) {
+function TakeForm({ close, busy, error }: { close: () => void; busy: boolean; error: string }) {
   useReplyMarks();
   const [text, setText] = useState("");
   const [tags, setTags] = useState<readonly string[]>([]);
   useEffect(() => { void replyMarks.loadTags().catch(() => {}); }, []);
   const offered = replyMarks.tags("dislike");
-  return <Form title="Regenerate with a reason" close={close} busy={busy} error={error} action="Regenerate" disabled={text.trim() === "" && tags.length === 0} submit={() => {
+  const reasoned = text.trim() !== "" || tags.length > 0;
+  return <Form title="Another take" close={close} busy={busy} error={error} action={reasoned ? "Regenerate with this reason" : "Regenerate"} submit={() => {
     close();
-    void conversation.regenerate({ reason: text, tags }, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error"));
+    void conversation.regenerate({ anotherTake: true, reason: text, tags }, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error"));
   }}>
-    <p className="form-text">The new response sees the earlier ones and why the shown one missed, and the shown one is kept as disliked with this reason. After it, the character doesn’t see any of this again.</p>
+    <p className="form-text">The new response sees the earlier ones. Without a reason, it’s asked for something different, and nothing is disliked. With one, it’s told why the shown response missed, and the shown one is kept as disliked with your reason. After it, the character doesn’t see any of this again.</p>
+    <p className="form-text">For a fresh response that doesn’t see the earlier ones, use the arrow after the last response instead.</p>
     {offered.length === 0 ? null : <div className="mark-tags" role="group" aria-label="Reasons">
       {offered.map((tag) => <button key={tag} type="button" className={`mark-tag ${tags.includes(tag) ? "on" : ""}`} aria-pressed={tags.includes(tag)} onClick={() => setTags(tags.includes(tag) ? tags.filter((item) => item !== tag) : [...tags, tag])}>{tag}</button>)}
     </div>}
-    <label className="field"><span>Why it missed {offered.length === 0 ? null : <span className="muted">(optional with a tag)</span>}</span><textarea className="input textarea" data-autofocus rows={4} value={text} onChange={(event) => setText(event.target.value)} /></label>
+    <label className="field"><span>Why the shown response missed <span className="muted">(optional)</span></span><textarea className="input textarea" data-autofocus rows={4} value={text} onChange={(event) => setText(event.target.value)} /></label>
   </Form>;
 }
 
@@ -88,7 +90,7 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
       <p className="form-text">Compacting archives the older turns now, as a segment you can open from the top of the thread. A reply you haven’t read stays, with everything after it.</p>
       <label className="field"><span>Turns to keep <span className="muted">(optional)</span></span><input className="input" inputMode="numeric" placeholder="Configured default" value={turns} onChange={(event) => setTurns(event.target.value.replace(/\D/g, ""))} /></label>
     </Form>;
-    case "reason": return <ReasonForm close={close} busy={busy} error={error} />;
+    case "take": return <TakeForm close={close} busy={busy} error={error} />;
     case "system": return <Form title="Add system message" close={close} busy={busy} error={error} action="Add" disabled={text.trim() === ""} submit={() => run(async () => {
       await workspace.actions.run("inject_system", { text: text.trim() }); return undefined;
     })}>

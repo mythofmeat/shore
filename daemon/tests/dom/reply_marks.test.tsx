@@ -46,14 +46,14 @@ function daemon(start: Record<number, MarkView[]> = {}, positions = 1): Daemon {
   return state;
 }
 
-async function row(message: Message, extra: { last?: boolean; mobile?: boolean; readOnly?: boolean } = {}) {
+async function row(message: Message, extra: { last?: boolean; mobile?: boolean; readOnly?: boolean; busy?: boolean } = {}) {
   const { MessageRow } = await import("../../src/browser/chat/Message.tsx");
   const { defaultViews } = await import("../../src/browser/preferences.ts");
   const state = app.state();
   state.replyMarks.want("", []);
   state.replyMarks.want("ada/story", [message]);
   await settle();
-  return await mount(<MessageRow message={message} character="ada" avatar={null} last={extra.last ?? false} metadata={undefined} display={defaultViews()} busy={false} mobile={extra.mobile ?? false} openImage={() => {}} readOnly={extra.readOnly ?? false} />);
+  return await mount(<MessageRow message={message} character="ada" avatar={null} last={extra.last ?? false} metadata={undefined} display={defaultViews()} busy={extra.busy ?? false} mobile={extra.mobile ?? false} openImage={() => {}} readOnly={extra.readOnly ?? false} />);
 }
 
 const pressed = (host: HTMLElement) => [...host.querySelectorAll(".reply-footer .mark-toggle")].map((toggle) => [toggle.getAttribute("aria-label"), toggle.getAttribute("aria-pressed")]);
@@ -180,29 +180,45 @@ test("a mark that fails is said so, and the toggles come back", async () => {
   expect(button(view.host, "Save").disabled).toBe(false);
 });
 
-test("the newest reply offers another take and a reason besides the plain regenerate, in the toolbar and the phone menu", async () => {
+test("the newest reply offers another take, in the toolbar and the phone menu, and the newest message of the user's offers a reply instead", async () => {
   daemon();
   const { CONVERSATION_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   const opened: string[] = [];
   const listen = (event: Event) => { opened.push((event as CustomEvent<string>).detail); };
   addEventListener(CONVERSATION_DIALOG_EVENT, listen);
   app.restores.push(() => { removeEventListener(CONVERSATION_DIALOG_EVENT, listen); });
+  const toolbar = (host: HTMLElement) => [...host.querySelectorAll(".message-actions > button")].map((item) => [item.getAttribute("aria-label"), (item as HTMLButtonElement).disabled]);
   const view = await row(reply(), { last: true });
-  expect([...view.host.querySelectorAll(".message-actions > button, .message-actions > .menu > button")].map((item) => item.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Regenerate", "Other ways to regenerate", "Delete"]);
-  await click(button(view.host, "Other ways to regenerate"));
-  expect([...view.host.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual(["Another take", "Regenerate with a reason…"]);
+  expect(toolbar(view.host)).toEqual([["Copy", false], ["Edit", false], ["Another take…", false], ["Delete", false]]);
   const before = app.socket().sent.length;
-  await click([...view.host.querySelectorAll("[role=menuitem]")][0]);
-  expect(app.sent(before).find((request) => request["type"] === "regen")).toMatchObject({ type: "regen", another_take: true });
-  await click(button(view.host, "Other ways to regenerate"));
-  await click([...view.host.querySelectorAll("[role=menuitem]")][1]);
-  expect(opened).toEqual(["reason"]);
+  await click(button(view.host, "Another take…"));
+  expect([opened, app.sent(before).filter((request) => request["type"] === "regen")]).toEqual([["take"], []]);
+  expect(toolbar((await row(reply(), { last: true, busy: true })).host).find(([label]) => label === "Another take…")).toEqual(["Another take…", true]);
 
   const phone = await row(reply(), { last: true, mobile: true });
   await click(button(phone.host, "Message actions"));
-  expect([...phone.host.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual(["Copy", "Edit", "Regenerate", "Another take", "Regenerate with a reason…", "Delete"]);
-  const earlier = await row(reply(), { last: false });
-  expect(earlier.host.querySelector("[aria-label='Other ways to regenerate']")).toBeNull();
+  expect([...phone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].map((item) => [item.textContent, item.disabled])).toEqual([["Copy", false], ["Edit", false], ["Another take…", false], ["Delete", false]]);
+  await click([...phone.host.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === "Another take…"));
+  expect(opened).toEqual(["take", "take"]);
+  const busyPhone = await row(reply(), { last: true, mobile: true, busy: true });
+  await click(button(busyPhone.host, "Message actions"));
+  expect([...busyPhone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === "Another take…")?.disabled).toBe(true);
+  expect(toolbar((await row(reply(), { last: false })).host).map(([label]) => label)).toEqual(["Copy", "Edit", "Delete"]);
+
+  const ask = { ...reply(), msg_id: "m_ask", role: "user" as const };
+  const asking = await row(ask, { last: true });
+  expect(toolbar(asking.host)).toEqual([["Copy", false], ["Edit", false], ["Generate reply", false], ["Delete", false]]);
+  const replied = app.socket().sent.length;
+  await click(button(asking.host, "Generate reply"));
+  expect(app.sent(replied).filter((request) => request["type"] === "regen").map((request) => [request["another_take"], request["reason"], request["tags"]])).toEqual([[undefined, undefined, undefined]]);
+  expect(toolbar((await row(ask, { last: true, busy: true })).host).find(([label]) => label === "Generate reply")).toEqual(["Generate reply", true]);
+  const askingPhone = await row(ask, { last: true, mobile: true });
+  await click(button(askingPhone.host, "Message actions"));
+  expect([...askingPhone.host.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual(["Copy", "Edit", "Generate reply", "Delete"]);
+  const tapped = app.socket().sent.length;
+  await click([...askingPhone.host.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === "Generate reply"));
+  expect(app.sent(tapped).filter((request) => request["type"] === "regen")).toHaveLength(1);
+  expect(opened).toEqual(["take", "take"]);
 });
 
 test("each response in the list has its own marks and toggles, and its editor opens there", async () => {
@@ -228,25 +244,42 @@ test("each response in the list has its own marks and toggles, and its editor op
   expect(editor(first)).toBeNull();
 });
 
-test("regenerating with a reason offers the tags, needs a tag or words, and sends both", async () => {
+test("another take needs nothing more, and with a tag or words it goes as a reason, which the action says", async () => {
   daemon();
   const { ConversationDialogs } = await import("../../src/browser/chat/dialogs.tsx");
   let closed = 0;
-  const view = await mount(<ConversationDialogs dialog="reason" state={app.state().workspace.getSnapshot()} close={() => { closed += 1; }} />);
-  await settle();
-  const go = () => button(view.host, "Regenerate");
-  expect(go().disabled).toBe(true);
+  const open = async () => {
+    const view = await mount(<ConversationDialogs dialog="take" state={app.state().workspace.getSnapshot()} close={() => { closed += 1; }} />);
+    await settle();
+    return view;
+  };
+  const action = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("button[type=submit]");
+  const plain = await open();
+  expect([plain.host.querySelector("dialog h2")?.textContent, action(plain.host)?.textContent, action(plain.host)?.disabled]).toEqual(["Another take", "Regenerate", false]);
+  expect([...plain.host.querySelectorAll(".form-text")].map((text) => text.textContent)).toEqual([
+    "The new response sees the earlier ones. Without a reason, it’s asked for something different, and nothing is disliked. With one, it’s told why the shown response missed, and the shown one is kept as disliked with your reason. After it, the character doesn’t see any of this again.",
+    "For a fresh response that doesn’t see the earlier ones, use the arrow after the last response instead.",
+  ]);
+  const asked = app.socket().sent.length;
+  await click(action(plain.host));
+  expect(closed).toBe(1);
+  expect(app.sent(asked).filter((request) => request["type"] === "regen").map((request) => [request["another_take"], request["reason"], request["tags"]])).toEqual([[true, undefined, undefined]]);
+  await plain.unmount();
+
+  const view = await open();
   await click(button(view.host, "too long"));
-  expect(go().disabled).toBe(false);
+  expect([action(view.host)?.textContent, button(view.host, "too long").getAttribute("aria-pressed")]).toEqual(["Regenerate with this reason", "true"]);
   await click(button(view.host, "too long"));
-  expect(go().disabled).toBe(true);
+  expect([action(view.host)?.textContent, button(view.host, "too long").getAttribute("aria-pressed")]).toEqual(["Regenerate", "false"]);
+  await type(view.host.querySelector("textarea"), "   ");
+  expect(action(view.host)?.textContent).toBe("Regenerate");
   await type(view.host.querySelector("textarea"), "  It missed the point.  ");
-  expect(go().disabled).toBe(false);
+  expect(action(view.host)?.textContent).toBe("Regenerate with this reason");
   await click(button(view.host, "repetitive"));
   const before = app.socket().sent.length;
-  await click(go());
-  expect(closed).toBe(1);
-  expect(app.sent(before).find((request) => request["type"] === "regen")).toMatchObject({ type: "regen", reason: "It missed the point.", tags: ["repetitive"] });
+  await click(action(view.host));
+  expect(closed).toBe(2);
+  expect(app.sent(before).find((request) => request["type"] === "regen")).toMatchObject({ type: "regen", another_take: true, reason: "It missed the point.", tags: ["repetitive"] });
 });
 
 test("selected words in a reply can be liked or disliked as well as quoted, and then given a reason", async () => {
@@ -279,7 +312,7 @@ test("selected words in a reply can be liked or disliked as well as quoted, and 
   host.remove();
 });
 
-test("the thread menu and the palette offer another take and a reason, and the transcript asks for its replies' marks", async () => {
+test("the palette offers another take once and the thread menu not at all, and the transcript asks for its replies' marks", async () => {
   daemon();
   const turns = [
     { msg_id: "m_ask", role: "user", content: "Hi.", images: [], content_blocks: [{ type: "text", text: "Hi." }], timestamp: AT },
@@ -302,26 +335,15 @@ test("the thread menu and the palette offer another take and a reason, and the t
   expect(view.host.querySelector(".reply-footer .mark-toggle")).not.toBeNull();
 
   await click(button(view.host, "Thread options"));
-  const items = () => [...view.host.querySelectorAll(".topbar [role=menuitem]")] as HTMLButtonElement[];
-  expect(items().filter((item) => (item.textContent ?? "").includes("Another take") || (item.textContent ?? "").includes("with a reason")).map((item) => [item.textContent, item.disabled])).toEqual([["Another take", false], ["Regenerate with a reason…", false]]);
-  const asked = app.socket().sent.length;
-  await click(items().find((item) => item.textContent === "Another take"));
-  const take = app.sent(asked).find((request) => request["type"] === "regen");
-  expect(take).toMatchObject({ type: "regen", another_take: true });
-  await acting(async () => { app.socket().receive({ type: "request_finished", rid: take?.["rid"], outcome: "completed" }); await Bun.sleep(5); });
-  await click(button(view.host, "Thread options"));
-  await click(items().find((item) => item.textContent === "Regenerate with a reason…"));
-  expect(view.host.querySelector("dialog h2")?.textContent).toBe("Regenerate with a reason");
+  const items = [...view.host.querySelectorAll(".topbar [role=menuitem]")].map((item) => item.textContent ?? "");
+  expect(items.filter((label) => /take|regenerate|reason/i.test(label))).toEqual([]);
+  await click(button(view.host, "Another take…"));
+  expect(document.body.querySelector("dialog h2")?.textContent).toBe("Another take");
   await view.unmount();
 
-  let closed = 0;
-  const palette = await mount(<Palette state={chrome} close={() => { closed += 1; }} newThread={() => {}} newCharacter={() => {}} />);
-  const offered = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.textContent ?? "");
-  expect(offered.filter((label) => label.startsWith("Another take") || label.startsWith("Regenerate with a reason"))).toHaveLength(2);
-  const regens = app.socket().sent.length;
-  await click([...palette.host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith("Another take")));
-  expect(closed).toBe(1);
-  expect(app.sent(regens).find((request) => request["type"] === "regen")).toMatchObject({ type: "regen", another_take: true });
+  const palette = await mount(<Palette state={chrome} close={() => {}} newThread={() => {}} newCharacter={() => {}} />);
+  const offered = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.querySelector(".palette-label")?.textContent ?? "");
+  expect(offered.filter((label) => /take|regenerate|with a reason/i.test(label))).toEqual(["Another take"]);
 });
 
 function patch(target: object, name: string, value: PropertyDescriptor): void {
@@ -506,7 +528,7 @@ test("the selection's buttons sit under it and stay on screen, the toolbar keeps
   host.remove();
 });
 
-test("the reason dialog and the editor load the tags when nothing has yet, show a single tag, and say tags can stand in for words", async () => {
+test("the another take dialog and the editor load the tags when nothing has yet, and show a single tag", async () => {
   let tags = ["only"];
   app.answer((asked) => {
     if (asked["name"] === "marks") return { like_tags: ["fond"], dislike_tags: tags, replies: [] };
@@ -515,10 +537,11 @@ test("the reason dialog and the editor load the tags when nothing has yet, show 
   });
   const { ConversationDialogs } = await import("../../src/browser/chat/dialogs.tsx");
   app.state().replyMarks.want("fresh", []);
-  const dialog = await mount(<ConversationDialogs dialog="reason" state={app.state().workspace.getSnapshot()} close={() => {}} />);
+  const dialog = await mount(<ConversationDialogs dialog="take" state={app.state().workspace.getSnapshot()} close={() => {}} />);
   await settle();
   expect([...dialog.host.querySelectorAll(".mark-tag")].map((tag) => tag.textContent)).toEqual(["only"]);
-  expect(dialog.host.querySelector(".field span .muted")?.textContent).toBe("(optional with a tag)");
+  expect(dialog.host.querySelector(".mark-tags")?.getAttribute("aria-label")).toBe("Reasons");
+  expect(dialog.host.querySelector(".field span")?.textContent).toBe("Why the shown response missed (optional)");
   expect(dialog.host.querySelector("textarea")?.getAttribute("rows")).toBe("4");
   await click(button(dialog.host, "only"));
   expect(dialog.host.querySelector(".mark-tag")?.className).toBe("mark-tag on");
@@ -526,9 +549,9 @@ test("the reason dialog and the editor load the tags when nothing has yet, show 
 
   tags = [];
   app.state().replyMarks.want("fresher", []);
-  const none = await mount(<ConversationDialogs dialog="reason" state={app.state().workspace.getSnapshot()} close={() => {}} />);
+  const none = await mount(<ConversationDialogs dialog="take" state={app.state().workspace.getSnapshot()} close={() => {}} />);
   await settle();
-  expect([none.host.querySelector(".mark-tags"), none.host.querySelector(".field span .muted")]).toEqual([null, null]);
+  expect(none.host.querySelector(".mark-tags")).toBeNull();
   await none.unmount();
 
   tags = ["only"];
@@ -541,7 +564,7 @@ test("the reason dialog and the editor load the tags when nothing has yet, show 
   expect([...view.host.querySelectorAll(".mark-editor .mark-tag")].map((tag) => tag.textContent)).toEqual(["fond"]);
 });
 
-test("the thread menu offers another take and a reason only when it can, and opens the reason dialog when asked", async () => {
+test("the chat opens the another take dialog when asked by its name, and not by the reason dialog's old name", async () => {
   daemon();
   const turns = [{ msg_id: "m_ask", role: "user", content: "Hi.", images: [], content_blocks: [{ type: "text", text: "Hi." }], timestamp: AT }, reply()];
   await acting(async () => {
@@ -553,24 +576,15 @@ test("the thread menu offers another take and a reason only when it can, and ope
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const { openConversationDialog } = await import("../../src/browser/app/intents.ts");
   const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
-  const takes = async (host: HTMLElement) => {
-    await click(button(host, "Thread options"));
-    const found = [...host.querySelectorAll(".topbar [role=menuitem]")].filter((item) => ["Another take", "Regenerate with a reason…"].includes(item.textContent ?? "")).map((item) => (item as HTMLButtonElement).disabled);
-    await click(button(host, "Thread options"));
-    return found;
-  };
-  const offline = await mount(<Chat state={{ ...chrome, status: "connecting" }} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
-  expect(await takes(offline.host)).toEqual([true, true]);
-  await offline.unmount();
   const view = await mount(<Chat state={chrome} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
-  expect(await takes(view.host)).toEqual([false, false]);
   await acting(() => { openConversationDialog("nonsense"); });
-  expect(view.host.querySelector("dialog")).toBeNull();
   await acting(() => { openConversationDialog("reason"); });
-  expect(view.host.querySelector("dialog h2")?.textContent).toBe("Regenerate with a reason");
-  await click(button(view.host.querySelector("dialog") ?? view.host, "Cancel"));
-  await click(button(view.host, "Regenerate"));
-  expect(await takes(view.host), "a regenerate in flight makes them wait").toEqual([true, true]);
+  expect(view.host.querySelector("dialog")).toBeNull();
+  await acting(() => { openConversationDialog("take"); });
+  expect(view.host.querySelector("dialog h2")?.textContent).toBe("Another take");
+  const before = app.socket().sent.length;
+  await click(view.host.querySelector<HTMLButtonElement>("dialog button[type=submit]"));
+  expect([view.host.querySelector("dialog"), app.sent(before).filter((request) => request["type"] === "regen").map((request) => request["another_take"])]).toEqual([null, [true]]);
 });
 
 test("the palette offers another take and a model for the open thread, and taking another one returns to the chat", async () => {

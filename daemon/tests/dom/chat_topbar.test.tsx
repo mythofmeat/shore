@@ -85,23 +85,14 @@ test("opening the chat on a thread with unread replies marks them read at once w
   expect(app.sent(since).filter((request) => request["name"] === "mark_thread_read").map((request) => request["args"]), "with nothing else changing").toEqual([{ name: "story", through: "2026-11-27T10:00:00.000Z" }]);
 });
 
-test("the thread menu offers another take and a reason once connected, with a turn to redo and no reply running, and another take asks for one", async () => {
-  const regen = (shown: unknown[][]) => shown.filter(([label]) => label === "Another take" || label === "Regenerate with a reason…").map(([, disabled]) => disabled);
-  const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "story" });
-  const view = await chat(await chrome());
-  await acting(() => { app.socket().receive(said("m_note", "system", 50)); });
-  expect(regen(await view.menu()), "a note from Shore is no turn to redo").toEqual([true, true]);
+test("the thread menu leaves redoing a reply to the reply itself, with a reply there or not", async () => {
+  const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
+  const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
+  const view = await chat(await chrome({ thread: "side" }));
+  const offered = ["Thread settings…", "Images…", "Compact context…", "Fork…", "Mark for later", "Make home", "Archive…"];
+  expect(await labels(view)).toEqual(offered);
   await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
-  expect(regen(await view.menu())).toEqual([false, false]);
-  await view.rerender(await chrome({ status: "reconnecting" }));
-  expect(regen(await view.menu())).toEqual([true, true]);
-  await view.rerender(await chrome());
-  const since = app.socket().sent.length;
-  await click(button(view.host, "Thread options"));
-  await click([...view.host.querySelectorAll<HTMLButtonElement>(".topbar [role=menuitem]")].find((item) => item.textContent === "Another take"));
-  await settle();
-  expect(app.sent(since).filter((request) => request["type"] === "regen").map((request) => request["another_take"])).toEqual([true]);
-  expect(regen(await view.menu()), "not while a reply is running").toEqual([true, true]);
+  expect(await labels(view)).toEqual(offered);
 });
 
 test("an archived thread opens to read, with a notice that unarchives it, a note where the message box was, and a menu that unarchives it instead of offering to redo or move it", async () => {
