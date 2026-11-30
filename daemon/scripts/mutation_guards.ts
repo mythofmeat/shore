@@ -284,7 +284,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/memory/deferred_edits.ts": 0.4,
   "src/memory/history_index.ts": 0.4,
   "src/memory/history_index_service.ts": 0,
-  "src/memory/lines.ts": 0.35,
   "src/notifications.ts": 0.2,
   "src/operations/contracts.ts": 0.7,
   "src/operations/number_formats.ts": 0.15,

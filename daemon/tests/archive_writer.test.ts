@@ -55,6 +55,21 @@ test("blank lines between messages are not counted as messages to keep", async (
   expect(readDurable(active)).toBe(jsonl(messages.slice(2)));
 });
 
+test("a log saved with Windows line endings archives and keeps the same messages, and is written back with plain ones", async () => {
+  const data = await mkdtemp(join(tmpdir(), "shore-archive-crlf-"));
+  const dir = join(data, "ada/threads/main");
+  await mkdir(dir, { recursive: true });
+  const active = threadFile(data, "ada", "main", "active.jsonl");
+  const crlf = messages.map(row => JSON.stringify(row) + "\r\n").join("");
+  writeDurable(active, crlf);
+  const location = { dbPath: join(data, "shore.db"), archiveKey: "ada" };
+  await archiveAndRetain(dir, location, 2, crlf, () => stamp, () => "next", "crlf");
+  expect(readDurable(active)).toBe(jsonl(messages.slice(2)));
+  const history = HistoryStore.open(location.dbPath);
+  try { expect(history.readSegment("ada", 0).map(row => row.content)).toEqual(["turn 0", "turn 1"]); }
+  finally { history.close(); }
+});
+
 test("retrying a completed compaction does not create another archive segment", async () => {
   const data = await mkdtemp(join(tmpdir(), "shore-archive-retry-"));
   const dir = join(data, "ada/threads/main");
