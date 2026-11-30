@@ -307,6 +307,10 @@ button.sidebar-search:hover {
   font-weight: 600;
 }
 
+.sidebar-item.thread.held:not(.on):not(:hover) {
+  color: var(--text-3);
+}
+
 .sidebar-replying {
   display: inline-flex;
   flex-shrink: 0;

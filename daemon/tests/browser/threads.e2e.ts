@@ -191,13 +191,15 @@ test("another character's unread replies and threads marked for later count on i
 
 interface Weighted { ownerDocument: { defaultView: { getComputedStyle: (part: Weighted) => { fontWeight: string } } | null } }
 const weightOf = async (part: Locator) => await part.evaluate((label: Weighted) => label.ownerDocument.defaultView?.getComputedStyle(label).fontWeight);
+interface Colored { ownerDocument: { defaultView: { getComputedStyle: (part: Colored) => { color: string } } | null } }
+const colorOf = async (part: Locator) => await part.evaluate((label: Colored) => label.ownerDocument.defaultView?.getComputedStyle(label).color);
 
 async function rowAction(page: Page, label: string, item: string): Promise<void> {
   await page.getByRole("button", { name: `Options for ${label}`, exact: true }).click();
   await page.getByRole("menuitem", { name: item }).click();
 }
 
-test("the open character's + starts a thread from its row, after its name and before its options button, and threads on hold and archived sit below a line under the folders, unlike a folder, at the largest text and on the narrowest phone", async ({ page }) => {
+test("the open character's + starts a thread from its row, after its name and before its options button, a thread on hold stays above the line, drawn dimmer, and archived threads sit below a line under the folders, unlike a folder, at the largest text and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   const long = "a-character-whose-name-runs-on-past-the-sidebar";
   await signIn(page);
@@ -222,19 +224,21 @@ test("the open character's + starts a thread from its row, after its name and be
   const character = page.locator(".character-row", { has: page.getByRole("button", { name: "New thread", exact: true }) });
   const item = character.locator(".sidebar-item");
   const folder = page.getByRole("group", { name: "Folder Shelf" }).locator(".folder-row .sidebar-item");
-  const held = page.getByRole("group", { name: "On hold" }).locator(".folder-row .sidebar-item");
+  const held = page.locator(".sidebar-threads > .thread-row", { has: page.getByText("paused", { exact: true }) }).locator(".sidebar-item");
   const archived = page.getByRole("group", { name: "Archived" }).locator(".folder-row .sidebar-item");
   await expect(archived.locator(".sidebar-time")).toHaveText("1");
 
   const measure = async (where: string) => {
     await page.mouse.move(0, 0);
-    const [shelf, line, hold, icon, count, time] = await Promise.all([edgesOf(folder), edgesOf(page.locator(".sidebar-divider")), edgesOf(held), edgesOf(held.locator("svg")),
+    const [shelf, line, hold, group, icon, count, time] = await Promise.all([edgesOf(folder), edgesOf(page.locator(".sidebar-divider")), edgesOf(held), edgesOf(archived), edgesOf(archived.locator("svg")),
       edgesOf(archived.locator(".sidebar-time")), edgesOf(page.locator(".sidebar-threads > .thread-row .sidebar-time").first())]);
+    expect(hold.bottom, `${where}: the thread on hold stays above the folders, with the loose threads`).toBeLessThanOrEqual(shelf.top);
     expect(line.top, `${where}: the line sits below the folders`).toBeGreaterThanOrEqual(shelf.bottom);
-    expect(line.bottom, `${where}: and above the threads on hold`).toBeLessThanOrEqual(hold.top);
+    expect(line.bottom, `${where}: and above the archived threads`).toBeLessThanOrEqual(group.top);
     expect(Math.abs(line.left - icon.left), `${where}: the line starts where the groups' icons do`).toBeLessThanOrEqual(1);
     expect(Math.abs(count.right - time.right), `${where}: the shut Archived group's count lines up with the threads' times`).toBeLessThanOrEqual(1);
-    expect(await weightOf(held.locator(".sidebar-name")), `${where}: a group's name isn't drawn like a folder's`).not.toBe(await weightOf(folder.locator(".sidebar-name")));
+    expect(await weightOf(archived.locator(".sidebar-name")), `${where}: a group's name isn't drawn like a folder's`).not.toBe(await weightOf(folder.locator(".sidebar-name")));
+    expect(await colorOf(held.locator(".sidebar-name")), `${where}: the thread on hold is drawn dimmer than the others`).not.toBe(await colorOf(page.locator(".sidebar-threads .thread-row:not(.folder-row) .sidebar-item:not(.held):not(.on) .sidebar-name").first()));
     await character.hover();
     const [around, name, start, more] = await Promise.all([edgesOf(item), edgesOf(item.locator(".sidebar-name")), edgesOf(character.getByRole("button", { name: "New thread", exact: true })), edgesOf(character.locator(".thread-more"))]);
     expect(name.right, `${where}: the name ends before the + starts`).toBeLessThanOrEqual(start.left);

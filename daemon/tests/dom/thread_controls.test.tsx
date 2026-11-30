@@ -22,15 +22,17 @@ async function quiet(): Promise<void> {
   await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
 }
 
-test("only home and the Wakes thread show an icon; home stays where it is, and any other thread can be dragged and offers to become home or move", async () => {
+test("only home, the Wakes thread and a thread on hold show an icon; home and the Wakes thread stay where they are, and any other thread can be dragged and offers to become home or move", async () => {
   const { ThreadRow, threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const neighbours = { up: undefined, down: undefined, atEnd: true, byActivity: false };
   const offered = (thread: ThreadView) => threadMenuItems(thread, true, neighbours).flatMap((item) => item === "separator" ? [] : [item.label]);
   expect(offered(HOME)).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Archive…"]);
   expect(offered(SIDE)).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Put on hold", "Make home", "Move up", "Move down", "Move to folder…", "Archive…"]);
+  expect(offered({ ...SIDE, wakes: true })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Archive…"]);
+  expect(offered({ ...SIDE, on_hold: true })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Resume", "Make home", "Move up", "Move down", "Move to folder…", "Archive…"]);
 
-  const icon = async (name: "home" | "clock", says: string) => {
+  const icon = async (name: "home" | "clock" | "pause", says: string) => {
     const drawn = await mount(<Icon name={name} size={14} />);
     const html = drawn.host.innerHTML;
     await drawn.unmount();
@@ -44,7 +46,8 @@ test("only home and the Wakes thread show an icon; home stays where it is, and a
   };
   expect(await row(HOME)).toEqual(["false", await icon("home", "home")]);
   expect(await row({ ...HOME, wakes: true }), "home goes by home first").toEqual(["false", await icon("home", "home")]);
-  expect(await row({ ...SIDE, wakes: true })).toEqual(["true", await icon("clock", "where wakes are kept")]);
+  expect(await row({ ...SIDE, wakes: true })).toEqual(["false", await icon("clock", "where wakes are kept")]);
+  expect(await row({ ...SIDE, on_hold: true })).toEqual(["true", await icon("pause", "on hold")]);
   expect(await row({ ...SIDE, created_by: "character" }), "who started a thread isn't worth a mark").toEqual(["true", ["", null]]);
   expect(await row(SIDE)).toEqual(["true", ["", null]]);
 });
