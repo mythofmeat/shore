@@ -168,10 +168,8 @@ export class CharacterRegistry {
       try {
         await recoverForks(this.#dataDir, name);
         const index = await this.#withThreadIndex(name, async () =>
-          this.#remember(name, await ensureThreads(this.#dataDir, name, new Date().toISOString())),
+          this.#remember(name, await ensureThreads(this.#dataDir, name, new Date().toISOString(), true)),
         );
-        const workspace = characterWorkspace(this.#globalConfig, name);
-        await workspace.call("mkdir", { path: workspace.dir });
         await resetActivePromptSnapshotIfEmpty(
           characterDataDir(this.#dataDir, name),
           threadDataDir(this.#dataDir, name, homeThread(index)),
@@ -179,7 +177,7 @@ export class CharacterRegistry {
         );
       } catch (e) {
         shoreLog.warn(
-          `shore: failed to prepare workspace for character ${name}: ${String(e)}`,
+          `shore: failed to prepare character ${name}: ${String(e)}`,
         );
       }
     }

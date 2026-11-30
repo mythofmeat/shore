@@ -36,6 +36,7 @@ export interface ChatWorldOptions {
   model?: Partial<ResolvedModel>;
   tune?: (app: AppConfig, models: ModelCatalog) => void;
   prepare?: (workspace: string) => Promise<void> | void;
+  light?: boolean;
   started?: (runtime: ChatRuntime) => () => Promise<void> | void;
   emitEvent?: (event: ServerMessage) => void;
 }
@@ -64,8 +65,14 @@ export async function afterFirstChat(options: ChatWorldOptions, run: (world: Cha
     dirs: { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"), runtime: join(root, "runtime") },
   };
   const workspace = join(config.dirs.config, "characters", "ada", "workspace");
-  await mkdir(workspace, { recursive: true });
-  await writeFile(join(workspace, "SOUL.md"), "Ada");
+  if (options.light === true) {
+    await mkdir(join(config.dirs.config, "characters", "ada"), { recursive: true });
+    await writeFile(join(config.dirs.config, "characters", "ada", "prompt.md"), "Ada");
+    app.prompt = [{ file: "characters/ada/prompt.md" }, { shore: "thread" }];
+  } else {
+    await mkdir(workspace, { recursive: true });
+    await writeFile(join(workspace, "SOUL.md"), "Ada");
+  }
   await options.prepare?.(workspace);
   const env = { [options.keyEnv]: "fixture-key" };
   const runtime = await createRuntime({

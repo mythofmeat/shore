@@ -37,6 +37,7 @@ export async function handleApplyPatch(input: Record<string, unknown>, target: s
     if (error instanceof CharacterUserError) throw new ToolIoError(texts.always("patch_user_error", { error: error.message }));
     throw error;
   }
+  await workspace.make(signal);
   try {
     const result = await workspace.run(helper, [], { cwd: workdir, stdin: patch, signal });
     return {

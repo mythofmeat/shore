@@ -578,6 +578,30 @@ describe("archive checks", () => {
     expect([manifest.contents.config, manifest.contents.data]).toEqual([false, false]);
   });
 
+  test("a character with no workspace exports an empty one, and importing it, or a backup holding it, makes none", async () => {
+    const dirs = await root("no-workspace");
+    await mkdir(join(dirs.config, "characters", "ada"), { recursive: true });
+    await writeFile(join(dirs.config, "characters", "ada", "prompt.md"), "You are ada.\n");
+    const output = join(dirs.runtime, "ada.tar");
+    await exportCharacter(context(dirs, new Set(["ada"])), { character: "ada", output });
+    const unpacked = await mkdtemp(join(dirs.runtime, "unpacked-"));
+    await extract({ file: output, cwd: unpacked });
+    expect(await readdir(join(unpacked, "workspace"))).toEqual([]);
+
+    const target = await root("no-workspace-target");
+    await importCharacter(context(target, new Set()), { archive: output });
+    expect(await readFile(join(target.config, "characters", "ada", "prompt.md"), "utf8")).toBe("You are ada.\n");
+    expect(existsSync(join(target.workspace as string, "ada"))).toBe(false);
+
+    const sending = spooling(dirs, new Set(["ada"]), "laptop");
+    const backup = await exportBackup(sending);
+    const restored = await root("no-workspace-restored");
+    const receiving = spooling(restored, new Set(), "desktop");
+    expect((await importArchive(receiving, { transfer: await uploaded(receiving, await download(sending, backup.transfer)) })).characters).toEqual(["ada"]);
+    expect(await readFile(join(restored.config, "characters", "ada", "prompt.md"), "utf8")).toBe("You are ada.\n");
+    expect(existsSync(join(restored.workspace as string, "ada"))).toBe(false);
+  });
+
   test("browser limits allow an export exactly at the entry and byte limits, and say which part went over", async () => {
     const dirs = await root("export-limits");
     await seedCharacter(dirs, "ada", "limits");
@@ -839,6 +863,19 @@ describe("a character whose tools run as its own user", () => {
     expect(await outcomeOf(importCharacter(failing.ctx(new Set(), () => { throw new Error("refresh failed"); }), { archive: output }))).toThrow("refresh failed");
     expect(await readdir(join(failing.dirs.workspace as string, "ada"))).toEqual([]);
     expect(failing.workspaceOf("ada").calls).toEqual(["entries", "clear"]);
+  });
+
+  test("one with no workspace exports through its user and imports without a folder made for it first", async () => {
+    const source = await isolatedRoot("isolated-light-source");
+    await mkdir(join(source.dirs.config, "characters", "ada"), { recursive: true });
+    const output = join(source.dirs.runtime, "ada.tar");
+    await exportCharacter(source.ctx(new Set(["ada"])), { character: "ada", output });
+    expect(source.workspaceOf("ada").calls).toEqual(["exists"]);
+
+    const target = await isolatedRoot("isolated-light-target");
+    await importCharacter(target.ctx(new Set()), { archive: output });
+    expect(existsSync(join(target.dirs.config, "characters", "ada"))).toBe(true);
+    expect(existsSync(join(target.dirs.workspace as string, "ada"))).toBe(false);
   });
 });
 

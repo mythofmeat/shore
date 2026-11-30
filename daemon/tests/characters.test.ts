@@ -1,6 +1,6 @@
 import { writeDurable } from "../src/storage/files.ts";
 import { expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -213,7 +213,7 @@ test("picking a character takes the one asked for and holds it, or the only one,
   expect(single.selectedCharacter()).toBe("ada");
 });
 
-test("starting makes each character's missing workspace and drops a prompt snapshot left by a home conversation with nothing in it", async () => {
+test("starting drops a prompt snapshot left by a home conversation with nothing in it, and makes no workspace", async () => {
   const root = makeRoot();
   const configDir = join(root, "config");
   const dataDir = join(root, "data");
@@ -227,7 +227,7 @@ test("starting makes each character's missing workspace and drops a prompt snaps
 
   await CharacterRegistry.create(configDir, dataDir, config);
 
-  expect(statSync(join(configDir, "characters", "ada", "workspace")).isDirectory()).toBe(true);
+  expect(existsSync(join(configDir, "characters", "ada", "workspace"))).toBe(false);
   expect(readCharacterState(join(dataDir, "ada"), "active_prompt/.snapshot")).toBeUndefined();
   expect(readCharacterState(join(dataDir, "ada"), "active_prompt/SOUL.md")).toBeUndefined();
 });

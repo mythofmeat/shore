@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import { withToolImages } from "./tool_images.ts";
 import { imageSupportFor, recordImageRejection } from "./image_support.ts";
 import { withCallCapture, type CallRecorder } from "./capture.ts";
@@ -119,21 +121,22 @@ function ensureCallContext(request: SidecarRequest, deps: GenerateDeps): void {
   };
   request.context.ledger ??= rustJoin(deps.config.dirs.data, "shore.db");
   request.context.usage ??= usageConfigView(deps.config.app);
-  if (request.sdk === "claude_agent" && character !== undefined) {
-    request.context.workspace_dir ??= characterWorkspaceDir(deps.config.dirs.config, character, deps.config.dirs.workspace);
+  if (request.sdk === "claude_agent" && character !== undefined && request.context.workspace_dir === undefined) {
+    const dir = existingWorkspaceDir(deps.config, character);
+    if (dir !== undefined) request.context.workspace_dir = dir;
   }
+}
+
+function existingWorkspaceDir(config: LoadedConfig, character: string): string | undefined {
+  const dir = characterWorkspaceDir(config.dirs.config, character, config.dirs.workspace);
+  return existsSync(dir) ? dir : undefined;
 }
 
 export function withWorkspaceDir(request: SidecarRequest, config: LoadedConfig): SidecarRequest {
   const context = request.context;
   if (request.sdk !== "claude_agent" || context === undefined || context.workspace_dir !== undefined) return request;
-  return {
-    ...request,
-    context: {
-      ...context,
-      workspace_dir: characterWorkspaceDir(config.dirs.config, context.character, config.dirs.workspace),
-    },
-  };
+  const dir = existingWorkspaceDir(config, context.character);
+  return dir === undefined ? request : { ...request, context: { ...context, workspace_dir: dir } };
 }
 
 function providerFor(request: SidecarRequest, deps: GenerateDeps): SidecarProvider {

@@ -1,10 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
+import { shoreLog } from "../src/log.ts";
 
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
@@ -157,6 +158,21 @@ describe("an archive", () => {
     await world.archive();
     expect(world.head()).not.toBe(world.start);
     expect(world.remoteHead()).toBe(world.start);
+  });
+
+  test("of a character with no workspace archives without trying to commit one, or making it", async () => {
+    const world = await kept(false);
+    rmSync(world.workspace, { recursive: true });
+    const warn = spyOn(shoreLog, "warn");
+    try {
+      await world.archive();
+      expect(warn.mock.calls.filter(([line]) => String(line).includes("workspace"))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(world.notices).toEqual([ROTATED]);
+    expect(world.segments()).toBe(1);
+    expect(existsSync(world.workspace)).toBe(false);
   });
 
   test("still archives, and still pushes, when the commit can't be made", async () => {
