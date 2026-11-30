@@ -2,7 +2,7 @@ import { writeDurable } from "../src/storage/files.ts";
 import { readFile } from "./support/stored_files.ts";
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { access, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, stat, utimes, writeFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -402,18 +402,21 @@ describe("character archives", () => {
     const dirs = await root("swept"); await seedCharacter(dirs, "ada", "history");
     const spool = new ArchiveSpool(join(dirs.cache, "archive-transfers"), 200);
     const ctx = { ...context(dirs, new Set(["ada"])), spool, owner: "laptop" };
-    const kept = await spool.receive("laptop", new Blob(["kept"]).stream());
-    await exportCharacter(ctx, { character: "ada" });
-    const upload = await spool.receive("laptop", new Blob(["partial"]).stream());
-    expect(await readdir(join(dirs.cache, "archive-transfers"))).toHaveLength(3);
-    await spool.sweep();
-    expect(await readdir(join(dirs.cache, "archive-transfers"))).toHaveLength(3);
-    await Bun.sleep(120);
-    spool.claim("laptop", kept.transfer);
-    await Bun.sleep(120);
-    await spool.sweep();
-    expect(await readdir(join(dirs.cache, "archive-transfers"))).toHaveLength(1);
-    expect(await outcomeOf(importArchive(ctx, { transfer: upload.transfer }))).toThrow("No upload transfer");
+    try {
+      setSystemTime(new Date(1_000_000));
+      const kept = await spool.receive("laptop", new Blob(["kept"]).stream());
+      await exportCharacter(ctx, { character: "ada" });
+      const upload = await spool.receive("laptop", new Blob(["partial"]).stream());
+      expect(await readdir(join(dirs.cache, "archive-transfers"))).toHaveLength(3);
+      setSystemTime(new Date(1_000_200));
+      await spool.sweep();
+      expect(await readdir(join(dirs.cache, "archive-transfers"))).toHaveLength(3);
+      spool.claim("laptop", kept.transfer);
+      setSystemTime(new Date(1_000_201));
+      await spool.sweep();
+      expect(await readdir(join(dirs.cache, "archive-transfers"))).toHaveLength(1);
+      expect(await outcomeOf(importArchive(ctx, { transfer: upload.transfer }))).toThrow("No upload transfer");
+    } finally { setSystemTime(); }
   });
 });
 

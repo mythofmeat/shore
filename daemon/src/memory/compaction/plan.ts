@@ -5,7 +5,7 @@ import { required } from "../../util/required.ts";
 import { normalizeMessage } from "../../engine/message_store.ts";
 import { firstUnreadReply } from "../../engine/threads.ts";
 import type { Message } from "../../engine/types.ts";
-import { rustLines, rustTrim } from "../lines.ts";
+import { nonBlankLines } from "../lines.ts";
 import type { ConversationMessage } from "./types.ts";
 
 const isRealUserTurn = (msg: ConversationMessage): boolean =>
@@ -82,16 +82,13 @@ export interface ArchivalPlan {
 }
 
 function messagesFromJsonl(content: string): Message[] {
-  const messages: Message[] = [];
-  for (const line of rustLines(content)) {
-    if (rustTrim(line) === "") continue;
+  return nonBlankLines(content).flatMap((line) => {
     try {
-      messages.push(normalizeMessage(JSON.parse(line) as Message));
+      return [normalizeMessage(JSON.parse(line) as Message)];
     } catch {
-      continue;
+      return [];
     }
-  }
-  return messages;
+  });
 }
 
 export function conversationView(messages: readonly Message[]): ConversationMessage[] {
@@ -116,7 +113,7 @@ export function archivedRangeIsCurrent(
   const planned = messagesFromJsonl(source.sourceContent).slice(0, source.splitAt);
   const live = messagesFromJsonl(liveContent);
   if (planned.length !== source.splitAt || live.length < source.splitAt) return false;
-  if (rustLines(liveContent).filter((line) => rustTrim(line) !== "").length !== live.length) return false;
+  if (nonBlankLines(liveContent).length !== live.length) return false;
   return planned.every((message, index) => stableJson(message) === stableJson(live[index]));
 }
 
@@ -187,7 +184,7 @@ export function openArchivalCommit(
   liveContent: string,
 ): ArchivalCommit | undefined {
   if (!archivedRangeIsCurrent(plan, liveContent)) return undefined;
-  const liveLines = rustLines(liveContent).filter((line) => rustTrim(line) !== "");
+  const liveLines = nonBlankLines(liveContent);
   return {
     liveContent,
     retained: Math.max(liveLines.length - plan.splitAt, 0),

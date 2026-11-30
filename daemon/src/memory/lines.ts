@@ -1,7 +1,5 @@
-export function rustLines(text: string): string[] {
-  const parts = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
-  if (parts[parts.length - 1] === "") parts.pop();
-  return parts;
+export function nonBlankLines(text: string): string[] {
+  return text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l)).filter((l) => rustTrim(l) !== "");
 }
 
 const WHITESPACE_START = /^\p{White_Space}+/u;
@@ -17,8 +15,4 @@ function rustTrimEnd(text: string): string {
 
 export function rustTrim(text: string): string {
   return rustTrimEnd(rustTrimStart(text));
-}
-
-export function compareRustStrings(a: string, b: string): number {
-  return Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
 }

@@ -10,7 +10,7 @@ import { HISTORY_DB_FILE, HistoryStore } from "../../engine/history_store.ts";
 import { normalizeMessage } from "../../engine/message_store.ts";
 import { NO_PRIOR_CONTEXT, priorContextOf, type PriorContext } from "../../engine/segments.ts";
 import type { Message } from "../../engine/types.ts";
-import { rustLines, rustTrim } from "../lines.ts";
+import { nonBlankLines } from "../lines.ts";
 import { CompactionError } from "./types.ts";
 import type { ConversationManager } from "./types.ts";
 
@@ -70,7 +70,7 @@ export async function archiveAndRetain(
   > = {},
 ): Promise<string> {
   return await withConversation(characterDir, "rewrite", async () => {
-    const lines = rustLines(activeContent).filter((l) => rustTrim(l) !== "");
+    const lines = nonBlankLines(activeContent);
     const keep = Math.min(keepLastN, lines.length);
     const splitAt = lines.length - keep;
     const archived = lines.slice(0, splitAt);
