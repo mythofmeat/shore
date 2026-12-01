@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AutonomyService } from "../src/autonomy/service.ts";
 import type { TriggersView, TriggerView } from "../src/autonomy/trigger_loop.ts";
 import { parseTriggers } from "../src/autonomy/triggers.ts";
-import { status, wakeNow, type StatusContext } from "../src/commands/status.ts";
+import { errorLog, setActive, setDormant, status, untilSecs, wakeLog, wakeNow, type StatusContext } from "../src/commands/status.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -13,18 +13,21 @@ import { Texts } from "../src/texts/texts.ts";
 const NOW = Date.UTC(2026, 10, 18, 12);
 const HOUR = 3_600_000;
 
-async function context(known: boolean, mcpServers?: StatusContext["mcpServers"], state = "Active", view?: TriggersView): Promise<StatusContext> {
+async function context(known: boolean, mcpServers?: StatusContext["mcpServers"], state = "Active", view?: TriggersView, lastUserAt?: number): Promise<StatusContext> {
   const root = await mkdtemp(testTmp("shore-status-"));
   const autonomy = {
     activityStats: () => known
       ? { stats: { hourHistogram: Array.from({ length: 24 }, () => 0), hourClassifications: [], hasSufficientHeatmap: false, engagementScore: 0.5, sessionsPerDay: 1 }, messageCount: 3 }
       : undefined,
     status: () => known
-      ? { character: "ada", state, wakes_without_user: 1, max_idle_wakes: 10, max_silent_ms: 4 * 3_600_000, recent_events: [] }
+      ? { character: "ada", state, wakes_without_user: 1, max_idle_wakes: 10, max_silent_ms: 4 * 3_600_000, recent_events: [], ...(lastUserAt === undefined ? {} : { last_user_at: lastUserAt }) }
       : undefined,
     keepaliveHalts: () => [],
     triggers: async () => view,
     wakeNow: () => known ? false : undefined,
+    forceDormancy: () => known,
+    runnerFor: () => (known ? {} : undefined),
+    log: (_character: string, limit: number) => Array.from({ length: limit }, (_, i) => ({ timestamp: `2026-11-18T1${String(i % 10)}:00:00Z`, kind: "tick_fired", detail: `wake ${String(i)}` })),
   } as unknown as AutonomyService;
   return {
     characterName: "ada", turnCount: 2, activeModel: "anthropic:fixture",
@@ -135,4 +138,52 @@ test("status names no trigger as next while triggers are switched off, or the ch
   expect([off, dormant, unstarted].map((report) => [report.triggers?.enabled, report.triggers?.next_wake, report.triggers?.triggers.length])).toEqual([
     [false, undefined, 7], [true, undefined, 7], [true, undefined, 7],
   ]);
+});
+
+test("status counts the time since the user last wrote and how long quiet lasts before dormancy, in whole seconds", async () => {
+  const autonomy = async (lastUserAt: number) => (await status(await context(true, undefined, "Active", undefined, lastUserAt))).autonomy;
+  expect(await autonomy(NOW - 120_000)).toMatchObject({ last_user_at: "2026-11-18T11:58:00+00:00", seconds_since_user: 120, dormant_after_idle_time_secs: 14_400 });
+  expect(await autonomy(NOW - 999)).toMatchObject({ seconds_since_user: 0 });
+  expect(await autonomy(NOW + 5000)).toMatchObject({ seconds_since_user: 0 });
+  expect([untilSecs(NOW + 120_000, NOW), untilSecs(NOW + 120_999, NOW), untilSecs(NOW - 120_000, NOW)]).toEqual([120, 120, -120]);
+});
+
+test("status counts the MCP servers that are connected and those that aren't, and says when each will be tried again", async () => {
+  const servers = [
+    { name: "files", transport: "stdio", state: "connected", connected_tools: 3, last_error: null, next_retry_at: null },
+    { name: "web", transport: "http", state: "retrying", connected_tools: 0, last_error: "refused", next_retry_at: NOW + 60_000 },
+    { name: "mail", transport: null, state: "invalid", connected_tools: 0, last_error: "no command", next_retry_at: null },
+  ] as const satisfies StatusContext["mcpServers"];
+  expect((await status(await context(true, servers))).mcp).toEqual({
+    configured: 3, connected: 1, unavailable: 2,
+    servers: [
+      { ...servers[0], next_retry_at: null },
+      { ...servers[1], next_retry_at: "2026-11-18T12:01:00+00:00" },
+      { ...servers[2], next_retry_at: null },
+    ],
+  });
+});
+
+test("the error log keeps to the count asked for, zero for none, and the last twenty when the count is missing or not a whole number at least zero", async () => {
+  const ctx = await context(true);
+  for (let i = 0; i < 25; i += 1) ctx.diagnostics.errors.push({ timestamp: `t${String(i)}`, error_type: "boom", message: `error ${String(i)}`, context: "test" });
+  const shown = (count?: number) => errorLog(ctx, count === undefined ? {} : { count }).errors.recent.map((entry) => entry.message);
+  expect(shown(2)).toEqual(["error 23", "error 24"]);
+  expect(shown(0)).toEqual([]);
+  for (const count of [undefined, -1, 2.5]) expect(shown(count)).toHaveLength(20);
+  expect(errorLog(ctx, {}).errors.count).toBe(25);
+});
+
+test("the wake log comes from the character's running wakes when it has them, keeping to the count asked for", async () => {
+  const running = await wakeLog(await context(true), { count: 2 });
+  expect(running.events).toEqual([{ timestamp: "2026-11-18T10:00:00Z", kind: "tick_fired", detail: "wake 0" }, { timestamp: "2026-11-18T11:00:00Z", kind: "tick_fired", detail: "wake 1" }]);
+  expect((await wakeLog(await context(false), { count: 2 })).events).toEqual([]);
+});
+
+test("a character with no wake runner yet can't be made dormant or awake, and one that has one can", async () => {
+  const known = await context(true);
+  expect([setDormant(known), setActive(known)]).toEqual([{ status: "dormant", character: "ada" }, { status: "active", character: "ada" }]);
+  const unknown = await context(false);
+  expect(() => setDormant(unknown)).toThrow("No autonomy state for character 'ada'");
+  expect(() => setActive(unknown)).toThrow("No autonomy state for character 'ada'");
 });
