@@ -46,13 +46,9 @@ function toolCall(id: string, name: string, argsJson: string): CoalescedToolCall
 }
 
 function sseFrames(body: string): Obj[] | undefined {
-  if (!/^\s*(event:|data:)/m.test(body)) return undefined;
   const frames: Obj[] = [];
-  let sawData = false;
-  for (const raw of body.split(/\r?\n/)) {
-    const line = raw.replace(/\r$/, "");
+  for (const line of body.split("\n")) {
     if (!line.startsWith("data:")) continue;
-    sawData = true;
     const payload = line.slice(5).trim();
     if (payload.length === 0 || payload === "[DONE]") continue;
     let parsed: unknown;
@@ -63,7 +59,7 @@ function sseFrames(body: string): Obj[] | undefined {
     }
     if (isObj(parsed)) frames.push(parsed);
   }
-  return sawData ? frames : undefined;
+  return frames.length > 0 ? frames : undefined;
 }
 
 function jsonLines(body: string): unknown[] | undefined {
@@ -316,7 +312,6 @@ export function decodeBody(body: string | null): unknown {
 
   const frames = sseFrames(body);
   if (frames !== undefined) {
-    if (frames.length === 0) return body;
     return looksAnthropic(frames) ? coalesceAnthropic(frames) : coalesceChatCompletions(frames);
   }
 
