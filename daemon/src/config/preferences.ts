@@ -430,13 +430,9 @@ function backgroundLayers(
 }
 
 function sanitizePersistedOverlay(layer: SamplerSettings): SamplerSettings {
-  const badSdk = layer.sdk !== undefined && sdkFromWire(layer.sdk) === undefined;
-  const zeroCap = layer.maxToolRounds === 0;
-  if (!badSdk && !zeroCap) return layer;
-
   const cleaned: SamplerSettings = { ...layer };
-  if (badSdk) delete cleaned.sdk;
-  if (zeroCap) {
+  if (layer.sdk !== undefined && sdkFromWire(layer.sdk) === undefined) delete cleaned.sdk;
+  if (layer.maxToolRounds === 0) {
     shoreLog.warn(
       "shore: preferences carry max_tool_rounds = 0; treating as unset (unlimited)",
     );
@@ -585,7 +581,6 @@ function synthesizeSelectedProviderModel(
   const fields: ModelConfigFields = { ...hardcodedProviderDefaults(provider).fields };
   if (entry.sdk !== undefined) fields.sdk = entry.sdk;
   if (entry.baseUrl !== undefined) fields.baseUrl = entry.baseUrl;
-  if (entry.apiKeyEnv !== undefined) fields.apiKeyEnv = entry.apiKeyEnv;
   if (entry.defaults.systemPrompt !== undefined) fields.systemPrompt = entry.defaults.systemPrompt;
 
   return resolvedModelFromParts(
@@ -1155,10 +1150,6 @@ function samplerLines(sampler: SamplerSettings): string[] {
       out.push(`${key} = ${tomlString(keepaliveToString(value as CacheKeepaliveSetting))}`);
     } else if (field === "temperature" || field === "topP") {
       out.push(`${key} = ${tomlFloat(value as number)}`);
-    } else if (typeof value === "string") {
-      out.push(`${key} = ${tomlString(value)}`);
-    } else if (typeof value === "number" || typeof value === "boolean") {
-      out.push(`${key} = ${tomlScalar(value)}`);
     } else {
       out.push(`${key} = ${tomlInline(value)}`);
     }
@@ -1168,10 +1159,6 @@ function samplerLines(sampler: SamplerSettings): string[] {
 
 function tomlString(s: string): string {
   return JSON.stringify(s);
-}
-
-function tomlScalar(value: number | boolean): string {
-  return String(value);
 }
 
 function tomlFloat(value: number): string {
