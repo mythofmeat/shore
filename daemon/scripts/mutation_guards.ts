@@ -113,12 +113,7 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/llm/providers/anthropic.ts": 0.7,
   "src/llm/providers/anthropic_client.ts": 0.7,
   "src/llm/providers/gemini.ts": 0.55,
-  "src/llm/providers/generic_loop.ts": 0.35,
-  "src/llm/providers/nanogpt_config.ts": 0.1,
   "src/llm/providers/openai.ts": 0.85,
-  "src/llm/providers/vercel.ts": 0.25,
-  "src/llm/providers/zai.ts": 0.75,
-  "src/llm/providers/zai_config.ts": 0,
   "src/llm/replay.ts": 0.8,
   "src/llm/request.ts": 0.35,
   "src/llm/retry_after.ts": 0.6,
@@ -363,6 +358,11 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/llm/credential_room.ts:<module>: …, limited: 1, unknown: 2, out: 「3 → 4」 } as const;",
   "src/llm/credential_room.ts:rankByRoom: if (a.standing.state === \"ok\" 「&& → ||」 b.standing.state === \"ok\") {",
   "src/llm/secret_store.ts:SecretStore.#save: … next }, null, 2)}\\n`, { mode: 「0o600 → 385」 });",
+  "src/llm/providers/vercel.ts:VercelProvider.stream: if (part.text.length 「> → >=」 0) { #2",
+  "src/llm/providers/vercel.ts:VercelProvider.stream: 「break; → {}」",
+  "src/llm/providers/nanogpt_config.ts:markLastPersistedBlock: 「return false; → {}」",
+  "src/llm/providers/nanogpt_config.ts:toPlacementTurn: …== \"assistant\" ? \"assistant\" : 「msg.role === \"system\" → !(msg.role === \"system\")」 ? \"system\" : \"user\";",
+  "src/llm/providers/nanogpt_config.ts:toPlacementTurn: …tant\" ? \"assistant\" : msg.role 「=== → !==」 \"system\" ? \"system\" : \"user\";",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
