@@ -95,7 +95,7 @@ test("a run needs a tool's name, an input that is an object, and pairs that are 
   expect(await refused(runTool("ada", ctx, {} as { tool: string }))).toBe("run_tool needs a `tool` name");
   expect(await refused(runTool("ada", ctx, { tool: "  " }))).toBe("run_tool needs a `tool` name");
   for (const input of [[1], "x", null]) {
-    expect(await refused(runTool("ada", ctx, { tool: "guide", input: input as Record<string, unknown> }))).toBe("run_tool `input` must be a JSON object");
+    expect(await refused(runTool("ada", ctx, { tool: "guide", input: input as unknown as Record<string, unknown> }))).toBe("run_tool `input` must be a JSON object");
   }
   expect(await refused(runTool("ada", ctx, { tool: "guide", pairs: "x" as unknown as Record<string, string> }))).toBe("run_tool `pairs` must be an object of strings");
   expect(await refused(runTool("ada", ctx, { tool: "guide", pairs: { n: 5 } as unknown as Record<string, string> }))).toBe("run_tool `pairs.n` must be a string");
