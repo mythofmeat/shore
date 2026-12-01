@@ -39,12 +39,13 @@ describe("a fallback reason names the failure without leaking the credential", (
     expect(sanitizeReason({ kind: "missing_api_key", var: 'stored key "work"' })).toBe("the key \"work\" isn't saved on the daemon");
   });
 
-  test("every other failure carries its own message", () => {
+  test("every other failure carries its own message, after the kind of failure it was", () => {
     const cases: [LlmError, string][] = [
-      [{ kind: "provider", message: "quota exceeded" }, "quota exceeded"],
-      [{ kind: "transport", message: "socket hang up" }, "socket hang up"],
-      [{ kind: "serialize", message: "circular" }, "circular"],
-      [{ kind: "deserialize", message: "unexpected token" }, "unexpected token"],
+      [{ kind: "launch_failed", message: "claude exited with code 1" }, "claude exited with code 1"],
+      [{ kind: "provider", message: "quota exceeded" }, "provider error: quota exceeded"],
+      [{ kind: "transport", message: "socket hang up" }, "transport error: socket hang up"],
+      [{ kind: "serialize", message: "circular" }, "request serialization failed: circular"],
+      [{ kind: "deserialize", message: "unexpected token" }, "response deserialization failed: unexpected token"],
       [{ kind: "budget_blocked", message: "weekly cap reached" }, "weekly cap reached"],
       [
         {
@@ -53,11 +54,11 @@ describe("a fallback reason names the failure without leaking the credential", (
           usage: emptyUsage(),
           timing: emptyTiming(),
         },
-        "upstream closed",
+        "stream errored: upstream closed",
       ],
     ];
     for (const [error, text] of cases) {
-      expect(sanitizeReason(error), error.kind).toContain(text);
+      expect(sanitizeReason(error), error.kind).toBe(text);
     }
   });
 
