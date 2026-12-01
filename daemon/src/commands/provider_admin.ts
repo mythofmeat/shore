@@ -31,6 +31,7 @@ import { isNanoGptProvider } from "../llm/providers/nanogpt_config.ts";
 import { defaultBaseUrl } from "../llm/request.ts";
 import { secretStoreFor } from "../llm/secret_store.ts";
 import { SDK_VARIANTS, sdkFromWire } from "../llm/types.ts";
+import { required } from "../util/required.ts";
 import { commitConfigEdits, configFiles, readConfigFile, schemaOf, type ConfigContext } from "./config.ts";
 import { invalidRequest, notFound } from "./errors.ts";
 import {
@@ -100,14 +101,15 @@ export function providerPresets(ctx: { config: LoadedConfig }): OperationResult<
 }
 
 function resolveProvider(config: LoadedConfig, raw: string): { name: string; entry: ProviderEntry } {
-  const names = config.providers.entries().map(([name]) => name);
-  const name = findProviderName(names, raw.trim());
-  const entry = name === undefined ? undefined : config.providers.get(name);
-  if (name === undefined || entry === undefined) {
+  const providers = config.providers.entries();
+  const names = providers.map(([name]) => name);
+  const wanted = findProviderName(names, raw.trim());
+  const found = providers.find(([name]) => name === wanted);
+  if (found === undefined) {
     const known = names.length === 0 ? "none are configured yet" : `configured: ${names.join(", ")}`;
     throw notFound(`no provider named ${JSON.stringify(raw)} (${known}); add one with \`shore provider add ${raw}\``);
   }
-  return { name, entry };
+  return { name: found[0], entry: found[1] };
 }
 
 function providerFile(ctx: ConfigContext, name: string): string {
@@ -154,7 +156,6 @@ function usageByKey(ctx: ProviderAdminContext, provider: string): Map<string, { 
       out.set(key, { cost_usd: row.total_cost, calls: row.call_count, since });
     }
   } catch {
-    return out;
   }
   return out;
 }
@@ -163,10 +164,7 @@ function limitOf(ctx: ProviderAdminContext, provider: string, key: ProviderKeyEn
   if (key.spendLimit === undefined) return null;
   const budget = ctx.config.config.app.budgets.find((b) => isCredentialBudget(b) && b.provider === provider && b.api_key === key.name);
   const ledger = ctx.ledgerPath === undefined ? null : ledgerFor(ctx.ledgerPath);
-  if (budget === undefined || ledger === null) {
-    return { cost_usd: key.spendLimit.costUsd, period: key.spendLimit.period, spent_usd: 0, at_limit: false, resets_at: toRfc3339(now(ctx)) };
-  }
-  const [status] = budgetStatuses(ledger.database, usageConfigView({ ...ctx.config.config.app, budgets: [budget] }), now(ctx));
+  const [status] = budget === undefined || ledger === null ? [] : budgetStatuses(ledger.database, usageConfigView({ ...ctx.config.config.app, budgets: [budget] }), now(ctx));
   return {
     cost_usd: key.spendLimit.costUsd,
     period: key.spendLimit.period,
@@ -340,8 +338,7 @@ function settingLiteral(ctx: ProviderAdminContext, name: string, setting: string
   try {
     return { path: parseConfigPath(key), literal: schemaValueLiteral(entry, value) };
   } catch (e) {
-    if (e instanceof SchemaValueError) throw invalidRequest(`${setting}: ${e.message}`);
-    throw e;
+    throw e instanceof SchemaValueError ? invalidRequest(`${setting}: ${e.message}`) : e;
   }
 }
 
@@ -403,8 +400,8 @@ export function updateProvider(ctx: ProviderAdminContext, args: OperationInput<"
   return changed(ctx, name, file, `${name}: ${said.join(", ")}`);
 }
 
-function modelProvider(config: LoadedConfig, ref: string | undefined | null): string | undefined {
-  if (ref === undefined || ref === null || ref.trim() === "") return undefined;
+function modelProvider(config: LoadedConfig, ref: string | undefined): string | undefined {
+  if (ref === undefined || ref.trim() === "") return undefined;
   for (const model of config.models.chat.values()) {
     if (model.name === ref || model.qualifiedName === ref) return model.providerKey;
   }
@@ -503,10 +500,8 @@ export function cancelSignIn(ctx: ProviderAdminContext, args: OperationInput<"ca
 }
 
 function keyIndex(name: string, entry: ProviderEntry, raw: string): number {
-  const index = entry.keys.findIndex((k) => k.name === raw);
-  if (index >= 0) return index;
-  const folded = entry.keys.findIndex((k) => k.name.toLowerCase() === raw.toLowerCase());
-  if (folded >= 0) return folded;
+  const key = entry.keys.find((k) => k.name === raw) ?? entry.keys.find((k) => k.name.toLowerCase() === raw.toLowerCase());
+  if (key !== undefined) return entry.keys.indexOf(key);
   if (entry.keys.length === 0) {
     throw notFound(`${name} has no keys of its own yet; it reads ${keysOf(name, entry)[0]?.key.apiKeyEnv ?? "an environment variable"} from the daemon's environment. Add one with \`shore provider ${name} auth --add\``);
   }
@@ -524,8 +519,8 @@ function explicitKeyForm(name: string, entry: ProviderEntry): (text: string) => 
 
 function nextKeyName(entry: ProviderEntry, reserved: readonly string[]): string {
   const taken = new Set([...entry.keys.map((k) => k.name), ...reserved]);
-  if (!taken.has("default")) return "default";
-  for (let n = 2; ; n += 1) if (!taken.has(`key${String(n)}`)) return `key${String(n)}`;
+  const candidates = ["default", ...Array.from({ length: taken.size }, (_unused, i) => `key${String(i + 2)}`)];
+  return required(candidates.find((name) => !taken.has(name)));
 }
 
 interface Check {

@@ -95,16 +95,8 @@ export function withoutThread(
   character: string,
   thread: string,
 ): SessionBook | undefined {
-  const kept: SessionBook = {};
-  let dropped = 0;
-  for (const [key, record] of Object.entries(book)) {
-    if (sessionKeyOwner(key) === character && sessionKeyThread(key) === thread) {
-      dropped += 1;
-      continue;
-    }
-    kept[key] = record;
-  }
-  return dropped === 0 ? undefined : kept;
+  const kept = Object.fromEntries(Object.entries(book).filter(([key]) => sessionKeyOwner(key) !== character || sessionKeyThread(key) !== thread));
+  return Object.keys(kept).length === Object.keys(book).length ? undefined : kept;
 }
 
 export function forgetThreadSessions(data: string, character: string, thread: string, nowMs = Date.now()): number {

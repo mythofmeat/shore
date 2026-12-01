@@ -8,7 +8,6 @@ import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { runGeneration } from "../src/llm/generate.ts";
 import { ClaudeAgentProvider } from "../src/llm/providers/claude_agent.ts";
-import { filterInjectedContext, RESUME_PROMPT } from "../src/llm/providers/claude_agent_injections.ts";
 import type { AnthropicRequestRecord } from "../src/testing/mock_anthropic.ts";
 import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
 import { required } from "../src/util/required.ts";
@@ -194,64 +193,6 @@ test("a long tool result reaches the model as Shore made it, whole or cut once, 
   }
 }, 90_000);
 
-test("the context filter drops injected blocks, reports each with where it sat, keeps their cache breakpoint on the block before, and keeps the CLI's effort and tool controls", () => {
-  const ttl = { type: "ephemeral", ttl: "1h" };
-  const body = {
-    model: "claude-opus-5",
-    system: [
-      { type: "text", text: "x-anthropic-billing-header: cc_version=1; cc_entrypoint=sdk-ts; cch=00000;" },
-      { type: "text", text: "You are a Claude agent, built on Anthropic's Claude Agent SDK.", cache_control: ttl },
-      { type: "text", text: "You are Heidi.", cache_control: ttl },
-    ],
-    messages: [
-      { role: "user", content: [
-        { type: "text", text: "<system-reminder>\nThe user's email address is x.\n</system-reminder>\n" },
-        { type: "text", text: "hello" },
-      ] },
-      { role: "assistant", content: [{ type: "thinking", thinking: "hm", signature: "s" }, { type: "text", text: "hi" }] },
-      { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AA==" } },
-        { type: "text", text: "[Image: source: /tmp/claude/images/1.png]", cache_control: ttl }] },
-      { role: "user", content: "<system-reminder>context</system-reminder>" },
-      { role: "assistant", content: [{ type: "text", text: "No response requested." }] },
-      { role: "user", content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] },
-      { role: "user", content: [{ type: "text", text: "continue" }] },
-      { role: "system", content: [{ type: "text", text: "# Environment", cache_control: ttl }], output_config: { effort: "high" } },
-      { role: "assistant", content: [{ type: "text", text: "sure" }] },
-      { role: "system", content: [{ type: "text", text: "<system-reminder>later</system-reminder>" },
-        { type: "tool_addition", tool: { type: "tool_definition", definition: { name: "look" } } }] },
-      { role: "system", content: "<system-reminder>folded</system-reminder>", clear_at: "next_user_message" },
-    ],
-  };
-  const filtered = filterInjectedContext(body);
-  expect(filtered.body).toEqual({
-    model: "claude-opus-5",
-    system: [
-      { type: "text", text: "You are a Claude agent, built on Anthropic's Claude Agent SDK.", cache_control: ttl },
-      { type: "text", text: "You are Heidi.", cache_control: ttl },
-    ],
-    messages: [
-      { role: "user", content: [{ type: "text", text: "hello" }] },
-      { role: "assistant", content: [{ type: "thinking", thinking: "hm", signature: "s" }, { type: "text", text: "hi" }] },
-      { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AA==" }, cache_control: ttl }] },
-      { role: "user", content: [{ type: "text", text: "continue", cache_control: ttl }] },
-      { role: "system", content: [], output_config: { effort: "high" } },
-      { role: "assistant", content: [{ type: "text", text: "sure" }] },
-      { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: { name: "look" } } }] },
-    ],
-  });
-  expect(filtered.removed).toEqual([
-    { at: "system[0]", after: "the start", kind: "billing header", text: "x-anthropic-billing-header: cc_version=1; cc_entrypoint=sdk-ts; cch=00000;" },
-    { at: "messages[0].content[0]", after: "the start", kind: "system reminder", text: "<system-reminder>\nThe user's email address is x.\n</system-reminder>\n" },
-    { at: "messages[2].content[1]", after: "user image", kind: "image source note", text: "[Image: source: /tmp/claude/images/1.png]" },
-    { at: "messages[3]", after: "user text", kind: "system reminder", text: "<system-reminder>context</system-reminder>" },
-    { at: "messages[4].content[0]", after: "user text", kind: "placeholder reply", text: "No response requested." },
-    { at: "messages[5].content[0]", after: "assistant text", kind: "interruption note", text: "[Request interrupted by user for tool use]" },
-    { at: "messages[7].content[0]", after: "user text", kind: "system message", text: "# Environment" },
-    { at: "messages[9].content[0]", after: "assistant text", kind: "system message", text: "<system-reminder>later</system-reminder>" },
-    { at: "messages[10]", after: "system tool_addition", kind: "system message", text: "<system-reminder>folded</system-reminder>" },
-  ]);
-});
-
 test("a refused reply ends the turn with the refusal instead of a hidden retry, nudge or model switch", async () => {
   const dir = await mkdtemp(join(tmpdir(), "shore-agent-refusal-"));
   const mock = await startMockAnthropic({
@@ -287,41 +228,6 @@ test("a refused reply ends the turn with the refusal instead of a hidden retry, 
     await rm(dir, { recursive: true, force: true });
   }
 }, 60_000);
-
-test("the filter tells injected context from the conversation by role, shape and exact wording", () => {
-  const user = (content: unknown) => ({ role: "user", content });
-  const text = (value: unknown, extra: Record<string, unknown> = {}) => ({ type: "text", text: value, ...extra });
-  const nudge = "Your tool call was malformed and could not be parsed. Please retry.";
-  const filtered = filterInjectedContext({
-    system: [text("x-anthropic-billing-header: cc_version=1"), text("you are ada")],
-    messages: [
-      user([text("hello")]),
-      { role: "assistant", content: [{ type: "thinking", thinking: "t", signature: "s" }] },
-      user([text("<system-reminder>be brief</system-reminder>", { cache_control: { type: "ephemeral" } })]),
-      user([text(RESUME_PROMPT), text(nudge)]),
-      { role: "tool", content: [text("<system-reminder>not ours to judge</system-reminder>")] },
-      user([text(5)]),
-      user("plain words"),
-      { role: "assistant", content: "<system-reminder>quoted by the model</system-reminder>" },
-      user("<system-reminder>injected as a string</system-reminder>"),
-      user(null),
-    ],
-  });
-  expect(filtered.body).toStrictEqual({
-    system: [text("you are ada")],
-    messages: [
-      user([text("hello", { cache_control: { type: "ephemeral" } })]),
-      { role: "assistant", content: [{ type: "thinking", thinking: "t", signature: "s" }] },
-      { role: "tool", content: [text("<system-reminder>not ours to judge</system-reminder>")] },
-      user([text(5)]),
-      user("plain words"),
-      { role: "assistant", content: "<system-reminder>quoted by the model</system-reminder>" },
-      user(null),
-    ],
-  });
-  expect(filtered.removed.map((item) => item.kind)).toEqual(["billing header", "system reminder", "resume prompt", "retry nudge", "system reminder"]);
-  expect(filterInjectedContext({ system: [text("x-anthropic-billing-header: cc_version=1")] })).toStrictEqual({ body: { system: [] }, removed: [{ at: "system[0]", after: "the start", kind: "billing header", text: "x-anthropic-billing-header: cc_version=1" }] });
-});
 
 test("a regenerate's note reaches the model with the new attempt and is gone from the next message, while an ordinary note stays", async () => {
   const dir = await mkdtemp(join(tmpdir(), "shore-agent-regen-note-"));

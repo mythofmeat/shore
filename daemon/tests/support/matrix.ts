@@ -88,9 +88,16 @@ export type Posted =
 export class FakeMatrixBot implements BridgeBot {
   readonly posted: Posted[] = [];
   readonly media = new Map<string, MediaDownloadResult>();
+  readonly aliases = new Map<string, string>();
   refusesSends = false;
   refusesEdits = false;
+  failsToStart: Error | undefined;
   readonly #feed = new Feed<MatrixEvent>();
+  #reportFault: (fault: Error) => void = () => {};
+  readonly faulted = new Promise<Error>((resolve) => {
+    this.#reportFault = resolve;
+  });
+  #stopped = false;
   #minted = 0;
   #held: Promise<void> | undefined;
 
@@ -102,7 +109,24 @@ export class FakeMatrixBot implements BridgeBot {
     return this.#feed.push(event);
   }
 
+  get stopped(): boolean {
+    return this.#stopped;
+  }
+
+  start(): Promise<void> {
+    return this.failsToStart === undefined ? Promise.resolve() : Promise.reject(this.failsToStart);
+  }
+
+  fault(error: Error): void {
+    this.#reportFault(error);
+  }
+
+  resolveRoom(alias: string): Promise<string | undefined> {
+    return Promise.resolve(alias.startsWith("!") ? alias : this.aliases.get(alias));
+  }
+
   stop(): void {
+    this.#stopped = true;
     this.#feed.end(false);
   }
 
