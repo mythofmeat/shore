@@ -57,10 +57,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/config/serialize.ts": 0.9,
   "src/config/starter.ts": 0,
   "src/config/surface.ts": 0.45,
-  "src/connections/matrix/bot.ts": 0,
-  "src/connections/matrix/client.ts": 0,
-  "src/connections/matrix/start.ts": 0,
-  "src/connections/matrix/supervise.ts": 0,
   "src/daemon/auto_discovery.ts": 0,
   "src/daemon/data_directory_lease.ts": 0.8,
   "src/daemon/hot_reload.ts": 0.05,
@@ -370,6 +366,9 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/ledger/pricing.ts:PricingEngine.#isWithin: if (at === undefined) 「return false; → {}」",
   "src/ledger/pricing.ts:normalizeAnthropicModel: for (let i = chars.length 「- → +」 2; i >= 1; i--) {",
   "src/ledger/zoned.ts:formatterFor: 「formatters.set(timeZone, f); → {}」",
+  "src/connections/matrix/bot.ts:MatrixBot.#listen: …d || data?.liveEvent !== true) 「return; → {}」",
+  "src/connections/matrix/bot.ts:MatrixBot.#listen: if (room === undefined 「|| → &&」 data?.liveEvent !== true) retu…",
+  "src/connections/matrix/bot.ts:unlessStopped: 「stopped.dispose(); → {}」",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
