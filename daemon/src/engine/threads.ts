@@ -189,9 +189,7 @@ export function threadReadMark(data: string, character: string, id: string): num
   let parsed: unknown;
   try {
     parsed = JSON.parse(readDurable(threadFile(data, character, id, READ_MARK_FILE)));
-  } catch {
-    return undefined;
-  }
+  } catch {}
   const through = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["through"] : undefined;
   const time = typeof through === "string" ? Date.parse(through) : Number.NaN;
   return Number.isNaN(time) ? undefined : time;
@@ -332,12 +330,9 @@ export function firstUnreadReply(data: string, character: string, id: string, me
 function parsedLines(raw: readonly string[]): unknown[] {
   const lines: unknown[] = [];
   for (const line of raw) {
-    if (line.trim() === "") continue;
     try {
       lines.push(JSON.parse(line));
-    } catch {
-      continue;
-    }
+    } catch {}
   }
   return lines;
 }
@@ -420,7 +415,8 @@ export function wakesThread(index: ThreadsIndex | undefined): string | undefined
 
 function isThreadRecord(raw: unknown): raw is ThreadRecord {
   if (typeof raw !== "object" || raw === null) return false;
-  return typeof (raw as Record<string, unknown>)["id"] === "string";
+  const record = raw as Record<string, unknown>;
+  return typeof record["id"] === "string" && record["forked_from"] !== null;
 }
 
 function isThreadsIndex(raw: unknown): raw is ThreadsIndex {
@@ -442,12 +438,11 @@ function withForkTurnsOnly(record: ThreadRecord): ThreadRecord {
 export async function readThreadsIndexIn(
   characterDir: string,
 ): Promise<ThreadsIndex | undefined> {
+  let raw: unknown;
   try {
-    const raw: unknown = JSON.parse(readDurable(threadsIndexIn(characterDir)));
-    return isThreadsIndex(raw) ? { ...raw, threads: raw.threads.map(withForkTurnsOnly) } : undefined;
-  } catch {
-    return undefined;
-  }
+    raw = JSON.parse(readDurable(threadsIndexIn(characterDir)));
+  } catch {}
+  return isThreadsIndex(raw) ? { ...raw, threads: raw.threads.map(withForkTurnsOnly) } : undefined;
 }
 
 export async function readThreadsIndex(

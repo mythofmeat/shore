@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createFolder, deleteFolder, moveFolder, moveThread, placedThreads, renameFolder, setFolderSort } from "../src/engine/thread_layout.ts";
-import { MAX_THREAD_ID_LENGTH, clearThreadLater, noteContextTokens, setThreadLater, threadContextTokens, threadLaterMark, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, ensureWakesThread, wakesThread, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, threadActivityNow, threadPins, writeThreadsIndex, type ThreadsIndex } from "../src/engine/threads.ts";
+import { MAX_THREAD_ID_LENGTH, clearThreadLater, noteContextTokens, setThreadLater, threadContextTokens, threadLaterMark, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, ensureWakesThread, wakesThread, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, threadActivityNow, threadModelOf, threadPins, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
 import { readFileSync, readFile } from "./support/stored_files.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,6 +101,14 @@ describe("creating a thread", () => {
     const chosen = await createThread(data, "ada", "other", NOW, { chat_model: "anthropic:claude-one" });
     expect(chosen.threads.find((thread) => thread.id === "other")).toStrictEqual({ id: "other", created_at: NOW, compaction: false, chat_model: "anthropic:claude-one" });
     expect(await outcomeOf(createThread(data, "ada", "side", NOW))).toThrow('thread "side" already exists for ada');
+  });
+
+  test("is the first change to a character's threads, which makes the main thread's folder too unless it only looks", async () => {
+    const data = await freshDataDir();
+    await ensureThreads(data, "ada", NOW, true);
+    expect(existsSync(join(data, "ada", "threads", "main"))).toBe(false);
+    await ensureThreads(data, "ada", NOW);
+    expect(existsSync(join(data, "ada", "threads", "main"))).toBe(true);
   });
 
   test("reuses a folder an earlier thread of the same id left behind", async () => {
@@ -625,6 +633,31 @@ describe("thread activity", () => {
     });
   });
 
+  test("a line that is no message leaves the reply before it unread, and an assistant line holding only what a tool returned is no reply", async () => {
+    await scanned(async (data, file) => {
+      const unread = () => threadActivityNow(data, "ada", "side").unread;
+      markThreadRead(data, "ada", "side", Date.parse(at(0)));
+      writeDurable(file, asked(at(0)) + reply(at(1), "here") + "7\n\n  \nnot json\n");
+      expect(unread()).toBe(1);
+      writeDurable(file, asked(at(2)) + line({ role: "assistant", timestamp: at(3), content_blocks: [{ type: "tool_result", tool_use_id: "c1", content: "found" }] }));
+      expect(unread()).toBe(0);
+    });
+  });
+
+  test("a read mark that holds no time reads as none, and marking a thread read through the time it is already marked leaves the mark as it was", async () => {
+    await scanned(async (data) => {
+      const mark = threadFile(data, "ada", "side", "read.json");
+      writeDurable(mark, "null\n");
+      expect(threadReadMark(data, "ada", "side")).toBeUndefined();
+      const older = '{"through":"2026-10-01T10:00:00Z","by":"an older Shore"}\n';
+      writeDurable(mark, older);
+      markThreadRead(data, "ada", "side", Date.parse(at(0)));
+      expect(readDurable(mark)).toBe(older);
+      markThreadRead(data, "ada", "side", Date.parse(at(1)));
+      expect(readDurable(mark)).toBe(`{"through":"${at(1)}"}\n`);
+    });
+  });
+
   test("the first unread reply starts where its tool rounds start, and a message from the user between a call and a reply starts a new one", async () => {
     await scanned(async (data) => {
       const parsed = (...lines: string[]): Message[] => lines.map((text) => JSON.parse(text) as Message);
@@ -635,6 +668,25 @@ describe("thread activity", () => {
       expect(firstUnreadReply(data, "ada", "side", interrupted(asked(at(3), "never mind")))).toBe(4);
       expect(firstUnreadReply(data, "ada", "side", interrupted(line({ role: "user", timestamp: at(3), content: "never mind", content_blocks: [] })))).toBe(4);
     });
+  });
+});
+
+describe("reading a character's thread index", () => {
+  test("takes only an index of this version that names its home and lists each thread by id, and reads anything else as no index", async () => {
+    const data = await freshDataDir();
+    const valid = { version: 1, home: "main", threads: [{ id: "main", created_at: NOW, compaction: true }] };
+    const read = async (raw: unknown): Promise<ThreadsIndex | undefined> => {
+      writeDurable(characterThreadsIndex(data, "ada"), JSON.stringify(raw));
+      return await readThreadsIndex(data, "ada");
+    };
+    expect(await read(valid)).toEqual(valid as ThreadsIndex);
+    const refused = [null, 5, { ...valid, version: 2 }, { ...valid, home: 5 }, { ...valid, threads: "main" }, { ...valid, threads: [null] }, { ...valid, threads: [5] }, { ...valid, threads: [{ id: 5 }] }, { ...valid, threads: [{ id: "main", created_at: NOW, forked_from: null }] }];
+    for (const raw of refused) expect(await read(raw), JSON.stringify(raw)).toBeUndefined();
+  });
+
+  test("gives a thread's chosen model, not another thread's", () => {
+    const records: ThreadRecord[] = [{ id: "main", created_at: NOW, compaction: true, chat_model: "anthropic:one" }, { id: "side", created_at: NOW, compaction: false, chat_model: "anthropic:two" }];
+    expect([threadModelOf(records, "side"), threadModelOf(records, "gone")]).toEqual(["anthropic:two", undefined]);
   });
 });
 
@@ -785,6 +837,16 @@ describe("thread order and folders", () => {
     expect(shown(renamed)).toEqual(["main", "b", "Tales/a"]);
     expect(shown(deleteFolder(renamed, "ada", "Tales"))).toEqual(["main", "b", "a"]);
     expect(deleteFolder(renamed, "ada", "Tales").threads.map((thread) => thread.id)).toEqual(["main", "a", "b"]);
+  });
+
+  test("archiving a thread takes it out of a list put in order by hand, and a list never put in order gets no order", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-order-")), "data");
+    await createThread(data, "ada", "side", now);
+    await createThread(data, "ada", "other", now);
+    const unordered = await archiveThread(data, "ada", "other");
+    expect("order" in unordered).toBe(false);
+    await writeThreadsIndex(data, "ada", { ...unordered, order: ["side", "main"] });
+    expect((await archiveThread(data, "ada", "side")).order).toEqual(["main"]);
   });
 
   test("archiving a thread takes it out of its folder for good, the empty folder stays until deleted, and the name stays taken", async () => {
