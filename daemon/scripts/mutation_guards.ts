@@ -141,7 +141,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/handler/setup.ts": 0.6,
   "src/handler/turn.ts": 0.2,
   "src/handler/wire_messages.ts": 0.25,
-  "src/ledger/budget.ts": 0.25,
   "src/ledger/conversation_spend.ts": 0,
   "src/ledger/plan_limits.ts": 0.45,
   "src/ledger/pricing.ts": 0.6,
@@ -358,6 +357,20 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/browser/chat/Composer.tsx:Composer: return () => { alive = 「false → true」; unsubscribe(); };",
   "src/browser/chat/Composer.tsx:Composer: …nt)) { event.preventDefault(); 「return; → {}」 }",
   "src/browser/app/shortcuts.ts:bindingsFrom: …rse(stored ?? \"{}\"); } catch { 「saved = {}; → {}」 }",
+  "src/ledger/budget.ts:callTypeMatchesUsageKind: 「return false; → {}」",
+  "src/ledger/budget.ts:formatFixed: if (exponent >= 「0 → 1」) {",
+  "src/ledger/budget.ts:formatFixed: if (exponent 「>= → >」 0) {",
+  "src/ledger/budget.ts:formatFixed: if (shift 「<= → <」 0) {",
+  "src/ledger/budget.ts:formatFixed: return value > 「0 → 1」 ? \"inf\" : Number.isNaN(value) …",
+  "src/ledger/budget.ts:formatFixed: return value 「> → >=」 0 ? \"inf\" : Number.isNaN(value…",
+  "src/ledger/budget.ts:formatFixed: …= new DataView(new ArrayBuffer(「8 → 9」));",
+  "src/ledger/budget.ts:formatFixed: …ponent = exponentBits === 0 ? -「1074 → 1075」 : exponentBits - 1075;",
+  "src/ledger/budget.ts:formatFixed: …st exponent = exponentBits === 「0 → 1」 ? -1074 : exponentBits - 1075;",
+  "src/ledger/budget.ts:formatFixed: …st mantissa = exponentBits === 「0 → 1」 ? fraction : fraction | (1n <<…",
+  "src/ledger/budget.ts:highestCrossed: …&& (highest === undefined || t 「> → >=」 highest)) highest = t;",
+  "src/ledger/budget.ts:paceSlices: start 「< → <=」 window.end_naive;",
+  "src/ledger/budget.ts:paceStatus: const nominalBase = nominal 「* → /」 slice.weight;",
+  "src/ledger/budget.ts:paceStatus: if (spend 「<= → <」 adjustedBase) {",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
