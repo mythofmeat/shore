@@ -298,6 +298,90 @@ describe("a call through the ai SDK, with the provider stood in for at the fetch
     ]);
   });
 
+  test("OpenRouter's reasoning details go once, as the thought ends, and an empty piece of thought is skipped", async () => {
+    const details = [{ type: "reasoning.text", text: "hm", signature: "sig", format: "anthropic-claude-v1" }];
+    const provider = fakeProvider(() => sse(
+      chunk({ reasoning_details: [{ type: "reasoning.text", text: "", signature: "sig", format: "anthropic-claude-v1" }, { type: "reasoning.text", text: "hm" }] }),
+      chunk({ content: "ok" }),
+      chunk({}, "stop", { ...USAGE, cost: 0.5 }),
+    ));
+    expect(await collect(provider.vercel.stream(ask({ sdk: "openrouter" })))).toStrictEqual([
+      { type: "start", model: "kimi-k2" },
+      { type: "thinking", text: "hm" },
+      { type: "reasoning_details", details },
+      { type: "text", text: "ok" },
+      { type: "done", content: "ok", finish_reason: "end_turn", usage: { ...COUNTED, total_cost_usd: 0.5 }, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
+    ]);
+  });
+
+  test("OpenRouter's reasoning details still go when nothing came before the end of the reply", async () => {
+    const provider = fakeProvider(() => sse(chunk({}, "stop", USAGE)));
+    expect(await collect(provider.vercel.stream(ask({ sdk: "openrouter" })))).toStrictEqual([
+      { type: "start", model: "kimi-k2" },
+      { type: "reasoning_details", details: [] },
+      { type: "done", content: "", finish_reason: "end_turn", usage: COUNTED, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
+    ]);
+  });
+
+  test("other providers' one-letter thoughts, text and tool calls come through, with no reasoning details", async () => {
+    const provider = fakeProvider(() => sse(chunk({ reasoning_content: "h" }), chunk({ content: "i" }), toolCall("c1", "{}"), chunk({}, "tool_calls", USAGE)));
+    expect(await collect(provider.vercel.stream(ask({ sdk: "deepseek", tools: [SEARCH] })))).toStrictEqual([
+      { type: "start", model: "kimi-k2" },
+      { type: "thinking", text: "h" },
+      { type: "text", text: "i" },
+      { type: "tool_use", id: "c1", name: "search", input: {} },
+      { type: "done", content: "i", finish_reason: "tool_use", usage: { input_tokens: 6, output_tokens: 3, cache_read_tokens: 4, cache_creation_tokens: 0 }, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
+    ]);
+  });
+
+  test("finish reasons are put in shore's words, and one it has no word for is passed on", async () => {
+    const finishing = async (reason: string) => {
+      const [, done] = await collect(fakeProvider(() => sse(chunk({}, reason, USAGE))).vercel.stream(ask()));
+      return done?.type === "done" ? done.finish_reason : undefined;
+    };
+    expect(await finishing("length")).toBe("max_tokens");
+    expect(await finishing("content_filter")).toBe("content-filter");
+  });
+
+  test("a whole reply gives its thought, text and calls in order, timed by the call", async () => {
+    const provider = fakeProvider(() => {
+      at(40);
+      return completion({ content: "hi", reasoning_content: "h", tool_calls: [{ id: "c1", type: "function", function: { name: "search", arguments: '{"q":"x"}' } }] }, "tool_calls");
+    });
+    expect(await provider.vercel.generate(ask({ tools: [SEARCH] }))).toStrictEqual({
+      content: "hi",
+      content_blocks: [
+        { type: "thinking", thinking: "h" },
+        { type: "text", text: "hi" },
+        { type: "tool_use", id: "c1", name: "search", input: { q: "x" } },
+      ],
+      finish_reason: "tool_use",
+      usage: COUNTED,
+      timing: { total_ms: 40, time_to_first_token_ms: 40 },
+      model: "kimi-k2",
+    });
+  });
+
+  test("a whole reply from OpenRouter keeps reasoning details with no thought text, and its cost", async () => {
+    const details = [{ type: "reasoning.encrypted", data: "xyz" }];
+    const provider = fakeProvider(() => completion({ content: "", reasoning_details: details }, "stop", { ...USAGE, cost: 0.25 }));
+    expect(await provider.vercel.generate(ask({ sdk: "openrouter" }))).toStrictEqual({
+      content: "",
+      content_blocks: [{ type: "thinking", thinking: "", reasoning_details: details }],
+      finish_reason: "end_turn",
+      usage: { ...COUNTED, total_cost_usd: 0.25 },
+      timing: { total_ms: 0, time_to_first_token_ms: 0 },
+      model: "kimi-k2",
+    });
+  });
+
+  test("a whole reply with no thought is just its text", async () => {
+    const provider = fakeProvider(() => completion({ content: "ok" }, "length"));
+    const reply = await provider.vercel.generate(ask({ sdk: "deepseek" }));
+    expect(reply.content_blocks).toStrictEqual([{ type: "text", text: "ok" }]);
+    expect(reply.finish_reason).toBe("max_tokens");
+  });
+
   test("a streamed reply is passed on as it arrives and timed from its first thought", async () => {
     const held = heldReply();
     const events = fakeProvider(held.reply).vercel.stream(ask({ tools: [SEARCH] }))[Symbol.asyncIterator]();
@@ -361,89 +445,6 @@ describe("a call through the ai SDK, with the provider stood in for at the fetch
       { type: "tool_use", id: "c1", name: "search", input: {} },
       { type: "done", content: "", finish_reason: "end_turn", usage: NOTHING_COUNTED, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
     ]);
-  });
-
-  test("OpenRouter's reasoning details go once, as the thought ends, and an empty piece of thought is skipped", async () => {
-    const details = [{ type: "reasoning.text", text: "hm", signature: "sig", format: "anthropic-claude-v1" }];
-    const provider = fakeProvider(() => sse(
-      chunk({ reasoning_details: [{ type: "reasoning.text", text: "", signature: "sig", format: "anthropic-claude-v1" }, { type: "reasoning.text", text: "hm" }] }),
-      chunk({ content: "ok" }),
-      chunk({}, "stop", { ...USAGE, cost: 0.5 }),
-    ));
-    expect(await collect(provider.vercel.stream(ask({ sdk: "openrouter" })))).toStrictEqual([
-      { type: "start", model: "kimi-k2" },
-      { type: "thinking", text: "hm" },
-      { type: "reasoning_details", details },
-      { type: "text", text: "ok" },
-      { type: "done", content: "ok", finish_reason: "end_turn", usage: { ...COUNTED, total_cost_usd: 0.5 }, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
-    ]);
-  });
-
-  test("OpenRouter's reasoning details still go when nothing came before the end of the reply", async () => {
-    const provider = fakeProvider(() => sse(chunk({}, "stop", USAGE)));
-    expect(await collect(provider.vercel.stream(ask({ sdk: "openrouter" })))).toStrictEqual([
-      { type: "start", model: "kimi-k2" },
-      { type: "reasoning_details", details: [] },
-      { type: "done", content: "", finish_reason: "end_turn", usage: COUNTED, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
-    ]);
-  });
-
-  test("other providers' thoughts and tool calls carry no reasoning details", async () => {
-    const provider = fakeProvider(() => sse(chunk({ reasoning_content: "hm" }), toolCall("c1", "{}"), chunk({}, "tool_calls", USAGE)));
-    expect(await collect(provider.vercel.stream(ask({ sdk: "deepseek", tools: [SEARCH] })))).toStrictEqual([
-      { type: "start", model: "kimi-k2" },
-      { type: "thinking", text: "hm" },
-      { type: "tool_use", id: "c1", name: "search", input: {} },
-      { type: "done", content: "", finish_reason: "tool_use", usage: { input_tokens: 6, output_tokens: 3, cache_read_tokens: 4, cache_creation_tokens: 0 }, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
-    ]);
-  });
-
-  test("finish reasons are put in shore's words, and one it has no word for is passed on", async () => {
-    const finishing = async (reason: string) => {
-      const [, done] = await collect(fakeProvider(() => sse(chunk({}, reason, USAGE))).vercel.stream(ask()));
-      return done?.type === "done" ? done.finish_reason : undefined;
-    };
-    expect(await finishing("length")).toBe("max_tokens");
-    expect(await finishing("content_filter")).toBe("content-filter");
-  });
-
-  test("a whole reply gives its thought, text and calls in order, timed by the call", async () => {
-    const provider = fakeProvider(() => {
-      at(40);
-      return completion({ content: "hi", reasoning_content: "h", tool_calls: [{ id: "c1", type: "function", function: { name: "search", arguments: '{"q":"x"}' } }] }, "tool_calls");
-    });
-    expect(await provider.vercel.generate(ask({ tools: [SEARCH] }))).toStrictEqual({
-      content: "hi",
-      content_blocks: [
-        { type: "thinking", thinking: "h" },
-        { type: "text", text: "hi" },
-        { type: "tool_use", id: "c1", name: "search", input: { q: "x" } },
-      ],
-      finish_reason: "tool_use",
-      usage: COUNTED,
-      timing: { total_ms: 40, time_to_first_token_ms: 40 },
-      model: "kimi-k2",
-    });
-  });
-
-  test("a whole reply from OpenRouter keeps reasoning details with no thought text, and its cost", async () => {
-    const details = [{ type: "reasoning.encrypted", data: "xyz" }];
-    const provider = fakeProvider(() => completion({ content: "", reasoning_details: details }, "stop", { ...USAGE, cost: 0.25 }));
-    expect(await provider.vercel.generate(ask({ sdk: "openrouter" }))).toStrictEqual({
-      content: "",
-      content_blocks: [{ type: "thinking", thinking: "", reasoning_details: details }],
-      finish_reason: "end_turn",
-      usage: { ...COUNTED, total_cost_usd: 0.25 },
-      timing: { total_ms: 0, time_to_first_token_ms: 0 },
-      model: "kimi-k2",
-    });
-  });
-
-  test("a whole reply with no thought is just its text", async () => {
-    const provider = fakeProvider(() => completion({ content: "ok" }, "length"));
-    const reply = await provider.vercel.generate(ask({ sdk: "deepseek" }));
-    expect(reply.content_blocks).toStrictEqual([{ type: "text", text: "ok" }]);
-    expect(reply.finish_reason).toBe("max_tokens");
   });
 });
 
