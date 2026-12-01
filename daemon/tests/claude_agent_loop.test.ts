@@ -148,7 +148,9 @@ describe("the tool budget", () => {
     expect(tools.dispatched).toHaveLength(1);
     expect(agent.toolOutcomes[1]?.allowed).toBe(false);
     expect(agent.toolOutcomes[1]?.denial).toContain("tool budget");
-    expect(done(events).content).toBe("what I have is enough");
+    expect(done(events)).toMatchObject({ content: "what I have is enough", finish_reason: "end_turn" });
+    expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant", "user", "assistant"]);
+    expect(tools.finishedTurns).toHaveLength(3);
   });
 
   test("a tool shore never advertised is refused before it is dispatched", async () => {
@@ -172,6 +174,7 @@ describe("the options a tool turn runs with", () => {
     const script: FakeScript = { rounds: [{ blocks: [{ kind: "text", text: "done" }] }] };
     const open = (await drive(script, phase())).agent.calls[0]?.options;
     expect(open?.env?.MAX_MCP_OUTPUT_TOKENS).toBe("1000000");
+    expect(open?.mcpServers?.["shore"]).toMatchObject({ type: "sdk", name: "shore", timeout: 2 * 60 * 60 * 1000 });
     expect(open).not.toHaveProperty("maxTurns");
     const capped = (await drive(script, phase(), request({ max_tool_rounds: 3 }))).agent.calls[0]?.options;
     expect(capped?.maxTurns).toBe(5);
@@ -193,7 +196,8 @@ describe("a turn that runs tools", () => {
 
   test("runs every call once under its own id, records each round, and answers with the last round", async () => {
     const tools = phase((use) => `${use.name} ${JSON.stringify(use.input)}`);
-    const { events } = await drive(ROUNDS, tools);
+    const { events, agent } = await drive(ROUNDS, tools);
+    expect(agent.toolOutcomes.map((outcome) => outcome.output)).toEqual(tools.dispatched.map((use) => [{ type: "text", text: `${use.name} ${JSON.stringify(use.input)}` }]));
     expect(tools.dispatched).toEqual([
       { id: "toolu_0_0", name: "ask_internet", input: { q: "x" } },
       { id: "toolu_1_0", name: "read", input: { path: "a" } },
@@ -436,9 +440,11 @@ describe("what a tool round's run looks like", () => {
       expect(done(events).usage).toEqual({ input_tokens: 9, output_tokens: 4, cache_read_tokens: 0, cache_creation_tokens: 0 });
       expect(done(events).context_usage).toEqual({ input_tokens: 3, output_tokens: 2, cache_read_tokens: 3, cache_creation_tokens: 0 });
       setSystemTime(new Date(t0));
-      const silent = await drive({ rounds: [], beforeResult: () => { setSystemTime(new Date(t0 + 40)); } }, phase());
+      const quiet = phase();
+      const silent = await drive({ rounds: [], beforeResult: () => { setSystemTime(new Date(t0 + 40)); } }, quiet);
       expect(done(silent.events).timing).toEqual({ total_ms: 40, time_to_first_token_ms: 40 });
       expect(done(silent.events)).not.toHaveProperty("context_usage");
+      expect(quiet.finishedTurns).toEqual([]);
     } finally {
       setSystemTime();
     }
@@ -580,6 +586,18 @@ describe("a call that goes wrong", () => {
   });
 });
 
+describe("calls with odd ids", () => {
+  test("a call whose id an earlier round already used still runs", async () => {
+    const tools = phase();
+    await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read", input: { path: "a" }, id: "toolu_again" }] },
+      { blocks: [], toolCalls: [{ name: "read", input: { path: "a" }, id: "toolu_again" }] },
+      { blocks: [{ kind: "text", text: "Twice." }] },
+    ] }, tools);
+    expect(tools.dispatched.map((use) => use.id)).toEqual(["toolu_again", "toolu_again"]);
+  });
+});
+
 describe("calls the SDK makes together", () => {
   test.each([
     ["run together", undefined, 2],
@@ -697,11 +715,13 @@ describe("an account that refuses partway through a tool turn", () => {
     const legs: Options[] = [];
     const seen: unknown[] = [];
     const { events } = await drive([
-      { rounds: [{ ...REFUSED, before: (options) => { legs.push(options); } }] },
+      { rounds: [{ ...REFUSED, before: (options) => { legs.push(options); } }], resultUsage: { input_tokens: 10, output_tokens: 1 } },
       { rounds: [{ blocks: [{ kind: "text", text: "Hello from the next account." }], before: (options) => {
         seen.push(legs[0]?.abortController?.signal.aborted, held("first@example.com"), held("second@example.com"), options.env?.CLAUDE_CONFIG_DIR);
-      } }] },
+      } }], resultUsage: { input_tokens: 20, output_tokens: 2 } },
     ], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
+    expect(done(events).usage).toEqual({ input_tokens: 30, output_tokens: 3, cache_read_tokens: 0, cache_creation_tokens: 0 });
+    expect(claudeAccountInUse().name).toBe("second@example.com");
     expect(seen).toEqual([true, false, true, second]);
     expect(events.filter((event) => event.type === "provider_warning")).toEqual([{
       type: "provider_warning",
@@ -822,18 +842,51 @@ describe("notes during a tool turn", () => {
         req.messages.at(-1)?.content.push({ type: "text", text: "Mind the time." });
         req.messages.push({ role: "user", content: [{ type: "text", text: "Wrap up soon." }] });
       };
-      const asked = { role: "assistant", content: [{ type: "tool_use", id: "toolu_0_0", name: "mcp__shore__read", input: {} }] };
+      const asked = { role: "assistant", content: [{ type: "tool_use", id: "toolu_0_0", name: "read", input: {} }] };
       const answered = { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_0_0", content: "ok" }] };
+      const askedAgain = { role: "assistant", content: [{ type: "tool_use", id: "toolu_1_0", name: "read", input: {} }] };
+      const answeredAgain = { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1_0", content: "ok" }] };
       const { record } = await drive({ rounds: [
         { blocks: [], toolCalls: [{ name: "read" }] },
         { blocks: [], toolCalls: [{ name: "read" }], before: (options) => sent(options, [ASK, asked, answered]) },
-        { blocks: [{ kind: "text", text: "Done." }] },
+        { blocks: [{ kind: "text", text: "Done." }], before: (options) => sent(options, [ASK, asked, answered, askedAgain, answeredAgain]) },
       ] }, tools, request({ base_url: mock.url }));
       const wrapUp = { type: "text", text: "Mind the time.\nWrap up soon." };
       expect(mock.requests[0]?.body.messages.at(-1)).toEqual({ role: "system", content: [wrapUp] });
+      expect(mock.requests[1]?.body.messages).toEqual([ASK, asked, answered, { role: "system", content: [wrapUp] }, askedAgain, answeredAgain]);
       expect(seen).toHaveLength(3);
       expect(seen[2]).toBe(seen[1]);
       expect(record()?.systemNotes).toEqual([{ anchor: "result:toolu_0_0", text: wrapUp.text }]);
+    } finally {
+      await mock.stop();
+    }
+  });
+});
+
+describe("a tool phase that stops the turn as it adds to it", () => {
+  test("does not have what it added sent on", async () => {
+    const mock = await startMockAnthropic({ fallback: { text: "ok" } });
+    try {
+      const tools = phase();
+      let asked = 0;
+      tools.beforeTurn = (req) => {
+        asked += 1;
+        if (asked !== 2) return;
+        req.messages.push({ role: "user", content: [{ type: "text", text: "Out of time." }] });
+        throw new ToolLoopStop();
+      };
+      const ask = { role: "user", content: [{ type: "text", text: "read SOUL.md" }] };
+      const wire = [
+        ask,
+        { role: "assistant", content: [{ type: "tool_use", id: "toolu_0_0", name: "read", input: {} }] },
+        { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_0_0", content: "ok" }] },
+      ];
+      const { events } = await drive({ rounds: [
+        { blocks: [], toolCalls: [{ name: "read" }] },
+        { blocks: [{ kind: "text", text: "Never said." }], before: (options) => sent(options, wire) },
+      ] }, tools, request({ base_url: mock.url }));
+      expect(done(events).finish_reason).toBe("end_turn");
+      expect(mock.requests[0]?.body.messages).toEqual(wire);
     } finally {
       await mock.stop();
     }

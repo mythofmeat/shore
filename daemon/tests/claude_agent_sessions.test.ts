@@ -353,6 +353,18 @@ describe("notes Shore adds to the conversation", () => {
     }
   });
 
+  test("a note meant only for this attempt reaches the model but is not remembered for later turns", async () => {
+    const mock = await startMockAnthropic({ fallback: { text: "ok" } });
+    try {
+      const chat = await chatting(() => [replying([user("hello")])]);
+      await chat.turn([user("hello"), { ...note("Try a shorter answer."), attempt_only: true }], mock.url);
+      expect(mock.requests[0]?.body.messages).toEqual([user("hello"), note("Try a shorter answer.")]);
+      expect(chat.record()).not.toHaveProperty("systemNotes");
+    } finally {
+      await mock.stop();
+    }
+  });
+
   test.each([
     ["after the latest message", [user("hello"), reply("Hi."), user("and?"), note("It is late.")], [user("hello"), reply("Hi."), user("and?"), note("It is late.")]],
     ["before the message it precedes", [user("hello"), reply("Hi."), note("It is late."), user("and?")], [user("hello"), reply("Hi."), user("and?"), note("It is late.")]],

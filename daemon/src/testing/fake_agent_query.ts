@@ -22,6 +22,7 @@ interface FakeToolCall {
   name: string;
   input?: Record<string, unknown>;
   invokedWith?: Record<string, unknown>;
+  id?: string;
 }
 
 interface FakeRound {
@@ -200,7 +201,7 @@ function deltaUsageBlock(usage: FakeUsage): unknown {
 function requestedBlocks(round: FakeRound, index: number): FakeBlock[] {
   const asked = (round.toolCalls ?? []).map<FakeBlock>((call, n) => ({
     kind: "tool_use",
-    id: `toolu_${String(index)}_${String(n)}`,
+    id: call.id ?? `toolu_${String(index)}_${String(n)}`,
     name: `mcp__shore__${call.name}`,
     input: call.input ?? {},
   }));
@@ -338,7 +339,7 @@ async function callTools(
 ): Promise<CallsMade> {
   let interrupted = false;
   const one = async (call: FakeToolCall, n: number): Promise<unknown> => {
-    const id = `toolu_${String(index)}_${String(n)}`;
+    const id = call.id ?? `toolu_${String(index)}_${String(n)}`;
     const input = call.input ?? {};
     const verdict = await options.canUseTool?.(wireName(call.name), input, {
       signal: new AbortController().signal,

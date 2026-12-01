@@ -218,7 +218,6 @@ async function withNativeHistory(plan: TurnPlan, req: SidecarRequest, path: stri
 }
 
 function splitSystemNotes(req: SidecarRequest): { request: SidecarRequest; notes: SystemNote[] } {
-  if (!req.messages.some((message) => message.role === "system")) return { request: req, notes: [] };
   const messages = req.messages.filter((message) => message.role !== "system");
   const keys = anchorKeys(messages);
   const notes: SystemNote[] = [];
@@ -1169,7 +1168,6 @@ class RoundLog {
       this.#claimed.clear();
       this.#turn = undefined;
       this.#finished = false;
-      this.#failure = undefined;
       this.#ready = new Promise((resolve) => { this.#resolveReady = resolve; });
     }
     this.#assembler = new BlockAssembler();
@@ -1307,7 +1305,6 @@ export async function* claudeAgentToolLoopEvents(
           next = nextClaudeAccount(refused);
         }
         if (next === undefined) throw e;
-        abort.signal.removeEventListener("abort", stopLeg);
         stopLeg();
         const why = e.message.replace(/^claude_agent: /, "");
         release();
