@@ -43,10 +43,7 @@ export function zoneFor(configTimezone: string, localZone?: string): string {
 
 export function naiveInZone(instant: number, timeZone: string): Naive {
   const parts = formatterFor(timeZone).formatToParts(new Date(instant));
-  const get = (type: string): number => {
-    const p = parts.find((x) => x.type === type);
-    return p === undefined ? 0 : Number(p.value);
-  };
+  const get = (type: string): number => Number(parts.find((x) => x.type === type)?.value);
   const bc = parts.some((p) => p.type === "era" && p.value.startsWith("B"));
   const year = bc ? 1 - get("year") : get("year");
   const d = new Date(Number.NaN);
