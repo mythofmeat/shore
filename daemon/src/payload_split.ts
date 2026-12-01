@@ -8,36 +8,26 @@ const LITERAL_END = new Set([",", "}", "]", " ", "\t", "\n", "\r"]);
 class ScanError extends Error {}
 
 export function splitJsonPayload(text: string): string[] | null {
-  if (text.length === 0) return null;
-  let cuts: Set<number>;
+  let cuts: number[];
   try {
     cuts = elementCuts(text);
   } catch {
     return null;
   }
-  if (cuts.size === 0) return null;
-
-  const points = [...new Set([0, ...cuts, text.length])].sort((a, b) => a - b);
-  const parts: string[] = [];
-  for (let i = 0; i + 1 < points.length; i++) {
-    const part = text.slice(points[i], points[i + 1]);
-    if (part.length > 0) parts.push(part);
-  }
-  return parts.length > 1 ? parts : null;
+  const points = [0, ...cuts, text.length];
+  const parts = points.slice(1).map((end, i) => text.slice(points[i], end));
+  return parts.length === 1 ? null : parts;
 }
 
-function elementCuts(text: string): Set<number> {
-  const cuts = new Set<number>();
+function elementCuts(text: string): number[] {
+  const cuts: number[] = [];
   let i = skipWhitespace(text, 0);
   if (text[i] !== "{") throw new ScanError("not an object");
 
   for (const member of objectMembers(text, i)) {
     if (!SPLIT_KEYS.has(member.key)) continue;
     if (text[member.valueStart] !== "[") continue;
-    for (const [start, end] of arrayElements(text, member.valueStart)) {
-      cuts.add(start);
-      cuts.add(end);
-    }
+    for (const [start, end] of arrayElements(text, member.valueStart)) cuts.push(start, end);
   }
   return cuts;
 }
@@ -51,10 +41,8 @@ interface Member {
 function objectMembers(text: string, open: number): Member[] {
   const members: Member[] = [];
   let i = skipWhitespace(text, open + 1);
-  if (text[i] === "}") return members;
 
   for (;;) {
-    if (text[i] !== '"') throw new ScanError("expected a key");
     const keyEnd = scanString(text, i);
     const key = JSON.parse(text.slice(i, keyEnd)) as string;
 
@@ -96,52 +84,38 @@ function arrayElements(text: string, open: number): [number, number][] {
 
 function scanValue(text: string, start: number): number {
   const c = text[start];
-  if (c === undefined) throw new ScanError("value ran off the end");
   if (c === '"') return scanString(text, start);
   if (c === "{") return scanNested(text, start, "{", "}");
   if (c === "[") return scanNested(text, start, "[", "]");
 
-  let i = start;
-  while (i < text.length && !LITERAL_END.has(required(text[i]))) i++;
-  if (i === start) throw new ScanError("empty value");
-  return i;
+  for (let i = start; ; i++) {
+    if (!LITERAL_END.has(required(text[i]))) continue;
+    if (i === start) throw new ScanError("empty value");
+    return i;
+  }
 }
 
 function scanNested(text: string, start: number, open: string, close: string): number {
   let depth = 0;
-  let i = start;
-  while (i < text.length) {
+  for (let i = start; ; i++) {
     const c = required(text[i]);
-    if (c === '"') {
-      i = scanString(text, i);
-      continue;
-    }
-    if (c === open) depth++;
+    if (c === '"') i = scanString(text, i) - 1;
+    else if (c === open) depth++;
     else if (c === close) {
       depth--;
       if (depth === 0) return i + 1;
     }
-    i++;
   }
-  throw new ScanError("unterminated container");
 }
 
 function scanString(text: string, start: number): number {
-  let i = start + 1;
-  while (i < text.length) {
+  for (let i = start + 1; ; i++) {
     const c = required(text[i]);
-    if (c === "\\") {
-      i += 2;
-      continue;
-    }
-    if (c === '"') return i + 1;
-    i++;
+    if (c === "\\") i++;
+    else if (c === '"') return i + 1;
   }
-  throw new ScanError("unterminated string");
 }
 
 function skipWhitespace(text: string, start: number): number {
-  let i = start;
-  while (i < text.length && WHITESPACE.has(required(text[i]))) i++;
-  return i;
+  for (let i = start; ; i++) if (!WHITESPACE.has(required(text[i]))) return i;
 }
