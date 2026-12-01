@@ -29,8 +29,8 @@ const LOCK_TIMEOUT_MS = 5_000;
 
 const LOCK_RETRY_MS = 20;
 
-function defaultInstancesPath(env?: NodeJS.ProcessEnv): string {
-  return join(runtimeDir(env), "instances.json");
+function defaultInstancesPath(): string {
+  return join(runtimeDir(), "instances.json");
 }
 
 export type PreservedBackup =
@@ -161,7 +161,7 @@ export function takeLock(path: string, timeoutMs: number = LOCK_TIMEOUT_MS): () 
       closeSync(openSync(path, "wx"));
       return () => {
         try {
-          rmSync(path, { force: true });
+          rmSync(path);
         } catch {
         }
       };
@@ -177,7 +177,7 @@ export function takeLock(path: string, timeoutMs: number = LOCK_TIMEOUT_MS): () 
     if (Date.now() >= deadline) {
       throw new Error(`timed out waiting for the instance registry lock at ${path}`);
     }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_RETRY_MS);
+    Bun.sleepSync(LOCK_RETRY_MS);
   }
 }
 
