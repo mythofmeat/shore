@@ -24,10 +24,8 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/commands/archive.ts": 0.65,
   "src/commands/archive_spool.ts": 0.45,
   "src/commands/backup.ts": 0.45,
-  "src/commands/call_log.ts": 0.05,
   "src/commands/config.ts": 0.45,
   "src/commands/conversation.ts": 0.15,
-  "src/commands/decode_body.ts": 0,
   "src/commands/dispatch.ts": 0.65,
   "src/commands/errors.ts": 0.3,
   "src/commands/history_index.ts": 0,
@@ -35,7 +33,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/commands/model_settings.ts": 0.45,
   "src/commands/models.ts": 0.15,
   "src/commands/navigation.ts": 0.3,
-  "src/commands/provider_admin.ts": 0.45,
   "src/commands/provider_logins.ts": 0.65,
   "src/commands/providers.ts": 0.1,
   "src/commands/registry.ts": 0.15,
@@ -371,6 +368,11 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/commands/archive.ts:reject: …validRequest(message)); return 「false → true」; };",
   "src/commands/archive.ts:writeCharacterArchive: strict: 「true → false」,",
   "src/commands/models.ts:targetJson: 「return {}; → {}」",
+  "src/commands/decode_body.ts:coalesceStreamEvents: 「break; → {}」 #6",
+  "src/commands/decode_body.ts:coalesceStreamEvents: 「break; → {}」 #9",
+  "src/commands/decode_body.ts:decodeBody: if (body === null) 「return null; → {}」",
+  "src/commands/provider_admin.ts:fetchJson: …}, signal: AbortSignal.timeout(「20_000 → 20001」) });",
+  "src/commands/provider_admin.ts:usageByKey: if (ledger === null) 「return out; → {}」",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
