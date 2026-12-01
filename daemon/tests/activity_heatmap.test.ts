@@ -56,7 +56,7 @@ test("an activity heatmap with no stats to read is empty", () => {
   expect(handleActivityHeatmap({ days: 3 }, () => undefined)).toEqual({
     days: 3,
     hours: Array.from({ length: 24 }, (_, hour) => ({ hour, density: 0, classification: "normal" })),
-    weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) => ({ weekday, message_count: 0, density: 0 })),
+    weekdays: (["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const).map((weekday) => ({ weekday, message_count: 0, density: 0 })),
     total_messages: 0,
     messages_in_window: 0,
     has_sufficient_data: false,
