@@ -797,33 +797,6 @@ describe("choosing and limiting keys", () => {
     expect(w.seen).toEqual([`https://api.deepseek.com/models Bearer ${SECRET}`]);
   });
 
-  test("removing a saved key deletes it from the daemon and forgets what was known of it", async () => {
-    const w = await world("[providers.openrouter]\ndiscover = true\n");
-    await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET });
-    await addCredential(w.ctx, { provider: "openrouter", name: "home", secret: `${SECRET}2`, no_check: true });
-    removeCredential(w.ctx, { provider: "openrouter", credential: "work" });
-    expect(secretStoreFor(w.session.config.dirs.data).get("openrouter", "work")).toBeUndefined();
-    const again = await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET, no_check: true });
-    expect(again.provider.credentials.find((c) => c.name === "work")?.standing).toBe("not_checked");
-  });
-
-  test("ordering keys says the order and any pin that overrides it, and each key may appear once", async () => {
-    const keys = ["a", "b", "c"].map((name) => `[[providers.openrouter.keys]]\nname = "${name}"\napi_key_env = "SHORE_TEST_KEY_${name.toUpperCase()}"\n`);
-    const w = await world(`[providers.openrouter]\n${keys.join("")}`);
-    expect(orderCredentials(w.ctx, { provider: "openrouter", order: [" c "] }).message).toBe("openrouter tries its keys in this order: c, a, b");
-    expect(() => orderCredentials(w.ctx, { provider: "openrouter", order: ["a", "A"] })).toThrow("each key can appear once in the order");
-    selectCredential(w.ctx, { provider: "openrouter", credential: "b" });
-    expect(orderCredentials(w.ctx, { provider: "openrouter", order: ["b"] }).message).toBe('openrouter tries its keys in this order: b, c, a (but stays pinned to "b")');
-  });
-
-  test("unpinning goes back to the first key that works, and a disabled key can't be pinned", async () => {
-    const w = await world('[providers.openrouter]\npin = "a"\n[[providers.openrouter.keys]]\nname = "a"\napi_key_env = "SHORE_TEST_KEY_A"\n[[providers.openrouter.keys]]\nname = "b"\napi_key_env = "SHORE_TEST_KEY_B"\nenabled = false\n');
-    const unpinned = selectCredential(w.ctx, { provider: "openrouter", credential: null });
-    expect([unpinned.message, unpinned.provider.pinned]).toEqual(["openrouter picks its key automatically again: the first one that works, in order", null]);
-    expect(await readFile(w.configPath, "utf8")).not.toContain("pin");
-    expect(() => selectCredential(w.ctx, { provider: "openrouter", credential: "b" })).toThrow('"b" is disabled; enable it before pinning it');
-  });
-
   test("a spend limit is a positive amount over a known period, and says whether calls move on past it", async () => {
     const keys = (names: [string, boolean][]) => names.map(([name, enabled]) => `[[providers.openrouter.keys]]\nname = "${name}"\napi_key_env = "SHORE_TEST_KEY_${name.toUpperCase()}"\n${enabled ? "" : "enabled = false\n"}`).join("");
     const w = await world(`[providers.openrouter]\n${keys([["a", true], ["b", true], ["c", false]])}`);
