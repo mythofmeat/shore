@@ -64,14 +64,13 @@ const overlays = new WeakMap<Environment, Map<string, Map<string, { inherited: s
 
 export function prepareDotenv(
   path: string,
-  target: Environment = process.env,
-  allowMissing = false,
+  target: Environment,
 ): { keys: string[]; adopt: () => void } {
   let content: string;
   try {
     content = readFileSync(path, "utf8");
   } catch (e) {
-    if (allowMissing && (e as NodeJS.ErrnoException).code === "ENOENT") content = "";
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") content = "";
     else throw new DotenvError(e instanceof Error ? e.message : String(e));
   }
   const prior = overlays.get(target)?.get(path) ?? new Map<string, { inherited: string | undefined; value: string }>();
@@ -85,8 +84,7 @@ export function prepareDotenv(
   return { keys: pairs.map(([key]) => key), adopt: () => {
     if (adopted) return;
     adopted = true;
-    for (const key of prior.keys()) {
-      if (next.has(key)) continue;
+    for (const key of [...prior.keys()].filter((name) => !next.has(name))) {
       const value = inherited(key);
       if (value === undefined) delete target[key];
       else target[key] = value;
@@ -96,12 +94,6 @@ export function prepareDotenv(
     paths.set(path, next);
     overlays.set(target, paths);
   } };
-}
-
-export function applyDotenv(path: string, target: Environment = process.env): string[] {
-  const candidate = prepareDotenv(path, target);
-  candidate.adopt();
-  return candidate.keys;
 }
 
 const isSpace = (c: string | undefined): boolean => c === " " || c === "\t" || c === "\n" || c === "\r";
@@ -134,9 +126,7 @@ function readDoubleQuoted(
     const c = required(content[i]);
     if (c === '"') return [out, i + 1];
     if (c === "\\") {
-      const next = content[i + 1];
-      if (next === undefined) break;
-      out += unescape(next);
+      out += unescape(content[i + 1] ?? "");
       i += 2;
       continue;
     }
@@ -198,9 +188,8 @@ function readSubstitution(
   resolve: (name: string) => string,
 ): [string, number] {
   if (content[from + 1] === "{") {
-    const close = content.indexOf("}", from + 2);
-    if (close < 0) return ["$", from + 1];
-    return [resolve(content.slice(from + 2, close)), close + 1];
+    const close = content.indexOf("}", from);
+    return close < 0 ? ["$", from + 1] : [resolve(content.slice(from + 2, close)), close + 1];
   }
 
   let i = from + 1;
