@@ -34,9 +34,7 @@ export function carryToolMedia(payload: ToolResultPayload): unknown {
 
 export function toolMediaOf(value: unknown): ToolResultPayload | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const carried = (value as Record<symbol, unknown>)[CARRIER];
-  if (carried === undefined) return undefined;
-  return carried as ToolResultPayload;
+  return (value as Record<symbol, unknown>)[CARRIER] as ToolResultPayload | undefined;
 }
 
 export function deepEqual(a: unknown, b: unknown): boolean {
@@ -57,7 +55,6 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 
 export function payloadText(value: unknown): string {
   if (typeof value === "string") return value;
-  if (value === undefined) return "";
   return JSON.stringify(value) ?? "";
 }
 
