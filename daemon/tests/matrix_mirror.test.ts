@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import type { ServerMessage } from "../src/protocol/ServerMessage";
-import { renderCommandOutput } from "../src/connections/matrix/render.ts";
 import { imageEvent, prompt, reply, startBridge, stopStartedBridges, textEvent } from "./support/matrix.ts";
 
 const ROOM = "!room:example.org";
@@ -361,7 +360,7 @@ describe("what else the daemon says", () => {
   test("a command's answer that nobody in the room asked for is still shown", async () => {
     const { bot, ada } = await boundToAda();
     await ada.say({ type: "command_output", name: "usage", data: { total: 1 } });
-    expect(bot.notices(ROOM)).toEqual([renderCommandOutput("usage", { total: 1 })]);
+    expect(bot.notices(ROOM)).toEqual(["**usage**\n```json\n{\n  \"total\": 1\n}\n```"]);
   });
 
   test("frames the room has no use for post nothing", async () => {
