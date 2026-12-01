@@ -82,15 +82,15 @@ describe("the traces page", () => {
     const before = app.socket().sent.length;
     const view = await traces();
     const count = view.host.querySelector("select[aria-label='Entries to show']");
-    const kind = view.host.querySelector("select[aria-label='Call type']");
+    const kind = view.host.querySelector("select[aria-label='For']");
     expect([options(count), (count as HTMLSelectElement | null)?.value]).toEqual([[["10", "Last 10"], ["25", "Last 25"], ["50", "Last 50"], ["100", "Last 100"]], "25"]);
-    expect(options(kind)).toEqual([["", "All call types"], ...["message", "wake", "compaction", "subagent", "keepalive"].map((name) => [name, name])]);
-    expect([...view.host.querySelectorAll("thead th")].map((cell) => [cell.textContent, cell.className])).toEqual([["#", "number"], ["When", ""], ["Type", ""], ["Model", ""], ["In", "number"], ["Out", "number"], ["ms", "number"], ["Result", ""]]);
+    expect(options(kind)).toEqual([["", "Every kind of call"], ["message", "Reply"], ["wake", "Wake"], ["compaction", "Compaction"], ["subagent", "Subagent"], ["keepalive", "Cache keepalive"]]);
+    expect([...view.host.querySelectorAll("thead th")].map((cell) => [cell.textContent, cell.className])).toEqual([["#", "number"], ["When", ""], ["For", ""], ["Model", ""], ["In", "number"], ["Out", "number"], ["ms", "number"], ["Result", ""]]);
     const n = (value: number) => [value.toLocaleString(), "number"];
     expect(cells(view.host)).toEqual([
-      [n(7), time(DAY), "message", ["opus", "mono"], n(1200), n(34), n(2500), "end_turn"],
+      [n(7), time(DAY), "Reply", ["opus", "mono"], n(1200), n(34), n(2500), "end_turn"],
       [n(8), time(DAY), "—", ["—", "mono"], n(1200), n(34), ["—", "number"], ["overloaded", "form-error"]],
-      [n(9), time(DAY), "message", ["opus", "mono"], n(1200), n(34), n(2500), "—"],
+      [n(9), time(DAY), "Reply", ["opus", "mono"], n(1200), n(34), n(2500), "—"],
     ]);
     expect([empty(view.host), [...view.host.querySelectorAll("tbody tr")].map((item) => [item.className, item.getAttribute("tabindex")])[0]]).toEqual([[], ["clickable", "0"]]);
     await type(count, "50");
@@ -122,7 +122,7 @@ describe("the traces page", () => {
     await settle();
     const facts = () => [...dialog()?.querySelectorAll(".kv-row") ?? []].map((item) => [item.querySelector("dt")?.textContent, item.querySelector("dd")?.textContent, item.querySelector("dd")?.className]);
     expect(facts()).toEqual([
-      ["When", time(DAY), ""], ["Model", "anthropic:opus", "mono"], ["Type", "message · end_turn", ""],
+      ["When", time(DAY), ""], ["Model", "anthropic:opus", "mono"], ["For", "Reply · end_turn", ""],
       ["Tokens", `${(1200).toLocaleString()} in · 34 out · 5 cache read · 6 cache write`, ""], ["Duration", `${(2500).toLocaleString()} ms`, ""],
     ]);
     const payloads = () => [...dialog()?.querySelectorAll("details.payload") ?? []].map((item) => [item.querySelector("summary")?.textContent, item.querySelector("pre")?.textContent]);
@@ -146,7 +146,7 @@ describe("the traces page", () => {
     await settle();
     expect([button(view.host, "Compare").disabled, button(view.host, "Reload").disabled]).toEqual([false, false]);
     expect(facts()).toEqual([
-      ["When", time(DAY), ""], ["Model", ":unknown", "mono"], ["Type", "— · no finish reason", ""],
+      ["When", time(DAY), ""], ["Model", ":unknown", "mono"], ["For", "— · no finish reason", ""],
       ["Tokens", `${(1200).toLocaleString()} in · 34 out · 5 cache read · 6 cache write`, ""], ["Duration", "—", ""], ["Error", "rate limited", "form-error"],
     ]);
     const compared = dialog()?.querySelector(".rows.padded");

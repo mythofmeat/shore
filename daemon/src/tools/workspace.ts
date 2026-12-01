@@ -98,7 +98,7 @@ export async function gitPushWorkspaceBestEffort(target: string | CharacterWorks
   }
 }
 
-const ARCHIVE_COMMIT_MESSAGE = "save: changes left uncommitted when a conversation was archived";
+const ARCHIVE_COMMIT_MESSAGE = "save: changes left uncommitted when a conversation was compacted";
 
 const UNFINISHED_GIT_STEPS: readonly string[] = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"];
 

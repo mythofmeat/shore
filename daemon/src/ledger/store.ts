@@ -319,10 +319,6 @@ export class Ledger {
     this.#ttlSecs = secs;
   }
 
-  get cacheTtlSecs(): number {
-    return this.#ttlSecs;
-  }
-
   get database(): Database {
     return this.#db;
   }
@@ -421,10 +417,7 @@ export class Ledger {
     const seed = this.#db.query(LAST_ANTHROPIC_CALL_SQL).get({ $character: character }) as
       | SeedRow
       | null;
-    if (!seed) {
-      this.#trackers.forCharacter(character, this.#ttlSecs);
-      return;
-    }
+    if (!seed) return;
     this.#trackers.seed(
       character,
       CacheTracker.reconstruct(
@@ -486,7 +479,6 @@ export class Ledger {
   }
 
   #feedForeignCall(record: RecordCall, ts: string): void {
-    if (this.#trackers.needsSeed(record.character)) return;
     const tracker = this.#trackers.forCharacter(record.character, this.#ttlSecs);
     if (record.call_type === "compaction") {
       tracker.observe({

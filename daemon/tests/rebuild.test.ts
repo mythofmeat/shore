@@ -96,7 +96,7 @@ test("a rebuilt request opens a conversation with no user turn with the idle lin
   expect(first(await rebuilt(config, "Pacific/Kiritimati"))).toBe("[Saturday 2026-10-31 · 2:01 AM]\n\nhello");
   expect(first(await rebuilt(config, "UTC"))).toBe("[Friday 2026-10-30 · 12:01 PM]\n\nhello");
   conversation([]);
-  expect(first(await rebuilt(config))?.split("\n\n").at(-1)).toBe("[Resuming after an extended idle period — the earlier conversation has been archived to memory.]");
+  expect(first(await rebuilt(config))?.split("\n\n").at(-1)).toBe("[Resuming after an extended idle period — the earlier conversation has been compacted into memory.]");
   await writeFile(join(config.dirs.config, "idle.md"), "[back after a while]\n");
   expect(first(await rebuilt({ ...config, app: { ...config.app, texts: { idle_resume: "idle.md" } } }))?.split("\n\n").at(-1)).toBe("[back after a while]");
 });

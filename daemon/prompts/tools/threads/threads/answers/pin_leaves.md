@@ -1,1 +1,1 @@
-the pinned file {{pin}} leaves the workspace
+the prompt file {{pin}} leaves the workspace

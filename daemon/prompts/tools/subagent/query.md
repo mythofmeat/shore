@@ -1,1 +1,1 @@
-Natural-language request for this sub-agent.
+Natural-language request for this subagent.

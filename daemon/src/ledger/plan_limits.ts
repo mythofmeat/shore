@@ -257,7 +257,7 @@ export function claudeConfigDirs(): string[] {
 export function claudeAccountInUse(): ClaudeAccount {
   const plan = planOf(inUse);
   if (plan !== undefined && plan.account.missing !== true) return plan.account;
-  return (plans.find((other) => other.account.missing !== true) ?? required(plans[0])).account;
+  return required(plans.find((other) => other.account.missing !== true)).account;
 }
 
 export function claudeAccountNamed(name: string | undefined): ClaudeAccount | undefined {
@@ -305,11 +305,9 @@ export function claudeAccountOrder(now: number = Date.now()): ClaudeAccount[] {
   if (settings.pin !== undefined) {
     const pinned = plans.find((plan) => plan.account.name === settings.pin);
     if (pinned === undefined || unusable(pinned, settings) !== undefined) return [];
-    useClaudeAccount(pinned.account.name, `pinned to "${pinned.account.name}"`);
+    useClaudeAccount(pinned.account.name, `set to use only "${pinned.account.name}"`);
     return [pinned.account];
   }
-  const only = plans.length === 1 ? required(plans[0]) : undefined;
-  if (only !== undefined) return unusable(only, settings) === undefined ? [only.account] : [];
   const assessments = assessAll(settings, now);
   const decision = decideClaudeAccount(assessments, inUse, now);
   if (decision.to !== undefined) useClaudeAccount(decision.to.name, decision.reason);
@@ -340,7 +338,7 @@ export function noClaudeLoginReason(): string {
   if (settings.pin !== undefined) {
     const pinned = plans.find((plan) => plan.account.name === settings.pin);
     const why = pinned === undefined ? "there's no such login" : unusable(pinned, settings) ?? "it can't be used";
-    return `${provider} is pinned to the Claude login "${settings.pin}", but ${why}. Sign it in with \`shore provider ${provider} auth ${settings.pin} --login\`, or go back to choosing with \`shore provider ${provider} use --auto\``;
+    return `${provider} uses only the Claude login "${settings.pin}", but ${why}. Sign it in with \`shore provider ${provider} auth ${settings.pin} --login\`, or go back to choosing with \`shore provider ${provider} use --auto\``;
   }
   const reasons = assessAll(settings, Date.now()).map((a) => `"${a.name}": ${a.standing.reason}`);
   return `no Claude login can be used (${reasons.join("; ")}). Sign one in with \`shore provider ${provider} auth --add NAME\``;
@@ -394,8 +392,7 @@ export async function refreshClaudePlanLimits(maxAgeMs: number, now: number = Da
 }
 
 function lastAttempt(plan: AccountPlan): number {
-  const polled = plan.state?.polled_at;
-  const at = polled === undefined || polled === null ? Number.NaN : Date.parse(polled);
+  const at = Date.parse(plan.state?.polled_at ?? "");
   return Number.isFinite(at) ? Math.max(plan.attemptedAt, at) : plan.attemptedAt;
 }
 
@@ -579,8 +576,7 @@ export function claudePlanLimitsReport(
   now: number = Date.now(),
   account?: string,
 ): ClaudePlanLimitsReport | undefined {
-  const plan = planOf(claudeAccountNamed(account)?.name);
-  if (plan === undefined) return undefined;
+  const plan = required(planOf(claudeAccountNamed(account)?.name));
   const state = plan.state;
   const windows = state === undefined ? [] : CLAUDE_PLAN_WINDOWS.flatMap((window) => {
     const reading = liveReading(state[window], now);
@@ -663,7 +659,7 @@ export function claudeLoginOverview(now: number = Date.now()): ClaudeLoginOvervi
   const pinned = settings.pin === undefined ? undefined : plans.find((plan) => plan.account.name === settings.pin);
   const reason = settings.pin === undefined
     ? decideClaudeAccount(assessments, inUse, now).reason
-    : pinned === undefined || unusable(pinned, settings) !== undefined ? noClaudeLoginReason() : `pinned to "${settings.pin}"`;
+    : pinned === undefined || unusable(pinned, settings) !== undefined ? noClaudeLoginReason() : `set to use only "${settings.pin}"`;
   return {
     reason: plans.length === 1 && settings.pin === undefined ? `"${inUse}" is the only Claude login` : reason,
     logins: plans.map((plan) => {
@@ -684,8 +680,7 @@ export function claudeLoginOverview(now: number = Date.now()): ClaudeLoginOvervi
         checked_at: plan.state?.updated_at ?? null,
         ...(signedOut(plan) ? { login_command: claudeLoginCommand(plan.account, settings.provider) } : {}),
         windows: windows.flatMap((window): ClaudeLoginWindow[] => {
-          const name = CLAUDE_PLAN_WINDOWS.find((id) => id === window.window);
-          if (name === undefined) return [];
+          const name = required(CLAUDE_PLAN_WINDOWS.find((id) => id === window.window));
           const reading = liveReading(plan.state?.[name] ?? null, now) ?? (window.own ? { percent_used: 0, resets_at: null } : undefined);
           if (reading === undefined) return [];
           return [{
@@ -717,7 +712,6 @@ function loginLimitBlock(account: string | undefined, now: number, zone: string)
   const plan = planOf(account);
   if (plan === undefined) return undefined;
   const limits = settingOf(settingsOf(), plan.account.name)?.limits;
-  if (limits === undefined) return undefined;
   const name = plan.account.name;
   for (const window of claudeUsageWindows({ five_hour: plan.state?.five_hour ?? null, seven_day: plan.state?.seven_day ?? null }, limits)) {
     if (!window.own || window.reading === null) continue;

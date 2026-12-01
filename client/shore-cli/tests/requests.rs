@@ -207,3 +207,32 @@ fn a_thread_named_with_the_flag_that_doesn_t_exist_stops_only_commands_that_read
         "{reading:?}"
     );
 }
+
+#[test]
+fn a_subagent_working_inside_a_reply_is_named_as_a_subagent() {
+    let stand_in = StandIn::start(&["ada"], None, |_, frame| {
+        if frame["type"] == "hello" {
+            return vec![
+                json!({ "type": "history", "selected_character": "ada", "selected_thread": "main" }),
+            ];
+        }
+        if frame["type"] != "message" {
+            return Vec::new();
+        }
+        vec![
+            json!({ "type": "stream_start", "rid": "r1", "regen": false }),
+            json!({ "type": "stream_chunk", "rid": "r1", "text": "looking it up", "content_type": "text", "subagent": "librarian" }),
+            json!({ "type": "stream_chunk", "rid": "r1", "text": "found it", "content_type": "text" }),
+            json!({
+                "type": "stream_end", "rid": "r1", "content": "found it", "finish_reason": "end_turn", "is_final": true,
+                "metadata": { "tokens": { "input": 1, "output": 1, "cache_read": 0, "cache_write": 0 }, "timing": { "total_ms": 1, "ttft_ms": 1 }, "model": "m" },
+            }),
+        ]
+    });
+    let home = tempfile::tempdir().unwrap();
+    let said = run(&stand_in, home.path(), &["msg", "send", "where is it"]);
+    assert!(said.status.success(), "{said:?}");
+    let shown = String::from_utf8_lossy(&said.stdout);
+    assert!(shown.contains("librarian (subagent)"), "{shown}");
+    assert!(shown.contains("found it"), "{shown}");
+}

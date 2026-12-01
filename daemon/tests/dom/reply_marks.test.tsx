@@ -244,7 +244,7 @@ test("each response in the list has its own marks and toggles, and its editor op
   expect(editor(first)).toBeNull();
 });
 
-test("another take needs nothing more, and with a tag or words it goes as a reason, which the action says", async () => {
+test("another take needs nothing more, and a tag or words go with it as the reason", async () => {
   daemon();
   const { ConversationDialogs } = await import("../../src/browser/chat/dialogs.tsx");
   let closed = 0;
@@ -255,10 +255,10 @@ test("another take needs nothing more, and with a tag or words it goes as a reas
   };
   const action = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("button[type=submit]");
   const plain = await open();
-  expect([plain.host.querySelector("dialog h2")?.textContent, action(plain.host)?.textContent, action(plain.host)?.disabled]).toEqual(["Another take", "Regenerate", false]);
-  expect([...plain.host.querySelectorAll(".form-text")].map((text) => text.textContent)).toEqual([
-    "The new response sees the earlier ones. Without a reason, it’s asked for something different, and nothing is disliked. With one, it’s told why the shown response missed, and the shown one is kept as disliked with your reason. After it, the character doesn’t see any of this again.",
-    "For a fresh response that doesn’t see the earlier ones, use the arrow after the last response instead.",
+  expect([plain.host.querySelector("dialog h2")?.textContent, action(plain.host)?.textContent, action(plain.host)?.disabled]).toEqual(["Another take", "Ask for another take", false]);
+  expect([...plain.host.querySelectorAll(".form-text, .form-hint")].map((text) => text.textContent)).toEqual([
+    "The new response sees the earlier ones and is asked for something different. If you say why the shown one missed, it’s marked as disliked.",
+    "To regenerate without the earlier ones, use the arrow after the last response.",
   ]);
   const asked = app.socket().sent.length;
   await click(action(plain.host));
@@ -268,14 +268,12 @@ test("another take needs nothing more, and with a tag or words it goes as a reas
 
   const view = await open();
   await click(button(view.host, "too long"));
-  expect([action(view.host)?.textContent, button(view.host, "too long").getAttribute("aria-pressed")]).toEqual(["Regenerate with this reason", "true"]);
+  expect(button(view.host, "too long").getAttribute("aria-pressed")).toBe("true");
   await click(button(view.host, "too long"));
-  expect([action(view.host)?.textContent, button(view.host, "too long").getAttribute("aria-pressed")]).toEqual(["Regenerate", "false"]);
-  await type(view.host.querySelector("textarea"), "   ");
-  expect(action(view.host)?.textContent).toBe("Regenerate");
+  expect(button(view.host, "too long").getAttribute("aria-pressed")).toBe("false");
   await type(view.host.querySelector("textarea"), "  It missed the point.  ");
-  expect(action(view.host)?.textContent).toBe("Regenerate with this reason");
   await click(button(view.host, "repetitive"));
+  expect(action(view.host)?.textContent).toBe("Ask for another take");
   const before = app.socket().sent.length;
   await click(action(view.host));
   expect(closed).toBe(2);

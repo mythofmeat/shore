@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { ClaudePlanLimit } from "../../protocol/ClaudePlanLimit.ts";
 import type { ClaudePlanLimitsReport } from "../../protocol/ClaudePlanLimitsReport.ts";
 import type { UsageBudget } from "../../protocol/UsageBudget.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
@@ -9,8 +8,7 @@ import { navigate } from "../app/route.ts";
 import { useDisplay, workspace } from "../app/state.ts";
 
 function PlanChip({ plan, mode }: { plan: ClaudePlanLimitsReport; mode: string }) {
-  let shown: ClaudePlanLimit[];
-  try { shown = plan.windows.filter((limit) => showPlanLimit(mode, limit)); } catch { shown = []; }
+  const shown = plan.windows.filter((limit) => showPlanLimit(mode, limit));
   if (shown.length === 0) return null;
   const percentOf = (fraction: number) => Math.round(fraction * 100);
   return <button type="button" className="budget-chip" title={`${plan.account === undefined ? "" : `${plan.account}: `}${shown.map((limit) => `${PLAN_WINDOWS[limit.window].name}: ${String(percentOf(limit.percent_used))}% used`).join(" · ")}`} onClick={() => navigate({ view: "settings", page: "usage" })}>
@@ -31,10 +29,8 @@ export function BudgetChip({ state }: { state: ChromeSnapshot }) {
     workspace.actions.run("usage", { budget: true }).then((result) => { if (alive && result.mode === "budget") { setBudgets(result.budgets); setPlan(result.claude_plan_limits); } }).catch(() => { if (alive) { setBudgets([]); setPlan(undefined); } });
     return () => { alive = false; };
   }, [values.usage, state.status, state.character, state.thread, configAt(state.config, "active_model"), state.spendingRequestsFinished]);
-  if (values.usage === "off") return null;
   if (plan !== undefined) return <PlanChip plan={plan} mode={values.usage} />;
-  let focused;
-  try { focused = focusedBudget(budgets, values.budget); } catch { focused = undefined; }
+  const focused = focusedBudget(budgets, values.budget);
   if (focused === undefined || !showUsage(values.usage, focused.budget)) return null;
   const budget = budgets.find((item) => item.name === focused.budget.name);
   const percent = Math.round(focused.level.percent_used * 100);

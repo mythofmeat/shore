@@ -183,11 +183,11 @@ describe("what a pinned file can be", () => {
     for (const name of ["a", "b", "c", "d", "e"]) await writeFile(join(workspace, `${name}.md`), "y".repeat(30 * 1024));
 
     const refused = await outcomeOf(registry.createThread("frank", "story", { pins: ["[[map]]", "save.dat", "run.log", "stories/lighthouse.md"] }));
-    expect(refused).toThrow("[[map]] (art/map.png) is a picture; a pinned file must be text");
-    expect(refused).toThrow("save.dat isn't UTF-8 text; a pinned file must be text");
-    expect(refused).toThrow("run.log is 40 KB; a pinned file can be at most 32 KB");
+    expect(refused).toThrow("[[map]] (art/map.png) is a picture; a prompt file must be text");
+    expect(refused).toThrow("save.dat isn't UTF-8 text; a prompt file must be text");
+    expect(refused).toThrow("run.log is 40 KB; a prompt file can be at most 32 KB");
     expect(await outcomeOf(registry.createThread("frank", "story", { pins: ["a.md", "b.md", "c.md", "d.md", "e.md"] })))
-      .toThrow("together these files are 150 KB; a thread's pins can be at most 128 KB together");
+      .toThrow("together these files are 150 KB; a thread's prompt files can be at most 128 KB together");
     expect(registry.listThreads("frank").map((thread) => thread.id)).toEqual(["main"]);
 
     await registry.createThread("frank", "story", { pins: ["stories/lighthouse.md"] });
@@ -210,7 +210,7 @@ describe("what a pinned file can be", () => {
     await applyDeferredEdits(characterDataDir(config.dirs.data, "frank"), characterWorkspace(config, "frank"), "story");
     const system = await systemText(config, "story", messages);
     expect(system).toContain("[Cut at 32 KB of 1.0 MB; `read` notes/log.md for the rest.]");
-    expect(system).toContain("(notes/map.md is a picture, so it isn't shown. A pinned file must be text.)");
+    expect(system).toContain("(notes/map.md is a picture, so it isn't shown. A prompt file must be text.)");
     expect(system.length).toBeLessThan(40 * 1024);
   });
 });
@@ -251,7 +251,7 @@ describe("listing threads", () => {
     expect(listed).toContain([
       'lighthouse "The lighthouse" (you\'re here) · compaction on',
       "  purpose: A story we write a chapter at a time.",
-      "  pins: stories/lighthouse.md",
+      "  prompt files: stories/lighthouse.md",
       "  started by you on Sunday 2026-11-01 · 10:00 AM",
       "  sam last wrote here Sunday 2026-11-01 · 9:57 AM, 3 minutes ago",
     ].join("\n"));

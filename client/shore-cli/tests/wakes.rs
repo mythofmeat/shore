@@ -125,8 +125,8 @@ fn the_thread_list_marks_home_and_says_where_a_wake_runs() {
         lines(&output).get(1..),
         Some(
             &[
-                "* main home \u{00b7} 2 turns \u{00b7} compacts".to_owned(),
-                "side 2 turns \u{00b7} trims".to_owned(),
+                "* main home \u{00b7} 2 turns \u{00b7} compacts at limits".to_owned(),
+                "side 2 turns \u{00b7} compacts when full".to_owned(),
                 "a wake runs in home, unless its trigger names another thread".to_owned(),
             ][..]
         )
@@ -150,8 +150,8 @@ fn the_thread_list_marks_a_thread_on_hold_and_says_how_it_comes_back() {
         lines(&output).get(1..),
         Some(
             &[
-                "* main home \u{00b7} 2 turns \u{00b7} compacts".to_owned(),
-                "tale 3 turns \u{00b7} trims \u{00b7} on hold".to_owned(),
+                "* main home \u{00b7} 2 turns \u{00b7} compacts at limits".to_owned(),
+                "tale 3 turns \u{00b7} compacts when full \u{00b7} on hold".to_owned(),
                 "a wake runs in home, unless its trigger names another thread".to_owned(),
                 "the character doesn't see a thread on hold; writing in it, or `shore thread resume`, brings it back"
                     .to_owned(),
@@ -177,8 +177,8 @@ fn the_thread_list_marks_an_archived_thread_and_says_how_it_comes_back() {
         lines(&output).get(1..),
         Some(
             &[
-                "* main home \u{00b7} 2 turns \u{00b7} compacts".to_owned(),
-                "tale 0 turns \u{00b7} trims \u{00b7} archived".to_owned(),
+                "* main home \u{00b7} 2 turns \u{00b7} compacts at limits".to_owned(),
+                "tale 0 turns \u{00b7} compacts when full \u{00b7} archived".to_owned(),
                 "a wake runs in home, unless its trigger names another thread".to_owned(),
                 "an archived thread can be read but not written in; `shore thread unarchive` brings it back"
                     .to_owned(),
@@ -205,16 +205,16 @@ fn a_thread_with_no_messages_anywhere_is_empty_and_one_compacted_down_to_nothing
         lines(&output).get(1..4),
         Some(
             &[
-                "* main home \u{00b7} 1 turn \u{00b7} compacts".to_owned(),
-                "fresh empty \u{00b7} trims".to_owned(),
-                "kept 0 turns \u{00b7} compacts".to_owned(),
+                "* main home \u{00b7} 1 turn \u{00b7} compacts at limits".to_owned(),
+                "fresh empty \u{00b7} compacts when full".to_owned(),
+                "kept 0 turns \u{00b7} compacts at limits".to_owned(),
             ][..]
         )
     );
 }
 
 #[test]
-fn the_thread_list_counts_each_threads_pins_and_says_what_a_lock_keeps() {
+fn the_thread_list_counts_each_threads_prompt_files_and_says_what_a_lock_keeps() {
     let thread = |id: &str, pins: &[&str], locked: bool| {
         json!({
             "id": id, "created_at": "2026-11-21T00:00:00Z", "compaction": id == "main", "home": id == "main",
@@ -233,13 +233,50 @@ fn the_thread_list_counts_each_threads_pins_and_says_what_a_lock_keeps() {
         lines(&output).get(1..),
         Some(
             &[
-                "* main home \u{00b7} 2 turns \u{00b7} compacts".to_owned(),
-                "tale 2 turns \u{00b7} trims \u{00b7} 2 pins \u{00b7} locked".to_owned(),
-                "lamp 2 turns \u{00b7} trims \u{00b7} 1 pin".to_owned(),
+                "* main home \u{00b7} 2 turns \u{00b7} compacts at limits".to_owned(),
+                "tale 2 turns \u{00b7} compacts when full \u{00b7} 2 prompt files \u{00b7} locked"
+                    .to_owned(),
+                "lamp 2 turns \u{00b7} compacts when full \u{00b7} 1 prompt file".to_owned(),
                 "a wake runs in home, unless its trigger names another thread".to_owned(),
-                "a locked thread's label, purpose and pins change only when you change them"
+                "a locked thread's label, purpose and prompt files change only when you change them"
                     .to_owned(),
             ][..]
         )
+    );
+}
+
+#[test]
+fn a_thread_given_its_own_model_says_so_and_a_character_switch_under_it_says_the_thread_keeps_its_own()
+ {
+    let (own, frames) = asked(
+        json!({
+            "character": "ada", "home": "main", "current": "story",
+            "threads": [{ "id": "story", "created_at": "2026-11-21T00:00:00Z", "compaction": false, "home": false, "current": true, "chat_model": "anthropic:haiku" }],
+        }),
+        &["-t", "story", "model", "use", "haiku"],
+    );
+    assert_eq!(
+        lines(&own),
+        ["Thread story now has its own model: anthropic:haiku"]
+    );
+    assert_eq!(
+        sent(&frames),
+        [(
+            Some("thread_model"),
+            Some(&json!({ "name": "story", "model": "haiku" }))
+        )]
+    );
+    let (shadowed, _frames) = asked(
+        json!({
+            "target": "character", "active": "anthropic:opus", "qualified_name": "anthropic:opus", "provider": "anthropic",
+            "model_id": "opus", "changed": true, "shadowed_by_thread": "story",
+        }),
+        &["model", "use", "opus"],
+    );
+    let said = lines(&shadowed);
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some("this thread (story) has its own model, so it keeps using that"),
+        "{said:?}"
     );
 }

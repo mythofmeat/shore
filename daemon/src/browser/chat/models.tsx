@@ -31,17 +31,22 @@ export function useModelListing(state: ChromeSnapshot, includeHidden = false, fa
 
 interface PendingModel { character: string | null; thread: string | null; model: string | null; attempt: number }
 
-let pendingModel: PendingModel | null = null;
-let pendingAttempts = 0;
-const pendingListeners = new Set<() => void>();
-
-function setPendingModel(value: PendingModel | null): void {
-  pendingModel = value;
-  for (const listener of pendingListeners) listener();
+class PendingModelStore {
+  #pending: PendingModel | null = null;
+  readonly #listeners = new Set<() => void>();
+  subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
+  getSnapshot = (): PendingModel | null => this.#pending;
+  set(value: PendingModel | null): void {
+    this.#pending = value;
+    for (const listener of this.#listeners) listener();
+  }
 }
 
+export const pendingModels = new PendingModelStore();
+let pendingAttempts = 0;
+
 export function usePendingModel(state: Pick<ChromeSnapshot, "character" | "thread">): { model: string | null } | undefined {
-  const pending = useSyncExternalStore((listener) => { pendingListeners.add(listener); return () => { pendingListeners.delete(listener); }; }, () => pendingModel);
+  const pending = useSyncExternalStore(pendingModels.subscribe, pendingModels.getSnapshot);
   return pending !== null && pending.character === state.character && pending.thread === state.thread ? { model: pending.model } : undefined;
 }
 
@@ -83,7 +88,7 @@ export function targetLabel(target: ModelTarget, character: string | null): stri
   switch (target.kind) {
     case "thread": return target.id === undefined ? "This thread" : `Thread ${target.id}`;
     case "character": return `${character ?? "Character"}’s default`;
-    case "background": return target.task === "all" ? "All background tasks" : "Wakes";
+    case "background": return "Wakes";
     case "subagent": return `Subagent ${target.name}`;
   }
 }
@@ -122,7 +127,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const chosenToast = (model: string | null) => model === null ? `${targetLabel(target, state.character)} now uses the default model` : `${targetLabel(target, state.character)} now uses ${shortModel(model)}`;
   const chooseForChat = (model: string | null) => {
     const attempt = ++pendingAttempts;
-    setPendingModel({ character: state.character, thread: state.thread, model, attempt });
+    pendingModels.set({ character: state.character, thread: state.thread, model, attempt });
     close();
     void (async () => {
       try {
@@ -131,7 +136,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
         await changed?.();
         toasts.show(chosenToast(model));
       } catch (failure) { toasts.show(errorText(failure), "error"); }
-      finally { if (pendingModel?.attempt === attempt) setPendingModel(null); }
+      finally { if (pendingModels.getSnapshot()?.attempt === attempt) pendingModels.set(null); }
     })();
   };
   const choose = async (model: string | null) => {

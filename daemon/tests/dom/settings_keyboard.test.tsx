@@ -40,9 +40,9 @@ async function page() {
 
 test("the keyboard page lists every shortcut with its keys, which ones can't be changed and why, and keeps the switches", async () => {
   const view = await page();
-  expect(view.host.querySelector(".settings-description")?.textContent).toBe("Shortcuts work everywhere in the chat. Change any of them here; the daemon keeps them, so every browser and device has the same ones.");
+  expect(view.host.querySelector(".settings-description")?.textContent).toBe("Shortcuts work everywhere in the chat. The daemon keeps everything on this page, so every browser and device has the same.");
   expect([...view.host.querySelectorAll("h2")].map((title) => title.textContent)).toEqual(["Writing messages", "Anywhere", "Message box", "Thread"]);
-  expect(view.host.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Kept by the daemon, so every browser and device shows the same.");
+  expect(view.host.querySelector(".settings-section-head .settings-description")).toBeNull();
   expect(view.host.textContent).toContain("When off, Enter adds a new line and Ctrl+Enter sends.");
   const change = ["Change"];
   expect(view.listed()).toEqual([

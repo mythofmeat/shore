@@ -35,9 +35,9 @@ export function contextPercent(use: ThreadContextUse): number | undefined {
 }
 
 export function contextRule(use: ThreadContextUse): string {
-  if (use.mode === "off") return "Compaction is off in the configuration, so older turns are never archived on their own.";
-  if (use.mode === "trim") return "Older turns are archived only when the messages fill up.";
-  return `Older turns are archived after the reply that reaches any of these.${use.min_turns > 1 ? ` Not before ${String(use.min_turns)} turns, unless the messages fill up.` : ""}`;
+  if (use.mode === "off") return "Compaction is off in the configuration, so older turns are never compacted on their own.";
+  if (use.mode === "trim") return "Older turns are compacted only when the messages fill up.";
+  return `Older turns are compacted after the reply that reaches any of these.${use.min_turns > 1 ? ` Not before ${String(use.min_turns)} turns, unless the messages fill up.` : ""}`;
 }
 
 export function useContextUse(state: ChromeSnapshot): ThreadContextUse | undefined {
@@ -59,7 +59,7 @@ export function ContextChip({ state, open }: { state: ChromeSnapshot; open: () =
   const use = useContextUse(state);
   const percent = use === undefined ? undefined : contextPercent(use);
   if (percent === undefined) return null;
-  return <button type="button" className="budget-chip" title={`${String(percent)}% of the way to archiving older turns`} onClick={open}>
+  return <button type="button" className="budget-chip" title={`${String(percent)}% of the way to compacting older turns`} onClick={open}>
     <Bar percent={percent} />
     <span>Context {percent}%</span>
   </button>;
