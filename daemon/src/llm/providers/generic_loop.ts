@@ -78,9 +78,7 @@ export class EventChannel {
   }
 
   private wake(): void {
-    const waiting = this.waiting;
-    this.waiting = undefined;
-    waiting?.();
+    this.waiting?.();
   }
 
   async *drain(): AsyncIterable<StreamEvent> {
@@ -203,7 +201,7 @@ class ProviderLoopDriver implements ToolLoopDriver<ProviderTurn> {
   text = "";
   terminalBlocks: ContentBlock[] = [];
   terminalFinishReason = "end_turn";
-  completedCalls = 0;
+  continuing = false;
   firstTokenAt = 0;
 
   private pendingResults: ContentBlock[] = [];
@@ -330,9 +328,9 @@ class ProviderLoopDriver implements ToolLoopDriver<ProviderTurn> {
             : completed.firstAt - this.callStartedAt,
       },
       finish_reason: completed.turn.finishReason,
-      continuation: this.completedCalls > 0,
+      continuation: this.continuing,
     });
-    this.completedCalls += 1;
+    this.continuing = true;
     this.callStartedAt = callEnd;
 
     await this.tools.onTurn?.(completed.turn.response);
@@ -357,7 +355,6 @@ class ProviderLoopDriver implements ToolLoopDriver<ProviderTurn> {
 
   async appendToolResults(): Promise<void> {
     const blocks = this.pendingResults;
-    this.pendingResults = [];
     this.req.messages.push({ role: "user", content: blocks });
     await this.tools.recordTurn("user", blocks);
     if (this.pendingTurn !== undefined) await this.tools.afterTurn?.(this.pendingTurn);
@@ -377,7 +374,7 @@ export async function* genericToolLoopEvents(
 
   const abort = new AbortController();
   if (signal?.aborted) abort.abort();
-  signal?.addEventListener("abort", () => abort.abort(), { once: true });
+  signal?.addEventListener("abort", () => abort.abort());
 
   const channel = new EventChannel();
   const driver = new ProviderLoopDriver(provider, req, tools, channel, abort, now, retry, startedAt);
