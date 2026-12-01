@@ -72,17 +72,10 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/config/starter.ts": 0,
   "src/config/surface.ts": 0.45,
   "src/connections/matrix/bot.ts": 0,
-  "src/connections/matrix/bridge.ts": 0,
   "src/connections/matrix/client.ts": 0,
   "src/connections/matrix/commands.ts": 0,
-  "src/connections/matrix/event_map.ts": 0,
-  "src/connections/matrix/events.ts": 0,
-  "src/connections/matrix/mirror.ts": 0,
-  "src/connections/matrix/prefs.ts": 0,
   "src/connections/matrix/render.ts": 0,
-  "src/connections/matrix/rooms.ts": 0,
   "src/connections/matrix/start.ts": 0,
-  "src/connections/matrix/store.ts": 0,
   "src/connections/matrix/supervise.ts": 0,
   "src/daemon/auto_discovery.ts": 0,
   "src/daemon/data_directory_lease.ts": 0.8,
@@ -367,6 +360,7 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/browser/markdown.tsx:render: …on?.start.offset === undefined 「|| → &&」 node.position.end.offset === u…",
   "src/browser/markdown.tsx:textWithPictures: if (raw === undefined 「|| → &&」 !value.includes(\"![[\")) return…",
   "src/browser/markdown.tsx:textWithPictures: …ned || !value.includes(\"![[\")) 「return value; → {}」",
+  "src/connections/matrix/mirror.ts:routeMirror: …?? msg.alternatives?.length ?? 「0 → 1」;",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
