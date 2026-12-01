@@ -354,6 +354,8 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/config/dotenv.ts:readSingleQuoted: if (close < 「0 → 1」) throw new DotenvError(\"unterm…",
   "src/config/dotenv.ts:readSingleQuoted: if (close 「< → <=」 0) throw new DotenvError(\"unte…",
   "src/config/restart.ts:equal: if (typeof a !== \"object\" 「|| → &&」 typeof b !== \"object\" || a ===…",
+  "src/config/dotenv.ts:readSubstitution: return close 「< → <=」 0 ? [\"$\", from + 1] : [resolve…",
+  "src/config/dotenv.ts:readSubstitution: return close < 「0 → 1」 ? [\"$\", from + 1] : [resolve(c…",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
