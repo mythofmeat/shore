@@ -9,7 +9,7 @@ import type { StreamResult } from "../llm/stream.ts";
 import { emitStreamEnd } from "../llm/stream.ts";
 import type { Usage } from "../llm/types.ts";
 import { firstUnreadReply, homeThread, homeThreadOf, isWakeOpener, noteContextTokens, readThreadsIndex } from "../engine/threads.ts";
-import { MessageStore } from "../engine/message_store.ts";
+import { isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { threadArchive } from "../engine/segments.ts";
 import { readDurable, threadFile } from "../storage/files.ts";
 import { archiveKey, characterDataDir, threadDataDir } from "../config/dirs.ts";
@@ -164,14 +164,6 @@ export async function ensureAndBackfillAutonomy(
   ctx.autonomy.backfillActivity(charName, timestamps);
 }
 
-function isToolResultOnly(msg: Message): boolean {
-  return (
-    msg.role === "user" &&
-    msg.content_blocks.length > 0 &&
-    msg.content_blocks.every((b) => b.type === "tool_result")
-  );
-}
-
 export function notifyUserMessageIfFresh(
   ctx: TurnContext,
   engine: TurnEngine,
@@ -183,13 +175,14 @@ export function notifyUserMessageIfFresh(
   ctx.autonomy.onUserMessage(charName, engine.userTurnCount());
 }
 
+const U64_MAX = 18_446_744_073_709_551_615n;
+
 export function contextTokensFor(usage: Usage): number {
   const sum =
     BigInt(usage.input_tokens) +
     BigInt(usage.cache_read_tokens) +
     BigInt(usage.cache_creation_tokens);
-  const ceiling = BigInt("18446744073709551615");
-  return Number(sum > ceiling ? ceiling : sum);
+  return Math.min(Number(sum), Number(U64_MAX));
 }
 
 export function emitPostPersistStreamEnd(
