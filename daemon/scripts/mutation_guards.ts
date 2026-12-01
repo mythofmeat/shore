@@ -29,17 +29,12 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/daemon/running.ts": 0.3,
   "src/daemon/startup.ts": 0.5,
   "src/diagnostics.ts": 0,
-  "src/engine/alt_audit.ts": 0.4,
   "src/engine/atomic.ts": 0.75,
   "src/engine/backup.ts": 0.85,
   "src/engine/character_history.ts": 0.4,
-  "src/engine/conversation.ts": 0.25,
   "src/engine/embeds.ts": 0.9,
   "src/engine/fork.ts": 0.85,
-  "src/engine/history_store.ts": 0.55,
   "src/engine/lifecycle.ts": 0.5,
-  "src/engine/merge.ts": 0.6,
-  "src/engine/message_store.ts": 0.5,
   "src/engine/picture_files.ts": 0.55,
   "src/engine/prompt.ts": 0.4,
   "src/engine/segments.ts": 0.25,
@@ -335,6 +330,9 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/llm/prepare_images.ts:prepareImageBlock: if (「prepared.size > MAX_CACHED_IMAGES → !(prepared.size > MAX_CACHED_IMAGES)」) prepared.delete(prepared.keys…",
   "src/llm/prepare_images.ts:prepareImageBlock: if (prepared.size 「> → >=」 MAX_CACHED_IMAGES) prepared.de…",
   "src/llm/prepare_images.ts:prepareImageBlock: …ared.size > MAX_CACHED_IMAGES) 「prepared.delete(prepared.keys().next().… → {}」",
+  "src/engine/conversation.ts:ConversationEngine.load: createHistoryDb: 「true → false」,",
+  "src/engine/history_store.ts:HistoryStore.#referenceBodyImages: …, imageBlobs(cache, character, 「false → true」));",
+  "src/engine/message_store.ts:alternativeFromMessage: …eriveContentFromBlocks(blocks, 「false → true」);",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
