@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expandPromptMacros, messageDisplayText, renderHistorySlice, subagentToolSubset, type RegisteredTool } from "../src/tools/subagent";
+import { expandPromptMacros, messageDisplayText, renderHistorySlice, subagentToolSubset, templateVars, type RegisteredTool } from "../src/tools/subagent";
 import { ALL_TOOLS, renderedTools } from "../src/tools/registry";
 import { PathError, promptFileAt, resolvePath, resolveRoots } from "../src/tools/workspace_path";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -318,4 +318,19 @@ test("a sub-agent's slice of history marks the time before its first message and
   expect(renderHistorySlice(new Texts(), history, "20", "Ada", "Eve", "UTC").split("\n").slice(0, 2)).toEqual(["[Friday 2026-10-30 · 12:00 PM]", "Eve: old"]);
   expect(renderHistorySlice(new Texts(), history, "0", "Ada", "Eve", "UTC")).toBe("");
   expect(renderHistorySlice(new Texts(), [], "5", "Ada", "Eve", "UTC")).toBe("");
+  expect(renderHistorySlice(new Texts(), history, "all", "Ada", "Eve", "UTC")).toBe("");
+});
+
+test("a sub-agent's slice of history holds a hundred messages at most, however many are asked for", () => {
+  const T0 = Date.UTC(2026, 9, 30, 12);
+  const history = Array.from({ length: 101 }, (_, n): Message => ({ msg_id: `m${String(n)}`, role: "user", content: `line ${String(n)}`, images: [], content_blocks: [], timestamp: new Date(T0 + n * 1000).toISOString() }));
+  const shown = renderHistorySlice(new Texts(), history, "999", "Ada", "Eve", "UTC").split("\n").filter((line) => line.startsWith("Eve: "));
+  expect([shown.length, shown[0]]).toEqual([100, "Eve: line 1"]);
+});
+
+test("a sub-agent's prompt can name the character, the user, and today's date and time", () => {
+  const vars = templateVars("Ada", "Eve", () => new Date(Date.UTC(2026, 9, 30, 12)));
+  expect([vars.get("char"), vars.get("character_name"), vars.get("user")]).toEqual(["Ada", "Ada", "Eve"]);
+  expect(vars.get("date")).toMatch(/^[A-Z][a-z]+day, (October|November) \d{1,2}, 2026$/);
+  expect(vars.get("time")).toMatch(/^\d{1,2}:\d{2} [AP]M$/);
 });
