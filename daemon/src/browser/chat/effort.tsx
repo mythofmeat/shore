@@ -36,7 +36,7 @@ export function EffortChip({ state }: { state: ChromeSnapshot }) {
     if (settings.error === "") toasts.show("This model has no reasoning effort setting.");
     else toasts.show(settings.error, "error");
   }, [requested, available, settled, settings.error]);
-  if (!available || detail === undefined || entry === undefined) return null;
+  if (!available) return null;
   const effective = detail.effective_sampler[EFFORT];
   const saved = typeof effective === "string" ? effective : undefined;
   const current = pending === null ? saved : pending.value ?? undefined;

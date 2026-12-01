@@ -27,8 +27,8 @@ export function GalleryDialog({ close }: { close: () => void }) {
         ? <video key={selected.id} className="lightbox-image" src={selected.full} poster={selected.still ? selected.source : undefined} controls autoPlay loop playsInline />
         : <FullPicture key={selected.id} source={selected.full ?? selected.source} caption={selected.caption} />}
       <div className="dialog-footer">
-        <button type="button" className="button" disabled={open === 0} onClick={() => setOpen((open ?? 1) - 1)}>Previous</button>
-        <button type="button" className="button" disabled={open === images.length - 1} onClick={() => setOpen((open ?? 0) + 1)}>Next</button>
+        <button type="button" className="button" disabled={open === 0} onClick={() => setOpen(images.indexOf(selected) - 1)}>Previous</button>
+        <button type="button" className="button" disabled={open === images.length - 1} onClick={() => setOpen(images.indexOf(selected) + 1)}>Next</button>
         <a className="button" href={selected.full ?? selected.source} download={imageFilename(selected.caption, selected.full ?? selected.source)}>Download</a>
         <button type="button" className="button" onClick={() => setOpen(undefined)}>All images</button>
       </div>
