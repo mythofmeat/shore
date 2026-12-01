@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import * as configCommands from "../src/commands/config.ts";
 import { config, type ConfigContext } from "../src/commands/config.ts";
 import {
-  addCredential, addProvider, listProviderStatuses, orderCredentials, providerDetail, providerUsers, removeCredential, removeProvider,
-  selectCredential, setCredentialLimit, testCredential, updateCredential, updateProvider, type ProviderAdminContext,
+  addCredential, addProvider, listProviderStatuses, orderCredentials, providerDetail, providerPresets, providerUsers, removeCredential, removeProvider,
+  selectCredential, setCredentialLimit, startSignIn, testCredential, updateCredential, updateProvider, type ProviderAdminContext,
 } from "../src/commands/provider_admin.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { characterPreferencesPath, emptyPreferences, globalPreferencesPath, saveCharacterPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
@@ -14,6 +14,7 @@ import { closeLedgers } from "../src/ledger/record.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { toCredentialsEntry } from "../src/config/providers.ts";
 import { readCandidateEnv, resolveKeyCandidates } from "../src/llm/credentials.ts";
+import { SDK_VARIANTS } from "../src/llm/types.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { configureSecretStore, secretStoreFor } from "../src/llm/secret_store.ts";
 import { configureCredentialStanding } from "../src/llm/credential_standing.ts";
@@ -50,11 +51,15 @@ function provider(status = 200, answer?: Answer): { fetchImpl: typeof fetch; see
   return { fetchImpl, seen };
 }
 
-async function world(toml: string, options: { status?: number; answer?: Answer; env?: Record<string, string> } = {}): Promise<World> {
+async function world(toml: string, options: { status?: number; answer?: Answer; env?: Record<string, string>; files?: Record<string, string> } = {}): Promise<World> {
   const root = await mkdtemp(testTmp("shore-provider-admin-"));
   const configPath = join(root, "config", "config.toml");
   await mkdir(join(root, "config"), { recursive: true });
   await writeFile(configPath, toml);
+  for (const [file, text] of Object.entries(options.files ?? {})) {
+    await mkdir(dirname(join(root, "config", file)), { recursive: true });
+    await writeFile(join(root, "config", file), text);
+  }
   const env = {
     XDG_CONFIG_HOME: root, XDG_DATA_HOME: join(root, "data-home"), XDG_CACHE_HOME: join(root, "cache-home"), XDG_RUNTIME_DIR: join(root, "run-home"),
   };
@@ -70,6 +75,10 @@ async function world(toml: string, options: { status?: number; answer?: Answer; 
   const { fetchImpl, seen } = provider(options.status ?? 200, options.answer);
   return { ctx: { config: session, fetchImpl }, session, configPath, seen };
 }
+
+const NOW = Date.UTC(2026, 11, 1, 12);
+
+const clocked = (w: World): ProviderAdminContext => ({ ...w.ctx, now: () => NOW });
 
 const usedKey = (w: World, name: string): string | undefined => {
   const entry = w.session.config.providers.get(name);
@@ -506,5 +515,339 @@ describe("removing providers", () => {
     expect(await readFile(w.configPath, "utf8")).toBe("# mine\n[chat]\nmodel = \"x:y\"\n\n[providers.deepseek]\ndiscover = true\n");
     expect(w.session.config.providers.get("openrouter")).toBeUndefined();
     expect(await readFile(join(w.session.config.dirs.data, "provider_secrets.json"), "utf8")).not.toContain(SECRET);
+  });
+});
+
+describe("presets", () => {
+  test("each preset says how it signs in, where it's reached, which variable holds its key, and whether it's configured already", async () => {
+    const w = await world("[providers.openrouter]\ndiscover = true\n");
+    const listed = providerPresets({ config: w.session.config });
+    expect(listed.presets.map((preset) => preset.name)).toEqual([
+      "anthropic", "openrouter", "openai", "deepseek", "moonshotai", "gemini", "xai", "zhipuai", "zai-api", "zai-sub", "nanogpt", "opencode-go", "claude_agent",
+    ]);
+    const shown = Object.fromEntries(listed.presets.map((preset) => [preset.name, preset]));
+    expect([shown["openrouter"], shown["anthropic"], shown["claude_agent"]]).toEqual([
+      { name: "openrouter", sdk: "openrouter", base_url: "https://openrouter.ai/api/v1", credential_kind: "api_key", api_key_env: "OPENROUTER_API_KEY", discover: true, configured: true },
+      { name: "anthropic", sdk: "anthropic", base_url: "https://api.anthropic.com", credential_kind: "api_key", api_key_env: "ANTHROPIC_API_KEY", discover: true, configured: false },
+      { name: "claude_agent", sdk: "claude_agent", base_url: null, credential_kind: "login", api_key_env: null, discover: true, configured: false },
+    ]);
+    expect(listed.sdks).toEqual([...SDK_VARIANTS]);
+  });
+});
+
+describe("finding a provider and its file", () => {
+  test("a provider that isn't configured is refused with the names of those that are", async () => {
+    const none = await world("");
+    expect(() => providerDetail(none.ctx, { provider: "openrouter" })).toThrow('no provider named "openrouter" (none are configured yet); add one with `shore provider add openrouter`');
+    const some = await world("[providers.openrouter]\n[providers.deepseek]\n");
+    expect(() => providerDetail(some.ctx, { provider: "mine" })).toThrow('no provider named "mine" (configured: deepseek, openrouter); add one with `shore provider add mine`');
+    expect(providerDetail(some.ctx, { provider: " openrouter " }).name).toBe("openrouter");
+  });
+
+  test("a provider is changed in the last file that writes it, and removed from every file that does", async () => {
+    const local = '[providers.local]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n';
+    const w = await world("[providers.openrouter]\ndiscover = true\n", { files: { "conf.d/local.toml": local, "conf.d/more.toml": "[providers.openrouter]\nmax_output_tokens = 4096\n" } });
+    const confd = join(dirname(w.configPath), "conf.d");
+    const changed = updateProvider(w.ctx, { provider: "local", discover: false });
+    expect([changed.file, await readFile(join(confd, "local.toml"), "utf8")]).toEqual([join(confd, "local.toml"), `${local}discover = false\n`]);
+    expect(updateProvider(w.ctx, { provider: "openrouter", subscription: true }).file).toBe(join(confd, "more.toml"));
+    const removed = removeProvider(w.ctx, { provider: "openrouter" });
+    expect(removed.file).toBe(w.configPath);
+    expect([await readFile(w.configPath, "utf8"), await readFile(join(confd, "more.toml"), "utf8")]).toEqual(["", ""]);
+  });
+
+  test("a provider written as an inline table is changed in the main config file and can't be removed by shore", async () => {
+    const w = await world('providers = { inline = { sdk = "openai", base_url = "http://127.0.0.1:9/v1" } }\n');
+    expect(() => updateProvider(w.ctx, { provider: "inline", discover: false })).toThrow("`providers.inline.discover` lives inside the value of `providers` on line 1; edit that line by hand");
+    expect(() => removeProvider(w.ctx, { provider: "inline" })).toThrow("inline isn't written in any config file shore can edit");
+  });
+
+  test("a change after which the provider can't be found says it's no longer configured", async () => {
+    const w = await world("");
+    const unwritten = spyOn(configCommands, "commitConfigEdits").mockImplementation(() => ({ fresh: w.session.config, restart_required: [] }));
+    try {
+      expect(() => addProvider(w.ctx, { name: "openrouter" })).toThrow('provider "openrouter" is no longer configured');
+    } finally { unwritten.mockRestore(); }
+  });
+});
+
+describe("adding and changing providers", () => {
+  test("a provider that can't be added says why: its name, its sdk, its address, or a key it can't do without", async () => {
+    const w = await world("");
+    expect(() => addProvider(w.ctx, { name: "My Models" })).toThrow('provider names use lowercase letters, digits, - and _, starting with a letter or digit: "My Models"');
+    expect(() => addProvider(w.ctx, { name: "local", sdk: "cobol" })).toThrow(`unknown sdk "cobol"; expected one of ${SDK_VARIANTS.join(", ")}`);
+    expect(() => addProvider(w.ctx, { name: "local", sdk: "openai", base_url: "models.example" })).toThrow('base url "models.example" is not a URL');
+    expect(() => addProvider(w.ctx, { name: "local", sdk: "openai", base_url: "ftp://models.example" })).toThrow("base url must start with http:// or https://");
+    expect(() => addProvider(w.ctx, { name: "local", sdk: "nanogpt" })).toThrow("a provider on the nanogpt sdk needs a base url, e.g. --base-url http://localhost:11434/v1");
+    expect(() => addProvider(w.ctx, { name: "claude_agent", no_auth: true })).toThrow("claude_agent signs in with a login; --no-auth doesn't apply");
+    expect(await readFile(w.configPath, "utf8")).toBe("");
+  });
+
+  test("adding a provider writes only what its preset doesn't already say", async () => {
+    const w = await world("");
+    expect(addProvider(w.ctx, { name: "openrouter", sdk: "openrouter", discover: false }).message).toBe("Added provider openrouter");
+    addProvider(w.ctx, { name: "deepseek", sdk: "openai" });
+    addProvider(w.ctx, { name: "mine", sdk: "anthropic" });
+    expect(addProvider(w.ctx, { name: "secure", sdk: "openai", base_url: "https://models.example/v1" }).provider.base_url).toBe("https://models.example/v1");
+    expect(await readFile(w.configPath, "utf8")).toBe([
+      "[providers.openrouter]", "discover = false", "",
+      "[providers.deepseek]", 'sdk = "openai"', "discover = true", "",
+      "[providers.mine]", 'sdk = "anthropic"', "discover = true", "",
+      "[providers.secure]", 'sdk = "openai"', 'base_url = "https://models.example/v1"', "discover = true", "",
+    ].join("\n"));
+  });
+
+  test("each change to a provider is written to its file and said back", async () => {
+    const w = await world('[providers.local]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n');
+    const change = (args: Omit<Parameters<typeof updateProvider>[1], "provider">) => updateProvider(w.ctx, { provider: "local", ...args }).message;
+    const written = () => readFile(w.configPath, "utf8");
+    expect(change({ enabled: false })).toBe("local: disabled");
+    expect(await written()).toContain("enabled = false");
+    expect(change({ enabled: true, discover: true, subscription: true })).toBe("local: enabled, model discovery on, billed as a subscription");
+    expect(await written()).toContain("enabled = true\ndiscover = true\nsubscription = true");
+    expect(change({ discover: false, subscription: false })).toBe("local: model discovery off, billed per call");
+    expect(await written()).toContain("discover = false\nsubscription = false");
+    expect(change({ ignore_models: [" tucked-* ", "", "old"] })).toBe("local: ignoring tucked-*, old");
+    expect(await written()).toContain('ignore_models = ["tucked-*", "old"]');
+    expect(change({ ignore_models: [" "] })).toBe("local: no models ignored");
+    expect(await written()).toContain("ignore_models = []");
+    expect(change({ sdk: "anthropic" })).toBe("local: sdk anthropic");
+    expect(await written()).toContain('sdk = "anthropic"');
+    expect(change({ no_auth: true })).toBe("local: no key needed");
+    expect(await written()).toContain("no_auth = true");
+    expect(change({ setting: "max-output-tokens", value: "4096" })).toBe("local: max-output-tokens = 4096");
+    expect(await written()).toContain("max_output_tokens = 4096");
+    expect(change({ setting: "max-output-tokens", value: null })).toBe("local: max-output-tokens cleared");
+    expect(await written()).not.toContain("max_output_tokens");
+  });
+
+  test("a provider's sdk and address go back to their defaults when cleared", async () => {
+    const w = await world('[providers.deepseek]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n');
+    const cleared = updateProvider(w.ctx, { provider: "deepseek", sdk: null, base_url: null });
+    expect([cleared.message, cleared.provider.sdk, cleared.provider.base_url]).toEqual(["deepseek: sdk back to its default, base url back to its default", "deepseek", "https://api.deepseek.com"]);
+    expect(await readFile(w.configPath, "utf8")).toBe("[providers.deepseek]\n");
+  });
+
+  test("a change a provider can't take says why", async () => {
+    const w = await world('[providers.local]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n[providers.deepseek]\n[[providers.deepseek.keys]]\nname = "work"\napi_key_env = "SHORE_TEST_DS_WORK"\n[providers.claude_agent]\n');
+    const refusal = (name: string, args: Omit<Parameters<typeof updateProvider>[1], "provider">) => {
+      try {
+        updateProvider(w.ctx, { provider: name, ...args });
+        return "changed";
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    };
+    expect([
+      refusal("local", {}),
+      refusal("local", { sdk: "cobol" }),
+      refusal("local", { setting: "max-output-tokens" }),
+      refusal("local", { setting: "keys", value: "[]" }),
+      refusal("local", { setting: "colour", value: "red" }),
+      refusal("local", { setting: "max-output-tokens", value: "lots" }),
+      refusal("deepseek", { no_auth: true }),
+      refusal("claude_agent", { no_auth: true }),
+    ]).toEqual([
+      "nothing to change",
+      `unknown sdk "cobol"; expected one of ${SDK_VARIANTS.join(", ")}`,
+      "a setting needs a value, or null to clear it",
+      'providers have no setting "keys"; `shore config keys providers.local` lists them',
+      'providers have no setting "colour"; `shore config keys providers.local` lists them',
+      'max-output-tokens: expected a whole number, got "lots"',
+      "deepseek has keys; remove them before turning on no_auth",
+      "claude_agent signs in with a login; no_auth doesn't apply",
+    ]);
+    expect(updateProvider(w.ctx, { provider: "deepseek", no_auth: false }).message).toBe("deepseek: keys needed again");
+  });
+});
+
+describe("what a provider's status shows", () => {
+  test("a provider that needs no key has one credential, always in use, and no keys", async () => {
+    const w = await world('[providers.local]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\nno_auth = true\n');
+    const status = providerDetail(w.ctx, { provider: "local" });
+    expect([status.keys, status.credential_kind, status.selection, "selection_detail" in status]).toEqual([[], "none", "order", false]);
+    expect(status.credentials).toEqual([{
+      name: "none", kind: "none", enabled: true, standing: "not_checked", detail: null, hint: null, env: null, checked_at: null,
+      pinned: false, in_use: true, warn_on_fallback: false, limit: null, usage: null, windows: [],
+    }]);
+  });
+
+  test("a provider's keys say whether each is set, which is pinned, and when each was last checked", async () => {
+    unsetTestEnv("SHORE_TEST_UNSET_OPENROUTER_KEY");
+    const w = await world('[providers.openrouter]\n[[providers.openrouter.keys]]\nname = "ci"\napi_key_env = "SHORE_TEST_UNSET_OPENROUTER_KEY"\nwarn_on_fallback = true\n');
+    await addCredential(clocked(w), { provider: "openrouter", name: "work", secret: SECRET });
+    const status = selectCredential(w.ctx, { provider: "openrouter", credential: "work" }).provider;
+    expect(status.keys).toEqual([{ name: "ci", enabled: true, warn_on_fallback: true, env_set: false }, { name: "work", enabled: true, warn_on_fallback: false, env_set: true }]);
+    expect([status.credential_kind, status.selection, status.pinned, "selection_detail" in status]).toEqual(["api_key", "order", "work", false]);
+    expect(status.credentials.map((c) => [c.name, c.pinned, c.in_use, c.standing, c.checked_at])).toEqual([
+      ["ci", false, false, "missing", null], ["work", true, true, "works", "2026-12-01T12:00:00.000Z"],
+    ]);
+  });
+
+  test("a key's hint shows its last four characters only once it is twelve characters long", async () => {
+    const w = await world("[providers.openrouter]\ndiscover = true\n");
+    await addCredential(w.ctx, { provider: "openrouter", name: "twelve", secret: "sk-123456789", no_check: true });
+    const added = await addCredential(w.ctx, { provider: "openrouter", name: "eleven", secret: "sk-12345678", no_check: true });
+    expect(added.provider.credentials.map((c) => [c.name, c.hint])).toEqual([["twelve", "…6789"], ["eleven", "…"]]);
+  });
+
+  test("with no ledger a key's limit shows nothing spent yet, resetting now", async () => {
+    const w = await world("[providers.openrouter]\ndiscover = true\n");
+    await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET, no_check: true });
+    const limited = setCredentialLimit(clocked(w), { provider: "openrouter", credential: "work", cost_usd: 20, period: "week" });
+    expect(limited.provider.credentials.map((c) => [c.limit, c.usage])).toEqual([[{ cost_usd: 20, period: "week", spent_usd: 0, at_limit: false, resets_at: "2026-12-01T12:00:00+00:00" }, null]]);
+  });
+
+  test("a key's usage counts what it spent in the last thirty days", async () => {
+    const w = await world('[providers.openrouter]\n[[providers.openrouter.keys]]\nname = "work"\napi_key_env = "SHORE_TEST_OR_WORK"\n[[providers.openrouter.keys]]\nname = "home"\napi_key_env = "SHORE_TEST_OR_HOME"\n');
+    const ledgerPath = join(w.session.config.dirs.data, "ledger.db");
+    Ledger.create(ledgerPath).close();
+    const db = openLedger(ledgerPath);
+    const day = 24 * 60 * 60 * 1000;
+    for (const [spender, key, daysAgo, cost] of [["openrouter", "work", 1, 2], ["openrouter", "work", 29, 3], ["openrouter", "work", 31, 5], ["deepseek", "work", 1, 7]] as const) {
+      db.query(
+        `INSERT INTO calls (ts, character, provider, api_key_name, model, call_type, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+           total_ms, ttft_ms, finish_reason, thinking_enabled, cost_source, total_cost)
+         VALUES (?1, 'ada', ?2, ?3, 'm', 'message', 10, 5, 0, 0, 100, 10, 'end_turn', 0, 'pricing_catalog', ?4)`,
+      ).run(new Date(NOW - daysAgo * day).toISOString(), spender, key, cost);
+    }
+    db.close();
+    try {
+      const status = providerDetail({ ...clocked(w), ledgerPath }, { provider: "openrouter" });
+      expect(status.credentials.map((c) => [c.name, c.usage])).toEqual([["work", { cost_usd: 5, calls: 2, since: "2026-11-01T12:00:00+00:00" }], ["home", null]]);
+    } finally {
+      closeLedgers();
+    }
+  });
+});
+
+describe("choosing and limiting keys", () => {
+  test("a key is found by its exact name first, then by its name in any case", async () => {
+    const w = await world([
+      "[providers.openrouter]", "[[providers.openrouter.keys]]", 'name = "WORK"', 'api_key_env = "SHORE_TEST_OR_WORK_UPPER"',
+      "[[providers.openrouter.keys]]", 'name = "work"', 'api_key_env = "SHORE_TEST_OR_WORK_LOWER"',
+      "[[providers.openrouter.keys]]", 'name = "home"', 'api_key_env = "SHORE_TEST_OR_HOME"', "",
+    ].join("\n"));
+    expect(selectCredential(w.ctx, { provider: "openrouter", credential: "HOME" }).provider.pinned).toBe("home");
+    expect(removeCredential(w.ctx, { provider: "openrouter", credential: "work" }).provider.credentials.map((c) => c.name)).toEqual(["WORK", "home"]);
+  });
+
+  test("keys added without a name are called default, then key2, key3 and so on", async () => {
+    unsetTestEnv("OPENROUTER_API_KEY");
+    const w = await world("[providers.openrouter]\ndiscover = true\n");
+    for (const n of [1, 2, 3]) await addCredential(w.ctx, { provider: "openrouter", secret: `${SECRET}${String(n)}`, no_check: true });
+    expect(w.session.config.providers.get("openrouter")?.keys.map((k) => k.name)).toEqual(["default", "key2", "key3"]);
+  });
+
+  test("a key that is blank or has spaces in it is refused before anything is asked or saved", async () => {
+    const w = await world("[providers.openrouter]\ndiscover = true\n");
+    expect(await outcomeOf(addCredential(w.ctx, { provider: "openrouter", name: "work", secret: "  \n" }))).toThrow("the key is empty");
+    expect(await outcomeOf(addCredential(w.ctx, { provider: "openrouter", name: "work", secret: "sk-or one" }))).toThrow("the key has spaces or line breaks in it; paste just the key");
+    expect([w.seen, await readFile(w.configPath, "utf8")]).toEqual([[], "[providers.openrouter]\ndiscover = true\n"]);
+  });
+
+  test("a key over its quota or its budget is recorded as such, one only rate-limited still works, and an outage leaves it unchecked", async () => {
+    const replies: [number, string][] = [[402, "payment required"], [429, '{"error":{"code":"insufficient_quota"}}'], [429, '{"error":{"type":"account_rate_limit"}}'], [503, "upstream down"]];
+    const outcomes: unknown[] = [];
+    for (const [status, body] of replies) {
+      const w = await world("[providers.deepseek]\n", { answer: () => new Response(body, { status }) });
+      await addCredential(w.ctx, { provider: "deepseek", name: "work", secret: SECRET, no_check: true });
+      const tested = await testCredential(w.ctx, { provider: "deepseek", credential: "work" });
+      outcomes.push([tested.ok, tested.standing, tested.detail, providerDetail(w.ctx, { provider: "deepseek" }).credentials[0]?.standing]);
+    }
+    expect(outcomes).toEqual([
+      [false, "over_quota", "over quota: HTTP 402", "over_quota"],
+      [false, "over_quota", "over quota: HTTP 429", "over_quota"],
+      [true, "works", "rate-limited right now", "works"],
+      [false, "not_checked", "couldn't check: provider deepseek: discovery HTTP 503", "not_checked"],
+    ]);
+  });
+
+  test("the key a provider reads from its default variable is tested under the name default", async () => {
+    const w = await world("[providers.deepseek]\n", { env: { DEEPSEEK_API_KEY: SECRET } });
+    expect(await testCredential(w.ctx, { provider: "deepseek", credential: "default" })).toEqual({ provider: "deepseek", credential: "default", ok: true, standing: "works", detail: "2 models", model_count: 2 });
+    expect(w.seen).toEqual([`https://api.deepseek.com/models Bearer ${SECRET}`]);
+  });
+
+  test("removing a saved key deletes it from the daemon and forgets what was known of it", async () => {
+    const w = await world("[providers.openrouter]\ndiscover = true\n");
+    await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET });
+    await addCredential(w.ctx, { provider: "openrouter", name: "home", secret: `${SECRET}2`, no_check: true });
+    removeCredential(w.ctx, { provider: "openrouter", credential: "work" });
+    expect(secretStoreFor(w.session.config.dirs.data).get("openrouter", "work")).toBeUndefined();
+    const again = await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET, no_check: true });
+    expect(again.provider.credentials.find((c) => c.name === "work")?.standing).toBe("not_checked");
+  });
+
+  test("ordering keys says the order and any pin that overrides it, and each key may appear once", async () => {
+    const keys = ["a", "b", "c"].map((name) => `[[providers.openrouter.keys]]\nname = "${name}"\napi_key_env = "SHORE_TEST_KEY_${name.toUpperCase()}"\n`);
+    const w = await world(`[providers.openrouter]\n${keys.join("")}`);
+    expect(orderCredentials(w.ctx, { provider: "openrouter", order: [" c "] }).message).toBe("openrouter tries its keys in this order: c, a, b");
+    expect(() => orderCredentials(w.ctx, { provider: "openrouter", order: ["a", "A"] })).toThrow("each key can appear once in the order");
+    selectCredential(w.ctx, { provider: "openrouter", credential: "b" });
+    expect(orderCredentials(w.ctx, { provider: "openrouter", order: ["b"] }).message).toBe('openrouter tries its keys in this order: b, c, a (but stays pinned to "b")');
+  });
+
+  test("unpinning goes back to the first key that works, and a disabled key can't be pinned", async () => {
+    const w = await world('[providers.openrouter]\npin = "a"\n[[providers.openrouter.keys]]\nname = "a"\napi_key_env = "SHORE_TEST_KEY_A"\n[[providers.openrouter.keys]]\nname = "b"\napi_key_env = "SHORE_TEST_KEY_B"\nenabled = false\n');
+    const unpinned = selectCredential(w.ctx, { provider: "openrouter", credential: null });
+    expect([unpinned.message, unpinned.provider.pinned]).toEqual(["openrouter picks its key automatically again: the first one that works, in order", null]);
+    expect(await readFile(w.configPath, "utf8")).not.toContain("pin");
+    expect(() => selectCredential(w.ctx, { provider: "openrouter", credential: "b" })).toThrow('"b" is disabled; enable it before pinning it');
+  });
+
+  test("a spend limit is a positive amount over a known period, and says whether calls move on past it", async () => {
+    const keys = (names: [string, boolean][]) => names.map(([name, enabled]) => `[[providers.openrouter.keys]]\nname = "${name}"\napi_key_env = "SHORE_TEST_KEY_${name.toUpperCase()}"\n${enabled ? "" : "enabled = false\n"}`).join("");
+    const w = await world(`[providers.openrouter]\n${keys([["a", true], ["b", true], ["c", false]])}`);
+    const limit = (args: Omit<Parameters<typeof setCredentialLimit>[1], "provider" | "credential">, credential = "a") => {
+      try {
+        return setCredentialLimit(w.ctx, { provider: "openrouter", credential, ...args }).message;
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    };
+    expect([limit({}), ...[0, -5, Number.POSITIVE_INFINITY, Number.NaN].map((cost_usd) => limit({ cost_usd })), limit({ cost_usd: 5, period: "fortnight" as never })]).toEqual([
+      "say how much this key may spend, or null to remove its limit",
+      ...Array.from({ length: 4 }, () => "a spend limit must be more than $0"),
+      "a limit's period is one of hour, day, week, month",
+    ]);
+    expect(limit({ cost_usd: 0.5 })).toBe('openrouter key "a" may spend $0.50 a month; past that, calls move on to the next key');
+    expect(limit({ cost_usd: 30, period: "week" })).toBe('openrouter key "a" may spend $30.00 a week; past that, calls move on to the next key');
+    expect(limit({ cost_usd: 12.5 })).toBe('openrouter key "a" may spend $12.50 a week; past that, calls move on to the next key');
+    selectCredential(w.ctx, { provider: "openrouter", credential: "a" });
+    expect(limit({ cost_usd: 12.5 })).toBe('openrouter key "a" may spend $12.50 a week; past that, its calls are refused');
+    const alone = await world(`[providers.openrouter]\n${keys([["x", true], ["y", false]])}`);
+    expect(setCredentialLimit(alone.ctx, { provider: "openrouter", credential: "x", cost_usd: 5 }).message).toBe('openrouter key "x" may spend $5.00 a month; past that, its calls are refused');
+  });
+
+  test("a provider that uses keys has no sign-in to start", async () => {
+    const w = await world("[providers.openrouter]\ndiscover = true\n");
+    expect(await outcomeOf(Promise.resolve().then(() => startSignIn(w.ctx, { provider: "openrouter", add: true })))).toThrow("openrouter uses keys rather than signing in; add one with `shore provider openrouter auth --add`");
+  });
+});
+
+describe("what uses a provider", () => {
+  test("a model named without its provider counts as its provider's, and a one-letter provider counts too", async () => {
+    const w = await world([
+      '[chat]\nmodel = "claude"\n', '[triggers]\nmodel = "deepseek:chat"\n', '[subagents]\nmodel = "a:fast"\n',
+      '[chat."openrouter:claude"]\n', '[chat."deepseek:chat"]\n', "[providers.openrouter]\n", "[providers.deepseek]\n", '[providers.a]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n',
+    ].join("\n"));
+    expect([providerUsers(w.ctx, "openrouter"), providerUsers(w.ctx, "deepseek"), providerUsers(w.ctx, "a")]).toEqual([
+      ["chat.model (claude)"], ["triggers.model (deepseek:chat)"], ["subagents.model (a:fast)"],
+    ]);
+  });
+
+  test("a model reference with nothing before its colon names no provider, not even one with an empty name", async () => {
+    const w = await world('[chat]\nmodel = ":orphan"\n\n[providers.""]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n');
+    expect(providerUsers(w.ctx, "")).toEqual([]);
+  });
+
+  test("a removed provider's keys are forgotten, so the same key added back starts unchecked", async () => {
+    const w = await world("[providers.openrouter]\ndiscover = true\n");
+    await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET });
+    removeProvider(w.ctx, { provider: "openrouter" });
+    addProvider(w.ctx, { name: "openrouter" });
+    const again = await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET, no_check: true });
+    expect(again.provider.credentials[0]?.standing).toBe("not_checked");
   });
 });

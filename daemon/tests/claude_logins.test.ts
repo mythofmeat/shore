@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { inspectableRequest } from "../src/browser/workspace.ts";
 import type { ConfigContext } from "../src/commands/config.ts";
 import {
-  addCredential, cancelSignIn, finishSignIn, orderCredentials, providerDetail, removeCredential, selectCredential, setCredentialLimit, startSignIn, testCredential, updateCredential,
-  type ProviderAdminContext,
+  addCredential, addProvider, cancelSignIn, finishSignIn, listProviderStatuses, orderCredentials, providerDetail, refreshedProviderDetail, removeCredential, selectCredential,
+  setCredentialLimit, startSignIn, testCredential, updateCredential, type ProviderAdminContext,
 } from "../src/commands/provider_admin.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { claudeLoginSettingsOf, ProviderRegistry } from "../src/config/providers.ts";
@@ -378,5 +378,34 @@ describe("removing a login", () => {
     expect(removed.message).toContain("daemon's own Claude login");
     expect(removed.provider.credentials.map((login) => login.name)).toEqual(["subscription"]);
     expect(() => removeCredential(w.ctx, { provider: "claude_agent", credential: "subscription" })).toThrow("leaves it alone");
+  });
+});
+
+describe("a login provider's status", () => {
+  test("a login provider uses whichever login has room, says which, and has no keys or spending of its own", async () => {
+    const w = await world("");
+    expect(addProvider(w.ctx, { name: "claude_agent" }).message).toBe("Added provider claude_agent; sign a Claude login in with `shore provider claude_agent auth --add NAME`");
+    signedIn(w, "a", "a@example.com");
+    const status = providerDetail(w.ctx, { provider: "claude_agent" });
+    expect([status.selection, status.credential_kind, status.selection_detail, status.keys]).toEqual(["room", "login", '"a@example.com" is the only Claude login', []]);
+    expect(status.credentials.map((login) => [login.name, login.kind, login.warn_on_fallback, login.limit, login.env])).toEqual([["a@example.com", "login", false, null, null]]);
+  });
+
+  test("listing providers starts a check of each login's plan, and a provider's refreshed detail waits for it", async () => {
+    const asked: string[] = [];
+    const checks = new Proxy({}, { get: (_target, name) => { asked.push(String(name)); return undefined; } });
+    const w = await world(CONFIG, checks);
+    signedIn(w, "a", "a@example.com");
+    expect(providerDetail(w.ctx, { provider: "claude_agent" }).credentials.map((login) => login.plan)).toEqual([undefined]);
+    listProviderStatuses(w.ctx);
+    expect(asked).toEqual(["a@example.com"]);
+    const other = await world(CONFIG);
+    signedIn(other, "b", "b@example.com");
+    expect((await refreshedProviderDetail(other.ctx, { provider: "claude_agent" })).credentials.map((login) => [login.name, login.plan])).toEqual([["b@example.com", "pro"]]);
+  });
+
+  test("logins are managed only on the provider that holds their settings", async () => {
+    const w = await world(`${CONFIG}\n[providers.work]\nsdk = "claude_agent"\n`);
+    expect(await outcomeOf(Promise.resolve().then(() => startSignIn(w.ctx, { provider: "work", add: true })))).toThrow("Claude logins are managed on claude_agent, which holds their settings; use `shore provider claude_agent auth`");
   });
 });
