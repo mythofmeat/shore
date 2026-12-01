@@ -167,8 +167,9 @@ test("a period asked for wins over the budget's window, and names no start of it
   expect(callsCounted(summary)).toBe(1);
 
   const grouped = await report(path, { group_by: "provider", last: "all" });
-  expect(grouped.mode === "summary_by" && "period_since" in grouped).toBe(false);
-  expect(grouped.mode === "summary_by" ? callsCounted(grouped) : 0).toBe(3);
+  if (grouped.mode !== "summary_by") throw new Error(`expected a grouping, got ${grouped.mode}`);
+  expect("period_since" in grouped).toBe(false);
+  expect(callsCounted(grouped)).toBe(3);
 });
 
 test("'all' covers every call, and a period the ledger doesn't know is refused, naming the forms it takes", async () => {
