@@ -89,25 +89,14 @@ function forkTurnCount(messages: readonly Message[]): number {
 }
 
 async function readForkMarker(path: string): Promise<ForkMarker | undefined> {
-  let raw: string;
-  try {
-    raw = await readFile(path, "utf8");
-  } catch {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(raw) as Partial<ForkMarker>;
-    if (parsed.version !== 1 || typeof parsed.fork_id !== "string") return undefined;
-    if (typeof parsed.child !== "string" || typeof parsed.source !== "string") return undefined;
-    if (typeof parsed.character !== "string") return undefined;
-    return parsed as ForkMarker;
-  } catch {
-    return undefined;
-  }
+  const parsed = await readFile(path, "utf8").then((raw) => JSON.parse(raw) as Partial<ForkMarker> | null).catch(() => undefined);
+  if (parsed?.version !== 1 || typeof parsed.fork_id !== "string") return undefined;
+  if (typeof parsed.child !== "string" || typeof parsed.source !== "string") return undefined;
+  if (typeof parsed.character !== "string") return undefined;
+  return parsed as ForkMarker;
 }
 
 function pendingCompactionFor(dbPath: string, archiveKeys: readonly string[]): boolean {
-  if (!existsSync(dbPath)) return false;
   const store = HistoryStore.open(dbPath);
   try {
     return archiveKeys.some((key) => store.pendingCompactionSegment(key) !== undefined);

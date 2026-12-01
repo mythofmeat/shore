@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { required } from "../util/required.ts";
 import type { Message, MessageAlternative } from "./types.ts";
 
@@ -40,11 +38,6 @@ export function realUserTurnIndices(messages: readonly Message[]): number[] {
 export function tailTurnStart(messages: readonly Message[], turns: number | undefined): number {
   if (turns === undefined) return 0;
   const indices = realUserTurnIndices(messages);
-  if (indices.length === 0 || turns >= indices.length) return 0;
+  if (turns >= indices.length) return 0;
   return required(indices[indices.length - turns]);
-}
-
-export function processingUnitId(versions: readonly string[]): string {
-  const digest = createHash("sha256").update(versions.join("\n")).digest("hex");
-  return `pu_${digest.slice(0, 32)}`;
 }

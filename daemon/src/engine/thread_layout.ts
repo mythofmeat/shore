@@ -75,7 +75,7 @@ function withFolders(index: ThreadsIndex, folders: ThreadFolder[]): ThreadsIndex
 
 function placedBefore<T>(items: readonly T[], item: T, before: T | undefined): T[] {
   const rest = items.filter((other) => other !== item);
-  const at = before === undefined ? -1 : rest.indexOf(before);
+  const at = before === undefined ? rest.length : rest.indexOf(before);
   return at < 0 ? [...rest, item] : [...rest.slice(0, at), item, ...rest.slice(at)];
 }
 
