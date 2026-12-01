@@ -67,7 +67,7 @@ function Segment({ listed: { thread, name, segment }, named, open: openInChat, c
   const act = (action: "exclude" | "include" | "label" | "note", value?: string) => void run(async () => {
     await workspace.actions.run("segments", { action, index: segment.index, thread, ...(value === undefined ? {} : { value }) });
     changed();
-    return action === "exclude" ? `Segment ${String(segment.index)} excluded from chat logs` : action === "include" ? `Segment ${String(segment.index)} included in chat logs` : undefined;
+    return action === "exclude" ? `Segment ${String(segment.index)} excluded from search` : action === "include" ? `Segment ${String(segment.index)} included in search` : undefined;
   });
   const show = () => {
     setOpen(!open);
@@ -88,7 +88,7 @@ function Segment({ listed: { thread, name, segment }, named, open: openInChat, c
     <div className="actions-row tight">
       <button type="button" className="button" aria-expanded={open} onClick={show}>{open ? "Hide" : "View"}</button>
       <button type="button" className="button ghost" onClick={() => perform(async () => { await openInChat(); navigate({ view: "chat" }); })}>Open in chat</button>
-      <button type="button" className="button ghost" disabled={busy} onClick={() => act(segment.excluded ? "include" : "exclude")}>{segment.excluded ? "Include in chat logs" : "Exclude from chat logs"}</button>
+      <button type="button" className="button ghost" disabled={busy} onClick={() => act(segment.excluded ? "include" : "exclude")}>{segment.excluded ? "Include in search" : "Exclude from search"}</button>
       <TextEdit label="Label" value={segment.label} busy={busy} save={(value) => act("label", value)} />
       <button type="button" className="button ghost" disabled={writing.busy} onClick={() => { if (segment.label === null) void writing.run(autoLabel); else setReplacing(true); }}>{writing.busy ? "Labelling…" : "Auto-label"}</button>
       <TextEdit label="Note" value={segment.note} busy={busy} save={(value) => act("note", value)} />
@@ -118,7 +118,7 @@ export function SegmentsPage({ state }: { state: ChromeSnapshot }) {
     {state.threads.map((thread) => <option key={thread.id} value={thread.id}>{threadLabel(thread)}</option>)}
   </select>;
   return <>
-    <p className="settings-description">When a thread is compacted, its older turns become a segment.</p>
+    <p className="settings-description">When a thread is compacted, its older turns become a segment. The character can search segments for past conversations, unless you exclude one from search.</p>
     <SettingsSection title={`Segments in ${state.character}`} actions={picker}>
       <Loading error={error} ready={listed !== undefined}>
         {listed?.length === 0 ? <p className="settings-empty">No segments yet. They appear when a thread is compacted.</p> : null}

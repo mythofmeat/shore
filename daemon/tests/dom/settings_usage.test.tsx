@@ -280,7 +280,7 @@ describe("the usage page", () => {
     expect([...(view.section("In the chat")?.querySelectorAll(".setting-row .setting-text") ?? [])].map((row) => [row.querySelector(".setting-label")?.textContent, row.querySelector(".setting-description")?.textContent])).toEqual([
       ["Usage display", "Show a budget chip in the top bar."], ["Budget focus", "Which budget the chip follows, and whether it tracks the cap or the pace."],
     ]);
-    expect(view.section("In the chat")?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Kept by the daemon, so every browser and device shows the same.");
+    expect(view.section("In the chat")?.querySelector(".settings-section-head .settings-description")).toBeNull();
     expect([view.options("Usage display"), view.options("Budget measure")]).toEqual([[["off", "Never"], ["warn", "Only near a limit"], ["always", "Always"]], [["auto", "Whichever is higher"], ["cap", "Spending cap"], ["pace", "Pace"]]]);
     expect([usage?.value, chosen?.value, measure?.value, view.options("Budget")]).toEqual(["off", "", "auto", [["", "Most used"], ["daily", "daily"], ["odd:name", "odd:name"]]]);
     await type(usage, "warn");

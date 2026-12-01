@@ -27,7 +27,7 @@ test("sending clears the message box at once and regenerating replaces the reply
   await expect(settled.last()).toContainText("Answer once, then hold regenerations");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   await settled.last().hover();
-  await settled.last().getByRole("button", { name: "Generate another response" }).click();
+  await settled.last().getByRole("button", { name: "Regenerate", exact: true }).click();
   await expect(page.locator("article.message.assistant.streaming")).toBeVisible();
   await expect(page.locator("article.message.assistant", { hasText: "Answer once, then hold regenerations" })).toHaveCount(0);
   await page.getByRole("button", { name: "Stop", exact: true }).click();
@@ -54,7 +54,6 @@ test("a message whose reply was stopped can be edited and then answered from the
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   await replies.hover();
   await expect(replies.getByRole("button", { name: "Regenerate", exact: true })).toHaveCount(0);
-  await expect(replies.getByRole("button", { name: "Generate another response" })).toHaveCount(0);
   const mine = page.locator("article.message.user").last();
   await mine.hover();
   await mine.getByRole("button", { name: "Edit", exact: true }).click();
@@ -84,7 +83,7 @@ test("regenerating, swiping and deleting take the reply's workspace changes with
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
 
   await settled.last().hover();
-  await settled.last().getByRole("button", { name: "Generate another response" }).click();
+  await settled.last().getByRole("button", { name: "Regenerate", exact: true }).click();
   const current = page.locator("article.message.assistant").last();
   await expect(current.getByRole("button", { name: /Response 2 of 2/ })).toBeVisible();
   await expect(current).toContainText(/Before note-\d+ the notes were \[\]/);
@@ -300,11 +299,11 @@ test("vim mode edits with vim keys, keeps the draft over a reload, attaches past
   await check();
 });
 
-test("compacting from the palette starts on Enter and archives all but the turns asked to be kept", async ({ page }) => {
+test("compacting from the palette starts on Enter and compacts all but the turns asked to be kept", async ({ page }) => {
   const check = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "wren");
-  await send(page, "Archive this turn");
+  await send(page, "Compact this turn");
   await send(page, "Keep the recent turn");
 
   await page.keyboard.press("ControlOrMeta+k");
@@ -340,7 +339,7 @@ test("a thread's menu changes its settings without opening it, and archiving the
   await page.getByRole("menuitem", { name: "Thread settings…" }).click();
   const settings = page.getByRole("dialog", { name: "Thread settings" });
   await settings.getByLabel("Label", { exact: true }).fill("Everyday");
-  await settings.getByLabel("Older turns are archived").selectOption("trim");
+  await settings.getByLabel("Compact older turns").selectOption("trim");
   await settings.getByRole("button", { name: "Save", exact: true }).click();
   await expect(settings).toBeHidden();
   await expect(threads.getByRole("button", { name: "Everyday", exact: true })).toBeVisible();
@@ -348,7 +347,7 @@ test("a thread's menu changes its settings without opening it, and archiving the
 
   await threads.getByRole("button", { name: "Everyday", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Thread settings…" }).click();
-  await expect(settings.getByLabel("Older turns are archived")).toHaveValue("trim");
+  await expect(settings.getByLabel("Compact older turns")).toHaveValue("trim");
   await settings.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(settings).toBeHidden();
 
@@ -470,10 +469,10 @@ test("a chat log search shows the segment each message it found is in, and the s
   await reply.locator(".tool-head", { hasText: "chat_logs" }).click();
   const copy = reply.locator(".message-copy");
   await expect(copy).toHaveText("main segment 0Exclude");
-  await copy.getByRole("button", { name: "Exclude main segment 0 from history search" }).click();
+  await copy.getByRole("button", { name: "Exclude main segment 0 from search" }).click();
   await expect(copy).toHaveText("main segment 0, excludedInclude");
   await expect(copy).toHaveClass(/excluded/);
-  await copy.getByRole("button", { name: "Include main segment 0 in history search" }).click();
+  await copy.getByRole("button", { name: "Include main segment 0 in search" }).click();
   await expect(copy).toHaveText("main segment 0Exclude");
   await finish();
 });

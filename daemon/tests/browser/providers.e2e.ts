@@ -56,14 +56,14 @@ test("a key typed into the Providers page is checked first, never shown again, a
 
   await row.getByRole("button", { name: "Actions for spare" }).click();
   await page.getByRole("menuitem", { name: "Use only this key" }).click();
-  await expect(row).toContainText("Pinned");
+  await expect(row).toContainText("Only this key");
   await row.getByRole("button", { name: "Actions for spare" }).click();
   const automatic = page.getByRole("menuitem", { name: "Pick keys automatically", exact: true });
   await expect(automatic).toHaveAccessibleDescription("First that works, in order");
   const [label, description] = [await laidOut(automatic.locator(".menu-label")), await laidOut(automatic.getByText("First that works, in order"))];
   expect([label.hidden, description.x === label.x, description.y >= label.y + label.height, description.size < label.size, description.color === label.color]).toEqual([0, true, true, true, false]);
   await automatic.click();
-  await expect(row).not.toContainText("Pinned");
+  await expect(row).not.toContainText("Only this key");
 
   await row.getByRole("button", { name: "Actions for spare" }).click();
   await page.getByRole("menuitem", { name: "Remove…" }).click();

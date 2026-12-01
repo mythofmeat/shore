@@ -368,7 +368,7 @@ describe("the characters page", () => {
     const facts = () => [...view.host.querySelectorAll(".kv-row")].map((row) => `${row.querySelector("dt")?.textContent ?? ""}: ${row.querySelector("dd")?.textContent ?? ""}`);
     expect(facts()).toEqual(["Configuration: Has its own overrides", "Workspace: /ws/ada", "Config folder: /cfg/ada", "Data folder: /data/ada", "Prompt files: A.md, B.md", "Pending edits: C.md"]);
     expect([...view.host.querySelectorAll(".kv-row dd")].map((dd) => dd.className)).toEqual(["", "mono", "mono", "mono", "mono", "mono"]);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Characters on this daemon, one for each folder in the config folder’s characters folder. What their prompt is made of is the [[prompt]] list in the configuration.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Every character on this daemon. Choose one to see where its files are, or to delete it.");
     expect(view.host.querySelector(".settings-section:nth-of-type(2) h2")?.textContent).toBe("bo");
     expect(() => button(view.host, "Open threads"), "the active character is already open").toThrow();
     await click(view.host.querySelector("[role=option]"));
@@ -419,7 +419,7 @@ describe("the characters page", () => {
     expect(view.host.querySelector("dialog")).toBeNull();
   });
 
-  test("deletes a character only once its name is typed, saving an archive when asked, and says so", async () => {
+  test("deletes a character only once its name is typed, exporting it first when asked, and says so", async () => {
     const { CharactersPage } = await import("../../src/browser/settings/Characters.tsx");
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
     const deletions: unknown[] = [];
@@ -452,7 +452,7 @@ describe("the characters page", () => {
       await view.unmount();
     }
     expect(deletions).toEqual([{ character: "ada", confirm: "ada" }, { character: "ada", confirm: "ada", archive: "~/backups/ada.shore" }]);
-    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Deleted ada", "Deleted ada; archive saved to ~/backups/ada.shore"]);
+    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Deleted ada", "Deleted ada; exported to ~/backups/ada.shore first"]);
     const view = await mount(<CharactersPage state={snapshot} />);
     await acting(() => Bun.sleep(5));
     await click(button(view.host, "Delete…"));

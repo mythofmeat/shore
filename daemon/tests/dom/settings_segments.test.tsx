@@ -38,7 +38,7 @@ describe("the segments page", () => {
     await settle();
     expect(askedFor(before)).toEqual([{ thread: "story" }]);
     expect(view.host.querySelector("h2")?.textContent).toBe("Segments in ada");
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("When a thread is compacted, its older turns become a segment.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("When a thread is compacted, its older turns become a segment. The character can search segments for past conversations, unless you exclude one from search.");
     const picker = view.host.querySelector<HTMLSelectElement>("select[aria-label=Thread]");
     expect([picker?.value, [...(picker?.options ?? [])].map((option) => [option.value, option.textContent])]).toEqual(["story", [["", "All threads"], ["main", "Home"], ["story", "story"]]]);
     expect(segmentRows(view.host).map(([label]) => label)).toEqual(["Segment 4", "Segment 2", "Segment 3", "The startexcluded"]);
@@ -75,7 +75,7 @@ describe("the segments page", () => {
     expect(segmentRows(view.host).map(([label, about]) => [label, about?.split(" · ")[0]])).toEqual([["Segment 1", "story"], ["Segment 1", "Home"], ["Segment 2", "story"]]);
     const home = view.host.querySelectorAll<HTMLElement>(".segment")[1];
     const own = view.host.querySelectorAll<HTMLElement>(".segment")[0];
-    await click(button(home ?? view.host, "Exclude from chat logs"));
+    await click(button(home ?? view.host, "Exclude from search"));
     await settle();
     expect(changes).toEqual([{ action: "exclude", index: 1, thread: "main" }]);
     await click(button(own ?? view.host, "Open in chat"));
@@ -158,7 +158,7 @@ describe("the segments page", () => {
     expect(shows, "shown once").toBe(1);
   });
 
-  test("excludes or includes a segment in the chat logs, labels and notes it, and opens it in the chat", async () => {
+  test("excludes a segment from search or includes it again, labels and notes it, and opens it in the chat", async () => {
     const SegmentsPage = await page();
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
     const shown = spyOn(toasts, "show");
@@ -178,9 +178,9 @@ describe("the segments page", () => {
     });
     const view = await mount(<SegmentsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: THREADS }} />);
     await settle();
-    await click(button(view.host, "Exclude from chat logs"));
+    await click(button(view.host, "Exclude from search"));
     await settle();
-    await click(button(view.host, "Include in chat logs"));
+    await click(button(view.host, "Include in search"));
     await settle();
     await click(button(view.host, "Add label"));
     await type(view.host.querySelector("input[aria-label=Label]"), "Named");
@@ -201,7 +201,7 @@ describe("the segments page", () => {
     await acting(() => { view.host.querySelector("input[aria-label=Note]")?.closest("form")?.requestSubmit(); });
     await settle();
     expect(changes).toEqual([{ action: "exclude", index: 4, thread: "story" }, { action: "include", index: 4, thread: "story" }, { action: "label", index: 4, thread: "story", value: "Named" }, { action: "note", index: 4, thread: "story", value: "why" }]);
-    expect(shown.mock.calls).toEqual([["Segment 4 excluded from chat logs"], ["Segment 4 included in chat logs"]]);
+    expect(shown.mock.calls).toEqual([["Segment 4 excluded from search"], ["Segment 4 included in search"]]);
     expect(lists, "the list is read again after each change").toBe(5);
     location.hash = "#settings/segments";
     await click(button(view.host, "Open in chat"));

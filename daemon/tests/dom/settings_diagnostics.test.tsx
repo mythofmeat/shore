@@ -99,15 +99,15 @@ describe("the diagnostics page's answers", () => {
     ], shutdown: { requested_at: STARTED, deadline: "2026-11-18T12:05:00+00:00" } }, autonomy: { state: "Active", wakes_without_user: 1, dormant_after_wakes: 3, dormant_after_idle_time_secs: 60, recent_events: [] } });
     expect(view.lines("Right now")).toEqual([
       [`Replying in “story” for 12.0 s, since ${at(STARTED)}.`, ""],
-      [`Waking for 1 min 15 s, since ${at(STARTED)}.`, ""],
+      [`In a wake for 1 min 15 s, since ${at(STARTED)}.`, ""],
       [`Replying in “aside” for 59.0 s, since ${at(STARTED)}.`, ""],
       [`The daemon is stopping. Work already running has until ${at("2026-11-18T12:05:00+00:00")} to finish.`, "status-text wait"],
-      ["Awake: ada wakes on its own, and rests after 3 wakes in a row without you. That count is at 1.", ""],
+      ["Awake: ada wakes on its own, and goes dormant after 3 wakes in a row without you. That count is at 1.", ""],
     ]);
     const resting = await diagnose({ ...report, running: { work: [], shutdown: null }, autonomy: { state: "Dormant", wakes_without_user: 3, dormant_after_wakes: 3, dormant_after_idle_time_secs: 60, recent_events: [] } });
-    expect(resting.lines("Right now")).toEqual([["Not replying or waking.", ""], ["Resting: ada won’t wake on its own again until you write.", ""]]);
+    expect(resting.lines("Right now")).toEqual([["Not replying or in a wake.", ""], ["Dormant: ada won’t wake on its own again until you write.", ""]]);
     const unknown = await diagnose({ ...report });
-    expect(unknown.lines("Right now")).toEqual([["Not replying or waking.", ""]]);
+    expect(unknown.lines("Right now")).toEqual([["Not replying or in a wake.", ""]]);
   });
 
   test("the next wake says which and when, or that none is due or wakes are off, lists each wake with what it does, and the last few wakes newest first", async () => {
@@ -152,7 +152,7 @@ describe("the diagnostics page's answers", () => {
       ["", at(STARTED), "mystery", "opus", "2.4 s", "odd"],
       ["", at(STARTED), "—", "opus", "2.4 s", "—"],
       ["", at(STARTED), "Compaction", "opus", "2.4 s", "Finished"],
-      ["", at(STARTED), "Helper", "opus", "2.4 s", "Stopped at the length limit"],
+      ["", at(STARTED), "Subagent", "opus", "2.4 s", "Stopped at the length limit"],
       ["", at(STARTED), "Reply", "opus", "2.4 s", "Asked for a tool"],
     ]);
     expect(view.section("Recent calls to the model")?.querySelector("tr.bad-row td:last-child")?.className).toBe("form-error");

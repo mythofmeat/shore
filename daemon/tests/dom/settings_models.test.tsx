@@ -72,8 +72,8 @@ describe("the models page", () => {
     const view = await page();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Which models ada uses. Changes apply to the next response.");
     expect(choices(section(view.host, "Chat"))).toEqual([["ada’s default", "anthropic:opus", "Chosen for ada"], ["This thread", "anthropic:haiku", "Chosen for thread story"]]);
-    expect(section(view.host, "Background tasks")?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Wakes can use a different model or settings from chat.");
-    expect(choices(section(view.host, "Background tasks"))).toEqual([["Wakes", "anthropic:haiku", "From the configuration (triggers.model)"]]);
+    expect(section(view.host, "Wakes")?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Wakes can use a different model or settings from chat.");
+    expect(choices(section(view.host, "Wakes"))).toEqual([["Wakes", "anthropic:haiku", "From the configuration (triggers.model)"]]);
     expect(choices(section(view.host, "Subagents"))).toEqual([["Subagent helper", "anthropic:sonnet", null], ["Subagent scout", "anthropic:haiku", "inherits"]]);
     const plain = await page({ thread: "side" });
     expect(choices(section(plain.host, "Chat"))[1]).toEqual(["This thread", "Not set", "Uses ada’s default"]);
@@ -232,7 +232,7 @@ describe("the models page", () => {
     expect([dialog(), app.state().workspace.getSnapshot().config]).toMatchObject([null, { active_model: "anthropic:haiku" }]);
     expect(named(before, "switch_model")).toEqual([{ name: "anthropic:haiku", include_hidden: false }]);
     expect(named(before, "model_info").length, "the details follow the new listing").toBe(1);
-    await click(section(view.host, "Background tasks")?.querySelector(".select-button"));
+    await click(section(view.host, "Wakes")?.querySelector(".select-button"));
     expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector(".form-text")?.textContent]).toEqual(["Model for wakes", "Currently using anthropic:haiku."]);
     await click(button(dialog() ?? view.host, "Close"));
     expect(dialog()).toBeNull();

@@ -177,8 +177,8 @@ test("on a phone the topbar leaves the context and usage chips out", async () =>
 test("the context chip sits in the topbar, not over the message box, and opens the compact dialog with the thread's limits", async () => {
   app.answer((request) => request["name"] === "context_use" ? { thread: "side", mode: "trim", turns: 3, min_turns: 4, max_turns: 40, max_context_tokens: 150_000, message_tokens: 150, trim_at: 773_000 } : undefined);
   const view = await chat(await chrome({ thread: "side" }));
-  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='archiving older turns']");
-  expect([chip?.textContent, view.host.querySelectorAll("button[title$='archiving older turns']").length]).toEqual(["Context 0%", 1]);
+  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='compacting older turns']");
+  expect([chip?.textContent, view.host.querySelectorAll("button[title$='compacting older turns']").length]).toEqual(["Context 0%", 1]);
   await click(chip);
   await settle();
   const dialog = document.body.querySelector("dialog");

@@ -205,7 +205,7 @@ test("a thread's settings show whether it compacts or trims when it gets long, a
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, SIDE] };
-  const choice = () => [...document.body.querySelectorAll("select")].find((select) => (select.closest("label")?.textContent ?? "").startsWith("Older turns are archived"));
+  const choice = () => [...document.body.querySelectorAll("select")].find((select) => (select.closest("label")?.textContent ?? "").startsWith("Compact older turns"));
 
   const compacting = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "story" }} close={() => {}} />);
   expect(choice()?.value).toBe("compact");
@@ -331,7 +331,7 @@ test("the wakes thread is for reading: a note stands in for the composer, its me
   expect(options.some((label) => label.startsWith("Thread settings"))).toBe(true);
   await palette.unmount();
 
-  const choice = () => [...document.body.querySelectorAll("select")].find((select) => (select.closest("label")?.textContent ?? "").startsWith("Older turns are archived"));
+  const choice = () => [...document.body.querySelectorAll("select")].find((select) => (select.closest("label")?.textContent ?? "").startsWith("Compact older turns"));
   const settings = await mount(<ThreadDialogs state={kept} request={{ kind: "settings", thread: "story" }} close={() => {}} />);
   expect(choice()).toBeUndefined();
   expect(document.body.querySelector("dialog, [role=dialog]")).not.toBeNull();
@@ -357,7 +357,7 @@ test("a new thread needs a name, says so while it is being made, opens in the ch
   const shown = () => [create()?.textContent, create()?.disabled, view.host.querySelector("[role=alert]")?.textContent ?? null];
   expect(view.host.querySelector("h2")?.textContent).toBe("New thread with ada");
   expect(shown()).toEqual(["Create", true, null]);
-  expect((field(view.host, "Older turns are archived") as HTMLSelectElement).value).toBe("trim");
+  expect((field(view.host, "Compact older turns") as HTMLSelectElement).value).toBe("trim");
 
   const since = app.socket().sent.length;
   await type(field(view.host, "Name"), " lamp ");
@@ -393,14 +393,14 @@ test("a new thread's id is made from its name, which becomes its label, and it i
     return undefined;
   });
   const view = await mount(<NewThreadDialog character="ada" taken={["story"]} close={() => {}} />);
-  expect([field(view.host, "Purpose")?.getAttribute("rows"), field(view.host, "Pinned in the prompt")?.getAttribute("rows")]).toEqual(["2", "3"]);
+  expect([field(view.host, "Purpose")?.getAttribute("rows"), field(view.host, "Prompt files")?.getAttribute("rows")]).toEqual(["2", "3"]);
   const since = app.socket().sent.length;
   expect(field(view.host, "Label"), "the name is the only name asked for").toBeUndefined();
   await type(field(view.host, "Name"), " The lamp ");
   await type(field(view.host, "Purpose"), " Keep the light ");
   await type(field(view.host, "Model"), " opus ");
-  await type(field(view.host, "Pinned in the prompt"), "notes/a.md\n\n  [[lamp/]]  \n");
-  await type(field(view.host, "Older turns are archived"), "compact");
+  await type(field(view.host, "Prompt files"), "notes/a.md\n\n  [[lamp/]]  \n");
+  await type(field(view.host, "Compact older turns"), "compact");
   await click(view.host.querySelector("button[type=submit]"));
   await settle();
   expect(asked(since, "create_thread")).toEqual([{ name: "the-lamp", label: "The lamp", purpose: "Keep the light", pins: ["notes/a.md", "[[lamp/]]"], model: "opus", compaction: true }]);
@@ -490,7 +490,7 @@ test("a thread's settings open on what the thread has, save nothing that wasn't 
 
   const mine = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "kept" }} close={() => {}} />);
   expect([lock(), model(), dialogs()]).toEqual([true, "opus", ["Thread settings"]]);
-  expect([field(document.body, "Purpose")?.getAttribute("rows"), field(document.body, "Pinned in the prompt")?.getAttribute("rows")]).toEqual(["2", "3"]);
+  expect([field(document.body, "Purpose")?.getAttribute("rows"), field(document.body, "Prompt files")?.getAttribute("rows")]).toEqual(["2", "3"]);
   const since = app.socket().sent.length;
   await click(button(document.body, "Save"));
   await settle();
@@ -509,7 +509,7 @@ test("a thread's settings open on what the thread has, save nothing that wasn't 
   await quiet();
 });
 
-test("saving a thread's settings sends each change: its pins, a cleared label, a new purpose, unlocking it and going back to the default model", async () => {
+test("saving a thread's settings sends each change: its prompt files, a cleared label, a new purpose, unlocking it and going back to the default model", async () => {
   app.answer((request) => String(request["name"]).startsWith("thread_") ? LISTING : undefined);
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -520,7 +520,7 @@ test("saving a thread's settings sends each change: its pins, a cleared label, a
   const since = app.socket().sent.length;
   await type(field(document.body, "Label"), "  ");
   await type(field(document.body, "Purpose"), " Mara's winter. ");
-  await type(field(document.body, "Pinned in the prompt"), "stories/lighthouse.md\n!git log --oneline -5\n");
+  await type(field(document.body, "Prompt files"), "stories/lighthouse.md\n!git log --oneline -5\n");
   await click(document.body.querySelector("input[type=checkbox]"));
   await click(document.body.querySelector(".thread-model"));
   await click(button(document.body, "Use ada’s default"));

@@ -182,7 +182,7 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
       </Loading>
     </SettingsSection>
     {summary === undefined ? null : <Problems state={state} result={summary} args={args} />}
-    <SettingsSection title="In the chat" description="Kept by the daemon, so every browser and device shows the same.">
+    <SettingsSection title="In the chat">
       <div className="rows">
         <SettingRow label={VIEW_CONTROLS.usage.label} description="Show a budget chip in the top bar.">
           <select className="select" aria-label={VIEW_CONTROLS.usage.label} value={values.usage} onChange={(event) => display.change("usage", event.target.value)}>

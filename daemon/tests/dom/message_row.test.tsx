@@ -70,10 +70,10 @@ test("any other note Shore left in a thread is folded under its first line, cut 
   expect(spaced.querySelector("details")).toBeNull();
 });
 
-test("a message the character sent on its own is marked unprompted, and what the user and Shore say is shown as theirs", async () => {
+test("a message the character sent from a wake is tagged wake, and what the user and Shore say is shown as theirs", async () => {
   const sent = await row(message({ role: "assistant", origin: "autonomous", content: "Part one.", content_blocks: [{ type: "text", text: "Part one." }] }));
   expect(sent.querySelector("article.message.assistant")?.getAttribute("aria-label")).toBe(`ada, ${clock}`);
-  expect(sent.querySelector(".message-meta .tag")?.textContent).toBe("unprompted");
+  expect(sent.querySelector(".message-meta .tag")?.textContent).toBe("wake");
   expect(sent.querySelector(".message-name")?.textContent).toBe("ada");
   expect(sent.querySelector("details")).toBeNull();
 

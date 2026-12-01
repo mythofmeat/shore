@@ -327,15 +327,15 @@ describe("pages and banners", () => {
     };
     app.answer((request) => results[request["name"] as string]);
     await view.update(<DebugPage state={{ ...snapshot, character: "ada" }} />);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Manual controls for ada’s background activity. These act immediately.");
-    for (const title of ["Start a wake", "Make dormant", "Make active", "Ping", "Activate"]) {
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Controls for ada’s wakes and prompt cache. Each acts as soon as you press it.");
+    for (const title of ["Start a wake", "Set dormant", "Set awake", "Ping", "Start"]) {
       await click(button(view.host, title));
       await acting(() => Bun.sleep(5));
     }
-    expect(view.host.querySelector(".settings-section:last-child h2")?.textContent).toBe("Last result: Activate");
+    expect(view.host.querySelector(".settings-section:last-child h2")?.textContent).toBe("Last result: Start");
     results["wake_now"] = { status: "queued", character: "ada", warning: "Nothing to do" };
     await click(button(view.host, "Start a wake"));
     await acting(() => Bun.sleep(5));
-    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Wake queued", "ada is dormant", "ada is active", "Keepalive skipped", "Session activated", "Nothing to do"]);
+    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Wake queued", "ada is dormant", "ada is awake", "Keepalive skipped", "Triggers and keepalive started", "Nothing to do"]);
   });
 });

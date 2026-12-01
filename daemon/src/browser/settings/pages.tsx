@@ -20,5 +20,5 @@ import { UsagePage } from "./Usage.tsx";
 export const SETTINGS_PAGE_VIEWS: Record<SettingsPage, ComponentType<{ state: ChromeSnapshot }>> = {
   models: ModelsPage, characters: CharactersPage, appearance: AppearancePage, keyboard: KeyboardPage, texts: TextsPage,
   providers: ProvidersPage, usage: UsagePage, configuration: ConfigurationPage, devices: DevicesPage,
-  segments: SegmentsPage, diagnostics: DiagnosticsPage, traces: TracesPage, tools: ToolsPage, archives: ArchivesPage, debug: DebugPage,
+  segments: SegmentsPage, diagnostics: DiagnosticsPage, traces: TracesPage, tools: ToolsPage, export: ArchivesPage, debug: DebugPage,
 };
