@@ -328,7 +328,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/commands/provider_logins.ts:pinLogin: 「rescanClaudeAccounts(clock(ctx), true); → {}」",
   "src/commands/provider_logins.ts:removeLogin: if (configDir === undefined 「|| → &&」 folder === undefined) {",
   "src/commands/provider_logins.ts:updateLogin: …scanClaudeAccounts(clock(ctx), 「true → false」);",
-  "src/llm/fallback.ts:sanitizeReason: 「return truncateBytes(describeError(erro… → {}」",
   "src/commands/archive.ts:reject: …bort(invalidRequest(message)); 「return false; → {}」 };",
   "src/commands/archive.ts:reject: …validRequest(message)); return 「false → true」; };",
   "src/commands/archive.ts:writeCharacterArchive: strict: 「true → false」,",

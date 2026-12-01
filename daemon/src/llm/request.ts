@@ -201,7 +201,7 @@ export function buildRequest(
   env: NodeJS.ProcessEnv = process.env,
 ): BuiltRequest {
   const apiKeyEnv = model.api_key_env ?? defaultApiKeyEnv(model.provider_key);
-  const apiKey = readCandidateEnv({ name: "default", env: apiKeyEnv, warn_on_fallback: false }, env);
+  const apiKey = readCandidateEnv({ name: "default", env: apiKeyEnv }, env);
   if (apiKey === undefined) throw new MissingApiKey(apiKeyEnv);
 
   const built = buildRequestWithResolvedKey(model, apiKey, inputs);
