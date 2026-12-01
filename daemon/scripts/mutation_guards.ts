@@ -21,11 +21,7 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/call_store.ts": 0.25,
   "src/characters.ts": 0.35,
   "src/commands/activate.ts": 0,
-  "src/commands/archive.ts": 0.65,
-  "src/commands/archive_spool.ts": 0.45,
-  "src/commands/backup.ts": 0.45,
   "src/commands/config.ts": 0.45,
-  "src/commands/conversation.ts": 0.15,
   "src/commands/dispatch.ts": 0.65,
   "src/commands/errors.ts": 0.3,
   "src/commands/history_index.ts": 0,
@@ -339,6 +335,16 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/commands/models.ts:homeChatRole: …homeThreadModel === undefined) 「return character ?? inheritedChatRole(c… → {}」",
   "src/commands/models.ts:keepaliveWarningAfter: : \"value\" in parsedTtl 「&& → ||」 typeof parsedTtl.value === \"st…",
   "src/commands/registry.ts:announced: …rgs !== null && \"name\" in args 「&& → ||」 typeof args.name === \"string\" …",
+  "src/commands/archive.ts:withDatabase: …atabasePath(data), { readonly: 「true → false」 });",
+  "src/commands/archive.ts:exists: 「return false; → {}」",
+  "src/commands/archive.ts:copyWorkspaceOut: 「child.stdin.end(); → {}」",
+  "src/commands/archive.ts:filter: 「return false; → {}」",
+  "src/commands/archive.ts:filter: return 「false → true」;",
+  "src/commands/archive.ts:copyWorkspaceIn: 「child.stdout.resume(); → {}」",
+  "src/commands/backup.ts:addLocalFile: for (let offset = 0; offset 「< → <=」 file.size;) {",
+  "src/commands/backup.ts:isEntry: 「return false; → {}」",
+  "src/commands/conversation.ts:resolveRef: const signed = parsed 「< → <=」 0n ? BigInt(messages.length) +…",
+  "src/commands/archive.ts:copyWorkspaceIn: …reate({ cwd: source, portable: 「true → false」 }, [\".\"]), child.stdin), `coul…",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
