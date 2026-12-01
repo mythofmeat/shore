@@ -2,7 +2,7 @@ import { afterEach, expect, jest, test } from "bun:test";
 import { getEventListeners } from "node:events";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
 import type { HandshakeProvider } from "../src/swp/handshake.ts";
-import { Server } from "../src/swp/server.ts";
+import { Server, type LocalClientOptions, type LocalPeer, type ServerConfig } from "../src/swp/server.ts";
 import type { RoutedMessage } from "../src/swp/session.ts";
 import { WebSessions, type WebSession } from "../src/web/auth.ts";
 import { RequestHistory } from "../src/web/requests.ts";
@@ -21,21 +21,39 @@ const HELLO_MS = 1_000;
 const DRAIN_MS = 5_000;
 const hello = BROWSER_HELLO;
 
-function fixture(options: { maxBytes?: number; provider?: HandshakeProvider } = {}) {
-  const server = new Server({
+class HoldingServer extends Server {
+  readonly #released = Promise.withResolvers<void>();
+
+  constructor(config: ServerConfig, readonly hold?: "send" | "detach") { super(config); }
+
+  release(): void { this.#released.resolve(); }
+
+  override async attachLocal(options: LocalClientOptions): Promise<LocalPeer> {
+    const peer = await super.attachLocal(options);
+    const held = async (work: Promise<void>, kind: "send" | "detach") => { await work; if (this.hold === kind) await this.#released.promise; };
+    return { ...peer, send: (message, beforeDispatch) => held(peer.send(message, beforeDispatch), "send"), detach: () => held(peer.detach(), "detach") };
+  }
+}
+
+async function turns(count: number): Promise<void> {
+  for (let turn = 0; turn < count; turn += 1) await new Promise<void>((resolve) => { setImmediate(resolve); });
+}
+
+function fixture(options: { maxBytes?: number; provider?: HandshakeProvider; hold?: "send" | "detach" } = {}) {
+  const server = new HoldingServer({
     handshake: options.provider ?? {
       hello: async () => ({ characters: [{ name: "ada" }] }),
       select: async (character) => ({ character, thread: null }),
       history: async (selected, thread) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
     },
-  });
+  }, options.hold);
   const routed: RoutedMessage[] = [];
   const routing = (async () => { for await (const route of server.routes()) routed.push(route); })();
   const sessions = new WebSessions("http://127.0.0.1:7430", 8, 60_000);
   const history = new RequestHistory();
   history.restore(sessions);
   const peers = new WebSocketPeers(server, options.maxBytes ?? 64 * 1024, HELLO_MS, DRAIN_MS, history);
-  cleanups.push(async () => { await peers.stop(); sessions.close(); server.stop(); await routing; });
+  cleanups.push(async () => { server.release(); await peers.stop(); sessions.close(); server.stop(); await routing; });
   const socket = serverSide;
   const open = (auth: WebSession = required(sessions.create())): Browser => {
     const browser = new Browser(socketState(auth));
@@ -324,4 +342,29 @@ test("a socket the browser has fallen behind on holds 128 messages for it, and i
   expect(browser.closes).toEqual([]);
   await f.server.sessionRouter.sendToSession(session, { type: "stream_chunk", rid: "one more", text: "x", content_type: "text" });
   expect(browser.closes).toEqual(["1013 Outgoing limit reached; reconnect to refresh history"]);
+});
+
+test("stopping waits for a request still being handed to the daemon, and ends once it has been", async () => {
+  const f = fixture({ hold: "send" });
+  const browser = await f.attached();
+  f.say(browser, { type: "message", rid: "r1", text: "hello" });
+  let stopped = false;
+  const stopping = f.peers.stop().then(() => { stopped = true; });
+  await turns(20);
+  const before = stopped;
+  f.server.release();
+  await stopping;
+  expect([before, stopped, browser.closes]).toEqual([false, true, ["1001 Daemon shutting down"]]);
+});
+
+test("stopping waits for a closed socket's session to be let go of, and ends once it has been", async () => {
+  const f = fixture({ hold: "detach" });
+  await f.attached();
+  let stopped = false;
+  const stopping = f.peers.stop().then(() => { stopped = true; });
+  await turns(20);
+  const before = stopped;
+  f.server.release();
+  await stopping;
+  expect([before, stopped, f.server.sessionRouter.sessions()]).toEqual([false, true, []]);
 });
