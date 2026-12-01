@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { backupDirFor, resetBackupThrottle } from "../src/engine/backup.ts";
-import { MessageStore, normalizeMessage, serializeMessages, withoutOrphanToolResults } from "../src/engine/message_store.ts";
-import type { ContentBlock, Message, Role } from "../src/engine/types.ts";
+import { InvalidAlt, MessageNotFound, MessageStore, normalizeMessage, serializeMessages, withoutOrphanToolResults } from "../src/engine/message_store.ts";
+import type { ContentBlock, ImageRef, Message, MessageAlternative, Role } from "../src/engine/types.ts";
 import { appendDurableLine, listDurableFiles, readDurable } from "../src/storage/files.ts";
 import { databasePath } from "../src/storage/store.ts";
+import { required } from "../src/util/required.ts";
 import { rejectionOf } from "./support/outcome.ts";
 
 const INTERRUPTED = "the tool was cut off";
@@ -232,5 +233,302 @@ describe("loading a conversation file", () => {
     const failure = await rejectionOf(MessageStore.load(unreadable));
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(TypeError);
+  });
+});
+
+const thought: ContentBlock = { type: "thinking", thinking: "hmm", signature: "sig" };
+const ids = (messages: readonly Message[]): string[] => messages.map((m) => m.msg_id);
+const backups = (path: string): string[] => listDurableFiles(backupDirFor(path));
+
+function raw(id: string, role: Role, blocks: ContentBlock[], extra: Partial<Message> = {}): Message {
+  return { msg_id: id, role, content: id, images: [], content_blocks: blocks, timestamp: "2026-08-27T00:00:00Z", ...extra };
+}
+
+function option(said: string, extra: Partial<MessageAlternative> = {}): MessageAlternative {
+  return { content: said, images: [], content_blocks: [text(said)], timestamp: "2026-08-27T00:01:00Z", ...extra };
+}
+
+async function appended(messages: readonly Message[]): Promise<{ store: MessageStore; path: string }> {
+  const path = await storePath();
+  const store = await MessageStore.load(path);
+  for (const each of messages) await store.append(each);
+  return { store, path };
+}
+
+async function reloaded(path: string): Promise<readonly Message[]> {
+  return (await MessageStore.load(path)).messages();
+}
+
+describe("editing a message", () => {
+  test("an assistant's first text takes the new words while its other blocks stay, a user's message becomes just the new words, and each gets a new version", async () => {
+    const { store, path } = await storeWith([
+      message("q", "user", [text("go"), text("now")], { version: "mv_asked" }),
+      message("a", "assistant", [thought, text("first"), use("t1"), text("second")], { version: "mv_said" }),
+    ]);
+    await store.edit("a", "rewritten");
+    await store.edit("q", "asked again");
+    const [asked, said] = store.messages();
+    expect(said?.content_blocks).toEqual([thought, text("rewritten"), use("t1")]);
+    expect(said?.content).toBe("rewritten");
+    expect(asked?.content_blocks).toEqual([text("asked again")]);
+    expect([asked?.version, said?.version]).not.toContain("mv_asked");
+    expect([asked?.version, said?.version]).not.toContain("mv_said");
+    expect(said?.version).toStartWith("mv_");
+    expect(await reloaded(path)).toEqual(store.messages());
+    expect(backups(path)).toHaveLength(1);
+  });
+
+  test("an assistant's message with no text gets the new words after its other blocks", async () => {
+    const { store } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [use("t1")])]);
+    await store.edit("a", "said after all");
+    expect(store.messages()[1]?.content_blocks).toEqual([use("t1"), text("said after all")]);
+  });
+
+  test("editing or deleting a message that isn't there is refused as not found, and changes nothing", async () => {
+    const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("hi")])]);
+    const editing = await rejectionOf(store.edit("gone", "words"));
+    expect(editing).toBeInstanceOf(MessageNotFound);
+    expect(String(editing)).toBe("MessageNotFound: message not found: gone");
+    const deleting = await rejectionOf(store.deleteAll(["a", "lost"]));
+    expect(deleting).toBeInstanceOf(MessageNotFound);
+    expect(String(deleting)).toBe("MessageNotFound: message not found: lost");
+    expect(ids(store.messages())).toEqual(["q", "a"]);
+    expect(ids(await reloaded(path))).toEqual(["q", "a"]);
+  });
+});
+
+describe("where the last user turn falls", () => {
+  test("what follows the last user turn is the reply in progress, tool results aren't a user turn, and with no user turn everything is", async () => {
+    const cases: [Message[], string[], string[]][] = [
+      [[message("q", "user", [text("go")]), message("a", "assistant", [use("t1")]), message("r", "user", [result("t1")])], ["q"], ["a", "r"]],
+      [[message("q1", "user", [text("go")]), message("a", "assistant", [text("hi")]), message("q2", "user", [text("and?")])], ["q1", "a", "q2"], []],
+      [[message("a1", "assistant", [text("hello")]), message("a2", "assistant", [text("again")])], [], ["a1", "a2"]],
+    ];
+    for (const [history, through, after] of cases) {
+      const { store } = await storeWith(history);
+      expect([ids(store.messagesThroughLastUserTurn()), ids(store.messagesAfterLastUserTurn())]).toEqual([through, after]);
+    }
+  });
+});
+
+describe("when a conversation started", () => {
+  test("it started when its first message was sent, and has no start when it is empty or that time can't be read", async () => {
+    const started = await storeWith([
+      message("q", "user", [text("go")], { timestamp: "2026-08-27T09:30:00+02:00" }),
+      message("a", "assistant", [text("hi")], { timestamp: "2026-08-28T00:00:00Z" }),
+    ]);
+    expect(started.store.startedAt()).toBe("2026-08-27T07:30:00.000Z");
+    expect((await storeWith([message("q", "user", [text("go")], { timestamp: "sometime" })])).store.startedAt()).toBeUndefined();
+    expect((await storeWith([])).store.startedAt()).toBeUndefined();
+  });
+});
+
+describe("replacing the reply in progress", () => {
+  test("everything after the last user turn is replaced, how many messages went is returned, and the old reply is backed up first", async () => {
+    const { store, path } = await storeWith([
+      message("q1", "user", [text("go")]),
+      message("a1", "assistant", [text("hi")]),
+      message("q2", "user", [text("again")]),
+      message("a2", "assistant", [use("t1")]),
+      message("r2", "user", [result("t1")]),
+    ]);
+    expect(await store.replaceAfterLastUserTurn([message("b", "assistant", [text("better")])])).toBe(2);
+    expect(ids(store.messages())).toEqual(["q1", "a1", "q2", "b"]);
+    expect(ids(await reloaded(path))).toEqual(["q1", "a1", "q2", "b"]);
+    expect(backups(path)).toHaveLength(1);
+  });
+
+  test("a reply given back the same but for its version keeps the version it had, and nothing is backed up", async () => {
+    const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("hi")], { version: "mv_kept" })]);
+    expect(await store.replaceAfterLastUserTurn([{ ...structuredClone(required(store.messages()[1])), version: "mv_other" }])).toBe(1);
+    expect(store.messages()[1]?.version).toBe("mv_kept");
+    expect((await reloaded(path))[1]?.version).toBe("mv_kept");
+    expect(backups(path)).toEqual([]);
+  });
+
+  test("a reply given back with other words under the same id is backed up before it is replaced", async () => {
+    const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("hi")])]);
+    await store.replaceAfterLastUserTurn([message("a", "assistant", [text("hello")])]);
+    expect(store.messages()[1]?.content).toBe("hello");
+    expect(backups(path)).toHaveLength(1);
+  });
+});
+
+describe("keeping a conversation's file in step with what was read", () => {
+  async function damaged(history: readonly Message[]): Promise<{ store: MessageStore; path: string }> {
+    const path = await storePath();
+    const [first, ...rest] = history;
+    seed(path, `${lines([required(first)])}not json\n${lines(rest)}`);
+    const { value: store } = await logged("error", () => MessageStore.load(path));
+    return { store, path };
+  }
+
+  test("after an unreadable line is set aside, an edit or a replaced reply rewrites the file from what was read", async () => {
+    const edited = await damaged([message("a", "user", [text("a")]), message("b", "user", [text("b")])]);
+    await edited.store.edit("b", "b again");
+    expect((await reloaded(edited.path)).map((m) => m.content)).toEqual(["a", "b again"]);
+
+    const replaced = await damaged([message("q1", "user", [text("go")]), message("q2", "user", [text("again")]), message("a", "assistant", [text("hi")])]);
+    await replaced.store.replaceAfterLastUserTurn([message("c", "assistant", [text("hello")])]);
+    expect(ids(await reloaded(replaced.path))).toEqual(["q1", "q2", "c"]);
+  });
+
+  test("once a store has put its file right, its later writes only add their own lines", async () => {
+    const { store, path } = await damaged([message("a", "user", [text("a")]), message("b", "user", [text("b")])]);
+    await store.append(message("c", "user", [text("c")]));
+    await (await MessageStore.load(path)).append(message("d", "user", [text("d")]));
+    await store.append(message("e", "user", [text("e")]));
+    expect(ids(await reloaded(path))).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  test("two stores opened before their file existed keep each other's writes, but a store made afresh replaces what the file held", async () => {
+    const path = await storePath();
+    const early = await MessageStore.load(path);
+    const other = await MessageStore.load(path);
+    expect([early.quarantinedLines, MessageStore.create(path).quarantinedLines]).toEqual([0, 0]);
+    await other.append(message("a", "user", [text("a")]));
+    await early.append(message("b", "user", [text("b")]));
+    expect(ids(await reloaded(path))).toEqual(["a", "b"]);
+
+    await MessageStore.create(path).append(message("c", "user", [text("c")]));
+    expect(ids(await reloaded(path))).toEqual(["c"]);
+  });
+});
+
+describe("regenerating the reply in progress", () => {
+  test("the whole reply, without its calls, their results or blank text, becomes its one alternative, with its details", async () => {
+    const lamp: ImageRef = { path: "/pictures/lamp.png" };
+    const { store } = await storeWith([
+      message("q", "user", [text("go")]),
+      message("a1", "assistant", [thought, text("looking"), use("t1"), text("  ")], { images: [lamp] }),
+      message("r1", "user", [result("t1")]),
+      message("a2", "assistant", [text("found it")], { timestamp: "2026-08-27T00:02:00Z", provider_key: "anthropic", model: "claude-lamp", version: "mv_found", attempt: "at_found" }),
+    ]);
+    expect(store.pendingRegenAlt()).toStrictEqual({
+      alternatives: [{
+        content: "looking\nfound it", images: [lamp], content_blocks: [thought, text("looking"), text("found it")],
+        timestamp: "2026-08-27T00:02:00Z", provider_key: "anthropic", model: "claude-lamp", version: "mv_found", attempt: "at_found",
+      }],
+    });
+  });
+
+  test("the reply as it stands takes the place of the alternative it shows, or of the last one when it doesn't say", async () => {
+    const shown = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("x now")], { alternatives: [option("x"), option("y")], alt_index: 0 })]);
+    expect(shown.store.pendingRegenAlt()?.alternatives.map((alt) => alt.content)).toEqual(["x now", "y"]);
+    const unsaid = await appended([raw("q", "user", [text("go")]), raw("a", "assistant", [text("latest")], { alternatives: [option("x"), option("y")] })]);
+    expect(unsaid.store.pendingRegenAlt()?.alternatives.map((alt) => alt.content)).toEqual(["x", "latest"]);
+  });
+
+  test("a reply that called no tools drops its blank text, and before any reply there is nothing to regenerate", async () => {
+    const { store } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("hi"), text("  ")])]);
+    expect(store.pendingRegenAlt()?.alternatives.map((alt) => alt.content_blocks)).toEqual([[text("hi")]]);
+    expect((await storeWith([message("q", "user", [text("go")])])).store.pendingRegenAlt()).toBeUndefined();
+  });
+
+  test("a reply kept only as words, with no text blocks, becomes an alternative of those words, and a blank one stays empty", async () => {
+    const worded = await appended([raw("q", "user", [text("go")]), raw("a", "assistant", [], { content: "said aloud" })]);
+    expect(worded.store.pendingRegenAlt()?.alternatives.map((alt) => [alt.content, alt.content_blocks])).toEqual([["said aloud", [text("said aloud")]]]);
+    const blank = await appended([raw("q", "user", [text("go")]), raw("a", "assistant", [], { content: "   " })]);
+    expect(blank.store.pendingRegenAlt()?.alternatives.map((alt) => [alt.content, alt.content_blocks])).toEqual([["", []]]);
+  });
+});
+
+describe("attaching a regenerated reply to its alternatives", () => {
+  test("the newest reply takes the earlier alternatives and, last and shown, the whole new reply", () => {
+    const generated = [
+      raw("q", "user", [text("go")]),
+      raw("a1", "assistant", [text("looking"), use("t1")]),
+      raw("r1", "user", [result("t1")]),
+      raw("a2", "assistant", [text("done")]),
+    ];
+    MessageStore.attachGeneratedAlt(generated, [option("before")]);
+    const [, first, , last] = generated;
+    expect([last?.alt_index, last?.alt_count, last?.alternatives?.map((alt) => alt.content)]).toEqual([1, 2, ["before", "looking\ndone"]]);
+    expect(first).not.toHaveProperty("alternatives");
+  });
+
+  test("a conversation with no reply yet is left as it is", () => {
+    const generated = [raw("q", "user", [text("go")])];
+    MessageStore.attachGeneratedAlt(generated, [option("before")]);
+    expect(generated).toEqual([raw("q", "user", [text("go")])]);
+  });
+});
+
+describe("choosing an alternative", () => {
+  const T2 = "2026-08-27T00:02:00Z";
+  const toolLoop = (): Message[] => [
+    message("q", "user", [text("go")]),
+    message("a1", "assistant", [use("t1")]),
+    message("r1", "user", [result("t1")]),
+    message("a2", "assistant", [text("first")], {
+      timestamp: T2, provider_key: "anthropic", model: "claude-lamp", origin: "assistant_reply", alt_index: 0,
+      alternatives: [option("first", { provider_key: "openai", model: "gpt", version: "mv_first", attempt: "at_first" }), option("second", { timestamp: "" })],
+    }),
+  ];
+
+  test("choosing another alternative of the newest reply puts it in place of the whole reply, with a version of its own and the reply's details where it has none", async () => {
+    const { store, path } = await storeWith(toolLoop());
+    expect(await store.selectAlt("a2", 1)).toEqual({ msg_id: "a2", alt_index: 1, alt_count: 2, content: "second" });
+    expect(ids(store.messages())).toEqual(["q", "a2"]);
+    const second = required(store.messages()[1]);
+    expect([second.content, second.content_blocks, second.alt_index, second.alt_count, second.provider_key, second.model, second.origin, second.timestamp])
+      .toEqual(["second", [text("second")], 1, 2, "anthropic", "claude-lamp", "assistant_reply", T2]);
+    expect(second.version).toStartWith("mv_");
+    expect(second.alternatives?.[1]?.version).toBe(second.version);
+    expect(second).not.toHaveProperty("attempt");
+    expect(await reloaded(path)).toEqual(store.messages());
+    expect(backups(path)).toHaveLength(1);
+
+    expect((await store.selectAlt("a2", 0)).content).toBe("first");
+    const first = required(store.messages()[1]);
+    expect([first.provider_key, first.model, first.timestamp, first.version, first.attempt]).toEqual(["openai", "gpt", "2026-08-27T00:01:00Z", "mv_first", "at_first"]);
+  });
+
+  test("choosing an alternative of an earlier reply changes only that reply", async () => {
+    const { store } = await storeWith([
+      message("q1", "user", [text("go")]),
+      message("a1", "assistant", [text("y")], { alternatives: [option("x"), option("y")], alt_index: 1 }),
+      message("q2", "user", [text("again")]),
+      message("a2", "assistant", [text("hi")]),
+    ]);
+    expect(await store.selectAlt("a1", 0)).toEqual({ msg_id: "a1", alt_index: 0, alt_count: 2, content: "x" });
+    expect(store.messages().map((m) => m.content)).toEqual(["go", "x", "again", "hi"]);
+  });
+
+  test("choosing the alternative already shown changes nothing, and a reply that doesn't say which it shows is showing its first", async () => {
+    const { store, path } = await storeWith(toolLoop());
+    const before = store.messages();
+    expect(await store.selectAlt("a2", 0)).toEqual({ msg_id: "a2", alt_index: 0, alt_count: 2, content: "first" });
+    expect(store.messages()).toBe(before);
+    expect(backups(path)).toEqual([]);
+
+    const unsaid = await appended([raw("q", "user", [text("go")]), raw("a", "assistant", [text("shown now")], { alternatives: [option("x"), option("y")] })]);
+    expect(await unsaid.store.selectAlt("a", 0)).toEqual({ msg_id: "a", alt_index: 0, alt_count: 2, content: "a" });
+  });
+
+  test("an alternative that isn't there is refused, naming its place and how many there are", async () => {
+    const { store } = await storeWith(toolLoop());
+    const refusal = async (msgId: string, index: number): Promise<unknown> => await rejectionOf(store.selectAlt(msgId, index));
+    const past = await refusal("a2", 2);
+    expect(past).toBeInstanceOf(InvalidAlt);
+    expect(String(past)).toBe("InvalidAlt: alternate index 3 out of range (message has 2 alternate response(s))");
+    expect(String(await refusal("a2", -1))).toBe("InvalidAlt: alternate index 0 out of range (message has 2 alternate response(s))");
+    expect(String(await refusal("q", 0))).toBe("InvalidAlt: message q has no alternate responses");
+    expect(await refusal("gone", 0)).toBeInstanceOf(MessageNotFound);
+
+    const claimsMore = await appended([raw("q", "user", [text("go")]), raw("a", "assistant", [text("y")], { alternatives: [option("x"), option("y")], alt_index: 2 })]);
+    expect(String(await rejectionOf(claimsMore.store.selectAlt("a", 2)))).toBe("InvalidAlt: alternate index 3 out of range (message has 2 alternate response(s))");
+  });
+});
+
+describe("reading a tool result's words", () => {
+  test("a result given as blocks is read from its text, in a message and in its stored alternatives alike", () => {
+    const picture: ContentBlock = { type: "image", source: { type: "base64", media_type: "image/png", data: "aGVsbG8=" } };
+    const read = normalizeMessage({
+      msg_id: "a", role: "assistant", content: "", images: [], timestamp: "2026-08-27T00:00:00Z",
+      content_blocks: [{ type: "tool_result", tool_use_id: "t1", content: [text("first"), picture, text("second")] }],
+      alternatives: [{ content: "", images: [], content_blocks: [result("t1", "  kept  ")], timestamp: "2026-08-27T00:00:00Z" }],
+    });
+    expect([read.content, read.alternatives?.[0]?.content]).toEqual(["first\nsecond", "kept"]);
   });
 });
