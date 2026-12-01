@@ -79,6 +79,8 @@ test("subscription providers are the ones last set, with a character's own list 
 
 test("a NanoGPT subscription covers a model only while it is active, in good standing and fresh", () => {
   const fresh: NanoGptSubscriptionState = { version: 1, fetched_at: new Date(T - MINUTE).toISOString(), active: true, state: "active" };
+  setNanoGptSubscription(["covered"], undefined);
+  expect(isSubscriptionCall("nanogpt", "covered", T)).toBe(false);
   setNanoGptSubscription(["covered"], fresh);
   expect(isSubscriptionCall("nanogpt", "covered", T)).toBe(true);
   expect(isSubscriptionCall("nanogpt", "other", T)).toBe(false);
@@ -150,8 +152,10 @@ test("opening a database without the calls table is refused, and the database is
   other.close();
   const openFiles = (): number => readdirSync("/dev/fd").length;
   const before = openFiles();
-  expect(() => Ledger.open(path)).toThrow(`${path} has no 'calls' table — the daemon owns the schema and creates it`);
-  expect(openFiles()).toBeLessThanOrEqual(before);
+  for (let attempt = 0; attempt < 20; attempt++) {
+    expect(() => Ledger.open(path)).toThrow(`${path} has no 'calls' table — the daemon owns the schema and creates it`);
+  }
+  expect(openFiles() - before).toBeLessThan(10);
 });
 
 test("an Anthropic cache counts as warm for an hour by default, or for the TTL the ledger is given", () => {
