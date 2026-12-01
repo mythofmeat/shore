@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { Message } from "../src/engine/types.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { insertEvent, withStorage } from "../src/storage/store.ts";
 import { appendSubagentTrace, readSubagentTraces } from "../src/tools/subagent_trace.ts";
@@ -23,7 +24,7 @@ async function character(): Promise<{ dir: string; store: (...contents: string[]
 
 test("a sub-agent's trace is read back as it was kept, with the time it was kept at when it gave none", async () => {
   const { dir } = await character();
-  const messages = [{ msg_id: "u1", role: "user" as const, content: "look", images: [], timestamp: "2026-12-02T10:00:00Z" }];
+  const messages: Message[] = [{ msg_id: "u1", role: "user", content: "look", images: [], content_blocks: [{ type: "text", text: "look" }], timestamp: "2026-12-02T10:00:00Z" }];
   await appendSubagentTrace(dir, { subagent: "scout", parent_tool_use_id: "p1", rid: "r1", model: "m", messages, messages_expired: true, result: "found it", error: "late" }, () => new Date("2026-12-02T10:00:00Z"));
   const [trace] = await readSubagentTraces(dir);
   expect(trace).toStrictEqual({ ts: trace?.ts ?? "", subagent: "scout", parent_tool_use_id: "p1", rid: "r1", model: "m", messages, messages_expired: true, result: "found it", error: "late" });
