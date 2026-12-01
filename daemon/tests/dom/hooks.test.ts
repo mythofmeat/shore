@@ -167,15 +167,18 @@ describe("stored settings changed from outside the page", () => {
     expect(heard).toBe(2);
   });
 
-  test("a written setting is passed to whoever follows writes, even when the browser refuses to store it", async () => {
+  test("a written setting is passed to whoever follows writes, even when the browser refuses to store it, and to whoever followed before once they stop", async () => {
     const { followStoredWrites, writeStored } = await import("../../src/browser/stored.ts");
+    const before: string[][] = [];
     const seen: string[][] = [];
-    followStoredWrites((key, value) => { seen.push([key, value]); });
-    restores.push(() => { followStoredWrites(() => {}); });
+    restores.push(followStoredWrites((key, value) => { before.push([key, value]); }));
+    const stop = followStoredWrites((key, value) => { seen.push([key, value]); });
     writeStored("shore.x", "1");
     restores.push(blockStorage());
     writeStored("shore.y", "2");
-    expect(seen).toEqual([["shore.x", "1"], ["shore.y", "2"]]);
+    stop();
+    writeStored("shore.z", "3");
+    expect([seen, before]).toEqual([[["shore.x", "1"], ["shore.y", "2"]], [["shore.z", "3"]]]);
   });
 });
 
