@@ -189,7 +189,6 @@ export class MatrixBot {
       await new Promise<void>((resolve) => {
         this.#wake = resolve;
       });
-      this.#wake = null;
     }
   }
 
@@ -377,7 +376,7 @@ export async function readMediaResponse(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      void reader.cancel();
+      reader.cancel().catch(() => undefined);
       reject(
         new MediaDownloadError(
           "timed_out",

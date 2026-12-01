@@ -106,7 +106,7 @@ async function deliver(homeserver: FakeHomeserver, rooms: SyncRooms): Promise<vo
 }
 
 
-function message(body: string, eventId: string, sender = HUMAN): Record<string, unknown> {
+function chat(body: string, eventId: string, sender = HUMAN): Record<string, unknown> {
   return {
     type: "m.room.message",
     event_id: eventId,
@@ -304,6 +304,17 @@ describe("a running bot", () => {
     expect(warned()).toEqual([]);
   });
 
+  test("stopping while a sync is being taken in is not a fault either", async () => {
+    const homeserver = await fakeHomeserver();
+    const bot = await startedAt(homeserver);
+    const heard = bot.events().next().then(() => bot.stop());
+    homeserver.sync(inRoom(ROOM, chat("last words", "$last")));
+    await within(heard, "the message arriving");
+    await nextTurn();
+    await nextTurn();
+    expect([await Promise.race([bot.faulted, Promise.resolve("no fault")]), warned()]).toEqual(["no fault", []]);
+  });
+
   test("a stopped bot leaves no timer behind to keep the process alive", async () => {
     const homeserver = await fakeHomeserver();
     jest.useFakeTimers();
@@ -338,9 +349,9 @@ describe("hearing rooms", () => {
       inRoom(
         ROOM,
         { type: "m.room.topic", event_id: "$topic", sender: HUMAN, origin_server_ts: 1, state_key: "", content: { topic: "t" } },
-        message("hello", "$one"),
-        message("from the bot", "$own", BOT),
-        message("again", "$two"),
+        chat("hello", "$one"),
+        chat("from the bot", "$own", BOT),
+        chat("again", "$two"),
       ),
     );
     const events: MatrixEvent[] = [];
@@ -356,7 +367,7 @@ describe("hearing rooms", () => {
     const bot = await startedAt(homeserver);
     const next = bot.events().next();
     const arrived = settled(next);
-    await deliver(homeserver, inRoom(ROOM, message("wake up", "$wake")));
+    await deliver(homeserver, inRoom(ROOM, chat("wake up", "$wake")));
     await until(() => arrived(), "the reader waking", 1_000);
     expect((await next).value).toMatchObject({ text: "wake up" });
   });
@@ -364,7 +375,7 @@ describe("hearing rooms", () => {
   test("events heard before a stop are still handed over, then the events end", async () => {
     const homeserver = await fakeHomeserver();
     const bot = await startedAt(homeserver);
-    await deliver(homeserver, inRoom(ROOM, message("one", "$1"), message("two", "$2")));
+    await deliver(homeserver, inRoom(ROOM, chat("one", "$1"), chat("two", "$2")));
     bot.stop();
     const texts: string[] = [];
     for await (const event of bot.events()) if (event.kind === "message") texts.push(event.text);
@@ -572,6 +583,7 @@ describe("profiles and rooms", () => {
     await bot.setProfile("Ada");
     expect(homeserver.asked("POST", "/_matrix/media/v3/upload")).toEqual([]);
     expect(homeserver.asked("PUT", `${CLIENT}/profile/`).map((r) => r.json)).toEqual([{ displayname: "Ada" }]);
+    expect(warned()).toEqual([]);
   });
 
   test("a profile the homeserver refuses is reported, and the avatar is still tried", async () => {
@@ -804,6 +816,24 @@ describe("reading a media body", () => {
     expect(cancelled()).toBe(true);
   });
 
+  test("a body that fails just as its deadline passes still times out, and leaves nothing unhandled", async () => {
+    jest.useFakeTimers();
+    let fail: (error: Error) => void = () => {};
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          fail = (error) => controller.error(error);
+        },
+        pull: () => new Promise<void>(() => {}),
+      }),
+    );
+    const reading = readMediaResponse(response, 100, 1_000);
+    fail(new Error("connection reset"));
+    jest.advanceTimersByTime(1_000);
+    expect(await rejectionOf(within(reading, "the read giving up"))).toMatchObject({ reason: "timed_out" });
+    await nextTurn();
+  });
+
   test("a body read in time leaves no deadline running", async () => {
     jest.useFakeTimers();
     const { response } = streamed([new Uint8Array([1])]);
@@ -875,7 +905,7 @@ class FakeClient {
   }
 
   emit(state: SyncState, data?: SyncStateData): void {
-    for (const listener of [...this.#listeners]) listener(state, null, data);
+    for (const listener of this.#listeners) listener(state, null, data);
   }
 
   asClient(): MatrixClient {
@@ -883,8 +913,8 @@ class FakeClient {
   }
 }
 
-function matrixError(errcode: unknown, message = "refused"): SyncStateData {
-  return { error: Object.assign(new Error(message), { errcode }) } as SyncStateData;
+function matrixError(errcode: unknown, error = "refused"): SyncStateData {
+  return { error: Object.assign(new Error(error), { errcode }) };
 }
 
 describe("waiting for the first sync", () => {
@@ -994,7 +1024,7 @@ describe("watching a sync that has started", () => {
   test("the sdk's own reconnecting is left alone, so a blip does not restart the bridge", () => {
     const { client, faults } = watched();
     client.emit(SyncState.Reconnecting);
-    client.emit(SyncState.Error, { error: new Error("connection reset") } as SyncStateData);
+    client.emit(SyncState.Error, { error: new Error("connection reset") });
     client.emit(SyncState.Error, matrixError("M_LIMIT_EXCEEDED"));
     client.emit(SyncState.Error, matrixError(429));
     client.emit(SyncState.Error);

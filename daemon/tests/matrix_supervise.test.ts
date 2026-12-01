@@ -76,7 +76,10 @@ function supervise(
   return { bridge, logins, bots, warnings, retries: () => [...retryWaits] };
 }
 
-const unreachable = (): Promise<FakeMatrixBot> => Promise.reject(new Error("ECONNREFUSED"));
+const unreachable = async (): Promise<FakeMatrixBot> => {
+  await nextTurn();
+  throw new Error("ECONNREFUSED");
+};
 
 const healthy = (): Promise<FakeMatrixBot> => Promise.resolve(new FakeMatrixBot());
 

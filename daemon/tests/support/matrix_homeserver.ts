@@ -53,7 +53,7 @@ export class FakeHomeserver {
         authorization: incoming.headers.authorization,
         contentType,
         body,
-        json: contentType === "application/json" ? JSON.parse(new TextDecoder().decode(body)) : undefined,
+        json: contentType === "application/json" ? (JSON.parse(new TextDecoder().decode(body)) as unknown) : undefined,
         get answered() {
           return outgoing.writableEnded;
         },
@@ -191,7 +191,9 @@ export async function fakeHomeserver(): Promise<FakeHomeserver> {
 }
 
 export function nextTurn(): Promise<void> {
-  return new Promise<void>((resolve) => setImmediate(resolve));
+  return new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
 }
 
 export async function turnsUntil(holds: () => boolean, what: string, hangGuardMs = 2_000): Promise<void> {
