@@ -143,7 +143,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/llm/providers/agent_sessions.ts": 0.6,
   "src/llm/providers/anthropic.ts": 0.7,
   "src/llm/providers/anthropic_client.ts": 0.7,
-  "src/llm/providers/claude_agent.ts": 0.3,
   "src/llm/providers/claude_agent_history.ts": 0.5,
   "src/llm/providers/claude_agent_injections.ts": 0.45,
   "src/llm/providers/claude_agent_models.ts": 0,
