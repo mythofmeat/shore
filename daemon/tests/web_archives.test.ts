@@ -8,7 +8,7 @@ import { required } from "../src/util/required.ts";
 import { Server } from "../src/swp/server.ts";
 import { ArchiveTransferError, ArchiveTransfers } from "../src/web/archives.ts";
 import { type WebSession } from "../src/web/auth.ts";
-import { archiveFixture, exportOutput, owner, upload } from "./support/archive_transfers.ts";
+import { archiveFixture, exportOutput, owner, startWhenFree, upload } from "./support/archive_transfers.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { until } from "./support/until.ts";
 
@@ -439,16 +439,16 @@ test("a finished transfer holds only its own bytes against what may be kept: an 
   await exporting.finish(await exporting.next(), "completed", bytes(4));
   await until(() => exporting.transfers.get(a.session, info.id).downloadable, "the export to be ready");
 
-  const imported = await archiveFixture(cleanups, { uploadBytes: 16, totalBytes: 16 }); const b = owner();
+  const imported = await archiveFixture(cleanups, { uploadBytes: 16, totalBytes: 32 }); const b = owner();
   const kept = await imported.transfers.upload(b.session, upload("x"));
   imported.transfers.import(b.session, kept.id);
   await imported.finish(await imported.next());
-  await until(() => imported.transfers.get(b.session, kept.id).phase === "imported", "the import to finish");
+  await startWhenFree(() => imported.transfers.export(b.session, "ada"));
 
-  const failed = await archiveFixture(cleanups, { uploadBytes: 16, totalBytes: 16 }); const c = owner();
-  const refused = failed.transfers.export(c.session, "ada");
+  const failed = await archiveFixture(cleanups, { uploadBytes: 16, totalBytes: 32 }); const c = owner();
+  failed.transfers.export(c.session, "ada");
   await failed.finish(await failed.next(), "failed");
-  await until(() => failed.transfers.get(c.session, refused.id).phase === "failed", "the export to fail");
+  await startWhenFree(() => failed.transfers.export(c.session, "ada"));
 
   expect([
     await refusal(exporting.transfers.upload(a.session, upload("x"))),
@@ -462,12 +462,13 @@ test("an import clears its folder away once it is in, and still counts as import
   const imported: unknown[] = [];
   for (const gone of [false, true]) {
     const kept = await f.transfers.upload(a.session, upload());
-    f.transfers.import(a.session, kept.id);
+    await startWhenFree(() => f.transfers.import(a.session, kept.id));
     const route = await f.next();
     const folder = dirname(parseOperationInput("import_character", route.cmd.args).archive);
     if (gone) await rm(folder, { recursive: true });
     await f.finish(route);
-    await until(() => f.transfers.get(a.session, kept.id).phase !== "importing", "the import to finish");
+    await startWhenFree(() => f.transfers.export(a.session, "ada"));
+    await f.finish(await f.next());
     imported.push([f.transfers.get(a.session, kept.id).phase, await stat(folder).then(() => "kept", () => "cleared")]);
   }
   expect(imported).toEqual([["imported", "cleared"], ["imported", "cleared"]]);
@@ -478,10 +479,9 @@ test("an export bigger than a download may be fails with its folder cleared and 
   const big = f.transfers.export(a.session, "ada");
   const route = await f.next();
   await f.finish(route, "completed", bytes(17));
-  await until(() => f.transfers.get(a.session, big.id).phase !== "exporting", "the export to settle");
+  const long = await startWhenFree(() => f.transfers.export(a.session, "ada"));
   const { phase, error, result } = f.transfers.get(a.session, big.id);
   expect([phase, error, result, await stat(dirname(exportOutput(route))).then(() => "kept", () => "cleared")]).toEqual(["failed", "Export exceeds the browser download size limit", undefined, "cleared"]);
-  const long = f.transfers.export(a.session, "ada");
   const refused = await f.next();
   await f.server.sessionRouter.sendToSession(refused.meta.session.sessionId, { type: "request_finished", rid: required(refused.meta.rid), outcome: "failed", error: { code: "invalid_request", message: "x".repeat(5000) } });
   await until(() => f.transfers.get(a.session, long.id).phase !== "exporting", "the export to fail");

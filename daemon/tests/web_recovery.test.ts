@@ -13,7 +13,7 @@ import { WebSessions } from "../src/web/auth.ts";
 import { WebRecovery, type WebRecoveryOptions } from "../src/web/recovery.ts";
 import { RequestHistory } from "../src/web/requests.ts";
 import { required } from "../src/util/required.ts";
-import { archiveFixture, upload } from "./support/archive_transfers.ts";
+import { archiveFixture, startWhenFree, upload } from "./support/archive_transfers.ts";
 import { until } from "./support/until.ts";
 
 const origin = "http://127.0.0.1:7430";
@@ -273,7 +273,7 @@ test("an export and an import are written down as they go, through to ready, imp
   await f.finish(await f.next());
   await until(() => f.transfers.get(session, kept.id).phase === "imported", "the import to finish");
   phases.push(written(kept.id));
-  const failing = f.transfers.export(session, "bo");
+  const failing = await startWhenFree(() => f.transfers.export(session, "bo"));
   await f.finish(await f.next(), "failed");
   await until(() => f.transfers.get(session, failing.id).phase === "failed", "the export to fail");
   phases.push(written(failing.id));
