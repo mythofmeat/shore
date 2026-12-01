@@ -99,9 +99,9 @@ describe("character archives", () => {
   });
 
   test.each([
-    { bytes: 8, entries: 100, message: "processing limits" },
-    { bytes: 1024 * 1024, entries: 1, message: "processing limits" },
-    { bytes: 4096, entries: 100, message: "Database snapshot" },
+    { bytes: 8, entries: 100, message: "The character is too big to export through the browser" },
+    { bytes: 1024 * 1024, entries: 1, message: "The character is too big to export through the browser" },
+    { bytes: 4096, entries: 100, message: "The character's database is too big" },
   ])("browser export budget $bytes bytes/$entries entries rejects before publishing an archive", async (limits) => {
     const source = await root("limited-export"); await seedCharacter(source, "ada", "preserve source");
     const output = join(source.runtime, "limited.tar");
@@ -111,7 +111,7 @@ describe("character archives", () => {
   });
 
   test.each([
-    { bytes: 128, entries: 100, message: "browser processing limit" },
+    { bytes: 128, entries: 100, message: "too big to import through the browser" },
     { bytes: 1024 * 1024, entries: 1, message: "too many files" },
   ])("browser import budget $bytes bytes/$entries entries rejects before installing data", async (limits) => {
     const source = await root("limited-source"); await seedCharacter(source, "ada", "archive history");
@@ -130,7 +130,7 @@ describe("character archives", () => {
     await symlink("SOUL.md", join(source.workspace as string, "ada", "linked.md"));
     const output = join(source.runtime, "ada.tar");
     const limits = { bytes: 1024 * 1024, entries: 100 };
-    expect(await outcomeOf(exportCharacter({ ...context(source, new Set(["ada"])), limits }, { character: "ada", output }))).toThrow("regular files and directories");
+    expect(await outcomeOf(exportCharacter({ ...context(source, new Set(["ada"])), limits }, { character: "ada", output }))).toThrow("only regular files and folders");
     await exportCharacter(context(source, new Set(["ada"])), { character: "ada", output });
     const target = await root("link-target");
     expect(await outcomeOf(importCharacter({ ...context(target, new Set()), limits }, { archive: output }))).toThrow("unsupported entries");
@@ -158,7 +158,7 @@ describe("character archives", () => {
     const first = await readFile(output);
     expect(first.subarray(257, 262).toString()).toBe("ustar");
     expect(await outcomeOf(exportCharacter(context(source, new Set(["ada", "bea"])), { character: "ada", output })))
-      .toThrow("Refusing to overwrite existing archive");
+      .toThrow("Refusing to overwrite an existing file");
     expect(await readFile(output)).toEqual(first);
     expect(await outcomeOf(exportCharacter(context(source, new Set(["ada", "bea"])), { character: "cy", output: join(source.runtime, "cy.tar") })))
       .toThrow("Character not found");
@@ -632,10 +632,10 @@ describe("archive checks", () => {
       return await outcomeOf(exportCharacter({ ...context(dirs, new Set(["ada"])), limits: { ...limits, temporaryDirectory } }, { character: "ada", output: join(temporaryDirectory, "ada.tar") }));
     };
     expect((await attempt({ entries, bytes: bytes + database }))()).toMatchObject({ character: "ada" });
-    expect(await attempt({ entries: entries - 1, bytes: bytes + database })).toThrow("Character exceeds browser archive processing limits");
-    expect(await attempt({ entries, bytes: bytes + database - 1 })).toThrow("Database snapshot exceeds the browser archive processing limit");
-    expect(await attempt({ entries, bytes })).toThrow("Database snapshot exceeds the browser archive processing limit");
-    expect(await attempt({ entries, bytes: bytes - 1 })).toThrow("Character exceeds browser archive processing limits");
+    expect(await attempt({ entries: entries - 1, bytes: bytes + database })).toThrow("The character is too big to export through the browser");
+    expect(await attempt({ entries, bytes: bytes + database - 1 })).toThrow("The character's database is too big to export through the browser");
+    expect(await attempt({ entries, bytes })).toThrow("The character's database is too big to export through the browser");
+    expect(await attempt({ entries, bytes: bytes - 1 })).toThrow("The character is too big to export through the browser");
   });
 
   test("a character whose config folder is gone by the time it is exported is refused with that folder named", async () => {
@@ -652,17 +652,17 @@ describe("archive checks", () => {
     const ctx = context(dirs, new Set());
     const manifest = (fields: Record<string, unknown>): string => JSON.stringify({ format: "shore-character", version: 2, character: "ada", source_data: "/srv/data", ...fields });
     const cases: Array<[Record<string, string>, string]> = [
-      [{ "workspace/notes.md": "x" }, "Not a readable Shore character archive: "],
-      [{ "manifest.json": "{not json" }, "Not a readable Shore character archive: "],
-      [{ "manifest.json": "[]" }, "Unsupported or malformed Shore character archive"],
-      [{ "manifest.json": manifest({ format: "other" }) }, "Unsupported or malformed Shore character archive"],
-      [{ "manifest.json": manifest({ version: 1 }) }, "Unsupported or malformed Shore character archive"],
-      [{ "manifest.json": manifest({ character: "a/b" }) }, "Archive has an invalid character name"],
-      [{ "manifest.json": manifest({ character: 5 }) }, "Archive has an invalid character name"],
-      [{ "manifest.json": manifest({}) }, "Archive has no workspace"],
-      [{ "manifest.json": manifest({}), "workspace/notes.md": "x" }, "Archive has no shore.db"],
-      [{ "manifest.json": manifest({ source_data: "relative" }), "workspace/notes.md": "x", "shore.db": "" }, "Archive has an invalid source data directory"],
-      [{ "manifest.json": manifest({ source_data: 7 }), "workspace/notes.md": "x", "shore.db": "" }, "Archive has an invalid source data directory"],
+      [{ "workspace/notes.md": "x" }, "Not a readable Shore character export: "],
+      [{ "manifest.json": "{not json" }, "Not a readable Shore character export: "],
+      [{ "manifest.json": "[]" }, "Unsupported or malformed Shore character export"],
+      [{ "manifest.json": manifest({ format: "other" }) }, "Unsupported or malformed Shore character export"],
+      [{ "manifest.json": manifest({ version: 1 }) }, "Unsupported or malformed Shore character export"],
+      [{ "manifest.json": manifest({ character: "a/b" }) }, "The export has an invalid character name"],
+      [{ "manifest.json": manifest({ character: 5 }) }, "The export has an invalid character name"],
+      [{ "manifest.json": manifest({}) }, "The export has no workspace"],
+      [{ "manifest.json": manifest({}), "workspace/notes.md": "x" }, "The export has no shore.db"],
+      [{ "manifest.json": manifest({ source_data: "relative" }), "workspace/notes.md": "x", "shore.db": "" }, "The export has an invalid source data directory"],
+      [{ "manifest.json": manifest({ source_data: 7 }), "workspace/notes.md": "x", "shore.db": "" }, "The export has an invalid source data directory"],
     ];
     for (const [files, refusal] of cases) {
       const failure = await outcomeOf(importCharacter(ctx, { archive: await packed(dirs, files) }));
@@ -682,7 +682,7 @@ describe("archive checks", () => {
       message = (error as Error).message;
     }
     expect(message).not.toBe("");
-    expect(message).not.toContain("Not a readable Shore character archive");
+    expect(message).not.toContain("Not a readable Shore character export");
   });
 
   test("browser limits allow an archive exactly at the entry and byte limits and refuse one entry or byte more", async () => {
@@ -696,8 +696,8 @@ describe("archive checks", () => {
       return await outcomeOf(importCharacter({ ...context(target, new Set()), limits: { ...limits, temporaryDirectory: target.runtime } }, { archive: output }));
     };
     expect((await attempt({ entries: count, bytes }))()).toMatchObject({ character: "ada", imported: true });
-    expect(await attempt({ entries: count - 1, bytes })).toThrow("Browser archive contains unsupported entries or too many files");
-    expect(await attempt({ entries: count, bytes: bytes - 1 })).toThrow("Archive expands beyond the browser processing limit");
+    expect(await attempt({ entries: count - 1, bytes })).toThrow("The export contains unsupported entries or too many files to import through the browser");
+    expect(await attempt({ entries: count, bytes: bytes - 1 })).toThrow("The export is too big to import through the browser");
   });
 
   test("export won't overwrite an archive, and import names an archive that isn't there", async () => {
@@ -705,10 +705,10 @@ describe("archive checks", () => {
     await seedCharacter(dirs, "ada", "x");
     const existing = join(dirs.runtime, "taken.tar");
     await writeFile(existing, "already here");
-    expect(await outcomeOf(exportCharacter(context(dirs, new Set(["ada"])), { character: "ada", output: existing }))).toThrow(`Refusing to overwrite existing archive: ${existing}`);
+    expect(await outcomeOf(exportCharacter(context(dirs, new Set(["ada"])), { character: "ada", output: existing }))).toThrow(`Refusing to overwrite an existing file: ${existing}`);
     expect(await readFile(existing, "utf8")).toBe("already here");
     const missing = join(dirs.runtime, "missing.tar");
-    expect(await outcomeOf(importCharacter(context(dirs, new Set()), { archive: missing }))).toThrow(`Archive not found: ${missing}`);
+    expect(await outcomeOf(importCharacter(context(dirs, new Set()), { archive: missing }))).toThrow(`Export not found: ${missing}`);
   });
 
   test("an imported character brings its pictures and an empty config folder, and a failed import takes them back out", async () => {
@@ -739,7 +739,7 @@ describe("export, import and delete edges", () => {
     await writeFile(output, "already here");
     let paused = 0;
     const ctx: ArchiveContext = { ...context(source, new Set(["ada"])), withSnapshot: async (run) => { paused += 1; return await run(); } };
-    expect(await outcomeOf(exportCharacter(ctx, { character: "ada", output }))).toThrow("Refusing to overwrite existing archive");
+    expect(await outcomeOf(exportCharacter(ctx, { character: "ada", output }))).toThrow("Refusing to overwrite an existing file");
     expect(paused).toBe(0);
   });
 
@@ -896,6 +896,6 @@ test("an archive transfer needs both the spool and the device it belongs to", as
   const dirs = await root("no-spool");
   const spool = new ArchiveSpool(join(dirs.cache, "archive-transfers"));
   for (const ctx of [context(dirs, new Set()), { ...context(dirs, new Set()), spool }, { ...context(dirs, new Set()), owner: "desktop" }]) {
-    expect(await outcomeOf(importArchive(ctx, { transfer: crypto.randomUUID() }))).toThrow("Archive transfers are unavailable here");
+    expect(await outcomeOf(importArchive(ctx, { transfer: crypto.randomUUID() }))).toThrow("Exports and imports through the browser are unavailable here");
   }
 });

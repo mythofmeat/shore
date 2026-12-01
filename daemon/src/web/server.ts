@@ -143,7 +143,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     }
     const transfer = /^\/api\/transfers\/([a-f0-9-]{36})$/.exec(url.pathname)?.[1];
     if (transfer !== undefined && request.method === "GET") {
-      if (options.transfers === undefined) return problem(503, "unavailable", "This daemon keeps no archive transfers");
+      if (options.transfers === undefined) return problem(503, "unavailable", "This daemon keeps no export or import transfers");
       let sent;
       try { sent = options.transfers.send(owner, transfer); } catch (error) { return commandRefusal(error); }
       holdOpen();
@@ -152,8 +152,8 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
       return new Response(sent.stream, { headers });
     }
     if (url.pathname === "/api/transfers" && request.method === "POST") {
-      if (options.transfers === undefined) return problem(503, "unavailable", "This daemon keeps no archive transfers");
-      if (request.headers.get("content-type") !== "application/octet-stream" || request.body === null) return refused("invalid_request", "Send the archive's bytes as application/octet-stream");
+      if (options.transfers === undefined) return problem(503, "unavailable", "This daemon keeps no export or import transfers");
+      if (request.headers.get("content-type") !== "application/octet-stream" || request.body === null) return refused("invalid_request", "Send the file's bytes as application/octet-stream");
       holdOpen();
       let received: WebTransfer;
       try { received = await options.transfers.receive(owner, request.body); } catch (error) { return commandRefusal(error); }
@@ -284,14 +284,14 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
             const body = await readSmallJson(request, WEB_LIMITS.loginBytes);
             if (!validWebArchiveExport(body)) return problem(400, "invalid_request", "Choose a character to export");
             result = archives.export(session, body.character);
-          } else if (id === undefined) return problem(404, "not_found", "Unknown archive transfer endpoint");
+          } else if (id === undefined) return problem(404, "not_found", "Unknown export or import endpoint");
           else result = action === "status" ? archives.get(session, id) : archives.import(session, id);
           const info = checked(validWebArchiveInfo, result, "archive transfer response");
           return Response.json(info, { status: info.phase === "importing" || info.phase === "exporting" ? 202 : 200, headers: securityHeaders() });
         } catch (error) {
           if (error instanceof WebBodyTooLarge) return problem(413, "invalid_request", error.message);
           if (error instanceof ArchiveTransferError) return statusProblem(error.status, error.message);
-          return problem(400, "invalid_request", "Archive transfer could not be completed");
+          return problem(400, "invalid_request", "The export or import could not be completed");
         }
       }
       if (url.pathname === "/api/preferences/list" && request.method === "POST") return Response.json(preferences.list(), { headers: securityHeaders() });

@@ -497,9 +497,9 @@ test("a transfer is gone for its owner the moment their sign-in ends", async () 
       return e instanceof ArchiveTransferError ? [e.status, e.message] : e;
     }
   };
-  expect(missing(owner().session)).toEqual([404, "Archive transfer is missing or expired"]);
+  expect(missing(owner().session)).toEqual([404, "The transfer is missing or expired"]);
   a.controller.abort();
-  expect(missing(a.session)).toEqual([404, "Archive transfer is missing or expired"]);
+  expect(missing(a.session)).toEqual([404, "The transfer is missing or expired"]);
   expect(f.transfers.list(a.session).archives).toEqual([]);
 });
 
@@ -513,7 +513,7 @@ test("download refuses substituted links and changed files and releases its down
   await rm(path); await symlink(target, path);
   expect(await outcomeOf(f.transfers.download(a.session, info.id, upload()))).toThrow();
   await rm(path); await writeFile(path, "changed");
-  expect(await outcomeOf(f.transfers.download(a.session, info.id, upload()))).toThrow("Archive changed");
+  expect(await outcomeOf(f.transfers.download(a.session, info.id, upload()))).toThrow("The export changed");
   await writeFile(path, "download archive"); await chmod(path, 0o600);
   expect(await (await f.transfers.download(a.session, info.id, upload())).text()).toBe("download archive");
 });
@@ -523,8 +523,8 @@ test("uploads enforce declared and streamed byte limits, valid filenames, conten
   for (const request of [upload("", {}), upload("short", { "content-length": "10" }), upload("x", { "content-type": "text/plain" }), upload("x", { "x-shore-filename": "%ZZ" }), upload("x", { "x-shore-filename": "%00bad" })]) {
     expect(await outcomeOf(f.transfers.upload(a.session, request))).toThrow();
   }
-  expect(await outcomeOf(f.transfers.upload(a.session, upload("x", { "content-length": "17" })))).toThrow("size limit");
-  expect(await outcomeOf(f.transfers.upload(a.session, upload(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(10)); controller.enqueue(new Uint8Array(7)); controller.close(); } }))))).toThrow("size limit");
+  expect(await outcomeOf(f.transfers.upload(a.session, upload("x", { "content-length": "17" })))).toThrow("bigger than an upload can be");
+  expect(await outcomeOf(f.transfers.upload(a.session, upload(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(10)); controller.enqueue(new Uint8Array(7)); controller.close(); } }))))).toThrow("bigger than an upload can be");
   await until(() => f.transfers.list(a.session).archives.length === 0, "the archive transfer to settle");
   expect(f.server.sessionRouter.sessions()).toHaveLength(0);
 });
@@ -594,16 +594,16 @@ test("an archive goes the whole way over HTTP: exported, downloaded, removed, wi
   const removed = await post(`/archives/${uploaded.id}/remove`, cookie);
   expect([removed.status, await removed.text()]).toEqual([204, ""]);
   const refusals: [Response, number, string, string][] = [
-    [await post(`/archives/${uploaded.id}/status`, cookie), 404, "not_found", "Archive transfer is missing or expired"],
-    [await post(`/archives/${uploaded.id}/sideways`, cookie), 404, "not_found", "Unknown archive transfer endpoint"],
-    [await post("/archives", cookie, "x".repeat(8193), { "content-type": "application/octet-stream" }), 413, "invalid_request", "Archive exceeds the upload size limit"],
+    [await post(`/archives/${uploaded.id}/status`, cookie), 404, "not_found", "The transfer is missing or expired"],
+    [await post(`/archives/${uploaded.id}/sideways`, cookie), 404, "not_found", "Unknown export or import endpoint"],
+    [await post("/archives", cookie, "x".repeat(8193), { "content-type": "application/octet-stream" }), 413, "invalid_request", "The file is bigger than an upload can be"],
     [await post("/archives/export", cookie, JSON.stringify({ character: "x".repeat(5000) })), 413, "invalid_request", "Request body is too large"],
   ];
   for (const [answer, status, problemCode, message] of refusals) expect([answer.status, await answer.json()]).toEqual([status, { code: problemCode, message }]);
   const broken = spyOn(ArchiveTransfers.prototype, "list").mockImplementation(() => { throw new Error("the records are gone"); });
   try {
     const failed = await post("/archives/list", cookie);
-    expect([failed.status, await failed.json()]).toEqual([400, { code: "invalid_request", message: "Archive transfer could not be completed" }]);
+    expect([failed.status, await failed.json()]).toEqual([400, { code: "invalid_request", message: "The export or import could not be completed" }]);
   } finally { broken.mockRestore(); }
 });
 
@@ -690,10 +690,10 @@ test("an archive whose outcome the daemon can't vouch for says so, and one the d
   }
   expect(outcomes).toEqual([
     ["failed", "failed", "Refusing to overwrite existing character"],
-    ["cancelled", "uncertain", "Archive outcome could not be confirmed; inspect the character list before trying again"],
-    ["missing", "uncertain", "Archive outcome could not be confirmed; inspect the character list before trying again"],
-    ["duplicate", "uncertain", "Unexpected archive response"],
-    ["wrong-name", "uncertain", "Unexpected archive response"],
+    ["cancelled", "uncertain", "The outcome could not be confirmed; look at the character list before trying again"],
+    ["missing", "uncertain", "The outcome could not be confirmed; look at the character list before trying again"],
+    ["duplicate", "uncertain", "Unexpected export or import response"],
+    ["wrong-name", "uncertain", "Unexpected export or import response"],
   ]);
 });
 
@@ -1331,7 +1331,7 @@ describe("a request that fails inside the daemon", () => {
       await fetch(`${f.web.address}/api/transfers/${crypto.randomUUID()}`, { headers: { authorization: `Bearer ${TOKEN}` } }),
       await fetch(`${f.web.address}/api/transfers`, { method: "POST", body: "x", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/octet-stream" } }),
     ];
-    for (const answer of transfers) expect([answer.status, await answer.json()]).toEqual([503, { code: "unavailable", message: "This daemon keeps no archive transfers" }]);
+    for (const answer of transfers) expect([answer.status, await answer.json()]).toEqual([503, { code: "unavailable", message: "This daemon keeps no export or import transfers" }]);
   });
 });
 

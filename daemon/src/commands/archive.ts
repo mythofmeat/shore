@@ -98,8 +98,8 @@ export async function exportCharacter(ctx: ArchiveContext, args: Args): Promise<
     return { ...exported(character, entry.file, bytes), transfer: entry.id };
   }
   const output = requiredAbsolutePath(args["output"], "output");
-  if (await exists(output)) throw invalidRequest(`Refusing to overwrite existing archive: ${output}`);
-  if (!await exists(dirname(output))) throw invalidRequest(`Archive directory does not exist on the daemon host: ${dirname(output)}`);
+  if (await exists(output)) throw invalidRequest(`Refusing to overwrite an existing file: ${output}`);
+  if (!await exists(dirname(output))) throw invalidRequest(`The folder for the export does not exist on the daemon host: ${dirname(output)}`);
   return exported(character, output, await writeCharacterArchive(ctx, character, output, ctx.limits?.temporaryDirectory ?? tmpdir()));
 }
 
@@ -139,7 +139,7 @@ async function writeCharacterArchive(ctx: ArchiveContext, character: string, out
       await link(temporaryOutput, output);
     } catch (error) {
       if (await exists(output)) {
-        throw invalidRequest(`Refusing to overwrite existing archive: ${output}`);
+        throw invalidRequest(`Refusing to overwrite an existing file: ${output}`);
       }
       throw error;
     }
@@ -197,7 +197,7 @@ async function spooled(ctx: ArchiveContext, write: (entry: SpoolEntry) => Promis
 }
 
 function transfers(ctx: ArchiveContext): { spool: ArchiveSpool; owner: string } {
-  if (ctx.spool === undefined || ctx.owner === undefined) throw internalError("Archive transfers are unavailable here");
+  if (ctx.spool === undefined || ctx.owner === undefined) throw internalError("Exports and imports through the browser are unavailable here");
   return { spool: ctx.spool, owner: ctx.owner };
 }
 
@@ -235,7 +235,7 @@ async function restoreBackup(ctx: ArchiveContext, stage: string, manifest: Backu
   return await restoreCharacters(ctx, manifest.characters, scratch, restored, kept, async (name, inner) => {
     await extractArchive(await backedUpArchive(stage, name), inner, ctx.limits);
     const { character } = await readManifest(inner);
-    if (character !== name) throw invalidRequest(`The backup lists ${name}, but its archive holds ${character}`);
+    if (character !== name) throw invalidRequest(`The backup lists ${name}, but its export holds ${character}`);
   });
 }
 
@@ -360,7 +360,7 @@ async function installStaged(ctx: ArchiveContext, stage: string): Promise<string
 
 export async function importCharacter(ctx: ArchiveContext, args: Args): Promise<ImportCharacterResult> {
   const archive = requiredAbsolutePath(args["archive"], "archive");
-  if (!await exists(archive)) throw notFound(`Archive not found: ${archive}`);
+  if (!await exists(archive)) throw notFound(`Export not found: ${archive}`);
   const stage = await mkdtemp(join(ctx.limits?.temporaryDirectory ?? tmpdir(), "shore-import-"));
   try {
     await extractArchive(archive, stage, ctx.limits);
@@ -457,10 +457,10 @@ async function stageCharacter(
   let entries = 0;
   const count = (kind: "file" | "directory" | "other", size: number): void => {
     if (limits === undefined) return;
-    if (kind === "other") throw invalidRequest("Browser archives support regular files and directories only");
+    if (kind === "other") throw invalidRequest("An export through the browser holds only regular files and folders");
     bytes += kind === "file" ? size : 0;
     entries += 1;
-    if (bytes > limits.bytes || entries > limits.entries) throw invalidRequest("Character exceeds browser archive processing limits");
+    if (bytes > limits.bytes || entries > limits.entries) throw invalidRequest("The character is too big to export through the browser");
   };
   const admit = async (path: string): Promise<boolean> => {
     const entry = await lstat(path);
@@ -578,12 +578,12 @@ async function extractArchive(archive: string, stage: string, limits?: ArchiveLi
       const normalized = path.replaceAll("\\", "/").replace(/^\.\//, "");
       const top = normalized.split("/")[0] ?? "";
       if (!allowed.has(top) || isAbsolute(path) || normalized.split("/").includes("..")) {
-        return reject(`Archive contains an unexpected path: ${path}`);
+        return reject(`The export contains an unexpected path: ${path}`);
       }
       total += entry.size;
       entries += 1;
-      if (limits !== undefined && (!("type" in entry) || !["File", "OldFile", "Directory"].includes(entry.type) || entries > limits.entries)) return reject("Browser archive contains unsupported entries or too many files");
-      if (total > (limits?.bytes ?? MAX_EXTRACTED_BYTES)) return reject(limits === undefined ? "Archive expands beyond 4 TiB" : "Archive expands beyond the browser processing limit");
+      if (limits !== undefined && (!("type" in entry) || !["File", "OldFile", "Directory"].includes(entry.type) || entries > limits.entries)) return reject("The export contains unsupported entries or too many files to import through the browser");
+      if (total > (limits?.bytes ?? MAX_EXTRACTED_BYTES)) return reject(limits === undefined ? "The export expands beyond 4 TiB" : "The export is too big to import through the browser");
       return true;
     },
   });
@@ -594,20 +594,20 @@ async function readManifest(stage: string): Promise<Manifest> {
   try {
     value = JSON.parse(await readFile(join(stage, "manifest.json"), "utf8"));
   } catch (error) {
-    throw invalidRequest(`Not a readable Shore character archive: ${String(error)}`);
+    throw invalidRequest(`Not a readable Shore character export: ${String(error)}`);
   }
   if (!isRecord(value) || value["format"] !== FORMAT || value["version"] !== VERSION) {
-    throw invalidRequest("Unsupported or malformed Shore character archive");
+    throw invalidRequest("Unsupported or malformed Shore character export");
   }
   const character = value["character"];
   if (typeof character !== "string" || !isUsableCharacterName(character)) {
-    throw invalidRequest("Archive has an invalid character name");
+    throw invalidRequest("The export has an invalid character name");
   }
   for (const file of ["workspace", "shore.db"]) {
-    if (!await exists(join(stage, file))) throw invalidRequest(`Archive has no ${file}`);
+    if (!await exists(join(stage, file))) throw invalidRequest(`The export has no ${file}`);
   }
   if (typeof value["source_data"] !== "string" || !isAbsolute(value["source_data"])) {
-    throw invalidRequest("Archive has an invalid source data directory");
+    throw invalidRequest("The export has an invalid source data directory");
   }
   return value as unknown as Manifest;
 }
@@ -697,7 +697,7 @@ function requiredCharacter(value: unknown): string {
 }
 
 function requiredTransfer(value: unknown): string {
-  if (typeof value !== "string" || value === "") throw invalidRequest("Missing archive transfer id");
+  if (typeof value !== "string" || value === "") throw invalidRequest("Missing transfer id");
   return value;
 }
 

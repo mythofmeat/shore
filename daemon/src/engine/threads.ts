@@ -771,7 +771,7 @@ export function requireEditableByCharacter(index: ThreadsIndex, character: strin
   if (threadAway(record) !== undefined) throw threadRefusal("not_found", "threads_not_found", { thread: JSON.stringify(id), character });
   if (record.id === homeThread(index)) throw threadRefusal("is_home", "threads_home_edit", { thread: JSON.stringify(id), character });
   if (record.locked === true) {
-    throw new ThreadError("locked", `thread ${JSON.stringify(id)} is locked, so only the user changes its label, purpose and pins`);
+    throw new ThreadError("locked", `thread ${JSON.stringify(id)} is locked, so only the user changes its label, purpose and prompt files`);
   }
   return record;
 }

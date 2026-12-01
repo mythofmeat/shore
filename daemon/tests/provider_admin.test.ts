@@ -303,7 +303,7 @@ describe("keys", () => {
     expect(await change({ credential: "work", rename: "work" })).toBe('openrouter key "work": renamed to "work" (earlier usage stays under "work")');
     const renamed = await updateCredential(w.ctx, { provider: "openrouter", credential: "work", rename: "office" });
     expect([renamed.provider.pinned, renamed.provider.credentials.find((c) => c.name === "office")?.standing]).toEqual(["home", "works"]);
-    expect(await change({ credential: "home", enabled: false })).toBe('openrouter key "home": disabled, no longer pinned');
+    expect(await change({ credential: "home", enabled: false })).toBe('openrouter key "home": disabled, no longer the only key used');
     expect(await outcomeOf(change({ credential: "office" }))).toThrow("nothing to change");
   });
 
