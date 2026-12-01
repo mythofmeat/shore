@@ -367,15 +367,18 @@ test("pictures are attached from the button, a paste or a drop, shown with a way
   expect(shown().map(([alt]) => alt)).toEqual(["pasted.webp", "dropped.jpg"]);
 });
 
-test("a picture whose bytes can't be read says so", async () => {
+test("a picture whose bytes can't be read says so, and one too big is refused by its size before its bytes are read", async () => {
   const view = await composer();
   const reader = spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (this: FileReader) { queueMicrotask(() => { this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>); }); });
   app.restores.push(() => { reader.mockRestore(); });
   const input = view.host.querySelector<HTMLInputElement>("input[type=file]");
-  Object.defineProperty(input, "files", { configurable: true, get: () => [picture("broken.png")] });
-  await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
-  await until(() => view.toasts().length > 0, "the failure being said");
-  expect(view.toasts()).toEqual([["Couldn’t read the image", "error"]]);
+  for (const [name, size] of [["broken.png", 3], ["huge.png", 5 * 1024 * 1024 + 1], ["largest.png", 5 * 1024 * 1024]] as const) {
+    const told = view.toasts().length;
+    Object.defineProperty(input, "files", { configurable: true, get: () => [picture(name, "image/png", size)] });
+    await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await until(() => view.toasts().length > told, "the failure being said");
+  }
+  expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Couldn’t read the image", "error"], ["Choose images no larger than 5 MiB", "error"], ["Couldn’t read the image", "error"]], 2]);
 });
 
 test("while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a helper's or a finished stream doesn't count", async () => {

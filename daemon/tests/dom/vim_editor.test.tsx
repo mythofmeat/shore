@@ -46,12 +46,12 @@ async function editor({ text = "hi", editable = true, autoFocus = false, handler
   };
 }
 
-test("the editor opens on the draft in insert mode, with the caret at its end, named as the message box, inside a shadow root that passes focus on", async () => {
+test("the editor opens on the draft in insert mode, with the caret at its end, named as the message box, drawn for a dark page, inside a shadow root that passes focus on", async () => {
   const shadow = spyOn(HTMLElement.prototype, "attachShadow");
   try {
     const view = await editor({ text: "hello" });
     expect(shadow.mock.calls).toEqual([[{ mode: "open", delegatesFocus: true }]]);
-    expect([view.host.className, view.doc(), view.head(), view.mode(), view.content()?.getAttribute("aria-label")]).toEqual(["vim-composer", "hello", 5, "--INSERT--", "Message"]);
+    expect([view.host.className, view.doc(), view.head(), view.mode(), view.content()?.getAttribute("aria-label"), view.cm.state.facet(EditorView.darkTheme)]).toEqual(["vim-composer", "hello", 5, "--INSERT--", "Message", true]);
     expect(view.root.querySelector(".cm-placeholder")).toBeNull();
     const empty = await editor({ text: "" });
     expect(empty.root.querySelector(".cm-placeholder")?.textContent).toBe("Message ada");
