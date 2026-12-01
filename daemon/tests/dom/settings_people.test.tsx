@@ -423,7 +423,7 @@ describe("the characters page", () => {
     expect(view.host.querySelector("dialog")).toBeNull();
   });
 
-  test("deletes a character only once its name is typed, exporting it first when asked, and says so", async () => {
+  test("deletes a character only once its name is typed, exporting it first when asked, says so, and lists the characters again without reloading the page", async () => {
     const { CharactersPage } = await import("../../src/browser/settings/Characters.tsx");
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
     const deletions: unknown[] = [];
@@ -436,6 +436,10 @@ describe("the characters page", () => {
     });
     const shown = spyOn(toasts, "show");
     app.restores.push(() => { shown.mockRestore(); });
+    const reloads: boolean[] = [];
+    const submitted = (event: Event) => { reloads.push(!event.defaultPrevented); };
+    document.addEventListener("submit", submitted);
+    app.restores.push(() => { document.removeEventListener("submit", submitted); });
     const snapshot = { ...app.state().workspace.getSnapshot(), character: "ada", characters: [{ name: "ada" }] };
     for (const archive of ["", "  ~/backups/ada.shore  "]) {
       const view = await mount(<CharactersPage state={snapshot} />);
@@ -451,10 +455,13 @@ describe("the characters page", () => {
       expect(submit.disabled).toBe(true);
       await type(confirmInput, "ada");
       expect(submit.disabled).toBe(false);
+      const since = app.socket().sent.length;
       await acting(async () => { dialog?.querySelector("form")?.requestSubmit(); await Bun.sleep(5); });
       expect(view.host.querySelector("dialog")).toBeNull();
+      expect(app.sent(since).map((request) => request["name"]), "the characters and threads are listed again").toEqual(["delete_character", "list_threads", "discover_operations", "list_characters", "all_threads"]);
       await view.unmount();
     }
+    expect(reloads, "deleting never reloads the page").toEqual([false, false]);
     expect(deletions).toEqual([{ character: "ada", confirm: "ada" }, { character: "ada", confirm: "ada", archive: "~/backups/ada.shore" }]);
     expect(shown.mock.calls.map(([text]) => text)).toEqual(["Deleted ada", "Deleted ada; exported to ~/backups/ada.shore first"]);
     const view = await mount(<CharactersPage state={snapshot} />);

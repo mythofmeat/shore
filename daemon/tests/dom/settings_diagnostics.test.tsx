@@ -188,6 +188,8 @@ describe("the diagnostics page's answers", () => {
       history_index: { path: "/cache/index.db", messages: 1, background: { failures: 1 } },
     });
     expect(details(sparse).slice(1, 3)).toEqual([["When you write", "About 2.0 conversations a day, from 1 message, in the daemon’s time zone."], ["Search", "1 message can be searched. Adding to it has failed 1 time."]]);
+    const later = await diagnose({ ...report, history_index: { path: "/cache/index.db", messages: 2, background: { failures: 3, retry_in_secs: 600 } } });
+    expect(details(later)[2]).toEqual(["Search", "2 messages can be searched. Adding to it has failed 3 times. It tries again in 10 min 0 s."]);
     const early = await diagnose({ ...report, activity: { hour_histogram: [], hour_classifications: hours([], []), has_sufficient_heatmap: false, engagement_score: 0, sessions_per_day: 0, message_count: 12 }, history_index: { error: "the index is locked" } });
     expect(details(early).slice(1, 3)).toEqual([["When you write", "Not enough messages yet to tell when you usually write (12 so far)."], ["Search", "the index is locked"]]);
     const none = await diagnose({ ...report });
@@ -197,8 +199,8 @@ describe("the diagnostics page's answers", () => {
   test("hours read as ranges of the clock, across midnight too", async () => {
     const { hourRanges } = await import("../../src/browser/settings/format.ts");
     const on = (...hours: number[]) => Array.from({ length: 24 }, (_, hour) => hours.includes(hour));
-    expect([hourRanges(on()), hourRanges(on(5)), hourRanges(on(0, 1, 23)), hourRanges(on(2, 3, 9)), hourRanges(Array.from({ length: 24 }, () => true))]).toEqual([
-      [], ["05:00–06:00"], ["23:00–02:00"], ["02:00–04:00", "09:00–10:00"], ["all day"],
+    expect([hourRanges(on()), hourRanges(on(5)), hourRanges(on(1)), hourRanges(on(0, 1, 23)), hourRanges(on(2, 3, 9)), hourRanges(Array.from({ length: 24 }, () => true))]).toEqual([
+      [], ["05:00–06:00"], ["01:00–02:00"], ["23:00–02:00"], ["02:00–04:00", "09:00–10:00"], ["all day"],
     ]);
   });
 
