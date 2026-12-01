@@ -1,5 +1,5 @@
 import { readdirSync, rmSync, statSync, utimesSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, parse } from "node:path";
 
 import { characterCacheDir } from "../config/dirs.ts";
 import { atomicWrite } from "../engine/atomic.ts";
@@ -25,10 +25,6 @@ const totals = new Map<string, number>();
 
 export function setImageCacheLimit(bytes: number): void {
   limitBytes = bytes;
-}
-
-export function imageCacheLimit(): number {
-  return limitBytes;
 }
 
 export function markImagesUsed(paths: readonly string[], now: Date = new Date()): void {
@@ -89,7 +85,7 @@ export interface Eviction {
 }
 
 export function evictCachedImages(cache: string, limit: number = limitBytes, nowMs: number = Date.now()): Eviction {
-  const images = cachedImages(cache).sort((a, b) => a.usedAt - b.usedAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const images = cachedImages(cache).sort((a, b) => a.usedAt - b.usedAt || (a.key < b.key ? -1 : 1));
   const eviction: Eviction = { removed: 0, freed: 0, remaining: images.reduce((total, image) => total + image.bytes, 0) };
   for (const image of images) {
     if (eviction.remaining <= limit || nowMs - image.usedAt < RECENT_USE_MS) break;
@@ -111,9 +107,7 @@ export function evictCachedImages(cache: string, limit: number = limitBytes, now
 function imageKey(path: string): string {
   const parent = dirname(path);
   if (basename(parent) !== MODEL_COPIES_DIR) return path;
-  const name = basename(path);
-  const dot = name.lastIndexOf(".");
-  return join(dirname(parent), dot > 0 ? name.slice(0, dot) : name);
+  return join(dirname(parent), parse(path).name);
 }
 
 function entriesOf(dir: string): string[] {
