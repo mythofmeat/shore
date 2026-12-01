@@ -18,7 +18,7 @@ import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
 import { createRuntime, type ShoreRuntime } from "../src/runtime.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
-import { restoreTestEnv, setTestEnv } from "./support/env.ts";
+import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const KEY_ENV = "SHORE_MODEL_SELECTION_KEY";
@@ -105,5 +105,28 @@ test("a home thread pinned while the character's saved model no longer resolves 
     await runtime.registry.setThreadModel("ada", "main", "chat.fixture");
     expect(await adoptHomeThreadModel(runtime.config, "ada", unpin)).toBe(false);
     expect(await threadChatModel(data, "ada", "main")).toBe("chat.fixture");
+  });
+});
+
+test("from a thread with its own model, that model is the thread's chat model and a wake follows the home thread's own model", async () => {
+  await withAda(async (runtime, run) => {
+    await runtime.registry.createThread("ada", "side");
+    await runtime.registry.setThreadModel("ada", "side", "chat.pinned");
+    await runtime.registry.setThreadModel("ada", "main", "chat.pinned");
+    const listed = await run("list_models", {}, "side");
+    const roles = listed.type === "command_output" ? (listed.data as { roles: { role: string; model: string | null; source: string | null }[] }).roles : [];
+    expect(roles.filter((role) => role.role === "chat" || role.role === "wake").map((role) => [role.role, role.model, role.source])).toEqual([
+      ["chat", "chat.pinned", "thread side"],
+      ["wake", "chat.pinned", "inherits chat"],
+    ]);
+  });
+});
+
+test("checking the configuration for a character reads keys from the daemon's own environment", async () => {
+  await withAda(async (_runtime, run) => {
+    unsetTestEnv(KEY_ENV);
+    const checked = await run("config_check", {}, "main");
+    const warnings = checked.type === "command_output" ? (checked.data as { warnings: string[] }).warnings : [checked.type];
+    expect(warnings.filter((warning) => warning.includes(KEY_ENV))).toEqual([]);
   });
 });
