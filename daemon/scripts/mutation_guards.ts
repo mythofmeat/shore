@@ -161,7 +161,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/llm/prepare_images.ts:encodeWithin: 「first = probe; → {}」",
   "src/llm/prepare_images.ts:encodeWithin: …n await shrinking(as, quality, 「false → true」);",
   "src/llm/prepare_images.ts:limitImageBlock: base64Bytes(block.source.data) 「<= → <」 MAX_SENT_IMAGE_BYTES &&",
-  "src/llm/prepare_images.ts:limitImageBlock: (dimensions 「=== → !==」 undefined || Math.max(dimensio…",
   "src/llm/prepare_images.ts:limitImageBlock: (dimensions === undefined 「|| → &&」 Math.max(dimensions.width, dim…",
   "src/llm/prepare_images.ts:limitImageBlock: …ions.width, dimensions.height) 「<= → <」 maxEdge)",
   "src/llm/prepare_images.ts:limitImageBlock: ) 「return block; → {}」",
