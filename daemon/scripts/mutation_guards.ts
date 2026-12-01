@@ -11,7 +11,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/autonomy/tick.ts": 0.45,
   "src/autonomy/wake_shape.ts": 0.3,
   "src/browser/budget_display.ts": 0,
-  "src/browser/chat/models.tsx": 0,
   "src/browser/notifications.ts": 0,
   "src/cache/forensics.ts": 0.3,
   "src/cache/keepalive.ts": 0.7,
