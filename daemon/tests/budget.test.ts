@@ -214,10 +214,10 @@ describe("a budget's pace", () => {
     const db = ledgerWith([
       { at: "2026-03-16T00:00:00+00:00", cost: 0.5 },
       { at: "2026-03-17T08:00:00+00:00", cost: 0.25 },
-      { at: "2026-03-18T09:00:00+00:00", cost: 1 },
+      { at: "2026-03-18T09:00:00+00:00", cost: 0.75 },
       { at: "2026-03-19T00:00:00+00:00", cost: 0.5 },
     ]);
-    const expected = { ...ordinaryDay, allowance: 2.25, base_allowance: 1, rollover: 1.25, debt_adjustment: 0, current_cost: 0.5, remaining: 1.75, percent_used: 0.222222222 };
+    const expected = { ...ordinaryDay, allowance: 2.5, base_allowance: 1, rollover: 1.5, debt_adjustment: 0, current_cost: 0.5, remaining: 2, percent_used: 0.2 };
     expect(paceAt(db, weekly(), THURSDAY_NOON)).toStrictEqual(expected);
     expect(paceAt(db, weekly(), "2026-03-19T00:00:00Z")).toStrictEqual(expected);
   });
@@ -237,6 +237,23 @@ describe("a budget's pace", () => {
       current_cost: 0.5,
       remaining: 0.4375,
       percent_used: 0.533333333,
+    });
+  });
+
+  test("an overspend smaller than a day's share is paid off by the next day, and the rest of that day still rolls over", () => {
+    const db = ledgerWith([{ at: "2026-03-16T12:00:00+00:00", cost: 1.5 }]);
+    expect(paceAt(db, weekly(), "2026-03-18T12:00:00Z")).toStrictEqual({
+      ...ordinaryDay,
+      window_start: "2026-03-18T00:00:00+00:00",
+      window_end: "2026-03-19T00:00:00+00:00",
+      periods_remaining: 5,
+      allowance: 1.5,
+      base_allowance: 1,
+      rollover: 0.5,
+      debt_adjustment: 0,
+      current_cost: 0,
+      remaining: 1.5,
+      percent_used: 0,
     });
   });
 
