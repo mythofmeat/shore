@@ -4,7 +4,6 @@ import type { Message } from "../../src/protocol/Message.ts";
 import type { StreamMetadata } from "../../src/protocol/StreamMetadata.ts";
 import type { ViewValues } from "../../src/browser/preferences.ts";
 import { HOLD, useApp } from "./app.ts";
-import { replace } from "./daemon.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
 
@@ -256,8 +255,9 @@ test("Edit opens the message's words with the caret at their end, takes the newe
   const had = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get(this: HTMLElement) { return this.style.height === "auto" ? natural : 999; } });
   app.restores.push(() => { if (had === undefined) Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight"); else Object.defineProperty(HTMLElement.prototype, "scrollHeight", had); });
-  const focus = HTMLTextAreaElement.prototype.focus;
-  replace(app.restores, HTMLTextAreaElement.prototype, "focus", function (this: HTMLTextAreaElement, options?: FocusOptions) { focus.call(this, options); this.setSelectionRange(0, 0); });
+  const caretAtStart = (event: FocusEvent) => { if (event.target instanceof HTMLTextAreaElement) event.target.setSelectionRange(0, 0); };
+  document.addEventListener("focus", caretAtStart, true);
+  app.restores.push(() => { document.removeEventListener("focus", caretAtStart, true); });
   const held = hold(["get"]);
   const shown = await row(asked());
   await click(button(shown, "Edit"));
