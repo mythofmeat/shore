@@ -18,8 +18,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/browser/chat/gallery.tsx": 0,
   "src/browser/chat/models.tsx": 0,
   "src/browser/chat/thread_dialogs.tsx": 0,
-  "src/browser/main.tsx": 0,
-  "src/browser/markdown.tsx": 0.4,
   "src/browser/notifications.ts": 0,
   "src/cache/forensics.ts": 0.3,
   "src/cache/keepalive.ts": 0.7,
@@ -365,6 +363,10 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/browser/settings/shared.tsx:useOperation: …=> setVersion((value) => value 「+ → -」 1), []);",
   "src/browser/settings/shared.tsx:useOperation: …ersion, setVersion] = useState(「0 → 1」);",
   "src/browser/sync.ts:SyncState.observe: 「return \"deliver\"; → {}」 #3",
+  "src/browser/markdown.tsx:markdownBlocks: …ion?.start.offset ?? Infinity) 「<= → <」 complete);",
+  "src/browser/markdown.tsx:render: …on?.start.offset === undefined 「|| → &&」 node.position.end.offset === u…",
+  "src/browser/markdown.tsx:textWithPictures: if (raw === undefined 「|| → &&」 !value.includes(\"![[\")) return…",
+  "src/browser/markdown.tsx:textWithPictures: …ned || !value.includes(\"![[\")) 「return value; → {}」",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
