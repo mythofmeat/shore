@@ -264,7 +264,7 @@ async function restoreCharacters(
       const message = `Restored ${characters.join(", ")}, then ${name} failed: ${error instanceof Error ? error.message : String(error)}`;
       throw error instanceof CommandError ? new CommandError(error.code, message) : internalError(message);
     } finally {
-      await rm(inner, { recursive: true, force: true });
+      await rm(inner, { recursive: true });
     }
   }
   if (characters.length === 0 && restored.length > 0) await ctx.refreshDiscovery();
