@@ -1,6 +1,6 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdir, mkdtemp, readFile, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { shoreLog } from "../src/log.ts";
@@ -218,4 +218,30 @@ test("an upload is written down from its start, kept in a folder and file only t
   const folder = join(daemon.recovery.artifacts, info.id);
   const file = join(folder, "archive.tar.gz");
   expect([(await stat(folder)).mode & 0o777, (await stat(file)).mode & 0o777, await readFile(file, "utf8")]).toEqual([0o700, 0o600, "archive bytes"]);
+});
+
+test("the folders the recovery store makes on its way are private, and a folder that is a link elsewhere is refused", async () => {
+  const config = await recoveryOptions();
+  new WebRecovery(config, origin).close();
+  expect([(await stat(config.cacheDir)).mode & 0o777, (await stat(join(config.cacheDir, "web"))).mode & 0o777]).toEqual([0o700, 0o700]);
+  const linked = await recoveryOptions();
+  const elsewhere = await mkdtemp(join(tmpdir(), "shore-web-recovery-elsewhere-"));
+  await mkdir(linked.cacheDir);
+  await symlink(elsewhere, join(linked.cacheDir, "web"));
+  expect(() => new WebRecovery(linked, origin)).toThrow("Browser recovery requires a private directory");
+});
+
+test("a renewed sign-in is written down with its new expiry, so it outlives a restart", async () => {
+  const config = await recoveryOptions();
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  try {
+    const daemon = start(config);
+    const signed = signIn(daemon.sessions);
+    setSystemTime(new Date(now + 30_000));
+    daemon.sessions.renew(signed.session, signed.request);
+    expect(daemon.recovery.sessions().map((session) => session.expires_at)).toEqual([now + 90_000]);
+  } finally {
+    setSystemTime();
+  }
 });
