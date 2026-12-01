@@ -11,13 +11,7 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/autonomy/tick.ts": 0.45,
   "src/autonomy/wake_shape.ts": 0.3,
   "src/browser/budget_display.ts": 0,
-  "src/browser/chat/Chat.tsx": 0,
-  "src/browser/chat/budget.tsx": 0,
-  "src/browser/chat/dialogs.tsx": 0,
-  "src/browser/chat/effort.tsx": 0,
-  "src/browser/chat/gallery.tsx": 0,
   "src/browser/chat/models.tsx": 0,
-  "src/browser/chat/thread_dialogs.tsx": 0,
   "src/browser/notifications.ts": 0,
   "src/cache/forensics.ts": 0.3,
   "src/cache/keepalive.ts": 0.7,
@@ -361,6 +355,11 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/browser/markdown.tsx:textWithPictures: if (raw === undefined 「|| → &&」 !value.includes(\"![[\")) return…",
   "src/browser/markdown.tsx:textWithPictures: …ned || !value.includes(\"![[\")) 「return value; → {}」",
   "src/connections/matrix/mirror.ts:routeMirror: …?? msg.alternatives?.length ?? 「0 → 1」;",
+  "src/browser/chat/models.tsx:<module>: let pendingAttempts = 「0 → 1」;",
+  "src/browser/chat/models.tsx:useModelListing: …ersion, setVersion] = useState(「0 → 1」);",
+  "src/browser/chat/models.tsx:useModelListing: …=> setVersion((value) => value 「+ → -」 1), []);",
+  "src/browser/chat/models.tsx:useModelListing: … setVersion((value) => value + 「1 → 2」), []);",
+  "src/browser/chat/effort.tsx:EffortChip: const latest = useRef(「0 → 1」);",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
