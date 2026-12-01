@@ -29,6 +29,7 @@ import { TarWriter } from "../storage/tar_writer.ts";
 import { BACKUP_FORMAT, captureTree, DATABASE_ENTRY, finished, readTreeManifest, TREE_TOP_LEVEL, treeManifest, type TreeManifest } from "./backup.ts";
 import { SECRET_STORE_FILE, secretStorePath } from "../llm/secret_store.ts";
 import { CommandError, internalError, invalidRequest, notFound } from "./errors.ts";
+import { required } from "../util/required.ts";
 import type { Args } from "./navigation.ts";
 import type { ExportCharacterResult } from "../protocol/ExportCharacterResult.ts";
 import type { ImportCharacterResult } from "../protocol/ImportCharacterResult.ts";
@@ -169,8 +170,7 @@ export async function exportBackup(ctx: ArchiveContext, args: Args = {}): Promis
     }
     return await writer.close();
   });
-  if (capture === undefined) throw internalError("The backup finished without a summary");
-  return { ...capture, archive: entry.file, bytes, transfer: entry.id };
+  return { ...required(capture), archive: entry.file, bytes, transfer: entry.id };
 }
 
 async function uploadedManifest(ctx: ArchiveContext, transfer: string): Promise<TreeManifest> {
@@ -329,12 +329,7 @@ async function restoreMissing(source: string, target: string, label: string, res
 }
 
 async function readBackupManifest(stage: string): Promise<BackupManifest | TreeManifest | undefined> {
-  let value: unknown;
-  try {
-    value = JSON.parse(await readFile(join(stage, "manifest.json"), "utf8"));
-  } catch {
-    return undefined;
-  }
+  const value = await readFile(join(stage, "manifest.json"), "utf8").then((text): unknown => JSON.parse(text)).catch(() => undefined);
   if (!isRecord(value) || value["format"] !== BACKUP_FORMAT) return undefined;
   const tree = treeManifest(value);
   if (tree !== undefined) return tree;
