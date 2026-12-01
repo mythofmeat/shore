@@ -15,9 +15,11 @@ import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { writeThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
-import { appendUserTurn, ensureAndBackfillAutonomy, type TurnAutonomy, type TurnContext } from "../src/handler/turn.ts";
+import { appendUserTurn, archiveTrimmedTurns, bodyHasContent, contextTokensFor, emitPostPersistStreamEnd, ensureAndBackfillAutonomy, notifyUserMessageIfFresh, threadShouldCompact, type TurnAutonomy, type TurnContext } from "../src/handler/turn.ts";
+import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
+import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile } from "../src/storage/files.ts";
+import { readDurable, threadFile } from "../src/storage/files.ts";
 import { closeStorageConnections } from "../src/storage/store.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -214,5 +216,113 @@ describe("ensureAndBackfillAutonomy", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("what a turn decides from its body and its result", () => {
+  const usage = (input: number, read: number, write: number) => ({ input_tokens: input, output_tokens: 1, cache_read_tokens: read, cache_creation_tokens: write });
+
+  test("a body has content when it has words, a picture it names or a picture it uploads", () => {
+    const upload = { filename: "lamp.png", mime_type: "image/png", data: "" };
+    expect([
+      bodyHasContent({ text: "", images: [], image_data: [] }),
+      bodyHasContent({ text: "hi", images: [], image_data: [] }),
+      bodyHasContent({ text: "", images: ["lamp.png"], image_data: [] }),
+      bodyHasContent({ text: "", images: [], image_data: [upload] }),
+    ]).toEqual([false, true, true, true]);
+  });
+
+  test("the character's own time hears of a fresh message with content, and not of a regenerate or an empty body", () => {
+    const heard: [string, number][] = [];
+    const rec = recorder({ onUserMessage: (character, turns) => { heard.push([character, turns]); } });
+    const engine = { userTurnCount: () => 3 } as unknown as Parameters<typeof notifyUserMessageIfFresh>[1];
+    notifyUserMessageIfFresh(rec.ctx, engine, "ada", { text: "again", images: [], image_data: [] }, true);
+    notifyUserMessageIfFresh(rec.ctx, engine, "ada", { text: "", images: [], image_data: [] }, false);
+    expect(heard).toEqual([]);
+    notifyUserMessageIfFresh(rec.ctx, engine, "ada", { text: "hello", images: [], image_data: [] }, false);
+    expect(heard).toEqual([["ada", 3]]);
+  });
+
+  test("the context a reply used is its input and both kinds of cache, held to what fits in 64 bits", () => {
+    expect(contextTokensFor(usage(10, 200, 3_000))).toBe(3_210);
+    expect(contextTokensFor(usage(2 ** 64, 2 ** 64, 0))).toBe(2 ** 64);
+  });
+
+  test("the reply's last frame names the message it ended on, or none when nothing is there", () => {
+    const rec = recorder();
+    const result = { content: "done", model: "claude-fixture", finish_reason: "end_turn", usage: usage(1, 0, 0), timing: { total_ms: 1, time_to_first_token_ms: 1 }, tool_uses: [], content_blocks: [] };
+    const engineWith = (messages: Message[]) => ({ messages: () => messages, currentRevision: () => 4 }) as unknown as Parameters<typeof emitPostPersistStreamEnd>[1];
+    const message = (id: string, role: Message["role"]): Message => ({ msg_id: id, role, content: id, images: [], content_blocks: [{ type: "text", text: id }], timestamp: MINTED_TS });
+    emitPostPersistStreamEnd(rec.ctx, engineWith([message("u1", "user"), message("a1", "assistant")]), "r-1", result);
+    emitPostPersistStreamEnd(rec.ctx, engineWith([]), undefined, result);
+    expect(rec.direct.map((frame) => frame.type === "stream_end" ? [frame.rid, frame.msg_id, frame.revision, frame.is_final] : [])).toEqual([["r-1", "a1", 4, true], [null, null, 4, true]]);
+  });
+
+  test("a side thread compacts once it reaches its turn limit or its token limit, a limit of zero being none", () => {
+    const config = (maxTurns: number, maxTokens: number): LoadedConfig => {
+      const app = defaultAppConfig();
+      app.compaction = { ...app.compaction, enabled: true, min_turns: 1, max_turns: maxTurns, max_context_tokens: maxTokens };
+      return { app, models: emptyCatalog(), providers: ProviderRegistry.empty(), dirs: { config: "", data: "", runtime: "", cache: "" }, rawTable: undefined };
+    };
+    expect([
+      threadShouldCompact(config(1, 0), 1, 0, false),
+      threadShouldCompact(config(0, 0), 5, 1_000_000, false),
+      threadShouldCompact(config(0, 1), 1, 1, false),
+      threadShouldCompact(config(0, 500), 1, 500, false),
+      threadShouldCompact(config(0, 500), 1, 499, false),
+    ]).toEqual([true, false, true, true, false]);
+  });
+});
+
+describe("archiving the turns a thread trimmed without compacting", () => {
+  const at = (minute: number): string => `2026-11-24T12:${String(minute).padStart(2, "0")}:00.000Z`;
+  const said = (id: string, role: Message["role"], minute: number, more: Partial<Message> = {}): Message => ({
+    msg_id: id, role, content: id, images: [], content_blocks: [{ type: "text", text: id }], timestamp: at(minute), ...more,
+  });
+
+  async function trimmed(active: Message[] | undefined, keepTurns: number, during?: (dataDir: string) => Promise<void>) {
+    const root = await tempRoot();
+    const dataDir = join(root, "data");
+    await mkdir(dataDir, { recursive: true });
+    initializeDatabase(dataDir);
+    if (active !== undefined) writeDurable(threadFile(dataDir, "ada", "main", "active.jsonl"), active.map((m) => `${JSON.stringify(m)}\n`).join(""));
+    let reloads = 0;
+    const refreshed: [string, string | undefined][] = [];
+    const workspace = new CharacterWorkspace(join(root, "workspace"));
+    const engine = { thread: "main", reload: async () => { reloads += 1; } };
+    const run = async () => await archiveTrimmedTurns(dataDir, engine, "ada", workspace, keepTurns, () => at(59), {
+      applyDeferredEdits: async (characterDir, handed, thread) => { refreshed.push([characterDir === join(dataDir, "ada") && handed === workspace ? "ada" : characterDir, thread]); },
+    });
+    if (during === undefined) await run();
+    else await during(dataDir).then(run);
+    const kept = active === undefined ? [] : readDurable(threadFile(dataDir, "ada", "main", "active.jsonl")).split("\n").filter((line) => line !== "").map((line) => (JSON.parse(line) as Message).msg_id);
+    return { kept, reloads, refreshed, root };
+  }
+
+  test("archive all but the turns kept, then reload the conversation and refresh its prompt files", async () => {
+    const run = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2), said("u2", "user", 3), said("a2", "assistant", 4), said("u3", "user", 5), said("a3", "assistant", 6)], 1);
+    expect([run.kept, run.reloads, run.refreshed]).toEqual([["u3", "a3"], 1, [["ada", "main"]]]);
+    const next = tryBeginCompaction(join(run.root, "data"), "ada");
+    expect(next).toBeDefined();
+    next?.release();
+    await rm(run.root, { recursive: true, force: true });
+  });
+
+  test("keeping no turns archives everything, even what the character said on its own at the end", async () => {
+    const run = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2), said("a2", "assistant", 3, { origin: "autonomous" })], 0);
+    expect(run.kept).toEqual([]);
+    await rm(run.root, { recursive: true, force: true });
+  });
+
+  test("leave a thread with nothing to trim, one that can't be read, or one being compacted as it is", async () => {
+    const short = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2)], 1);
+    expect([short.kept, short.reloads, short.refreshed]).toEqual([["u1", "a1"], 0, []]);
+    const unreadable = await trimmed(undefined, 1);
+    expect([unreadable.reloads, unreadable.refreshed]).toEqual([0, []]);
+    const busy = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2), said("u2", "user", 3), said("a2", "assistant", 4)], 1, async (dataDir) => {
+      expect(tryBeginCompaction(dataDir, "ada")).toBeDefined();
+    });
+    expect([busy.kept, busy.reloads, busy.refreshed]).toEqual([["u1", "a1", "u2", "a2"], 0, []]);
+    for (const run of [short, unreadable, busy]) await rm(run.root, { recursive: true, force: true });
   });
 });

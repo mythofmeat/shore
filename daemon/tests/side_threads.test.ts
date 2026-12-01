@@ -538,6 +538,53 @@ describe("coming back after a compaction that kept nothing", () => {
 
     expect(h.engine.messages().find((m) => m.content === "thanks")?.last_elsewhere).toBeUndefined();
   });
+
+  test("a message exactly half an hour after the last reply notes where else the user wrote", async () => {
+    const { provider } = replying();
+    const h = await reliabilityGeneration(provider);
+    await h.engine.appendMessage(message("u1", "tell me everything", at("18:00")));
+    await h.engine.appendMessage(message("a1", "a long answer", at("18:50")));
+    writeDurable(threadFile(h.config.dirs.data, "ada", "lighthouse", "active.jsonl"), serializeMessages([message("u3", "quick note", at("19:00"))]));
+    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    h.deps.now = () => at("19:20");
+
+    await h.run(undefined, "thanks");
+
+    expect(h.engine.messages().find((m) => m.content === "thanks")?.last_elsewhere).toEqual({ thread: "lighthouse", at: "2026-11-02T19:00:00.000Z" });
+  });
+
+  test("in a side thread, when the user was last home is looked for in the newest three of the home thread's archived conversations", async () => {
+    const { provider } = replying();
+    const h = await reliabilityGeneration(provider, "story");
+    const data = h.config.dirs.data;
+    const home = await ConversationEngine.load("ada", data);
+    h.deps.registry.getOrCreate = async (_name, thread) => generationEngine(thread === "main" ? home : h.engine);
+    h.deps.registry.listThreads = () => ["main", "story"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    const archiveHome = async (messages: Message[]): Promise<void> => {
+      await archiveAndRetain(threadDataDir(data, "ada", "main"), { dbPath: join(data, HISTORY_DB_FILE), archiveKey: archiveKey("ada", "main") }, 0, serializeMessages(messages));
+      await home.reload();
+    };
+    const lastHome: Message["last_elsewhere"][] = [];
+    const comeBack = async (time: string): Promise<void> => {
+      h.deps.now = () => at(time);
+      await h.run(undefined, `back at ${time}`);
+      lastHome.push(h.engine.messages().find((m) => m.content === `back at ${time}`)?.last_elsewhere);
+    };
+    await h.engine.appendMessage(message("u0", "chapter one", at("05:00")));
+    await h.engine.appendMessage(message("a0", "the keeper wakes", at("05:01")));
+
+    await archiveHome([message("u1", "going to write", at("06:00")), message("a1", "good luck", at("06:01"))]);
+    await comeBack("08:00");
+    await archiveHome([message("a2", "still here", at("08:30"))]);
+    await comeBack("09:00");
+    await archiveHome([message("a3", "and here", at("09:30"))]);
+    await comeBack("10:00");
+    await archiveHome([message("a4", "and still here", at("10:30"))]);
+    await comeBack("11:00");
+
+    const wrote = { thread: "main", at: at("06:00") };
+    expect(lastHome).toEqual([wrote, wrote, wrote, undefined]);
+  });
 });
 
 describe("a history trimmed to fit", () => {

@@ -16,33 +16,15 @@ const queues = new Map<string, Queue>();
 const mutex = new KeyedMutex();
 const context = new AsyncLocalStorage<Scope>();
 type Reader = { reload(): Promise<void> };
-const readers = new Map<string, Set<WeakRef<Reader>>>();
-const cleanup = new FinalizationRegistry<{ key: string; ref: WeakRef<Reader> }>(({ key, ref }) => {
-  const set = readers.get(key);
-  set?.delete(ref);
-  if (set?.size === 0) readers.delete(key);
-});
+const readers = new Map<string, WeakRef<Reader>[]>();
 
-export function registerConversation(path: string, reader: { reload(): Promise<void> }): void {
+export function registerConversation(path: string, reader: Reader): void {
   const key = resolve(path);
-  const set = readers.get(key) ?? new Set();
-  for (const ref of set) if (ref.deref() === undefined) set.delete(ref);
-  const ref = new WeakRef(reader);
-  set.add(ref);
-  cleanup.register(reader, { key, ref });
-  readers.set(key, set);
+  readers.set(key, [...(readers.get(key) ?? []).filter((ref) => ref.deref() !== undefined), new WeakRef(reader)]);
 }
 
 export async function refreshConversation(path: string): Promise<void> {
-  const key = resolve(path);
-  const set = readers.get(key);
-  if (set === undefined) return;
-  for (const ref of set) {
-    const reader = ref.deref();
-    if (reader === undefined) set.delete(ref);
-    else await reader.reload();
-  }
-  if (set.size === 0) readers.delete(key);
+  for (const ref of readers.get(resolve(path)) ?? []) await ref.deref()?.reload();
 }
 
 export function outsideConversation<T>(run: () => T): T {

@@ -130,8 +130,7 @@ export function liveThread(
   character: string,
   selected: string | null,
 ): string | undefined {
-  if (selected === null) return undefined;
-  return registry.listThreads(character).some((t) => t.id === selected) ? selected : undefined;
+  return registry.listThreads(character).find((t) => t.id === selected)?.id;
 }
 
 async function switchCharacterCommand(
@@ -165,7 +164,7 @@ async function switchCharacterCommand(
       router: deps.router,
       handshake: deps.handshake,
     });
-    frame = commandFrame(cmd.name, { ok: isRegisteredOperation(cmd.name) ? parseOperationResult(cmd.name, annotated) : annotated });
+    frame = commandFrame(cmd.name, { ok: parseOperationResult("switch_character", annotated) });
   } catch (e) {
     frame = commandFrame(cmd.name, { err: e });
   }
@@ -211,7 +210,7 @@ function characterSession(
   sessionId: number,
   rid: string | undefined,
   signal: AbortSignal,
-  thread?: string,
+  thread: string,
 ): CommandSession {
   const saved = savedModelForCharacter(
     configView(config),
@@ -221,7 +220,7 @@ function characterSession(
   );
 
   const threads = deps.registry.listThreads(character);
-  const threadModel = thread === undefined ? undefined : threadModelOf(threads, thread);
+  const threadModel = threadModelOf(threads, thread);
   const homeThreadModel = threadModelOf(threads, deps.dispatchRuntime.homeThread(character));
 
   return {
@@ -230,7 +229,7 @@ function characterSession(
     dataDir: deps.dataDir,
     characterName: character,
     activeModel: saved?.qualifiedName,
-    ...(thread === undefined ? {} : { thread }),
+    thread,
     ...(threadModel === undefined ? {} : { threadModel }),
     ...(homeThreadModel === undefined ? {} : { homeThreadModel }),
     runtime: deps.runtime,

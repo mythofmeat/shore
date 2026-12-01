@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 
-import type { ImageRef, ContentBlock, MessageNote } from "../engine/types.ts";
+import type { ContentBlock, MessageNote } from "../engine/types.ts";
 import { isToolResultOnly } from "../engine/message_store.ts";
 import type { AssembledPrompt, PromptMessage, PromptSource } from "../engine/prompt.ts";
 import { imageLabel } from "../llm/images.ts";
@@ -23,11 +23,6 @@ function textsOf(blocks: readonly ContentBlock[]): string[] {
   return blocks.flatMap((block) => block.type === "text" ? [block.text] : []);
 }
 
-function usableCaption(img: ImageRef): string | undefined {
-  const caption = img.caption?.trim();
-  return caption === undefined || caption === "" ? undefined : caption;
-}
-
 async function renderMessageContent(m: PromptMessage, texts: Texts): Promise<ContentBlock[] | undefined> {
   const images = m.images.filter((image) => image.embed === undefined);
   const own = m.role === "assistant";
@@ -43,7 +38,7 @@ async function renderMessageContent(m: PromptMessage, texts: Texts): Promise<Con
     else if (!kept) content.push({ type: "text", text: texts.always("picture_gone", { name: imageLabel(img) }) });
   }
   content.push(...m.content_blocks.filter((block) => !(block.type === "text" && block.text.trim() === "")));
-  if (own) for (const img of images) content.push({ type: "text", text: texts.always("sent_picture", { caption: usableCaption(img) }) });
+  if (own) for (const img of images) content.push({ type: "text", text: texts.always("sent_picture", { caption: img.caption?.trim() }) });
 
   return content.length === 0 ? undefined : content;
 }

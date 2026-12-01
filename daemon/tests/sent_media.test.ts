@@ -1,13 +1,14 @@
 import { expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, symlink, truncate, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 
 import { imageDataForPath } from "../src/engine/wire_images.ts";
 import { firstSentPicture, pictureProblems, sendPictures } from "../src/handler/pictures.ts";
 import { displayCopyPath, keepSentPicture, keepSentVideo, MAX_SENT_VIDEO_BYTES, shownPicturePath } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { toolMediaOf } from "../src/tools/media.ts";
+import * as videoFrames from "../src/tools/video.ts";
 import { handleRead } from "../src/tools/read.ts";
 import * as workspaceNames from "../src/tools/workspace_names.ts";
 import { animatedPng, noisePng, transparentPng, withTextChunk } from "./support/test_images.ts";
@@ -238,4 +239,41 @@ test("reading a video that can't be decoded says so instead of reading it as tex
   const { dir } = await world();
   await writeFile(join(dir, "clip.mp4"), Buffer.concat([mp4Header(), Buffer.alloc(64)]));
   expect(await refusal(handleRead({ file_path: "clip.mp4" }, dir, new Texts()))).toContain("its first frame could not be read");
+});
+
+test("a picture named twice in a message is sent once", async () => {
+  const { dir, sender } = await world();
+  await writeFile(join(dir, "harbor.png"), transparentPng(4, 4));
+  const images = await sendPictures(["![[harbor.png]] and again ![[harbor.png]]", "and once more ![[harbor.png]]"], sender);
+  expect(images.map(({ embed }) => embed)).toEqual(["![[harbor.png]]"]);
+});
+
+test("a video's first frame becomes its poster, and a reply stopped while the frame is read keeps none of it", async () => {
+  const { dir, sender } = await world();
+  await writeFile(join(dir, "clip.webm"), Buffer.concat([webmHeader(), Buffer.alloc(4096, 1)]));
+  const frame = spyOn(videoFrames, "firstVideoFrame").mockResolvedValueOnce(transparentPng(16, 16));
+  try {
+    const [clip] = await sendPictures(["![[clip.webm]]"], sender);
+    expect(shownPicturePath(clip?.path ?? "")).toBe(displayCopyPath(clip?.path ?? ""));
+
+    await writeFile(join(dir, "other.webm"), Buffer.concat([webmHeader(), Buffer.alloc(4096, 2)]));
+    const stop = new AbortController();
+    frame.mockImplementationOnce(async () => {
+      stop.abort(new Error("the reply was stopped"));
+      throw new Error("ffmpeg went away");
+    });
+    expect(await refusal(sendPictures(["![[other.webm]]"], sender, stop.signal))).toBe("Error: the reply was stopped");
+  } finally {
+    frame.mockRestore();
+  }
+});
+
+test("a notification shows the first picture that was sent, passing over any that weren't", async () => {
+  const { sent } = await world();
+  const kept = await keepSentPicture(sent, transparentPng(8, 8), "image/png");
+  expect(firstSentPicture([
+    { path: "", embed: "![[gone]]", problem: "it could not be found" },
+    { path: join(sent, "odd.png"), embed: "![[odd]]", problem: "it could not be sent" },
+    { path: kept, embed: "![[harbor.png]]", name: "harbor.png" },
+  ])).toEqual({ path: shownPicturePath(kept), name: `harbor${extname(shownPicturePath(kept))}` });
 });

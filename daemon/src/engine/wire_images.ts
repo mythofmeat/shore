@@ -7,7 +7,6 @@ import { isSentPicture, isSentVideo, shownPicturePath } from "../storage/sent_pi
 import { pictureFileMatches } from "./picture_files.ts";
 
 export function imageDataForPath(path: string): string | undefined {
-  if (path === "") return undefined;
   try {
     const shown = isSentPicture(path) ? shownPicturePath(path) : path;
     return isSentVideo(shown) ? undefined : readFileSync(shown).toString("base64");

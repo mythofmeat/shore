@@ -6,7 +6,7 @@ import type { CommandOperationContext } from "../src/commands/registry.ts";
 import type { CommandDeps } from "../src/commands/dispatch.ts";
 import { credentialStanding } from "../src/llm/credential_standing.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
-import { dispatchCommand } from "../src/handler/commands.ts";
+import { dispatchCommand, sessionEmitter } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
@@ -153,4 +153,15 @@ test("a provider command checks keys with the fetch it is given and dates what i
     const added = await dispatch("add_credential", { provider: "openrouter", name: "work", secret: "sk-or-v1-0123456789abcdefWXYZ" }, { selectedCharacter: null });
     expect([added.type, asked.length > 0, credentialStanding("openrouter", "work")?.checked_at]).toEqual(["command_output", true, new Date(at).toISOString()]);
   }, { fetchImpl, now: () => at });
+});
+
+test("a frame a command sends while it runs reaches its session with the request's id where the frame can carry one, and as it was otherwise", () => {
+  const delivered: [number, ServerMessage][] = [];
+  const router = { sendToSession: async (sessionId: number, frame: ServerMessage) => { delivered.push([sessionId, frame]); } };
+  const output: ServerMessage = { type: "command_output", rid: null, name: "status", data: {} };
+  const warning: ServerMessage = { type: "provider_warning", rid: null, message: "slow" };
+  sessionEmitter(router, 7, "r-1")(output);
+  sessionEmitter(router, 7, "r-1")(warning);
+  sessionEmitter(router, 8, undefined)(output);
+  expect(delivered).toStrictEqual([[7, { ...output, rid: "r-1" }], [7, warning], [8, output]]);
 });

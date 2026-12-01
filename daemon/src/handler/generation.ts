@@ -19,6 +19,7 @@ import {
   recordImageRejection,
 } from "../llm/image_support.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
+import type { SegmentRecord } from "../engine/segments.ts";
 import type { Message } from "../engine/types.ts";
 import type { FallbackEvent } from "../llm/fallback.ts";
 import { describeError } from "../llm/errors.ts";
@@ -31,7 +32,6 @@ import type {
   SidecarRequest,
   WireMessage,
 } from "../llm/types.ts";
-import { usageConfigView } from "../ledger/budget.ts";
 import { runsOnClaudePlan } from "../ledger/plan_limits.ts";
 import { imageSettingsFor, resolveDisplayName } from "../config/app.ts";
 import { imageLimitsFor } from "../llm/prepare_images.ts";
@@ -87,6 +87,7 @@ import { Texts } from "../texts/texts.ts";
 
 export interface GenerationEngine extends TurnEngine, PersistEngine, SetupEngine, AttemptEngine {
   readonly thread: string;
+  segments(): ReturnType<TurnEngine["segments"]> & { entries(): readonly SegmentRecord[] };
   saveNotes(sent: readonly SentMessage[]): Promise<void>;
 }
 
@@ -484,12 +485,7 @@ const MARKED_GAP_SECS = 1_800;
 const HOME_SEGMENTS_SEARCHED = 3;
 
 function lastUserAt(messages: readonly Message[]): string | undefined {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const message = messages[i];
-    if (message === undefined || message.role !== "user" || isToolResultOnly(message) || isWakeOpener(message)) continue;
-    if (!Number.isNaN(Date.parse(message.timestamp))) return message.timestamp;
-  }
-  return undefined;
+  return messages.findLast((message) => message.role === "user" && !isToolResultOnly(message) && !isWakeOpener(message) && !Number.isNaN(Date.parse(message.timestamp)))?.timestamp;
 }
 
 async function homeLastUserAt(deps: GenerationDeps, charName: string, home: string): Promise<string | undefined> {
@@ -497,8 +493,8 @@ async function homeLastUserAt(deps: GenerationDeps, charName: string, home: stri
   const live = lastUserAt(engine.messages());
   if (live !== undefined) return live;
   const segments = engine.segments();
-  for (let i = segments.segmentCount() - 1; i >= Math.max(0, segments.segmentCount() - HOME_SEGMENTS_SEARCHED); i -= 1) {
-    const archived = lastUserAt(await segments.readSegment(i).catch(() => []));
+  for (const { idx } of segments.entries().slice(-HOME_SEGMENTS_SEARCHED).reverse()) {
+    const archived = lastUserAt(await segments.readSegment(idx).catch(() => []));
     if (archived !== undefined) return archived;
   }
   return undefined;
@@ -546,9 +542,8 @@ async function threadArrival(
 ): Promise<{ cold: boolean; annotations: Pick<Message, "last_elsewhere"> }> {
   const previous = engine.messages().at(-1)?.timestamp ?? engine.priorContext().lastAt;
   const gapSecs = previous === undefined ? Number.NaN : (Date.parse(arrivedAt) - Date.parse(previous)) / 1000;
-  if (previous === undefined || Number.isNaN(gapSecs)) return { cold: false, annotations: {} };
   let elsewhere: Message["last_elsewhere"];
-  if (gapSecs >= MARKED_GAP_SECS) {
+  if (previous !== undefined && gapSecs >= MARKED_GAP_SECS) {
     try {
       elsewhere = await lastElsewhere(deps, charName, engine.thread, home, previous, arrivedAt);
     } catch (e) {
@@ -711,7 +706,6 @@ function callContext(
   keepaliveWindow: number,
   call: { options?: ProviderOptions },
 ): CallContext {
-  const usage = usageConfigView(config.app);
   const forensics = config.app.daemon.cache_forensics ? config.dirs.cache : undefined;
   const effort = resolvedReasoningEffort(call.options);
   return {
@@ -725,7 +719,6 @@ function callContext(
     keepalive_window_secs: keepaliveWindow,
     ...(forensics === undefined ? {} : { forensics_dir: forensics }),
     ...(rid === null ? {} : { rid }),
-    ...((usage.budgets ?? []).length === 0 ? {} : { usage }),
   };
 }
 
