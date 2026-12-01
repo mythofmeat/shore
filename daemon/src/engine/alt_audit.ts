@@ -16,8 +16,7 @@ function isThinking(b: ContentBlock): boolean {
 }
 
 function replayable(b: ContentBlock): boolean {
-  if (b.type === "redacted_thinking") return true;
-  if (b.type !== "thinking") return false;
+  if (b.type !== "thinking") return true;
   return (
     b.signature !== undefined ||
     b.reasoning_details !== undefined ||
@@ -56,8 +55,6 @@ export function auditAlternatives(messages: readonly Message[]): AlternativeDefe
   const found: AlternativeDefect[] = [];
   for (const msg of messages) {
     const alternatives = msg.alternatives ?? [];
-    if (alternatives.length === 0) continue;
-
     const siblingHasThinking =
       msg.content_blocks.some(isThinking) ||
       alternatives.some((alt) => (alt.content_blocks ?? []).some(isThinking));
