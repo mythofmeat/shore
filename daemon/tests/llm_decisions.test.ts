@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { emptyTiming, emptyUsage } from "../src/llm/stream.ts";
 import type { LlmError } from "../src/llm/errors";
 import { shouldRetryError } from "../src/llm/retry";
 
@@ -17,8 +16,8 @@ describe("which failures are worth reissuing", () => {
       retries({
         kind: "stream_errored",
         message: "upstream closed",
-        usage: emptyUsage(),
-        timing: emptyTiming(),
+        usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 },
+        timing: { total_ms: 0, time_to_first_token_ms: 0 },
       }),
     ).toBe(true);
   });

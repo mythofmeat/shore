@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { AbortError } from "../src/llm/abort.ts";
 import { describeLlmError, isLlmError, toLlmError, type LlmError } from "../src/llm/errors.ts";
-import { emptyTiming, emptyUsage } from "../src/llm/stream.ts";
 
 function circular(): Record<string, unknown> {
   const self: Record<string, unknown> = {};
@@ -18,7 +17,7 @@ describe("describing a failure", () => {
       [{ kind: "serialize", message: "circular" }, "failed to serialize request: circular"],
       [{ kind: "deserialize", message: "bad json" }, "failed to parse response: bad json"],
       [{ kind: "incomplete_stream" }, "stream ended without done event"],
-      [{ kind: "stream_errored", message: "reset", usage: emptyUsage(), timing: emptyTiming() }, "stream errored after partial usage: reset"],
+      [{ kind: "stream_errored", message: "reset", usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 0, time_to_first_token_ms: 0 } }, "stream errored after partial usage: reset"],
       [{ kind: "missing_api_key", var: "ANTHROPIC_API_KEY" }, "API key environment variable ANTHROPIC_API_KEY is not set"],
       [{ kind: "missing_api_key", var: 'stored key "work"' }, 'the stored key "work" has no value saved on the daemon'],
       [{ kind: "launch_failed", message: "claude exited with code 1" }, "claude exited with code 1"],
