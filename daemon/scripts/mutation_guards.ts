@@ -66,8 +66,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/config/surface.ts": 0.45,
   "src/connections/matrix/bot.ts": 0,
   "src/connections/matrix/client.ts": 0,
-  "src/connections/matrix/commands.ts": 0,
-  "src/connections/matrix/render.ts": 0,
   "src/connections/matrix/start.ts": 0,
   "src/connections/matrix/supervise.ts": 0,
   "src/daemon/auto_discovery.ts": 0,
