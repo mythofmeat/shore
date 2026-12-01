@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
-import { IconButton } from "../ui/controls.tsx";
+import { Dialog, IconButton } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { useMediaQuery } from "../ui/hooks.ts";
 import { navigate, SETTINGS_PAGES, type SettingsPage } from "../app/route.ts";
@@ -10,6 +10,24 @@ import { ConnectionBanner } from "../app/banner.tsx";
 import { SETTINGS_PAGE_VIEWS } from "./pages.tsx";
 
 const GROUPS = ["Chat", "Daemon", "Advanced"] as const;
+
+export const GLOSSARY: readonly (readonly [string, string])[] = [
+  ["Compact, segment", "Compacting moves a thread’s older turns out of the model’s context into a segment. You can still open a segment, and the character can still search it."],
+  ["Wake", "A turn the character takes on its own, without a message from you. Its triggers decide when."],
+  ["Dormant", "Not waking on its own. After a run of wakes without you, a character goes dormant until you write again."],
+  ["Prompt files", "Files, and the output of commands, kept in a thread’s prompt."],
+  ["Subagent", "A separate model the character can hand a task to."],
+];
+
+function Glossary() {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="settings-nav-item" onClick={() => setOpen(true)}>What the words mean</button>
+    {open ? <Dialog title="What the words mean" close={() => setOpen(false)}>
+      <dl className="kv">{GLOSSARY.map(([word, meaning]) => <div key={word} className="kv-row"><dt>{word}</dt><dd>{meaning}</dd></div>)}</dl>
+    </Dialog> : null}
+  </>;
+}
 
 function SignOut() {
   const [asking, setAsking] = useState(false);
@@ -29,6 +47,7 @@ export function Settings({ state, page, sidebarOpen, toggleSidebar }: { state: C
   const label = SETTINGS_PAGES.find((item) => item.id === page)?.label ?? "Settings";
   const nav = <nav className="settings-nav" aria-label="Settings">
     <button type="button" className="settings-nav-item back" onClick={() => navigate({ view: "chat" })}><Icon name="back" size={16} />Back to chat</button>
+    <Glossary />
     {GROUPS.map((group) => <div key={group} className="settings-nav-group" role="group" aria-label={group}>
       <div className="settings-nav-heading">{group}</div>
       {SETTINGS_PAGES.filter((item) => item.group === group).map((item) =>

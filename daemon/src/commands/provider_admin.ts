@@ -666,7 +666,7 @@ export async function updateCredential(ctx: ProviderAdminContext, args: Operatio
   }
   if (unpin) {
     block.push((text) => unsetTomlValue(text, [...providerPath(name), "pin"]).text);
-    said.push("no longer pinned");
+    said.push("no longer the only key used");
   }
   let replacement: string | undefined;
   let check: Check | undefined;
@@ -720,7 +720,7 @@ export function removeCredential(ctx: ProviderAdminContext, args: OperationInput
   forgetCredentialStanding(name, key.name);
   const left = entry.keys.length - 1;
   const fallback = left === 0 ? `; ${name} now reads ${keysOf(name, { ...entry, keys: [] })[0]?.key.apiKeyEnv ?? "its default variable"} from the daemon's environment` : "";
-  return changed(ctx, name, file, `Removed key "${key.name}" from ${name}${entry.pin === key.name ? " and its pin" : ""}${fallback}`);
+  return changed(ctx, name, file, `Removed key "${key.name}" from ${name}${entry.pin === key.name ? `; ${name} picks its key automatically again` : ""}${fallback}`);
 }
 
 export async function testCredential(ctx: ProviderAdminContext, args: OperationInput<"test_credential">): Promise<OperationResult<"test_credential">> {
@@ -740,14 +740,14 @@ export async function testCredential(ctx: ProviderAdminContext, args: OperationI
 
 export function orderCredentials(ctx: ProviderAdminContext, args: OperationInput<"order_credentials">): OperationResult<"order_credentials"> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
-  if (signsIn(name, entry)) throw invalidRequest(`${name} has no order of logins: it uses one with room, preferring the one whose week resets soonest. Pin one with \`shore provider ${name} use NAME\``);
+  if (signsIn(name, entry)) throw invalidRequest(`${name} has no order of logins: it uses one with room, preferring the one whose week resets soonest. To use only one, run \`shore provider ${name} use NAME\``);
   const wanted = args.order.map((raw) => keyIndex(name, entry, raw.trim()));
   if (new Set(wanted).size !== wanted.length) throw invalidRequest("each key can appear once in the order");
   const order = [...wanted, ...entry.keys.map((_, i) => i).filter((i) => !wanted.includes(i))];
   const file = providerFile(ctx.config, name);
   commitConfigEdits(ctx.config, [{ file, edit: (before) => reorderTomlArrayTables(explicitKeyForm(name, entry)(before), keysPath(name), order) }], `reordering ${name}'s keys`);
   const names = order.map((i) => entry.keys[i]?.name ?? "").join(", ");
-  return changed(ctx, name, file, `${name} tries its keys in this order: ${names}${entry.pin === undefined ? "" : ` (but stays pinned to "${entry.pin}")`}`);
+  return changed(ctx, name, file, `${name} tries its keys in this order: ${names}${entry.pin === undefined ? "" : ` (but uses only "${entry.pin}")`}`);
 }
 
 export function selectCredential(ctx: ProviderAdminContext, args: OperationInput<"select_credential">): OperationResult<"select_credential"> {
@@ -756,12 +756,12 @@ export function selectCredential(ctx: ProviderAdminContext, args: OperationInput
   if (login !== undefined) return loginChanged(ctx, login, pinLogin(ctx, login, args.credential));
   const file = providerFile(ctx.config, name);
   if (args.credential === null) {
-    commitConfigEdits(ctx.config, [{ file, edit: (before) => unsetTomlValue(before, [...providerPath(name), "pin"]).text }], `unpinning ${name}`);
+    commitConfigEdits(ctx.config, [{ file, edit: (before) => unsetTomlValue(before, [...providerPath(name), "pin"]).text }], `letting ${name} pick its key`);
     return changed(ctx, name, file, `${name} picks its key automatically again: the first one that works, in order`);
   }
   const key = entry.keys[keyIndex(name, entry, args.credential)] as ProviderKeyEntry;
-  if (!key.enabled) throw invalidRequest(`"${key.name}" is disabled; enable it before pinning it`);
-  commitConfigEdits(ctx.config, [{ file, edit: (before) => setTomlValue(explicitKeyForm(name, entry)(before), [...providerPath(name), "pin"], toml(key.name)).text }], `pinning ${name} to ${key.name}`);
+  if (!key.enabled) throw invalidRequest(`"${key.name}" is disabled; enable it before using only it`);
+  commitConfigEdits(ctx.config, [{ file, edit: (before) => setTomlValue(explicitKeyForm(name, entry)(before), [...providerPath(name), "pin"], toml(key.name)).text }], `making ${name} use only ${key.name}`);
   return changed(ctx, name, file, `${name} now uses only "${key.name}"; if it fails, calls fail instead of moving to another key`);
 }
 

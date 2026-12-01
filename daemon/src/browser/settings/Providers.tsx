@@ -332,7 +332,7 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
       <div className="credential-title">
         <span className="mono">{credential.name}</span>
         {credential.in_use ? <span className="tag">In use</span> : null}
-        {credential.pinned ? <span className="tag">Pinned</span> : null}
+        {credential.pinned ? <span className="tag">Only this key</span> : null}
         {credential.enabled ? null : <span className="tag muted-tag">Turned off</span>}
       </div>
       <span className="setting-description">{credential.standing === "missing" && credential.detail !== null ? credential.detail : credentialSource(credential)}</span>
@@ -493,7 +493,7 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
       text={dialog.credential.kind === "login" ? `${provider.name} stops using this login. The daemon deletes its saved sign-in and moves the rest of its folder aside.` : dialog.credential.kind === "api_key" ? `${provider.name} stops using this key and the daemon deletes its saved copy.` : `${provider.name} stops reading $${dialog.credential.env ?? ""}; the variable itself stays set.`}
       run={async () => { const result = await workspace.actions.run("remove_credential", { provider: provider.name, credential: dialog.credential.name }); refreshed(); return result.message; }} /> : null}
     {dialog?.kind === "remove-provider" ? <ConfirmDialog title={`Remove ${provider.name}?`} action="Remove provider" close={close}
-      text={`This takes ${provider.name} out of the configuration with its keys and their limits. Shore refuses if a character, thread or background task still uses one of its models.`}
+      text={`This takes ${provider.name} out of the configuration with its keys and their limits. Shore refuses if a character, thread, the wakes or a subagent still uses one of its models.`}
       run={async () => { const result = await workspace.actions.run("remove_provider", { provider: provider.name }); refreshed(); return `Removed ${result.provider}`; }} /> : null}
   </div>;
 }

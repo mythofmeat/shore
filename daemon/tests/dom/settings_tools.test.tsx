@@ -38,10 +38,20 @@ async function page(character: string | null = "ada") {
   return view;
 }
 
-const described = (root: ParentNode) => root.querySelector(".tool-runner .setting-description")?.textContent;
+const described = (root: ParentNode) => [root.querySelector(".tool-runner .tool-description .prose-readout")?.textContent, root.querySelector(".tool-runner .setting-description")?.textContent].filter((part) => part !== undefined).join(" ");
 const runs = (since: number) => app.sent(since).filter((request) => request["name"] === "run_tool").map((request) => request["args"]);
 
 describe("the tools page", () => {
+  test("what the character is told about a tool is kept closed, as written, paragraphs and all", async () => {
+    serve(() => listing([["apply_patch", true]]), (tool) => definition(tool, SCHEMA, { description: "Edits files with a patch.\n\nUse **one** patch for related changes." }));
+    const view = await page();
+    const told = view.host.querySelector<HTMLDetailsElement>(".tool-runner details.tool-description");
+    expect([told?.open, told?.querySelector("summary")?.textContent, [...told?.querySelectorAll(".prose-readout p") ?? []].map((paragraph) => paragraph.textContent), told?.querySelector("strong")?.textContent]).toEqual([
+      false, "What the character is told about it", ["Edits files with a patch.", "Use one patch for related changes."], "one",
+    ]);
+    expect(view.host.querySelector(".tool-runner .setting-description"), "an enabled tool says nothing more").toBeNull();
+  });
+
   test("needs a character, then offers its tools with the enabled ones first and describes the chosen one", async () => {
     const before = app.socket().sent.length;
     serve(() => listing([["zeta", true], ["alpha", false], ["beta", true], ["delta", false]], ["helper"], ["mcp__web__fetch"]), (tool) => definition(tool));
@@ -79,7 +89,7 @@ describe("the tools page", () => {
     expect([view.host.querySelector(".tool-runner [aria-label='Loading tool']") !== null, run.disabled, button(view.host, "Form").disabled, view.host.querySelector(".field-object")]).toEqual([true, true, true, null]);
     reply("run_tool", definition("read_file", SCHEMA, { enabled: false }));
     await settle();
-    expect(described(view.host)).toBe("What read_file does. (not enabled for this character)");
+    expect(described(view.host)).toBe("What read_file does. Not enabled for this character.");
     expect([view.host.querySelector("[aria-label='Loading tool']"), run.disabled, button(view.host, "Form").disabled, button(view.host, "Form").getAttribute("aria-checked"), view.host.querySelector(".field-object") !== null]).toEqual([null, false, false, "true", true]);
     describing = () => { throw new Error("cannot describe"); };
     const failing = await page();
@@ -105,7 +115,7 @@ describe("the tools page", () => {
     expect(button(view.host, "Running…").disabled).toBe(true);
     reply("run_tool", report({ output: "first" }));
     await settle();
-    expect([button(view.host, "Run tool").disabled, view.host.querySelector(".readout")?.textContent]).toEqual([false, "first"]);
+    expect([button(view.host, "Run tool").disabled, view.host.querySelector("pre.readout")?.textContent]).toEqual([false, "first"]);
     await click(button(view.host, "key=value lines"));
     expect([button(view.host, "Form").getAttribute("aria-checked"), button(view.host, "key=value lines").getAttribute("aria-checked"), path(), lines()?.getAttribute("rows")]).toEqual(["false", "true", null, "4"]);
     await type(lines(), "path=a.md\nlimit=2");
@@ -122,7 +132,7 @@ describe("the tools page", () => {
     running = () => definition("read_file");
     await click(button(view.host, "Run tool"));
     await settle();
-    expect(view.host.querySelector(".readout")?.textContent, "an answer that is not a report leaves the last one").toBe("second");
+    expect(view.host.querySelector("pre.readout")?.textContent, "an answer that is not a report leaves the last one").toBe("second");
     expect(runs(before)).toEqual([
       { tool: "read_file", input: { path: "notes.md" } },
       { tool: "read_file", pairs: { path: "a.md", limit: "2" }, raw: true },

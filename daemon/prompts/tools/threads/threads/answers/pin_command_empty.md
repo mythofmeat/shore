@@ -1,1 +1,1 @@
-a command pin has nothing after its !
+a command in the prompt files has nothing after its !

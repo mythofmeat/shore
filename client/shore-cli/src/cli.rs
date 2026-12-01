@@ -30,7 +30,7 @@ const LEADING_HEADING: &str = "Options — must come before the command";
     disable_version_flag = true
 )]
 pub(crate) struct Cli {
-    /// Character to talk to (overrides SHORE_CHARACTER env var)
+    /// Character to talk to
     #[arg(
         long,
         short = 'c',
@@ -40,7 +40,7 @@ pub(crate) struct Cli {
     )]
     pub character: Option<String>,
 
-    /// Conversation thread to talk in (overrides SHORE_THREAD env var)
+    /// Thread to talk in
     #[arg(
         long,
         short = 't',
@@ -296,7 +296,7 @@ pub(crate) enum CliCommand {
         #[arg(short = 'n', long = "turns", default_value = "64")]
         count: u32,
 
-        /// Read an archived segment instead of the current context
+        /// Read a segment of compacted turns instead of the current context
         #[arg(short = 's', long, conflicts_with_all = ["msg_ref", "follow"], add = values(Completes::Segments))]
         segment: Option<u32>,
 
@@ -324,19 +324,19 @@ pub(crate) enum CliCommand {
         #[arg(long)]
         tools: bool,
 
-        /// Also show sub-agent nested tool activity, in --follow (hidden by default)
+        /// Also show the tools subagents call, in --follow (hidden by default)
         #[arg(long = "subagent-tools")]
         subagent_tools: bool,
     },
 
-    /// Archive the older part of the conversation and shorten the active window.
-    /// A reply you haven't read yet stays, with everything after it. Archived
-    /// turns can be opened from the top of the thread and searched in the chat
-    /// logs.
+    /// Compact the conversation now, moving its older turns into a segment
+    ///
+    /// A reply you haven't read yet stays, with everything after it. `shore log
+    /// --segment N` reads a segment.
     #[command(display_order = 2)]
     Compact {
-        /// How many recent user turns to leave in the conversation. Everything
-        /// older is archived. 0 keeps none of it.
+        /// How many of your latest turns to keep; 0 keeps none. Defaults to
+        /// compaction.keep_recent_turns
         keep_turns: Option<u32>,
 
         /// Output raw JSON
@@ -344,7 +344,7 @@ pub(crate) enum CliCommand {
         json: bool,
     },
 
-    /// Inspect or change archived conversation segments
+    /// List the segments of compacted turns, or label, note or exclude one
     #[command(display_order = 3)]
     Segments {
         #[command(subcommand)]
@@ -355,8 +355,8 @@ pub(crate) enum CliCommand {
         json: bool,
     },
 
-    /// Inspect what the daemon did behind the conversation: raw model calls,
-    /// wakes, stored sub-agent runs, and errors it hit.
+    /// See what the daemon did behind the conversation: model calls, wakes,
+    /// subagent runs and errors
     #[command(display_order = 10)]
     Trace {
         #[command(subcommand)]
@@ -389,11 +389,11 @@ pub(crate) enum CliCommand {
         json: bool,
     },
 
-    /// Download one character as an archive, or with --all keep a folder holding
-    /// everything up to date, while Shore keeps running
+    /// Export one character to a file, or back everything up into a folder with
+    /// --all
     #[command(display_order = 9)]
     Export {
-        /// Character to back up
+        /// Character to export
         #[arg(required_unless_present = "all", conflicts_with = "all", add = values(Completes::Characters))]
         character: Option<String>,
 
@@ -421,11 +421,12 @@ pub(crate) enum CliCommand {
         json: bool,
     },
 
-    /// Restore a character archive or a backup; existing characters and files are
-    /// never overwritten
+    /// Import a character's export file or a backup; existing characters and
+    /// files are never overwritten
     #[command(display_order = 9)]
     Import {
-        /// Archive or backup folder created by `shore export`, on this machine
+        /// An export file or backup folder made by `shore export`, on this machine
+        #[arg(value_name = "FILE")]
         archive: PathBuf,
 
         /// Output raw JSON
@@ -469,14 +470,14 @@ pub(crate) enum CliCommand {
         json: bool,
     },
 
-    /// Advanced debugging utilities
+    /// Start a wake, make the character dormant or awake, or run a tool, by hand
     #[command(display_order = 11)]
     Debug {
         #[command(subcommand)]
         subcommand: Option<DebugCommand>,
     },
 
-    /// List models, switch the active one, or tune its sampler settings
+    /// List models, switch the one in use, or change its settings
     #[command(args_conflicts_with_subcommands = true)]
     #[command(display_order = 4)]
     Model {
@@ -508,7 +509,7 @@ pub(crate) enum CliCommand {
     #[command(args_conflicts_with_subcommands = true, add = provider_names())]
     #[command(display_order = 5)]
     #[command(
-        after_help = "One provider:\n  shore provider <name>                      its transport, keys or logins, and catalog\n  shore provider <name> auth [--add [NAME]]  list its keys or logins, or add one (a key is asked for without echo; a login signs in through a link)\n  shore provider <name> auth <key> --test | --disable | --enable | --rename NEW | --replace | --remove\n  shore provider <name> auth <login> --login  sign a login in again\n  shore provider <name> auth --order a,b     the order keys are tried in\n  shore provider <name> use <key> | --auto   pin a key or login, or go back to choosing\n  shore provider <name> limit <key> --spend 20/month | off\n  shore provider <name> limit <login> --session 80% --weekly 50% | off\n  shore provider <name> set <setting> <value>  base-url, sdk, discover, ignore-models, ...\n  shore provider <name> enable | disable | remove | models | refresh\n\n`shore provider <name> --help` has the details."
+        after_help = "One provider:\n  shore provider <name>                      its transport, keys or logins, and catalog\n  shore provider <name> auth [--add [NAME]]  list its keys or logins, or add one (a key is asked for without echo; a login signs in through a link)\n  shore provider <name> auth <key> --test | --disable | --enable | --rename NEW | --replace | --remove\n  shore provider <name> auth <login> --login  sign a login in again\n  shore provider <name> auth --order a,b     the order keys are tried in\n  shore provider <name> use <key> | --auto   use only this key or login, or go back to choosing\n  shore provider <name> limit <key> --spend 20/month | off\n  shore provider <name> limit <login> --session 80% --weekly 50% | off\n  shore provider <name> set <setting> <value>  base-url, sdk, discover, ignore-models, ...\n  shore provider <name> enable | disable | remove | models | refresh\n\n`shore provider <name> --help` has the details."
     )]
     Provider {
         #[command(subcommand)]
@@ -571,7 +572,8 @@ pub(crate) enum CliCommand {
         #[arg(long, global = true, add = values(Completes::UsageModels))]
         model: Option<String>,
 
-        /// Filter by ledger call type, e.g. message, wake, or subagent
+        /// Only calls made for this, such as message (a reply), wake, subagent
+        /// or compaction
         #[arg(long, global = true, add = values(Completes::CallTypes))]
         call_type: Option<String>,
 
@@ -587,9 +589,10 @@ pub(crate) enum CliCommand {
         shell: Shell,
     },
 
-    /// Sign this CLI in to a daemon with its password, then keep this CLI's own
-    /// credential for that address. A daemon with no password yet asks you to
-    /// choose one
+    /// Sign this CLI in to a daemon with its password
+    ///
+    /// The CLI then keeps its own sign-in for that address. A daemon with no
+    /// password yet asks you to choose one.
     #[command(name = "sign-in", display_order = 13)]
     SignIn {
         /// The daemon's address, such as https://shore.example or my-computer (port 7340 unless given)
@@ -606,8 +609,8 @@ pub(crate) enum CliCommand {
         stdin: bool,
     },
 
-    /// List the browsers, CLIs and automation keys signed in to the daemon,
-    /// sign one out, or make a sign-in link for a browser
+    /// List the browsers, CLIs and automation keys signed in, sign one out, or
+    /// make a sign-in link
     #[command(display_order = 14)]
     Devices {
         #[command(subcommand)]
@@ -651,15 +654,15 @@ pub(crate) enum MsgCommand {
         system: bool,
     },
 
-    /// Regenerate the last assistant response
+    /// Regenerate the last reply: write a fresh one that doesn't see the earlier ones
     Regen {
-        /// Show the new attempt the earlier ones and ask for something
-        /// different. This doesn't dislike them
+        /// Ask for another take instead: the new reply sees the earlier ones
+        /// and is asked for something different. Nothing is disliked
         #[arg(long)]
         another_take: bool,
 
-        /// Why the shown attempt missed. The new attempt sees the earlier ones
-        /// and this reason, and the shown attempt is disliked with it
+        /// Another take, told why the shown reply missed. The shown reply is
+        /// kept as disliked, with this reason
         #[arg(short, long, alias = "guidance", short_alias = 'g')]
         reason: Option<String>,
 
@@ -677,7 +680,7 @@ pub(crate) enum MsgCommand {
 
     /// Remove a like or dislike from a reply, or from words in it
     Unmark {
-        /// Reply reference (last, -1, 3, or a message id, archived ones
+        /// Reply reference (last, -1, 3, or a message id, compacted ones
         /// included); defaults to the latest reply
         #[arg(allow_negative_numbers = true, value_parser = message_ref, add = values(Completes::MessageRefs))]
         msg_ref: Option<String>,
@@ -697,7 +700,7 @@ pub(crate) enum MsgCommand {
 
     /// Show the likes and dislikes on a reply's attempts
     Marks {
-        /// Reply references (last, -1, 3, or message ids, archived ones
+        /// Reply references (last, -1, 3, or message ids, compacted ones
         /// included); defaults to the latest reply
         #[arg(allow_negative_numbers = true, value_parser = message_ref, add = values(Completes::MessageRefs))]
         msg_refs: Vec<String>,
@@ -739,10 +742,9 @@ pub(crate) enum MsgCommand {
 
     /// Remove one or more messages from the conversation
     Delete {
-        /// Message references (last, -1, -2, 3, or a raw m_… id). Every reference
-        /// resolves against the conversation as it stands before any of them are
-        /// removed. A reference that lands inside a tool loop removes the whole
-        /// turn, since a tool result cannot outlive the call it answers
+        /// Messages to remove: last, -1, -2, 3, or an m_… id. Each refers to the
+        /// conversation as it was before any are removed. A message among a
+        /// turn's tool calls removes that whole turn
         #[arg(required = true, allow_negative_numbers = true, value_parser = message_ref, add = values(Completes::MessageRefs))]
         msg_refs: Vec<String>,
 
@@ -754,7 +756,7 @@ pub(crate) enum MsgCommand {
 
 #[derive(Args, Debug)]
 pub(crate) struct MarkOptions {
-    /// Reply reference (last, -1, 3, or a message id, archived ones
+    /// Reply reference (last, -1, 3, or a message id, compacted ones
     /// included); defaults to the latest reply
     #[arg(allow_negative_numbers = true, value_parser = message_ref, add = values(Completes::MessageRefs))]
     pub(crate) msg_ref: Option<String>,
@@ -789,20 +791,21 @@ pub(crate) enum SegmentsCommand {
         index: u32,
     },
 
-    /// Show which thread and segment hold each message, by the ids chat log
-    /// results list, so the right segment can be excluded
+    /// Show which thread and segment hold each message, given the message ids
+    /// that chat log search results show
     Find {
         #[arg(required = true, value_name = "MSG_ID")]
         msg_ids: Vec<String>,
     },
 
-    /// Exclude a segment from history search
+    /// Exclude a segment from search, so the character won't find it when it
+    /// searches past conversations
     Exclude {
         #[arg(add = values(Completes::Segments))]
         index: u32,
     },
 
-    /// Include a previously excluded segment in history search
+    /// Include an excluded segment in search again
     Include {
         #[arg(add = values(Completes::Segments))]
         index: u32,
@@ -833,8 +836,8 @@ pub(crate) enum SegmentsCommand {
     },
 }
 
-/// Background task to retarget `shore model setting` at. Wakes are the only
-/// one, so `all` and `wake` mean the same.
+/// What the hidden `--background` takes. Wakes are the only background task,
+/// so `all` and `wake` mean the same as `--wake`.
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BackgroundTarget {
     All,
@@ -900,7 +903,8 @@ impl UsageDimension {
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum UsageCommand {
-    /// Group spend by a dimension: model, provider, call-type, kind, api-key, cost-source
+    /// Split spending by model, provider, call-type (what each call was for),
+    /// kind, api-key, cost-source or trigger
     By {
         /// What to group by
         #[arg(value_enum)]
@@ -919,7 +923,7 @@ pub(crate) enum UsageCommand {
     /// Provider rate limits as of each provider's last response
     Limits,
 
-    /// Write the full ledger to stdout as CSV (or TSV with --tsv)
+    /// Write every recorded call to stdout as CSV (or TSV with --tsv)
     Export {
         /// Use tab separators instead of commas
         #[arg(long)]
@@ -940,7 +944,8 @@ pub(crate) enum TraceCommand {
         #[arg(short = 'n', long = "count", default_value = "20")]
         count: u32,
 
-        /// Filter by ledger call type, or require that type when dumping an id
+        /// Only calls made for this, such as message, wake or subagent; with an
+        /// id, show that call only if it was made for this
         #[arg(long, add = values(Completes::CallTypes))]
         call_type: Option<String>,
 
@@ -984,8 +989,8 @@ pub(crate) enum TraceCommand {
         json: bool,
     },
 
-    /// Errors the daemon has hit since it started, and every time a provider
-    /// key was abandoned for another. Held in memory, so a restart clears them
+    /// Errors since the daemon started, and each time a provider moved on from
+    /// a key to another. A daemon restart clears them
     Errors {
         /// Number of entries to show
         #[arg(short = 'n', long = "count", default_value = "20")]
@@ -996,10 +1001,10 @@ pub(crate) enum TraceCommand {
         json: bool,
     },
 
-    /// Stored sub-agent runs: the tools each `ask_<name>` call made and what
-    /// came back. Bare lists recent runs; pass a parent tool_use id for one
+    /// Stored subagent runs: the tools each `ask_<name>` call used and what came
+    /// back. Bare lists recent runs; give a run's id to show that one
     Subagent {
-        /// Parent tool_use id of a single run to dump
+        /// A run's id, as the listing shows it
         #[arg(add = values(Completes::SubagentRuns))]
         id: Option<String>,
 
@@ -1015,14 +1020,18 @@ pub(crate) enum TraceCommand {
 
 #[derive(Args, Debug, Clone, Default)]
 pub(crate) struct ModelTarget {
-    /// The chat model. This is the default, so the flag is only ever needed to
-    /// say "chat and nothing else"
+    /// The chat model (the default)
     #[arg(long)]
     pub(crate) chat: bool,
 
-    /// Wakes, the only background task: bare and =wake mean the same
+    /// The model wakes run on
+    #[arg(long, conflicts_with_all = ["chat", "background"])]
+    pub(crate) wake: bool,
+
+    /// The old spelling of --wake
     #[arg(
         long,
+        hide = true,
         value_enum,
         num_args = 0..=1,
         require_equals = true,
@@ -1031,27 +1040,35 @@ pub(crate) struct ModelTarget {
     )]
     pub(crate) background: Option<BackgroundTarget>,
 
-    /// Sub-agents: bare means all; naming one requires `--subagent=<name>`
+    /// Subagents: bare means all of them, `--subagent=<name>` one
     #[arg(
         long,
         num_args = 0..=1,
         require_equals = true,
         default_missing_value = "all",
-        conflicts_with_all = ["chat", "background"],
+        conflicts_with_all = ["chat", "wake", "background"],
         add = values(Completes::Subagents)
     )]
     pub(crate) subagent: Option<String>,
 }
 
 impl ModelTarget {
+    pub(crate) fn wakes(&self) -> Option<BackgroundTarget> {
+        if self.wake {
+            Some(BackgroundTarget::Wake)
+        } else {
+            self.background
+        }
+    }
+
     pub(crate) fn is_bare(&self) -> bool {
-        !self.chat && self.background.is_none() && self.subagent.is_none()
+        !self.chat && self.wakes().is_none() && self.subagent.is_none()
     }
 
     pub(crate) fn operation_args(&self) -> ModelInfoArgs {
         ModelInfoArgs {
             name: None,
-            background_task: self.background.map(BackgroundTarget::as_protocol_target),
+            background_task: self.wakes().map(BackgroundTarget::as_protocol_target),
             subagent: self.subagent.clone(),
         }
     }
@@ -1061,15 +1078,14 @@ impl ModelTarget {
 pub(crate) enum ModelCommand {
     /// Switch the model something runs on
     ///
-    /// Spell out `use` when a model's name would otherwise read as one of
-    /// these subcommands. An unknown name is an error, never a fallback.
+    /// Bare, it sets the character's chat model, which threads without a model
+    /// of their own use. With --thread (or SHORE_THREAD) it gives just that
+    /// thread its own model. --wake and --subagent set the model those run on,
+    /// in the config file, for every character.
     ///
-    /// Bare, this sets the character's chat model, which every thread without a model of its
-    /// own uses. With --thread (or SHORE_THREAD) it gives just that thread its own model.
-    /// Every other target writes the config file,
-    /// which is global: `--background` writes `triggers.model`, the model wakes run on;
-    /// `--subagent=<name>` writes `subagents.<name>.model`,
-    /// and bare `--subagent` writes `subagents.model`.
+    ///   shore model use opus
+    ///   shore model use openrouter:glm-5 --wake
+    #[command(verbatim_doc_comment)]
     Use {
         /// Model name or provider:model_id
         #[arg(add = values(Completes::Models))]
@@ -1079,13 +1095,15 @@ pub(crate) enum ModelCommand {
         target: ModelTarget,
     },
 
-    /// Describe a model: provider, sdk, limits, and where it resolves from
+    /// Describe a model: its provider, SDK, limits, and where the choice comes from
     ///
-    /// Bare, describes the active chat model. A target flag describes whatever
-    /// that role currently resolves to, which is the quick way to answer "what
-    /// are wakes actually running on".
+    /// Bare, the chat model in use. With --wake or --subagent, the model that
+    /// runs those.
+    ///
+    ///   shore model info --wake
+    #[command(verbatim_doc_comment)]
     Info {
-        /// Model to describe. Omit for the active one, or for the targeted role
+        /// Model to describe; omit for the one in use
         #[arg(add = values(Completes::Models))]
         name: Option<String>,
 
@@ -1093,45 +1111,21 @@ pub(crate) enum ModelCommand {
         target: ModelTarget,
     },
 
-    /// Show, set, or clear saved sampler settings
+    /// Show or change a model's saved settings, such as temperature
     ///
-    /// Bare and with no key, this is the overview: every role whose model or
-    /// settings are its own rather than inherited, in one place. Add a target
-    /// flag to see just that one. With a key and a value it saves; with
-    /// --reset and a key it clears. Clearing everything at once is not
-    /// supported — name the key.
+    /// Bare, it lists every role with settings of its own. With a key and a
+    /// value it saves that setting; --reset with a key clears it. --wake and
+    /// --subagent change only those, not chat.
     ///
-    /// A sub-agent's settings are its own: they start from its model's catalog
-    /// entry and take nothing from the chat model's settings, so tuning chat
-    /// never moves a sub-agent.
+    ///   shore model setting temperature 0.8
+    ///   shore model setting reasoning_effort low --wake
     ///
-    /// Bare --subagent writes once against the model your sub-agents share,
-    /// covering all of them; it errors if they are not all on one model. A
-    /// named sub-agent overrides that shared value. Because the shared value
-    /// belongs to the model, changing subagents.model picks up that model's
-    /// settings rather than carrying the old ones over.
-    ///
-    /// Wakes' settings sit on top of their model's: wakes take whatever that
-    /// model has, chat's when they share it, and override only the keys set
-    /// with --background, so tuning wakes never moves chat.
-    ///
-    /// The keys are temperature, top_p, reasoning_effort, reasoning_budget_tokens,
-    /// max_output_tokens, cache_ttl, cache_keepalive, cache_keepalive_pings, sdk,
-    /// reasoning_replay and max_tool_rounds.
-    ///
-    /// cache_keepalive is the interval between cache keepalive pings, or off.
-    /// Any model can have one. After each reply, the model gets
-    /// cache_keepalive_pings pings (default 1) spaced by that interval; the
-    /// next message starts the count over. Only the model you are chatting
-    /// with is pinged.
-    ///
-    /// sdk takes anthropic, openai, openrouter, gemini, zai, deepseek or
-    /// moonshot, which forces a wire shape on a discovered model whose
-    /// provider catalog labelled it wrong.
-    ///
-    /// The vendor knobs openrouter_routing, gemini_thinking_mode and
-    /// zai_clear_reasoning are settable per model too. A
-    /// model only lists the knobs its own sdk honors.
+    /// Keys: temperature, top_p, reasoning_effort, reasoning_budget_tokens,
+    /// max_output_tokens, cache_ttl, cache_keepalive (time between cache
+    /// pings, or off), cache_keepalive_pings, sdk, reasoning_replay,
+    /// max_tool_rounds and supports_images, and for their providers
+    /// openrouter_routing, gemini_thinking_mode and zai_clear_reasoning.
+    #[command(verbatim_doc_comment)]
     Setting {
         /// Setting key (temperature, top_p, reasoning_effort, sdk, ...)
         #[arg(add = values(Completes::SettingKeys))]
@@ -1141,7 +1135,7 @@ pub(crate) enum ModelCommand {
         #[arg(add = values(Completes::SettingValues))]
         value: Option<String>,
 
-        /// Save to the global preferences file instead of this character's
+        /// Save it for every character, not just this one
         #[arg(long)]
         global: bool,
 
@@ -1153,7 +1147,7 @@ pub(crate) enum ModelCommand {
         target: ModelTarget,
 
         /// Tune a named model without switching to it
-        #[arg(long, conflicts_with_all = ["chat", "background", "subagent"], add = values(Completes::Models))]
+        #[arg(long, conflicts_with_all = ["chat", "wake", "background", "subagent"], add = values(Completes::Models))]
         model: Option<String>,
 
         /// Output raw JSON
@@ -1161,12 +1155,10 @@ pub(crate) enum ModelCommand {
         json: bool,
     },
 
-    /// Mark a model as a favorite so it sorts to the top of every list
+    /// Mark a model as a favorite, for every character, so it sorts to the top
+    /// of every list
     ///
-    /// Favorites are global, not per-character, and are stored in the
-    /// preferences file rather than the config file, so marking one never
-    /// rewrites hand-maintained config. A favorited model stays listed even
-    /// when a `discovery.ignore` glob would otherwise hide it.
+    /// A favorite stays listed even when discovery.ignore would hide it.
     Fav {
         /// Model name or provider:model_id
         #[arg(add = values(Completes::Models))]
@@ -1180,15 +1172,12 @@ pub(crate) enum ModelCommand {
         name: String,
     },
 
-    /// Drop a saved selection and fall back to what it would inherit
+    /// Drop a model choice, so it goes back to the one it would otherwise use
     ///
-    /// Bare, this clears the character's chat model, so it falls back to chat.model or the first
-    /// configured model. With --thread (or SHORE_THREAD) it clears just that thread's own
-    /// model, so the thread uses the character's again. Other targets clear
-    /// the config keys `use` would have written, so the role falls back the
-    /// way it did before anything was pinned. --background clears
-    /// triggers.model; bare --subagent clears subagents.model
-    /// and every per-sub-agent override.
+    /// Bare, it clears the character's chat model, so chat.model or the first
+    /// configured model is used. With --thread (or SHORE_THREAD) it clears that
+    /// thread's own model, so the thread uses the character's. --wake clears
+    /// the model wakes run on, and bare --subagent every subagent's.
     Reset {
         #[command(flatten)]
         target: ModelTarget,
@@ -1197,7 +1186,7 @@ pub(crate) enum ModelCommand {
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum CharacterCommand {
-    /// Switch the active character. Unknown names are an error, never a fallback
+    /// Switch to another character
     Use {
         /// Character name
         #[arg(add = values(Completes::Characters))]
@@ -1213,18 +1202,15 @@ pub(crate) enum CharacterCommand {
         name: String,
     },
 
-    /// Delete a character for good: its workspace, its
-    /// config, its threads and data, its search indexes, and its rows in the
-    /// history and usage databases. Nothing is recoverable afterwards unless
-    /// you pass --archive.
-    #[command(verbatim_doc_comment)]
+    /// Delete a character for good: its workspace, config, threads, data and
+    /// usage history. Pass --export to save a copy first
     Delete {
         /// Character name
         #[arg(add = values(Completes::Characters))]
         name: String,
 
-        /// Download a backup to this path before deleting
-        #[arg(long, value_name = "PATH")]
+        /// Export the character to this file before deleting it
+        #[arg(long = "export", alias = "archive", value_name = "FILE")]
         archive: Option<PathBuf>,
 
         /// Delete without the confirmation prompt
@@ -1235,14 +1221,14 @@ pub(crate) enum CharacterCommand {
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum ThreadCommand {
-    /// Talk in another thread. Unknown names are an error, never a fallback
+    /// Talk in another thread
     Use {
         /// Thread id
         #[arg(add = values(Completes::Threads))]
         name: String,
     },
 
-    /// Start a new thread. It begins empty, and when it gets long it trims its oldest turns into the archive, unless --compaction is set
+    /// Start a new, empty thread
     New {
         /// Thread id: letters, digits, dot, dash or underscore
         name: String,
@@ -1255,15 +1241,15 @@ pub(crate) enum ThreadCommand {
         #[arg(long)]
         purpose: Option<String>,
 
-        /// Pin to keep in this thread's prompt: a workspace file, like a story's notes, as a path or a [[link]], or a shell command starting with !, whose output is kept instead; repeat for more
-        #[arg(long = "pin", value_name = "PIN", add = values(Completes::WorkspaceFiles))]
+        /// A prompt file for this thread: a workspace path or [[link]], or a command starting with !, whose output is kept instead; repeat for more
+        #[arg(long = "file", alias = "pin", value_name = "FILE", add = values(Completes::WorkspaceFiles))]
         pins: Vec<String>,
 
         /// Chat model for this thread alone
         #[arg(long, add = values(Completes::Models))]
         model: Option<String>,
 
-        /// Archive this thread's older turns at the `[compaction]` limits, as the home thread's are, instead of only once it nearly fills the model's context. `shore compact` works either way
+        /// Compact at the compaction limits, as home does, not only when the context fills up (see `shore thread compaction`)
         #[arg(long)]
         compaction: bool,
     },
@@ -1288,36 +1274,37 @@ pub(crate) enum ThreadCommand {
         purpose: Option<String>,
     },
 
-    /// Set what is pinned to a thread's prompt: workspace files, and the output of shell commands
-    Pins {
+    /// Set a thread's prompt files: workspace files, and commands whose output is kept
+    #[command(alias = "pins")]
+    Files {
         /// Thread id
         #[arg(add = values(Completes::Threads))]
         name: String,
 
-        /// Paths relative to the workspace root, [[links]] like [[notes]] or [[lighthouse/]], or shell commands starting with !, like '!git log --oneline -5'; omit all to clear the list
-        #[arg(add = values(Completes::WorkspaceFiles))]
+        /// Paths in the workspace, [[links]] like [[notes]] or [[lighthouse/]], or commands starting with !, like '!git log --oneline -5'; give none to clear the list
+        #[arg(value_name = "FILE", add = values(Completes::WorkspaceFiles))]
         pins: Vec<String>,
     },
 
-    /// Show the system prompt a thread's next request sends, part by part, and what each of its pins shows
+    /// Show the system prompt a thread's next message sends, part by part, and what each of its prompt files shows
     Prompt {
         /// Thread id
         #[arg(add = values(Completes::Threads))]
         name: String,
 
-        /// Read the pinned files and run the pinned commands again first, as a long pause in the thread does; the next request then misses the prompt cache
+        /// Read its prompt files and run its commands again first; the next message then misses the prompt cache
         #[arg(long)]
         refresh: bool,
     },
 
-    /// Lock a thread's label, purpose and pins, so only you change them. The character can still edit the pinned files themselves
+    /// Lock a thread's label, purpose and prompt files, so only you change them. The character can still edit the files themselves
     Lock {
         /// Thread id
         #[arg(add = values(Completes::Threads))]
         name: String,
     },
 
-    /// Unlock a thread, so the character can change its label, purpose and pins again
+    /// Unlock a thread, so the character can change its label, purpose and prompt files again
     Unlock {
         /// Thread id
         #[arg(add = values(Completes::Threads))]
@@ -1338,17 +1325,17 @@ pub(crate) enum ThreadCommand {
         name: String,
     },
 
-    /// Choose whether a thread compacts or trims when it gets long
+    /// Choose when a thread compacts
     ///
-    /// A thread that compacts has its older turns archived at the
-    /// `[compaction]` limits, as the home thread's are. One that trims has
-    /// them archived only once it nearly fills the model's context.
+    /// `on` compacts at the [compaction] limits, as the home thread does. `off`
+    /// compacts only when the thread nearly fills the model's context. `shore
+    /// compact` compacts now either way.
     Compaction {
         /// Thread id
         #[arg(add = values(Completes::Threads))]
         name: String,
 
-        /// `on` compacts at the `[compaction]` limits, as the home thread does; `off` trims once the thread nearly fills the model's context
+        /// on or off
         #[arg(value_parser = ["on", "off"])]
         mode: String,
     },
@@ -1382,14 +1369,14 @@ pub(crate) enum ThreadCommand {
     #[command(subcommand)]
     Folder(ThreadFolderCommand),
 
-    /// Pin a thread to its own chat model, or clear the pin to inherit the character's
+    /// Give a thread its own chat model, or clear it so the thread uses the character's
     #[command(hide = true)]
     Model {
         /// Thread id
         #[arg(add = values(Completes::Threads))]
         name: String,
 
-        /// Model to pin, as `provider:model_id`; omit to clear the pin
+        /// Model as provider:model_id; omit to clear it
         #[arg(add = values(Completes::Models))]
         model: Option<String>,
     },
@@ -1401,7 +1388,7 @@ pub(crate) enum ThreadCommand {
         name: String,
     },
 
-    /// Archive a thread: it stays listed, to read or unarchive, and its messages go to the archive and stay searchable
+    /// Archive a thread: it stays listed, to read or unarchive, and the character can still search its messages
     Archive {
         /// Thread id
         #[arg(add = values(Completes::Threads))]
@@ -1415,13 +1402,9 @@ pub(crate) enum ThreadCommand {
         name: String,
     },
 
-    /// Branch a thread: the new one starts with a snapshot of the source's context
+    /// Fork a thread: the new one starts with a copy of its conversation
     ///
-    /// The copy is independent from the moment it is made: later edits,
-    /// regeneration, compaction or retirement on either side leave the other
-    /// alone. Both threads keep the whole transcript, and a message copied by a
-    /// fork is one conversation event in two places, so the chat logs show it
-    /// once.
+    /// After that the two are separate: a change in one leaves the other alone.
     Fork {
         /// Thread id for the new thread: letters, digits, dot, dash or underscore
         name: String,
@@ -1486,9 +1469,9 @@ pub(crate) enum ThreadFolderCommand {
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum ProviderCommand {
-    /// List discovered + statically configured models for one provider.
+    /// List one provider's models
     Models {
-        /// Provider key (e.g. `openrouter`, `anthropic`)
+        /// Provider name, such as openrouter or anthropic
         #[arg(add = values(Completes::Providers))]
         name: String,
 
@@ -1501,13 +1484,10 @@ pub(crate) enum ProviderCommand {
         json: bool,
     },
 
-    /// Re-fetch a provider's model catalog and update the cache
-    ///
-    /// Reads the provider's /v1/models endpoint. Omit the name to refresh
-    /// every discovery-enabled provider in one batch.
+    /// Fetch a provider's model list again
     Refresh {
-        /// Provider key to refresh. Omit to refresh all discovery-enabled
-        /// providers in one batch.
+        /// Provider name; omit it for every provider that finds its models
+        /// itself
         #[arg(add = values(Completes::Providers))]
         name: Option<String>,
 
@@ -1617,7 +1597,7 @@ pub(crate) enum ProviderAction {
     },
     /// List its keys or logins, or add, test, rename, reorder, disable or remove one
     Auth(AuthArgs),
-    /// Use only one key or login, or --auto to go back to choosing
+    /// Use only this key or login, or --auto to go back to choosing
     Use {
         #[arg(add = values(Completes::Credentials))]
         credential: Option<String>,
@@ -1644,7 +1624,7 @@ pub(crate) enum ProviderAction {
         #[arg(long)]
         all: bool,
     },
-    /// Re-fetch its model catalog
+    /// Fetch its model list again
     Refresh,
 }
 
@@ -2140,12 +2120,10 @@ pub(crate) enum ConfigCommand {
         all: bool,
     },
 
-    /// Write one setting to the config file and apply it live.
+    /// Write one setting to the config file and use it now.
     ///
-    /// The value is checked against the setting's type before anything is
-    /// written, and the file is restored if the result would not load. Keys
-    /// under `[daemon]`, `[notifications]` and `[matrix]` need a daemon
-    /// restart to take effect; `set` says so when you touch one.
+    /// A value of the wrong type is refused. Keys under [daemon],
+    /// [notifications] and [matrix] take effect after a daemon restart.
     ///
     /// `shore config set chat.model anthropic:claude-opus-4-5`
     /// `shore config set compaction.idle_after 2h`
@@ -2177,12 +2155,10 @@ pub(crate) enum ConfigCommand {
         json: bool,
     },
 
-    /// Reload config files from disk and, after confirmation, activate any
-    /// pending system-prompt (workspace) edits. Prompt activation invalidates
-    /// the provider prompt cache: the next message pays a one-time cache
-    /// write.
+    /// Reload the config files, and after asking, start using prompt files
+    /// that were edited since
     Reload {
-        /// Refresh changed system prompt files without asking
+        /// Use the edited prompt files without asking
         #[arg(short = 'y', long)]
         yes: bool,
 
@@ -2191,9 +2167,8 @@ pub(crate) enum ConfigCommand {
         json: bool,
     },
 
-    /// Show the resolved tool surface: which tools are enabled, sub-agent
-    /// ownership, and any dangling config references. Read the raw values
-    /// with `config get tools.enabled`.
+    /// Show which tools are on, which subagent each belongs to, and config
+    /// entries that name a tool that doesn't exist
     Tools {
         /// Output raw JSON
         #[arg(long)]
@@ -2222,32 +2197,28 @@ pub(crate) enum ConfigCommand {
 }
 
 #[derive(Subcommand, Debug)]
-#[command(rename_all = "snake_case")]
 pub(crate) enum DebugCommand {
     /// Start a wake in the character's home thread now
-    #[command(name = "wake_now")]
+    #[command(name = "wake-now", alias = "wake_now")]
     WakeNow,
-    /// Make the character dormant, so that nothing wakes it until your next message
-    #[command(name = "set_dormant")]
+    /// Make the character dormant: nothing wakes it until your next message
+    #[command(name = "set-dormant", alias = "set_dormant")]
     SetDormant,
-    /// Make the character active again, so that its triggers wake it
-    #[command(name = "set_active")]
+    /// Make the character awake again, so its triggers can wake it
+    #[command(name = "set-awake", alias = "set_active")]
     SetActive,
-    /// Send a cache-keepalive ping now and report whether it read the cache
-    #[command(name = "keepalive_ping_now")]
+    /// Send a cache keepalive ping now and say whether it read the cache
+    #[command(name = "keepalive-ping", alias = "keepalive_ping_now")]
     KeepalivePingNow,
-    /// Start this character's triggers and keepalive without sending a
-    /// message. If the prefix is cold this pays one cache write to recreate
-    /// it, which is what starts the keepalive cadence.
-    #[command(name = "session_activate")]
+    /// Start this character's triggers and cache keepalive without sending a
+    /// message
+    #[command(name = "start-triggers", alias = "session_activate")]
     SessionActivate,
 
-    /// Invoke one tool directly and print what the model would have received.
+    /// Run one tool by hand and print what the model would get back.
     ///
-    /// The call runs through the same path a real turn uses: arguments are
-    /// schema-checked, the per-tool timeout applies, and the result is
-    /// truncated to the configured window. Side effects are real — `bash`
-    /// runs commands on the daemon host, `ask_<agent>` spends tokens.
+    /// It runs for real: `bash` runs commands on the daemon's machine, and
+    /// `ask_<subagent>` spends tokens.
     ///
     /// `shore debug tool bash "command=cat notes.md"`
     /// `shore debug tool search query=cache mode=hybrid`
@@ -2258,17 +2229,17 @@ pub(crate) enum DebugCommand {
         #[arg(add = values(Completes::Tools))]
         name: String,
 
-        /// Arguments as `key=value`, coerced to the tool's declared types
+        /// Arguments as key=value
         #[arg(value_parser = parse_key_value, add = values(Completes::ToolArguments))]
         args: Vec<(String, String)>,
 
-        /// Whole argument object as JSON, for nested or array values.
-        /// `key=value` pairs win where both set the same key.
+        /// All the arguments as a JSON object, for nested values; key=value
+        /// pairs override it
         #[arg(long, value_parser = parse_json_object)]
         input: Option<BTreeMap<String, serde_json::Value>>,
 
-        /// Print the tool's definition as the character receives it, instead
-        /// of running it. Any arguments given are ignored
+        /// Print the tool's description as the character sees it, instead of
+        /// running it
         #[arg(long)]
         describe: bool,
 
@@ -2281,11 +2252,10 @@ pub(crate) enum DebugCommand {
         json: bool,
     },
 
-    /// Invoke a sub-agent directly with a natural-language query.
-    /// Shorthand for `debug tool ask_<name> query=<query>`.
+    /// Ask a subagent something directly, as the character would
     #[command(name = "subagent")]
     Subagent {
-        /// Sub-agent name, without the `ask_` prefix
+        /// Subagent name, without the `ask_` prefix
         #[arg(add = values(Completes::Subagents))]
         name: String,
 
@@ -2393,9 +2363,22 @@ pub(crate) fn grouped_command() -> clap::Command {
     }
     cmd.override_usage("shore [OPTIONS] [COMMAND]")
         .help_template(format!(
-            "{{about-with-newline}}\n{{usage-heading}} {{usage}}\n\n{listing}{{all-args}}"
+            "{{about-with-newline}}\n{{usage-heading}} {{usage}}\n\n{listing}{{all-args}}\n\n{GLOSSARY}"
         ))
 }
+
+const GLOSSARY: &str = "\
+Words Shore uses:
+  compact, segment  Compacting moves a thread's older turns out of the model's
+                    context into a segment. You can still open a segment, and
+                    the character can still search it.
+  wake              A turn the character takes on its own, without a message
+                    from you. Its triggers decide when.
+  dormant           Not waking on its own. After a run of wakes without you, a
+                    character goes dormant until you write again.
+  prompt files      Files, and the output of commands, kept in a thread's
+                    prompt.
+  subagent          A separate model the character can hand a task to.";
 
 fn parse_setting_value(_key: &str, raw: &str) -> serde_json::Value {
     serde_json::Value::String(raw.trim().to_owned())
@@ -2495,7 +2478,7 @@ pub(crate) fn to_swp_command(
                 "thread_purpose",
                 json!({ "name": name, "purpose": purpose }),
             )),
-            ThreadCommand::Pins { name, pins } => {
+            ThreadCommand::Files { name, pins } => {
                 Some(("thread_pins", json!({ "name": name, "pins": pins })))
             }
             ThreadCommand::Prompt { name, refresh } => Some((
@@ -3387,6 +3370,10 @@ mod tests {
                 ],
                 None,
             ),
+            (
+                &["character", "delete", "alice", "--export", "/tmp/alice.tar"],
+                None,
+            ),
             (&["thread"], Some(("list_threads", json!({})))),
             (
                 &["thread", "use", "scratch"],
@@ -3443,6 +3430,34 @@ mod tests {
                 Some((
                     "thread_pins",
                     json!({"name": "lighthouse", "pins": ["stories/lighthouse.md", "!date"]}),
+                )),
+            ),
+            (
+                &[
+                    "thread",
+                    "files",
+                    "lighthouse",
+                    "stories/lighthouse.md",
+                    "!date",
+                ],
+                Some((
+                    "thread_pins",
+                    json!({"name": "lighthouse", "pins": ["stories/lighthouse.md", "!date"]}),
+                )),
+            ),
+            (
+                &[
+                    "thread",
+                    "new",
+                    "lighthouse",
+                    "--file",
+                    "stories/lighthouse.md",
+                    "--pin",
+                    "!date",
+                ],
+                Some((
+                    "create_thread",
+                    json!({"name": "lighthouse", "label": null, "model": null, "compaction": false, "pins": ["stories/lighthouse.md", "!date"]}),
                 )),
             ),
             (
@@ -3557,6 +3572,69 @@ mod tests {
             (&["debug", "wake_now"], Some(("wake_now", json!({})))),
             (&["debug", "set_dormant"], Some(("set_dormant", json!({})))),
             (&["debug", "set_active"], Some(("set_active", json!({})))),
+            (&["debug", "wake-now"], Some(("wake_now", json!({})))),
+            (&["debug", "set-dormant"], Some(("set_dormant", json!({})))),
+            (&["debug", "set-awake"], Some(("set_active", json!({})))),
+            (
+                &["debug", "keepalive-ping"],
+                Some(("keepalive_ping_now", json!({}))),
+            ),
+            (
+                &["debug", "keepalive_ping_now"],
+                Some(("keepalive_ping_now", json!({}))),
+            ),
+            (
+                &["debug", "start-triggers"],
+                Some(("session_activate", json!({}))),
+            ),
+            (
+                &["debug", "session_activate"],
+                Some(("session_activate", json!({}))),
+            ),
+            (
+                &["model", "use", "haiku", "--wake"],
+                Some((
+                    "switch_model",
+                    json!({"name": "haiku", "background_task": "wake"}),
+                )),
+            ),
+            (
+                &["model", "use", "haiku", "--background"],
+                Some((
+                    "switch_model",
+                    json!({"name": "haiku", "background_task": "all"}),
+                )),
+            ),
+            (
+                &["model", "use", "haiku", "--background=wake"],
+                Some((
+                    "switch_model",
+                    json!({"name": "haiku", "background_task": "wake"}),
+                )),
+            ),
+            (
+                &["model", "reset", "--wake"],
+                Some(("reset_model", json!({"background_task": "wake"}))),
+            ),
+            (
+                &["model", "setting", "--wake"],
+                Some(("model_settings", json!({"background_task": "wake"}))),
+            ),
+            (
+                &["model", "setting", "--chat"],
+                Some(("model_settings", json!({}))),
+            ),
+            (
+                &["model", "setting", "--subagent=memory"],
+                Some(("model_settings", json!({"subagent": "memory"}))),
+            ),
+            (
+                &["model", "setting", "temperature", "0.5", "--wake"],
+                Some((
+                    "set_model_setting",
+                    json!({"key": "temperature", "value": "0.5", "scope": "character", "background_task": "wake"}),
+                )),
+            ),
             (&["model"], Some(("list_models", json!({})))),
             (
                 &["model", "use", "claude-haiku-4-5-20251001"],

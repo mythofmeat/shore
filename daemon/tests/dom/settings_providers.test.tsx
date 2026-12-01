@@ -257,7 +257,7 @@ describe("the providers page", () => {
       [["In use"], ["$FIXTURE_KEY …-key", ""], "Not checked yet", "off", ["Test", "Actions for default"], false],
       [[], ["Saved on the daemon …-key", `${formatCost(1.5)} in the last 30 days, ${formatNumber(1234)} calls · Limit ${formatCost(5)} a month: ${formatCost(1.5)} spent · Checked ${formatTime(CHECKED)}`], "Works", "ok", ["Test", "Actions for spare"], false],
       [[], ["Saved on the daemon …-key", `${formatCost(0.25)} in the last 30 days, 1 call`], "Works", "ok", ["Test", "Actions for once"], false],
-      [["In use", "Pinned"], ["Claude login · pro", `Session 27%, resets ${formatTime(RESETS)}`, "Week 84%, limit 90%, reached", ""], "Works", "ok", ["Check", "Actions for work"], false],
+      [["In use", "Only this key"], ["Claude login · pro", `Session 27%, resets ${formatTime(RESETS)}`, "Week 84%, limit 90%, reached", ""], "Works", "ok", ["Check", "Actions for work"], false],
       [["Turned off"], ["Claude login · home@example.com", ""], "At a limit", "warn", ["Check", "Actions for home"], true],
       [[], ["CI_KEY is not set on the daemon", ""], "Missing", "warn", ["Test", "Actions for ci"], false],
       [[], ["no key saved on the daemon", ""], "Missing", "warn", ["Test", "Actions for lost"], false],
@@ -311,7 +311,7 @@ describe("the providers page", () => {
     await view2.unmount();
   });
 
-  test("a key's menu pins, unpins, reorders, disables and enables it, and opens its limit, rename, replace and remove dialogs", async () => {
+  test("a key's menu makes it the only key and goes back to choosing, reorders, disables and enables it, and opens its limit, rename, replace and remove dialogs", async () => {
     providers = [provider("fixture", { credentials: [key("first", { kind: "env", env: "FIRST_KEY" }), key("second", { pinned: true, limit: limit(5, "day", 0) }), key("third", { enabled: false })] })];
     const toasts = await toastSpy();
     serve({
@@ -381,7 +381,7 @@ describe("the providers page", () => {
     await view.unmount();
   });
 
-  test("a login's menu pins and unpins it, takes it out of use and back, and opens its limits, sign-in, rename and remove dialogs", async () => {
+  test("a login's menu makes it the only login and goes back to choosing, takes it out of use and back, and opens its limits, sign-in, rename and remove dialogs", async () => {
     providers = [claude([
       login("work", { pinned: true, in_use: true }), login("home"), login("spare", { enabled: false }), login("gone", { standing: "signed_out" }), login("subscription", { enabled: false }),
     ], { pinned: "work" })];

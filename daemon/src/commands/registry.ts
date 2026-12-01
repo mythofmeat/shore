@@ -117,7 +117,7 @@ const wakePresentation = { ...diagnosticPresentation, prerequisites: ["autonomy"
 const modelPresentation = { category: "Models", scope: "optional_character", prerequisites: [], effects: ["read"], confirmation: "none" } as const;
 const modelTargetFields = {
   name: { label: "Model", choices: "models", hint: "Omit for the active model; do not combine with role selectors" },
-  background_task: { label: "Background task", hint: "all or wake" },
+  background_task: { label: "Wakes", hint: "all or wake; both mean the model wakes run on" },
   subagent: { label: "Subagent", choices: "subagents", hint: "A configured name, or all for the shared subagent model" },
 } as const;
 const modelHiddenField = { label: "Include hidden models", hint: "Allow a model excluded by discovery filters" } as const;
@@ -146,27 +146,27 @@ const historyFields = {
   turns: { label: "Recent turns", hint: "Defaults to 64; takes precedence over messages" },
   count: { label: "Messages", hint: "The newest messages, a reply and its tool calls counting as one; used when recent turns is omitted" },
   role: { label: "Role filter" },
-  segment: { label: "Segment", hint: "An archived segment's index; omit for the current context" },
+  segment: { label: "Segment", hint: "A segment's index; omit for the current context" },
 } as const;
 
 export const commandOperations: OperationRegistry<CommandOperationContext> = {
   export_character: register("export_character", { ...characterPresentation, prerequisites: ["archive"], effects: ["read", "workspace_write"], label: "Export character", fields: {
     character: { label: "Character", choices: "characters" },
-    output: { label: "Archive output on daemon host", hint: "Absolute server path to a new archive; its parent directory must exist. Existing files are never overwritten. Omit to download it from /api/transfers/<transfer>." },
+    output: { label: "Export file on the daemon's machine", hint: "Absolute path for a new export file; its folder must exist. Existing files are never overwritten. Omit to download it from /api/transfers/<transfer>." },
   }, policies: [{ condition: { kind: "absent", field: "output" }, effects: ["read"], confirmation: "none" }] }, (context, args) => exportCharacter(archiveContext(context), args)),
   export_backup: register("export_backup", { ...characterPresentation, prerequisites: ["archive"], label: "Back up every character and the global configuration", fields: {
     base: { label: "Previous backup", hint: "An upload to /api/transfers of the previous backup's manifest.json. Only files and database blocks that changed since then are sent." },
     include_secrets: { label: "Include stored API keys", hint: "Left out unless asked for; the backup then holds keys in plain text" },
   } }, (context, args) => exportBackup(archiveContext(context), args)),
-  import_archive: register("import_archive", { ...characterPresentation, prerequisites: ["archive"], effects: ["workspace_write", "history_write", "config_write", "runtime_write"], label: "Import an uploaded archive", fields: {
-    transfer: { label: "Upload", hint: "An upload to /api/transfers holding a character archive or a backup. Characters that exist and files already present are left alone." },
+  import_archive: register("import_archive", { ...characterPresentation, prerequisites: ["archive"], effects: ["workspace_write", "history_write", "config_write", "runtime_write"], label: "Import an uploaded export or backup", fields: {
+    transfer: { label: "Upload", hint: "An upload to /api/transfers holding a character export or a backup. Characters that exist and files already present are left alone." },
   } }, (context, args) => importArchive(archiveContext(context), args)),
   import_character: register("import_character", { ...characterPresentation, prerequisites: ["archive"], effects: ["workspace_write", "history_write", "config_write", "runtime_write"], label: "Import character", fields: {
-    archive: { label: "Archive on daemon host", hint: "Absolute server path to a Shore character archive. Existing characters are never overwritten." },
+    archive: { label: "Export file on the daemon's machine", hint: "Absolute path to a character export. Existing characters are never overwritten." },
   } }, (context, args) => importCharacter(archiveContext(context), args)),
   delete_character: register("delete_character", { ...characterPresentation, prerequisites: ["archive"], effects: ["workspace_write", "history_write", "config_write", "runtime_write"], confirmation: "delete", label: "Delete character", fields: {
     character: { label: "Character", choices: "characters" }, confirm: { label: "Repeat character name", hint: "Deletion permanently removes the character's workspace, configuration, history, usage records and cached data." },
-    archive: { label: "Backup archive on daemon host", hint: "Optional absolute server path to a new backup. If the backup fails, deletion does not proceed." },
+    archive: { label: "Export first, to this path", hint: "Optional absolute path on the daemon's machine. If the export fails, nothing is deleted." },
   } }, (context, args) => deleteCharacter(archiveContext(context), args)),
   usage: register("usage", { category: "Usage", scope: "optional_character", prerequisites: ["ledger"], effects: ["read"], confirmation: "none", label: "Usage report", fields: {
     last: { label: "Period", hint: "today, week, month, all, or a count such as 4h, 7d, 2w, 1M; omit for the current budget window or today" },
@@ -195,7 +195,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     return args.describe === true ? describeTool(engine.characterName, toolContext, args) : runTool(engine.characterName, toolContext, args);
   }),
   compact: register("compact", { category: "Memory", scope: "character", prerequisites: ["compaction"], effects: ["history_write", "workspace_write", "provider_call"], confirmation: "archive", label: "Compact active context", fields: {
-    dry_run: { label: "Preview only", hint: "Shows how many turns would be archived without archiving them" },
+    dry_run: { label: "Preview only", hint: "Shows how many turns would be compacted, without compacting them" },
     keep_turns: { label: "Retain recent turns", hint: "Zero retains no recent user turns; omit for configured retention" },
   }, policies: [{ condition: { kind: "equals", field: "dry_run", value: true }, effects: ["read"], confirmation: "none" }] }, (context, args) => {
     const engine = engineOf(context);
@@ -245,16 +245,16 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     clear: { label: "Turn all off", hint: "Take every status off, apart from any turned on in the same request" },
     forget: { label: "Forget", hint: "Statuses to stop offering from the ones used before" },
   } }, (context, args) => presenceCommand({ dataDir: context.session.dataDir, ...(context.deps.presenceChanged === undefined ? {} : { changed: context.deps.presenceChanged }) }, args)),
-  set_dormant: register("set_dormant", { ...wakePresentation, label: "Make dormant", fields: {} },
+  set_dormant: register("set_dormant", { ...wakePresentation, label: "Set dormant", fields: {} },
     (context) => setDormant(statusContext(engineOf(context), context.session, context.deps))),
-  set_active: register("set_active", { ...wakePresentation, label: "Make active", fields: {} },
+  set_active: register("set_active", { ...wakePresentation, label: "Set awake", fields: {} },
     (context) => setActive(statusContext(engineOf(context), context.session, context.deps))),
   keepalive_ping_now: register("keepalive_ping_now", { ...diagnosticPresentation, prerequisites: ["keepalive"], label: "Send cache keepalive ping", effects: ["runtime_write", "provider_call"], fields: {} },
     (context) => {
       if (context.deps.keepalive === undefined) throw internalError("keepalive_ping_now is not available in this build");
       return keepalivePingNowCommand(engineOf(context).characterName, { ...context.deps.keepalive, config: context.session.config, dataDir: context.session.dataDir });
     }),
-  session_activate: register("session_activate", { ...diagnosticPresentation, prerequisites: ["keepalive", "session_activation"], label: "Activate session and cache", effects: ["runtime_write", "provider_call"], fields: {} },
+  session_activate: register("session_activate", { ...diagnosticPresentation, prerequisites: ["keepalive", "session_activation"], label: "Start triggers and keepalive", effects: ["runtime_write", "provider_call"], fields: {} },
     (context) => {
       if (context.deps.keepalive === undefined || context.deps.activate === undefined) throw internalError("session_activate is not available in this build");
       return sessionActivateCommand(engineOf(context).characterName, { ...context.deps.keepalive, ...context.deps.activate, autonomy: context.deps.autonomy, config: context.session.config, dataDir: context.session.dataDir, ...(context.deps.now === undefined ? {} : { now: context.deps.now }) });
@@ -337,7 +337,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   order_credentials: register("order_credentials", { ...providerWrite, label: "Order API keys", fields: {
     provider: providerField, order: { label: "Order", hint: "Key names, first tried first; keys left out keep their order after these" },
   } }, (context, args) => orderCredentials(adminContext(context), args)),
-  select_credential: register("select_credential", { ...providerWrite, label: "Pin key or login", fields: {
+  select_credential: register("select_credential", { ...providerWrite, label: "Use only one key or login", fields: {
     provider: providerField, credential: { ...credentialField, hint: "Null goes back to automatic: the first key that works, in order, or a login with room" },
   } }, (context, args) => selectCredential(adminContext(context), args)),
   set_credential_limit: register("set_credential_limit", { ...providerWrite, label: "Limit key or login", fields: {
@@ -385,7 +385,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     direction: { label: "Direction", hint: "Defaults to next; used when index and position are omitted" },
   } }, (context, args) => alt(engineOf(context), args, workspaceTurnsOf(context))),
   mark: register("mark", { ...conversationPresentation, label: "Mark a reply", effects: ["history_write"], fields: {
-    ref: { ...messageRef, hint: "A reply's message ID or index, including archived replies; omit for the latest reply" },
+    ref: { ...messageRef, hint: "A reply's message ID or index, including replies in segments; omit for the latest reply" },
     position: { label: "Attempt", hint: "One-based attempt of the reply; omit for the one shown" },
     kind: { label: "Mark", hint: "like or dislike" },
     phrase: { label: "Phrase", hint: "Words from the attempt to mark instead of the whole reply" },
@@ -393,7 +393,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     tags: { label: "Reason tags", hint: "Tags from marks.like_tags for a like or marks.dislike_tags for a dislike in your config; optional" },
   } }, (context, args) => mark(markContext(context), args)),
   unmark: register("unmark", { ...conversationPresentation, label: "Remove a mark", effects: ["history_write"], fields: {
-    ref: { ...messageRef, hint: "A reply's message ID or index, including archived replies; omit for the latest reply" },
+    ref: { ...messageRef, hint: "A reply's message ID or index, including replies in segments; omit for the latest reply" },
     position: { label: "Attempt", hint: "One-based attempt of the reply; omit for the one shown" },
     phrase: { label: "Phrase", hint: "The marked words; omit to remove the mark on the whole reply" },
   } }, (context, args) => unmark(markContext(context), args)),
@@ -448,7 +448,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     fields: {
       name: { label: "New thread ID" }, label: { label: "Label" },
       purpose: { label: "Purpose", multiline: true, hint: "What the thread is for; the character sees it in this thread" },
-      pins: { label: "Pinned in the prompt", hint: "Workspace paths, [[links]] or !commands kept in this thread's prompt" },
+      pins: { label: "Prompt files", hint: "Workspace paths, [[links]] or !commands kept in this thread's prompt" },
       model: { label: "Chat model", choices: "models" }, compaction: { label: "Enable scheduled compaction" },
     },
   }, async (context, args) => newThread(await threadListingContext(context.deps, engineOf(context), context.session), args)),
@@ -492,14 +492,14 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     fields: { name: threadName, purpose: { label: "Purpose", multiline: true, hint: "Leave empty to clear" } },
   }, async (context, args) => threadPurpose(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_pins: register("thread_pins", {
-    ...threadPresentation, label: "Set thread pins", effects: ["history_write"],
-    fields: { name: threadName, pins: { label: "Pinned in the prompt", hint: "Workspace paths, [[links]] or !commands; leave empty to clear" } },
+    ...threadPresentation, label: "Set thread prompt files", effects: ["history_write"],
+    fields: { name: threadName, pins: { label: "Prompt files", hint: "Workspace paths, [[links]] or !commands; leave empty to clear" } },
   }, async (context, args) => threadPins(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_prompt: register("thread_prompt", {
     ...threadPresentation, label: "Show thread prompt", fields: { name: threadName },
   }, async (context, args) => threadPrompt(threadPromptContext(context), args)),
   context_use: register("context_use", {
-    ...threadPresentation, label: "Show how close the thread is to its next compaction or trim", fields: {},
+    ...threadPresentation, label: "Show how close the thread is to its next compaction", fields: {},
   }, async (context) => await contextUse(threadPromptContext(context), engineOf(context))),
   thread_prompt_refresh: register("thread_prompt_refresh", {
     ...threadPresentation, label: "Refresh thread prompt", effects: ["history_write"],
@@ -507,7 +507,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, async (context, args) => refreshThreadPrompt(threadPromptContext(context), args)),
   thread_lock: register("thread_lock", {
     ...threadPresentation, label: "Lock thread", effects: ["history_write"],
-    fields: { name: threadName, locked: { label: "Locked", hint: "Only you change a locked thread's label, purpose and pins; the character can't" } },
+    fields: { name: threadName, locked: { label: "Locked", hint: "Only you change a locked thread's label, purpose and prompt files; the character can't" } },
   }, async (context, args) => threadLock(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_hold: register("thread_hold", {
     ...threadPresentation, label: "Put a thread on hold", effects: ["history_write"],
@@ -515,7 +515,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, async (context, args) => threadHold(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_compaction: register("thread_compaction", {
     ...threadPresentation, label: "Set whether a thread compacts", effects: ["history_write"],
-    fields: { name: threadName, compaction: { label: "Compact", hint: "On: older turns are archived at the compaction limits. Off: only when the thread nearly fills the model's context" } },
+    fields: { name: threadName, compaction: { label: "Compact", hint: "On: older turns are compacted at the compaction limits. Off: only when the thread nearly fills the model's context" } },
   }, async (context, args) => threadCompaction(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_move: register("thread_move", {
     ...threadPresentation, label: "Move a thread in the list", effects: ["history_write"],
@@ -541,7 +541,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Choose how a thread folder is listed", effects: ["history_write"], fields: { name: folderName, by_activity: { label: "By activity", hint: "List this folder's threads by last activity; off keeps the order you put them in" } },
   }, async (context, args) => threadFolderSort(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_model: register("thread_model", {
-    ...threadPresentation, label: "Pin thread model", effects: ["model_selection"],
+    ...threadPresentation, label: "Set thread model", effects: ["model_selection"],
     fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" } },
   }, async (context, args) => {
     const model = typeof args.model === "string" && args.model !== "" ? qualifiedModelName(context.session, args.model) : args.model;

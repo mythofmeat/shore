@@ -172,7 +172,7 @@ const TRIGGER_DESCRIPTIONS: Record<string, string> = {
   enabled: "Give the character time of its own. It is woken by the triggers it keeps in TRIGGERS.toml in its workspace, which are schedules, things that happen and checks, and by nothing else. A check is a command run as the character with no model call, and needs it to have the bash tool. Off by default.",
   model: "Model wakes run on, as provider:model_id. Unset runs a wake on the chat model of the thread it runs in, and on the home thread's when its trigger names no thread.",
   wake_cooldown: "Least time between two wakes from the same trigger, unless the trigger sets its own cooldown. A trigger that comes due sooner waits, and its check isn't run until then. Defaults to 1h.",
-  check_time_limit: "Longest a trigger's check, or a command pinned to a thread, may run before it is stopped. A check stopped this way counts as failed. Defaults to 60s.",
+  check_time_limit: "Longest a trigger's check, or a command in a thread's prompt files, may run before it is stopped. A check stopped this way counts as failed. Defaults to 60s.",
   max_wake_limit: "Longest a wake may run, whatever limit the character's trigger asks for. A trigger that asks for none gets 30 minutes. Defaults to 2h.",
   max_wrap_up_rounds: "Rounds of tool use a wake still gets once it has been told to wrap up. Defaults to 3.",
   max_idle_wakes: "Wakes in a row with no message from the user before the character goes dormant, so that nothing wakes it until the user writes again. Defaults to 3.",
@@ -215,7 +215,7 @@ const PROMPT_DESCRIPTIONS: Record<string, string> = {
   prompt: "The parts of the system prompt, in the order they are sent. Each part takes one of file, workspace or shore. A character's own list replaces this one. Without a list a reply fails.",
   file: "File in the config directory, relative to it; the character can't read it. A template ({{char}}, {{user}}), read fresh on every request; a missing file is an error.",
   workspace: "File in the character's workspace, relative to its root; the character can read and edit it. Sent as written. It is held as it was when the conversation started, and an edit reaches the prompt after a long pause or a compaction. A missing or empty file is left out.",
-  shore: "A part Shore writes: system_prompt is the file the model's system_prompt setting names, thread says which side thread this is, and thread_pins is what is pinned to that thread. thread is only in side threads; thread_pins is in any thread with pins, home included.",
+  shore: "A part Shore writes: system_prompt is the file the model's system_prompt setting names, thread says which side thread this is, and thread_pins is that thread's prompt files. thread is only in side threads; thread_pins is in any thread with prompt files, home included.",
 };
 
 const SETTING_DESCRIPTIONS: Record<string, string> = {
@@ -225,13 +225,13 @@ const SETTING_DESCRIPTIONS: Record<string, string> = {
   "chat.max_retries": "Times a model call is tried again after a network error, a cut-off stream, a rate limit, a timeout or a server error. A key that is refused isn't retried: the call moves on to the next key. Defaults to 5.",
   "chat.retry_backoff": "Wait before retrying a failed model call. It doubles with each retry, or is as long as the provider asks, up to 30s. Defaults to 2s.",
   "compaction.idle_after": "Quiet time after which a conversation with at least min_turns of your turns is compacted. 0 turns this off. Defaults to 2h.",
-  "compaction.archive_after": "Quiet time after which a conversation is archived whole, apart from replies you haven't read and the character's latest wake messages. 0, the default, turns this off.",
+  "compaction.archive_after": "Quiet time after which a conversation is compacted whole, apart from replies you haven't read and the character's latest wake messages. 0, the default, turns this off.",
   "compaction.min_turns": "Fewest of your turns a conversation needs before max_turns, max_context_tokens or idle_after compact it. A conversation that has run out of room is compacted anyway. Defaults to 12.",
   "compaction.max_turns": "Your turns after which a conversation is compacted. 0 turns this off. Defaults to 30.",
   "compaction.max_context_tokens": "Context size after which a conversation is compacted. 0 turns this off. Defaults to 200,000.",
-  "compaction.keep_recent_turns": "Your latest turns that stay in a conversation when it is compacted; everything before them is archived. Defaults to 2.",
-  "compaction.label_segments": "Give each archived segment a short label, written by one call to the thread's chat model. Defaults to true.",
-  "compaction.git_push": "Push the character's workspace to its git remote after the commit made each time a conversation is archived. Defaults to false.",
+  "compaction.keep_recent_turns": "Your latest turns that stay in a conversation when it is compacted; everything before them goes into a segment. Defaults to 2.",
+  "compaction.label_segments": "Give each segment a short label, written by one call to the thread's chat model. Defaults to true.",
+  "compaction.git_push": "Push the character's workspace to its git remote after the commit made each time a conversation is compacted. Defaults to false.",
   "daemon.cache_forensics": "Write a line for each model call to cache_forensics.jsonl in the cache folder, saying where its prompt-cache breakpoints went and what the provider cached. For working out why the cache misses. Defaults to false.",
   "daemon.web.bind_addr": "Address and port the web server listens on, as host:port. The CLI connects here too. Defaults to 127.0.0.1:7340, which only this machine can reach.",
   "daemon.web.public_origin": "The address people open Shore at when a proxy sits in front of it, as an origin such as https://shore.example.com, with no path. Pages there are let in even when the proxy doesn't pass on the original Host header.",
@@ -322,7 +322,7 @@ function describeOption(path: readonly string[]): string {
   const image = path[0] === "images" ? describeImageOption(path) : undefined;
   if (image !== undefined) return image;
   const descriptions: Record<string, string> = {
-    model: "Fallback model as provider:model_id; stored chat selection and thread pins retain precedence.",
+    model: "Fallback model as provider:model_id. A model chosen for the character, or a thread's own model, comes first.",
     enabled: "Enable this feature or select the names granted access.",
     mcp: "MCP servers granted by name; each grants every tool of that [mcp.<name>] server.",
     bearer_token_env: "Environment variable holding a bearer token sent as the Authorization header; HTTP servers only.",

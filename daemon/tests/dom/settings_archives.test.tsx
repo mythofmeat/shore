@@ -51,7 +51,7 @@ const size = (bytes: number) => `${(bytes / MIB).toLocaleString(undefined, { max
 const alert = (root: ParentNode) => root.querySelector("[role=alert]")?.textContent ?? null;
 const describedLimit = (root: ParentNode) => root.querySelector(".settings-section")?.querySelector(".settings-section-head .settings-description")?.textContent ?? null;
 
-describe("the archives page", () => {
+describe("the export and import page", () => {
   test("lists transfers while connected, every second and a half, and stops once the page is gone", async () => {
     const net = transfers(() => Response.json(list([archive("a")])));
     const idle = await page({ status: "connecting" });
@@ -59,7 +59,7 @@ describe("the archives page", () => {
     await idle.unmount();
     jest.useFakeTimers();
     const view = await page({}, drain);
-    expect([net.paths(), describedLimit(view.host), alert(view.host)]).toEqual([["/list"], `Up to ${size(100 * MIB)} per archive.`, null]);
+    expect([net.paths(), describedLimit(view.host), alert(view.host)]).toEqual([["/list"], `Up to ${size(100 * MIB)} per file.`, null]);
     const wait = async (ms: number) => { await acting(() => { jest.advanceTimersByTime(ms); }); await drain(); };
     await wait(1499);
     expect(net.paths()).toHaveLength(1);
@@ -68,7 +68,7 @@ describe("the archives page", () => {
     expect([net.paths(), alert(view.host)]).toEqual([["/list", "/list"], "disk full"]);
     net.serve(() => Response.json({ archives: "none" }));
     await wait(1500);
-    expect(alert(view.host)).toBe("The daemon sent an unexpected archive list. Reload the page.");
+    expect(alert(view.host)).toBe("The daemon sent an unexpected list of transfers. Reload the page.");
     net.serve(() => Response.json(list([])));
     await wait(1500);
     expect([alert(view.host), view.host.querySelector(".archive-list .settings-empty")?.textContent]).toEqual([null, "No transfers. Exports and uploads appear here until they expire or you remove them."]);
@@ -141,8 +141,8 @@ describe("the archives page", () => {
       await click(button(view.host, "Export and download"));
       await settle();
     }
-    const failed = "The archive transfer failed";
-    expect(toasts()).toEqual([["disk full", "error"], ...[1, 2, 3, 4, 5].map(() => [failed, "error"]), ["The daemon sent an unexpected archive response. Reload the page.", "error"]]);
+    const failed = "The transfer failed";
+    expect(toasts()).toEqual([["disk full", "error"], ...[1, 2, 3, 4, 5].map(() => [failed, "error"]), ["The daemon sent an unexpected answer. Reload the page.", "error"]]);
   });
 
   test("transfers give up after a minute unless they carry their own signal", async () => {
@@ -164,7 +164,7 @@ describe("the archives page", () => {
     expect(net.sent.map((item) => [item.path, timed.includes(item.init.signal as AbortSignal)])).toEqual([["/list", true], ["/export", true], ["", false], ["/list", true]]);
   });
 
-  test("uploads an archive no larger than the limit, and can stop an upload", async () => {
+  test("uploads an export no larger than the limit, and can stop an upload", async () => {
     const toasts = await toastSpy();
     let uploading: Route = () => HOLD;
     const net = transfers((path, init) => path === "" ? uploading(path, init) : Response.json(list([])));
@@ -194,7 +194,7 @@ describe("the archives page", () => {
     expect(net.paths().slice(before)).toEqual(["", "/list"]);
     await choose(early.host, "huge.tar", 100 * MIB + 1);
     expect(net.paths().slice(before)).toEqual(["", "/list"]);
-    expect(toasts().slice(1)).toEqual([["Uploaded. Import it from the list below.", "info"], [`Choose an archive no larger than ${size(100 * MIB)}`, "error"]]);
+    expect(toasts().slice(1)).toEqual([["Uploaded. Import it from the list below.", "info"], [`Choose a file no larger than ${size(100 * MIB)}`, "error"]]);
     net.serve((path) => path === "/list" ? HOLD : Response.json(archive("mine", { phase: "uploading" })));
     const unlisted = await page();
     await choose(unlisted.host, "huge.tar", 100 * MIB + 1);
@@ -258,7 +258,7 @@ describe("the archives page", () => {
     const view = await page();
     const who = view.host.querySelector<HTMLSelectElement>("select[aria-label='Character to export to a path']");
     const output = view.host.querySelector("input[aria-label='Export path']");
-    const archivePath = view.host.querySelector("input[aria-label='Archive path to import']");
+    const archivePath = view.host.querySelector("input[aria-label='Path of the export to import']");
     expect([options(who), who?.value, button(view.host, "Export to path").disabled, button(view.host, "Import from path").disabled]).toEqual([[["ada", "ada"], ["bo", "bo"]], "ada", true, true]);
     await type(output, "   ");
     await type(archivePath, "  ");

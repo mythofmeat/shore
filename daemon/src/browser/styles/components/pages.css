@@ -7,7 +7,6 @@
   font-size: var(--text-sm);
 }
 
-.status-section,
 .kv.tree dd:has(> .kv.tree, > .tree-list) {
   container-type: inline-size;
 }
@@ -519,18 +518,6 @@
   white-space: nowrap;
 }
 
-.status-section .kv {
-  margin-top: 8px;
-}
-
-.stat-grid + .usage-controls {
-  margin-top: 16px;
-}
-
-.status-section + .status-section {
-  margin-top: 10px;
-}
-
 .payload {
   padding: 8px 0;
   border-top: 1px solid var(--line);
@@ -737,9 +724,6 @@ kbd {
 }
 
 .key-operations {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 6px 16px;
   max-height: 320px;
   margin: 0;
   padding: 8px 0 0;
@@ -752,9 +736,18 @@ kbd {
   margin-bottom: 4px;
 }
 
-.key-operations code {
+.key-operation-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 6px 16px;
+  margin-bottom: 12px;
+}
+
+.key-operation-heading {
+  grid-column: 1 / -1;
   color: var(--text-3);
   font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
 }
 
 .new-key {

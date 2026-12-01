@@ -32,9 +32,7 @@ export class EventMap {
       (e) => e.msgId !== entry.msgId && e.eventId !== entry.eventId,
     );
     this.#entries.push(entry);
-    if (this.#entries.length > EVENT_MAP_CAP) {
-      this.#entries = this.#entries.slice(this.#entries.length - EVENT_MAP_CAP);
-    }
+    this.#entries = this.#entries.slice(-EVENT_MAP_CAP);
     this.#save();
   }
 

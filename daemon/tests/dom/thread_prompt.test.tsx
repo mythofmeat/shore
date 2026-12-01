@@ -54,65 +54,65 @@ async function settings(thread: ThreadView, threads: ThreadView[] = [HOME, SIDE,
   return view;
 }
 
-test("a thread's settings show each saved pin as its next message sends it: its size, or that it is cut, left out, missing, not run yet or changed since", async () => {
+test("a thread's settings show each saved prompt file as its next message sends it: its size, or that it is cut, left out, missing, not run yet or changed since", async () => {
   app.answer((request) => request["name"] === "thread_prompt" ? VIEW : undefined);
   const since = app.socket().sent.length;
   const view = await settings(SIDE);
 
   expect(asked(since, "thread_prompt")).toEqual([{ name: "side" }]);
   expect([...document.body.querySelectorAll("dialog")].map((item) => item.querySelector("h2")?.textContent)).toEqual(["Thread settings"]);
-  const saved = document.body.querySelector("[aria-label='Saved pins']");
-  expect(saved?.closest(".field")?.querySelector("span")?.textContent).toBe("Saved pins, as the next message sends them");
+  const saved = document.body.querySelector("[aria-label='Saved prompt files']");
+  expect(saved?.closest(".field")?.querySelector("span")?.textContent).toBe("Saved prompt files, as the next message sends them");
   expect(rows(saved ?? undefined)).toEqual([
     ["notes/plan.md", "14 B", "pin-state "],
     ["notes/edited.md", "1023 B · changed since; the model sees it after a refresh", "pin-state warn"],
-    ["stories/long.md", "32.5 KB · cut: past what a thread’s pins can take together", "pin-state warn"],
-    ["stories/longer.md", "1 KB · left out: past what a thread’s pins can take together", "pin-state danger"],
+    ["stories/long.md", "32.5 KB · cut: past what a thread’s prompt files can take together", "pin-state warn"],
+    ["stories/longer.md", "1 KB · left out: past what a thread’s prompt files can take together", "pin-state danger"],
     ["notes/gone.md", "empty, or not in the workspace", "pin-state danger"],
     ["!git log --oneline -5", "runs with the next message", "pin-state quiet"],
   ]);
   expect(field(document.body, "Purpose")).toBeDefined();
   expect(document.body.querySelector(".pin-actions + p.form-hint, .form-hint")?.textContent).toBeDefined();
-  expect([...document.body.querySelectorAll("p.form-hint")].map((hint) => hint.textContent)).toContain("The character sees the purpose and these pins in this thread’s prompt. One per line: a workspace path or [[link]], or a shell command after a ! whose output is shown instead.");
+  expect([...document.body.querySelectorAll("p.form-hint")].map((hint) => hint.textContent)).toContain("The character sees the purpose and these files in this thread’s prompt. One per line: a workspace path or [[link]], or a shell command after a ! whose output is shown instead.");
   await view.unmount();
 });
 
-test("a thread's settings say while the saved pins are being checked and why they couldn't be, list none when there are none, and View prompt waits for them", async () => {
+test("a thread's settings say while the saved prompt files are being checked and why they couldn't be, list none when there are none, and View prompt waits for them", async () => {
   app.answer((request) => request["name"] === "thread_prompt" ? HOLD : undefined);
   const waiting = await settings(SIDE);
   const hints = () => [...document.body.querySelectorAll("p.form-hint")].map((hint) => hint.textContent);
-  expect(hints()).toContain("Checking the saved pins…");
+  expect(hints()).toContain("Checking the saved prompt files…");
   expect(button(document.body, "View prompt…").disabled).toBe(true);
   await waiting.unmount();
 
   app.answer((request) => { if (request["name"] === "thread_prompt") throw new Error("no model is set up"); return undefined; });
   const failed = await settings(SIDE);
-  expect(hints()).toContain("The saved pins couldn’t be checked: no model is set up");
+  expect(hints()).toContain("The saved prompt files couldn’t be checked: no model is set up");
   expect(button(document.body, "View prompt…").disabled).toBe(true);
   await failed.unmount();
 
   app.answer((request) => request["name"] === "thread_prompt" ? { ...VIEW, pins: [] } : undefined);
   const bare = await settings(SIDE);
-  expect([document.body.querySelector("[aria-label='Saved pins']"), hints().some((hint) => (hint ?? "").startsWith("Checking") || (hint ?? "").startsWith("The saved pins"))]).toEqual([null, false]);
+  expect([document.body.querySelector("[aria-label='Saved prompt files']"), hints().some((hint) => (hint ?? "").startsWith("Checking") || (hint ?? "").startsWith("The saved prompt files"))]).toEqual([null, false]);
   expect(button(document.body, "View prompt…").disabled).toBe(false);
   await bare.unmount();
 });
 
-test("the home thread's settings have pins but no purpose, and the Wakes thread's have neither and ask for no prompt", async () => {
+test("the home thread's settings have prompt files but no purpose, and the Wakes thread's have neither and ask for no prompt", async () => {
   app.answer((request) => request["name"] === "thread_prompt" ? { ...VIEW, thread: "story" } : undefined);
   const home = await settings(HOME);
-  expect([field(document.body, "Purpose"), field(document.body, "Pinned in the prompt")?.tagName]).toEqual([undefined, "TEXTAREA"]);
-  expect([...document.body.querySelectorAll("p.form-hint")].map((hint) => hint.textContent)).toContain("The character sees these pins in this thread’s prompt. One per line: a workspace path or [[link]], or a shell command after a ! whose output is shown instead.");
+  expect([field(document.body, "Purpose"), field(document.body, "Prompt files")?.tagName]).toEqual([undefined, "TEXTAREA"]);
+  expect([...document.body.querySelectorAll("p.form-hint")].map((hint) => hint.textContent)).toContain("The character sees these files in this thread’s prompt. One per line: a workspace path or [[link]], or a shell command after a ! whose output is shown instead.");
   await home.unmount();
 
   const since = app.socket().sent.length;
   const wakes = await settings(WAKES);
-  expect([field(document.body, "Purpose"), field(document.body, "Pinned in the prompt"), document.body.querySelector(".pin-actions"), document.body.querySelector("[aria-label='Saved pins']")]).toEqual([undefined, undefined, null, null]);
+  expect([field(document.body, "Purpose"), field(document.body, "Prompt files"), document.body.querySelector(".pin-actions"), document.body.querySelector("[aria-label='Saved prompt files']")]).toEqual([undefined, undefined, null, null]);
   expect(asked(since, "thread_prompt")).toEqual([]);
   await wakes.unmount();
 });
 
-test("saving changed pins says what was pinned, as the daemon stored it, and saving anything else says nothing", async () => {
+test("saving changed prompt files says what they are, as the daemon stored it, and saving anything else says nothing", async () => {
   const { pins: _saved, ...bare } = SIDE;
   const stored = (pins: string[] | undefined) => ({ character: "ada", threads: [HOME, pins === undefined ? bare : { ...bare, pins }], home: "story", current: "story" });
   let pinned: string[] | undefined = ["notes/plan.md"];
@@ -124,7 +124,7 @@ test("saving changed pins says what was pinned, as the daemon stored it, and sav
   });
   const save = async (pins: string | undefined, label?: string) => {
     const view = await settings(SIDE);
-    if (pins !== undefined) await type(field(document.body, "Pinned in the prompt"), pins);
+    if (pins !== undefined) await type(field(document.body, "Prompt files"), pins);
     if (label !== undefined) await type(field(document.body, "Label"), label);
     await quiet();
     await click(button(document.body, "Save"));
@@ -136,11 +136,11 @@ test("saving changed pins says what was pinned, as the daemon stored it, and sav
   };
 
   pinned = ["notes/plan.md", "notes/lamp.md", "!date", "notes/four.md"];
-  expect(await save("notes/plan.md\n[[lamp]]\n!date\nnotes/four.md")).toEqual(["Pinned notes/plan.md, notes/lamp.md, !date and 1 more"]);
+  expect(await save("notes/plan.md\n[[lamp]]\n!date\nnotes/four.md")).toEqual(["Prompt files: notes/plan.md, notes/lamp.md, !date and 1 more"]);
   pinned = ["notes/plan.md", "notes/lamp.md", "!date"];
-  expect(await save("notes/plan.md\n[[lamp]]\n!date")).toEqual(["Pinned notes/plan.md, notes/lamp.md, !date"]);
+  expect(await save("notes/plan.md\n[[lamp]]\n!date")).toEqual(["Prompt files: notes/plan.md, notes/lamp.md, !date"]);
   pinned = undefined;
-  expect(await save("")).toEqual(["Pins cleared"]);
+  expect(await save("")).toEqual(["Prompt files cleared"]);
   expect(await save(undefined, "Renamed")).toEqual([]);
   app.answer((request) => {
     if (request["name"] === "thread_prompt") return VIEW;
@@ -161,7 +161,7 @@ test("Add a file lists the workspace's files to search, marks the ones already p
   const view = await settings(SIDE);
   await click(button(document.body, "Add a file…"));
   await settle();
-  const picker = dialog("Pin a file");
+  const picker = dialog("Add a prompt file");
   const options = () => [...(picker?.querySelectorAll("[role=option]") ?? [])].map((option) => [option.textContent, option.getAttribute("aria-selected"), (option as HTMLButtonElement).disabled]);
   const more = () => picker?.querySelector("p.picker-empty")?.textContent;
   expect(options()).toHaveLength(100);
@@ -178,10 +178,10 @@ test("Add a file lists the workspace's files to search, marks the ones already p
   await type(picker?.querySelector("input[type=search]"), "nowhere");
   expect([options(), more()]).toEqual([[], "No files match."]);
   await type(picker?.querySelector("input[type=search]"), "lamp");
-  const box = field(document.body, "Pinned in the prompt") as HTMLTextAreaElement;
+  const box = field(document.body, "Prompt files") as HTMLTextAreaElement;
   expect(document.activeElement === box).toBe(false);
   await click(picker?.querySelector("[role=option]"));
-  expect([dialog("Pin a file"), box.value]).toEqual([undefined, "notes/plan.md\nnotes/Lamp.md"]);
+  expect([dialog("Add a prompt file"), box.value]).toEqual([undefined, "notes/plan.md\nnotes/Lamp.md"]);
   expect([document.activeElement === box, box.selectionStart, box.selectionEnd]).toEqual([true, box.value.length, box.value.length]);
   await view.unmount();
 });
@@ -195,7 +195,7 @@ test("Add a file says why the workspace's files couldn't be listed, and shows th
   const failed = await settings(SIDE);
   await click(button(document.body, "Add a file…"));
   await settle();
-  expect([dialog("Pin a file")?.querySelector("[role=alert]")?.textContent, dialog("Pin a file")?.querySelector(".spinner")]).toEqual(["the workspace helper is down", null]);
+  expect([dialog("Add a prompt file")?.querySelector("[role=alert]")?.textContent, dialog("Add a prompt file")?.querySelector(".spinner")]).toEqual(["the workspace helper is down", null]);
   await failed.unmount();
 
   app.answer((request) => {
@@ -206,9 +206,9 @@ test("Add a file says why the workspace's files couldn't be listed, and shows th
   const waiting = await settings(SIDE);
   await click(button(document.body, "Add a file…"));
   await settle();
-  expect([dialog("Pin a file")?.querySelector("[role=alert]"), dialog("Pin a file")?.querySelector(".spinner")?.getAttribute("aria-label")]).toEqual([null, "Loading files"]);
-  await click(button(dialog("Pin a file") ?? document.body, "Close"));
-  expect(dialog("Pin a file")).toBeUndefined();
+  expect([dialog("Add a prompt file")?.querySelector("[role=alert]"), dialog("Add a prompt file")?.querySelector(".spinner")?.getAttribute("aria-label")]).toEqual([null, "Loading files"]);
+  await click(button(dialog("Add a prompt file") ?? document.body, "Close"));
+  expect(dialog("Add a prompt file")).toBeUndefined();
   await waiting.unmount();
 });
 
@@ -223,11 +223,11 @@ test("a new thread can be given a picked file as a pin", async () => {
   const view = await mount(<NewThreadDialog character="ada" taken={["story"]} close={() => {}} />);
   const since = app.socket().sent.length;
   await type(field(view.host, "Name"), "lamp");
-  expect(field(view.host, "Pinned in the prompt")?.closest("label")?.querySelector(".muted")?.textContent).toBe("(optional, one per line)");
-  await type(field(view.host, "Pinned in the prompt"), "notes/plan.md\n");
+  expect(field(view.host, "Prompt files")?.closest("label")?.querySelector(".muted")?.textContent).toBe("(optional, one per line)");
+  await type(field(view.host, "Prompt files"), "notes/plan.md\n");
   await click(button(view.host, "Add a file…"));
   await settle();
-  await click([...(dialog("Pin a file")?.querySelectorAll("[role=option]") ?? [])].find((option) => option.textContent === "notes/lamp.md"));
+  await click([...(dialog("Add a prompt file")?.querySelectorAll("[role=option]") ?? [])].find((option) => option.textContent === "notes/lamp.md"));
   await click(view.host.querySelector("button[type=submit]"));
   await settle();
   expect(asked(since, "create_thread")).toEqual([{ name: "lamp", pins: ["notes/plan.md", "notes/lamp.md"] }]);
@@ -245,8 +245,8 @@ test("View prompt shows each part of the thread's system prompt with its size, o
     ["thread 31 B", true, "This is the side thread \"side\"."],
     ["thread_pins 46 B", true, "Pinned here.\n\n## notes/plan.md\n\nChapter three."],
   ]);
-  expect(rows(shown?.querySelector("[aria-label='Saved pins']") ?? undefined)).toHaveLength(6);
-  expect(shown?.querySelector(".prompt-refresh .form-hint")?.textContent).toBe("The prompt refreshes on its own after a long pause here, and when this thread compacts. Refreshing now reads the pinned files and runs the pinned commands again, and the next message misses the prompt cache.");
+  expect(rows(shown?.querySelector("[aria-label='Saved prompt files']") ?? undefined)).toHaveLength(6);
+  expect(shown?.querySelector(".prompt-refresh .form-hint")?.textContent).toBe("The prompt refreshes on its own after a long pause here, and when this thread compacts. Refreshing now reads the prompt files and runs their commands again, and the next message misses the prompt cache.");
   await click(button(shown ?? document.body, "Close"));
   expect(dialog("Prompt for “The lighthouse”")).toBeUndefined();
   await view.unmount();
@@ -255,7 +255,7 @@ test("View prompt shows each part of the thread's system prompt with its size, o
   const home = await settings(HOME);
   await click(button(document.body, "View prompt…"));
   const empty = dialog("Prompt for “story”");
-  expect([empty?.querySelector(".dialog-body > .form-text:last-of-type")?.textContent, empty?.querySelector("[aria-label='Saved pins']")]).toEqual(["This thread has no system prompt.", null]);
+  expect([empty?.querySelector(".dialog-body > .form-text:last-of-type")?.textContent, empty?.querySelector("[aria-label='Saved prompt files']")]).toEqual(["This thread has no system prompt.", null]);
   expect(empty?.querySelector(".prompt-refresh .form-hint")?.textContent).toStartWith("The prompt refreshes on its own when this thread compacts.");
   await home.unmount();
 });
@@ -276,7 +276,7 @@ test("Refresh now refreshes the thread's prompt and shows it again, says why it 
   expect(app.sent(since).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]])).toEqual([["thread_prompt_refresh", { name: "side" }], ["thread_prompt", { name: "side" }]]);
   const shown = dialog("Prompt for “The lighthouse”");
   expect([...(shown?.querySelectorAll("details.prompt-part pre") ?? [])].map((pre) => pre.textContent)).toEqual(["Ada sails."]);
-  expect([shown?.querySelector("[aria-label='Saved pins']"), button(shown ?? document.body, "Refresh now").disabled]).toEqual([null, false]);
+  expect([shown?.querySelector("[aria-label='Saved prompt files']"), button(shown ?? document.body, "Refresh now").disabled]).toEqual([null, false]);
   await view.unmount();
 
   app.answer((request) => {

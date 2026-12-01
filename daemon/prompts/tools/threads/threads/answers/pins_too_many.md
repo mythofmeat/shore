@@ -1,1 +1,1 @@
-a thread can have at most {{count}} pins
+a thread can have at most {{count}} prompt files

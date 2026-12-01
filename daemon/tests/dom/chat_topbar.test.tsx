@@ -177,10 +177,50 @@ test("on a phone the topbar leaves the context and usage chips out", async () =>
 test("the context chip sits in the topbar, not over the message box, and opens the compact dialog with the thread's limits", async () => {
   app.answer((request) => request["name"] === "context_use" ? { thread: "side", mode: "trim", turns: 3, min_turns: 4, max_turns: 40, max_context_tokens: 150_000, message_tokens: 150, trim_at: 773_000 } : undefined);
   const view = await chat(await chrome({ thread: "side" }));
-  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='archiving older turns']");
-  expect([chip?.textContent, view.host.querySelectorAll("button[title$='archiving older turns']").length]).toEqual(["Context 0%", 1]);
+  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='compacting older turns']");
+  expect([chip?.textContent, view.host.querySelectorAll("button[title$='compacting older turns']").length]).toEqual(["Context 0%", 1]);
   await click(chip);
   await settle();
   const dialog = document.body.querySelector("dialog");
   expect([dialog?.querySelector("h2")?.textContent, dialog?.querySelector(".context-limit")?.textContent]).toEqual(["Compact context", "Messages150 of 773k tokens"]);
+});
+
+test("with the sidebar closed the topbar offers to open it, as a menu on a phone, and marks unread messages in another thread only", async () => {
+  const { Chat, unreadElsewhere } = await import("../../src/browser/chat/Chat.tsx");
+  const { Icon } = await import("../../src/browser/ui/icons.tsx");
+  const drawn = async (name: "menu" | "panel") => {
+    const icon = await mount(<Icon name={name} />);
+    const html = icon.host.innerHTML;
+    await icon.unmount();
+    return html;
+  };
+  const toggle = async (threads: ThreadView[], { open = false, mobile = false } = {}) => {
+    let toggled = 0;
+    const view = await mount(<Chat state={await chrome({ threads })} sidebarOpen={open} toggleSidebar={() => { toggled += 1; }} mobile={mobile} />);
+    await settle();
+    const found = view.host.querySelector(".sidebar-toggle");
+    const shown = found === null ? null : [found.querySelector("button")?.getAttribute("aria-label"), found.querySelector("svg")?.outerHTML, found.querySelector(".unread-dot") !== null];
+    if (found !== null) await click(found.querySelector("button"));
+    await view.unmount();
+    return [shown, toggled];
+  };
+  const PANEL = await drawn("panel");
+  expect(await toggle([HOME, SIDE], { open: true })).toEqual([null, 0]);
+  expect(await toggle([HOME, SIDE])).toEqual([["Expand sidebar", PANEL, false], 1]);
+  expect(await toggle([HOME, SIDE], { mobile: true })).toEqual([["Open sidebar", await drawn("menu"), false], 1]);
+  expect(await toggle([HOME, { ...SIDE, unread: 1 }])).toEqual([["Expand sidebar (unread messages in another thread)", PANEL, true], 1]);
+  expect(await toggle([{ ...HOME, unread: 3 }, SIDE]), "the open thread's own unread messages don't count").toEqual([["Expand sidebar", PANEL, false], 1]);
+  expect([unreadElsewhere({ thread: "story", threads: [HOME, { ...SIDE, unread: 0 }] }), unreadElsewhere({ thread: "story", threads: [HOME, { ...SIDE, unread: 2 }] }), unreadElsewhere({ thread: "story", threads: [HOME] })]).toEqual([false, true, false]);
+});
+
+test("with no character open the chat asks for one to be chosen, or to be made when there are none", async () => {
+  const { Chat } = await import("../../src/browser/chat/Chat.tsx");
+  const empty = async (characters: ChromeSnapshot["characters"]) => {
+    const view = await mount(<Chat state={await chrome({ character: null, thread: null, characters })} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
+    const shown = [view.host.querySelector(".topbar-name")?.textContent, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".empty-text")?.textContent];
+    await view.unmount();
+    return shown;
+  };
+  expect(await empty([])).toEqual(["Shore", "No characters yet", "Create a character with the + button in the sidebar."]);
+  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", "Pick a character in the sidebar to open their threads."]);
 });

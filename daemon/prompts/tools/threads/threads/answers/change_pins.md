@@ -1,1 +1,1 @@
-{{#if pins}}pins {{pins}}{{else}}pins cleared{{/if}}
+{{#if pins}}prompt files {{pins}}{{else}}prompt files cleared{{/if}}

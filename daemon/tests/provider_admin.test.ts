@@ -228,6 +228,34 @@ describe("keys", () => {
     expect(await readFile(w.configPath, "utf8")).not.toContain("pin");
   });
 
+  test("an order names each key once, and says the order it set and the key a pin still keeps to", async () => {
+    const w = await world('[providers.openrouter]\n[[providers.openrouter.keys]]\nname = "a"\napi_key_env = "SHORE_TEST_KEY_A"\n[[providers.openrouter.keys]]\nname = "b"\napi_key_env = "SHORE_TEST_KEY_B"\n');
+    expect(() => orderCredentials(w.ctx, { provider: "openrouter", order: ["b", " b "] })).toThrow("each key can appear once in the order");
+    expect(orderCredentials(w.ctx, { provider: "openrouter", order: ["b"] }).message).toBe("openrouter tries its keys in this order: b, a");
+    selectCredential(w.ctx, { provider: "openrouter", credential: "a" });
+    const pinned = orderCredentials(w.ctx, { provider: "openrouter", order: ["a"] });
+    expect([pinned.message, pinned.provider.pinned]).toEqual(['openrouter tries its keys in this order: a, b (but uses only "a")', "a"]);
+  });
+
+  test("going back from one key to all of them says so and takes the pin out, and a disabled key can't be the only one", async () => {
+    const w = await world('[providers.openrouter]\n[[providers.openrouter.keys]]\nname = "a"\napi_key_env = "SHORE_TEST_KEY_A"\n[[providers.openrouter.keys]]\nname = "b"\napi_key_env = "SHORE_TEST_KEY_B"\n');
+    selectCredential(w.ctx, { provider: "openrouter", credential: "a" });
+    await updateCredential(w.ctx, { provider: "openrouter", credential: "b", enabled: false });
+    expect(() => selectCredential(w.ctx, { provider: "openrouter", credential: "b" })).toThrow('"b" is disabled; enable it before using only it');
+    const auto = selectCredential(w.ctx, { provider: "openrouter", credential: null });
+    expect([auto.message, auto.provider.pinned]).toEqual(["openrouter picks its key automatically again: the first one that works, in order", null]);
+    expect(await readFile(w.configPath, "utf8")).not.toContain("pin");
+  });
+
+  test("removing a key forgets its saved value and what was known of it, so a key added again under its name starts unchecked", async () => {
+    const w = await world("[providers.openrouter]\ndiscover = true\n");
+    await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET });
+    removeCredential(w.ctx, { provider: "openrouter", credential: "work" });
+    expect(secretStoreFor(w.session.config.dirs.data).get("openrouter", "work")).toBeUndefined();
+    const again = await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: `${SECRET}2`, no_check: true });
+    expect(again.provider.credentials.map((c) => [c.name, c.standing])).toEqual([["work", "not_checked"]]);
+  });
+
   test("a key added to a provider already reading its default variable goes after it, under a name of its own", async () => {
     const w = await world("[providers.openrouter]\ndiscover = true\n", { env: { OPENROUTER_API_KEY: "sk-or-env-0000000000001" } });
     expect(await outcomeOf(addCredential(w.ctx, { provider: "openrouter", name: "default", secret: SECRET, no_check: true }))).toThrow("reads from OPENROUTER_API_KEY");
@@ -312,7 +340,7 @@ describe("keys", () => {
     expect(await change({ credential: "work", rename: "work" })).toBe('openrouter key "work": renamed to "work" (earlier usage stays under "work")');
     const renamed = await updateCredential(w.ctx, { provider: "openrouter", credential: "work", rename: "office" });
     expect([renamed.provider.pinned, renamed.provider.credentials.find((c) => c.name === "office")?.standing]).toEqual(["home", "works"]);
-    expect(await change({ credential: "home", enabled: false })).toBe('openrouter key "home": disabled, no longer pinned');
+    expect(await change({ credential: "home", enabled: false })).toBe('openrouter key "home": disabled, no longer the only key used');
     expect(await outcomeOf(change({ credential: "office" }))).toThrow("nothing to change");
   });
 
