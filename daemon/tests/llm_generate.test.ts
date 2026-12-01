@@ -13,6 +13,7 @@ import { closeLedgers } from "../src/ledger/record.ts";
 import { openLedger, rowsIn } from "./support/ledger_fixture.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { budgetStopIn, type LlmError } from "../src/llm/errors.ts";
+import type { FallbackEvent } from "../src/llm/fallback.ts";
 import { GeminiProvider } from "../src/llm/providers/gemini.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -444,6 +445,15 @@ describe("how each key is standing", () => {
     await runGeneration(request(), { providerKey: "anthropic" }, deps(recordingProvider([], (attempt) => attempt === 0 ? unauthorized() : ok())));
     expect(credentialStanding("anthropic", "primary")?.standing).toBe("invalid");
     expect(credentialStanding("anthropic", "spare")?.standing).toBe("works");
+  });
+
+  test("a refusal of the request's own key is reported as a fallback from that key, with no key to move to and no warning asked for", async () => {
+    const seen: FallbackEvent[] = [];
+    expect(await rejectionOf(runGeneration(request(), { providerKey: "anthropic" }, deps(recordingProvider([], () => unauthorized())), {
+      useRequestKey: true,
+      onFallback: (event) => seen.push(event),
+    }))).toEqual(unauthorized());
+    expect(seen).toStrictEqual([{ from: { name: "request", env: "", warn_on_fallback: false }, kind: "invalid_key", status: 401, reason: "HTTP 401" }]);
   });
 
   test("a key that isn't the provider's own, or no key at all, gets no standing", async () => {
