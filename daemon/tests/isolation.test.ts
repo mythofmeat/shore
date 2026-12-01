@@ -416,7 +416,7 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
       refreshDiscovery: async () => {}, releaseCharacter: async () => {},
       workspace: (character) => new CharacterWorkspace(join(root, character), OWN_USER),
     };
-    expect(await failure(exportCharacter(ctx, { character: name, output: archive }))).toBe("Character exceeds browser archive processing limits");
+    expect(await failure(exportCharacter(ctx, { character: name, output: archive }))).toBe("The character is too big to export through the browser");
     expect(existsSync(archive)).toBe(false);
   });
 

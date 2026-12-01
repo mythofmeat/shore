@@ -781,7 +781,7 @@ test("with triggers off an idle conversation is still compacted and later archiv
     await runtime.autonomy.runDue();
     expect(await shownIn(thread)).toEqual([]);
     expect(archivedIn(data)).toBe(2);
-    expect(announced.filter(([kind]) => kind === "compaction_complete")).toEqual([["compaction_complete", "Shore - ada", "Idle conversation archived (2 messages)"]]);
+    expect(announced.filter(([kind]) => kind === "compaction_complete")).toEqual([["compaction_complete", "Shore - ada", "Idle conversation compacted (2 messages)"]]);
     expect(script.wakes).toEqual([]);
   }, (app) => {
     compactsWhenIdle(app);

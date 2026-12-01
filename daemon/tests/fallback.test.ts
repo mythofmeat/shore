@@ -30,15 +30,13 @@ describe("a fallback reason names the failure without leaking the credential", (
   });
 
   test("a missing key names the variable, because that is the fix", () => {
-    expect(sanitizeReason({ kind: "missing_api_key", var: "SOME_KEY" })).toBe(
-      'env "SOME_KEY" not set',
-    );
-    expect(missingKeyReason("SOME_KEY")).toBe('env "SOME_KEY" unset or empty');
+    expect(sanitizeReason({ kind: "missing_api_key", var: "SOME_KEY" })).toBe("SOME_KEY isn't set on the daemon");
+    expect(missingKeyReason("SOME_KEY")).toBe("SOME_KEY isn't set on the daemon");
   });
 
   test("a key stored by the daemon is named as such, not as an environment variable", () => {
-    expect(missingKeyReason('stored key "work"')).toBe('stored key "work" not saved');
-    expect(sanitizeReason({ kind: "missing_api_key", var: 'stored key "work"' })).toBe('stored key "work" not saved');
+    expect(missingKeyReason('stored key "work"')).toBe("the key \"work\" isn't saved on the daemon");
+    expect(sanitizeReason({ kind: "missing_api_key", var: 'stored key "work"' })).toBe("the key \"work\" isn't saved on the daemon");
   });
 
   test("every other failure carries its own message", () => {

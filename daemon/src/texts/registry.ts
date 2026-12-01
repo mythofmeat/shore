@@ -559,7 +559,7 @@ export const VALUE_TEXTS: readonly TextSpec[] = [
     about_a_day: "set from 18 to 36 hours",
     days: "how many days it rounds to, from 36 hours on",
   }),
-  text("exact_length", values__exact_length, "A length of time Shore's settings give: a wake's time limit, when it is told to wrap up, how long the user has to be quiet before a stopped wake is picked up, and a pinned command's time limit. One of seconds, minutes and hours is set.", {
+  text("exact_length", values__exact_length, "A length of time Shore's settings give: a wake's time limit, when it is told to wrap up, how long the user has to be quiet before a stopped wake is picked up, and the time limit of a command in a thread's prompt files. One of seconds, minutes and hours is set.", {
     seconds: "how many seconds, when it is under a minute",
     minutes: "how many whole minutes, when it is a minute or more and not a whole number of hours",
     hours: "how many hours, when it is a whole number of them",
@@ -588,11 +588,11 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
     label: "its label, when it has one",
     purpose: "its purpose, when it has one",
   }),
-  text("thread_pins", engine__thread_pins, "The heading of the system prompt's thread_pins part.", { home: "set in the home thread, where a long pause doesn't refresh the pins" }),
-  text("pinned_file", engine__pinned_file, "A file pinned to a thread, in its thread_pins part.", { path: "the file's path", content: "what is in it, when anything is" }),
-  text("pinned_command", engine__pinned_command, "A command pinned to a thread, in its thread_pins part.", { command: "the command", output: "what it printed, once it has run" }),
-  text("pin_left_out", engine__pin_left_out, "In place of a pin that doesn't fit in what a thread's pins can take together.", { limit: "how much they can take, like 128 KB", path: "the file, when the pin is a file" }),
-  text("pin_cut", engine__pin_cut, "After the part of a pin that fits, when the rest doesn't.", { limit: "how much a thread's pins can take, like 128 KB", path: "the file, when the pin is a file" }),
+  text("thread_pins", engine__thread_pins, "The heading of the system prompt's thread_pins part.", { home: "set in the home thread, where a long pause doesn't refresh the prompt files" }),
+  text("pinned_file", engine__pinned_file, "A thread's prompt file, in its thread_pins part.", { path: "the file's path", content: "what is in it, when anything is" }),
+  text("pinned_command", engine__pinned_command, "A command in a thread's prompt files, in its thread_pins part.", { command: "the command", output: "what it printed, once it has run" }),
+  text("pin_left_out", engine__pin_left_out, "In place of a prompt file that doesn't fit in what a thread's prompt files can take together.", { limit: "how much they can take, like 128 KB", path: "the file, when it is a file rather than a command" }),
+  text("pin_cut", engine__pin_cut, "After the part of a prompt file that fits, when the rest doesn't.", { limit: "how much a thread's prompt files can take, like 128 KB", path: "the file, when it is a file rather than a command" }),
 ];
 
 const WAKE_VALUES = {
@@ -798,7 +798,7 @@ export const ARG_COMMON_TEXTS: readonly TextSpec[] = [
 
 export const THREADS_TOOL_TEXTS: readonly TextSpec[] = [
   text("threads_home", t__tools__threads__threads__answers__home, "The first line of what threads lists.", { home: "the home thread", here: "set when the character is in it", thread: "the thread the character is in", sealed: "set when that thread is sealed" }),
-  text("threads_entry", t__tools__threads__threads__answers__entry, "Each thread in what threads lists.", { thread: "its id", label: "its label, when it has one", marks: "what is true of it, as the threads_mark_ texts have it, with \", \" between them", compaction: "set when it compacts", purpose: "its purpose, when it has one", pins: "its pins, with \", \" between them, when it has any", by_you: "set when the character started it", user: "the user's name", started: "when it was started", last: "when the user last wrote there, when they have", length: `how long ago that was: ${LENGTH}` }),
+  text("threads_entry", t__tools__threads__threads__answers__entry, "Each thread in what threads lists.", { thread: "its id", label: "its label, when it has one", marks: "what is true of it, as the threads_mark_ texts have it, with \", \" between them", compaction: "set when it compacts", purpose: "its purpose, when it has one", pins: "its prompt files, with \", \" between them, when it has any", by_you: "set when the character started it", user: "the user's name", started: "when it was started", last: "when the user last wrote there, when they have", length: `how long ago that was: ${LENGTH}` }),
   text("threads_mark_home", t__tools__threads__threads__answers__mark_home, "In threads_entry's marks, for the home thread."),
   text("threads_mark_here", t__tools__threads__threads__answers__mark_here, "In threads_entry's marks, for the thread the character is in."),
   text("threads_mark_wakes", t__tools__threads__threads__answers__mark_wakes, "In threads_entry's marks, for the wakes thread."),
@@ -807,7 +807,7 @@ export const THREADS_TOOL_TEXTS: readonly TextSpec[] = [
   must("threads_sealed_takes", t__tools__threads__threads__answers__sealed_takes, "threads' error for a sealed thread started with arguments only an open one takes.", { fields: "the arguments given, with \" or \" between them", user: "the user's name" }),
   must("threads_name_form", t__tools__threads__threads__answers__name_form, "threads' error for a new thread's name that can't be a thread's id.", { max: "how long a name can be" }),
   must("threads_label_required", t__tools__threads__threads__answers__label_required, "threads' error for a new thread with no label."),
-  must("threads_pins_form", t__tools__threads__threads__answers__pins_form, "threads' error for pins that aren't a list of words."),
+  must("threads_pins_form", t__tools__threads__threads__answers__pins_form, "threads' error for prompt files that aren't a list of words."),
   must("threads_name_archived", t__tools__threads__threads__answers__name_archived, "threads' error for a new thread named like an archived one.", { user: "the user's name", name: "the name, in quotes" }),
   must("threads_name_on_hold", t__tools__threads__threads__answers__name_on_hold, "threads' error for a new thread named like one on hold.", { user: "the user's name", name: "the name, in quotes" }),
   must("threads_start_unavailable", t__tools__threads__threads__answers__start_unavailable, "threads' error for start where no thread can be started, as in a subagent."),
@@ -819,7 +819,7 @@ export const THREADS_TOOL_TEXTS: readonly TextSpec[] = [
   text("threads_changed", t__tools__threads__threads__answers__changed, "What threads answers once it changes a thread.", { name: "the thread", changes: "what changed, as the threads_change_ texts have it, with \"; \" between them", user: "the user's name" }),
   text("threads_change_label", t__tools__threads__threads__answers__change_label, "In threads_changed, for its label.", { label: "the label now, when it has one" }),
   text("threads_change_purpose", t__tools__threads__threads__answers__change_purpose, "In threads_changed, for its purpose.", { set: "set when it has one now" }),
-  text("threads_change_pins", t__tools__threads__threads__answers__change_pins, "In threads_changed, for its pins.", { pins: "its pins now, with \", \" between them, when it has any" }),
+  text("threads_change_pins", t__tools__threads__threads__answers__change_pins, "In threads_changed, for its prompt files.", { pins: "its prompt files now, with \", \" between them, when it has any" }),
   must("threads_sealed_until_form", t__tools__threads__threads__answers__sealed_until_form, "threads' error for a `sealed_until` it can't read."),
   must("threads_seal_unavailable", t__tools__threads__threads__answers__seal_unavailable, "threads' error for a sealed thread where none can be started, as in a subagent."),
   text("threads_sealed", t__tools__threads__threads__answers__sealed, "What threads answers once it starts a sealed thread.", { name: "its id", label: "its label", opens: "when the seal comes off", user: "the user's name", folder: "the folder for what the character makes for it" }),
@@ -936,22 +936,22 @@ export const TOOL_ARG_TEXTS: readonly TextSpec[] = [
 ];
 
 export const PIN_TEXTS: readonly TextSpec[] = [
-  text("pin_output_cut", t__engine__pins__output_cut, "After the part of a pinned command's output that fits, when the rest doesn't.", { limit: "how much a pin can be: a size, like 32 KB", total: "how much it printed" }),
-  text("pin_killed", t__engine__pins__killed, "After a pinned command's output when it was killed."),
-  text("pin_exit_status", t__engine__pins__exit_status, "After a pinned command's output when it failed.", { code: "its exit status" }),
-  text("pin_timed_out", t__engine__pins__timed_out, "In place of a pinned command's output when it ran out of time.", { limit: `its time limit, ${EXACT}, like 30 seconds` }),
-  text("pin_not_run", t__engine__pins__not_run, "In place of a pinned command's output when it couldn't be run.", { error: "why" }),
-  text("pin_silent", t__engine__pins__silent, "In place of a pinned command's output when it printed nothing."),
-  text("pin_file_unshown", t__engine__pins__file_unshown, "In place of a pinned file that isn't text.", { path: "the file", reason: "why, as pin_is_picture or pin_not_utf8 has it" }),
-  text("pin_file_cut", t__engine__pins__file_cut, "After the part of a pinned file that fits, when the rest doesn't.", { limit: "how much a pin can be: a size, like 32 KB", total: "how big the file is", path: "the file" }),
-  must("pin_is_picture", t__engine__pins__is_picture, "Why a pinned file isn't shown, or can't be pinned, when it is a picture."),
-  must("pin_not_utf8", t__engine__pins__not_utf8, "Why a pinned file isn't shown, or can't be pinned, when it isn't text."),
-  must("pin_no_index", t__engine__pins__no_index, "Why a link to a folder can't be pinned, when the folder has no INDEX.md.", { link: "the link", folder: "the folder", index: "the file it needs, INDEX.md" }),
-  must("pin_not_file", t__engine__pins__not_file, "Why something that isn't a file can't be pinned.", { file: "what was given", folder: "set when it is a folder" }),
-  must("pin_missing", t__engine__pins__missing, "Why a file that doesn't exist can't be pinned.", { file: "what was given", link: "the file of its name Shore found, when it found one", why: "what the search by name found, when it found none" }),
-  must("pin_too_big", t__engine__pins__too_big, "Why a file too big can't be pinned.", { file: "the file", size: "how big it is", limit: "how big a pin can be" }),
-  must("pin_not_text", t__engine__pins__not_text, "Why a file that isn't text can't be pinned.", { file: "the file", reason: "why, as pin_is_picture or pin_not_utf8 has it" }),
-  must("pin_too_many", t__engine__pins__too_many, "Why files can't be pinned together when they are too big together.", { total: "how big they are together", limit: "how big a thread's pins can be together" }),
+  text("pin_output_cut", t__engine__pins__output_cut, "After the part of a command prompt file's output that fits, when the rest doesn't.", { limit: "how much a prompt file can be: a size, like 32 KB", total: "how much it printed" }),
+  text("pin_killed", t__engine__pins__killed, "After a command prompt file's output when it was killed."),
+  text("pin_exit_status", t__engine__pins__exit_status, "After a command prompt file's output when it failed.", { code: "its exit status" }),
+  text("pin_timed_out", t__engine__pins__timed_out, "In place of a command prompt file's output when it ran out of time.", { limit: `its time limit, ${EXACT}, like 30 seconds` }),
+  text("pin_not_run", t__engine__pins__not_run, "In place of a command prompt file's output when it couldn't be run.", { error: "why" }),
+  text("pin_silent", t__engine__pins__silent, "In place of a command prompt file's output when it printed nothing."),
+  text("pin_file_unshown", t__engine__pins__file_unshown, "In place of a prompt file that isn't text.", { path: "the file", reason: "why, as pin_is_picture or pin_not_utf8 has it" }),
+  text("pin_file_cut", t__engine__pins__file_cut, "After the part of a prompt file that fits, when the rest doesn't.", { limit: "how much a prompt file can be: a size, like 32 KB", total: "how big the file is", path: "the file" }),
+  must("pin_is_picture", t__engine__pins__is_picture, "Why a prompt file isn't shown, or can't be added, when it is a picture."),
+  must("pin_not_utf8", t__engine__pins__not_utf8, "Why a prompt file isn't shown, or can't be added, when it isn't text."),
+  must("pin_no_index", t__engine__pins__no_index, "Why a link to a folder can't be a prompt file, when the folder has no INDEX.md.", { link: "the link", folder: "the folder", index: "the file it needs, INDEX.md" }),
+  must("pin_not_file", t__engine__pins__not_file, "Why something that isn't a file can't be a prompt file.", { file: "what was given", folder: "set when it is a folder" }),
+  must("pin_missing", t__engine__pins__missing, "Why a file that doesn't exist can't be a prompt file.", { file: "what was given", link: "the file of its name Shore found, when it found one", why: "what the search by name found, when it found none" }),
+  must("pin_too_big", t__engine__pins__too_big, "Why a file too big can't be a prompt file.", { file: "the file", size: "how big it is", limit: "how big a prompt file can be" }),
+  must("pin_not_text", t__engine__pins__not_text, "Why a file that isn't text can't be a prompt file.", { file: "the file", reason: "why, as pin_is_picture or pin_not_utf8 has it" }),
+  must("pin_too_many", t__engine__pins__too_many, "Why files can't be prompt files together when they are too big together.", { total: "how big they are together", limit: "how big a thread's prompt files can be together" }),
 ];
 
 export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
@@ -1050,15 +1050,15 @@ export const THREAD_REFUSAL_TEXTS: readonly TextSpec[] = [
   must("threads_not_found", t__tools__threads__threads__answers__not_found, "The error for a thread the character doesn't have, or has on hold or archived.", { thread: "the thread's name, in quotes", character: "the character's name" }),
   must("threads_home_edit", t__tools__threads__threads__answers__home_edit, "threads' error for an edit of the home thread.", { thread: "the thread's name, in quotes", character: "the character's name" }),
   must("threads_seal_past", t__tools__threads__threads__answers__seal_past, "threads' error for a sealed thread that would open at a time already gone."),
-  must("threads_pin_command_empty", t__tools__threads__threads__answers__pin_command_empty, "threads' error for a pin that is only a !."),
-  must("threads_pin_command_lines", t__tools__threads__threads__answers__pin_command_lines, "threads' error for a command pin of more than one line.", { pin: "the pin, in quotes" }),
-  must("threads_pin_path_empty", t__tools__threads__threads__answers__pin_path_empty, "threads' error for a pin with no path."),
-  must("threads_pin_leaves", t__tools__threads__threads__answers__pin_leaves, "threads' error for a pin with .. in its path.", { pin: "the pin, in quotes" }),
+  must("threads_pin_command_empty", t__tools__threads__threads__answers__pin_command_empty, "threads' error for a prompt file that is only a !."),
+  must("threads_pin_command_lines", t__tools__threads__threads__answers__pin_command_lines, "threads' error for a command prompt file of more than one line.", { pin: "the command, in quotes" }),
+  must("threads_pin_path_empty", t__tools__threads__threads__answers__pin_path_empty, "threads' error for a prompt file with no path."),
+  must("threads_pin_leaves", t__tools__threads__threads__answers__pin_leaves, "threads' error for a prompt file with .. in its path.", { pin: "the prompt file, in quotes" }),
   must("threads_pin_bang", t__tools__threads__threads__answers__pin_bang, "threads' error for a file whose path starts with !.", { path: "the file" }),
-  must("threads_pins_too_many", t__tools__threads__threads__answers__pins_too_many, "threads' error for more pins than a thread can have.", { count: "how many it can have" }),
-  must("threads_pins_no_bash", t__tools__threads__threads__answers__pins_no_bash, "threads' error for a command pin added by a character without bash.", { pins: "the command pins, with \", \" between them" }),
-  must("threads_pin_in_prompt", t__tools__threads__threads__answers__pin_in_prompt, "Why a file can't be pinned, in threads_pins_unloadable, when it is a prompt file.", { path: "the file" }),
-  must("threads_pins_unloadable", t__tools__threads__threads__answers__pins_unloadable, "threads' error for pins it can't find or load.", { one: "set when it is one pin", problems: "each pin's problem, after \"- \", one to a line" }),
+  must("threads_pins_too_many", t__tools__threads__threads__answers__pins_too_many, "threads' error for more prompt files than a thread can have.", { count: "how many it can have" }),
+  must("threads_pins_no_bash", t__tools__threads__threads__answers__pins_no_bash, "threads' error for a command prompt file added by a character without bash.", { pins: "the commands, with \", \" between them" }),
+  must("threads_pin_in_prompt", t__tools__threads__threads__answers__pin_in_prompt, "Why a file can't be a thread's prompt file, in threads_pins_unloadable, when it is already in the character's prompt.", { path: "the file" }),
+  must("threads_pins_unloadable", t__tools__threads__threads__answers__pins_unloadable, "threads' error for prompt files it can't find or load.", { one: "set when it is one prompt file", problems: "each prompt file's problem, after \"- \", one to a line" }),
 ];
 
 export const TRIGGER_FILE_TEXTS: readonly TextSpec[] = [

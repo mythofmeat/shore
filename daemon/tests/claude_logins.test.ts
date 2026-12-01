@@ -198,7 +198,7 @@ describe("signing a login in", () => {
     const w = await world(`${CONFIG}pin = "work"\n\n[[providers.claude_agent.keys]]\nname = "work"\n`);
     signedIn(w, "other", "other@example.com");
     expect(order()).toEqual([]);
-    expect(noClaudeLoginReason()).toContain('pinned to the Claude login "work"');
+    expect(noClaudeLoginReason()).toContain('uses only the Claude login "work"');
     expect(noClaudeLoginReason()).toContain("auth work --login");
     expect(noClaudeLoginReason()).toContain("use --auto");
   });

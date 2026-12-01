@@ -69,7 +69,7 @@ describe("a deep-idle archive", () => {
     expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ turnCount: 0, events: [], deepArchiveDone: true });
     expect(w.active()).toBe(`${JSON.stringify(WAKE)}\n`);
     expect(w.happened).toEqual([
-      ["reload", "ada"], ["notify", "Shore - ada", "Idle conversation archived (4 messages)"], ["invalidate", "ada", "deep_idle_archive"], ["reprime", "ada"],
+      ["reload", "ada"], ["notify", "Shore - ada", "Idle conversation compacted (4 messages)"], ["invalidate", "ada", "deep_idle_archive"], ["reprime", "ada"],
     ]);
   });
 

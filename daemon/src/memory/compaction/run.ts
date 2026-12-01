@@ -72,7 +72,7 @@ async function rotate(
   if (commit === undefined) {
     shoreLog.warn(
       `shore: not rotating ${character}/${thread}: the conversation was rewritten under the ` +
-        `plan that resolved this range, so archiving it would commit a range nobody resolved`,
+        `plan that resolved this range, so compacting it would commit a range nobody resolved`,
     );
     return undefined;
   }

@@ -365,7 +365,7 @@ test("a setting is described by what its section says of it, a user by the secti
   expect(described("tools.user")).toStartWith("Unix user the character's tools run as: a name, uid or uid:gid. ");
   expect(described("mcp.weather.user")).toBe("Unix user this stdio server runs as: a name, uid or uid:gid. Unset runs it as the daemon's user. The daemon needs CAP_SETUID and CAP_SETGID.");
   expect(described("images.read.tell_model")).toBe("Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.");
-  expect(described("chat.model")).toBe("Fallback model as provider:model_id; stored chat selection and thread pins retain precedence.");
+  expect(described("chat.model")).toBe("Fallback model as provider:model_id. A model chosen for the character, or a thread's own model, comes first.");
   expect(described("notifications.push_every")).toBe("Least time between two pushes from the character. Defaults to 1d.");
   expect(described("notifications.push_topic")).toBe(
     "ntfy topic a message the character sends with `push` goes to, on the server in notifications.url. Give it a topic of its own, apart from notifications.topic. Unset means the character can't push.",

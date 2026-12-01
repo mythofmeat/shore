@@ -28,8 +28,8 @@ import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 
 const NOW = "2026-11-12T10:00:00.000Z";
-const SAVED = "save: changes left uncommitted when a conversation was archived";
-const ROTATED = "Conversation archived (2 turns)";
+const SAVED = "save: changes left uncommitted when a conversation was compacted";
+const ROTATED = "Conversation compacted (2 turns)";
 const KEY_ENV = "SHORE_TEST_ARCHIVE_SAVES_KEY";
 
 function said(id: string, role: Message["role"], text: string): Message {

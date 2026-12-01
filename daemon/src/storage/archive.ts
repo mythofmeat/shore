@@ -46,7 +46,7 @@ export function exportUnifiedDatabase(path: string, character: string, output: s
   } finally {
     for (const suffix of ["", "-journal", "-wal", "-shm"]) rmSync(`${draft}${suffix}`, { force: true });
   }
-  if (maxBytes !== undefined && statSync(output).size > maxBytes) throw new Error("Database snapshot exceeds the browser archive processing limit");
+  if (maxBytes !== undefined && statSync(output).size > maxBytes) throw new Error("The character's database is too big to export through the browser");
 }
 
 export function importUnifiedDatabase(path: string, sourcePath: string, character: string, sourceData?: string, destinationData?: string): void {
@@ -60,13 +60,13 @@ export function importUnifiedDatabase(path: string, sourcePath: string, characte
     const scoped = ["calls", "call_attempts", "capture_calls", "capture_http_calls", "capture_transcripts", "state_files", "events"];
     for (const table of scoped) {
       if (source.query(`SELECT 1 FROM ${table} WHERE character IS NOT ?1 LIMIT 1`).get(character) !== null) {
-        throw new Error("archive database contains another character");
+        throw new Error("the export's database holds another character");
       }
     }
     for (const table of HISTORY_TABLES.filter((name) => !["history_blobs", "history_alternatives"].includes(name))) {
       if (source.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1").get(table) === null) continue;
       if (source.query(`SELECT 1 FROM ${table} WHERE NOT ${CHARACTER_ARCHIVES_SQL} LIMIT 1`).get(character) !== null) {
-        throw new Error("archive database contains another character");
+        throw new Error("the export's database holds another character");
       }
     }
     for (const table of ["history_segments", "history_messages"]) {
@@ -83,11 +83,11 @@ export function importUnifiedDatabase(path: string, sourcePath: string, characte
         destination.query("INSERT INTO state_files(path, character, content) VALUES (?1, ?2, ?3)").run(row.path, row.character, row.content);
       }
       for (const row of source.query("SELECT path, format FROM state_collections").all() as { path: string; format: string }[]) {
-        if (destination.query("SELECT 1 FROM state_files WHERE path = ?1 AND character = ?2").get(row.path, character) === null) throw new Error("archive collection has no owned state file");
+        if (destination.query("SELECT 1 FROM state_files WHERE path = ?1 AND character = ?2").get(row.path, character) === null) throw new Error("the export has a collection with no state file of its own");
         destination.query("INSERT INTO state_collections VALUES (?1, ?2)").run(row.path, row.format);
       }
       for (const row of source.query("SELECT path, seq, entry_key, content FROM state_lines").iterate() as Iterable<{ path: string; seq: number; entry_key: string | null; content: Uint8Array }>) {
-        if (destination.query("SELECT 1 FROM state_collections WHERE path = ?1").get(row.path) === null) throw new Error("archive row has no owned collection");
+        if (destination.query("SELECT 1 FROM state_collections WHERE path = ?1").get(row.path) === null) throw new Error("the export has a row with no collection of its own");
         destination.query("INSERT INTO state_lines VALUES (?1, ?2, ?3, ?4)").run(row.path, row.seq, row.entry_key, row.content);
       }
       for (const row of source.query("SELECT character, kind, event_key, timestamp, content FROM events ORDER BY id").iterate() as Iterable<{ character: string; kind: string; event_key: string | null; timestamp: string; content: Uint8Array }>) {
