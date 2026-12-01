@@ -62,8 +62,8 @@ test("a conversation is near its budget once its newest messages reach nine tent
   const three = said({ content: "eight ch", content_blocks: [{ type: "text", text: "eight ch" }] });
   expect([estimateMessageTokens(four), estimateMessageTokens(three)]).toEqual([4, 3]);
   expect(nearMessageBudget([], 40)).toBe(false);
-  expect(nearMessageBudget([...Array<Message>(8).fill(four), three], 40)).toBe(false);
-  expect(nearMessageBudget(Array<Message>(9).fill(four), 40)).toBe(true);
+  expect(nearMessageBudget([...Array.from({ length: 8 }, () => four), three], 40)).toBe(false);
+  expect(nearMessageBudget(Array.from({ length: 9 }, () => four), 40)).toBe(true);
 });
 
 test("the room left for messages keeps a tenth back, and is none when the system prompt and reply already fill the context", () => {
