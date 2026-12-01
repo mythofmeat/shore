@@ -101,7 +101,7 @@ export function ThreadRow({ thread, label, current, unread, drafted, replying, o
       <span className="sidebar-icon" aria-hidden="true">{icon === undefined ? null : <Icon name={icon.name} size={14} />}</span>
       <span className="sidebar-name">{label}</span>
       {thread.later === undefined ? null : <span className="sidebar-later" title="Marked for later"><Icon name="flag" size={12} /><span className="sr-only">(marked for later)</span></span>}
-      {thread.locked === true ? <span className="sidebar-locked" title="Locked: only you change its label, purpose and pins"><Icon name="lock" size={12} /><span className="sr-only">(locked)</span></span> : null}
+      {thread.locked === true ? <span className="sidebar-locked" title="Locked: only you change its label, purpose and prompt files"><Icon name="lock" size={12} /><span className="sr-only">(locked)</span></span> : null}
       {drafted ? <span className="sidebar-draft" title="An unsent message in this tab"><Icon name="edit" size={12} /><span className="sr-only">(unsent message)</span></span> : null}
       {replying || opening ? <span className="sidebar-replying"><span className="spinner" aria-hidden="true" /><span className="sr-only">{opening ? "(opening)" : "(replying)"}</span></span> : null}
       {unread > 0 ? <UnreadBadge count={unread} /> : null}

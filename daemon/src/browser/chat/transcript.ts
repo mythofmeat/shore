@@ -45,7 +45,7 @@ export function segmentDetail(segment: SegmentSummary, now = new Date()): string
   const first = segmentDay(segment.first_message_at, now);
   const last = segmentDay(segment.last_message_at, now);
   const dates = first === last || last === "" ? first : first === "" ? last : `${first} – ${last}`;
-  return [turnCount(segment.turn_count), ...(dates === "" ? [] : [dates]), ...(segment.excluded ? ["excluded from memory"] : [])].join(" · ");
+  return [turnCount(segment.turn_count), ...(dates === "" ? [] : [dates]), ...(segment.excluded ? ["excluded from search"] : [])].join(" · ");
 }
 
 const CHAT_LOG_ENTRY = /^(?:\u25B6 )?\d{4}-\d{2}-\d{2} [A-Za-z]{3} \d{2}:\d{2} {2}/;
@@ -61,7 +61,7 @@ export function chatLogMessageId(line: string): string | undefined {
 }
 
 export function messageCopyLabel(copy: MessageCopy): string {
-  if (copy.segment === null) return `${copy.thread}, not archived`;
+  if (copy.segment === null) return `${copy.thread}, not compacted`;
   return `${copy.thread} segment ${String(copy.segment)}${copy.excluded ? ", excluded" : ""}`;
 }
 
@@ -238,5 +238,5 @@ export function regenReplaces(messages: readonly Message[], visible: readonly { 
 }
 
 export function compactionSummary(report: CompactionReport): string {
-  return `Archived ${String(report.compacted_turns)} turns and kept the last ${String(report.retained_turns)}.`;
+  return `Compacted ${String(report.compacted_turns)} turns and kept the last ${String(report.retained_turns)}.`;
 }

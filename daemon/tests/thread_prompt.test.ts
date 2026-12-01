@@ -48,8 +48,8 @@ const messages: Message[] = [{
   timestamp: NOW,
 }];
 
-const SIDE_HEADER = "Files and command output pinned to this thread's prompt. Changes show up here after a long pause in this thread, or after it compacts; commands run again then.";
-const HOME_HEADER = "Files and command output pinned to this thread's prompt. Changes show up here after this thread compacts; commands run again then.";
+const SIDE_HEADER = "This thread's prompt files: workspace files, and the output of commands, kept in its prompt. Changes show up here after a long pause in this thread, or after it compacts; commands run again then.";
+const HOME_HEADER = "This thread's prompt files: workspace files, and the output of commands, kept in its prompt. Changes show up here after this thread compacts; commands run again then.";
 
 async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
   const root = testTmp(`thread-prompt-${crypto.randomUUID()}`);

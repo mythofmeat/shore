@@ -1,1 +1,1 @@
-Files and command output pinned to this thread's prompt. Changes show up here {{#if home}}after this thread compacts{{else}}after a long pause in this thread, or after it compacts{{/if}}; commands run again then.
+This thread's prompt files: workspace files, and the output of commands, kept in its prompt. Changes show up here {{#if home}}after this thread compacts{{else}}after a long pause in this thread, or after it compacts{{/if}}; commands run again then.

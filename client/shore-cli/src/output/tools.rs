@@ -89,7 +89,7 @@ pub(crate) fn write_tools<W: Write>(out: &mut W, data: &Value) {
     let mut names: Vec<String> = Vec::new();
     if !subagents.is_empty() {
         blank(out);
-        section(out, "sub-agents", None);
+        section(out, "subagents", None);
         let mut rows = Rows::new();
         for sub in subagents {
             let name = text(sub, "name");

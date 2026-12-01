@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
+import { StrictMode } from "react";
 
 import type { Message } from "../../src/protocol/Message.ts";
 import type { StreamMetadata } from "../../src/protocol/StreamMetadata.ts";
 import type { ViewValues } from "../../src/browser/preferences.ts";
-import { useApp } from "./app.ts";
+import { HOLD, useApp } from "./app.ts";
 import { acting, click, mount } from "./dom.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
 
@@ -70,10 +71,10 @@ test("any other note Shore left in a thread is folded under its first line, cut 
   expect(spaced.querySelector("details")).toBeNull();
 });
 
-test("a message the character sent on its own is marked unprompted, and what the user and Shore say is shown as theirs", async () => {
+test("a message the character sent from a wake is tagged wake, and what the user and Shore say is shown as theirs", async () => {
   const sent = await row(message({ role: "assistant", origin: "autonomous", content: "Part one.", content_blocks: [{ type: "text", text: "Part one." }] }));
   expect(sent.querySelector("article.message.assistant")?.getAttribute("aria-label")).toBe(`ada, ${clock}`);
-  expect(sent.querySelector(".message-meta .tag")?.textContent).toBe("unprompted");
+  expect(sent.querySelector(".message-meta .tag")?.textContent).toBe("wake");
   expect(sent.querySelector(".message-name")?.textContent).toBe("ada");
   expect(sent.querySelector("details")).toBeNull();
 
@@ -206,4 +207,119 @@ test("a wake's opening, a line Shore left and a note in the thread show their no
   const left = await row(message({ role: "system", content: "Compacted.", notes: [{ place: "before", text: "[wake]" }] }));
   expect(notesOf(left)).toEqual([[["before", "[wake]"]]]);
   expect(left.querySelector("div.system-note")?.textContent).toBe("Compacted.[wake]");
+});
+
+const settle = async (): Promise<void> => { await acting(async () => { await Bun.sleep(10); }); };
+
+function answerHeld(name: string, data: unknown): void {
+  const held = app.socket().sent.filter((request) => request["name"] === name).at(-1);
+  app.socket().receive({ type: "command_output", rid: held?.["rid"], name, data });
+  app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
+}
+
+const swipeButtons = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>(".swipe button")].map((item) => [item.getAttribute("aria-label"), item.disabled]);
+const takes = (alt_index: number, alt_count: number) => ({ ...reply(), alt_index, alt_count });
+
+test("the newest reply, and an older one with more than one response, can be stepped through, and the arrows wait while the reply is busy or a step is being taken", async () => {
+  expect((await row(reply())).querySelector(".swipe")).toBeNull();
+  expect(swipeButtons(await row(reply(), true))).toEqual([["Previous response", true], ["Response 1 of 1. Show all responses", true], ["Regenerate", false]]);
+  expect(swipeButtons(await row(takes(0, 2)))).toEqual([["Previous response", true], ["Response 1 of 2. Show all responses", false], ["Next response", false]]);
+  const older = await row(takes(1, 2));
+  expect(swipeButtons(older)).toEqual([["Previous response", false], ["Response 2 of 2. Show all responses", false], ["Regenerate", true]]);
+  expect([...older.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
+  expect(swipeButtons(await row(takes(1, 3), true, { busy: true }))).toEqual([["Previous response", true], ["Response 2 of 3. Show all responses", false], ["Next response", true]]);
+
+  app.answer((request) => request["name"] === "alt" ? HOLD : undefined);
+  const newest = await row(takes(1, 2), true);
+  const since = app.socket().sent.length;
+  await click(newest.querySelector("button[aria-label='Previous response']"));
+  expect(app.sent(since).filter((request) => request["name"] === "alt").map((request) => request["args"])).toEqual([{ ref: "m1", direction: "prev" }]);
+  expect(swipeButtons(newest)).toEqual([["Previous response", true], ["Response 2 of 2. Show all responses", false], ["Regenerate", true]]);
+  await acting(() => { answerHeld("alt", { ref: "m1", alt_index: 0, position: 1, alt_count: 2, content: "Hello." }); });
+  await settle();
+  expect(swipeButtons(newest)).toEqual([["Previous response", false], ["Response 2 of 2. Show all responses", false], ["Regenerate", false]]);
+});
+
+const FOUND_LINE = "▶ 2026-11-10 Tue 09:06  you: the match  m_7 (thread story)";
+const SEARCH = ["Found 1 message:", FOUND_LINE, "Ask for more around it with before and after."].join("\n");
+
+function searched(output: string): Message {
+  return message({ msg_id: "m_search", role: "assistant", content_blocks: [
+    { type: "tool_use", id: "t1", name: "chat_logs", input: { action: "search", query: "the match" } },
+    { type: "tool_result", tool_use_id: "t1", content: output },
+  ] });
+}
+
+const segment = (index: number) => ({
+  index, first_message_at: "2026-11-01T00:00:00Z", last_message_at: "2026-11-02T00:00:00Z", compacted_at: "2026-11-03T00:00:00Z", turn_count: 12, excluded: true,
+  label: null, note: null, memory_before: null, memory_after: null,
+});
+const kept = (storyExcluded: boolean) => [{ thread: "story", segment: 3, excluded: storyExcluded }, { thread: "main", segment: null, excluded: false }, { thread: "side", segment: 1, excluded: true }];
+const copies = (host: HTMLElement) => [...host.querySelectorAll(".chat-log .message-copy")].map((copy) => {
+  const action = copy.querySelector("button");
+  return [copy.className, copy.textContent, action?.getAttribute("aria-label") ?? null, action?.disabled ?? null];
+});
+
+async function openTool(host: HTMLElement): Promise<void> {
+  await click(host.querySelector(".tool-head"));
+  await settle();
+}
+
+test("a chat log search in a tool call shows where each message it found is kept, and a kept copy can be left out of search or put back, one change at a time", async () => {
+  let storyExcluded = false;
+  app.answer((request) => {
+    if (request["name"] !== "segments") return undefined;
+    return (request["args"] as { action: string }).action === "find" ? { character: "ada", found: [{ msg_id: "m_7", copies: kept(storyExcluded) }] } : HOLD;
+  });
+  const since = app.socket().sent.length;
+  const shown = await row(searched(SEARCH));
+  const looked = () => app.sent(since).filter((request) => request["name"] === "segments").map((request) => request["args"]);
+  expect(looked()).toEqual([]);
+  await openTool(shown);
+  expect(looked()).toEqual([{ action: "find", msg_ids: ["m_7"] }]);
+  expect(shown.querySelector(".chat-log")?.textContent).toBe(`Found 1 message:\n${FOUND_LINE}story segment 3Excludemain, not compactedside segment 1, excludedInclude\nAsk for more around it with before and after.`);
+  expect(copies(shown)).toEqual([
+    ["message-copy", "story segment 3Exclude", "Exclude story segment 3 from search", false],
+    ["message-copy", "main, not compacted", null, null],
+    ["message-copy excluded", "side segment 1, excludedInclude", "Include side segment 1 in search", false],
+  ]);
+
+  await click(shown.querySelector("button[aria-label='Exclude story segment 3 from search']"));
+  expect(looked().at(-1)).toEqual({ action: "exclude", index: 3, thread: "story" });
+  expect(copies(shown).map(([, , , disabled]) => disabled)).toEqual([true, null, true]);
+  storyExcluded = true;
+  await acting(() => { answerHeld("segments", { character: "ada", thread: "story", action: "exclude", segment: segment(3) }); });
+  await settle();
+  expect(looked().slice(2)).toEqual([{ action: "find", msg_ids: ["m_7"] }]);
+  expect(copies(shown)).toEqual([
+    ["message-copy excluded", "story segment 3, excludedInclude", "Include story segment 3 in search", false],
+    ["message-copy", "main, not compacted", null, null],
+    ["message-copy excluded", "side segment 1, excludedInclude", "Include side segment 1 in search", false],
+  ]);
+
+  await click(shown.querySelector("button[aria-label='Include side segment 1 in search']"));
+  expect(looked().at(-1)).toEqual({ action: "include", index: 1, thread: "side" });
+  await acting(() => { answerHeld("segments", { character: "ada", thread: "side", action: "include", segment: { ...segment(1), excluded: false } }); });
+  await settle();
+  expect([looked().length, app.state().workspace.getSnapshot().error]).toEqual([5, ""]);
+});
+
+test("a chat log with no messages in it looks nothing up, and an answer that finds nothing adds nothing and reports nothing", async () => {
+  const since = app.socket().sent.length;
+  const empty = await row(searched("No messages matched."));
+  await openTool(empty);
+  expect([empty.querySelector(".chat-log")?.textContent, app.sent(since).filter((request) => request["name"] === "segments")]).toEqual(["No messages matched.", []]);
+
+  app.state().workspace.dismissError();
+  app.answer((request) => request["name"] === "segments" ? { character: "ada", thread: "story", count: 0, segments: [] } : undefined);
+  const odd = await row(searched(SEARCH));
+  await openTool(odd);
+  expect([copies(odd), app.state().workspace.getSnapshot().error]).toEqual([[], ""]);
+});
+
+test("a chat log search shows where its messages are kept even when React mounts it twice to check it", async () => {
+  app.answer((request) => request["name"] === "segments" ? { character: "ada", found: [{ msg_id: "m_7", copies: kept(false) }] } : undefined);
+  const { host } = await mount(<StrictMode>{await rowElement(searched(SEARCH), false, {})}</StrictMode>);
+  await openTool(host);
+  expect(copies(host).map(([, text]) => text)).toEqual(["story segment 3Exclude", "main, not compacted", "side segment 1, excludedInclude"]);
 });

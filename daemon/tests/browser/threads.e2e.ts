@@ -7,7 +7,7 @@ interface TextBox { rows: number; offsetHeight: number; ownerDocument: { default
 
 async function expectTextBoxesAsTallAsTheirRows(page: Page, where: string): Promise<void> {
   const boxes = await textBoxLines(page);
-  expect(boxes.map((box) => box.rows), `${where} has a purpose and a pins box`).toEqual([2, 3]);
+  expect(boxes.map((box) => box.rows), `${where} has a purpose and a prompt files box`).toEqual([2, 3]);
   expect(boxes.map((box) => box.lines), where).toEqual([2, 3]);
 }
 
@@ -83,7 +83,7 @@ test("a row's name, lock, unsent message, unread count and time sit on one line 
   await page.getByRole("button", { name: `Options for ${long}`, exact: true }).click();
   await page.getByRole("menuitem", { name: "Thread settings…" }).click();
   const settings = page.getByRole("dialog", { name: /Thread settings/ });
-  await settings.getByLabel("Lock the label, purpose and pins").check();
+  await settings.getByLabel("Lock the label, purpose and prompt files").check();
   await settings.getByRole("button", { name: "Save", exact: true }).click();
   await expect(settings).toBeHidden();
   await page.getByLabel("Message", { exact: true }).fill("words not sent yet");

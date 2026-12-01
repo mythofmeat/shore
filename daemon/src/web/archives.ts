@@ -45,7 +45,7 @@ class TransferDeadline {
   constructor(readonly milliseconds: number) { this.progress(); }
   progress(): void {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.controller.abort(new Error("Archive transfer stalled")), this.milliseconds);
+    this.#timer = setTimeout(() => this.controller.abort(new Error("The transfer stalled")), this.milliseconds);
   }
   close(): void { clearTimeout(this.#timer); }
 }
@@ -59,7 +59,7 @@ export class ArchiveTransfers {
 
   constructor(readonly server: Server, readonly canAttach: () => boolean, limits: Partial<ArchiveTransferLimits> = {}, readonly recovery?: WebRecovery) {
     this.#limits = { ...ARCHIVE_TRANSFER_LIMITS, ...limits };
-    if (Object.values(this.#limits).some((value) => !Number.isSafeInteger(value) || value < 1)) throw new Error("Archive transfer limits must be positive safe integers");
+    if (Object.values(this.#limits).some((value) => !Number.isSafeInteger(value) || value < 1)) throw new Error("Transfer limits must be positive safe integers");
   }
 
   get activePeers(): number { return this.#commands; }
@@ -72,7 +72,7 @@ export class ArchiveTransfers {
       if (info.phase === "importing") {
         info.phase = "uncertain"; info.error = "The daemon stopped before the import outcome was recorded."; delete info.result;
       } else if (["uploading", "exporting", "ready"].includes(info.phase)) {
-        info.phase = "failed"; info.error = "The daemon restarted and removed the temporary file. Upload or export the archive again."; delete info.result;
+        info.phase = "failed"; info.error = "The daemon restarted and removed the temporary file. Upload or export it again."; delete info.result;
       }
       this.recovery?.saveArchive(owner.id, info);
       this.#record(owner, info, Promise.resolve(join(this.recovery?.artifacts ?? "", info.id)), 0);
@@ -85,7 +85,7 @@ export class ArchiveTransfers {
 
   #owned(owner: WebSession, id: string): Artifact {
     const record = this.#records.get(id);
-    if (record === undefined || record.owner.id !== owner.id || record.abort.signal.aborted) throw new ArchiveTransferError(404, "Archive transfer is missing or expired");
+    if (record === undefined || record.owner.id !== owner.id || record.abort.signal.aborted) throw new ArchiveTransferError(404, "The transfer is missing or expired");
     return record;
   }
 
@@ -96,9 +96,9 @@ export class ArchiveTransfers {
   get(owner: WebSession, id: string): WebArchiveInfo { return { ...this.#owned(owner, id).info }; }
 
   #allocate(owner: WebSession, filename: string, phase: WebArchiveInfo["phase"]): Artifact {
-    if (this.#closed || owner.signal.aborted) throw new ArchiveTransferError(401, "Sign in again before transferring archives");
+    if (this.#closed || owner.signal.aborted) throw new ArchiveTransferError(401, "Sign in again before exporting or importing");
     const existing = [...this.#records.values()];
-    if (existing.length >= this.#limits.artifacts || existing.filter((record) => record.owner.id === owner.id).length >= this.#limits.perSession || existing.reduce((sum, record) => sum + record.reserved, 0) + this.#limits.uploadBytes > this.#limits.totalBytes) throw new ArchiveTransferError(429, "Archive transfer capacity reached; remove a completed transfer first");
+    if (existing.length >= this.#limits.artifacts || existing.filter((record) => record.owner.id === owner.id).length >= this.#limits.perSession || existing.reduce((sum, record) => sum + record.reserved, 0) + this.#limits.uploadBytes > this.#limits.totalBytes) throw new ArchiveTransferError(429, "Too many exports and imports are kept; remove a finished one first");
     const id = crypto.randomUUID();
     const info: WebArchiveInfo = { id, filename, bytes: 0, expires_at: Math.min(owner.expiresAt, Date.now() + this.#limits.lifetimeMs), phase, downloadable: false };
     this.recovery?.saveArchive(owner.id, info);
@@ -149,14 +149,14 @@ export class ArchiveTransfers {
   }
 
   async upload(owner: WebSession, request: Request): Promise<WebArchiveInfo> {
-    if (request.headers.get("content-type") !== "application/octet-stream") throw new ArchiveTransferError(400, "Upload archive bytes as application/octet-stream");
+    if (request.headers.get("content-type") !== "application/octet-stream") throw new ArchiveTransferError(400, "Upload the file's bytes as application/octet-stream");
     const declared = Number(request.headers.get("content-length") ?? "0");
-    if (!Number.isSafeInteger(declared) || declared < 0 || declared > this.#limits.uploadBytes) throw new ArchiveTransferError(413, "Archive exceeds the upload size limit");
+    if (!Number.isSafeInteger(declared) || declared < 0 || declared > this.#limits.uploadBytes) throw new ArchiveTransferError(413, "The file is bigger than an upload can be");
     let filename: string;
     try { filename = decodeURIComponent(request.headers.get("x-shore-filename") ?? "character.shore.tar").split(/[\\/]/).at(-1) ?? ""; }
-    catch { throw new ArchiveTransferError(400, "Invalid archive filename"); }
-    if (filename.length === 0 || filename.length > 200) throw new ArchiveTransferError(400, "Invalid archive filename");
-    for (const character of filename) if (character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) throw new ArchiveTransferError(400, "Invalid archive filename");
+    catch { throw new ArchiveTransferError(400, "Invalid file name"); }
+    if (filename.length === 0 || filename.length > 200) throw new ArchiveTransferError(400, "Invalid file name");
+    for (const character of filename) if (character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) throw new ArchiveTransferError(400, "Invalid file name");
     const record = this.#allocate(owner, filename, "uploading");
     record.work = (async () => {
       const file = await open(await this.#path(record), "wx", 0o600);
@@ -166,7 +166,7 @@ export class ArchiveTransfers {
       const cancel = () => { void reader?.cancel().catch(() => {}); };
       signal.addEventListener("abort", cancel, { once: true });
       try {
-        if (reader === undefined) throw new ArchiveTransferError(400, "Choose an archive file");
+        if (reader === undefined) throw new ArchiveTransferError(400, "Choose a file to import");
         let bytes = 0;
         for (;;) {
           signal.throwIfAborted();
@@ -174,17 +174,17 @@ export class ArchiveTransfers {
           signal.throwIfAborted();
           if (next.done) break;
           const chunk: unknown = next.value;
-          if (!(chunk instanceof Uint8Array)) throw new ArchiveTransferError(400, "Expected archive bytes");
+          if (!(chunk instanceof Uint8Array)) throw new ArchiveTransferError(400, "Expected the file's bytes");
           if (chunk.byteLength > 0) deadline.progress();
           bytes += chunk.byteLength;
-          if (bytes > this.#limits.uploadBytes) throw new ArchiveTransferError(413, "Archive exceeds the upload size limit");
+          if (bytes > this.#limits.uploadBytes) throw new ArchiveTransferError(413, "The file is bigger than an upload can be");
           for (let offset = 0; offset < chunk.byteLength;) {
             const written = await file.write(chunk, offset, chunk.byteLength - offset);
-            if (written.bytesWritten === 0) throw new Error("Could not store archive bytes");
+            if (written.bytesWritten === 0) throw new Error("Could not store the file");
             offset += written.bytesWritten;
           }
         }
-        if (bytes === 0 || (declared !== 0 && bytes !== declared)) throw new ArchiveTransferError(400, "Archive upload is empty or incomplete");
+        if (bytes === 0 || (declared !== 0 && bytes !== declared)) throw new ArchiveTransferError(400, "The upload is empty or incomplete");
         record.info.bytes = bytes; record.reserved = bytes;
       } finally {
         deadline.close();
@@ -200,7 +200,7 @@ export class ArchiveTransfers {
   }
 
   #available(): void {
-    if (this.#commands >= 1 || !this.canAttach()) throw new ArchiveTransferError(429, "Another archive operation is running; try again after it completes");
+    if (this.#commands >= 1 || !this.canAttach()) throw new ArchiveTransferError(429, "Another export or import is running; try again after it finishes");
   }
 
   export(owner: WebSession, character: string): WebArchiveInfo {
@@ -254,28 +254,28 @@ export class ArchiveTransfers {
   async #execute<N extends ArchiveOperation>(record: Artifact, name: N, args: OperationInput<N>): Promise<WebArchiveResult> {
     const signal = AbortSignal.any([record.abort.signal, AbortSignal.timeout(this.#limits.operationMs)]);
     const frames = runRequest(this.server, {
-      message: { type: "command", name, args, rid: `archive-${record.info.id}` }, clientName: "Browser archive transfer", character: null, signal,
+      message: { type: "command", name, args, rid: `archive-${record.info.id}` }, clientName: "Browser export and import", character: null, signal,
       archiveLimits: { bytes: this.#limits.expandedBytes, entries: this.#limits.entries, temporaryDirectory: await record.directory }, queuedBytes: 1024 * 1024,
     });
     let output: unknown;
     let received = false;
     for await (const frame of frames) {
       if (frame.type === "command_output") {
-        if (received || frame.name !== name) throw new Error("Unexpected archive response");
+        if (received || frame.name !== name) throw new Error("Unexpected export or import response");
         output = frame.data; received = true;
       }
       if (frame.type === "request_finished") {
         if (frame.outcome === "failed") throw new ConfirmedArchiveFailure(frame.error?.message ?? "Archive operation failed");
-        if (frame.outcome !== "completed" || !received) throw new Error("Archive outcome could not be confirmed; inspect the character list before trying again");
+        if (frame.outcome !== "completed" || !received) throw new Error("The outcome could not be confirmed; look at the character list before trying again");
         return name === "export_character" ? { name: "export_character", data: parseOperationResult("export_character", output) } : { name: "import_character", data: parseOperationResult("import_character", output) };
       }
     }
-    throw new Error("Archive connection ended before its outcome was confirmed");
+    throw new Error("The connection ended before the outcome was confirmed");
   }
 
   async download(owner: WebSession, id: string, request: Request): Promise<Response> {
     const record = this.#owned(owner, id);
-    if (!record.info.downloadable || record.info.phase !== "ready" || record.downloading) throw new ArchiveTransferError(409, "Archive is not ready for download");
+    if (!record.info.downloadable || record.info.phase !== "ready" || record.downloading) throw new ArchiveTransferError(409, "The export is not ready to download");
     record.downloading = true;
     const completed = Promise.withResolvers<void>();
     record.download = completed.promise;
@@ -288,7 +288,7 @@ export class ArchiveTransfers {
       try {
         record.abort.signal.throwIfAborted();
         const metadata = await file.stat();
-        if (!metadata.isFile() || metadata.size !== record.info.bytes || metadata.size > this.#limits.uploadBytes) throw new ArchiveTransferError(409, "Archive changed; prepare another export");
+        if (!metadata.isFile() || metadata.size !== record.info.bytes || metadata.size > this.#limits.uploadBytes) throw new ArchiveTransferError(409, "The export changed; export the character again");
         return metadata;
       } catch (error) { try { await file.close(); } finally { release(); } throw error; }
     })();
@@ -305,7 +305,7 @@ export class ArchiveTransfers {
     };
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        const abort = () => { controller.error(new Error("Archive download interrupted")); void close(false).catch(() => {}); };
+        const abort = () => { controller.error(new Error("The download was interrupted")); void close(false).catch(() => {}); };
         signal.addEventListener("abort", abort, { once: true }); detach = () => signal.removeEventListener("abort", abort);
         if (signal.aborted) abort();
       },
@@ -316,7 +316,7 @@ export class ArchiveTransfers {
           const buffer = new Uint8Array(Math.min(64 * 1024, attributes.size - offset));
           if (buffer.byteLength === 0) { controller.close(); await close(true); return; }
           const read = await file.read(buffer, 0, buffer.byteLength, offset);
-          if (read.bytesRead === 0) throw new Error("Archive download was incomplete");
+          if (read.bytesRead === 0) throw new Error("The download was incomplete");
           deadline.progress();
           offset += read.bytesRead; controller.enqueue(buffer.subarray(0, read.bytesRead));
         } catch (error) { if (!finished) controller.error(error); await close(false); }

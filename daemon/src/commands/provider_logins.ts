@@ -137,7 +137,7 @@ export function updateLogin(ctx: LoginContext, target: LoginTarget, args: Operat
     said.push("disabled: nothing new starts on it");
     if (login.pinned) {
       edits.push((text) => unsetTomlValue(text, [...providerPath(provider), "pin"]).text);
-      said.push("no longer pinned");
+      said.push("no longer the only login used");
     }
   }
   let renamed: string | undefined;
@@ -205,22 +205,22 @@ export function removeLogin(ctx: LoginContext, target: LoginTarget, credential: 
     ? next === undefined || !login.in_use ? "" : `; calls now go to "${next}"`
     : `; no logins are left in ${claudeLoginsRoot()}, so ${provider} uses the daemon's own Claude login`;
   const kept = moved ? `, and the rest of its folder moved to ${aside}` : "";
-  return { file: target.file, message: `Removed ${provider} login "${name}": its saved sign-in is deleted${kept}${login.pinned ? ", and it's no longer pinned" : ""}${after}` };
+  return { file: target.file, message: `Removed ${provider} login "${name}": its saved sign-in is deleted${kept}${login.pinned ? ", and it's no longer the only login used" : ""}${after}` };
 }
 
 export function pinLogin(ctx: LoginContext, target: LoginTarget, credential: string | null): LoginChange {
   const { provider } = target;
   if (credential === null) {
-    commit(ctx, target, (before) => unsetTomlValue(before, [...providerPath(provider), "pin"]).text, `unpinning ${provider}`);
+    commit(ctx, target, (before) => unsetTomlValue(before, [...providerPath(provider), "pin"]).text, `letting ${provider} pick its login`);
     return { file: target.file, message: `${provider} picks its login automatically again: one with room, preferring the one whose week resets soonest` };
   }
   const login = requireLogin(ctx, target, credential);
   const name = login.account.name;
-  if (!login.enabled) throw invalidRequest(`"${name}" is disabled; enable it before pinning it`);
+  if (!login.enabled) throw invalidRequest(`"${name}" is disabled; enable it before using only it`);
   if (login.signed_out) throw invalidRequest(`"${name}" isn't signed in; sign it in first with \`${claudeLoginCommand(login.account, provider)}\``);
-  commit(ctx, target, withEntry(target, login, (text) => setTomlValue(text, [...providerPath(provider), "pin"], toml(name)).text), `pinning ${provider} to ${name}`);
+  commit(ctx, target, withEntry(target, login, (text) => setTomlValue(text, [...providerPath(provider), "pin"], toml(name)).text), `making ${provider} use only ${name}`);
   rescanClaudeAccounts(clock(ctx), true);
-  useClaudeAccount(name, `pinned to "${name}"`);
+  useClaudeAccount(name, `set to use only "${name}"`);
   return { file: target.file, message: `${provider} now uses only "${name}"; at its limit, or when Claude refuses it, calls fail instead of moving to another login. A reply already running stays on the login it started on` };
 }
 

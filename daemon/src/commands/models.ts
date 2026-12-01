@@ -178,7 +178,7 @@ function requireSubagent(ctx: ModelsContext, subagent: string): SubagentConfig {
   if (spec !== undefined) return spec;
   const known = [...ctx.config.app.subagents.agents.keys()].sort();
   const suffix = known.length === 0 ? "none are configured" : `known: ${known.join(", ")}`;
-  throw notFound(`unknown sub-agent: ${subagent}; ${suffix}`);
+  throw notFound(`unknown subagent: ${subagent}; ${suffix}`);
 }
 
 function subagentTargetModel(ctx: ModelsContext, subagent: string): ResolvedModel {
@@ -211,7 +211,7 @@ function targetableSubagents(ctx: ModelsContext): string[] {
 
 function sharedSubagentModel(ctx: ModelsContext): ResolvedModel {
   const names = targetableSubagents(ctx);
-  if (names.length === 0) throw notFound("no sub-agents are configured");
+  if (names.length === 0) throw notFound("no subagents are configured");
 
   const resolved = names.map((name) => [name, subagentTargetModel(ctx, name)] as const);
   const first = required(resolved[0])[1];
@@ -222,7 +222,7 @@ function sharedSubagentModel(ctx: ModelsContext): ResolvedModel {
 
   const mapping = resolved.map(([name, m]) => `${name} → ${m.qualifiedName}`).join(", ");
   throw invalidRequest(
-    `sub-agents use different models (${mapping}); target one by name instead of \`all\``,
+    `subagents use different models (${mapping}); target one by name instead of \`all\``,
   );
 }
 
@@ -806,7 +806,7 @@ function targetJson(target: SettingTarget): Pick<ModelSettingsDetail, "subagent"
     case "subagent":
       return { subagent: target.subagent };
     case "subagent_model":
-      return { subagent: ALL_SUBAGENTS, applies_to: "every sub-agent on this model" };
+      return { subagent: ALL_SUBAGENTS, applies_to: "every subagent on this model" };
     case "background":
     case "model":
       return {};
@@ -929,7 +929,7 @@ function overviewSlots(ctx: ModelsContext): OverviewSlot[] {
   for (const task of BACKGROUND_TASKS) {
     slots.push({
       role: task,
-      flag: `--background=${task}`,
+      flag: `--${task}`,
       source: backgroundRole(ctx, task, home).source,
       resolve: () => ({ kind: "background", task, model: backgroundTargetModel(ctx, task) }),
     });
@@ -947,7 +947,7 @@ function overviewSlots(ctx: ModelsContext): OverviewSlot[] {
     slots.push({
       role: `sub-agent: ${name}`,
       flag: `--subagent=${name}`,
-      source: own === undefined ? "inherits sub-agents" : subagentModelKey(name),
+      source: own === undefined ? "inherits subagents" : subagentModelKey(name),
       resolve: () => subagentSettingTarget(ctx, name),
     });
   }
@@ -1003,7 +1003,7 @@ function requestedKey(ctx: ModelsContext, args: OperationInput<"model_settings">
   if (SAMPLER_KEYS.includes(key)) return key;
   if (ctx.config.app.subagents.agents.has(key)) {
     throw invalidRequest(
-      `${key} is a sub-agent, not a setting; write --subagent=${key} to target it`,
+      `${key} is a subagent, not a setting; write --subagent=${key} to target it`,
     );
   }
   throw invalidRequest(`unknown setting key: ${key}; supported: ${SAMPLER_KEYS.join(", ")}`);

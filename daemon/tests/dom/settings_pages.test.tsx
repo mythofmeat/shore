@@ -12,11 +12,13 @@ describe("the appearance page", () => {
     const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
     const state = app.state();
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
+    expect(view.host.querySelectorAll(":scope > .settings-description").length).toBe(1);
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("The daemon keeps the theme, text size and thread display, so every browser and device shows the same. Notifications are chosen for each browser.");
     expect([...view.host.querySelectorAll(".settings-section-head")].map((head) => [head.querySelector("h2")?.textContent, head.querySelector(".settings-description")?.textContent])).toEqual([
-      ["Theme", "Kept by the daemon, so every browser and device shows the same."],
-      ["Text size", "Kept by the daemon, so every browser and device shows the same."],
-      ["Thread display", "Kept by the daemon, so every browser and device shows the same."],
-      ["Notifications", "Chosen for each browser. A new browser starts with your latest choice."],
+      ["Theme", undefined],
+      ["Text size", undefined],
+      ["Thread display", undefined],
+      ["Notifications", "A new browser starts with your latest choice."],
     ]);
     const themes = [...view.host.querySelectorAll("[aria-label=Theme] [role=radio]")];
     expect(themes.map((item) => [item.textContent?.startsWith(item.querySelector(".theme-name")?.textContent ?? "x"), item.getAttribute("aria-checked"), item.className, item.querySelector(".theme-swatch")?.getAttribute("data-theme")])).toEqual([
@@ -100,15 +102,35 @@ describe("the appearance page", () => {
 });
 
 describe("the settings screen", () => {
+  test("the words Shore uses are explained at the top of the list, once, in a dialog that closes", async () => {
+    const { Settings } = await import("../../src/browser/settings/Settings.tsx");
+    const view = await mount(<Settings state={app.state().workspace.getSnapshot()} page="models" sidebarOpen toggleSidebar={() => {}} />);
+    const nav = [...view.host.querySelectorAll(".settings-nav > button")].map((item) => item.textContent);
+    expect(nav).toEqual(["Back to chat", "What the words mean"]);
+    expect(document.querySelector("dialog")).toBeNull();
+    await click(button(view.host, "What the words mean"));
+    const dialog = document.querySelector("dialog");
+    expect(dialog?.querySelector("h2")?.textContent).toBe("What the words mean");
+    expect([...dialog?.querySelectorAll(".kv-row") ?? []].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent])).toEqual([
+      ["Compact, segment", "Compacting moves a thread’s older turns out of the model’s context into a segment. You can still open a segment, and the character can still search it."],
+      ["Wake", "A turn the character takes on its own, without a message from you. Its triggers decide when."],
+      ["Dormant", "Not waking on its own. After a run of wakes without you, a character goes dormant until you write again."],
+      ["Prompt files", "Files, and the output of commands, kept in a thread’s prompt."],
+      ["Subagent", "A separate model the character can hand a task to."],
+    ]);
+    await click(button(dialog ?? document.body, "Close"));
+    expect(document.querySelector("dialog")).toBeNull();
+  });
+
   test("lists every page by group, marks the open one, and moves between them and back to the chat", async () => {
     const { Settings } = await import("../../src/browser/settings/Settings.tsx");
     const state = app.state();
     const view = await mount(<Settings state={state.workspace.getSnapshot()} page="keyboard" sidebarOpen toggleSidebar={() => {}} />);
     const groups = [...view.host.querySelectorAll(".settings-nav-group")];
     expect(groups.map((group) => [group.getAttribute("aria-label"), [...group.querySelectorAll("button")].map((item) => item.textContent)])).toEqual([
-      ["Chat", ["Models", "Characters", "Appearance", "Keyboard shortcuts", "Texts for the model"]],
+      ["Chat", ["Models", "Characters", "Appearance", "Keyboard shortcuts"]],
       ["Daemon", ["Providers", "Usage & budgets", "Configuration", "Devices"]],
-      ["Advanced", ["Segments", "Diagnostics", "Traces & call log", "Tool runner", "Character archives", "Debug"]],
+      ["Advanced", ["Segments", "Diagnostics", "Traces & call log", "Tool runner", "Texts for the model", "Export and import", "Debug"]],
     ]);
     const current = button(view.host, "Keyboard shortcuts");
     expect([current.className, current.getAttribute("aria-current"), button(view.host, "Models").hasAttribute("aria-current")]).toEqual(["settings-nav-item on", "page", false]);

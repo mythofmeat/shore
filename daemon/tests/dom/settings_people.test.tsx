@@ -157,13 +157,17 @@ describe("the devices page", () => {
     const { DevicesPage } = await import("../../src/browser/settings/Devices.tsx");
     const stub = stubDevices();
     const snapshot = { ...app.state().workspace.getSnapshot(), operations: [
-      { name: "presence", label: "Your status" }, { name: "switch_thread", label: "Switch thread" }, { name: "status", label: "Status" },
-    ] as never, requests: [{ name: "message", label: "Send message" }] as never };
+      { name: "presence", label: "Your status", category: "Application" }, { name: "switch_thread", label: "Switch thread", category: "Threads" }, { name: "status", label: "Status", category: "Diagnostics" },
+      { name: "wake_now", label: "Start a wake now", category: "Diagnostics" },
+    ] as never, requests: [{ name: "message", label: "Send message", category: "Conversation" }] as never };
     const view = await mount(<DevicesPage state={snapshot} />);
     const make = button(view.host, "Make key");
     expect(make.disabled).toBe(true);
-    const labels = [...view.host.querySelectorAll(".key-operations label")].map((label) => label.textContent);
-    expect(labels).toEqual(["Send message message", "Your status presence", "Status status"]);
+    const groups = [...view.host.querySelectorAll(".key-operations [role=group]")].map((group) => [group.getAttribute("aria-label"), group.querySelector(".key-operation-heading")?.textContent, [...group.querySelectorAll("label")].map((label) => label.textContent)]);
+    expect(groups, "labels by what they're for, without the operations' own names").toEqual([
+      ["Conversation", "Conversation", ["Send message"]], ["Application", "Application", ["Your status"]], ["Diagnostics", "Diagnostics", ["Status", "Start a wake now"]],
+    ]);
+    expect(view.host.querySelector(".key-operations code")).toBeNull();
     await type(view.host.querySelector("input[placeholder='Phone shortcuts']"), "Phone");
     expect(make.disabled, "a key needs an operation").toBe(true);
     await click(view.host.querySelectorAll(".key-operations input")[1]);
@@ -294,7 +298,7 @@ describe("the devices page", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { await Promise.resolve(); written.push(text); } } });
     const shown = spyOn(toasts, "show");
     app.restores.push(() => { shown.mockRestore(); Reflect.deleteProperty(navigator, "clipboard"); });
-    const snapshot = { ...app.state().workspace.getSnapshot(), operations: [{ name: "presence", label: "Your status" }, { name: "status", label: "Status" }, { name: "usage", label: "Usage" }] as never, requests: [] as never };
+    const snapshot = { ...app.state().workspace.getSnapshot(), operations: [{ name: "presence", label: "Your status", category: "Application" }, { name: "status", label: "Status", category: "Diagnostics" }, { name: "usage", label: "Usage", category: "Usage" }] as never, requests: [] as never };
     const view = await mount(<DevicesPage state={snapshot} />);
     const boxes = () => [...view.host.querySelectorAll<HTMLInputElement>(".key-operations input")];
     const nameField = () => view.host.querySelector<HTMLInputElement>("input[placeholder='Phone shortcuts']");
@@ -368,7 +372,7 @@ describe("the characters page", () => {
     const facts = () => [...view.host.querySelectorAll(".kv-row")].map((row) => `${row.querySelector("dt")?.textContent ?? ""}: ${row.querySelector("dd")?.textContent ?? ""}`);
     expect(facts()).toEqual(["Configuration: Has its own overrides", "Workspace: /ws/ada", "Config folder: /cfg/ada", "Data folder: /data/ada", "Prompt files: A.md, B.md", "Pending edits: C.md"]);
     expect([...view.host.querySelectorAll(".kv-row dd")].map((dd) => dd.className)).toEqual(["", "mono", "mono", "mono", "mono", "mono"]);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Characters on this daemon, one for each folder in the config folder’s characters folder. What their prompt is made of is the [[prompt]] list in the configuration.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Every character on this daemon. Choose one to see where its files are, or to delete it.");
     expect(view.host.querySelector(".settings-section:nth-of-type(2) h2")?.textContent).toBe("bo");
     expect(() => button(view.host, "Open threads"), "the active character is already open").toThrow();
     await click(view.host.querySelector("[role=option]"));
@@ -419,7 +423,7 @@ describe("the characters page", () => {
     expect(view.host.querySelector("dialog")).toBeNull();
   });
 
-  test("deletes a character only once its name is typed, saving an archive when asked, and says so", async () => {
+  test("deletes a character only once its name is typed, exporting it first when asked, says so, and lists the characters again without reloading the page", async () => {
     const { CharactersPage } = await import("../../src/browser/settings/Characters.tsx");
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
     const deletions: unknown[] = [];
@@ -432,6 +436,10 @@ describe("the characters page", () => {
     });
     const shown = spyOn(toasts, "show");
     app.restores.push(() => { shown.mockRestore(); });
+    const reloads: boolean[] = [];
+    const submitted = (event: Event) => { reloads.push(!event.defaultPrevented); };
+    document.addEventListener("submit", submitted);
+    app.restores.push(() => { document.removeEventListener("submit", submitted); });
     const snapshot = { ...app.state().workspace.getSnapshot(), character: "ada", characters: [{ name: "ada" }] };
     for (const archive of ["", "  ~/backups/ada.shore  "]) {
       const view = await mount(<CharactersPage state={snapshot} />);
@@ -447,12 +455,15 @@ describe("the characters page", () => {
       expect(submit.disabled).toBe(true);
       await type(confirmInput, "ada");
       expect(submit.disabled).toBe(false);
+      const since = app.socket().sent.length;
       await acting(async () => { dialog?.querySelector("form")?.requestSubmit(); await Bun.sleep(5); });
       expect(view.host.querySelector("dialog")).toBeNull();
+      expect(app.sent(since).map((request) => request["name"]), "the characters and threads are listed again").toEqual(["delete_character", "list_threads", "discover_operations", "list_characters", "all_threads"]);
       await view.unmount();
     }
+    expect(reloads, "deleting never reloads the page").toEqual([false, false]);
     expect(deletions).toEqual([{ character: "ada", confirm: "ada" }, { character: "ada", confirm: "ada", archive: "~/backups/ada.shore" }]);
-    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Deleted ada", "Deleted ada; archive saved to ~/backups/ada.shore"]);
+    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Deleted ada", "Deleted ada; exported to ~/backups/ada.shore first"]);
     const view = await mount(<CharactersPage state={snapshot} />);
     await acting(() => Bun.sleep(5));
     await click(button(view.host, "Delete…"));

@@ -31,6 +31,16 @@ function targetKey(target: Inspect): string {
   return target.kind === "background" ? `background:${target.task}` : target.kind === "subagent" ? `subagent:${target.name}` : target.kind;
 }
 
+const SETTING_LABELS: Readonly<Record<string, string>> = {
+  temperature: "Temperature", top_p: "Top P", reasoning_effort: "Reasoning effort", reasoning_budget_tokens: "Thinking budget", max_output_tokens: "Max output tokens",
+  cache_ttl: "Prompt cache TTL", cache_keepalive: "Cache keepalive", cache_keepalive_pings: "Keepalive pings after each reply", sdk: "SDK", reasoning_replay: "Send back earlier reasoning",
+  max_tool_rounds: "Tool rounds", openrouter_routing: "OpenRouter routing", gemini_thinking_mode: "Gemini thinking mode", zai_clear_reasoning: "Z.ai clear reasoning", supports_images: "Images",
+};
+
+export function settingLabel(key: string): string {
+  return SETTING_LABELS[key] ?? fieldLabel(key);
+}
+
 function display(value: unknown): string {
   if (value === null || value === undefined) return "—";
   return typeof value === "string" ? value : JSON.stringify(value);
@@ -41,7 +51,7 @@ function ModelDetails({ info }: { info: ModelInfoResult }) {
     ["Provider", info.provider_key], ["Model ID", info.model_id], ["SDK", info.sdk], ["Context window", info.max_context_tokens?.toLocaleString()],
     ["Max output", info.max_output_tokens?.toLocaleString()], ["Temperature", info.temperature], ["Top P", info.top_p], ["Reasoning effort", info.reasoning_effort],
     ["Thinking budget", info.reasoning_budget_tokens], ["Images", info.supports_images === null ? null : info.supports_images ? "Supported" : "Not supported"],
-    ["Prompt cache TTL", info.cache_ttl], ["Cache keepalive", info.cache_keepalive], ["Tool iterations", info.max_tool_rounds], ["API key variable", info.api_key_env], ["Base URL", info.base_url],
+    ["Prompt cache TTL", info.cache_ttl], ["Cache keepalive", info.cache_keepalive], ["Tool rounds", info.max_tool_rounds], ["API key variable", info.api_key_env], ["Base URL", info.base_url],
   ];
   return <dl className="kv">{rows.filter(([, value]) => value !== null && value !== undefined).map(([label, value]) => <div key={label} className="kv-row"><dt>{label}</dt><dd className={label === "Model ID" || label === "Base URL" || label === "API key variable" ? "mono" : ""}>{display(value)}</dd></div>)}</dl>;
 }
@@ -59,7 +69,7 @@ function SamplerRow({ entry, detail, scope, target, saved }: { entry: ModelSetti
     setBusy(true);
     try {
       const result = await workspace.actions.run("set_model_setting", { key: entry.key, scope, value: next === undefined ? null : next, name: detail.model, ...targetArgs(target) });
-      if (result.warning !== undefined) toasts.show(result.warning, "error"); else toasts.show(next === undefined ? `${fieldLabel(entry.key)} reset` : `${fieldLabel(entry.key)} saved`);
+      if (result.warning !== undefined) toasts.show(result.warning, "error"); else toasts.show(next === undefined ? `${settingLabel(entry.key)} reset` : `${settingLabel(entry.key)} saved`);
       saved();
     } catch (failure) { toasts.show(errorText(failure), "error"); } finally { setBusy(false); }
   };
@@ -72,13 +82,17 @@ function SamplerRow({ entry, detail, scope, target, saved }: { entry: ModelSetti
     setScopes([own === undefined ? `Not set for ${detail.applies_to ?? "this character"}` : `Set for this character: ${display(own)}`, global === undefined ? "not set for all characters" : `set for all characters: ${display(global)}`, `in effect: ${display(result.effective_sampler[entry.key])}`, result.scopes[entry.key] === null || result.scopes[entry.key] === undefined ? "" : `from ${String(result.scopes[entry.key])}`].filter(Boolean).join("; "));
     return undefined;
   });
-  const note = entry.applicability === "ignored" ? "This provider ignores this setting." : `Current value: ${display(effective)}`;
-  return <SettingRow label={fieldLabel(entry.key)} description={scopes ?? note}>
-    <Field control={control} value={value} change={setValue} label={fieldLabel(entry.key)} id={`sampler-${entry.key}`} />
+  const note = entry.applicability === "ignored" ? "This model’s provider ignores it. Reset it to remove it." : `Current value: ${display(effective)}`;
+  return <SettingRow label={settingLabel(entry.key)} description={scopes ?? note}>
+    <Field control={control} value={value} change={setValue} label={settingLabel(entry.key)} id={`sampler-${entry.key}`} />
     <button type="button" className="button" disabled={busy || JSON.stringify(value) === JSON.stringify(stored)} onClick={() => void save(value)}>Save</button>
     {stored === undefined ? null : <button type="button" className="button ghost" disabled={busy} onClick={() => void save(undefined)}>Reset</button>}
-    <IconButton icon="info" label={`Where is ${fieldLabel(entry.key)} set?`} onClick={where} />
+    <IconButton icon="info" label={`Where is ${settingLabel(entry.key)} set?`} onClick={where} />
   </SettingRow>;
+}
+
+function savedFor(detail: ModelSettingsDetail, scope: ModelPreferenceScope, key: string): boolean {
+  return (scope === "global" ? detail.saved_global : detail.saved_character)?.[key] !== undefined;
 }
 
 function ModelSettings({ target, state }: { target: ModelTarget; state: ChromeSnapshot }) {
@@ -86,14 +100,14 @@ function ModelSettings({ target, state }: { target: ModelTarget; state: ChromeSn
   const [version, setVersion] = useState({});
   const { data, error } = useOperation(state, "model_settings", targetArgs(target), [targetKey(target), version]);
   const detail = data !== undefined && "setting_schema" in data ? data : undefined;
-  return <SettingsSection title={detail === undefined ? "Model settings" : `Settings for ${shortModel(detail.model)}`} description="Sampler and provider options. Empty fields use the model’s configured value."
+  return <SettingsSection title={detail === undefined ? "Model settings" : `Settings for ${shortModel(detail.model)}`} description="Only the settings this model’s provider uses. Empty fields use the model’s configured value."
     actions={<div className="segmented" role="radiogroup" aria-label="Save settings for">
       <button type="button" role="radio" aria-checked={scope === "character"} onClick={() => setScope("character")}>{state.character}</button>
       <button type="button" role="radio" aria-checked={scope === "global"} onClick={() => setScope("global")}>All characters</button>
     </div>}>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     {detail === undefined ? error === "" ? <Spinner label="Loading model settings" /> : null : <div className="rows">
-      {detail.setting_schema.filter((entry) => entry.applicability !== "rejected").map((entry) => <SamplerRow key={`${entry.key}:${scope}`} entry={entry} detail={detail} scope={scope} target={target} saved={() => { setVersion({}); }} />)}
+      {detail.setting_schema.filter((entry) => entry.applicability !== "rejected" && (entry.applicability !== "ignored" || savedFor(detail, scope, entry.key))).map((entry) => <SamplerRow key={`${entry.key}:${scope}`} entry={entry} detail={detail} scope={scope} target={target} saved={() => { setVersion({}); }} />)}
     </div>}
   </SettingsSection>;
 }
@@ -121,7 +135,7 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
         {state.thread === null ? null : row({ kind: "thread" }, thread?.chat_model ?? null, thread?.chat_model === undefined ? `thread-default` : `thread ${state.thread}`)}
       </div>
     </SettingsSection>
-    <SettingsSection title="Background tasks" description="Wakes can use a different model or settings from chat.">
+    <SettingsSection title="Wakes" description="Wakes can use a different model or settings from chat.">
       <div className="rows">
         {(["wake"] as const).map((task) => { const item = role(task); return row({ kind: "background", task }, item?.model, item?.source); })}
       </div>

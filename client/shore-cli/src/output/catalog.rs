@@ -48,7 +48,12 @@ fn write_roles<W: Write>(out: &mut W, data: &Value) {
         } else {
             (model, Tone::Plain)
         };
-        rows.add_noted(text(role, "role"), value, text(role, "source"), tone);
+        rows.add_noted(
+            &super::role_label(text(role, "role")),
+            value,
+            text(role, "source"),
+            tone,
+        );
     }
     rows.write(out);
     blank(out);
@@ -166,7 +171,7 @@ fn write_overview_role<W: Write>(out: &mut W, role: &Value) {
     let mut head = Rows::new();
     head.add_marked(
         if tuned { Mark::Active } else { Mark::Off },
-        text(role, "role"),
+        &super::role_label(text(role, "role")),
         super::abbreviate_model(text(role, "model")),
         if tuned { Tone::Plain } else { Tone::Muted },
     );
@@ -452,7 +457,7 @@ fn credential_value(credential: &Value) -> String {
         parts.push("disabled".to_owned());
     }
     if flag(credential, "pinned") {
-        parts.push("pinned".to_owned());
+        parts.push("only this key".to_owned());
     }
     parts.join(" \u{00b7} ")
 }
@@ -781,9 +786,9 @@ fn thread_facts(row: &Value) -> String {
     }
     parts.push(
         if flag(row, "compaction") {
-            "compacts"
+            "compacts at limits"
         } else {
-            "trims"
+            "compacts when full"
         }
         .to_owned(),
     );
@@ -804,7 +809,10 @@ fn thread_facts(row: &Value) -> String {
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
     if pins > 0 {
-        parts.push(format!("{pins} pin{}", if pins == 1 { "" } else { "s" }));
+        parts.push(format!(
+            "{pins} prompt file{}",
+            if pins == 1 { "" } else { "s" }
+        ));
     }
     if flag(row, "locked") {
         parts.push("locked".to_owned());
@@ -898,7 +906,7 @@ pub(crate) fn write_thread_list<W: Write>(out: &mut W, data: &Value) {
     if threads.iter().any(|thread| flag(thread, "locked")) {
         note(
             out,
-            "a locked thread's label, purpose and pins change only when you change them",
+            "a locked thread's label, purpose and prompt files change only when you change them",
         );
     }
     if threads.iter().any(|thread| flag(thread, "on_hold")) {

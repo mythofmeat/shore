@@ -183,7 +183,7 @@ describe("running an operation over HTTP", () => {
     const upload = () => fetch(`${place.origin}/api/transfers`, { method: "POST", body: "x", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/octet-stream" } });
     for (let held = 0; held < 4; held += 1) expect((await upload()).status).toBe(200);
     const refused = await upload();
-    expect([refused.status, await refused.json()]).toEqual([400, { code: "invalid_request", message: "A device may hold at most 4 archive transfers; download or use one, or wait a quarter of an hour" }]);
+    expect([refused.status, await refused.json()]).toEqual([400, { code: "invalid_request", message: "A device may hold at most 4 exports and imports; download or use one, or wait a quarter of an hour" }]);
   });
 
   test("a command's answer is its result, and a failure is its code and message under the matching HTTP status", async () => {

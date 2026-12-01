@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AutonomyService } from "../src/autonomy/service.ts";
 import type { TriggersView, TriggerView } from "../src/autonomy/trigger_loop.ts";
 import { parseTriggers } from "../src/autonomy/triggers.ts";
-import { status, type StatusContext } from "../src/commands/status.ts";
+import { status, wakeNow, type StatusContext } from "../src/commands/status.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -24,6 +24,7 @@ async function context(known: boolean, mcpServers?: StatusContext["mcpServers"],
       : undefined,
     keepaliveHalts: () => [],
     triggers: async () => view,
+    wakeNow: () => known ? false : undefined,
   } as unknown as AutonomyService;
   return {
     characterName: "ada", turnCount: 2, activeModel: "anthropic:fixture",
@@ -45,6 +46,12 @@ test("status reports the wake runner, the activity and the MCP servers it has", 
   expect(report.activity).toMatchObject({ message_count: 3, engagement_score: 0.5, sessions_per_day: 1 });
   expect(report.mcp).toEqual({ configured: 0, connected: 0, unavailable: 0, servers: [] });
   expect(report.sections).toContain("mcp");
+});
+
+test("a wake asked of a character with no wake runner yet is refused, and one asked of a character that has one is queued", async () => {
+  const unknown = await context(false);
+  expect(() => wakeNow(unknown)).toThrow("No autonomy state for character 'ada'");
+  expect(wakeNow(await context(true))).toEqual({ status: "queued", character: "ada" });
 });
 
 const FILE = [

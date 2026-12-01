@@ -155,7 +155,7 @@ pub(crate) fn print_subagent_begin(name: &str) {
     write_sigil_header(
         &mut out,
         SIGIL_SUBAGENT,
-        &format!("{name} (sub-agent)"),
+        &format!("{name} (subagent)"),
         COLOR_SUBAGENT,
     );
     state.at_line_start = true;

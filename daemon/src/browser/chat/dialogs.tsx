@@ -39,13 +39,12 @@ function TakeForm({ close, busy, error }: { close: () => void; busy: boolean; er
   const [tags, setTags] = useState<readonly string[]>([]);
   useEffect(() => { void replyMarks.loadTags().catch(() => {}); }, []);
   const offered = replyMarks.tags("dislike");
-  const reasoned = text.trim() !== "" || tags.length > 0;
-  return <Form title="Another take" close={close} busy={busy} error={error} action={reasoned ? "Regenerate with this reason" : "Regenerate"} submit={() => {
+  return <Form title="Another take" close={close} busy={busy} error={error} action="Ask for another take" submit={() => {
     close();
     void conversation.regenerate({ anotherTake: true, reason: text, tags }, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error"));
   }}>
-    <p className="form-text">The new response sees the earlier ones. Without a reason, it’s asked for something different, and nothing is disliked. With one, it’s told why the shown response missed, and the shown one is kept as disliked with your reason. After it, the character doesn’t see any of this again.</p>
-    <p className="form-text">For a fresh response that doesn’t see the earlier ones, use the arrow after the last response instead.</p>
+    <p className="form-text">The new response sees the earlier ones and is asked for something different. If you say why the shown one missed, it’s marked as disliked.</p>
+    <p className="form-hint">To regenerate without the earlier ones, use the arrow after the last response.</p>
     {offered.length === 0 ? null : <div className="mark-tags" role="group" aria-label="Reasons">
       {offered.map((tag) => <button key={tag} type="button" className={`mark-tag ${tags.includes(tag) ? "on" : ""}`} aria-pressed={tags.includes(tag)} onClick={() => setTags(tags.includes(tag) ? tags.filter((item) => item !== tag) : [...tags, tag])}>{tag}</button>)}
     </div>}
@@ -87,7 +86,7 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
       });
     }}>
       <ContextLimits state={state} />
-      <p className="form-text">Compacting archives the older turns now, as a segment you can open from the top of the thread. A reply you haven’t read stays, with everything after it.</p>
+      <p className="form-text">Compacting now moves the older turns into a segment you can open from the top of the thread. A reply you haven’t read stays, with everything after it.</p>
       <label className="field"><span>Turns to keep <span className="muted">(optional)</span></span><input className="input" inputMode="numeric" placeholder="Configured default" value={turns} onChange={(event) => setTurns(event.target.value.replace(/\D/g, ""))} /></label>
     </Form>;
     case "take": return <TakeForm close={close} busy={busy} error={error} />;

@@ -104,7 +104,7 @@ describe("segments and chat logs", () => {
     expect(segmentDetail(segment({ first_message_at: "2026-11-01T10:00:00", last_message_at: "2026-11-01T11:00:00" }), now))
       .toBe(`2 turns · ${day("2026-11-01T10:00:00")}`);
     expect(segmentDetail(segment({ first_message_at: "2026-11-01T10:00:00", last_message_at: "2026-11-03T11:00:00", excluded: true }), now))
-      .toBe(`2 turns · ${day("2026-11-01T10:00:00")} – ${day("2026-11-03T11:00:00")} · excluded from memory`);
+      .toBe(`2 turns · ${day("2026-11-01T10:00:00")} – ${day("2026-11-03T11:00:00")} · excluded from search`);
     expect(segmentDetail(segment({ last_message_at: "2026-11-03T11:00:00" }), now)).toBe(`2 turns · ${day("2026-11-03T11:00:00")}`);
     expect(segmentDetail(segment({ first_message_at: "2026-11-01T10:00:00", last_message_at: "garbled" }), now)).toBe(`2 turns · ${day("2026-11-01T10:00:00")}`);
     expect(segmentDetail(segment({ first_message_at: "2025-12-30T10:00:00" }), now))
@@ -122,7 +122,7 @@ describe("segments and chat logs", () => {
   });
 
   test("a message's copy says which thread and segment holds it", () => {
-    expect(messageCopyLabel({ thread: "main", segment: null, excluded: false })).toBe("main, not archived");
+    expect(messageCopyLabel({ thread: "main", segment: null, excluded: false })).toBe("main, not compacted");
     expect(messageCopyLabel({ thread: "story", segment: 4, excluded: false })).toBe("story segment 4");
     expect(messageCopyLabel({ thread: "story", segment: 4, excluded: true })).toBe("story segment 4, excluded");
   });
@@ -273,5 +273,5 @@ describe("a reply still arriving", () => {
 });
 
 test("an archive is told in a sentence", () => {
-  expect(compactionSummary({ status: "rotated", character: "ada", compacted_turns: 4, retained_turns: 1, dry_run: false })).toBe("Archived 4 turns and kept the last 1.");
+  expect(compactionSummary({ status: "rotated", character: "ada", compacted_turns: 4, retained_turns: 1, dry_run: false })).toBe("Compacted 4 turns and kept the last 1.");
 });

@@ -50,7 +50,7 @@ describe("the archive spool", () => {
   test("holds at most four transfers for one device, while others still have room", async () => {
     const spool = new ArchiveSpool(place());
     for (let held = 0; held < 4; held += 1) await spool.receive("laptop", new Blob(["x"]).stream());
-    expect(await outcomeOf(spool.receive("laptop", new Blob(["x"]).stream()))).toThrow("at most 4 archive transfers");
+    expect(await outcomeOf(spool.receive("laptop", new Blob(["x"]).stream()))).toThrow("at most 4 exports and imports");
     expect((await spool.receive("phone", new Blob(["x"]).stream())).bytes).toBe(1);
   });
 
@@ -78,7 +78,7 @@ describe("the archive spool", () => {
     const entries = readdirSync(directory);
     expect(entries).toEqual([shortId]);
     truncateSync(join(directory, shortId, "archive.tar"), 0);
-    expect(await outcomeOf(new Response(spool.send("laptop", shortId).stream).arrayBuffer())).toThrow("Archive ended before its recorded size");
+    expect(await outcomeOf(new Response(spool.send("laptop", shortId).stream).arrayBuffer())).toThrow("The export ended before its recorded size");
     expect(readdirSync(directory)).toEqual([]);
   });
 
