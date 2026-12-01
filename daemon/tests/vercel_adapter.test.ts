@@ -5,6 +5,7 @@ import { generateText, type LanguageModel } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import type { LanguageModelV3CallOptions, LanguageModelV3GenerateResult } from "@ai-sdk/provider";
 
+import { isAbortError } from "../src/llm/abort.ts";
 import { buildCall, turnToVercel, VercelProvider } from "../src/llm/providers/vercel.ts";
 import type { SidecarRequest, StreamEvent, TurnMessage } from "../src/llm/types.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -193,6 +194,7 @@ const refusal = (): Response => Response.json({ error: { message: "slow down" } 
 function fakeProvider(...replies: ReadonlyArray<() => Response>) {
   const sent: Sent[] = [];
   const fetcher = async (url: string, init?: RequestInit): Promise<Response> => {
+    init?.signal?.throwIfAborted();
     const body = init?.body;
     sent.push({ url, body: JSON.parse(typeof body === "string" ? body : "null") as Record<string, unknown> });
     return required(replies[Math.min(sent.length, replies.length) - 1])();
@@ -288,14 +290,14 @@ describe("a call through the ai SDK, with the provider stood in for at the fetch
     expect([streamed.sent.length, whole.sent.length]).toEqual([1, 1]);
   });
 
-  test("a call stopped before it starts brings back nothing", async () => {
+  test("a call stopped before it starts fails as aborted, streamed or whole, with nothing passed on", async () => {
     const stopped = new AbortController();
     stopped.abort();
     const provider = fakeProvider(() => sse(chunk({ content: "too late" }, "stop", USAGE)));
-    expect(await collect(provider.vercel.stream(ask(), stopped.signal))).toStrictEqual([
-      { type: "start", model: "kimi-k2" },
-      { type: "done", content: "", finish_reason: "end_turn", usage: NOTHING_COUNTED, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
-    ]);
+    const events = provider.vercel.stream(ask(), stopped.signal)[Symbol.asyncIterator]();
+    expect(await next(events)).toStrictEqual({ type: "start", model: "kimi-k2" });
+    expect(isAbortError(await rejectionOf(next(events)))).toBe(true);
+    expect(isAbortError(await rejectionOf(provider.vercel.generate(ask(), stopped.signal)))).toBe(true);
   });
 
   test("OpenRouter's reasoning details go once, as the thought ends, and an empty piece of thought is skipped", async () => {
@@ -433,7 +435,7 @@ describe("a call through the ai SDK, with the provider stood in for at the fetch
     ]);
   });
 
-  test("a call stopped once the model has asked for a tool keeps the call, and has no finish of its own to report", async () => {
+  test("a call stopped once the model has asked for a tool passes the call on, then fails as aborted", async () => {
     const held = heldReply();
     const stop = new AbortController();
     const events = fakeProvider(held.reply).vercel.stream(ask({ sdk: "openrouter", tools: [SEARCH] }), stop.signal)[Symbol.asyncIterator]();
@@ -441,10 +443,8 @@ describe("a call through the ai SDK, with the provider stood in for at the fetch
     held.send(toolCall("c1", "{}"));
     expect(await next(events)).toStrictEqual({ type: "reasoning_details", details: [] });
     stop.abort();
-    expect(await remaining(events)).toStrictEqual([
-      { type: "tool_use", id: "c1", name: "search", input: {} },
-      { type: "done", content: "", finish_reason: "end_turn", usage: NOTHING_COUNTED, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
-    ]);
+    expect(await next(events)).toStrictEqual({ type: "tool_use", id: "c1", name: "search", input: {} });
+    expect(isAbortError(await rejectionOf(next(events)))).toBe(true);
   });
 });
 
