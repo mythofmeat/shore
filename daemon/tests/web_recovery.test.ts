@@ -1,16 +1,17 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { shoreLog } from "../src/log.ts";
 import { type WebArchiveInfo } from "../src/protocol/WebArchiveInfo.ts";
 import { type WebRequestInfo } from "../src/protocol/WebRequestInfo.ts";
 import { Server } from "../src/swp/server.ts";
-import { ArchiveTransfers } from "../src/web/archives.ts";
+import { ArchiveTransfers, type ArchiveTransferLimits } from "../src/web/archives.ts";
 import { WebSessions } from "../src/web/auth.ts";
 import { WebRecovery, type WebRecoveryOptions } from "../src/web/recovery.ts";
 import { RequestHistory } from "../src/web/requests.ts";
+import { upload } from "./support/archive_transfers.ts";
 
 const origin = "http://127.0.0.1:7430";
 const cleanups: (() => Promise<unknown> | void)[] = [];
@@ -23,11 +24,11 @@ async function recoveryOptions(): Promise<WebRecoveryOptions> {
   return { dataDir, cacheDir: join(root, "cache") };
 }
 
-function start(config: WebRecoveryOptions) {
+function start(config: WebRecoveryOptions, limits: Partial<ArchiveTransferLimits> = {}) {
   const recovery = new WebRecovery(config, origin);
   const sessions = new WebSessions(origin, 4, 60_000, recovery);
   const server = new Server();
-  const transfers = new ArchiveTransfers(server, () => true, {}, recovery);
+  const transfers = new ArchiveTransfers(server, () => true, limits, recovery);
   transfers.restore(sessions);
   const requests = new RequestHistory(recovery);
   requests.restore(sessions);
@@ -147,4 +148,74 @@ test("a daemon starts on saved archive jobs an older daemon wrote: one whose res
   } finally {
     warned.mockRestore();
   }
+});
+
+test("a restarted daemon says what became of the archive jobs it was in the middle of, and drops those whose time or sign-in has run out", async () => {
+  const config = await recoveryOptions();
+  const before = start(config);
+  const signed = signIn(before.sessions);
+  const exportResult = { name: "export_character", data: { character: "ada", archive: "/archive.tar.gz", bytes: 12, live: true, call_diagnostics: "included", external_memory: "rebuild_from_archived_segments" } };
+  const importResult = { name: "import_character", data: { character: "ada", archive: "/archive.tar.gz", imported: true, external_memory: "queued_for_rebuild_when_retain_is_enabled" } };
+  const now = Date.now();
+  const jobs = {
+    importing: archive({ phase: "importing", result: importResult }),
+    uploading: archive({ phase: "uploading" }),
+    exporting: archive({ phase: "exporting" }),
+    ready: archive({ phase: "ready", downloadable: true, result: exportResult }),
+    imported: archive({ result: importResult }),
+    expired: archive({ expires_at: now }),
+  };
+  for (const job of Object.values(jobs)) before.recovery.saveArchive(signed.session.id, job);
+  await before.close();
+
+  setSystemTime(new Date(now));
+  try {
+    const after = start(config);
+    const session = after.sessions.read(signed.request);
+    if (session === undefined) throw new Error("The sign-in did not survive the restart");
+    const restarted = "The daemon restarted and removed the temporary file. Upload or export it again.";
+    const expected = [
+      archive({ id: jobs.importing.id, expires_at: jobs.importing.expires_at, phase: "uncertain", error: "The daemon stopped before the import outcome was recorded." }),
+      archive({ id: jobs.uploading.id, expires_at: jobs.uploading.expires_at, phase: "failed", error: restarted }),
+      archive({ id: jobs.exporting.id, expires_at: jobs.exporting.expires_at, phase: "failed", error: restarted }),
+      archive({ id: jobs.ready.id, expires_at: jobs.ready.expires_at, phase: "failed", error: restarted }),
+      jobs.imported,
+    ].toSorted((a, b) => a.id.localeCompare(b.id));
+    expect(after.transfers.list(session).archives.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual(expected);
+    expect(after.recovery.archives().map((kept) => kept.info).toSorted((a, b) => a.id.localeCompare(b.id))).toEqual(expected);
+
+    new ArchiveTransfers(new Server(), () => true, {}, after.recovery).restore(new WebSessions(origin, 4, 60_000));
+    expect(after.recovery.archives()).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("an archive job kept from before the restart holds no bytes against what the transfers may keep", async () => {
+  const config = await recoveryOptions();
+  const before = start(config);
+  const signed = signIn(before.sessions);
+  before.recovery.saveArchive(signed.session.id, archive());
+  await before.close();
+  const after = start(config, { uploadBytes: 13, totalBytes: 13 });
+  const session = after.sessions.read(signed.request);
+  if (session === undefined) throw new Error("The sign-in did not survive the restart");
+  expect((await after.transfers.upload(session, upload("archive bytes"))).bytes).toBe(13);
+});
+
+test("an upload is written down from its start, kept in a folder and file only the daemon can read, and written down as ready with its size once its bytes are in", async () => {
+  const daemon = start(await recoveryOptions());
+  const signed = signIn(daemon.sessions);
+  const sending = Promise.withResolvers<void>();
+  const body = new ReadableStream<Uint8Array>({ async pull(controller) { await sending.promise; controller.enqueue(new TextEncoder().encode("archive bytes")); controller.close(); } });
+  const uploading = daemon.transfers.upload(signed.session, upload(body));
+  const [started] = daemon.recovery.archives();
+  if (started === undefined) throw new Error("The upload was not written down as it started");
+  expect(started).toEqual({ owner: signed.session.id, info: { id: started.info.id, filename: "ada.tar.gz", bytes: 0, expires_at: started.info.expires_at, phase: "uploading", downloadable: false } });
+  sending.resolve();
+  const info = await uploading;
+  expect(daemon.recovery.archives()).toEqual([{ owner: signed.session.id, info: { ...started.info, bytes: 13, phase: "ready" } }]);
+  const folder = join(daemon.recovery.artifacts, info.id);
+  const file = join(folder, "archive.tar.gz");
+  expect([(await stat(folder)).mode & 0o777, (await stat(file)).mode & 0o777, await readFile(file, "utf8")]).toEqual([0o700, 0o600, "archive bytes"]);
 });
