@@ -391,6 +391,20 @@ describe("where a read stops", () => {
     expect(page.at(-1)).toBe(`Partial view. Continue with offset=${String(lines.length - 1)} and limit=2000.`);
   });
 
+  test("a read with no cap on its result holds what 50,000 characters can, and not a character more", async () => {
+    const lines: string[] = [];
+    let used = 0;
+    for (let n = 1; used < 50_000 - 200; n += 1) {
+      lines.push("w".repeat(100));
+      used += `${String(n)}\t${"w".repeat(100)}`.length + 1;
+    }
+    const last = 50_001 - used - `${String(lines.length + 1)}\t`.length - 1;
+    lines.push("v".repeat(last), "after");
+    const dir = await workspace({ "full.txt": `${lines.join("\n")}\n` });
+    const page = String(await handleRead({ file_path: "full.txt" }, dir, shipped, undefined, 0)).split("\n");
+    expect(page.at(-1)).toBe(`Partial view. Continue with offset=${String(lines.length - 1)} and limit=2000.`);
+  });
+
   test("a file that ends part way through a character is not UTF-8", async () => {
     const dir = await workspace({ "cut.txt": Buffer.from([0x61, 0x62, 0xc3]) });
     expect(await refused(dir, { file_path: "cut.txt" })).toContain("not valid UTF-8 text");

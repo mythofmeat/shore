@@ -29,12 +29,7 @@ interface Located {
 const resultBudget = (maxChars: number) => maxChars === 0 ? 50_000 : Math.max(1, maxChars - 512);
 
 async function missing(path: string): Promise<boolean> {
-  try {
-    await stat(path);
-    return false;
-  } catch (error) {
-    return ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
-  }
+  return await stat(path).then(() => false, (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? ""));
 }
 
 async function isFolder(path: string): Promise<boolean> {

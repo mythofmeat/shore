@@ -32,3 +32,10 @@ test("a picture in a message is looked up as a file that is a picture or video w
     { problem: `it is ${String(MAX_SENT_VIDEO_BYTES + 1)} bytes, over the ${String(MAX_SENT_VIDEO_BYTES)}-byte limit for videos` },
   ]);
 });
+
+test("a picture in a message not found at the path it gives is looked for by its name elsewhere in the workspace", async () => {
+  const dir = testTmp(`message-pictures-${crypto.randomUUID()}`);
+  await mkdir(join(dir, "pics"), { recursive: true });
+  await writeFile(join(dir, "pics", "lamp.png"), transparentPng(2, 2));
+  expect(await lookUpPictures({ workspaceDir: dir, texts: {}, targets: [{ target: "lamp.png", wikilink: false }] })).toEqual([{ path: join(dir, "pics", "lamp.png") }]);
+});
