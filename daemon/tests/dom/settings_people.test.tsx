@@ -447,8 +447,10 @@ describe("the characters page", () => {
       expect(submit.disabled).toBe(true);
       await type(confirmInput, "ada");
       expect(submit.disabled).toBe(false);
-      await acting(async () => { dialog?.querySelector("form")?.requestSubmit(); await Bun.sleep(5); });
-      expect(view.host.querySelector("dialog")).toBeNull();
+      const since = app.socket().sent.length;
+      const submitted = new Event("submit", { bubbles: true, cancelable: true });
+      await acting(async () => { dialog?.querySelector("form")?.dispatchEvent(submitted); await Bun.sleep(5); });
+      expect([submitted.defaultPrevented, view.host.querySelector("dialog") === null, app.sent(since).filter((request) => request["type"] === "command").map((request) => request["name"])]).toEqual([true, true, ["delete_character", "list_threads", "discover_operations", "list_characters", "all_threads"]]);
       await view.unmount();
     }
     expect(deletions).toEqual([{ character: "ada", confirm: "ada" }, { character: "ada", confirm: "ada", archive: "~/backups/ada.shore" }]);
