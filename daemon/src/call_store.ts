@@ -776,11 +776,11 @@ export class CallStore {
   }
 
   *#inSteps(step: () => number): Generator<void, void> {
-    for (;;) {
-      const done = step();
+    let done: number;
+    do {
+      done = step();
       yield;
-      if (done < SWEEP_STEP) return;
-    }
+    } while (done >= SWEEP_STEP);
   }
 
   #freePages(): number {
