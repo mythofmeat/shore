@@ -1316,12 +1316,14 @@ fn print_alt_list(data: &serde_json::Value) {
     _ = writeln!(out);
 }
 
-fn role_label(role: &str) -> String {
-    if role == "background" {
-        return "wakes".to_owned();
+pub(crate) fn role_label(role: &str) -> String {
+    match role {
+        "background" => "wakes".to_owned(),
+        "sub-agents" => "subagents".to_owned(),
+        _ => role
+            .strip_prefix("sub-agent: ")
+            .map_or_else(|| role.to_owned(), |name| format!("subagent {name}")),
     }
-    role.strip_prefix("sub-agent: ")
-        .map_or_else(|| role.to_owned(), |name| format!("subagent {name}"))
 }
 
 fn join_names(names: &[String]) -> String {
@@ -1708,6 +1710,7 @@ mod tests {
     fn roles_are_named_in_the_words_people_read() {
         assert_eq!(super::role_label("background"), "wakes");
         assert_eq!(super::role_label("wake"), "wake");
+        assert_eq!(super::role_label("sub-agents"), "subagents");
         assert_eq!(
             super::role_label("sub-agent: librarian"),
             "subagent librarian"
@@ -1729,7 +1732,7 @@ mod tests {
         assert_eq!(
             super::model_reset_lines(&split),
             [
-                "Cleared the model for sub-agents; each now uses its own default:",
+                "Cleared the model for subagents; each now uses its own default:",
                 "  librarian: anthropic:opus (catalog)"
             ]
         );

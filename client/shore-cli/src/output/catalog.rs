@@ -48,7 +48,12 @@ fn write_roles<W: Write>(out: &mut W, data: &Value) {
         } else {
             (model, Tone::Plain)
         };
-        rows.add_noted(text(role, "role"), value, text(role, "source"), tone);
+        rows.add_noted(
+            &super::role_label(text(role, "role")),
+            value,
+            text(role, "source"),
+            tone,
+        );
     }
     rows.write(out);
     blank(out);
@@ -166,7 +171,7 @@ fn write_overview_role<W: Write>(out: &mut W, role: &Value) {
     let mut head = Rows::new();
     head.add_marked(
         if tuned { Mark::Active } else { Mark::Off },
-        text(role, "role"),
+        &super::role_label(text(role, "role")),
         super::abbreviate_model(text(role, "model")),
         if tuned { Tone::Plain } else { Tone::Muted },
     );

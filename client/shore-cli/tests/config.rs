@@ -256,3 +256,48 @@ fn config_tools_lists_the_tools_and_the_subagents_they_belong_to() {
     assert!(shown.contains("librarian"), "{shown}");
     assert_eq!(sent(&frames), [(Some("tools"), Some(&json!({})))]);
 }
+
+#[test]
+fn model_lists_the_roles_in_use_in_the_words_people_read() {
+    let (output, frames) = asked(
+        json!({
+            "roles": [
+                { "role": "chat", "model": "anthropic:opus", "source": "character" },
+                { "role": "wake", "model": "anthropic:haiku", "source": "inherits chat" },
+                { "role": "sub-agents", "model": null, "source": null },
+            ],
+            "models": {}, "active": "anthropic:opus", "include_hidden": false,
+            "favorites_only": false, "favorite_count": 0, "hidden_count": 0,
+        }),
+        &["model"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        printed(&output),
+        "── in use ──────────────────────────────────────────────────────────────────────\n  chat       anthropic:opus   character\n  wake       anthropic:haiku  inherits chat\n  subagents  (not set)\n\n── models ──────────────────────────────────────────────────────────────────────\n  (no models available)"
+    );
+    assert_eq!(sent(&frames), [(Some("list_models"), Some(&json!({})))]);
+}
+
+#[test]
+fn model_setting_names_each_role_the_flag_that_targets_it_and_what_it_was_tuned_with() {
+    let (output, frames) = asked(
+        json!({
+            "overview": true, "character": "ada", "inherited_count": 0,
+            "roles": [
+                { "role": "wake", "flag": "--wake", "model": "anthropic:claude-x", "source": "inherits chat", "inherited": true, "settings": [{ "key": "max_tool_rounds", "value": 2, "scope": "character" }], "error": null },
+                { "role": "sub-agent: idle", "flag": "--subagent=idle", "model": "anthropic:claude-y", "source": null, "inherited": false, "settings": [], "error": "no model named claude-y" },
+            ],
+        }),
+        &["model", "setting"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        printed(&output),
+        "── model settings · ada ────────────────────────────────────────────────────────\n  * wake  anthropic:claude-x\n    from    inherits chat\n    target  shore model setting --wake\n      max_tool_rounds  2  character\n\n  · subagent idle  anthropic:claude-y\n    target      shore model setting --subagent=idle\n    unresolved  no model named claude-y\n\n  add a target flag to see or set just one of these"
+    );
+    assert_eq!(
+        sent(&frames),
+        [(Some("model_settings"), Some(&json!({ "overview": true })))]
+    );
+}
