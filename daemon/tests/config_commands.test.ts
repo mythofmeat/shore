@@ -779,7 +779,7 @@ describe("the models and settings for wakes and sub-agents", () => {
       overview: true, character: "ada", inherited_count: 1,
       roles: [
         { role: "chat", flag: "--chat", model: "anthropic:claude-x", source: "character", inherited: false, settings: [], error: null },
-        { role: "wake", flag: "--background=wake", model: "anthropic:claude-x", source: "inherits chat", inherited: true, settings: [{ key: "max_tool_rounds", value: 2, scope: "character" }], error: null },
+        { role: "wake", flag: "--wake", model: "anthropic:claude-x", source: "inherits chat", inherited: true, settings: [{ key: "max_tool_rounds", value: 2, scope: "character" }], error: null },
         { role: "sub-agent: idle", flag: "--subagent=idle", model: "anthropic:claude-y", source: "subagents.idle.model", inherited: false, settings: [], error: null },
         { role: "sub-agent: scout", flag: "--subagent=scout", model: "anthropic:claude-x", source: "inherits subagents", inherited: true, settings: [{ key: "max_tool_rounds", value: 3, scope: "character" }], error: null },
       ],

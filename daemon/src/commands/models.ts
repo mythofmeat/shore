@@ -929,7 +929,7 @@ function overviewSlots(ctx: ModelsContext): OverviewSlot[] {
   for (const task of BACKGROUND_TASKS) {
     slots.push({
       role: task,
-      flag: `--background=${task}`,
+      flag: `--${task}`,
       source: backgroundRole(ctx, task, home).source,
       resolve: () => ({ kind: "background", task, model: backgroundTargetModel(ctx, task) }),
     });
