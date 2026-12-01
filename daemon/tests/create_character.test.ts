@@ -22,6 +22,13 @@ describe("where a new character lands", () => {
     expect(await readdir(config)).toEqual([]);
   });
 
+  test("a name that is missing or empty is refused as missing", async () => {
+    const config = await tempRoot();
+    for (const args of [{}, { name: "" }]) {
+      expect(await outcomeOf(createCharacter(config, args, workspaceUnder(join(config, "w"))))).toThrow(new CommandError("invalid_request", "Missing required argument: name"));
+    }
+  });
+
   test("its config folder is made, and it is found as a character, with no workspace until something needs one", async () => {
     const config = await tempRoot();
     const workspaces = join(config, "workspaces");
