@@ -367,6 +367,19 @@ describe("workspace turns", () => {
     expect(await undoTurns(turns, "main", ["mv_1"])).toEqual({ restored: [], skipped: [] });
   });
 
+  test("a tool call that makes the workspace is undone back to an empty one, and redone", async () => {
+    const turns = setup();
+    rmSync(turns.workspace, { recursive: true });
+    await turn(turns, "mv_1", () => write(turns, "notes/reply-1.md", "hi\n"));
+    expect(await recordedTurns(turns, "main", ["mv_1"])).toEqual(["mv_1"]);
+
+    expect(await undoTurns(turns, "main", ["mv_1"])).toEqual({ restored: ["notes/reply-1.md"], skipped: [] });
+    expect(existsSync(file(turns, "notes"))).toBe(false);
+
+    await redoTurns(turns, "main", ["mv_1"]);
+    expect(read(turns, "notes/reply-1.md")).toBe("hi\n");
+  });
+
   test("undoing a reply leaves files another reply changed while its tool call ran", async () => {
     const turns = setup();
     write(turns, "a.md", "a0\n");
