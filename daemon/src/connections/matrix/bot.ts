@@ -3,7 +3,6 @@ import { basename, extname } from "node:path";
 
 import {
   ClientEvent,
-  Direction,
   EventType,
   MatrixEvent as SdkEvent,
   MemoryStore,
@@ -91,7 +90,7 @@ export class MatrixBot {
     this.#faulted = new Promise<Error>((resolve) => {
       this.#reportFault = resolve;
     });
-    stopSignal.addEventListener("abort", () => this.#shutDown(), { once: true });
+    stopSignal.addEventListener("abort", () => this.#shutDown());
   }
 
   static async login(this: void, config: BotConfig): Promise<MatrixBot> {
@@ -107,7 +106,6 @@ export class MatrixBot {
       store: new MemoryStore(),
       ...(config.accessToken === undefined ? {} : { accessToken: config.accessToken }),
       userId: config.userId,
-      ...(config.deviceId === undefined ? {} : { deviceId: config.deviceId }),
     });
 
     if (config.accessToken === undefined) {
@@ -130,8 +128,6 @@ export class MatrixBot {
         store: new MemoryStore(),
         accessToken: session.access_token,
         userId: session.user_id,
-        deviceId: session.device_id,
-        ...(session.refresh_token === undefined ? {} : { refreshToken: session.refresh_token }),
       });
     }
 
@@ -229,7 +225,7 @@ export class MatrixBot {
   async setTyping(roomId: string, typing: boolean): Promise<void> {
     try {
       await this.#whileRunning(() =>
-        this.#client.sendTyping(roomId, typing, typing ? TYPING_TIMEOUT_MS : 0),
+        this.#client.sendTyping(roomId, typing, TYPING_TIMEOUT_MS),
       );
     } catch (e) {
       this.#log?.warn?.("failed to set typing", { room_id: roomId, error: String(e) });
@@ -264,16 +260,8 @@ export class MatrixBot {
   }
 
   async downloadMedia(mxcUrl: string): Promise<MediaDownloadResult> {
-    const http = this.#client.mxcUrlToHttp(
-      mxcUrl,
-      undefined,
-      undefined,
-      undefined,
-      false,
-      true,
-      true,
-    );
-    if (http === null) return { ok: false, reason: "failed" };
+    const http =
+      this.#client.mxcUrlToHttp(mxcUrl, undefined, undefined, undefined, false, undefined, true) ?? "";
     try {
       const response = await fetch(http, {
         headers: { Authorization: `Bearer ${this.#client.getAccessToken() ?? ""}` },
@@ -351,12 +339,8 @@ export class MatrixBot {
 
     this.#client.on(
       RoomEvent.Timeline,
-      (event: SdkEvent, room: Room | undefined, toStartOfTimeline: boolean | undefined, _removed, data) => {
-        if (toStartOfTimeline === true || room === undefined) return;
-        if (data?.timeline?.getPaginationToken(Direction.Backward) !== undefined && data.liveEvent !== true) {
-          return;
-        }
-        if (data?.liveEvent === false) return;
+      (event: SdkEvent, room: Room | undefined, _toStartOfTimeline, _removed, data) => {
+        if (room === undefined || data?.liveEvent !== true) return;
         this.#push(event.getEffectiveEvent(), room.roomId);
       },
     );
@@ -401,7 +385,6 @@ export async function readMediaResponse(
         ),
       );
     }, timeoutMs);
-    timer.unref?.();
   });
 
   const reading = (async (): Promise<Uint8Array> => {
@@ -455,11 +438,10 @@ export function awaitInitialSync(
       if (state === SyncState.Prepared || state === SyncState.Syncing) {
         detach();
         resolve();
-        return;
+      } else if (state === SyncState.Error || state === SyncState.Stopped) {
+        detach();
+        reject(syncFailure(state, data));
       }
-      if (state !== SyncState.Error && state !== SyncState.Stopped) return;
-      detach();
-      reject(syncFailure(state, data));
     };
     const onStop = () => {
       detach();
@@ -479,7 +461,7 @@ export function awaitInitialSync(
       reject(new Error(`the Matrix sync did not start within ${timeoutMs}ms`));
     }, timeoutMs);
     client.on(ClientEvent.Sync, onSync);
-    stopSignal?.addEventListener("abort", onStop, { once: true });
+    stopSignal?.addEventListener("abort", onStop);
   });
 }
 
