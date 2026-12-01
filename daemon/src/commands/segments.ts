@@ -10,6 +10,7 @@ import { labelIfUnlabelled, prepareLabelCall, type SegmentLabelDeps } from "../m
 import { effectiveConfig, readArchivedSegment } from "../memory/compaction/run.ts";
 import { withHistoryIndexLock } from "../memory/history_index.ts";
 import { internalError, invalidRequest, notFound } from "./errors.ts";
+import { required } from "../util/required.ts";
 import { describeError } from "../llm/errors.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { MessageCopy } from "../protocol/MessageCopy.ts";
@@ -142,9 +143,7 @@ function runSegments(
     if (action === "exclude" || action === "include") {
       historyIndex?.noteMutation?.(character);
     }
-    const record = store.entries(key).find((entry) => entry.idx === idx);
-    if (record === undefined) throw notFound(missing(idx, character, thread));
-    return { character, thread, action, segment: presentSegment(record) };
+    return { character, thread, action, segment: presentSegment(required(store.entry(key, idx))) };
   } finally {
     store.close();
   }
@@ -172,7 +171,7 @@ async function findMessages(dataDir: string, character: string, value: unknown):
   }
   return {
     character,
-    found: [...copies].map(([msg_id, found]) => ({ msg_id, copies: found.sort(copyOrder) })),
+    found: [...copies].map(([msg_id, found]) => ({ msg_id, copies: byThread(found) })),
   };
 }
 
@@ -183,23 +182,21 @@ function activeMessageIds(dataDir: string, character: string, thread: string): s
   } catch {
     return [];
   }
-  return raw.split("\n").flatMap((line) => {
-    if (line.trim() === "") return [];
-    try {
-      const id = (JSON.parse(line) as { msg_id?: unknown }).msg_id;
-      return typeof id === "string" ? [id] : [];
-    } catch {
-      return [];
-    }
-  });
+  return raw.split("\n").map(messageIdOf).filter((id) => id !== undefined);
 }
 
-function copyOrder(a: MessageCopy, b: MessageCopy): number {
-  if (a.thread !== b.thread) {
-    if (a.thread === MAIN_THREAD || b.thread === MAIN_THREAD) return a.thread === MAIN_THREAD ? -1 : 1;
-    return a.thread < b.thread ? -1 : 1;
+function messageIdOf(line: string): string | undefined {
+  try {
+    const id = (JSON.parse(line) as { msg_id?: unknown }).msg_id;
+    return typeof id === "string" ? id : undefined;
+  } catch {
+    return undefined;
   }
-  return (a.segment ?? Number.MAX_SAFE_INTEGER) - (b.segment ?? Number.MAX_SAFE_INTEGER);
+}
+
+function byThread(copies: readonly MessageCopy[]): MessageCopy[] {
+  const others = [...new Set(copies.map((copy) => copy.thread))].filter((thread) => thread !== MAIN_THREAD).sort();
+  return [MAIN_THREAD, ...others].flatMap((thread) => copies.filter((copy) => copy.thread === thread));
 }
 
 function messageIds(value: unknown): string[] {
