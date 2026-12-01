@@ -285,8 +285,7 @@ function replyVersion(messages: readonly Message[], msgId: string): string | und
 export function listAlternatives(engine: ConversationEngine, args: Args): OperationResult<"list_alternatives"> {
   const merged = mergeToolLoopMessages([...engine.messages()]);
   const msgId = resolveAssistantRef(merged, asStr(args["ref"]));
-  const msg = merged.find((m) => m.msg_id === msgId);
-  if (msg === undefined) throw notFound(`Message not found: ${msgId}`);
+  const msg = required(merged.find((m) => m.msg_id === msgId));
 
   const alts = msg.alternatives ?? [];
   const altCount = alts.length;
@@ -316,8 +315,7 @@ export function listAlternatives(engine: ConversationEngine, args: Args): Operat
 export async function alt(engine: ConversationEngine, args: Args, turns?: WorkspaceTurns): Promise<OperationResult<"alt">> {
   const merged = mergeToolLoopMessages([...engine.messages()]);
   const msgId = resolveAssistantRef(merged, asStr(args["ref"]));
-  const msg = merged.find((m) => m.msg_id === msgId);
-  if (msg === undefined) throw notFound(`Message not found: ${msgId}`);
+  const msg = required(merged.find((m) => m.msg_id === msgId));
 
   const altCount = (msg.alternatives ?? []).length;
   if (altCount === 0) throw invalidRequest(`message ${msgId} has no alternate responses`);

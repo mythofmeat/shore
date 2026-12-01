@@ -4,12 +4,14 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { access, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, stat, utimes, writeFile, symlink } from "node:fs/promises";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { create, extract, Header, Parser } from "tar";
 
 import { deleteCharacter, exportBackup, exportCharacter, importArchive, importCharacter, type ArchiveContext } from "../src/commands/archive.ts";
 import { ArchiveSpool } from "../src/commands/archive_spool.ts";
+import { CommandError } from "../src/commands/errors.ts";
 import { characterCacheDir, type ShoreDirs } from "../src/config/dirs.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -17,6 +19,9 @@ import { Ledger } from "../src/ledger/store.ts";
 import { freezeDatabase } from "../src/storage/frozen_database.ts";
 import { imageBlobDir } from "../src/storage/image_blobs.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
+import type { CharacterRunOptions } from "../src/tools/character_workspace.ts";
+import type { OpArgs, OpResult, WorkspaceOp } from "../src/tools/workspace_ops.ts";
+import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { StandInWorkspace } from "./support/stand_in_workspace.ts";
 
@@ -970,6 +975,51 @@ describe("a character whose tools run as its own user", () => {
     await extract({ file: output, cwd: unpacked });
     expect(await readFile(join(unpacked, "workspace", "SOUL.md"), "utf8")).toBe("You are ada.\n");
   });
+
+  test("a browser export through its user counts what its workspace holds, and refuses a link in it or a byte too many", async () => {
+    const source = await isolatedRoot("isolated-limits");
+    await seedCharacter(source.dirs, "ada", "x");
+    const config = (await stat(join(source.dirs.config, "characters", "ada", "config.toml"))).size;
+    const limited = (bytes: number): ArchiveContext => ({ ...source.ctx(new Set(["ada"])), limits: { bytes, entries: 10_000, temporaryDirectory: source.dirs.runtime } });
+    const output = (name: string): string => join(source.dirs.runtime, `${name}.tar`);
+
+    expect((await exportCharacter(limited(1 << 30), { character: "ada", output: output("roomy") })).character).toBe("ada");
+    expect(await outcomeOf(exportCharacter(limited(config + 5), { character: "ada", output: output("tight") }))).toThrow("The character is too big to export through the browser");
+    await symlink("SOUL.md", join(source.dirs.workspace as string, "ada", "link"));
+    expect(await outcomeOf(exportCharacter(limited(1 << 30), { character: "ada", output: output("linked") }))).toThrow("An export through the browser holds only regular files and folders");
+  });
+
+  test("an export refuses a workspace reader that sends a path out of the workspace", async () => {
+    const source = await isolatedRoot("isolated-escape");
+    await seedCharacter(source.dirs, "ada", "x");
+    const header = new Header({ path: "../escaped.txt", mode: 0o644, size: 1, mtime: new Date(0), type: "File" });
+    header.encode();
+    const crafted = join(source.dirs.runtime, "escape.tar");
+    await writeFile(crafted, Buffer.concat([header.block ?? Buffer.alloc(0), Buffer.from("x"), Buffer.alloc(511 + 1024)]));
+    const home = await mkdtemp(join(source.dirs.runtime, "home-"));
+    const ctx: ArchiveContext = { ...source.ctx(new Set(["ada"])), workspace: (character) => new Reading(join(source.dirs.workspace as string, character), home, `cat ${crafted}`) };
+
+    expect(await outcomeOf(exportCharacter(ctx, { character: "ada", output: join(source.dirs.runtime, "ada.tar") }))).toThrow("..");
+    expect(existsSync(join(source.dirs.runtime, "ada.tar"))).toBe(false);
+  });
+
+  test("an import never writes over a file that turns up in the character's data folder while it runs", async () => {
+    const source = await root("racing-source");
+    await seedCharacter(source, "ada", "x");
+    await writeFile(join(source.data, "ada", "notes.txt"), "from the export\n");
+    const output = join(source.runtime, "ada.tar");
+    await exportCharacter(context(source, new Set(["ada"])), { character: "ada", output });
+
+    const target = await isolatedRoot("racing-target");
+    await mkdir(join(target.dirs.workspace as string, "ada"), { recursive: true });
+    const notes = join(target.dirs.data, "ada", "notes.txt");
+    const racing = new Racing(join(target.dirs.workspace as string, "ada"), target.home, async () => {
+      await mkdir(dirname(notes), { recursive: true });
+      await writeFile(notes, "turned up\n");
+    });
+    expect(await outcomeOf(importCharacter({ ...target.ctx(new Set()), workspace: () => racing }, { archive: output }))).toThrow("EEXIST");
+    expect(await readFile(notes, "utf8")).toBe("turned up\n");
+  });
 });
 
 test("an archive transfer needs the spool, the device it belongs to, and a transfer id", async () => {
@@ -982,4 +1032,333 @@ test("an archive transfer needs the spool, the device it belongs to, and a trans
   for (const transfer of [undefined, ""]) {
     expect(await outcomeOf(importArchive(receiving, { transfer }))).toThrow("Missing transfer id");
   }
+});
+
+class Reading extends StandInWorkspace {
+  readonly #script: string;
+
+  constructor(dir: string, home: string, script: string) {
+    super(dir, home);
+    this.#script = script;
+  }
+
+  override async spawn(_program: string, _args: readonly string[], options: Pick<CharacterRunOptions, "cwd" | "env"> = {}): Promise<ChildProcessWithoutNullStreams> {
+    return await super.spawn("sh", ["-c", this.#script], options);
+  }
+}
+
+class Racing extends StandInWorkspace {
+  readonly #race: () => Promise<void>;
+
+  constructor(dir: string, home: string, race: () => Promise<void>) {
+    super(dir, home);
+    this.#race = race;
+  }
+
+  override async call<K extends WorkspaceOp>(op: K, args: OpArgs<K>, signal?: AbortSignal): Promise<OpResult<K>> {
+    if (op === "entries") await this.#race();
+    return await super.call(op, args, signal);
+  }
+}
+
+async function legacyBackup(dirs: ShoreDirs, characters: string[], files: Record<string, string | Buffer>, folders: string[] = []): Promise<Buffer> {
+  const stage = await mkdtemp(join(dirs.runtime, "legacy-"));
+  for (const folder of folders) await mkdir(join(stage, folder), { recursive: true });
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(stage, path)), { recursive: true });
+    await writeFile(join(stage, path), content);
+  }
+  await writeFile(join(stage, "manifest.json"), JSON.stringify({ format: "shore-backup", version: 1, created_at: "2026-10-20T00:00:00Z", characters }));
+  const output = join(dirs.runtime, `${crypto.randomUUID()}.tar`);
+  await create({ cwd: stage, file: output, portable: true }, await readdir(stage));
+  return await readFile(output);
+}
+
+async function exportOf(name: string, character: string): Promise<Buffer> {
+  const source = await root(name);
+  await seedCharacter(source, character, `${character} history`);
+  const output = join(source.runtime, `${character}.tar`);
+  await exportCharacter(context(source, new Set([character])), { character, output });
+  return await readFile(output);
+}
+
+async function refusalOf(run: Promise<unknown>): Promise<string> {
+  try {
+    await run;
+    return "no failure";
+  } catch (error) {
+    return error instanceof CommandError ? `${error.code}: ${error.message}` : String(error);
+  }
+}
+
+describe("argument checks", () => {
+  test("a character is named by a usable name, and archives by an absolute path", async () => {
+    const dirs = await root("arguments");
+    await seedCharacter(dirs, "ada", "x");
+    const ctx = context(dirs, new Set(["ada"]));
+
+    for (const character of ["a/b", 5, undefined]) {
+      expect(await refusalOf(exportCharacter(ctx, { character, output: join(dirs.runtime, "x.tar") }))).toBe("invalid_request: Missing or invalid character name");
+    }
+    for (const output of ["relative.tar", "", 5]) {
+      expect(await refusalOf(exportCharacter(ctx, { character: "ada", output }))).toBe("invalid_request: output must be an absolute path");
+    }
+    for (const archive of ["relative.tar", 5]) {
+      expect(await refusalOf(importCharacter(ctx, { archive }))).toBe("invalid_request: archive must be an absolute path");
+    }
+    expect(await readdir(dirs.runtime)).toEqual([]);
+  });
+
+  test("an export says what it wrote and that the character stayed live", async () => {
+    const dirs = await root("exported");
+    await seedCharacter(dirs, "ada", "x");
+    const output = join(dirs.runtime, "ada.tar");
+    expect(await exportCharacter(context(dirs, new Set(["ada"])), { character: "ada", output })).toEqual({
+      character: "ada", archive: output, bytes: (await stat(output)).size, live: true, call_diagnostics: "included", external_memory: "rebuild_from_archived_segments",
+    });
+  });
+});
+
+describe("export contents", () => {
+  test("a config folder holding only hidden files and a data folder holding only folders both count as having something", async () => {
+    const dirs = await root("hidden");
+    await mkdir(join(dirs.config, "characters", "ada"), { recursive: true });
+    await writeFile(join(dirs.config, "characters", "ada", ".hidden"), "x");
+    await mkdir(join(dirs.data, "ada", "threads", "main"), { recursive: true });
+    const output = join(dirs.runtime, "ada.tar");
+    await exportCharacter(context(dirs, new Set(["ada"])), { character: "ada", output });
+    const unpacked = await mkdtemp(join(dirs.runtime, "unpacked-"));
+    await extract({ file: output, cwd: unpacked });
+    const manifest = JSON.parse(await readFile(join(unpacked, "manifest.json"), "utf8")) as { contents: { config: boolean; data: boolean } };
+    expect([manifest.contents.config, manifest.contents.data]).toEqual([true, true]);
+  });
+
+  test("a workspace kept inside the character's config folder goes in the archive once, as the workspace", async () => {
+    const dirs: ShoreDirs = { ...await root("in-config"), workspace: undefined };
+    await mkdir(join(dirs.config, "characters", "ada", "workspace"), { recursive: true });
+    await writeFile(join(dirs.config, "characters", "ada", "config.toml"), "[chat]\n");
+    await writeFile(join(dirs.config, "characters", "ada", "workspace", "SOUL.md"), "You are ada.\n");
+    const output = join(dirs.runtime, "ada.tar");
+    await exportCharacter(context(dirs, new Set(["ada"])), { character: "ada", output });
+    const unpacked = await mkdtemp(join(dirs.runtime, "unpacked-"));
+    await extract({ file: output, cwd: unpacked });
+    expect([await readdir(join(unpacked, "config")), await readdir(join(unpacked, "workspace"))]).toEqual([["config.toml"], ["SOUL.md"]]);
+  });
+
+  test("an import keeps the times and links of the config, workspace and data folders", async () => {
+    const source = await root("kept-times-source");
+    await seedCharacter(source, "ada", "x");
+    const old = new Date("2001-02-03T04:05:06Z");
+    const folders = (dirs: ShoreDirs) => [join(dirs.config, "characters", "ada"), join(dirs.workspace as string, "ada"), join(dirs.data, "ada")];
+    for (const folder of folders(source)) {
+      await writeFile(join(folder, "old.txt"), "old");
+      await utimes(join(folder, "old.txt"), old, old);
+      await symlink("old.txt", join(folder, "link"));
+    }
+    const output = join(source.runtime, "ada.tar");
+    await exportCharacter(context(source, new Set(["ada"])), { character: "ada", output });
+
+    const target = await root("kept-times-target");
+    await importCharacter(context(target, new Set()), { archive: output });
+    for (const folder of folders(target)) {
+      expect((await stat(join(folder, "old.txt"))).mtime.toISOString()).toBe(old.toISOString());
+      expect(await readlink(join(folder, "link"))).toBe("old.txt");
+    }
+  });
+
+  test("a picture the conversation shows that is gone from the cache is left out, and a browser export refuses one that isn't a regular file", async () => {
+    const dirs = await root("cached-gone");
+    await seedCharacter(dirs, "ada", "x");
+    const cache = attachmentCacheDir(dirs.cache, "ada");
+    await mkdir(cache, { recursive: true });
+    const show = (path: string) => { writeDurable(join(dirs.data, "ada", "threads", "main", "active.jsonl"), `${JSON.stringify({ ...userMessage("ada", "a pixel"), images: [{ path }] })}\n`); };
+    show(join(cache, "gone.png"));
+    expect((await exportCharacter(context(dirs, new Set(["ada"])), { character: "ada", output: join(dirs.runtime, "gone.tar") })).character).toBe("ada");
+
+    await writeFile(join(dirs.runtime, "real.png"), "png bytes");
+    await symlink(join(dirs.runtime, "real.png"), join(cache, "linked.png"));
+    show(join(cache, "linked.png"));
+    const limited: ArchiveContext = { ...context(dirs, new Set(["ada"])), limits: { bytes: 1 << 30, entries: 10_000, temporaryDirectory: dirs.runtime } };
+    expect(await outcomeOf(exportCharacter(limited, { character: "ada", output: join(dirs.runtime, "linked.tar") }))).toThrow("An export through the browser holds only regular files and folders");
+  });
+
+  test("an archive that says it expands beyond 4 TiB is refused for that, and one of exactly 4 TiB is not", async () => {
+    const dirs = await root("huge");
+    const declaring = async (size: number): Promise<string> => {
+      const header = new Header({ path: "data/huge.bin", mode: 0o644, size, mtime: new Date(0), type: "File" });
+      header.encode();
+      const archive = join(dirs.runtime, `${String(size)}.tar`);
+      await writeFile(archive, Buffer.concat([header.block ?? Buffer.alloc(0), Buffer.alloc(1024)]));
+      return archive;
+    };
+    const tib = 4 * 1024 * 1024 * 1024 * 1024;
+    expect(await refusalOf(importCharacter(context(dirs, new Set()), { archive: await declaring(tib + 1) }))).toBe("invalid_request: The export expands beyond 4 TiB");
+    expect(await refusalOf(importCharacter(context(dirs, new Set()), { archive: await declaring(tib) }))).not.toContain("4 TiB");
+  });
+});
+
+describe("browser transfers", () => {
+  test("an export or backup that fails is reported, and leaves nothing in the spool or open", async () => {
+    const dirs = await root("failed-transfers");
+    await seedCharacter(dirs, "ada", "x");
+    const spool = join(dirs.cache, "archive-transfers");
+    const stuck: ArchiveContext = { ...spooling(dirs, new Set(["ada"]), "laptop"), withSnapshot: async () => { throw new Error("ada could not be paused"); } };
+    expect(await refusalOf(exportBackup(stuck))).toBe("Error: ada could not be paused");
+    expect(await readdir(spool)).toEqual([]);
+    expect(handlesUnder(dirs.cache)).toBe(0);
+
+    await rm(join(dirs.config, "characters", "ada"), { recursive: true });
+    expect(await refusalOf(exportCharacter(spooling(dirs, new Set(["ada"]), "laptop"), { character: "ada" }))).toBe(`invalid_request: Character disappeared during export: ${join(dirs.config, "characters", "ada")}`);
+    expect(await readdir(spool)).toEqual([]);
+  });
+
+  test("a backup against an uploaded manifest takes the upload out of the spool", async () => {
+    const dirs = await root("based");
+    await seedCharacter(dirs, "ada", "x");
+    const sending = spooling(dirs, new Set(["ada"]), "laptop");
+    const full = await tarEntries(await download(sending, (await exportBackup(sending)).transfer));
+    const second = await exportBackup(sending, { base: await uploaded(sending, full.get("manifest.json") ?? Buffer.alloc(0)) });
+    expect(await readdir(join(dirs.cache, "archive-transfers"))).toEqual([second.transfer]);
+  });
+});
+
+describe("older backups", () => {
+  test("one that isn't well formed is refused as such", async () => {
+    const dirs = await root("legacy-malformed");
+    const receiving = spooling(dirs, new Set(), "desktop");
+    const manifest = (fields: Record<string, unknown>): string => JSON.stringify({ format: "shore-backup", version: 1, created_at: "2026-10-20T00:00:00Z", characters: ["ada"], ...fields });
+    const cases: [string, string][] = [
+      [manifest({ version: 3 }), "invalid_request: Unsupported or malformed Shore backup"],
+      [manifest({ characters: "ada" }), "invalid_request: Unsupported or malformed Shore backup"],
+      [manifest({ characters: [5] }), "invalid_request: Unsupported or malformed Shore backup"],
+      [manifest({ characters: ["../ada"] }), "invalid_request: Unsupported or malformed Shore backup"],
+      [manifest({ characters: ["ada", "ada"] }), "invalid_request: Unsupported or malformed Shore backup"],
+      [manifest({ version: 2 }), "invalid_request: Malformed Shore backup manifest"],
+      ["null", "invalid_request: Unsupported or malformed Shore character export"],
+    ];
+    for (const [text, refusal] of cases) {
+      const archive = await packed(dirs, { "manifest.json": text });
+      expect([text, await refusalOf(importArchive(receiving, { transfer: await uploaded(receiving, await readFile(archive)) }))]).toEqual([text, refusal]);
+    }
+  });
+
+  test("one holding a character both plain and gzipped restores the plain one", async () => {
+    const dirs = await root("legacy-both");
+    const receiving = spooling(dirs, new Set(), "desktop");
+    const bytes = await legacyBackup(dirs, ["ada"], { "characters/ada.shore.tar": await exportOf("legacy-both-source", "ada"), "characters/ada.shore.tar.gz": "not gzip at all" });
+    expect((await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).characters).toEqual(["ada"]);
+  });
+
+  test("restoring several characters fills folders already there, makes the empty ones it holds, and stages one character at a time", async () => {
+    const dirs = await root("legacy-several");
+    await mkdir(join(dirs.config, "prompts"), { recursive: true });
+    await writeFile(join(dirs.config, "prompts", "old.md"), "mine\n");
+    const staged: number[] = [];
+    let refreshes = 0;
+    const spool = join(dirs.cache, "archive-transfers");
+    const receiving: ArchiveContext = {
+      ...spooling(dirs, new Set(), "desktop"),
+      refreshDiscovery: async () => { refreshes += 1; },
+      withSnapshot: async (run) => {
+        const [transfer = ""] = await readdir(spool);
+        staged.push((await readdir(join(spool, transfer))).filter((name) => name.startsWith("shore-import-")).length);
+        return await run();
+      },
+    };
+    const bytes = await legacyBackup(dirs, ["ada", "bea"], {
+      "characters/ada.shore.tar": await exportOf("legacy-several-ada", "ada"),
+      "characters/bea.shore.tar": await exportOf("legacy-several-bea", "bea"),
+      "config/prompts/new.md": "theirs\n",
+    }, ["config/empty"]);
+
+    expect(await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).toEqual({ characters: ["ada", "bea"], skipped: [], restored: ["config/prompts/new.md"], kept: [] });
+    expect(staged).toEqual([2, 2]);
+    expect(refreshes).toBe(2);
+    expect(existsSync(join(dirs.config, "empty"))).toBe(true);
+    expect(await readFile(join(dirs.config, "prompts", "old.md"), "utf8")).toBe("mine\n");
+  });
+
+  test("restoring refreshes the character list once for what it installed, or once for files alone, and not at all for nothing", async () => {
+    const counted = async (name: string, present: string[], characters: string[], files: Record<string, string | Buffer>, before: (dirs: ShoreDirs) => Promise<void> = async () => {}) => {
+      const dirs = await root(name);
+      await before(dirs);
+      let refreshes = 0;
+      const receiving: ArchiveContext = { ...spooling(dirs, new Set(present), "desktop"), refreshDiscovery: async () => { refreshes += 1; } };
+      const result = await importArchive(receiving, { transfer: await uploaded(receiving, await legacyBackup(dirs, characters, files)) });
+      return { result, refreshes };
+    };
+    const note = { "config/note.toml": "x = 1\n" };
+
+    expect(await counted("refresh-files", ["bea"], ["bea"], note)).toEqual({ result: { characters: [], skipped: ["bea"], restored: ["config/note.toml"], kept: [] }, refreshes: 1 });
+    expect(await counted("refresh-nothing", ["bea"], ["bea"], note, async (dirs) => { await writeFile(join(dirs.config, "note.toml"), "mine\n"); }))
+      .toEqual({ result: { characters: [], skipped: ["bea"], restored: [], kept: ["config/note.toml"] }, refreshes: 0 });
+    expect(await counted("refresh-one", ["bea"], ["ada", "bea"], { ...note, "characters/ada.shore.tar": await exportOf("refresh-one-ada", "ada") }))
+      .toEqual({ result: { characters: ["ada"], skipped: ["bea"], restored: ["config/note.toml"], kept: [] }, refreshes: 1 });
+  });
+
+  test("a character that fails is the failure, and one that fails after others were restored says which were, keeping the kind of failure", async () => {
+    const dirs = await root("legacy-later");
+    const ada = await exportOf("legacy-later-ada", "ada");
+    const misnamed = spooling(dirs, new Set(), "desktop");
+    expect(await refusalOf(importArchive(misnamed, { transfer: await uploaded(misnamed, await legacyBackup(dirs, ["bea"], { "characters/bea.shore.tar": ada })) })))
+      .toBe("invalid_request: The backup lists bea, but its export holds ada");
+    expect(await refusalOf(importArchive(misnamed, { transfer: await uploaded(misnamed, await legacyBackup(dirs, ["ada", "bea"], { "characters/ada.shore.tar": ada, "characters/bea.shore.tar": ada })) })))
+      .toBe("invalid_request: Restored ada, then bea failed: The backup lists bea, but its export holds ada");
+    expect(existsSync(join(dirs.config, "characters", "ada"))).toBe(true);
+
+    const other = await root("legacy-later-refresh");
+    let installs = 0;
+    const refusing: ArchiveContext = { ...spooling(other, new Set(), "desktop"), refreshDiscovery: async () => { installs += 1; if (installs === 2) throw new Error("refresh failed"); } };
+    expect(await refusalOf(importArchive(refusing, { transfer: await uploaded(refusing, await legacyBackup(other, ["ada", "bea"], { "characters/ada.shore.tar": ada, "characters/bea.shore.tar": await exportOf("legacy-later-bea", "bea") })) })))
+      .toBe("internal_error: Restored ada, then bea failed: refresh failed");
+  });
+});
+
+describe("full backups", () => {
+  test("restoring one brings missing data folders and stored keys, private, keeps what is there, reads its database without leaving a log beside it, and leaves nothing open", async () => {
+    const source = await root("tree-source");
+    await seedCharacter(source, "ada", "x");
+    await mkdir(join(source.data, "plugins"), { recursive: true });
+    await writeFile(join(source.data, "provider_secrets.json"), "{}", { mode: 0o644 });
+    const sending = spooling(source, new Set(["ada"]), "laptop");
+    const bytes = await download(sending, (await exportBackup(sending, { include_secrets: true })).transfer);
+
+    const fresh = await root("tree-fresh");
+    const spool = join(fresh.cache, "archive-transfers");
+    const beside: string[] = [];
+    const open: number[] = [];
+    const receiving: ArchiveContext = {
+      ...spooling(fresh, new Set(), "desktop"),
+      withSnapshot: async (run) => {
+        const [transfer = ""] = await readdir(spool);
+        for (const stage of await readdir(join(spool, transfer))) {
+          const data = await readdir(join(spool, transfer, stage, "data")).catch((): string[] => []);
+          if (!data.includes("shore.db")) continue;
+          beside.push(...data.filter((name) => name.startsWith("shore.db")));
+          open.push(handlesUnder(join(spool, transfer, stage, "data")));
+        }
+        return await run();
+      },
+    };
+    expect(await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).toEqual({ characters: ["ada"], skipped: [], restored: ["data/provider_secrets.json"], kept: [] });
+    expect([beside, open]).toEqual([["shore.db"], [0]]);
+    expect([existsSync(join(fresh.data, "plugins")), existsSync(join(fresh.data, "preferences"))]).toEqual([true, false]);
+    expect((await stat(join(fresh.data, "provider_secrets.json"))).mode & 0o777).toBe(0o600);
+    expect(handlesUnder(fresh.cache)).toBe(0);
+
+    const kept = await root("tree-kept");
+    await mkdir(join(kept.data, "plugins"), { recursive: true });
+    await writeFile(join(kept.data, "provider_secrets.json"), "mine");
+    const keeping = spooling(kept, new Set(), "desktop");
+    expect(await importArchive(keeping, { transfer: await uploaded(keeping, bytes) })).toEqual({ characters: ["ada"], skipped: [], restored: [], kept: ["data/provider_secrets.json"] });
+    expect(await readFile(join(kept.data, "provider_secrets.json"), "utf8")).toBe("mine");
+  });
+
+  test("one without its database is refused", async () => {
+    const dirs = await root("tree-no-database");
+    const receiving = spooling(dirs, new Set(), "desktop");
+    const manifest = JSON.stringify({ format: "shore-backup", version: 2, created_at: "2026-10-20T00:00:00Z", characters: [], source: { data: "/data", cache: "/cache" }, entries: [], database: { bytes: 0, block_bytes: 16384, blocks: [] } });
+    const archive = await packed(dirs, { "manifest.json": manifest });
+    expect(await refusalOf(importArchive(receiving, { transfer: await uploaded(receiving, await readFile(archive)) }))).toBe("invalid_request: The backup has no data/shore.db");
+  });
 });

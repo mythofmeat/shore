@@ -5,10 +5,10 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
-import { deleteMessages } from "../src/commands/conversation.ts";
+import { alt, deleteMessages, edit } from "../src/commands/conversation.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import type { Message, MessageAlternative } from "../src/engine/types.ts";
-import { WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
+import { redoTurns, undoTurns, WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
 import { testTmp } from "./support/tmp.ts";
 
 function user(id: string, text: string): Message {
@@ -77,5 +77,70 @@ describe("deleting turns", () => {
 
     expect(result.workspace).toEqual({ restored: [], skipped: ["two.md"] });
     expect(there(turns, "two.md")).toBe(true);
+  });
+});
+
+describe("editing a reply", () => {
+  test("an edited reply's file changes are still undone when the reply is deleted", async () => {
+    const { engine, turns } = await world(history());
+    await wrote(turns, "mv_2", "two.md");
+
+    expect(await edit(engine, { ref: "last", content: "two, reworded" }, turns)).toEqual({ ref: "m_a2", edited: true });
+    const result = await deleteMessages(engine, { refs: "last" }, turns);
+
+    expect(result.workspace).toEqual({ restored: ["two.md"], skipped: [] });
+    expect(there(turns, "two.md")).toBe(false);
+  });
+
+  test("a reply can be edited without workspace history", async () => {
+    const { engine } = await world(history());
+    expect(await edit(engine, { ref: "last", content: "two, reworded" })).toEqual({ ref: "m_a2", edited: true });
+    expect(await edit(engine, { ref: "m_u2", content: "second, reworded" })).toEqual({ ref: "m_u2", edited: true });
+  });
+});
+
+describe("switching alternates", () => {
+  const regenerated = (): Message[] => [
+    user("m_u1", "first"),
+    assistant("m_a1", "one-a", "mv_1a", [alternative("one-a", "mv_1a"), alternative("one-b", "mv_1b")], 0),
+    user("m_u2", "second"),
+    assistant("m_a2", "two-b", "mv_2b", [alternative("two-a", "mv_2a"), alternative("two-b", "mv_2b")], 1),
+  ];
+
+  function alternative(text: string, version: string): MessageAlternative {
+    return { content: text, images: [], content_blocks: [{ type: "text", text }], timestamp: "2026-10-08T10:00:01Z", version };
+  }
+
+  async function writtenTwice(turns: WorkspaceTurns, first: string, second: string, stem: string): Promise<void> {
+    await wrote(turns, first, `${stem}-a.md`);
+    await undoTurns(turns, "main", [first]);
+    await wrote(turns, second, `${stem}-b.md`);
+  }
+
+  test("switching the latest reply to another alternate swaps the files each one wrote", async () => {
+    const { engine, turns } = await world(regenerated());
+    await writtenTwice(turns, "mv_2a", "mv_2b", "two");
+
+    const result = await alt(engine, { index: 0 }, turns);
+
+    expect(result).toEqual({ ref: "m_a2", alt_index: 0, position: 1, alt_count: 2, content: "two-a", workspace: { restored: ["two-b.md", "two-a.md"], skipped: [] } });
+    expect([there(turns, "two-a.md"), there(turns, "two-b.md")]).toEqual([true, false]);
+  });
+
+  test("switching an earlier reply's alternate leaves the files alone", async () => {
+    const { engine, turns } = await world(regenerated());
+    await writtenTwice(turns, "mv_1a", "mv_1b", "one");
+    await undoTurns(turns, "main", ["mv_1b"]);
+    await redoTurns(turns, "main", ["mv_1a"]);
+
+    const result = await alt(engine, { ref: "m_a1", index: 1 }, turns);
+
+    expect("workspace" in result).toBe(false);
+    expect([there(turns, "one-a.md"), there(turns, "one-b.md")]).toEqual([true, false]);
+  });
+
+  test("an alternate can be switched without workspace history", async () => {
+    const { engine } = await world(regenerated());
+    expect(await alt(engine, { index: 0 })).toStrictEqual({ ref: "m_a2", alt_index: 0, position: 1, alt_count: 2, content: "two-a" });
   });
 });
