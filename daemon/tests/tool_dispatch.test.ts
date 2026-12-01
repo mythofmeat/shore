@@ -1,10 +1,15 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { defaultImagesConfig } from "../src/config/app.ts";
-import { dispatchTool, type ToolContext } from "../src/tools/dispatch.ts";
+import { defaultImagesConfig, type SubagentConfig, type ToolsConfig } from "../src/config/app.ts";
+import { shoreLog } from "../src/log.ts";
+import { pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
+import { initializeDatabase } from "../src/storage/database.ts";
+import { deferEditTo, dispatchTool, timeoutFor, toolLimitsFrom, type ToolContext } from "../src/tools/dispatch.ts";
+import { testTmp } from "./support/tmp.ts";
 import { toolMediaOf } from "../src/tools/media.ts";
 import { transparentPng } from "./support/test_images.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -81,4 +86,32 @@ test("a sub-agent is asked by its name with the query, and an outside tool is ca
   expect(schemaViolation(new Texts(), SUBAGENT_INPUT_SCHEMA, { query: 5 })).toBe("argument `query` must be a string");
   expect(schemaViolation(new Texts(), SUBAGENT_INPUT_SCHEMA, {})).toBe("the required argument `query` was missing");
   expect(asked).toHaveLength(2);
+});
+
+test("an edit to a prompt file is queued in the character's data folder, and a queue that fails is only warned of", async () => {
+  const data = join(testTmp(`tool-dispatch-${crypto.randomUUID()}`), "data");
+  await mkdir(join(data, "ada"), { recursive: true });
+  initializeDatabase(data);
+  const dir = join(data, "ada");
+  await deferEditTo(dir, queueDeferredEdit)("notes/MAP.md");
+  expect(await pendingDeferredEditPaths(dir)).toEqual(["notes/MAP.md"]);
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    await deferEditTo(dir, () => Promise.reject(new Error("disk full")))("SOUL.md");
+    expect(warned.mock.calls.map((call) => String(call[0]))).toEqual(["Failed to queue deferred edit: SOUL.md: Error: disk full"]);
+  } finally {
+    warned.mockRestore();
+  }
+});
+
+test("a sub-agent's tool keeps a timeout set for it by name, and otherwise takes the agent's own or an hour", () => {
+  const after = (ms: number) => ({ asMillis: () => ms });
+  const tools = { per_tool: new Map([["ask_scout", { timeout: after(300_000) }]]), max_result_chars: 100, timeout: after(90_000) } as unknown as ToolsConfig;
+  const agents = new Map([["scout", { timeout: after(120_000) }], ["guide", { timeout: after(60_000) }], ["idle", {}]]) as unknown as ReadonlyMap<string, SubagentConfig>;
+  expect(toolLimitsFrom(tools, agents).config).toEqual({ ask_scout: { timeout_ms: 300_000 }, ask_guide: { timeout_ms: 60_000 }, ask_idle: { timeout_ms: 3_600_000 } });
+});
+
+test("a tool's timeout is its own or the shared one, and none at all when that is zero", () => {
+  const limits = { max_result_chars: 100, timeout_ms: 1, config: { bash: { timeout_ms: 0 }, read: { timeout_ms: 5 } } };
+  expect([timeoutFor(limits, "edit"), timeoutFor(limits, "read"), timeoutFor(limits, "bash")]).toStrictEqual([1, 5, undefined]);
 });
