@@ -266,13 +266,11 @@ function afterThreadModelChange(
   ctx: DispatchContext,
 ): Record<string, unknown> | undefined {
   const pinned = isRecord(args) ? args["name"] : undefined;
-  if (typeof pinned !== "string") return undefined;
-
   const live =
     ctx.router.threadFor(ctx.sessionId) ?? ctx.runtime.homeThread(ctx.character);
   if (pinned !== live) return undefined;
 
-  ctx.runtime.refreshCachedRequest(ctx.character, "model_change", pinned);
+  ctx.runtime.refreshCachedRequest(ctx.character, "model_change", live);
   return invalidated(data, { cached_request: true });
 }
 
