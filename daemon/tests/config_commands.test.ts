@@ -19,6 +19,7 @@ import { shoreLog } from "../src/log.ts";
 import { characterPreferencesPath, globalPreferencesPath } from "../src/config/preferences.ts";
 import type { ModelSettingsDetail } from "../src/protocol/ModelSettingsDetail.ts";
 import { testTmp } from "./support/tmp.ts";
+import { restoreTestEnv, unsetTestEnv } from "./support/env.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 
 interface World {
@@ -119,6 +120,11 @@ describe("[chat] in config output", () => {
     expect(shown.chat).toEqual({ model: null, display_name: "eve", system_prompt: null, user_timestamps: "auto", reasoning_replay: "all", max_retries: null, retry_backoff: null });
     expect(shown.providers).toEqual({});
   });
+
+  test("the providers have no defaults, so they are shown against an empty table", async () => {
+    const w = await build(undefined, CHAT);
+    expect((config(w.ctx, { key: "providers" }) as { defaults: unknown }).defaults).toEqual({});
+  });
 });
 
 describe("[tools], [subagents] and [notifications] in config output", () => {
@@ -218,6 +224,11 @@ describe("[tools], [subagents] and [notifications] in config output", () => {
       "subagent 'scout' references unknown tool 'mcp__gone__x'",
       "subagent 'scout' references unknown tool 'nope'",
     ]);
+  });
+
+  test("shore tools only takes a name for an MCP tool when it is mcp__, a defined server, and a tool", async () => {
+    const w = await build(undefined, ["[tools]", 'enabled = ["mcp__search", "x__search__find", "mcp__search__find"]', "[mcp.search]", 'command = "srch"', ""].join("\n"));
+    expect(tools(w.ctx).warnings).toEqual(["tools.enabled references unknown tool 'mcp__search'", "tools.enabled references unknown tool 'x__search__find'"]);
   });
 });
 
@@ -675,6 +686,20 @@ describe("reloading the config", () => {
     const bare = await reloadable(undefined);
     await writeFile(bare.ctx.configPath, `${PROMPT}[chat]\nmodel = "anthropic:second"\n`);
     expect(await configReload(bare.ctx, { apply: false })).toEqual({ applied: false, config_path: bare.ctx.configPath, character: null, changed_prompt_files: [] });
+  });
+
+  test("checked, leaves the environment file's variables out of the environment until the reload is applied", async () => {
+    const world = await reloadable(undefined);
+    unsetTestEnv("SHORE_RELOAD_PROBE");
+    try {
+      await writeFile(join(world.root, "config", ".env"), "SHORE_RELOAD_PROBE=from-dotenv\n");
+      await configReload(world.ctx, {});
+      expect(process.env["SHORE_RELOAD_PROBE"]).toBeUndefined();
+      await configReload(world.ctx, { apply: true });
+      expect(process.env["SHORE_RELOAD_PROBE"]).toBe("from-dotenv");
+    } finally {
+      restoreTestEnv();
+    }
   });
 
   test("measures what needs a restart against the config the daemon runs, when it has one", async () => {

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { CommandError } from "../src/commands/errors.ts";
-import { characterInfo, switchCharacter } from "../src/commands/navigation.ts";
+import { characterInfo, characterMetadata, listCharacters, switchCharacter } from "../src/commands/navigation.ts";
 import { queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -66,5 +66,34 @@ describe("switching character", () => {
     expect(() => switchCharacter(config, "..", { name: ".." })).toThrow("Not a usable character name: ..");
     expect(() => switchCharacter(config, "ada", { name: "dee" })).toThrow(CommandError);
     expect(() => switchCharacter(config, "ada", { name: "dee" })).toThrow("Character not found: dee");
+  });
+});
+
+describe("listing characters", () => {
+  test("lists the active one first, each with the first avatar file that has something in it", async () => {
+    const { config } = await place();
+    await writeFile(join(config, "characters", "bo", "avatar.png"), "");
+    await writeFile(join(config, "characters", "bo", "avatar.jpg"), "J");
+    await writeFile(join(config, "characters", "bo", "avatar.webp"), "W");
+    expect(listCharacters(config, "bo")).toEqual({ characters: [{ name: "bo", avatar: { mime_type: "image/jpeg", data: "Sg==" } }, { name: "ada" }] });
+  });
+
+  test("passes over an avatar it can't read, and never opens one that isn't a regular file", async () => {
+    const { config } = await place();
+    const bo = join(config, "characters", "bo");
+    await writeFile(join(bo, "avatar.jpg"), "J");
+    await chmod(join(bo, "avatar.jpg"), 0o000);
+    await writeFile(join(bo, "avatar.webp"), "W");
+    expect(characterMetadata(config, "bo")).toEqual({ name: "bo", avatar: { mime_type: "image/webp", data: "Vw==" } });
+
+    const pipe = join(bo, "avatar.png");
+    expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0);
+    const writer = Bun.spawn(["sh", "-c", 'printf P > "$0"', pipe], { stdout: "ignore", stderr: "ignore" });
+    try {
+      expect(characterMetadata(config, "bo")).toEqual({ name: "bo", avatar: { mime_type: "image/webp", data: "Vw==" } });
+    } finally {
+      writer.kill();
+      await writer.exited;
+    }
   });
 });
