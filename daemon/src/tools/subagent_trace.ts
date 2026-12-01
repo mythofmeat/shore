@@ -1,10 +1,7 @@
 import { characterScope, insertEvent, readEvents, withStorage } from "../storage/store.ts";
-import { join } from "node:path";
 
 import type { Message } from "../engine/types.ts";
 import { localRfc3339 } from "../util/time.ts";
-
-const TRACE_FILE = "subagents.jsonl";
 
 export interface SubagentTrace {
   ts: string;
@@ -21,10 +18,6 @@ export interface SubagentTrace {
 export interface TraceQuery {
   ids?: readonly string[];
   count?: number;
-}
-
-export function subagentTraceFile(characterDataDir: string): string {
-  return join(characterDataDir, TRACE_FILE);
 }
 
 export async function appendSubagentTrace(
@@ -50,9 +43,7 @@ function parseTrace(line: string): SubagentTrace | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
+  } catch {}
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
 
   const fields = parsed as Record<string, unknown>;
