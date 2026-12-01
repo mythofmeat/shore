@@ -66,7 +66,6 @@ import { claudePlanUsageEnvironment, fetchClaudePlanLimits, type ClaudePlanUsage
 import { cacheTtlTier } from "../cache_capability.ts";
 import { hostZone } from "../../ledger/zoned.ts";
 import {
-  REASONING_OFF,
   streamErrorEvent,
   systemToText,
   type GenerateResponse,
@@ -125,20 +124,6 @@ function messageHash(msg: WireMessage): string {
   return digest([msg.role, ...hashableBlocks(msg).map(blockFingerprint)].join(SESSION_KEY_SEPARATOR));
 }
 
-function commonPrefix(hashes: readonly string[], entries: readonly DeliveredEntry[]): number {
-  const limit = Math.min(hashes.length, entries.length);
-  let i = 0;
-  while (i < limit && hashes[i] === entries[i]?.hash) i += 1;
-  return i;
-}
-
-function lastAssistantEntry(entries: readonly DeliveredEntry[], upto: number): number {
-  for (let i = upto - 1; i >= 0; i -= 1) {
-    if (entries[i]?.uuid !== undefined) return i;
-  }
-  return -1;
-}
-
 export interface TurnPlan {
   resume?: string;
   resumeSessionAt?: string;
@@ -159,7 +144,8 @@ export function planTurn(record: SessionRecord | undefined, msgs: readonly WireM
   if (record === undefined || record.version !== SESSION_BOOK_VERSION) return coldStart(msgs);
 
   const hashes = msgs.map(messageHash);
-  const k = commonPrefix(hashes, record.entries);
+  const differs = hashes.findIndex((hash, index) => hash !== record.entries[index]?.hash);
+  const k = differs < 0 ? hashes.length : differs;
   const tail = msgs.slice(k);
 
   if (k === 0) return coldStart(msgs);
@@ -173,8 +159,8 @@ export function planTurn(record: SessionRecord | undefined, msgs: readonly WireM
     };
   }
 
-  const anchor = lastAssistantEntry(record.entries, k);
-  const at = anchor < 0 ? undefined : record.entries[anchor]?.uuid;
+  const anchor = record.entries.slice(0, k).findLastIndex((entry) => entry.uuid !== undefined);
+  const at = record.entries[anchor]?.uuid;
   if (at === undefined) return coldStart(msgs);
 
   const resumed = msgs.slice(anchor + 1);
@@ -296,14 +282,12 @@ const MISSING_RESUME_ANCHOR = "No message found with message.uuid of:";
 function errorChainContains(error: unknown, text: string): boolean {
   const seen = new Set<unknown>();
   let current: unknown = error;
-  while (!seen.has(current)) {
+  while (current instanceof Error && !seen.has(current)) {
     seen.add(current);
-    if (typeof current === "string") return current.includes(text);
-    if (!(current instanceof Error)) return false;
     if (current.message.includes(text)) return true;
     current = current.cause;
   }
-  return false;
+  return typeof current === "string" && current.includes(text);
 }
 
 function discardMissingAnchor(
@@ -435,8 +419,7 @@ const AGENT_EFFORT = ["low", "medium", "high", "xhigh", "max"] as const;
 type AgentEffort = (typeof AGENT_EFFORT)[number];
 
 export function agentEffort(raw: string | undefined): AgentEffort | undefined {
-  if (raw === undefined || raw === REASONING_OFF) return undefined;
-  return (AGENT_EFFORT as readonly string[]).includes(raw) ? (raw as AgentEffort) : undefined;
+  return (AGENT_EFFORT as readonly (string | undefined)[]).includes(raw) ? (raw as AgentEffort) : undefined;
 }
 
 function usageFrom(raw: unknown): Usage {
@@ -551,31 +534,38 @@ function captureAgentEvent(msg: SDKMessage, account: string): void {
 
 const SYNTHETIC_MODEL = "<synthetic>";
 
+function blockEvents(index: number, block: BetaMessage["content"][number]): BetaRawMessageStreamEvent[] {
+  const stop = { type: "content_block_stop", index } as const;
+  switch (block.type) {
+    case "text":
+      return [
+        { type: "content_block_start", index, content_block: { type: "text", text: "", citations: null } },
+        { type: "content_block_delta", index, delta: { type: "text_delta", text: block.text } },
+        stop,
+      ];
+    case "redacted_thinking":
+      return [{ type: "content_block_start", index, content_block: block }, stop];
+    case "thinking":
+      return [
+        { type: "content_block_start", index, content_block: { type: "thinking", thinking: "", signature: "" } },
+        { type: "content_block_delta", index, delta: { type: "thinking_delta", thinking: block.thinking, estimated_tokens: null } },
+        { type: "content_block_delta", index, delta: { type: "signature_delta", signature: block.signature } },
+        stop,
+      ];
+    case "tool_use":
+      return [
+        { type: "content_block_start", index, content_block: { ...block, input: {} } },
+        { type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) } },
+        stop,
+      ];
+    default:
+      return [];
+  }
+}
+
 function* unstreamedEvents(message: BetaMessage): Generator<BetaRawMessageStreamEvent> {
   yield { type: "message_start", message: { ...message, content: [], stop_reason: null, stop_sequence: null, stop_details: null } };
-  for (const [index, block] of message.content.entries()) {
-    switch (block.type) {
-      case "text":
-        yield { type: "content_block_start", index, content_block: { type: "text", text: "", citations: null } };
-        yield { type: "content_block_delta", index, delta: { type: "text_delta", text: block.text } };
-        break;
-      case "thinking":
-        yield { type: "content_block_start", index, content_block: { type: "thinking", thinking: "", signature: "" } };
-        yield { type: "content_block_delta", index, delta: { type: "thinking_delta", thinking: block.thinking, estimated_tokens: null } };
-        yield { type: "content_block_delta", index, delta: { type: "signature_delta", signature: block.signature } };
-        break;
-      case "redacted_thinking":
-        yield { type: "content_block_start", index, content_block: block };
-        break;
-      case "tool_use":
-        yield { type: "content_block_start", index, content_block: { ...block, input: {} } };
-        yield { type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) } };
-        break;
-      default:
-        continue;
-    }
-    yield { type: "content_block_stop", index };
-  }
+  for (const [index, block] of message.content.entries()) yield* blockEvents(index, block);
   yield {
     type: "message_delta",
     context_management: message.context_management,
@@ -593,7 +583,7 @@ function* unstreamedEvents(message: BetaMessage): Generator<BetaRawMessageStream
 async function* rawEventsOf(
   run: AsyncIterable<SDKMessage>,
   seen: SdkTurnFacts,
-  onRoundStart?: () => Promise<void>,
+  onRoundStart: () => void | Promise<void>,
   onRoundEnd?: () => Promise<void>,
 ): AsyncIterable<RawMessageStreamEvent> {
   const toolStarts = new Map<string, Extract<RawMessageStreamEvent, { type: "content_block_start" }>>();
@@ -601,7 +591,7 @@ async function* rawEventsOf(
   const startedMessages = new Set<string>();
   async function* emit(event: RawMessageStreamEvent): AsyncIterable<RawMessageStreamEvent> {
     if (endsATurn(event)) seen.sawStopReason = true;
-    if (event.type === "message_start" && onRoundStart !== undefined) await onRoundStart();
+    if (event.type === "message_start") await onRoundStart();
     yield event;
     if (event.type === "message_stop") await onRoundEnd?.();
   }
@@ -631,8 +621,7 @@ async function* rawEventsOf(
         for (const event of unstreamedEvents(msg.message)) yield* emit(event as RawMessageStreamEvent);
         continue;
       }
-      for (const block of msg.message.content) {
-        if (block.type !== "tool_use") continue;
+      for (const block of msg.message.content.filter((part) => part.type === "tool_use")) {
         const start = toolStarts.get(block.id);
         if (start === undefined) continue;
         toolStarts.delete(block.id);
@@ -643,7 +632,6 @@ async function* rawEventsOf(
         };
         yield { type: "content_block_stop", index: start.index };
       }
-      continue;
     }
 
     if (msg.type === "stream_event") {
@@ -657,9 +645,7 @@ async function* rawEventsOf(
         toolStarts.set(event.content_block.id, event);
         streamedToolIndexes.add(event.index);
       }
-      if ("index" in event && streamedToolIndexes.has(event.index)) continue;
-      yield* emit(event);
-      continue;
+      if (!("index" in event && streamedToolIndexes.has(event.index))) yield* emit(event);
     }
 
     if (msg.type === "system" && msg.subtype === "compact_boundary") {
@@ -675,9 +661,7 @@ async function* rawEventsOf(
     if (msg.type === "result") {
       seen.subtype = msg.subtype;
       seen.usage = usageFrom(msg.usage);
-      if (msg.subtype === "success" && msg.stop_reason !== null) {
-        seen.stopReason = msg.stop_reason;
-      }
+      if (msg.stop_reason !== null) seen.stopReason = msg.stop_reason;
     }
   }
 }
@@ -702,8 +686,7 @@ function noteAssistant(seen: SdkTurnFacts, messageId: string, uuid: string): voi
 }
 
 function isNestedFrame(msg: SDKMessage): msg is SDKMessage & { parent_tool_use_id: string } {
-  return (msg.type === "assistant" || msg.type === "user" || msg.type === "stream_event") &&
-    typeof msg.parent_tool_use_id === "string";
+  return (msg.type === "assistant" || msg.type === "stream_event") && typeof msg.parent_tool_use_id === "string";
 }
 
 class BlockAssembler {
@@ -714,6 +697,9 @@ class BlockAssembler {
 
   absorb(event: StreamEvent): void {
     switch (event.type) {
+      case "thinking_signature":
+        this.#signature = event.signature;
+        break;
       case "text":
         this.#flushThinking();
         this.#text += event.text;
@@ -721,9 +707,6 @@ class BlockAssembler {
       case "thinking":
         this.#flushText();
         this.#thinking += event.text;
-        break;
-      case "thinking_signature":
-        this.#signature = event.signature;
         break;
       case "redacted_thinking":
         this.#flushText();
@@ -888,10 +871,9 @@ export class ClaudeAgentProvider implements SidecarProvider {
     const acc = newTurnAccumulator();
     let blocks = new BlockAssembler();
     const seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [] };
-    const restartRound = (): Promise<void> => {
+    const restartRound = (): void => {
       blocks = new BlockAssembler();
       acc.text = "";
-      return Promise.resolve();
     };
 
     const path = this.#bookPath();
@@ -901,7 +883,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
 
     const abort = new AbortController();
     if (signal?.aborted) abort.abort();
-    signal?.addEventListener("abort", () => abort.abort(), { once: true });
+    signal?.addEventListener("abort", () => abort.abort());
     const release = holdClaudeAccount(accountFor(req));
 
     try {
@@ -985,7 +967,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
     const plan = await keepalivePlan(req, readBook(path)[key], path, key);
     const abort = new AbortController();
     if (signal?.aborted) abort.abort();
-    signal?.addEventListener("abort", () => abort.abort(), { once: true });
+    signal?.addEventListener("abort", () => abort.abort());
     const release = holdClaudeAccount(accountFor(req));
     try {
       const run = this.#runQuery({
@@ -1012,30 +994,15 @@ export class ClaudeAgentProvider implements SidecarProvider {
 
   async generate(req: SidecarRequest, signal?: AbortSignal): Promise<GenerateResponse> {
     if (req.context?.call_type === "keepalive") return await this.#keepalive(req, signal);
-    let content = "";
-    let content_blocks: ContentBlock[] = [];
-    let finish_reason = "end_turn";
-    let usage = emptyUsage();
-    let timing = { total_ms: 0, time_to_first_token_ms: 0 };
-
-    for await (const event of this.stream(req, signal)) {
-      if (event.type === "done") {
-        content = event.content;
-        content_blocks = (event.content_blocks ?? []) as ContentBlock[];
-        finish_reason = event.finish_reason;
-        usage = event.usage;
-        timing = event.timing;
-      } else if (event.type === "error") {
-        throw new Error(event.message);
-      }
-    }
-
+    let last: StreamEvent | undefined;
+    for await (const event of this.stream(req, signal)) last = event;
+    if (last?.type !== "done") throw new Error(last?.type === "error" ? last.message : "claude_agent: the turn ended without a reply");
     return {
-      content,
-      content_blocks,
-      finish_reason,
-      usage,
-      timing,
+      content: last.content,
+      content_blocks: (last.content_blocks ?? []) as ContentBlock[],
+      finish_reason: last.finish_reason,
+      usage: last.usage,
+      timing: last.timing,
       model: req.model,
     };
   }
@@ -1048,9 +1015,7 @@ const TOOL_BUDGET_SPENT =
   "You have used the tool budget for this turn. Answer with what you already have.";
 
 function withBareName(event: StreamEvent, names: ToolNames): StreamEvent {
-  if (event.type !== "tool_use") return event;
-  const bare = names.bareOf(event.name);
-  return bare === undefined ? event : { ...event, name: bare };
+  return event.type === "tool_use" ? { ...event, name: names.bareOf(event.name) ?? event.name } : event;
 }
 
 class RoundLog {
@@ -1266,7 +1231,7 @@ export async function* claudeAgentToolLoopEvents(
 
   const abort = new AbortController();
   if (signal?.aborted) abort.abort();
-  signal?.addEventListener("abort", () => abort.abort(), { once: true });
+  signal?.addEventListener("abort", () => abort.abort());
 
   const names = new ToolNames(defs);
   const notes: SystemNote[] = [];
@@ -1316,7 +1281,7 @@ export async function* claudeAgentToolLoopEvents(
       const leg = new AbortController();
       const stopLeg = (): void => { leg.abort(); };
       if (abort.signal.aborted) stopLeg();
-      abort.signal.addEventListener("abort", stopLeg, { once: true });
+      abort.signal.addEventListener("abort", stopLeg);
       try {
         const run = (deps.runQuery ?? query)({
           prompt: agentPrompt(native),

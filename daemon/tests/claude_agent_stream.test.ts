@@ -1,12 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { claudeAccountBusy, claudeAccountInUse, claudeLoginOverview, configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
+import type { ClaudePlanUsageQuery } from "../src/llm/claude_plan_limits.ts";
+import type { ClaudeSignInQuery } from "../src/llm/claude_sign_in.ts";
+import { providerEventIteration } from "../src/llm/provider_events.ts";
 import { ClaudeAgentProvider, claudeAgentEnvironment } from "../src/llm/providers/claude_agent.ts";
 import { fakeAgent, type FakeScript } from "../src/testing/fake_agent_query.ts";
 import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
+import { outcomeOf } from "./support/outcome.ts";
 
 async function bookDir(): Promise<string> {
   return await mkdtemp(join(tmpdir(), "shore-agent-book-"));
@@ -25,7 +30,7 @@ function request(overrides: Partial<SidecarRequest> = {}): SidecarRequest {
 }
 
 async function collect(
-  script: FakeScript,
+  script: FakeScript | FakeScript[],
   req: SidecarRequest = request(),
   signal?: AbortSignal,
 ): Promise<{ events: StreamEvent[]; agent: ReturnType<typeof fakeAgent>; path: string }> {
@@ -144,6 +149,29 @@ describe("what the options carry", () => {
     expect(shaped?.settings).toStrictEqual({ autoCompactEnabled: false, promptCacheTtl: "1h" });
   });
 
+  test("thinking is adaptive and summarised unless asked otherwise, and only an effort the SDK knows is passed on", async () => {
+    const plain = (await collect(once)).agent.calls[0]?.options;
+    expect(plain?.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    expect(plain).not.toHaveProperty("effort");
+    const asked = (await collect(once, request({ provider_options: { thinking_display: "omitted", reasoning_effort: "xhigh" } }))).agent.calls[0]?.options;
+    expect(asked?.thinking).toEqual({ type: "adaptive", display: "omitted" });
+    expect(asked?.effort).toBe("xhigh");
+    for (const effort of ["off", "turbo"]) {
+      expect((await collect(once, request({ provider_options: { reasoning_effort: effort } }))).agent.calls[0]?.options).not.toHaveProperty("effort");
+    }
+  });
+
+  test("a system message in the conversation is not part of what the SDK is handed", async () => {
+    const { agent } = await collect(once, request({ messages: [
+      { role: "user", content: [{ type: "text", text: "hello" }] },
+      { role: "system", content: [{ type: "text", text: "It is late." }] },
+    ] }));
+    expect(agent.calls[0]?.options).not.toHaveProperty("resume");
+    const prompt: unknown[] = [];
+    for await (const message of agent.calls[0]?.prompt ?? []) prompt.push(message.message.content);
+    expect(prompt).toEqual([[{ type: "text", text: "hello" }]]);
+  });
+
   test("a regenerated reply forks the session at the reply before it, while a new turn just continues", async () => {
     const dir = await bookDir();
     const path = join(dir, "sessions.json");
@@ -165,5 +193,433 @@ describe("what the options carry", () => {
     expect(continued).not.toHaveProperty("resumeSessionAt");
     expect(regenerated?.forkSession).toBe(true);
     expect(typeof regenerated?.resumeSessionAt).toBe("string");
+  });
+});
+
+const SESSION = "session-fake";
+
+interface Tokens {
+  input_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+}
+
+function streamFrame(event: Record<string, unknown>): Record<string, unknown> {
+  return { type: "stream_event", event, parent_tool_use_id: null, uuid: crypto.randomUUID(), session_id: SESSION };
+}
+
+function messageStart(id: string): Record<string, unknown> {
+  return streamFrame({ type: "message_start", message: { id, type: "message", role: "assistant", model: "claude-opus-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } });
+}
+
+function callStart(index: number, id: string): Record<string, unknown> {
+  return streamFrame({ type: "content_block_start", index, content_block: { type: "tool_use", id, name: "read", input: {} } });
+}
+
+function wholeMessage(id: string, content: unknown[], extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    type: "assistant",
+    message: { id, type: "message", role: "assistant", model: "claude-opus-5", content, stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } },
+    parent_tool_use_id: null,
+    uuid: `${id}_whole_${crypto.randomUUID()}`,
+    session_id: SESSION,
+    ...extra,
+  };
+}
+
+function finished(events: readonly StreamEvent[]): Extract<StreamEvent, { type: "done" }> {
+  const found = events.find((event) => event.type === "done");
+  if (found === undefined) throw new Error(`no done event in ${JSON.stringify(events)}`);
+  return found;
+}
+
+function failure(events: readonly StreamEvent[]): Extract<StreamEvent, { type: "error" }> {
+  const found = events.find((event) => event.type === "error");
+  if (found === undefined) throw new Error(`no error event in ${JSON.stringify(events)}`);
+  return found;
+}
+
+function pieces(events: readonly StreamEvent[]): unknown[] {
+  return events.flatMap((event): unknown[] => event.type === "done" || event.type === "error" ? [event.type] : [event]);
+}
+
+const MIXED: FakeScript["rounds"][number]["blocks"] = [
+  { kind: "thinking", text: "ponder", signature: "sig-1" },
+  { kind: "text", text: "Hello" },
+  { kind: "redacted_thinking", data: "opaque" },
+  { kind: "thinking", text: "more" },
+  { kind: "text", text: " again" },
+];
+
+const MIXED_EVENTS: unknown[] = [
+  { type: "start", model: "claude-opus-5" },
+  { type: "thinking", text: "ponder" },
+  { type: "thinking_signature", signature: "sig-1" },
+  { type: "text", text: "Hello" },
+  { type: "redacted_thinking", data: "opaque" },
+  { type: "thinking", text: "more" },
+  { type: "text", text: " again" },
+  "done",
+];
+
+const MIXED_BLOCKS: unknown[] = [
+  { type: "thinking", thinking: "ponder", signature: "sig-1" },
+  { type: "text", text: "Hello" },
+  { type: "redacted_thinking", data: "opaque" },
+  { type: "thinking", thinking: "more" },
+  { type: "text", text: " again" },
+];
+
+describe("what a reply looks like to the caller", () => {
+  test("a streamed reply arrives once, piece by piece, and its blocks keep their order and their own signatures", async () => {
+    const { events } = await collect({ rounds: [{ blocks: MIXED }] });
+    expect(pieces(events)).toEqual(MIXED_EVENTS);
+    expect(finished(events).content).toBe("Hello again");
+    expect(finished(events).content_blocks).toEqual(MIXED_BLOCKS);
+  });
+
+  test("a reply the SDK hands over whole, without streaming it, arrives the same way", async () => {
+    const { events } = await collect({ rounds: [{ blocks: MIXED, unstreamed: true }] });
+    expect(pieces(events)).toEqual(MIXED_EVENTS);
+    expect(finished(events).content_blocks).toEqual(MIXED_BLOCKS);
+  });
+
+  test("each block is closed off when the next kind begins, and thinking keeps only its own signature", async () => {
+    const blocks: FakeScript["rounds"][number]["blocks"] = [
+      { kind: "thinking", text: "ponder", signature: "sig-1" },
+      { kind: "redacted_thinking", data: "opaque" },
+      { kind: "text", text: "Hello" },
+      { kind: "thinking", text: "more" },
+      { kind: "text", text: " again" },
+    ];
+    for (const unstreamed of [false, true]) {
+      const { events } = await collect({ rounds: [{ blocks, unstreamed }] });
+      expect(finished(events).content_blocks).toEqual([
+        { type: "thinking", thinking: "ponder", signature: "sig-1" },
+        { type: "redacted_thinking", data: "opaque" },
+        { type: "text", text: "Hello" },
+        { type: "thinking", thinking: "more" },
+        { type: "text", text: " again" },
+      ]);
+    }
+  });
+
+  test("a reply that ends in thinking keeps that thinking", async () => {
+    const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "Hmm." }, { kind: "thinking", text: "still thinking", signature: "sig-2" }] }] });
+    expect(finished(events).content_blocks).toEqual([
+      { type: "text", text: "Hmm." },
+      { type: "thinking", thinking: "still thinking", signature: "sig-2" },
+    ]);
+  });
+
+  test("text the CLI made up itself never reaches the caller", async () => {
+    const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "No response requested." }], synthetic: true }] });
+    expect(pieces(events)).toEqual([{ type: "start", model: "claude-opus-5" }, "done"]);
+  });
+
+  test("an attempt the SDK abandoned is replaced by the reply that followed it, streamed or whole", async () => {
+    for (const unstreamed of [false, true]) {
+      const { events } = await collect({ rounds: [{ abandoned: [{ kind: "text", text: "Half a th" }], blocks: [{ kind: "text", text: "A whole thought." }], unstreamed }] });
+      expect(finished(events).content).toBe("A whole thought.");
+      expect(finished(events).content_blocks).toEqual([{ type: "text", text: "A whole thought." }]);
+    }
+  });
+
+  test("frames from an agent the SDK ran on its own are left out, with one warning however many there are", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { events } = await collect({ rounds: [
+        { blocks: [{ kind: "text", text: "inner" }], nested: true },
+        { blocks: [{ kind: "text", text: "deeper" }], nested: true, unstreamed: true },
+        { blocks: [{ kind: "text", text: "outer" }] },
+      ] });
+      expect(finished(events).content).toBe("outer");
+      expect(events.filter((event) => event.type === "text")).toEqual([{ type: "text", text: "outer" }]);
+      expect(warn.mock.calls.filter((call) => String(call[0]).includes("nested frames"))).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a call the SDK sends whole twice, after streaming its start, is reported once with its full input", async () => {
+    const call = { type: "tool_use", id: "toolu_x", name: "read", input: { path: "a" } };
+    const { events } = await collect({ rounds: [], frames: [
+      messageStart("m1"),
+      callStart(0, "toolu_x"),
+      streamFrame({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{\"pa" } }),
+      streamFrame({ type: "content_block_stop", index: 0 }),
+      wholeMessage("m1", [call]),
+      wholeMessage("m1", [{ type: "text", text: "" }, call]),
+      streamFrame({ type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: {} }),
+      streamFrame({ type: "message_stop" }),
+    ] });
+    expect(events.filter((event) => event.type === "tool_use")).toEqual([{ type: "tool_use", id: "toolu_x", name: "read", input: { path: "a" } }]);
+    expect(finished(events).finish_reason).toBe("tool_use");
+  });
+
+  test("a call an abandoned attempt started is not released by a later message, streamed or whole", async () => {
+    const call = { type: "tool_use", id: "toolu_x", name: "read", input: { path: "a" } };
+    const later = await collect({ rounds: [], frames: [
+      messageStart("m1"),
+      callStart(0, "toolu_x"),
+      messageStart("m2"),
+      wholeMessage("m2", [{ type: "text", text: "On second thought." }, call]),
+    ] });
+    expect(later.events.filter((event) => event.type === "tool_use")).toEqual([]);
+    const whole = await collect({ rounds: [], frames: [
+      messageStart("m1"),
+      callStart(0, "toolu_x"),
+      wholeMessage("m2", [call]),
+    ] });
+    expect(whole.events.filter((event) => event.type === "tool_use")).toEqual([{ type: "tool_use", id: "toolu_x", name: "read", input: { path: "a" } }]);
+  });
+
+  test("a whole message the SDK sends again is not reported again", async () => {
+    const again = wholeMessage("m1", [{ type: "text", text: "Once." }]);
+    const { events } = await collect({ rounds: [], frames: [again, again] });
+    expect(events.filter((event) => event.type === "text")).toEqual([{ type: "text", text: "Once." }]);
+  });
+});
+
+describe("how a turn ends", () => {
+  test.each([
+    ["the stream's stop reason wins over the result's", { rounds: [{ blocks: [{ kind: "text", text: "cut" }], stopReason: "max_tokens" }], resultStopReason: "end_turn" }, "max_tokens"],
+    ["a whole reply's stop reason wins over the result's", { rounds: [{ blocks: [{ kind: "text", text: "cut" }], stopReason: "max_tokens", unstreamed: true }], resultStopReason: "end_turn" }, "max_tokens"],
+    ["with nothing streamed, the result's stop reason is used", { rounds: [], resultStopReason: "refusal" }, "refusal"],
+    ["a stream that never gave a stop reason defers to the result", { rounds: [{ blocks: [{ kind: "text", text: "paused" }], stopReason: null }], resultStopReason: "pause_turn" }, "pause_turn"],
+    ["with no stop reason anywhere the turn ended normally", { rounds: [] }, "end_turn"],
+    ["a run the SDK cut short says how", { rounds: [{ blocks: [{ kind: "text", text: "and" }] }], subtype: "error_max_turns", resultStopReason: "end_turn" }, "error_max_turns"],
+  ] satisfies [string, FakeScript, string][])("%s", async (_name, script, reason) => {
+    const { events } = await collect(script);
+    expect(finished(events).finish_reason).toBe(reason);
+  });
+
+  const started: [string, Tokens][] = [
+    ["fresh input", { input_tokens: 3, cache_read_input_tokens: 3 }],
+    ["cached input", { cache_read_input_tokens: 2, cache_creation_input_tokens: 2 }],
+    ["one token", { input_tokens: 1 }],
+  ];
+
+  test.each(started)("the turn's usage is the result's, and its context is what the last round started with: %s", async (_name, startUsage) => {
+    const { events } = await collect({
+      rounds: [{ blocks: [{ kind: "text", text: "ok" }], startUsage, deltaUsage: { output_tokens: 5 } }],
+      resultUsage: { input_tokens: 7, output_tokens: 9 },
+    });
+    expect(finished(events).usage).toEqual({ input_tokens: 7, output_tokens: 9, cache_read_tokens: 0, cache_creation_tokens: 0 });
+    expect(finished(events).context_usage).toEqual({
+      input_tokens: startUsage.input_tokens ?? 0,
+      output_tokens: 5,
+      cache_read_tokens: startUsage.cache_read_input_tokens ?? 0,
+      cache_creation_tokens: startUsage.cache_creation_input_tokens ?? 0,
+    });
+  });
+
+  test("a result that leaves out token counts counts them as none, and a round that read no input reports no context", async () => {
+    const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "ok" }] }], resultUsage: { cache_read_input_tokens: 4, cache_creation_input_tokens: 6 } });
+    expect(finished(events).usage).toEqual({ input_tokens: 0, output_tokens: 0, cache_read_tokens: 4, cache_creation_tokens: 6 });
+    expect(finished(events)).not.toHaveProperty("context_usage");
+  });
+
+  test("timing runs from the call to the first piece of the reply and to the end", async () => {
+    const t0 = Date.parse("2026-03-01T09:00:00Z");
+    setSystemTime(new Date(t0));
+    try {
+      const { events } = await collect({
+        rounds: [
+          { blocks: [{ kind: "text", text: "first" }], before: () => { setSystemTime(new Date(t0 + 100)); } },
+          { blocks: [{ kind: "text", text: "second" }], before: () => { setSystemTime(new Date(t0 + 200)); } },
+        ],
+        beforeResult: () => { setSystemTime(new Date(t0 + 250)); },
+      });
+      expect(finished(events).timing).toEqual({ total_ms: 250, time_to_first_token_ms: 100 });
+      setSystemTime(new Date(t0));
+      const silent = await collect({ rounds: [], beforeResult: () => { setSystemTime(new Date(t0 + 40)); } });
+      expect(finished(silent.events).timing).toEqual({ total_ms: 40, time_to_first_token_ms: 40 });
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("a request that carries tools is refused, since only the tool loop can run them", async () => {
+    const { events, agent } = await collect({ rounds: [] }, request({ tools: [{ name: "read", description: "Read a file", input_schema: { type: "object" } }] }));
+    expect(failure(events).message).toBe("Tool-capable generation requires a tool executor; use the shared tool loop");
+    expect(agent.calls).toHaveLength(0);
+  });
+
+  test("a turn the SDK compacts partway through fails, since its history no longer matches Shore's", async () => {
+    const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "so" }] }], compactMidTurn: true });
+    expect(failure(events).message).toBe("claude_agent: the SDK compacted mid-turn, so its history no longer matches shore's");
+  });
+
+  test("a turn whose history the SDK could not store fails, saying why", async () => {
+    const { events } = await collect({ rounds: [], frames: [{ type: "system", subtype: "mirror_error", error: "disk full", session_id: SESSION, uuid: "m-1" }] });
+    expect(failure(events).message).toBe("claude_agent: failed to persist native history: disk full");
+  });
+});
+
+describe("an account that refuses the call", () => {
+  beforeEach(async () => {
+    const home = await bookDir();
+    configureClaudePlanLimits({ home, cacheDir: home });
+  });
+
+  afterEach(() => {
+    configureClaudePlanLimits();
+  });
+
+  test.each([
+    ["rate_limit", "You've hit your limit.", 429, "rate_limit_error", "usage limit reached: You've hit your limit."],
+    ["billing_error", undefined, 402, "billing_error", "payment required"],
+    ["authentication_failed", "Please sign in.", 401, "authentication_error", "authentication failed: Please sign in."],
+  ])("a %s refusal ends the turn with an error that says so and carries the API's status", async (apiError, said, status, type, reason) => {
+    const { events } = await collect({ rounds: [{ blocks: said === undefined ? [] : [{ kind: "text", text: said }], apiError }] });
+    const error = failure(events);
+    expect(error.message).toBe(`claude_agent: ${reason}`);
+    expect(error.cause).toMatchObject({ name: "ClaudeAccountRefusal", status, body: JSON.stringify({ type: "error", error: { type, message: reason } }) });
+    expect(events.filter((event) => event.type === "text")).toEqual([]);
+  });
+
+  test("an account whose sign-in failed is marked signed out, and one that is only limited is not", async () => {
+    await collect({ rounds: [{ blocks: [], apiError: "rate_limit" }] });
+    expect(claudeLoginOverview().logins.map((login) => login.signed_out)).toEqual([false]);
+    await collect({ rounds: [{ blocks: [], apiError: "authentication_failed" }] });
+    expect(claudeLoginOverview().logins.map((login) => login.signed_out)).toEqual([true]);
+  });
+
+  test("when every account is out, the refusal says when the first one is free again", async () => {
+    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+    const limited = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt }, uuid: "r-1", session_id: SESSION };
+    const { events } = await collect({ rounds: [{ blocks: [], frames: [limited] }, { blocks: [], apiError: "rate_limit" }] });
+    const resetAt = (failure(events).cause as { resetAt?: string } | undefined)?.resetAt;
+    expect(Date.parse(resetAt ?? "")).toBe(resetsAt * 1000);
+  });
+
+  test("an error that is not the account's doesn't fail the turn", async () => {
+    const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "Overloaded." }], apiError: "overloaded" }, { blocks: [{ kind: "text", text: "Here you go." }] }] });
+    expect(finished(events).content).toBe("Here you go.");
+  });
+
+  test("a refusal that comes after a call started streaming does not release that call", async () => {
+    const { events } = await collect({ rounds: [], frames: [
+      messageStart("m1"),
+      callStart(0, "toolu_x"),
+      wholeMessage("m1", [{ type: "tool_use", id: "toolu_x", name: "read", input: {} }], { error: "rate_limit" }),
+    ] });
+    expect(events.filter((event) => event.type === "tool_use")).toEqual([]);
+    expect(failure(events).message).toBe("claude_agent: usage limit reached");
+  });
+});
+
+describe("what the SDK reports along the way", () => {
+  test("rate limits, the start of the session and the result are recorded as provider events, and nothing else is", async () => {
+    const rateLimit = { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "five_hour", utilization: 0.25 }, uuid: "r-1", session_id: SESSION };
+    const init = { type: "system", subtype: "init", session_id: SESSION, uuid: "i-1", model: "claude-opus-5", claude_code_version: "9.9.9", apiKeySource: "none", cwd: "/tmp", tools: [] };
+    const other = { type: "system", subtype: "hook_response", session_id: SESSION, uuid: "h-1" };
+    const recorded: unknown[] = [];
+    const dir = await bookDir();
+    const agent = fakeAgent({ rounds: [{ blocks: [{ kind: "text", text: "hi" }] }], frames: [rateLimit, init, other] });
+    const provider = new ClaudeAgentProvider({ runQuery: agent.query, bookPath: () => join(dir, "sessions.json") });
+    const events: StreamEvent[] = [];
+    for await (const event of providerEventIteration((provided) => recorded.push(provided.event), () => provider.stream(request()))) events.push(event);
+    expect(events.at(-1)?.type).toBe("done");
+    expect(recorded).toEqual([
+      rateLimit,
+      { type: "system", subtype: "init", session_id: SESSION, model: "claude-opus-5", claude_code_version: "9.9.9", apiKeySource: "none" },
+      {
+        type: "result", subtype: "success", session_id: SESSION, uuid: "result-1",
+        usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+        modelUsage: {}, total_cost_usd: 0, num_turns: 1, duration_ms: 1, duration_api_ms: 1,
+      },
+    ]);
+  });
+});
+
+describe("the run behind a turn", () => {
+  test("a caller that already gave up, or gives up partway, stops the run", async () => {
+    const gone = new AbortController();
+    gone.abort();
+    const before = await collect({ rounds: [{ blocks: [{ kind: "text", text: "never" }] }] }, request(), gone.signal);
+    expect(failure(before.events).aborted).toBe(true);
+    const leaving = new AbortController();
+    const partway = await collect({ rounds: [
+      { blocks: [{ kind: "text", text: "so" }] },
+      { blocks: [{ kind: "text", text: "never" }], before: () => { leaving.abort(); } },
+    ] }, request(), leaving.signal);
+    expect(failure(partway.events).aborted).toBe(true);
+    expect(partway.events.filter((event) => event.type === "text")).toEqual([{ type: "text", text: "so" }]);
+  });
+
+  test("the account is held while the run goes and let go after, and a failed run is stopped", async () => {
+    const busy: boolean[] = [];
+    const { events, agent } = await collect({ rounds: [{ blocks: [], before: () => { busy.push(claudeAccountBusy(claudeAccountInUse())); } }], throwOn: new Error("the CLI fell over") });
+    expect(failure(events).message).toBe("the CLI fell over");
+    expect(busy).toEqual([true]);
+    expect(claudeAccountBusy(claudeAccountInUse())).toBe(false);
+    expect(agent.calls[0]?.options.abortController?.signal.aborted).toBe(true);
+  });
+
+  test("generate gives the finished reply, or throws the turn's error", async () => {
+    const dir = await bookDir();
+    const t0 = Date.parse("2026-03-01T09:00:00Z");
+    setSystemTime(new Date(t0));
+    try {
+      const agent = fakeAgent([
+        { rounds: [{ blocks: [{ kind: "text", text: "Hi there." }], before: () => { setSystemTime(new Date(t0 + 10)); } }], resultUsage: { input_tokens: 4, output_tokens: 2 }, beforeResult: () => { setSystemTime(new Date(t0 + 30)); } },
+        { rounds: [], throwOn: new Error("the CLI fell over") },
+      ]);
+      const provider = new ClaudeAgentProvider({ runQuery: agent.query, bookPath: () => join(dir, "sessions.json") });
+      expect(await provider.generate(request())).toEqual({
+        content: "Hi there.",
+        content_blocks: [{ type: "text", text: "Hi there." }],
+        finish_reason: "end_turn",
+        usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 },
+        timing: { total_ms: 30, time_to_first_token_ms: 10 },
+        model: "claude-opus-5",
+      });
+      expect(await outcomeOf(provider.generate(request()))).toThrow("the CLI fell over");
+    } finally {
+      setSystemTime();
+    }
+  });
+});
+
+describe("what a provider can do beyond replying", () => {
+  test("plan limits are read through the login asked about, or are unavailable without a way to ask", async () => {
+    const asked: Record<string, string>[] = [];
+    const planQuery = ((params: { options?: { env?: Record<string, string> } }) => {
+      asked.push(params.options?.env ?? {});
+      return {
+        accountInfo: () => Promise.resolve({ email: "ada@example.com" }),
+        usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () => Promise.resolve({
+          subscription_type: "max", rate_limits_available: true,
+          rate_limits: { five_hour: { utilization: 40, resets_at: null }, seven_day: null },
+        }),
+        close: () => {},
+      };
+    }) as unknown as ClaudePlanUsageQuery;
+    const account = { name: "ada", configDir: "/claude/ada" };
+    expect(await new ClaudeAgentProvider().planLimits(account)).toEqual({ status: "unavailable" });
+    expect(await new ClaudeAgentProvider({ planQuery }).planLimits(account)).toEqual({
+      status: "ok", email: "ada@example.com",
+      poll: { subscription_type: "max", five_hour: { percent_used: 0.4, resets_at: null }, seven_day: null },
+    });
+    expect(asked.map((env) => env.CLAUDE_CONFIG_DIR)).toEqual(["/claude/ada"]);
+  });
+
+  test("a sign-in runs in the login's own folder, or is refused without a way to run one", async () => {
+    const asked: Record<string, string>[] = [];
+    const signInQuery = ((params: { options?: { env?: Record<string, string> } }) => {
+      asked.push(params.options?.env ?? {});
+      return {
+        claudeAuthenticate: () => Promise.resolve({ manualUrl: "https://claude.ai/oauth/authorize?state=st-1" }),
+        claudeOAuthCallback: () => Promise.resolve({ account: { email: "ada@example.com" } }),
+        close: () => {},
+      };
+    }) as unknown as ClaudeSignInQuery;
+    expect(await outcomeOf(new ClaudeAgentProvider().signIn("/claude/ada"))).toThrow("this daemon can't sign Claude logins in");
+    const flow = await new ClaudeAgentProvider({ signInQuery }).signIn("/claude/ada");
+    expect([flow.url, flow.state]).toEqual(["https://claude.ai/oauth/authorize?state=st-1", "st-1"]);
+    flow.close();
+    expect(asked.map((env) => env.CLAUDE_CONFIG_DIR)).toEqual(["/claude/ada"]);
   });
 });
