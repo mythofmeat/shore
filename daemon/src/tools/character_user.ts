@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export interface ToolsUserSpec {
@@ -37,6 +37,8 @@ const PASSED_ENV = new Set(["LANG", "LANGUAGE", "TZ"]);
 const USER_BIN_DIRS = [".local/bin", ".bun/bin", ".cargo/bin"];
 
 const RUNTIME_DIRS = "/run/user";
+
+const OWN_STATUS = "/proc/self/status";
 
 function numericId(text: string): number | undefined {
   if (!NUMERIC_ID.test(text)) return undefined;
@@ -160,47 +162,42 @@ export interface CapabilitySets {
   ambient: bigint;
 }
 
-function ownStatus(): string | undefined {
-  try {
-    return readFileSync("/proc/self/status", "utf8");
-  } catch {
-    return undefined;
-  }
+function ownStatus(): string {
+  return existsSync(OWN_STATUS) ? readFileSync(OWN_STATUS, "utf8") : "";
 }
 
-export function capabilitySets(status = ownStatus()): CapabilitySets | undefined {
-  if (status === undefined) return undefined;
+export function capabilitySets(status = ownStatus()): CapabilitySets | null {
   const field = (name: string): bigint | undefined => {
     const match = new RegExp(`^${name}:\\s*([0-9a-f]+)$`, "m").exec(status);
     return match?.[1] === undefined ? undefined : BigInt(`0x${match[1]}`);
   };
   const effective = field("CapEff");
   const ambient = field("CapAmb");
-  return effective === undefined || ambient === undefined ? undefined : { effective, ambient };
+  return effective === undefined || ambient === undefined ? null : { effective, ambient };
 }
 
 export function runsWithNoNewPrivs(status = ownStatus()): boolean {
-  return status !== undefined && /^NoNewPrivs:\s*1$/m.test(status);
+  return /^NoNewPrivs:\s*1$/m.test(status);
 }
 
 const has = (set: bigint, cap: bigint): boolean => ((set >> cap) & 1n) === 1n;
 
-export function missingCapabilities(sets: CapabilitySets | undefined = capabilitySets()): string[] {
-  if (sets === undefined) return ["CAP_SETUID", "CAP_SETGID", "CAP_KILL"];
+export function missingCapabilities(sets: CapabilitySets | null = capabilitySets()): string[] {
+  if (sets === null) return ["CAP_SETUID", "CAP_SETGID", "CAP_KILL"];
   return ([["CAP_SETUID", CAP_SETUID], ["CAP_SETGID", CAP_SETGID], ["CAP_KILL", CAP_KILL]] as const)
     .filter(([, cap]) => !has(sets.effective, cap))
     .map(([name]) => name);
 }
 
-export function canSwitchUser(sets: CapabilitySets | undefined = capabilitySets()): boolean {
-  return sets !== undefined && has(sets.effective, CAP_SETUID) && has(sets.effective, CAP_SETGID);
+export function canSwitchUser(sets: CapabilitySets | null = capabilitySets()): boolean {
+  return sets !== null && has(sets.effective, CAP_SETUID) && has(sets.effective, CAP_SETGID);
 }
 
-export function hasAmbientCapabilities(sets: CapabilitySets | undefined = capabilitySets()): boolean {
-  return sets !== undefined && sets.ambient !== 0n;
+export function hasAmbientCapabilities(sets: CapabilitySets | null = capabilitySets()): boolean {
+  return sets !== null && sets.ambient !== 0n;
 }
 
-export function switchUserProblem(user: CharacterUser, sets: CapabilitySets | undefined = capabilitySets()): string | undefined {
+export function switchUserProblem(user: CharacterUser, sets: CapabilitySets | null = capabilitySets()): string | undefined {
   if (canSwitchUser(sets)) return undefined;
   if (process.platform !== "linux") return `tools.user (${user.spec}) needs Linux; this daemon runs on ${process.platform}`;
   return `tools.user is ${user.spec}, but the daemon cannot switch users: it needs CAP_SETUID and CAP_SETGID ` +
@@ -233,8 +230,8 @@ export function characterPath(user: Pick<CharacterUser, "home">, daemonPath: str
   return path.length === 0 ? undefined : path.join(":");
 }
 
-export function characterRuntimeDir(user: Pick<CharacterUser, "uid">): string | undefined {
-  const dir = join(RUNTIME_DIRS, String(user.uid));
+export function characterRuntimeDir(user: Pick<CharacterUser, "uid">, root = RUNTIME_DIRS): string | undefined {
+  const dir = join(root, String(user.uid));
   const stat = statSync(dir, { throwIfNoEntry: false });
   return stat?.isDirectory() === true && stat.uid === user.uid ? dir : undefined;
 }
@@ -249,14 +246,13 @@ export function characterEnv(
     if (value !== undefined && (PASSED_ENV.has(name) || name.startsWith("LC_") || passEnv.includes(name))) env[name] = value;
   }
   const path = characterPath(user, daemonEnv.PATH);
-  if (path !== undefined) env.PATH = path;
-  if (user.home !== undefined) env.HOME = user.home;
   const runtime = characterRuntimeDir(user);
-  if (runtime !== undefined) env.XDG_RUNTIME_DIR = runtime;
-  if (user.name !== undefined) {
-    env.USER = user.name;
-    env.LOGNAME = user.name;
-  }
-  if (user.shell !== undefined) env.SHELL = user.shell;
-  return env;
+  return {
+    ...env,
+    ...(path === undefined ? {} : { PATH: path }),
+    ...(user.home === undefined ? {} : { HOME: user.home }),
+    ...(runtime === undefined ? {} : { XDG_RUNTIME_DIR: runtime }),
+    ...(user.name === undefined ? {} : { USER: user.name, LOGNAME: user.name }),
+    ...(user.shell === undefined ? {} : { SHELL: user.shell }),
+  };
 }

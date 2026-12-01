@@ -14,6 +14,7 @@ import {
 import { base64Bytes } from "../util/base64.ts";
 import {
   CharacterUserError,
+  capabilitySets,
   characterPath,
   characterRuntimeDir,
   characterUser,
@@ -87,16 +88,17 @@ interface StdioLaunch {
 export async function stdioLaunch(
   transport: Extract<Transport, { kind: "stdio" }>,
   parent: Record<string, string | undefined> = process.env,
+  sets = capabilitySets(),
 ): Promise<StdioLaunch> {
   const { command, args, env, cwd, user: spec } = transport;
   if (spec === undefined) {
     const plain = { env: childEnvironment(env, parent), ...(cwd === undefined ? {} : { cwd }) };
-    return hasAmbientCapabilities()
+    return hasAmbientCapabilities(sets)
       ? { command: setprivFor(plain.env["PATH"]), args: [...setprivArgs(undefined), "--", command, ...args], ...plain }
       : { command, args, ...plain };
   }
   const user = await characterUser(spec);
-  const problem = switchUserProblem(user);
+  const problem = switchUserProblem(user, sets);
   if (problem !== undefined) throw new CharacterUserError(problem.replace("tools.user", "the server's user"));
   const path = characterPath(user, parent["PATH"]);
   const runtime = characterRuntimeDir(user);
@@ -122,40 +124,28 @@ export class McpClient {
     this.client = client;
   }
 
-  get server(): string {
-    return this.serverName;
-  }
-
   static async connect(this: void, spec: McpServerSpec): Promise<McpClient> {
     const client = new Client({ name: "shore", version: "1.0.0" });
-    let transport: StdioClientTransport | StreamableHTTPClientTransport | undefined;
     let diagnostics = "";
     try {
       if (spec.transport.kind === "stdio") {
         const { command, args, env, cwd } = await stdioLaunch(spec.transport);
-        transport = new StdioClientTransport({
-            command,
-            args,
-            env,
-            stderr: "pipe",
-            ...(cwd === undefined ? {} : { cwd }),
-          });
+        const transport = new StdioClientTransport({
+          command,
+          args,
+          env,
+          stderr: "pipe",
+          ...(cwd === undefined ? {} : { cwd }),
+        });
         transport.stderr?.on("data", (chunk: Buffer) => {
           diagnostics = (diagnostics + chunk.toString("utf8")).slice(-8192);
         });
         await client.connect(transport);
       } else {
         const { url, headers } = spec.transport;
-        const opts =
-          Object.keys(headers).length === 0 ? undefined : { requestInit: { headers } };
-        transport = new StreamableHTTPClientTransport(
-            new URL(url),
-            opts,
-          );
-        await client.connect(transport);
+        await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } }));
       }
     } catch (e) {
-      await transport?.close().catch(() => {});
       throw new McpError(`connect to MCP server '${spec.name}': ${String(e)}${diagnostics === "" ? "" : `\nstderr: ${diagnostics}`}`);
     }
     return new McpClient(spec.name, client);
@@ -304,8 +294,6 @@ function mirrorsStructured(text: string, structured: unknown): boolean {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
-  } catch {
-    return false;
-  }
+  } catch {}
   return deepEqual(parsed, structured);
 }
