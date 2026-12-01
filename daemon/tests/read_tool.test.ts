@@ -7,6 +7,7 @@ import { READ_TEXTS } from "../src/texts/registry.ts";
 import { Texts } from "../src/texts/texts.ts";
 import * as fileAccess from "../src/tools/file_access.ts";
 import { handleRead } from "../src/tools/read.ts";
+import { readFolder } from "../src/tools/read_folder.ts";
 import * as readImageModule from "../src/tools/read_image.ts";
 import * as workspaceNamesModule from "../src/tools/workspace_names.ts";
 import * as prepareImages from "../src/llm/prepare_images.ts";
@@ -172,6 +173,23 @@ describe("listing a folder", () => {
     const dir = await workspace({ "a/one.txt": "x", ".h": "x" });
     expect(await read(dir, { file_path: "./" }, marked())).toBe(`⟦read_folder|path=${dir}/⟧\n└── a/\n    └── one.txt\n⟦read_folder_counts|folders=1 folder|files=1 file|hidden=1⟧`);
     expect(await read(dir, { file_path: "./" }, Texts.from({ read_folder: null, read_folder_counts: null }))).toBe("└── a/\n    └── one.txt");
+  });
+
+  test("a listing stops at two thousand entries however much room is left, and a cut inside a subfolder ends the whole listing", async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 2001; i += 1) files[`f${String(i).padStart(4, "0")}`] = "";
+    const many = await workspace(files);
+    const listed = (await read(many, { file_path: "./" }, shipped, 0)).split("\n");
+    expect([listed.length, listed.at(-2), listed.at(-1)]).toEqual([2002, "├── f1999", "[Listing cut off after 2000 entries; read a subfolder to see the rest.]"]);
+    const nested = await workspace({ [`a/${"n".repeat(80)}.txt`]: "x", "b.txt": "x" });
+    expect((await read(nested, { file_path: "./" }, shipped, 600)).split("\n").slice(1)).toEqual(["├── a/", "[Listing cut off after 1 entries; read a subfolder to see the rest.]"]);
+  });
+
+  test("a listing stopped before it starts passes on the stop", async () => {
+    const dir = await workspace({ "a.txt": "x" });
+    const stop = new AbortController();
+    stop.abort(new Error("stopped"));
+    expect(await rejectionOf(readFolder(shipped, dir, 1000, stop.signal))).toBe(stop.signal.reason);
   });
 
   test("offset, limit or original given for a folder is refused", async () => {
