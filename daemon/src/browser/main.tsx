@@ -1,6 +1,3 @@
-import { createRoot } from "react-dom/client";
-import { App } from "./app/App.tsx";
+import { startApp } from "./app/start.tsx";
 
-const root = document.getElementById("root");
-if (root === null) throw new Error("Missing Shore application root");
-createRoot(root).render(<App />);
+export const root = startApp();
