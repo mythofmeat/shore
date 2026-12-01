@@ -43,10 +43,7 @@ function world(options: { reloaded?: LoadedConfig; warm?: string; history?: () =
   const runtime: DispatchRuntime = {
     globalConfig: () => running,
     reloadGlobalConfig: () => options.reloaded,
-    setEffectiveConfig: (character, config) => {
-      done.push(["character config", character, config.app.daemon.cache_forensics]);
-      return Promise.resolve();
-    },
+    setEffectiveConfig: (character, config) => { done.push(["character config", character, config.app.daemon.cache_forensics]); },
     reloadRuntimeConfig: (config) => { done.push(["runtime config", config.app.daemon.cache_forensics]); },
     refreshCachedRequest: (...args) => { refreshed.push(args); },
     homeThread: () => "main",

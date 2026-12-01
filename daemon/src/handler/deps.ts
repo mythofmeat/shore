@@ -32,7 +32,6 @@ import { claudePlanLimitsState, newlyCrossedPlanLimitWarnings, type PlanLimitWar
 import type { SidecarProvider, SidecarRequest } from "../llm/types.ts";
 import { queueDeferredEdit } from "../memory/deferred_edits.ts";
 import { compactionRunner } from "../memory/compaction/run.ts";
-import type { NotificationService } from "../notifications.ts";
 import type { Command } from "../protocol/Command.ts";
 import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
 import type { RunningStatusReport } from "../protocol/RunningStatusReport.ts";
@@ -64,7 +63,6 @@ import {
 } from "./generation.ts";
 import type {
   GenerationParams,
-  HandlerNotifier,
   HandlerRegistry,
   MessageHandlerDeps,
   RunGeneration,
@@ -167,9 +165,9 @@ function runtimeToolDeps(a: ToolAssembly, turn?: SubagentTurn): ToolContextDeps 
   return sharedToolDeps(runtime.config, runtime.mcp, runtime.autonomy, {
     providers: a.providers,
     registry: runtime.registry,
-    ...(runtime.callStore === undefined ? {} : { callStore: runtime.callStore }),
-    ...(a.env === undefined ? {} : { env: a.env }),
-    ...(turn === undefined ? {} : { turn }),
+    callStore: runtime.callStore,
+    env: a.env,
+    turn,
   }, runtime.triggers);
 }
 
@@ -312,7 +310,7 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
     registry: handlerRegistry(a.runtime.registry),
     commandChangesState,
     commandOnlyReads,
-    notifier: handlerNotifier(a.runtime.notifier),
+    notifier: a.runtime.notifier,
     dispatchCommand: async (command, meta, signal) => {
       const run = async () => {
         signal.throwIfAborted();
@@ -356,25 +354,17 @@ const commandDescriptors = new Map<string, OperationDescriptor>(commandCatalogue
 export function commandChangesState(cmd: Command): boolean {
   const descriptor = commandDescriptors.get(cmd.name);
   if (descriptor === undefined) return true;
-  const input = typeof cmd.args === "object" && cmd.args !== null && !Array.isArray(cmd.args) ? cmd.args as Record<string, unknown> : {};
-  return changesState(descriptor, input);
+  return changesState(descriptor, commandInput(cmd));
 }
 
 export function commandOnlyReads(cmd: Command): boolean {
   const descriptor = commandDescriptors.get(cmd.name);
   if (descriptor === undefined) return false;
-  const input = typeof cmd.args === "object" && cmd.args !== null && !Array.isArray(cmd.args) ? cmd.args as Record<string, unknown> : {};
-  return operationPolicy(descriptor, input).effects.every((effect) => effect === "read");
+  return operationPolicy(descriptor, commandInput(cmd)).effects.every((effect) => effect === "read");
 }
 
-export function handlerNotifier(
-  notifier: Pick<NotificationService, "notify">,
-): HandlerNotifier {
-  return {
-    notify: (event, title, body) => {
-      notifier.notify(event, title, body);
-    },
-  };
+function commandInput(cmd: Command): Record<string, unknown> {
+  return typeof cmd.args === "object" && cmd.args !== null && !Array.isArray(cmd.args) ? cmd.args as Record<string, unknown> : {};
 }
 
 export interface CommandAssembly {
@@ -447,7 +437,6 @@ function dispatchRuntime(a: CommandAssembly): DispatchRuntime {
 
     setEffectiveConfig: (character, config) => {
       runtime.registry.setRuntimeEffectiveConfig(character, config);
-      return Promise.resolve();
     },
 
     reloadRuntimeConfig: () => {
@@ -494,24 +483,18 @@ async function reconnectMcpIfChanged(a: CommandAssembly, config: LoadedConfig): 
   const servers = mcpConfigView(config, a.env ?? process.env);
   if (a.runtime.mcp.current.matchesConfig(servers)) return;
 
-  let next: McpRegistry;
-  try {
-    next = await McpRegistry.fromConfig(
-      servers,
-      pluginsDir(config.dirs.data),
-      a.runtime.connectMcp,
-      undefined,
-      {
-        onToolsChanged: async (registry) => {
-          if (a.runtime.mcp.current !== registry) return;
-          await a.runtime.refreshMcpCaches(registry);
-        },
+  const next = await McpRegistry.fromConfig(
+    servers,
+    pluginsDir(config.dirs.data),
+    a.runtime.connectMcp,
+    undefined,
+    {
+      onToolsChanged: async (registry) => {
+        if (a.runtime.mcp.current !== registry) return;
+        await a.runtime.refreshMcpCaches(registry);
       },
-    );
-  } catch (e) {
-    shoreLog.error(`shore: [mcp] reload failed, keeping the running servers: ${String(e)}`);
-    return;
-  }
+    },
+  );
 
   if (Object.keys(servers).length > 0 && next.connectedServers() === 0) {
     shoreLog.error(
@@ -522,12 +505,7 @@ async function reconnectMcpIfChanged(a: CommandAssembly, config: LoadedConfig): 
     return;
   }
 
-  const previous = a.runtime.mcp.replace(next);
-  try {
-    await previous.shutdown();
-  } catch (e) {
-    shoreLog.warn(`shore: shutting down the previous MCP registry failed: ${String(e)}`);
-  }
+  await a.runtime.mcp.replace(next).shutdown();
   await repointCachedRequests(a, config, "mcp_reload");
   shoreLog.info("shore: [mcp] changed; reconnected servers and swapped the tool surface");
 }

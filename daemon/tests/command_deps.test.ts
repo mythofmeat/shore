@@ -1,22 +1,45 @@
-import { afterAll, expect, spyOn, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { afterAll, describe, expect, jest, spyOn, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
-import type { LoadedConfig } from "../src/config/loader.ts";
+import { CharacterError, type CharacterRegistry } from "../src/characters.ts";
+import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
-import { ProviderRegistry } from "../src/config/providers.ts";
+import { DEFAULT_SUBSCRIPTION_PROVIDERS, ProviderRegistry } from "../src/config/providers.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
-import { buildCommandPathDeps, buildGenerationDeps } from "../src/handler/deps.ts";
-import { createRuntime } from "../src/runtime.ts";
+import {
+  applyReloadedConfig,
+  buildCommandPathDeps,
+  buildGenerationDeps,
+  commandChangesState,
+  commandOnlyReads,
+  handlerRegistry,
+  planLimitWarnings,
+  usageBudgetWarnings,
+  type CommandAssembly,
+} from "../src/handler/deps.ts";
+import type { UsageConfig } from "../src/ledger/budget.ts";
+import { configureClaudePlanLimits, refreshClaudePlanLimits } from "../src/ledger/plan_limits.ts";
+import { closeLedgers } from "../src/ledger/record.ts";
+import { isSubscriptionProvider, Ledger, setSubscriptionProviders } from "../src/ledger/store.ts";
+import type { SidecarRequest } from "../src/llm/types.ts";
+import { shoreLog } from "../src/log.ts";
+import { McpTransportError, type McpClient, type McpServerSpec, type McpTool } from "../src/mcp/client.ts";
+import type { Command } from "../src/protocol/Command.ts";
+import { createRuntime, type ShoreRuntime } from "../src/runtime.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
-import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
+import { DEFAULT_HANDSHAKE, type HandshakeProvider, type HistorySnapshot } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
+import { Texts } from "../src/texts/texts.ts";
 import { required } from "../src/util/required.ts";
-import { restoreTestEnv, setTestEnv } from "./support/env.ts";
+import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
+import { outcomeOf } from "./support/outcome.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { testTmp } from "./support/tmp.ts";
+import { until } from "./support/until.ts";
 
 const KEY_ENV = "SHORE_COMMAND_DEPS_KEY";
 
@@ -126,4 +149,438 @@ test("a chat turn's archive passes the daemon's environment to the rebuilt cache
   } finally {
     await runtime.shutdown();
   }
+});
+
+describe("the message handler's registry", () => {
+  test("names the character asked for or the default one, and says why when it can't", () => {
+    const registry = handlerRegistry({
+      resolveCharacter: (selected) => {
+        if (selected === "ghost") throw new CharacterError("not_found", "no character named ghost");
+        if (selected === "odd") throw "the registry is unreadable";
+        return selected ?? "ada";
+      },
+    });
+    expect(["bo", null, "ghost", "odd"].map((name) => registry.resolveCharacter(name))).toEqual([
+      { name: "bo" }, { name: "ada" }, { error: "no character named ghost" }, { error: "the registry is unreadable" },
+    ]);
+  });
+
+  test("keeps a thread the character has and sends a missing or unknown one home, unless the registry can't list threads", () => {
+    const listThreads = () => [{ id: "main" }, { id: "side" }] as unknown as ReturnType<CharacterRegistry["listThreads"]>;
+    const homeThread = () => "main";
+    const full = handlerRegistry({ resolveCharacter: () => "ada", listThreads, homeThread });
+    expect(["side", "gone", null].map((thread) => full.resolveThread?.("ada", thread))).toEqual(["side", "main", "main"]);
+    for (const partial of [{}, { listThreads }, { homeThread }]) {
+      const registry = handlerRegistry({ resolveCharacter: () => "ada", ...partial });
+      expect(["gone", null].map((thread) => registry.resolveThread?.("ada", thread))).toEqual(["gone", null]);
+    }
+  });
+});
+
+test("a command's effects, as its arguments select them, say whether it changes state and whether it only reads", () => {
+  const command = (name: string, args: unknown): Command => ({ name, args });
+  expect([
+    command("config", { key: "chat.model" }), command("config", { key: "chat.model", value: "fast" }), command("config", null), command("config", ["value"]),
+    command("compact", { dry_run: true }), command("compact", {}), command("status", {}), command("switch_character", { name: "ada" }), command("no_such_command", {}),
+  ].map((cmd) => [commandChangesState(cmd), commandOnlyReads(cmd)])).toEqual([
+    [false, true], [true, false], [false, true], [false, true],
+    [false, true], [true, false], [false, true], [false, false], [true, false],
+  ]);
+});
+
+describe("budget and plan limit warnings after a turn", () => {
+  const NOW = Date.parse("2026-03-18T12:00:00Z");
+  const daily = { name: "daily", period: "day" as const, cost_usd: 1, warn_fractions: [0.5] };
+  const nowhere = (name: string): string => join(testTmp("shore-deps-missing"), name, "shore.db");
+
+  function spentLedger(cost: number): string {
+    const path = join(mkdtempSync(testTmp("shore-deps-ledger-")), "shore.db");
+    const ledger = Ledger.create(path);
+    ledger.database.query(
+      `INSERT INTO calls (ts, character, provider, api_key_name, model, call_type, input_tokens, output_tokens,
+         cache_read_tokens, cache_write_tokens, total_ms, ttft_ms, finish_reason, thinking_enabled, total_cost)
+       VALUES ('2026-03-18T11:00:00+00:00', 'ada', 'anthropic', 'default', 'claude-opus-4-6', 'message', 10, 5, 0, 0, 100, 10, 'end_turn', 0, ?1)`,
+    ).run(cost);
+    ledger.close();
+    return path;
+  }
+
+  test("a character with a budget is warned from the ledger as it crosses a threshold", async () => {
+    try {
+      const warnings = usageBudgetWarnings(spentLedger(0.8), () => ({ timezone: "utc", budgets: [daily] }), () => NOW);
+      expect((await warnings("ada")).map((warning) => [warning.budget, warning.crossed_warn_at])).toEqual([["daily", [0.5]]]);
+    } finally {
+      closeLedgers();
+    }
+  });
+
+  test("a character with no budget is never warned and the ledger isn't opened, and a ledger that can't be opened warns of nothing", async () => {
+    const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      const unbudgeted: [string, UsageConfig | undefined][] = [["none", undefined], ["empty", { budgets: [] }], ["unset", {}]];
+      for (const [name, usage] of unbudgeted) {
+        expect(await usageBudgetWarnings(nowhere(name), () => usage, () => NOW)("ada")).toEqual([]);
+      }
+      expect(errors.mock.calls).toEqual([]);
+      expect(await usageBudgetWarnings(nowhere("budgeted"), () => ({ timezone: "utc", budgets: [daily] }), () => NOW)("ada")).toEqual([]);
+      expect(errors.mock.calls).toHaveLength(1);
+    } finally {
+      errors.mockRestore();
+      closeLedgers();
+    }
+  });
+
+  test("plan limit warnings come once the plan's limits are known, and the ledger isn't opened before", async () => {
+    const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
+    configureClaudePlanLimits({
+      home: mkdtempSync(testTmp("shore-deps-plan-")),
+      fetch: () => Promise.resolve({ status: "ok", poll: { subscription_type: "pro", five_hour: { percent_used: 0.85, resets_at: new Date(NOW + 3_600_000).toISOString() }, seven_day: null } }),
+    });
+    try {
+      const warnings = planLimitWarnings(spentLedger(0), () => undefined, () => NOW);
+      expect([await warnings("ada"), await planLimitWarnings(nowhere("unknown plan"), () => undefined, () => NOW)("ada"), errors.mock.calls]).toEqual([[], [], []]);
+      await refreshClaudePlanLimits(0, NOW);
+      expect((await warnings("ada")).map((warning) => [warning.window, warning.crossed_warn_at])).toEqual([["five_hour", [0.8]]]);
+      expect(await planLimitWarnings(nowhere("known plan"), () => undefined, () => NOW)("ada")).toEqual([]);
+      expect(errors.mock.calls).toHaveLength(1);
+    } finally {
+      errors.mockRestore();
+      configureClaudePlanLimits();
+      closeLedgers();
+    }
+  });
+});
+
+interface Daemon {
+  configDir: string;
+  configPath: string;
+  env: Record<string, string>;
+  runtime: ShoreRuntime;
+  autonomy: TurnAutonomyBridge;
+  router: SessionRouter;
+  frames: Map<number, ServerMessage[]>;
+  assembly: CommandAssembly;
+  load: (toml: string) => Promise<LoadedConfig>;
+}
+
+function mcpServers(tools: Record<string, McpTool[]> = {}) {
+  const connected: string[] = [];
+  const shut: string[] = [];
+  const refusing = new Set<string>();
+  const shutdowns: { held?: Promise<void> } = {};
+  const connectMcp = (spec: McpServerSpec): Promise<McpClient> => {
+    connected.push(spec.name);
+    if (refusing.has(spec.name)) return Promise.reject(new Error(`${spec.name} refused`));
+    return Promise.resolve({
+      server: spec.name,
+      listTools: () => Promise.resolve(tools[spec.name] ?? []),
+      call: () => Promise.reject(new McpTransportError(`${spec.name} went away`)),
+      shutdown: async () => {
+        shut.push(spec.name);
+        await shutdowns.held;
+      },
+    } as unknown as McpClient);
+  };
+  return { connected, shut, refusing, shutdowns, connectMcp };
+}
+
+async function withDaemon(
+  options: { toml?: string; handshake?: HandshakeProvider; connectMcp?: (spec: McpServerSpec) => Promise<McpClient>; env?: boolean },
+  run: (daemon: Daemon) => Promise<void>,
+): Promise<void> {
+  setTestEnv(KEY_ENV, "fixture-key");
+  const root = await mkdtemp(testTmp("shore-command-deps-"));
+  const configDir = join(root, "config");
+  const configPath = join(configDir, "config.toml");
+  await mkdir(join(configDir, "characters", "ada", "workspace"), { recursive: true });
+  await writeFile(join(configDir, "characters", "ada", "workspace", "SOUL.md"), "Ada");
+  await writeFile(configPath, options.toml ?? "");
+  const env = { [KEY_ENV]: "fixture-key", SHORE_CONFIG_DIR: configDir, SHORE_DATA_DIR: join(root, "data"), SHORE_CACHE_DIR: join(root, "cache"), SHORE_RUNTIME_DIR: join(root, "run") };
+  const load = async (toml: string): Promise<LoadedConfig> => {
+    await writeFile(configPath, toml);
+    return loadConfig(configPath, { env, onWarn: () => {}, deferEnvironment: true });
+  };
+  const runtime = await createRuntime({ config: await load(options.toml ?? ""), configPath, providers: {}, env, ...(options.connectMcp === undefined ? {} : { connectMcp: options.connectMcp }) });
+  const router = new SessionRouter();
+  const frames = new Map<number, ServerMessage[]>();
+  for (const id of [1, 2, 3]) {
+    const received: ServerMessage[] = [];
+    frames.set(id, received);
+    router.registerSession({ id, clientType: "test", clientName: `test-${String(id)}`, capabilities: [], character: null, thread: null }, (message) => {
+      received.push(message);
+      return Promise.resolve();
+    });
+  }
+  const autonomy = new TurnAutonomyBridge(runtime.autonomy);
+  const assembly: CommandAssembly = {
+    runtime, autonomy, diagnostics: new Diagnostics(), router, handshake: options.handshake ?? DEFAULT_HANDSHAKE, providers: runtime.providers,
+    ...(options.env === false ? {} : { env }),
+  };
+  try {
+    await run({ configDir, configPath, env, runtime, autonomy, router, frames, assembly, load });
+  } finally {
+    await runtime.autonomy.shutdown();
+    await runtime.shutdown();
+  }
+}
+
+const cachedRequest = { sdk: "anthropic", model: "claude-fixture", api_key: "", messages: [], max_tokens: 1 } as unknown as SidecarRequest;
+
+test("a chat turn's tools work in that turn's thread and conversation, and stop with its signal", async () => {
+  await withDaemon({}, async ({ runtime, env }) => {
+    const turn = { thread: "side", conversation: [], send: () => {}, now: () => "", newMessageId: () => "m", signal: new AbortController().signal };
+    const tools = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, emitEvent: () => {} }).tools?.("ada", turn);
+    expect([tools?.thread, tools?.conversation === turn.conversation, tools?.signal === turn.signal]).toEqual(["side", true, true]);
+  });
+});
+
+test("releasing a deleted character forgets its keepalive, autonomy, cached request and captured calls, and deselects it in the sessions on it", async () => {
+  await withDaemon({}, async ({ runtime, autonomy, router, assembly }) => {
+    router.setSelectedCharacter(1, "ada");
+    router.setSelectedCharacter(2, "bo");
+    autonomy.ensureState("ada", runtime.registry.effectiveConfig("ada"));
+    await autonomy.settled("ada");
+    runtime.cache.set("ada", cachedRequest, undefined, true, "side");
+    runtime.callStore?.recordCall({ call_id: "c-1", ts: new Date(), character: "ada", usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }, request_body: "{}" });
+    const seen = () => [runtime.keepalive.warmThread("ada"), runtime.autonomy.characters(), runtime.cache.cachedCharacters(), runtime.callStore?.callCount(), router.characterFor(1), router.characterFor(2)];
+    expect(seen()).toEqual(["side", ["ada"], ["ada"], 1, "ada", "bo"]);
+    await buildCommandPathDeps(assembly).commands.archive?.releaseCharacter?.("ada");
+    expect(seen()).toEqual([undefined, [], [], 0, null, "bo"]);
+    expect(autonomy.ensureState("ada", runtime.registry.effectiveConfig("ada"))).toBe(true);
+  });
+});
+
+test("reloading the runtime's config hands autonomy each character's config as it now stands", async () => {
+  await withDaemon({}, async ({ runtime, autonomy, assembly }) => {
+    const deps = buildCommandPathDeps(assembly);
+    autonomy.ensureState("ada", runtime.registry.effectiveConfig("ada"));
+    await autonomy.settled("ada");
+    const withIdleWakes = (wakes: number): LoadedConfig => {
+      const config = runtime.registry.globalConfig();
+      return { ...config, app: { ...config.app, triggers: { ...config.app.triggers, max_idle_wakes: wakes } } };
+    };
+    deps.dispatchRuntime.setEffectiveConfig("ada", withIdleWakes(7));
+    expect(runtime.registry.effectiveConfig("ada").app.triggers.max_idle_wakes).toBe(7);
+    deps.dispatchRuntime.reloadRuntimeConfig(withIdleWakes(7));
+    await autonomy.settled("ada");
+    expect(runtime.autonomy.status("ada")?.max_idle_wakes).toBe(7);
+    runtime.registry.setRuntimeEffectiveConfig("ada", withIdleWakes(9));
+    deps.runtime.reloadRuntimeConfig(withIdleWakes(9));
+    await autonomy.settled("ada");
+    expect(runtime.autonomy.status("ada")?.max_idle_wakes).toBe(9);
+  });
+});
+
+test("a refreshed prompt rebuilds the character's cached request, with the daemon's environment when there is one", async () => {
+  for (const withEnv of [true, false]) {
+    await withDaemon({ env: withEnv }, async ({ runtime, env, assembly }) => {
+      const invalidated = spyOn(runtime.cache, "invalidate");
+      const reprimed = spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
+      buildCommandPathDeps(assembly).runtime.notifyPromptSnapshotRefreshed("ada");
+      await until(() => reprimed.mock.calls.length > 0, "the reprime");
+      expect([invalidated.mock.calls, reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp.current, rebuild.env])]).toEqual([
+        [["ada", "prompt_reload"]], [["ada", true, withEnv ? env : undefined]],
+      ]);
+      expect(reprimed.mock.calls.map(([, , , rebuild]) => "env" in rebuild)).toEqual([withEnv]);
+    });
+  }
+});
+
+test("the global config is read again from its file with the daemon's environment, leaving its .env for later, and not at all when it won't load", async () => {
+  const PROBE = "SHORE_COMMAND_DEPS_PROBE";
+  unsetTestEnv(PROBE);
+  await withDaemon({}, async ({ configDir, configPath, env, assembly }) => {
+    const reload = buildCommandPathDeps(assembly).dispatchRuntime;
+    await writeFile(join(configDir, ".env"), `${PROBE}=from-dotenv\n`);
+    await writeFile(configPath, '[chat]\nmodel = "fast"\n');
+    const loaded = reload.reloadGlobalConfig();
+    expect([loaded?.app.chat.model, loaded?.dirs.data, process.env[PROBE]]).toEqual(["fast", env.SHORE_DATA_DIR, undefined]);
+    await writeFile(configPath, "[chat\n");
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      expect(reload.reloadGlobalConfig()).toBeUndefined();
+      expect(warned.mock.calls.map(([line]) => String(line).startsWith(`shore: could not re-read ${configPath}: `))).toEqual([true]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+});
+
+describe("applying a reloaded config", () => {
+  test("takes in its .env and subscription providers, indexes the characters there now, hands autonomy their config and says what changed", async () => {
+    const PROBE = "SHORE_COMMAND_DEPS_APPLIED";
+    unsetTestEnv(PROBE);
+    await withDaemon({}, async ({ configDir, runtime, autonomy, assembly, load }) => {
+      autonomy.ensureState("ada", runtime.registry.effectiveConfig("ada"));
+      await autonomy.settled("ada");
+      await mkdir(join(configDir, "characters", "bo", "workspace"), { recursive: true });
+      await writeFile(join(configDir, "characters", "bo", "workspace", "SOUL.md"), "Bo");
+      await writeFile(join(configDir, ".env"), `${PROBE}=applied\n`);
+      setSubscriptionProviders([]);
+      const summary = await applyReloadedConfig(assembly, await load("[triggers]\nmax_idle_wakes = 7\n"));
+      await autonomy.settled("ada");
+      expect(summary).toEqual({ characterDiscoveryChanged: true, droppedEngines: 0 });
+      expect([process.env[PROBE], DEFAULT_SUBSCRIPTION_PROVIDERS.map((provider) => isSubscriptionProvider(provider)), runtime.historyIndex.registeredCharacters().sort(), runtime.autonomy.status("ada")?.max_idle_wakes]).toEqual([
+        "applied", DEFAULT_SUBSCRIPTION_PROVIDERS.map(() => true), ["ada", "bo"], 7,
+      ]);
+      await runtime.registry.getOrCreate("bo", "main");
+      await rm(join(configDir, "characters", "bo"), { recursive: true });
+      expect(await applyReloadedConfig(assembly, await load(""))).toEqual({ characterDiscoveryChanged: true, droppedEngines: 1 });
+    });
+  });
+
+  test("shows every session that has a character its history again, past one whose history can't be read", async () => {
+    const asked: unknown[][] = [];
+    const handshake = {
+      ...DEFAULT_HANDSHAKE,
+      history: (character: string | null, thread?: string | null): Promise<HistorySnapshot> => {
+        asked.push([character, thread]);
+        if (thread === "broken") return Promise.reject(new Error("history unreadable"));
+        return Promise.resolve({ messages: [], previousSegment: null, config: {}, selectedCharacter: character, selectedThread: thread ?? null, revision: 1 });
+      },
+    };
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      await withDaemon({ handshake }, async ({ router, frames, assembly, load }) => {
+        router.setSelectedCharacter(1, "ada");
+        router.setSelectedThread(1, "broken");
+        router.setSelectedCharacter(3, "ada");
+        router.setSelectedThread(3, "side");
+        await applyReloadedConfig(assembly, await load(""));
+        expect([asked, [1, 2, 3].map((id) => frames.get(id)?.map((frame) => frame.type))]).toEqual([[["ada", "broken"], ["ada", "side"]], [[], [], ["history"]]]);
+        expect(warned.mock.calls.filter(([line]) => String(line).startsWith("shore: could not push history to session 1: "))).toHaveLength(1);
+      });
+    } finally {
+      warned.mockRestore();
+    }
+  });
+});
+
+describe("reloading MCP servers", () => {
+  const NOTES = '[mcp.notes]\ncommand = "notes"\n';
+  const SEARCH = '[mcp.search]\ncommand = "search"\n';
+
+  test("the same servers keep running as they are", async () => {
+    const mcp = mcpServers();
+    await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
+      const running = assembly.runtime.mcp.current;
+      await applyReloadedConfig(assembly, await load(NOTES));
+      expect([mcp.connected, mcp.shut, assembly.runtime.mcp.current === running]).toEqual([["notes"], [], true]);
+    });
+  });
+
+  test("changed servers are connected, the old ones shut down, and every cached request rebuilt with the new tools, past one that fails", async () => {
+    for (const withEnv of [true, false]) {
+      const mcp = mcpServers();
+      await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp, env: withEnv }, async ({ runtime, env, assembly, load }) => {
+        runtime.cache.set("ada", cachedRequest, undefined, false);
+        runtime.cache.set("bo", cachedRequest, undefined, false);
+        const invalidated = spyOn(runtime.cache, "invalidate");
+        const reprimed = spyOn(runtime.cache, "reprimeFromDisk").mockImplementation((character) => character === "ada" ? Promise.reject(new Error("disk gone")) : Promise.resolve({ kind: "superseded" }));
+        const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+        try {
+          await applyReloadedConfig(assembly, await load(NOTES + SEARCH));
+          expect([mcp.connected, mcp.shut, runtime.mcp.current.serverStatus().map((server) => [server.name, server.state])]).toEqual([
+            ["notes", "notes", "search"], ["notes"], [["notes", "connected"], ["search", "connected"]],
+          ]);
+          expect(invalidated.mock.calls).toEqual([["ada", "mcp_reload"], ["bo", "mcp_reload"]]);
+          expect(reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp.current, "env" in rebuild, rebuild.env])).toEqual([
+            ["ada", true, withEnv, withEnv ? env : undefined], ["bo", true, withEnv, withEnv ? env : undefined],
+          ]);
+          expect(warned.mock.calls.map(([line]) => String(line))).toContain("shore: keepalive reprime failed for ada: Error: disk gone");
+        } finally {
+          warned.mockRestore();
+        }
+      });
+    }
+  });
+
+  test("servers that all fail to connect leave the running ones in place, and are not retried", async () => {
+    const mcp = mcpServers();
+    const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
+    try {
+      await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
+        const running = assembly.runtime.mcp.current;
+        mcp.refusing.add("search");
+        const config = await load(SEARCH);
+        jest.useFakeTimers();
+        try {
+          await applyReloadedConfig(assembly, config);
+          jest.advanceTimersByTime(5_000);
+        } finally {
+          jest.useRealTimers();
+        }
+        await new Promise((resolve) => { setImmediate(resolve); });
+        expect([mcp.connected, mcp.shut, assembly.runtime.mcp.current === running]).toEqual([["notes", "search"], [], true]);
+      });
+    } finally {
+      for (const spy of quiet) spy.mockRestore();
+    }
+  });
+
+  test("taking every server away shuts the running ones down", async () => {
+    const mcp = mcpServers();
+    await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
+      await applyReloadedConfig(assembly, await load(""));
+      expect([mcp.shut, assembly.runtime.mcp.current.serverStatus()]).toEqual([["notes"], []]);
+    });
+  });
+
+  const tool = (name: string): McpTool => ({ server: "search", name, description: name, input_schema: { type: "object", properties: {} }, repeatable: false });
+
+  test("a server that comes back with new tools after its registry was replaced leaves the cached requests alone", async () => {
+    const tools = { search: [tool("find")] };
+    const mcp = mcpServers(tools);
+    const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
+    try {
+      await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
+        const refreshed = spyOn(runtime, "refreshMcpCaches").mockResolvedValue();
+        await applyReloadedConfig(assembly, await load(NOTES + SEARCH));
+        const replaced = runtime.mcp.current;
+        const back = await load(NOTES);
+        tools.search = [tool("find"), tool("more")];
+        let release = (): void => {};
+        mcp.shutdowns.held = new Promise((resolve) => { release = resolve; });
+        jest.useFakeTimers();
+        try {
+          expect(await outcomeOf(replaced.call("mcp__search__find", {}, new Texts()))).toThrow("search went away");
+          jest.advanceTimersByTime(5_000);
+        } finally {
+          jest.useRealTimers();
+        }
+        await until(() => mcp.connected.length === 4, "the search server coming back");
+        const reloading = applyReloadedConfig(assembly, back);
+        await until(() => runtime.mcp.current !== replaced, "the registry being replaced");
+        release();
+        await reloading;
+        expect(refreshed.mock.calls).toEqual([]);
+      });
+    } finally {
+      for (const spy of quiet) spy.mockRestore();
+    }
+  });
+
+  test("a reloaded server that comes back later with new tools rebuilds the cached requests", async () => {
+    const mcp = mcpServers({ search: [tool("find")] });
+    const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
+    try {
+      await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
+        const refreshed = spyOn(runtime, "refreshMcpCaches").mockResolvedValue();
+        mcp.refusing.add("search");
+        const both = await load(NOTES + SEARCH);
+        jest.useFakeTimers();
+        try {
+          await applyReloadedConfig(assembly, both);
+          mcp.refusing.delete("search");
+          jest.advanceTimersByTime(5_000);
+        } finally {
+          jest.useRealTimers();
+        }
+        await until(() => refreshed.mock.calls.length > 0, "the refresh");
+        expect([refreshed.mock.calls.map(([registry]) => registry === runtime.mcp.current), runtime.mcp.current.allTools().map((found) => found.full_name)]).toEqual([[true], ["mcp__search__find"]]);
+      });
+    } finally {
+      for (const spy of quiet) spy.mockRestore();
+    }
+  });
 });
