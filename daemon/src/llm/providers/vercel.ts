@@ -1,3 +1,4 @@
+import { AbortError } from "../abort.ts";
 import { coalesceToolResults } from "../tool_result_messages.ts";
 import { limitRequestImages } from "../prepare_images.ts";
 import { createDeepSeek } from "@ai-sdk/deepseek";
@@ -52,8 +53,6 @@ export class VercelProvider implements SidecarProvider {
     yield { type: "start", model: req.model };
 
     let textAccum = "";
-    let finishReason = "stop";
-    let usage: Usage = emptyUsage();
     let carrierEmitted = false;
     const carry = function* (providerMetadata: ProviderMetadata | undefined): Iterable<StreamEvent> {
       const details = openRouterReasoningDetails(providerMetadata);
@@ -85,29 +84,29 @@ export class VercelProvider implements SidecarProvider {
           markFirst();
           yield { type: "tool_use", id: part.toolCallId, name: part.toolName, input: part.input };
           break;
-        case "finish-step":
+        case "finish-step": {
           yield* carry(part.providerMetadata);
-          finishReason = part.finishReason;
-          usage = toUsage(part.usage, part.providerMetadata);
+          const total = Date.now() - startedAt;
+          yield {
+            type: "done",
+            content: textAccum,
+            finish_reason: mapFinishReason(part.finishReason),
+            usage: toUsage(part.usage, part.providerMetadata),
+            timing: {
+              total_ms: total,
+              time_to_first_token_ms: firstTokenAt === 0 ? total : firstTokenAt - startedAt,
+            },
+          };
           break;
+        }
+        case "abort":
+          throw new AbortError();
         case "error":
           throw part.error;
         default:
           break;
       }
     }
-
-    const total = Date.now() - startedAt;
-    yield {
-      type: "done",
-      content: textAccum,
-      finish_reason: mapFinishReason(finishReason),
-      usage,
-      timing: {
-        total_ms: total,
-        time_to_first_token_ms: firstTokenAt === 0 ? total : firstTokenAt - startedAt,
-      },
-    };
   }
 
   async generate(req: SidecarRequest, signal?: AbortSignal): Promise<GenerateResponse> {
@@ -357,10 +356,6 @@ function vercelImage(texts: Texts, source: Parameters<typeof resolveImageBlock>[
   const resolution = resolveImageBlock(source);
   if ("omitted" in resolution) return unnamedOmission(texts, place, resolution.omitted) as { type: "text"; text: string }[];
   return [{ type: "image", image: resolution.image.base64, mediaType: resolution.image.mediaType }];
-}
-
-function emptyUsage(): Usage {
-  return { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
 }
 
 export function toUsage(u: LanguageModelUsage | undefined, providerMetadata?: ProviderMetadata): Usage {

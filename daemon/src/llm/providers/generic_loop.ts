@@ -7,7 +7,7 @@ import {
 } from "../../engine/tool_loop.ts";
 import type { ToolPhase } from "../../tools/execute.ts";
 import { describeError, isLlmError, type LlmError } from "../errors.ts";
-import { isAbortError, isTimeoutError } from "../abort.ts";
+import { AbortError, isAbortError, isTimeoutError } from "../abort.ts";
 import {
   retryAfterHint,
   streamWithRetry,
@@ -249,9 +249,7 @@ class ProviderLoopDriver implements ToolLoopDriver<ProviderTurn> {
         if (event.type === "start" || event.type === "done") continue;
         if (event.type === "error") {
           finalFailureUsage = event.usage;
-          if (event.aborted === true) {
-            throw { kind: "aborted", message: event.message } satisfies LlmError;
-          }
+          if (event.aborted === true) throw new AbortError(event.message);
           throw {
             kind: "stream_errored",
             message: event.message,

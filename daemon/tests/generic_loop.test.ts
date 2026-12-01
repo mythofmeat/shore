@@ -12,6 +12,8 @@ import type {
   Usage,
 } from "../src/llm/types.ts";
 import { AbortError } from "../src/llm/abort.ts";
+import { describeLlmError } from "../src/llm/errors.ts";
+import { StreamAccumulator } from "../src/llm/stream.ts";
 import { required } from "../src/util/required.ts";
 import { collect } from "./support/stream.ts";
 
@@ -372,13 +374,16 @@ describe("how a loop fails", () => {
     expect(last).not.toHaveProperty("timeout");
   });
 
-  test("an error the provider marks as aborted ends the loop as cancelled, and is not retried", async () => {
+  test("an error the provider marks as aborted ends the loop as aborted, is not retried, and is told as cancelled once", async () => {
     const { last, calls } = await failing(replying({ type: "error", message: "stopped", usage: SECOND, timing: TIMING, aborted: true }), {
       settings: { maxRetries: 2, backoffBaseMs: 1 },
       sleep: async () => {},
     });
     expect(calls).toBe(1);
-    expect(last).toMatchObject({ type: "error", message: "request was cancelled: stopped", usage: SECOND });
+    expect(last).toMatchObject({ type: "error", message: "stopped", usage: SECOND, aborted: true });
+    const step = new StreamAccumulator().handle(last, false, () => {});
+    expect(step).toStrictEqual({ kind: "error", error: { kind: "aborted", message: "stopped" } });
+    if (step.kind === "error") expect(describeLlmError(step.error)).toBe("request was cancelled: stopped");
   });
 
   test("an error that follows the caller's cancellation ends the loop as aborted", async () => {
@@ -394,6 +399,14 @@ describe("how a loop fails", () => {
       if (event.type === "text") stop.abort();
     }
     expect(events.at(-1)).toMatchObject({ type: "error", message: "connection reset", aborted: true });
+  });
+
+  test("a failure the provider throws in shore's own terms is told in shore's words", async () => {
+    const { last } = await failing(async function* () {
+      yield { type: "start", model: "m" };
+      throw { kind: "http_status", status: 400, body: "bad request" };
+    });
+    expect(last).toMatchObject({ type: "error", message: "HTTP 400: bad request" });
   });
 
   test("a provider that gives up on its own abort ends the loop as aborted", async () => {
