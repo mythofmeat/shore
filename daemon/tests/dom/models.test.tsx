@@ -7,7 +7,7 @@ import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import type { ModelTarget } from "../../src/browser/chat/models.tsx";
 import { configAt } from "../../src/browser/settings_forms.ts";
 import { HOLD, useApp } from "./app.ts";
-import { LISTING } from "./daemon.ts";
+import { LISTING, replace } from "./daemon.ts";
 import { acting, button, click, mount, renderHook, type } from "./dom.ts";
 
 const app = useApp();
@@ -187,6 +187,44 @@ test("only the newest of two quick choices ends the chip's saving, and a choice 
   await settle();
   expect(view.shown().slice(0, 3)).toEqual(["model-chip ", "Chat model: anthropic:opus. Choose a model", "opus"]);
   expect(toasts().at(-1)).toEqual(["no such model", "error"]);
+});
+
+test("the store of models being saved tells whoever is listening about each choice and its end, until they leave", async () => {
+  serve({ list_models: () => listing("anthropic:opus"), switch_model: () => HOLD });
+  const { pendingModels } = await import("../../src/browser/chat/models.tsx");
+  const heard: (string | null | undefined)[] = [];
+  const leave = pendingModels.subscribe(() => { heard.push(pendingModels.getSnapshot()?.model); });
+  const view = await chip(await chrome());
+  const pick = async (name: string) => {
+    await click(view.host.querySelector(".model-chip"));
+    await settle();
+    await click(option(document.body, name));
+  };
+  await pick("openai:gpt");
+  await reply("switch_model", SAVED.switch_model);
+  await settle();
+  expect(heard).toEqual(["openai:gpt", undefined]);
+  leave();
+  await pick("anthropic:haiku");
+  await reply("switch_model", SAVED.switch_model);
+  await settle();
+  expect([heard, pendingModels.getSnapshot()]).toEqual([["openai:gpt", undefined], null]);
+});
+
+test("a chip that is gone is no longer told about a model being saved", async () => {
+  serve({ list_models: () => listing("anthropic:opus") });
+  const { pendingModels } = await import("../../src/browser/chat/models.tsx");
+  const subscribe = pendingModels.subscribe;
+  let told = 0;
+  replace(app.restores, pendingModels, "subscribe", (listener: () => void) => subscribe(() => { told += 1; listener(); }));
+  app.restores.push(() => { pendingModels.set(null); });
+  const view = await chip(await chrome());
+  await acting(() => { pendingModels.set({ character: "ada", thread: "story", model: "openai:gpt", attempt: 0 }); });
+  expect([view.shown()[0], told > 0]).toEqual(["model-chip pending", true]);
+  await view.unmount();
+  const before = told;
+  await acting(() => { pendingModels.set(null); });
+  expect(told).toBe(before);
 });
 
 test("the picker marks the model in use, names each model's details, and finds models by either name", async () => {
