@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
-import { replayableMessages, replayableMessagesWithDrops } from "../src/llm/replay.ts";
-import type { SidecarRequest, WireMessage } from "../src/llm/types.ts";
+import { shoreLog } from "../src/log.ts";
+import { recordExtraThinkingDrops, replayableMessages, replayableMessagesWithDrops } from "../src/llm/replay.ts";
+import type { CallContext, SidecarRequest, WireMessage } from "../src/llm/types.ts";
 
 function req(over: Partial<SidecarRequest> = {}): SidecarRequest {
   return {
@@ -212,5 +213,60 @@ describe("what replay keeps and counts", () => {
     const out = replayableMessages(req({ messages: [tailed, plain] }));
     expect(out[0]).toStrictEqual({ role: "user", content: [{ type: "text", text: "a" }, { type: "text", text: "c" }, { type: "text", text: "d" }], transient_tail: 2 });
     expect(out[1]).toStrictEqual(plain);
+  });
+});
+
+describe("what a call is told about thinking it could not send", () => {
+  const thinking = (extra: Record<string, unknown>) => ({ type: "thinking", thinking: "t", ...extra });
+  const foreign = thinkingTurn(thinking({ signature: "sig" }), { provider_key: "zai", model: "glm" });
+  const own = thinkingTurn(thinking({ signature: "sig" }), { provider_key: "anthropic", model: "claude-opus-4-8" });
+  const context = (over: Partial<CallContext> = {}): CallContext => ({ character: "c", call_type: "chat", thinking_enabled: true, ...over });
+
+  function warningsFrom(run: () => unknown): string[] {
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      run();
+      return warned.mock.calls.map((call) => String(call[0]));
+    } finally {
+      warned.mockRestore();
+    }
+  }
+
+  test("the call's context counts every block dropped, whatever the reason", () => {
+    const calling: WireMessage = { role: "assistant", content: [thinking({ signature: "sig" }) as never, { type: "tool_use", id: "t1", name: "read", input: {} }], provider_key: "zai", model: "glm" };
+    const counted = context();
+    replayableMessages(req({ reasoning_replay: "none", messages: [own, own, calling], context: counted }));
+    expect(counted.thinking_dropped).toBe(3);
+    const none = context({ thinking_dropped: 4 });
+    replayableMessages(req({ messages: [own], context: none }));
+    expect(none.thinking_dropped).toBe(0);
+  });
+
+  test("a turn with no thinking in it is never counted, even with prior thinking off", () => {
+    const counted = context();
+    const out = replayableMessages(req({ reasoning_replay: "none", messages: [thinkingTurn({ type: "text", text: "plain" })], context: counted }));
+    expect(counted.thinking_dropped).toBe(0);
+    expect(types(out)).toEqual([["text", "text"]]);
+  });
+
+  test("thinking from another model is reported in the log, and thinking dropped by the setting or kept is not", () => {
+    expect(warningsFrom(() => replayableMessages(req({ messages: [foreign] })))).toEqual([
+      "shore: 1 thinking block(s) were minted by another provider or model and could not travel to anthropic/claude-opus-4-8; the turn goes over the wire stripped",
+    ]);
+    expect(warningsFrom(() => replayableMessages(req({ reasoning_replay: "none", messages: [own] })))).toEqual([]);
+    expect(warningsFrom(() => replayableMessages(req({ messages: [own] })))).toEqual([]);
+  });
+
+  test("thinking a provider drops later adds to the count, and dropping none leaves the count as it was", () => {
+    const counted = context({ thinking_dropped: 2 });
+    recordExtraThinkingDrops(req({ context: counted }), 3);
+    expect(counted.thinking_dropped).toBe(5);
+    const fresh = context();
+    recordExtraThinkingDrops(req({ context: fresh }), 1);
+    expect(fresh.thinking_dropped).toBe(1);
+    const untouched = context();
+    recordExtraThinkingDrops(req({ context: untouched }), 0);
+    expect(untouched).not.toHaveProperty("thinking_dropped");
+    expect(() => { recordExtraThinkingDrops(req(), 2); }).not.toThrow();
   });
 });
