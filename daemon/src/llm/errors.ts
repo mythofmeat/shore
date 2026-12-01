@@ -119,7 +119,6 @@ export function resetAtIn(e: unknown): string | undefined {
 
 function messageOf(err: unknown): string {
   if (err instanceof Error) return err.message;
-  if (typeof err === "string") return err;
   if (typeof err === "object" && err !== null) {
     const message = (err as { message?: unknown }).message;
     if (typeof message === "string") return message;
@@ -157,7 +156,6 @@ function bodyOf(err: object): string {
     try {
       return JSON.stringify(err2) ?? "";
     } catch {
-      return messageOf(err);
     }
   }
   return messageOf(err);
