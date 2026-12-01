@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { loadConfig } from "../src/config/loader.ts";
 import { configSchema } from "../src/config/schema.ts";
-import { listTexts } from "../src/texts/listing.ts";
-import { parameterText, shippedText, TEXT_SPECS, TEXTS, toolText } from "../src/texts/registry.ts";
+import { listTexts, TEXT_GROUPS } from "../src/texts/listing.ts";
+import { parameterText, PIN_TEXTS, shippedText, TEXT_SPECS, TEXTS, toolText } from "../src/texts/registry.ts";
 import { renderTemplate } from "../src/texts/template.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { ALL_TOOLS, renderedTools } from "../src/tools/registry.ts";
@@ -117,7 +117,7 @@ test("the list names every text with whose wording is in use, a file of the user
   const listed = listTexts({ app: { texts: { time: "time.md", status: false, label: "gone.md" } }, dirs: { config: dir } }, undefined).texts;
   const row = (name: string) => required(listed.find((entry) => entry.name === name));
   expect(row("time")).toEqual({
-    name: "time", place: required(TEXT_SPECS.get("time")).where, owner: "yours", required: false, wording: "[now: {{now}}]", shipped: "[{{now}}]",
+    name: "time", place: required(TEXT_SPECS.get("time")).where, group: "Messages", owner: "yours", required: false, wording: "[now: {{now}}]", shipped: "[{{now}}]",
     file: join(dir, "time.md"), error: null, values: [{ name: "now", about: "the time, like Friday 2026-10-30 · 12:00 PM, with the day named as weekday has it" }], changed: false, previous: null,
   });
   expect([row("status").owner, row("status").wording, row("status").shipped]).toEqual(["off", null, "[Their status: {{statuses}}]"]);
@@ -127,11 +127,21 @@ test("the list names every text with whose wording is in use, a file of the user
   const { place, ...identity } = row("cli_identity");
   expect(place).toStartWith("The first line of the system prompt on claude_agent.");
   expect(identity).toEqual({
-    name: "cli_identity", owner: "cli", required: false,
+    name: "cli_identity", group: "Written by the Claude CLI", owner: "cli", required: false,
     wording: "You are a Claude agent, built on Anthropic's Claude Agent SDK.", shipped: "You are a Claude agent, built on Anthropic's Claude Agent SDK.", file: null, error: null, values: [],
     changed: false, previous: null,
   });
   expect(row("cli_nudges").wording).toContain("Your tool call was malformed and could not be parsed. Please retry.");
+});
+
+test("every text of Shore's is in exactly one group, the list goes group by group, and the CLI's own texts come last", () => {
+  const grouped = TEXT_GROUPS.flatMap(([, specs]) => specs.map((spec) => spec.name));
+  expect([...grouped].sort()).toEqual(TEXTS.map((spec) => spec.name).sort());
+  const listed = listTexts({ app: { texts: {} }, dirs: { config: "/nowhere" } }, undefined).texts;
+  const order = [...new Set(listed.map((entry) => entry.group))];
+  expect(order).toEqual([...TEXT_GROUPS.map(([group]) => group), "Written by the Claude CLI"]);
+  expect(listed.filter((entry) => entry.group === "Prompt files").map((entry) => entry.name)).toEqual(PIN_TEXTS.map((spec) => spec.name));
+  expect(listed.find((entry) => entry.name === "guide_wakes")?.group).toBe("The guide");
 });
 
 test("a text of Shore's whose wording changed since it was last marked seen says so with the wording before, a new one says it is new, and one the user replaced or switched off says nothing", async () => {
