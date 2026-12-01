@@ -611,12 +611,12 @@ export class HistoryStore {
          WHERE m.character = ?1 AND m.msg_id = ?2 AND s.committed = 1
          ORDER BY m.segment DESC, m.ordinal DESC LIMIT 1`,
       ).get(character, msgId) as { id: number } | null;
-      if (row === null) throw new Error(`no archived message ${msgId} in ${character}`);
+      if (row === null) throw new Error(`no message ${msgId} in ${character}'s segments`);
       let stamped = attempt;
       if (ordinal !== undefined) {
         this.#db.query("UPDATE history_alternatives SET attempt = ?3 WHERE message_id = ?1 AND ordinal = ?2 AND attempt IS NULL").run(row.id, ordinal, attempt);
         const held = this.#db.query("SELECT attempt FROM history_alternatives WHERE message_id = ?1 AND ordinal = ?2").get(row.id, ordinal) as { attempt: string | null } | null;
-        if (held === null || held.attempt === null) throw new Error(`no attempt ${String(ordinal + 1)} on archived message ${msgId}`);
+        if (held === null || held.attempt === null) throw new Error(`no attempt ${String(ordinal + 1)} on message ${msgId} in a segment`);
         stamped = held.attempt;
       }
       if (shown) this.#db.query("UPDATE history_messages SET attempt = ?2 WHERE id = ?1 AND attempt IS NULL").run(row.id, stamped);

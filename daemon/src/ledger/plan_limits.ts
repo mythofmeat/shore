@@ -305,7 +305,7 @@ export function claudeAccountOrder(now: number = Date.now()): ClaudeAccount[] {
   if (settings.pin !== undefined) {
     const pinned = plans.find((plan) => plan.account.name === settings.pin);
     if (pinned === undefined || unusable(pinned, settings) !== undefined) return [];
-    useClaudeAccount(pinned.account.name, `pinned to "${pinned.account.name}"`);
+    useClaudeAccount(pinned.account.name, `set to use only "${pinned.account.name}"`);
     return [pinned.account];
   }
   const assessments = assessAll(settings, now);
@@ -338,7 +338,7 @@ export function noClaudeLoginReason(): string {
   if (settings.pin !== undefined) {
     const pinned = plans.find((plan) => plan.account.name === settings.pin);
     const why = pinned === undefined ? "there's no such login" : unusable(pinned, settings) ?? "it can't be used";
-    return `${provider} is pinned to the Claude login "${settings.pin}", but ${why}. Sign it in with \`shore provider ${provider} auth ${settings.pin} --login\`, or go back to choosing with \`shore provider ${provider} use --auto\``;
+    return `${provider} uses only the Claude login "${settings.pin}", but ${why}. Sign it in with \`shore provider ${provider} auth ${settings.pin} --login\`, or go back to choosing with \`shore provider ${provider} use --auto\``;
   }
   const reasons = assessAll(settings, Date.now()).map((a) => `"${a.name}": ${a.standing.reason}`);
   return `no Claude login can be used (${reasons.join("; ")}). Sign one in with \`shore provider ${provider} auth --add NAME\``;
@@ -659,7 +659,7 @@ export function claudeLoginOverview(now: number = Date.now()): ClaudeLoginOvervi
   const pinned = settings.pin === undefined ? undefined : plans.find((plan) => plan.account.name === settings.pin);
   const reason = settings.pin === undefined
     ? decideClaudeAccount(assessments, inUse, now).reason
-    : pinned === undefined || unusable(pinned, settings) !== undefined ? noClaudeLoginReason() : `pinned to "${settings.pin}"`;
+    : pinned === undefined || unusable(pinned, settings) !== undefined ? noClaudeLoginReason() : `set to use only "${settings.pin}"`;
   return {
     reason: plans.length === 1 && settings.pin === undefined ? `"${inUse}" is the only Claude login` : reason,
     logins: plans.map((plan) => {

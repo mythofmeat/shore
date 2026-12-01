@@ -1,16 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { CallLogResult } from "../../protocol/CallLogResult.ts";
 import type { ErrorLogResult } from "../../protocol/ErrorLogResult.ts";
+import type { ActivityStatusReport } from "../../protocol/ActivityStatusReport.ts";
+import type { HistoryIndexResult } from "../../protocol/HistoryIndexResult.ts";
 import type { StatusReport } from "../../protocol/StatusReport.ts";
 import type { WebRequestList } from "../../protocol/WebRequestList.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { listRequests, requestHistory } from "../request_history.ts";
-import { fieldLabel } from "../ui/Field.tsx";
 import { SettingsSection } from "./layout.tsx";
 import { formatNumber, formatTime, Loading, NeedsCharacter, useAction, useOperation } from "./shared.tsx";
-import { Tree } from "./tree.tsx";
-import { requestStatus } from "./format.ts";
+import { callTypeLabel, hourRanges, requestStatus } from "./format.ts";
 
 
 function RequestHistory({ state }: { state: ChromeSnapshot }) {
@@ -44,31 +44,43 @@ function RequestHistory({ state }: { state: ChromeSnapshot }) {
   </SettingsSection>;
 }
 
-const SECTION_FIELDS: Record<string, readonly (keyof StatusReport)[]> = {
-  conversation: ["turn_count", "context_tokens", "active_model", "tokens"],
-  folders: ["config_dir", "data_dir", "cache_dir"],
-  autonomy: ["autonomy"], triggers: ["triggers"], activity: ["activity"], history_index: ["history_index"], mcp: ["mcp"], keepalive: ["keepalive_halts"], edits: ["pending_deferred_edit_count", "pending_deferred_edits"],
-};
+function messages(count: number): string {
+  return `${formatNumber(count)} ${count === 1 ? "message" : "messages"}`;
+}
 
-function StatusView({ report }: { report: StatusReport }) {
-  const [section, setSection] = useState("all");
-  const sections = [...new Set(["conversation", "folders", ...report.sections.filter((name) => SECTION_FIELDS[name] !== undefined), "edits"])];
-  const shown = section === "all" ? sections : [section];
+function activityText(activity: ActivityStatusReport): string {
+  if (!activity.has_sufficient_heatmap) return `Not enough messages yet to tell when you usually write (${formatNumber(activity.message_count)} so far).`;
+  const busy = hourRanges(activity.hour_classifications.map((hour) => hour === "peak"));
+  const quiet = hourRanges(activity.hour_classifications.map((hour) => hour === "trough"));
+  return [
+    busy.length === 0 ? "" : `Busiest ${busy.join(", ")}.`,
+    quiet.length === 0 ? "" : `Quietest ${quiet.join(", ")}.`,
+    `About ${activity.sessions_per_day.toFixed(1)} conversations a day, from ${messages(activity.message_count)}, in the daemon’s time zone.`,
+  ].filter(Boolean).join(" ");
+}
+
+function indexText(index: HistoryIndexResult): string {
+  if ("error" in index) return index.error;
+  const failing = index.background.failures === 0 ? "" : ` Adding to it has failed ${formatNumber(index.background.failures)} ${index.background.failures === 1 ? "time" : "times"}${index.background.last_error === undefined ? "" : `: ${index.background.last_error}`}${index.background.retry_in_secs === undefined ? "" : `. It tries again in ${seconds(index.background.retry_in_secs * 1000)}`}.`;
+  return `${messages(index.messages)} can be searched.${failing}`;
+}
+
+function Details({ report }: { report: StatusReport }) {
+  const rows: [string, ReactNode][] = [
+    ["Tokens", `${formatNumber(report.tokens.input)} in · ${formatNumber(report.tokens.output)} out · ${formatNumber(report.tokens.cache_read)} read from the cache · ${formatNumber(report.tokens.cache_write)} written to it`],
+    ["When you write", report.activity === null ? "Not known" : activityText(report.activity)],
+    ["Search", report.history_index === null ? "Not set up" : indexText(report.history_index)],
+    ["Configuration folder", <span className="mono">{report.config_dir}</span>],
+    ["Data folder", <span className="mono">{report.data_dir}</span>],
+    ["Cache folder", <span className="mono">{report.cache_dir}</span>],
+  ];
   return <>
     <div className="stat-grid">
       <div className="stat"><div className="stat-label">Turns</div><div className="stat-value">{formatNumber(report.turn_count)}</div></div>
       <div className="stat"><div className="stat-label">Context tokens</div><div className="stat-value">{formatNumber(report.context_tokens)}</div></div>
       <div className="stat"><div className="stat-label">Model</div><div className="stat-value small mono">{report.active_model ?? "—"}</div></div>
     </div>
-    <div className="usage-controls"><select className="select" aria-label="Status section" value={section} onChange={(event) => setSection(event.target.value)}>
-      <option value="all">All sections</option>{sections.map((name) => <option key={name} value={name}>{fieldLabel(name)}</option>)}
-    </select></div>
-    {shown.map((name) => <div key={name} className="rows padded status-section"><div className="setting-label">{fieldLabel(name)}</div>
-      {(() => {
-        const fields = (SECTION_FIELDS[name] ?? []).filter((key) => report[key] !== undefined);
-        return fields.length === 1 && fields[0] !== undefined ? <Tree value={report[fields[0]]} /> : <Tree value={Object.fromEntries(fields.map((key) => [key, report[key]]))} />;
-      })()}
-    </div>)}
+    <div className="rows padded"><dl className="kv">{rows.map(([label, value]) => <div key={label} className="kv-row"><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div>
   </>;
 }
 
@@ -78,18 +90,18 @@ export function seconds(ms: number): string {
   return `${String(Math.floor(ms / 60_000))} min ${String(Math.round((ms % 60_000) / 1000))} s`;
 }
 
-const DOING = { message: "Replying", wake: "Waking" } as const;
+const DOING = { message: "Replying", wake: "In a wake" } as const;
 
 function Now({ report }: { report: StatusReport }) {
   const work = report.running?.work.filter((item) => item.character === report.character) ?? [];
   const autonomy = report.autonomy;
   return <SettingsSection title="Right now">
     <div className="rows padded diagnosis">
-      {work.length === 0 ? <p>Not replying or waking.</p> : work.map((item, index) => <p key={index}>{DOING[item.kind]}{item.thread === null ? "" : ` in “${item.thread}”`} for {seconds(item.running_secs * 1000)}, since {formatTime(item.started_at)}.</p>)}
+      {work.length === 0 ? <p>Not replying or in a wake.</p> : work.map((item, index) => <p key={index}>{DOING[item.kind]}{item.thread === null ? "" : ` in “${item.thread}”`} for {seconds(item.running_secs * 1000)}, since {formatTime(item.started_at)}.</p>)}
       {report.running?.shutdown === null || report.running?.shutdown === undefined ? null : <p className="status-text wait">The daemon is stopping. Work already running has until {formatTime(report.running.shutdown.deadline)} to finish.</p>}
       {autonomy === null ? null : autonomy.state === "Dormant"
-        ? <p>Resting: {report.character} won’t wake on its own again until you write.</p>
-        : <p>Awake: {report.character} wakes on its own, and rests after {formatNumber(autonomy.dormant_after_wakes)} wakes in a row without you. That count is at {formatNumber(autonomy.wakes_without_user)}.</p>}
+        ? <p>Dormant: {report.character} won’t wake on its own again until you write.</p>
+        : <p>Awake: {report.character} wakes on its own, and goes dormant after {formatNumber(autonomy.dormant_after_wakes)} wakes in a row without you. That count is at {formatNumber(autonomy.wakes_without_user)}.</p>}
     </div>
   </SettingsSection>;
 }
@@ -118,7 +130,6 @@ function Wakes({ report }: { report: StatusReport }) {
   </SettingsSection>;
 }
 
-const CALLS: Readonly<Record<string, string>> = { message: "Reply", tool_loop: "Reply, after a tool", wake: "Wake", compaction: "Compaction", subagent: "Helper", keepalive: "Cache keepalive" };
 const ENDINGS: Readonly<Record<string, string>> = { end_turn: "Finished", stop: "Finished", max_tokens: "Stopped at the length limit", length: "Stopped at the length limit", tool_use: "Asked for a tool", tool_calls: "Asked for a tool" };
 
 function Calls({ calls, errors }: { calls: CallLogResult | undefined; errors: ErrorLogResult | undefined }) {
@@ -129,14 +140,14 @@ function Calls({ calls, errors }: { calls: CallLogResult | undefined; errors: Er
     {listing === undefined || listing.entries.length === 0 ? null : <div className="table-wrap"><table className="data-table">
       <thead><tr><th>When</th><th>For</th><th>Model</th><th className="number">Took</th><th>How it ended</th></tr></thead>
       <tbody>{listing.entries.map((entry) => <tr key={entry.id} className={entry.error === null ? "" : "bad-row"}>
-        <td>{formatTime(entry.ts)}</td><td>{CALLS[entry.call_type ?? ""] ?? entry.call_type ?? "—"}</td><td className="mono">{entry.model ?? "—"}</td>
+        <td>{formatTime(entry.ts)}</td><td>{entry.call_type === null ? "—" : callTypeLabel(entry.call_type)}</td><td className="mono">{entry.model ?? "—"}</td>
         <td className="number">{entry.duration_ms === null ? "—" : seconds(entry.duration_ms)}</td>
         <td className={entry.error === null ? "" : "form-error"}>{entry.error ?? ENDINGS[entry.finish_reason ?? ""] ?? entry.finish_reason ?? "—"}</td>
       </tr>)}</tbody>
     </table></div>}
     {errors === undefined || errors.errors.recent.length + errors.key_fallbacks.recent.length === 0 ? null : <div className="rows padded diagnosis">
       {errors.errors.recent.map((entry, index) => <p key={`e:${String(index)}`} className="status-text bad">{formatTime(entry.timestamp)}: {entry.message}</p>)}
-      {errors.key_fallbacks.recent.map((entry, index) => <p key={`k:${String(index)}`}>{formatTime(entry.timestamp)}: {entry.provider} moved from its key {entry.from_key} to {entry.to_key ?? "none"} for {entry.model}, because {entry.reason}.</p>)}
+      {errors.key_fallbacks.recent.map((entry, index) => <p key={`k:${String(index)}`}>{formatTime(entry.timestamp)}: {entry.provider} couldn’t use its key “{entry.from_key}” for {entry.model}, because {entry.reason}. {entry.to_key === undefined ? "It had no other key to try." : `It used “${entry.to_key}” instead.`}</p>)}
     </div>}
   </SettingsSection>;
 }
@@ -152,7 +163,7 @@ function Connections({ report }: { report: StatusReport }) {
         {server.name} is {MCP[server.state]}{server.state === "connected" ? `, with ${formatNumber(server.connected_tools)} tools` : ""}{server.last_error === null ? "" : `: ${server.last_error}`}{server.next_retry_at === null ? "" : `. It tries again at ${formatTime(server.next_retry_at)}`}.
       </p>)}
       {halts.map((halt, index) => <p key={index} className="status-text bad">Keeping {halt.model}’s cache warm stopped at {formatTime(halt.at)}: {halt.reason}</p>)}
-      {report.pending_deferred_edit_count === 0 ? null : <p>{formatNumber(report.pending_deferred_edit_count)} {report.pending_deferred_edit_count === 1 ? "edit waits" : "edits wait"} for the reply that’s running to finish.</p>}
+      {report.pending_deferred_edit_count === 0 ? null : <p>{formatNumber(report.pending_deferred_edit_count)} {report.pending_deferred_edit_count === 1 ? "edit waits" : "edits wait"} for the reply that’s running to finish{report.pending_deferred_edits.length === 0 ? "" : `: ${report.pending_deferred_edits.join(", ")}`}.</p>}
     </div>
   </SettingsSection>;
 }
@@ -165,7 +176,7 @@ export function DiagnosticsPage({ state }: { state: ChromeSnapshot }) {
   if (state.character === null) return <><NeedsCharacter /><RequestHistory state={state} /></>;
   const refresh = () => { status.refresh(); calls.refresh(); errors.refresh(); };
   return <>
-    <div className="settings-section-head"><p className="settings-description">What {state.character} is doing, when it next wakes, and how its recent calls to the model went. Everything the daemon reports is at the end.</p>
+    <div className="settings-section-head"><p className="settings-description">What {state.character} is doing, when it next wakes, and how its recent calls to the model went.</p>
       <button type="button" className="button" onClick={refresh}>Refresh</button></div>
     <Loading error={status.error} ready={status.data !== undefined}>{status.data === undefined ? null : <>
       <Now report={status.data} />
@@ -174,8 +185,8 @@ export function DiagnosticsPage({ state }: { state: ChromeSnapshot }) {
     <Loading error={calls.error} ready={calls.data !== undefined}><Calls calls={calls.data} errors={errors.data} /></Loading>
     {status.data === undefined ? null : <Connections report={status.data} />}
     <RequestHistory state={state} />
-    <SettingsSection title="Everything the daemon reports">
-      <Loading error={status.error} ready={status.data !== undefined}>{status.data === undefined ? null : <StatusView report={status.data} />}</Loading>
+    <SettingsSection title="Details">
+      <Loading error={status.error} ready={status.data !== undefined}>{status.data === undefined ? null : <Details report={status.data} />}</Loading>
     </SettingsSection>
   </>;
 }

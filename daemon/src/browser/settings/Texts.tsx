@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { TextEntry } from "../../protocol/TextEntry.ts";
 import { workspace } from "../app/state.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
@@ -35,11 +36,19 @@ function Text({ text }: { text: TextEntry }) {
   </details>;
 }
 
+function matches(text: TextEntry, words: string): boolean {
+  return [text.name, text.place, text.group, text.wording ?? "", text.shipped].some((part) => part.toLowerCase().includes(words));
+}
+
 export function TextsPage({ state }: { state: ChromeSnapshot }) {
   const listing = useOperation(state, "texts", {}, [state.character]);
   const { busy, run } = useAction();
+  const [query, setQuery] = useState("");
   const texts = listing.data?.texts ?? [];
   const changed = texts.filter((text) => text.changed);
+  const words = query.trim().toLowerCase();
+  const shown = texts.filter((text) => !text.changed && matches(text, words));
+  const groups = [...new Set(shown.map((text) => text.group))];
   return <>
     <p className="settings-description">Everything Shore writes for {state.character ?? "a character"}’s model besides your messages and files: what each text is, where it goes and whose wording is in use. Under [texts] in config.toml, point a name at a file of your own, or set it to false to switch it off.</p>
     {changed.length === 0 ? null : <SettingsSection
@@ -53,8 +62,14 @@ export function TextsPage({ state }: { state: ChromeSnapshot }) {
     >
       {changed.map((text) => <Text key={text.name} text={text} />)}
     </SettingsSection>}
-    <SettingsSection title="Texts">
-      <Loading error={listing.error} ready={listing.data !== undefined}>{texts.filter((text) => !text.changed).map((text) => <Text key={text.name} text={text} />)}</Loading>
-    </SettingsSection>
+    <div className="usage-controls"><input className="input" type="search" aria-label="Find a text" placeholder="Find a text by its name, where it goes or its words" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+    <Loading error={listing.error} ready={listing.data !== undefined}>
+      {groups.length === 0 ? <p className="settings-empty">{words === "" ? "No texts." : "No texts match."}</p> : groups.map((group) => {
+        const inGroup = shown.filter((text) => text.group === group);
+        return <SettingsSection key={group} title={group} description={inGroup.length === 1 ? "1 text" : `${String(inGroup.length)} texts`}>
+          {inGroup.map((text) => <Text key={text.name} text={text} />)}
+        </SettingsSection>;
+      })}
+    </Loading>
   </>;
 }

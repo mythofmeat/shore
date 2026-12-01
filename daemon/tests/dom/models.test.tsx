@@ -337,7 +337,7 @@ test("a choice for the chat closes the picker at once, while one for another thr
   expect(await choose({ kind: "subagent", name: "helper" }, null)).toEqual({ waiting: { seen: [], options: shown(true, "Use the configured default") }, seen: ["changed", "closed"], asked: [["reset_model", { subagent: "helper" }]] });
   expect(toasts()).toEqual([
     ["This thread now uses gpt", "info"], ["ada’s default now uses the default model", "info"], ["Thread side now uses haiku", "info"], ["Wakes now uses gpt", "info"],
-    ["All background tasks now uses the default model", "info"], ["Subagent helper now uses gpt", "info"], ["Subagent helper now uses the default model", "info"],
+    ["Wakes now uses the default model", "info"], ["Subagent helper now uses gpt", "info"], ["Subagent helper now uses the default model", "info"],
   ]);
 });
 

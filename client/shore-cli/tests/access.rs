@@ -289,7 +289,7 @@ fn a_sign_in_nobody_answers_says_where_it_looked() {
     );
     assert!(
         stderr(&output).contains(
-            "port 7340 unless changed, so try http://127.0.0.1:7340; the old TCP port 7320 is gone"
+            "port 7340 unless changed: try http://127.0.0.1:7340, or check that it is running"
         ),
         "{}",
         stderr(&output)
@@ -640,7 +640,7 @@ fn a_cli_that_isnt_signed_in_is_told_how_to_sign_in() {
         .unwrap();
     assert!(
         stderr(&missing).contains(
-            "port 7340 unless changed, so try http://127.0.0.1:7340; the old TCP port 7320 is gone"
+            "port 7340 unless changed: try http://127.0.0.1:7340, or check that it is running"
         ),
         "{}",
         stderr(&missing)

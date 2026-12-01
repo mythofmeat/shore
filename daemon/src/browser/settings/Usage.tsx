@@ -14,6 +14,7 @@ import { toasts } from "../ui/toast.tsx";
 import { display, useDisplay, workspace } from "../app/state.ts";
 import { SettingRow, SettingsSection } from "./layout.tsx";
 import { downloadText, formatCost, formatNumber, formatTime, Loading, useAction, useOperation } from "./shared.tsx";
+import { callTypeLabel, costSourceLabel } from "./format.ts";
 
 const PERIODS = [["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]] as const;
 const DIMENSIONS: readonly [UsageDimension, string, string][] = [
@@ -96,6 +97,48 @@ const ANOMALIES: Readonly<Record<string, string>> = {
   keepalive_double_miss: "kept the cache warm and missed it twice in a row",
 };
 
+const FILTERS = [["provider", "Provider"], ["model", "Model"], ["api_key", "API key"], ["call_type", "For"], ["character", "Character"]] as const;
+type FilterKey = (typeof FILTERS)[number][0];
+
+function groupLabel(dimension: UsageDimension, value: string): ReactNode {
+  if (dimension === "call_type" || dimension === "kind") return callTypeLabel(value);
+  if (dimension === "cost_source") return costSourceLabel(value);
+  if (dimension === "api_key" && value === "unknown") return "Not recorded";
+  return <span className="mono">{value}</span>;
+}
+
+function filterLabel(key: FilterKey, value: string): string {
+  if (key === "call_type") return callTypeLabel(value);
+  return key === "api_key" && value === "unknown" ? "Not recorded" : value;
+}
+
+function groups(result: UsageResult | undefined): readonly string[] {
+  return result?.mode === "summary_by" ? result.summary.map((row) => row.group) : [];
+}
+
+function useFilterChoices(state: ChromeSnapshot, open: boolean): Record<FilterKey, readonly string[]> {
+  const provider = useOperation(state, "usage", { last: "all", group_by: "provider" }, [], open).data;
+  const model = useOperation(state, "usage", { last: "all", group_by: "model" }, [], open).data;
+  const key = useOperation(state, "usage", { last: "all", group_by: "api_key" }, [], open).data;
+  const purpose = useOperation(state, "usage", { last: "all", group_by: "call_type" }, [], open).data;
+  return { provider: groups(provider), model: groups(model), api_key: groups(key), call_type: groups(purpose), character: state.characters.map((item) => item.name) };
+}
+
+function Filters({ state, filters, change }: { state: ChromeSnapshot; filters: Record<FilterKey, string>; change: (filters: Record<FilterKey, string>) => void }) {
+  const [open, setOpen] = useState(false);
+  const choices = useFilterChoices(state, open);
+  return <details className="disclosure usage-filters" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>Only calls that match</summary>
+    <div className="filter-grid">
+      {FILTERS.map(([key, label]) => {
+        const values = choices[key].includes(filters[key]) || filters[key] === "" ? choices[key] : [filters[key], ...choices[key]];
+        return <label key={key} className="field"><span>{label}</span><select className="select" value={filters[key]} onChange={(event) => change({ ...filters, [key]: event.target.value })}>
+          <option value="">Any</option>{values.map((value) => <option key={value} value={value}>{filterLabel(key, value)}</option>)}
+        </select></label>;
+      })}
+    </div>
+  </details>;
+}
+
 const calls = (count: number): string => `${formatNumber(count)} ${count === 1 ? "call" : "calls"}`;
 
 function Problems({ state, result, args }: { state: ChromeSnapshot; result: Extract<UsageResult, { mode: "summary" }>; args: UsageArgs }) {
@@ -116,7 +159,7 @@ function Problems({ state, result, args }: { state: ChromeSnapshot; result: Extr
     </div>
     {result.anomaly_count_7d === 0 ? null : <details className="disclosure usage-anomalies" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>The calls that cost more</summary>
       <Loading error={listing.error} ready={listing.data !== undefined}>
-        {listing.data?.mode === "anomalies" ? <Table head={["When", "Character", "Model", "For", "What happened", ["Cache read", "number"], ["Cache write", "number"]]} rows={listing.data.anomalies.map((item) => [formatTime(item.ts), item.character, <span className="mono">{item.model}</span>, item.call_type, item.anomaly === null ? "—" : ANOMALIES[item.anomaly] ?? item.anomaly, formatNumber(item.cache_read_tokens), formatNumber(item.cache_write_tokens)])} /> : null}
+        {listing.data?.mode === "anomalies" ? <Table head={["When", "Character", "Model", "For", "What happened", ["Cache read", "number"], ["Cache write", "number"]]} rows={listing.data.anomalies.map((item) => [formatTime(item.ts), item.character, <span className="mono">{item.model}</span>, callTypeLabel(item.call_type), item.anomaly === null ? "—" : ANOMALIES[item.anomaly] ?? item.anomaly, formatNumber(item.cache_read_tokens), formatNumber(item.cache_write_tokens)])} /> : null}
       </Loading>
     </details>}
   </SettingsSection>;
@@ -134,10 +177,10 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
   const values = useDisplay();
   const [period, setPeriod] = useState("");
   const [dimension, setDimension] = useState<UsageDimension>("model");
-  const [filters, setFilters] = useState({ provider: "", model: "", api_key: "", call_type: "", character: "" });
+  const [filters, setFilters] = useState<Record<FilterKey, string>>({ provider: "", model: "", api_key: "", call_type: "", character: "" });
   const args: UsageArgs = {
     ...(period === "" ? {} : { last: period }),
-    ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value.trim() !== "").map(([key, value]) => [key, value.trim()])),
+    ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== "")),
   };
   const report = useOperation(state, "usage", args, []);
   const grouped = useOperation(state, "usage", { ...args, group_by: dimension }, []);
@@ -167,22 +210,17 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
         </select>
         <select className="select" aria-label="Split by" value={dimension} onChange={(event) => setDimension(event.target.value as UsageDimension)}>{DIMENSIONS.map(([id, , choice]) => <option key={id} value={id}>{choice}</option>)}</select>
       </div>
-      <details className="disclosure usage-filters"><summary>Only calls that match</summary>
-        <div className="filter-grid">
-          {([["provider", "Provider"], ["model", "Model"], ["api_key", "API key"], ["call_type", "Call type"], ["character", "Character"]] as const).map(([key, label]) =>
-            <label key={key} className="field"><span>{label}</span><input className="input" value={filters[key]} placeholder="Any" onChange={(event) => setFilters({ ...filters, [key]: event.target.value })} /></label>)}
-        </div>
-      </details>
+      <Filters state={state} filters={filters} change={setFilters} />
       {summary === undefined ? null : <>
         {summary.period_since === undefined ? null : <p className="settings-description">Since {formatTime(summary.period_since)} ({summary.timezone} time).</p>}
         <Totals result={summary} />
       </>}
       <Loading error={grouped.error} ready={breakdown !== undefined}>
-        {breakdown === undefined ? null : <Table head={[DIMENSIONS.find(([key]) => key === breakdown.dimension)?.[1] ?? breakdown.dimension, ...TOTAL_HEAD]} rows={breakdown.summary.map((row) => [<span className="mono">{row.group}</span>, ...totals(row)])} />}
+        {breakdown === undefined ? null : <Table head={[DIMENSIONS.find(([key]) => key === breakdown.dimension)?.[1] ?? breakdown.dimension, ...TOTAL_HEAD]} rows={breakdown.summary.map((row) => [groupLabel(breakdown.dimension, row.group), ...totals(row)])} />}
       </Loading>
     </SettingsSection>
     {summary === undefined ? null : <Problems state={state} result={summary} args={args} />}
-    <SettingsSection title="In the chat" description="Kept by the daemon, so every browser and device shows the same.">
+    <SettingsSection title="In the chat">
       <div className="rows">
         <SettingRow label={VIEW_CONTROLS.usage.label} description="Show a budget chip in the top bar.">
           <select className="select" aria-label={VIEW_CONTROLS.usage.label} value={values.usage} onChange={(event) => display.change("usage", event.target.value)}>

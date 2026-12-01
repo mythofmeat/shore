@@ -366,12 +366,12 @@ test("with a pin that can't be used, the reason says whether the pinned login is
   const home = homeWith(A, B);
   configure({ home, settings: settings([], "nobody") });
   expect(noClaudeLoginReason()).toBe(
-    'claude_agent is pinned to the Claude login "nobody", but there\'s no such login. Sign it in with `shore provider claude_agent auth nobody --login`, or go back to choosing with `shore provider claude_agent use --auto`',
+    'claude_agent uses only the Claude login "nobody", but there\'s no such login. Sign it in with `shore provider claude_agent auth nobody --login`, or go back to choosing with `shore provider claude_agent use --auto`',
   );
 
   configure({ home, settings: settings([login(B, { enabled: false })], B) });
   expect(noClaudeLoginReason()).toBe(
-    `claude_agent is pinned to the Claude login "${B}", but disabled. Sign it in with \`shore provider claude_agent auth ${B} --login\`, or go back to choosing with \`shore provider claude_agent use --auto\``,
+    `claude_agent uses only the Claude login "${B}", but disabled. Sign it in with \`shore provider claude_agent auth ${B} --login\`, or go back to choosing with \`shore provider claude_agent use --auto\``,
   );
 });
 
@@ -701,13 +701,13 @@ test("the login overview's reason says when there's only one login, when a pin h
   configure({});
   expect(claudeLoginOverview(T).reason).toBe('"subscription" is the only Claude login');
   configure({ settings: settings([], "subscription") });
-  expect(claudeLoginOverview(T).reason).toBe('pinned to "subscription"');
+  expect(claudeLoginOverview(T).reason).toBe('set to use only "subscription"');
 
   const home = homeWith(A, B);
   configure({ home });
   expect(claudeLoginOverview(T).reason).toBe(`"${A}" not checked yet`);
   configure({ home, settings: settings([], B) });
-  expect(claudeLoginOverview(T).reason).toBe(`pinned to "${B}"`);
+  expect(claudeLoginOverview(T).reason).toBe(`set to use only "${B}"`);
   configure({ home, settings: settings([login(B, { enabled: false })], B) });
   expect(claudeLoginOverview(T).reason).toBe(noClaudeLoginReason());
   expect(claudeLoginOverview(T).reason).toContain("but disabled");

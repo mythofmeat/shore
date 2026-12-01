@@ -87,7 +87,7 @@ async function setup(options: { files?: Record<string, string>; tools?: string[]
   return { config, dirs, workspace, system, talking, refresh };
 }
 
-const HEADER = "Files and command output pinned to this thread's prompt. Changes show up here after a long pause in this thread, or after it compacts; commands run again then.";
+const HEADER = "This thread's prompt files: workspace files, and the output of commands, kept in its prompt. Changes show up here after a long pause in this thread, or after it compacts; commands run again then.";
 
 describe("a command pin", () => {
   test("runs in the workspace as the thread's prompt is made, and what it printed is shown under the command, after the files before it", async () => {
@@ -153,8 +153,8 @@ describe("a command pin", () => {
     const room = 128 * 1024 - first.length - 3 * 30 * 1024;
     const shown = await system();
     expect(shown).toContain(`## ${printing(40 * 1024, "a").replace("!", "$ ")}\n\n${first}\n\n## `);
-    expect(shown).toContain(`## ${printing(30 * 1024, "e").replace("!", "$ ")}\n\n${"e".repeat(room)}\n\n[Cut: a thread's pins can be at most 128 KB together.]`);
-    expect(shown).toContain(`## ${printing(10, "f").replace("!", "$ ")}\n\n(Left out: a thread's pins can be at most 128 KB together.)`);
+    expect(shown).toContain(`## ${printing(30 * 1024, "e").replace("!", "$ ")}\n\n${"e".repeat(room)}\n\n[Cut: a thread's prompt files can be at most 128 KB together.]`);
+    expect(shown).toContain(`## ${printing(10, "f").replace("!", "$ ")}\n\n(Left out: a thread's prompt files can be at most 128 KB together.)`);
   });
 
   test("printing exactly as much as a pin holds is shown whole, and pins that exactly fill the thread's total are all shown whole", async () => {
@@ -278,8 +278,8 @@ describe("the user's thread commands", () => {
     const user = await commands();
     await newThread(user, { name: "lamp" });
     for (const pins of ["notes.md", [1]]) {
-      expect(await outcomeOf(newThread(user, { name: "odd", pins }))).toThrow("pins must be a list of workspace paths and !commands");
-      expect(await outcomeOf(setPinsCommand(user, { name: "lamp", pins }))).toThrow("pins must be a list of workspace paths and !commands");
+      expect(await outcomeOf(newThread(user, { name: "odd", pins }))).toThrow("prompt files must be a list of workspace paths and !commands");
+      expect(await outcomeOf(setPinsCommand(user, { name: "lamp", pins }))).toThrow("prompt files must be a list of workspace paths and !commands");
     }
   });
 });
@@ -298,16 +298,16 @@ describe("a thread's prompt snapshot", () => {
 
 describe("setting pins", () => {
   test("a ! with nothing after it, a command over more than one line, or a file named with a leading ! is refused", () => {
-    expect(() => threadPins(["!  "])).toThrow("a command pin has nothing after its !");
-    expect(() => threadPins(["!echo one\necho two"])).toThrow('the command pin "!echo one\\necho two" must be a single line');
-    expect(() => threadPins(["./!odd.md"])).toThrow("!odd.md can't be pinned, because a pin that starts with ! is a command");
+    expect(() => threadPins(["!  "])).toThrow("a command in the prompt files has nothing after its !");
+    expect(() => threadPins(["!echo one\necho two"])).toThrow('the command "!echo one\\necho two" in the prompt files must be a single line');
+    expect(() => threadPins(["./!odd.md"])).toThrow("!odd.md can't be a prompt file, because one that starts with ! is a command");
   });
 
   test("a command is stored without the space after its !, a repeat counts once, and commands count toward the 20", () => {
     expect(threadPins(["! git log", "!git log", "notes.md"])).toEqual(["!git log", "notes.md"]);
     const many = Array.from({ length: 21 }, (_, at) => `!echo ${String(at)}`);
     expect(threadPins(many.slice(1))).toHaveLength(20);
-    expect(() => threadPins(many)).toThrow("a thread can have at most 20 pins");
+    expect(() => threadPins(many)).toThrow("a thread can have at most 20 prompt files");
   });
 
   test("every pin that can't be set is named, and nothing changes", async () => {
@@ -315,7 +315,7 @@ describe("setting pins", () => {
     const registry = await CharacterRegistry.create(config.dirs.config, config.dirs.data, config);
 
     expect(await outcomeOf(registry.createThread("frank", "story", { pins: ["../secret.md", "!date", "./!odd.md", "notes.md"] })))
-      .toThrow('nothing changed, because these pins can\'t be loaded:\n- the pinned file "../secret.md" leaves the workspace\n- !odd.md can\'t be pinned, because a pin that starts with ! is a command');
+      .toThrow('nothing changed, because these prompt files can\'t be loaded:\n- the prompt file "../secret.md" leaves the workspace\n- !odd.md can\'t be a prompt file, because one that starts with ! is a command');
     expect(registry.listThreads("frank").map((thread) => thread.id)).toEqual(["main"]);
   });
 
@@ -338,8 +338,8 @@ describe("setting pins", () => {
       }));
     await registry.createThread("frank", "story", { pins: ["!date"] });
 
-    expect(await edit({ pins: ["!date", "notes.md"] })).toContain("pins !date, notes.md.");
-    expect(await outcomeOf(edit({ pins: ["!date", "!uptime"] }))).toThrow("nothing changed, because a command pin runs in a shell and you have no bash tool: !uptime");
+    expect(await edit({ pins: ["!date", "notes.md"] })).toContain("prompt files !date, notes.md.");
+    expect(await outcomeOf(edit({ pins: ["!date", "!uptime"] }))).toThrow("nothing changed, because a command in the prompt files runs in a shell and you have no bash tool: !uptime");
     expect(await outcomeOf(registry.createThread("frank", "more", { created_by: "character", pins: ["!uptime"] }))).toThrow("you have no bash tool: !uptime");
     expect((await readThreadsIndex(dirs.data, "frank"))?.threads.map((thread) => [thread.id, thread.pins])).toEqual([["main", undefined], ["story", ["!date", "notes.md"]]]);
   });

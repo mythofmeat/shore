@@ -96,7 +96,7 @@ function ChatLogOutput({ output }: { output: string }) {
         const index = copy.segment;
         return <span key={`${copy.thread}:${String(index)}`} className={`message-copy${copy.excluded ? " excluded" : ""}`}>
           {messageCopyLabel(copy)}
-          {index === null ? null : <button type="button" className="message-copy-action" disabled={changing} aria-label={`${copy.excluded ? "Include" : "Exclude"} ${copy.thread} segment ${String(index)} ${copy.excluded ? "in" : "from"} history search`} onClick={() => toggle(copy, index)}>{copy.excluded ? "Include" : "Exclude"}</button>}
+          {index === null ? null : <button type="button" className="message-copy-action" disabled={changing} aria-label={`${copy.excluded ? "Include" : "Exclude"} ${copy.thread} segment ${String(index)} ${copy.excluded ? "in" : "from"} search`} onClick={() => toggle(copy, index)}>{copy.excluded ? "Include" : "Exclude"}</button>}
         </span>;
       })}
       {row < lines.length - 1 ? "\n" : null}
@@ -260,7 +260,7 @@ function Swipe({ message, last, busy, scope }: { message: Message; last: boolean
   return <div className="swipe" role="group" aria-label="Alternative responses">
     <IconButton icon="chevronLeft" label="Previous response" size={16} disabled={busy || moving || !swipe.canPrevious} onClick={() => move("prev")} />
     <button type="button" className="swipe-count" aria-live="polite" aria-label={`Response ${String(swipe.position)} of ${String(swipe.count)}. Show all responses`} title="Show all responses" disabled={swipe.count <= 1} onClick={() => setListing(true)}><span className="swipe-current">{swipe.position}</span> / {swipe.count}</button>
-    <IconButton icon="chevronRight" label={swipe.atLast ? "Generate another response" : "Next response"} size={16} disabled={busy || moving || (swipe.atLast && !last)} onClick={() => move("next")} />
+    <IconButton icon="chevronRight" label={swipe.atLast ? "Regenerate" : "Next response"} size={16} disabled={busy || moving || (swipe.atLast && !last)} onClick={() => move("next")} />
     {listing ? <AlternativesDialog message={message} scope={scope} close={() => { replyMarks.edit(null); setListing(false); }} /> : null}
   </div>;
 }
@@ -347,7 +347,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       <Notes notes={notes} places={["before"]} />
       <div className="message-meta">
         <span className="message-name">{assistant ? character : "You"}</span>
-        {message.origin === "autonomous" ? <span className="tag">unprompted</span> : null}
+        {message.origin === "autonomous" ? <span className="tag" title="Written in a wake, without a message from you">wake</span> : null}
         {time === "" ? null : <time dateTime={message.timestamp}>{time}</time>}
         {mobile && mode === "view" ? <span className="message-menu"><Menu label="Message actions" items={actions} /></span> : null}
       </div>

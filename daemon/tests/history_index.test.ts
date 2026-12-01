@@ -138,6 +138,38 @@ describe("rebuilding the chat log index", () => {
     expect(statSync(w.indexPath).ino).not.toBe(built.ino);
   });
 
+  test("reads the archive again while it changes under the build, and gives up saying so once three reads in a row each saw it change", async () => {
+    const build = async (changes: number) => {
+      const w = await archive();
+      w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+      let archived = 0;
+      const read = Object.getOwnPropertyDescriptor(HistoryStore.prototype, "readSegment")?.value as typeof HistoryStore.prototype.readSegment;
+      const spy = spyOn(HistoryStore.prototype, "readSegment").mockImplementation(function (this: HistoryStore, character, idx) {
+        if (character === archiveKey("frank", "main") && idx === 0 && archived < changes) {
+          archived += 1;
+          w.put("story", archived - 1, [message(`u${String(archived + 1)}`, `the harbour ${String(archived)}`, archived)]);
+        }
+        return read.call(this, character, idx);
+      });
+      try {
+        return { w, outcome: await outcomeOf(refreshHistoryIndex(w.ref, w.indexPath)) };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const settled = await build(2);
+    expect(settled.outcome()).toBe(true);
+    const index = HistoryIndex.open(settled.w.indexPath);
+    try {
+      expect(index.count("words", "harbour", {})).toBe(2);
+    } finally {
+      index.close();
+    }
+    const restless = await build(3);
+    expect(restless.outcome).toThrow("the chat history kept changing while the chat log index was being built");
+    expect(readdirSync(restless.w.cache)).toEqual([]);
+  });
+
   test("closes the archive and the new index once it is built", async () => {
     const w = await archive();
     w.put("main", 0, [message("u1", "the lighthouse", 0)]);

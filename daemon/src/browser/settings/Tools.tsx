@@ -7,6 +7,7 @@ import { mediaSource } from "../media.ts";
 import { toolControl, toolNames } from "../tool_forms.ts";
 import { Field } from "../ui/Field.tsx";
 import { Spinner } from "../ui/controls.tsx";
+import { Markdown } from "../markdown.tsx";
 import { errorText, workspace } from "../app/state.ts";
 import { SettingsSection } from "./layout.tsx";
 import { formatNumber, Loading, NeedsCharacter, useAction, useOperation } from "./shared.tsx";
@@ -43,7 +44,10 @@ function ToolForm({ tool }: { tool: string }) {
   let control;
   try { control = description === undefined ? undefined : toolControl(description.input_schema); } catch {}
   return <div className="tool-runner">
-    {description === undefined ? error === "" ? <Spinner label="Loading tool" /> : null : <p className="setting-description">{description.description}{description.enabled ? "" : " (not enabled for this character)"}</p>}
+    {description === undefined ? error === "" ? <Spinner label="Loading tool" /> : null : <>
+      {description.enabled ? null : <p className="setting-description">Not enabled for this character.</p>}
+      <details className="disclosure payload tool-description"><summary>What the character is told about it</summary><div className="readout prose-readout"><Markdown text={description.description} /></div></details>
+    </>}
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     <div className="segmented" role="radiogroup" aria-label="Input">
       <button type="button" role="radio" aria-checked={mode === "form"} disabled={control === undefined} onClick={() => setMode("form")}>Form</button>

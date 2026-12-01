@@ -1902,6 +1902,8 @@ wire_types! {
     pub struct TextEntry {
         pub name: String,
         pub place: String,
+        #[serde(default)]
+        pub group: String,
         pub owner: TextOwner,
         pub required: bool,
         #[serde(deserialize_with = "deserialize_nullable")]

@@ -116,17 +116,14 @@ fn unanswered(url: &reqwest::Url, why: &impl std::fmt::Display) -> String {
     let scheme = url.scheme();
     let host = url.host_str().unwrap_or_default();
     let port = url.port_or_known_default().unwrap_or_default();
-    let listener = format!(
-        "The CLI talks to the daemon's web listener, port {DEFAULT_WEB_PORT} unless changed"
-    );
-    let instead = if port == DEFAULT_WEB_PORT {
-        String::new()
+    let next = if port == DEFAULT_WEB_PORT {
+        "Check that the daemon is running there, or give its address with --addr".to_owned()
     } else {
-        format!(", so try {scheme}://{host}:{DEFAULT_WEB_PORT}")
+        format!(
+            "The daemon listens on port {DEFAULT_WEB_PORT} unless changed: try {scheme}://{host}:{DEFAULT_WEB_PORT}, or check that it is running"
+        )
     };
-    format!(
-        "nothing answered at {scheme}://{host}:{port} ({why}). {listener}{instead}; the old TCP port 7320 is gone"
-    )
+    format!("nothing answered at {scheme}://{host}:{port} ({why}). {next}")
 }
 
 pub(crate) fn transport(error: reqwest::Error) -> ClientError {
@@ -664,17 +661,17 @@ mod tests {
         let said = |url: &str| unanswered(&reqwest::Url::parse(url).unwrap(), &"refused");
         assert_eq!(
             said("http://shore-daemon/api/sign-in"),
-            "nothing answered at http://shore-daemon:80 (refused). The CLI talks to the daemon's web listener, port 7340 unless changed, so try http://shore-daemon:7340; the old TCP port 7320 is gone",
+            "nothing answered at http://shore-daemon:80 (refused). The daemon listens on port 7340 unless changed: try http://shore-daemon:7340, or check that it is running",
             "http's own port"
         );
         assert_eq!(
             said("https://[::1]/api/hello"),
-            "nothing answered at https://[::1]:443 (refused). The CLI talks to the daemon's web listener, port 7340 unless changed, so try https://[::1]:7340; the old TCP port 7320 is gone",
+            "nothing answered at https://[::1]:443 (refused). The daemon listens on port 7340 unless changed: try https://[::1]:7340, or check that it is running",
             "https keeps its scheme"
         );
         assert_eq!(
             said("http://desk:7340/api/hello"),
-            "nothing answered at http://desk:7340 (refused). The CLI talks to the daemon's web listener, port 7340 unless changed; the old TCP port 7320 is gone",
+            "nothing answered at http://desk:7340 (refused). Check that the daemon is running there, or give its address with --addr",
             "nothing to suggest at the daemon's port"
         );
     }

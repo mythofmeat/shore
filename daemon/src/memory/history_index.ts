@@ -264,7 +264,7 @@ async function readStableCorpus(ref: CharacterHistoryRef, initial: string): Prom
     if (after === before) return { items, fingerprint: after };
     before = after;
   }
-  throw new Error("the history archive kept changing while the chat log index was being built");
+  throw new Error("the chat history kept changing while the chat log index was being built");
 }
 
 function builtFingerprint(path: string): string | undefined {

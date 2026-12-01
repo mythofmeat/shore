@@ -28,15 +28,15 @@ test("a compacting thread lists each limit it has, how full each is, and when th
     { name: "Turns", value: "12 of 40", fraction: 0.3 },
     { name: "Everything sent last time", value: "81k of 150k tokens", fraction: 81_400 / 150_000 },
     { name: "Messages", value: "52k of 108k tokens", fraction: 52_300 / 108_000 },
-  ], 54, "Older turns are archived after the reply that reaches any of these. Not before 4 turns, unless the messages fill up."]);
+  ], 54, "Older turns are compacted after the reply that reaches any of these. Not before 4 turns, unless the messages fill up."]);
 
   const { context_tokens: _unknown, ...unseen } = USE;
   expect([contextLimits(unseen)[1], contextPercent(unseen)]).toEqual([{ name: "Everything sent last time", value: "? of 150k tokens", fraction: undefined }, 48]);
   expect(contextLimits({ ...USE, max_turns: 0, max_context_tokens: 0 }).map((limit) => limit.name)).toEqual(["Messages"]);
   expect(contextLimits({ ...USE, max_turns: 1, max_context_tokens: 1 }).map((limit) => [limit.name, limit.value])).toEqual([["Turns", "12 of 1"], ["Everything sent last time", "81k of 1 tokens"], ["Messages", "52k of 108k tokens"]]);
   expect([contextRule({ ...USE, min_turns: 2 }), contextRule({ ...USE, min_turns: 1 })]).toEqual([
-    "Older turns are archived after the reply that reaches any of these. Not before 2 turns, unless the messages fill up.",
-    "Older turns are archived after the reply that reaches any of these.",
+    "Older turns are compacted after the reply that reaches any of these. Not before 2 turns, unless the messages fill up.",
+    "Older turns are compacted after the reply that reaches any of these.",
   ]);
 });
 
@@ -52,9 +52,9 @@ test("the fullest limit counts in whole percents that stop at a hundred", async 
 test("a thread that doesn't compact counts only its messages, and with compaction off there is nothing to count", async () => {
   const { contextLimits, contextPercent, contextRule } = await import("../../src/browser/chat/context_use.tsx");
   const trim = { ...USE, mode: "trim" as const };
-  expect([contextLimits(trim), contextPercent(trim), contextRule(trim)]).toEqual([[{ name: "Messages", value: "52k of 108k tokens", fraction: 52_300 / 108_000 }], 48, "Older turns are archived only when the messages fill up."]);
+  expect([contextLimits(trim), contextPercent(trim), contextRule(trim)]).toEqual([[{ name: "Messages", value: "52k of 108k tokens", fraction: 52_300 / 108_000 }], 48, "Older turns are compacted only when the messages fill up."]);
   const off = { ...USE, mode: "off" as const };
-  expect([contextLimits(off), contextPercent(off), contextRule(off)]).toEqual([[], undefined, "Compaction is off in the configuration, so older turns are never archived on their own."]);
+  expect([contextLimits(off), contextPercent(off), contextRule(off)]).toEqual([[], undefined, "Compaction is off in the configuration, so older turns are never compacted on their own."]);
 });
 
 test("the chip shows how full the open thread's context is and opens the details, asks again when the thread, its last message or the connection changes and after a reply, and hides another thread's answer", async () => {
@@ -70,7 +70,7 @@ test("the chip shows how full the open thread's context is and opens the details
   await settle();
   const chip = () => view.host.querySelector<HTMLButtonElement>("button");
   const shown = () => [chip()?.textContent, chip()?.title, chip()?.querySelector<HTMLElement>(".budget-chip-bar span")?.style.width];
-  expect([asked(since), ...shown()]).toEqual([1, "Context 54%", "54% of the way to archiving older turns", "54%"]);
+  expect([asked(since), ...shown()]).toEqual([1, "Context 54%", "54% of the way to compacting older turns", "54%"]);
   await click(chip());
   expect(opened).toBe(1);
 
@@ -114,7 +114,7 @@ test("the details list each limit with its bar, leave the bar empty for a count 
   const view = await mount(<ContextLimits state={await chrome()} />);
   await settle();
   const rows = () => [...view.host.querySelectorAll(".context-limit")].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent, row.querySelector<HTMLElement>(".budget-chip-bar span")?.style.width]);
-  expect([view.host.querySelector("p")?.textContent, rows()]).toEqual(["Older turns are archived after the reply that reaches any of these. Not before 4 turns, unless the messages fill up.", [
+  expect([view.host.querySelector("p")?.textContent, rows()]).toEqual(["Older turns are compacted after the reply that reaches any of these. Not before 4 turns, unless the messages fill up.", [
     ["Turns", "12 of 40", "30%"],
     ["Everything sent last time", "? of 150k tokens", "0%"],
     ["Messages", "52k of 108k tokens", "48%"],
@@ -123,5 +123,5 @@ test("the details list each limit with its bar, leave the bar empty for a count 
   answering = { ...USE, mode: "off" };
   await view.update(<ContextLimits state={await chrome({ threads: [{ ...HOME, last_active: "2026-11-28T10:00:00Z" }] })} />);
   await settle();
-  expect([view.host.querySelector("p")?.textContent, view.host.querySelector("dl")]).toEqual(["Compaction is off in the configuration, so older turns are never archived on their own.", null]);
+  expect([view.host.querySelector("p")?.textContent, view.host.querySelector("dl")]).toEqual(["Compaction is off in the configuration, so older turns are never compacted on their own.", null]);
 });
