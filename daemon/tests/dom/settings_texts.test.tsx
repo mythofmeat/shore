@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
 import { useApp } from "./app.ts";
-import { acting, button, click, mount } from "./dom.ts";
+import { acting, button, click, mount, type } from "./dom.ts";
 
 const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
 const entry = (name: string, owner: string, extra: Record<string, unknown> = {}) => ({
-  name, place: `Where ${name} goes.`, owner, required: false, wording: `${name} wording`, shipped: `${name} wording`, file: null, error: null, values: [], changed: false, previous: null, ...extra,
+  name, place: `Where ${name} goes.`, group: "Messages", owner, required: false, wording: `${name} wording`, shipped: `${name} wording`, file: null, error: null, values: [], changed: false, previous: null, ...extra,
 });
 
 const TEXTS = [
@@ -73,7 +73,7 @@ describe("the texts page", () => {
     });
     expect(sections(view.host)).toEqual([
       ["Changed in an update", ["wake · Shore’s wording · changed in an update", "wake_turn · Shore’s wording · new in an update"]],
-      ["Texts", ["time · Your wording"]],
+      ["Messages", ["time · Your wording"]],
     ]);
     expect(rows(view.host)[0]?.[1]).toEqual([["Where", "Where wake goes."], ["In use", "Wake, please."], ["Shore’s before", "Wake up."]]);
     expect(view.host.querySelector("section .settings-description")?.textContent).toBe("2 of Shore’s texts in use are new or reworded since you last marked them seen.");
@@ -81,12 +81,36 @@ describe("the texts page", () => {
     await click(button(view.host, "Mark as seen"));
     await settle();
     expect(app.sent(before).map((request) => request["name"])).toEqual(["texts_seen", "texts"]);
-    expect(sections(view.host)).toEqual([["Texts", ["time · Your wording", "wake · Shore’s wording", "wake_turn · Shore’s wording"]]]);
+    expect(sections(view.host)).toEqual([["Messages", ["time · Your wording", "wake · Shore’s wording", "wake_turn · Shore’s wording"]]]);
     expect([...view.host.querySelectorAll("button")].map((item) => item.textContent)).not.toContain("Mark as seen");
   });
 
   test("one changed text is counted as one", async () => {
     const view = await page("ada", () => ({ texts: [entry("wake", "shore", { changed: true, previous: "Wake up." })] }));
     expect(view.host.textContent).toContain("1 of Shore’s texts in use is new or reworded since you last marked them seen.");
+  });
+
+  test("texts are grouped by where they are used, and a search finds them by name, place, group or words", async () => {
+    const texts = [
+      entry("time", "shore", { group: "Messages" }), entry("status", "shore", { group: "Messages", place: "At the start of a message, with the user's statuses." }),
+      entry("wake_opener", "shore", { group: "Wakes", wording: "You woke up." }), entry("guide_wakes", "yours", { group: "The guide", shipped: "How wakes work." }),
+      entry("cli_identity", "cli", { group: "Written by the Claude CLI" }),
+    ];
+    const view = await page("ada", () => ({ texts }));
+    const sections = () => [...view.host.querySelectorAll("section")].map((section) => [section.querySelector("h2")?.textContent, section.querySelector(".settings-description")?.textContent, [...section.querySelectorAll("summary .mono")].map((name) => name.textContent)]);
+    expect(sections()).toEqual([
+      ["Messages", "2 texts", ["time", "status"]], ["Wakes", "1 text", ["wake_opener"]], ["The guide", "1 text", ["guide_wakes"]], ["Written by the Claude CLI", "1 text", ["cli_identity"]],
+    ]);
+    const search = view.host.querySelector<HTMLInputElement>("input[aria-label='Find a text']");
+    const find = async (words: string) => { await type(search, words); return sections().map(([title, , names]) => [title, names]); };
+    expect(await find("  WAKE ")).toEqual([["Wakes", ["wake_opener"]], ["The guide", ["guide_wakes"]]]);
+    expect(await find("statuses")).toEqual([["Messages", ["status"]]]);
+    expect(await find("woke up")).toEqual([["Wakes", ["wake_opener"]]]);
+    expect(await find("how wakes work")).toEqual([["The guide", ["guide_wakes"]]]);
+    expect(await find("claude cli")).toEqual([["Written by the Claude CLI", ["cli_identity"]]]);
+    expect(await find("nothing like this")).toEqual([]);
+    expect(view.host.querySelector(".settings-empty")?.textContent).toBe("No texts match.");
+    const empty = await page("ada", () => ({ texts: [] }));
+    expect(empty.host.querySelector(".settings-empty")?.textContent).toBe("No texts.");
   });
 });

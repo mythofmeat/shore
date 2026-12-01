@@ -29,10 +29,10 @@ async function saveThreadSettings(thread: ThreadView, values: { label: string; p
 }
 
 function SavedPinsField({ prompt }: { prompt: OperationState<"thread_prompt"> }) {
-  if (prompt.error !== "") return <p className="form-hint">The saved pins couldn’t be checked: {prompt.error}</p>;
-  if (prompt.data === undefined) return <p className="form-hint">Checking the saved pins…</p>;
+  if (prompt.error !== "") return <p className="form-hint">The saved prompt files couldn’t be checked: {prompt.error}</p>;
+  if (prompt.data === undefined) return <p className="form-hint">Checking the saved prompt files…</p>;
   if (prompt.data.pins.length === 0) return null;
-  return <div className="field"><span>Saved pins, as the next message sends them</span><SavedPins pins={prompt.data.pins} /></div>;
+  return <div className="field"><span>Saved prompt files, as the next message sends them</span><SavedPins pins={prompt.data.pins} /></div>;
 }
 
 function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
@@ -53,7 +53,7 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
     <p className="form-hint">Leave empty to show the thread’s name, “{thread.id}”.</p>
     {thread.home || !prompted ? null : <label className="field"><span>Purpose <span className="muted">(optional)</span></span><textarea className="input textarea" rows={2} value={purpose} onChange={(event) => setPurpose(event.target.value)} /></label>}
     {prompted ? <>
-      <PinsField value={pins} change={setPins} note="optional" hint={`The character sees ${thread.home ? "these pins" : "the purpose and these pins"} in this thread’s prompt. One per line: a workspace path or [[link]], or a shell command after a ! whose output is shown instead.`}>
+      <PinsField value={pins} change={setPins} note="optional" hint={`The character sees ${thread.home ? "these files" : "the purpose and these files"} in this thread’s prompt. One per line: a workspace path or [[link]], or a shell command after a ! whose output is shown instead.`}>
         <button type="button" className="button" disabled={prompt.data === undefined} onClick={() => setViewing(true)}>View prompt…</button>
       </PinsField>
       <SavedPinsField prompt={prompt} />
@@ -63,8 +63,8 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
       <button type="button" className="button thread-model" aria-label={`Model: ${model ?? `${character}’s default`}. Change model`} onClick={() => setPicking(true)}><span className="mono">{model === null ? `${character}’s default` : shortModel(model)}</span></button>
     </div>
     {thread.wakes === true ? null : <WhenLongField compaction={compaction} setCompaction={setCompaction} />}
-    <label className="check"><input type="checkbox" checked={locked} onChange={(event) => setLocked(event.target.checked)} />Lock the label, purpose and pins</label>
-    <p className="form-hint">Only you can change a locked thread’s label, purpose and pins. {character} can still edit the pinned files themselves.</p>
+    <label className="check"><input type="checkbox" checked={locked} onChange={(event) => setLocked(event.target.checked)} />Lock the label, purpose and prompt files</label>
+    <p className="form-hint">Only you can change a locked thread’s label, purpose and prompt files. {character} can still edit the files themselves.</p>
     {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "thread", id: thread.id }} scopes={false} current={model} pick={setModel} /> : null}
     {viewing && prompt.data !== undefined ? <ThreadPromptDialog thread={thread} label={threadLabel(thread)} view={prompt.data} replying={conversation.activeIn({ character: state.character, thread: thread.id })} close={() => setViewing(false)} refresh={async () => {
       await workspace.actions.run("thread_prompt_refresh", { name: thread.id });

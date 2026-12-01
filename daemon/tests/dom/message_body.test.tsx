@@ -141,24 +141,24 @@ async function chatLog(output: string) {
 const copies = (root: ParentNode) => [...root.querySelectorAll(".message-copy")].map((copy) => [copy.className, copy.textContent]);
 const actions = (root: ParentNode) => [...root.querySelectorAll<HTMLButtonElement>(".message-copy-action")].map((action) => [action.getAttribute("aria-label"), action.disabled]);
 
-test("a chat log a tool found says which segment each message is in, and a segment can be left out of history search and put back from there", async () => {
+test("a chat log a tool found says which segment each message is in, and a segment can be left out of search and put back from there", async () => {
   const daemon = segments({ m_42: [{ thread: "story", segment: 3, excluded: false }, { thread: "side", segment: null, excluded: false }], m_43: [{ thread: "story", segment: 4, excluded: true }] });
   const view = await chatLog(LOG);
   expect(daemon.asked).toEqual([{ action: "find", msg_ids: ["m_42", "m_43"] }]);
   const [first, second, third, fourth] = LOG.split("\n");
-  expect(view.log()?.textContent).toBe(`${String(first)}story segment 3Excludeside, not archived\n${String(second)}story segment 4, excludedInclude\n${String(third)}story segment 3Excludeside, not archived\n${String(fourth)}`);
-  expect(copies(view.host).slice(0, 3)).toEqual([["message-copy", "story segment 3Exclude"], ["message-copy", "side, not archived"], ["message-copy excluded", "story segment 4, excludedInclude"]]);
-  expect(actions(view.host)).toEqual([["Exclude story segment 3 from history search", false], ["Include story segment 4 in history search", false], ["Exclude story segment 3 from history search", false]]);
+  expect(view.log()?.textContent).toBe(`${String(first)}story segment 3Excludeside, not compacted\n${String(second)}story segment 4, excludedInclude\n${String(third)}story segment 3Excludeside, not compacted\n${String(fourth)}`);
+  expect(copies(view.host).slice(0, 3)).toEqual([["message-copy", "story segment 3Exclude"], ["message-copy", "side, not compacted"], ["message-copy excluded", "story segment 4, excludedInclude"]]);
+  expect(actions(view.host)).toEqual([["Exclude story segment 3 from search", false], ["Include story segment 4 in search", false], ["Exclude story segment 3 from search", false]]);
 
   daemon.hold();
-  await click(button(view.host, "Exclude story segment 3 from history search"));
+  await click(button(view.host, "Exclude story segment 3 from search"));
   expect(daemon.asked.at(-1)).toEqual({ action: "exclude", index: 3, thread: "story" });
   expect(actions(view.host).map(([, disabled]) => disabled)).toEqual([true, true, true]);
   await daemon.release();
   expect(daemon.asked.at(-1)).toEqual({ action: "find", msg_ids: ["m_42", "m_43"] });
-  expect([copies(view.host)[0], actions(view.host)[0]]).toEqual([["message-copy excluded", "story segment 3, excludedInclude"], ["Include story segment 3 in history search", false]]);
+  expect([copies(view.host)[0], actions(view.host)[0]]).toEqual([["message-copy excluded", "story segment 3, excludedInclude"], ["Include story segment 3 in search", false]]);
 
-  await click(button(view.host, "Include story segment 4 in history search"));
+  await click(button(view.host, "Include story segment 4 in search"));
   await daemon.release();
   expect(daemon.asked.at(-2)).toEqual({ action: "include", index: 4, thread: "story" });
   expect(copies(view.host)[2]).toEqual(["message-copy", "story segment 4Exclude"]);

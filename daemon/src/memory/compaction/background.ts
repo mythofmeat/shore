@@ -61,7 +61,7 @@ export function handleCompactionOutcome(
   );
   notify(
     `Shore - ${character}`,
-    `Conversation archived (${String(outcome.compactedTurns)} turn${outcome.compactedTurns === 1 ? "" : "s"})`,
+    `Conversation compacted (${String(outcome.compactedTurns)} turn${outcome.compactedTurns === 1 ? "" : "s"})`,
   );
   return { kind: "completed", retained: outcome.retainedTurns };
 }

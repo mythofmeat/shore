@@ -201,7 +201,7 @@ pub(crate) async fn export_to(
     .await?;
     let transfer = data
         .transfer
-        .ok_or("the daemon kept the archive instead of offering it for download")?;
+        .ok_or("the daemon kept the export instead of offering it for download")?;
     let bytes = download(conn, &transfer, data.bytes, target).await?;
     if let Some(fields) = raw.as_object_mut() {
         _ = fields.remove("transfer");
@@ -217,7 +217,7 @@ async fn download(
     total: usize,
     target: &Path,
 ) -> Result<usize, Failure> {
-    let directory = target.parent().ok_or("the archive path has no directory")?;
+    let directory = target.parent().ok_or("the export path has no directory")?;
     let file = fetch(conn, transfer, total, directory).await?;
     let bytes = usize::try_from(file.as_file().metadata()?.len())?;
     _ = file
@@ -241,7 +241,7 @@ async fn fetch(
         })
         .await?;
     if received != total {
-        return Err(format!("the daemon sent {received} of the archive's {total} bytes").into());
+        return Err(format!("the daemon sent {received} of the export's {total} bytes").into());
     }
     file.as_file().sync_all()?;
     Ok(file)

@@ -769,8 +769,8 @@ describe("stamping and storing attempts", () => {
         { content: "B", images: [], content_blocks: [{ type: "text", text: "B" }], timestamp: NOW, attempt: "at_b" },
       ] })]);
       expect(store.readSegment("ada", 0)[1]?.alternatives?.map((alternative) => alternative.attempt)).toEqual([undefined, "at_b"]);
-      expect(() => store.stampAttempt("ada", "m_nowhere", undefined, true, "at_x")).toThrow("no archived message m_nowhere in ada");
-      expect(() => store.stampAttempt("ada", "m_a", 2, false, "at_x")).toThrow("no attempt 3 on archived message m_a");
+      expect(() => store.stampAttempt("ada", "m_nowhere", undefined, true, "at_x")).toThrow("no message m_nowhere in ada's segments");
+      expect(() => store.stampAttempt("ada", "m_a", 2, false, "at_x")).toThrow("no attempt 3 on message m_a in a segment");
       expect(store.stampAttempt("ada", "m_a", 0, false, "at_a")).toBe("at_a");
       expect(store.stampAttempt("ada", "m_a", 0, false, "at_again")).toBe("at_a");
       expect(store.stampAttempt("ada", "m_a", 1, true, "at_other")).toBe("at_b");

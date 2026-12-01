@@ -109,7 +109,7 @@ fn a_download_that_comes_up_short_is_refused_and_leaves_no_file() {
     assert!(!exported.status.success(), "{exported:?}");
     assert!(
         String::from_utf8_lossy(&exported.stderr).contains(&format!(
-            "the daemon sent 5 of the archive's {} bytes",
+            "the daemon sent 5 of the export's {} bytes",
             ARCHIVE.len()
         )),
         "{exported:?}"

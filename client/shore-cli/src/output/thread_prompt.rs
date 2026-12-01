@@ -22,14 +22,14 @@ fn pin_state(pin: &ThreadPinStatus) -> (String, Tone) {
         PinShown::Whole => (size(pin.bytes), Tone::Plain),
         PinShown::Cut => (
             format!(
-                "{}, cut: past what a thread's pins can take together",
+                "{}, cut: past what a thread's prompt files can take together",
                 size(pin.bytes)
             ),
             Tone::Warn,
         ),
         PinShown::LeftOut => (
             format!(
-                "{}, left out: past what a thread's pins can take together",
+                "{}, left out: past what a thread's prompt files can take together",
                 size(pin.bytes)
             ),
             Tone::Bad,
@@ -64,7 +64,7 @@ pub(crate) fn write<W: Write>(out: &mut W, view: &ThreadPromptView) {
         return;
     }
     blank(out);
-    section(out, "pins", None);
+    section(out, "prompt files", None);
     let mut rows = Rows::new();
     for pin in &view.pins {
         let (state, tone) = pin_state(pin);

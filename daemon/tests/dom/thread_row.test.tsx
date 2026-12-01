@@ -71,7 +71,7 @@ test("a row shows unread messages, a lock, an unsent message, and a reply or an 
   await quiet.unmount();
   const one = await row({ unread: 1, drafted: true, thread: { ...SIDE, locked: true } });
   expect([one.item()?.classList.contains("unread"), one.item()?.querySelector(".sidebar-unread [aria-hidden]")?.textContent]).toEqual([true, "1"]);
-  expect(one.item()?.querySelector(".sidebar-locked")?.outerHTML).toBe(`<span class="sidebar-locked" title="Locked: only you change its label, purpose and pins">${await icon("lock", 12)}<span class="sr-only">(locked)</span></span>`);
+  expect(one.item()?.querySelector(".sidebar-locked")?.outerHTML).toBe(`<span class="sidebar-locked" title="Locked: only you change its label, purpose and prompt files">${await icon("lock", 12)}<span class="sr-only">(locked)</span></span>`);
   expect(one.item()?.querySelector(".sidebar-draft")?.outerHTML).toBe(`<span class="sidebar-draft" title="An unsent message in this tab">${await icon("edit", 12)}<span class="sr-only">(unsent message)</span></span>`);
   await one.unmount();
   const replying = await row({ replying: true });

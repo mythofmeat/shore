@@ -70,7 +70,7 @@ describe("a turn with five tool calls counts as one turn", () => {
     };
     const notices: string[] = [];
     await runCompaction("ada", { config, notify: (_title, body) => notices.push(body) });
-    expect(notices).toEqual(["Conversation archived (1 turn)"]);
+    expect(notices).toEqual(["Conversation compacted (1 turn)"]);
     expect(await listed(data)).toEqual([1]);
   });
 });

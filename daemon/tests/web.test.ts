@@ -24,10 +24,10 @@ import { outcomeOf } from "./support/outcome.ts";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile, chmod, symlink } from "node:fs/promises";
 import { dirname, join, basename } from "node:path";
 import { WebRecovery, sessionDigest, type WebRecoveryOptions } from "../src/web/recovery.ts";
-import { ArchiveTransferError, ArchiveTransfers, type ArchiveTransferLimits } from "../src/web/archives.ts";
+import { ArchiveTransferError, ArchiveTransfers } from "../src/web/archives.ts";
+import { archiveFixture, exportOutput, owner, upload } from "./support/archive_transfers.ts";
 import { ArchiveSpool } from "../src/commands/archive_spool.ts";
 import { type WebArchiveInfo } from "../src/protocol/WebArchiveInfo.ts";
-import { parseOperationInput } from "../src/operations/contracts.ts";
 import { validWebArchiveInfo, validWebArchiveList } from "../src/web/contracts.ts";
 import { findSentPicture, sentPicturesDir } from "../src/storage/sent_pictures.ts";
 import { sizedImage } from "./support/sized_image.ts";
@@ -435,58 +435,8 @@ test("changing the origin invalidates old credentials and transfers before servi
   expect(c.sessions.read(signed.request)).toBeUndefined();
 });
 
-type CommandRoute = Extract<RoutedMessage, { kind: "command" }>;
-
-function owner() {
-  const controller = new AbortController();
-  const session: WebSession = { id: crypto.randomUUID(), name: "Browser", createdAt: Date.now(), lastUsedAt: Date.now(), expiresAt: Date.now() + 60_000, signal: controller.signal };
-  return { session, controller };
-}
-
-function exportOutput(route: CommandRoute): string {
-  const { output } = parseOperationInput("export_character", route.cmd.args);
-  if (output === undefined) throw new Error("Browser exports name their archive file");
-  return output;
-}
-
-function upload(body: NonNullable<RequestInit["body"]> = "archive bytes", headers: Record<string, string> = {}, signal?: AbortSignal): Request {
-  return new Request("http://localhost/api/archives", { method: "POST", body, headers: { "content-type": "application/octet-stream", "x-shore-filename": "ada.tar.gz", ...headers }, ...(signal === undefined ? {} : { signal }) });
-}
-
-async function archiveFixture(limits: Partial<ArchiveTransferLimits> = {}, singleCharacter = false) {
-  const server = new Server({
-    handshake: { hello: async () => ({ characters: singleCharacter ? [{ name: "ada" }] : [] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter, selectedThread: null, revision: 0 }), select: async (character) => ({ character, thread: null }) },
-  });
-  const commands: CommandRoute[] = [];
-  let count = 0;
-  const routing = (async () => { for await (const route of server.routes()) if (route.kind === "command") { commands.push(route); count += 1; } })();
-  const transfers = new ArchiveTransfers(server, () => true, limits);
-  cleanups.push(async () => { await transfers.close(); server.stop(); await routing; });
-  const next = async () => { await until(() => commands.length > 0, "the archive transfer to settle"); const command = commands.shift(); if (command === undefined) throw new Error("Missing archive command"); return command; };
-  const finish = async (route: CommandRoute, scenario = "completed", contents: Uint8Array = new TextEncoder().encode("download archive")) => {
-    const name = route.cmd.name;
-    let data: unknown;
-    if (name === "export_character") {
-      const output = exportOutput(route);
-      await writeFile(output, contents);
-      data = { character: parseOperationInput(name, route.cmd.args).character, archive: output, bytes: contents.length, live: true, call_diagnostics: "included", external_memory: "rebuild_from_archived_segments" };
-    } else if (name === "import_character") {
-      const args = parseOperationInput(name, route.cmd.args);
-      data = { character: "ada", archive: args.archive, imported: true, external_memory: "queued_for_rebuild_when_retain_is_enabled" };
-    } else throw new Error(`Unexpected command ${name}`);
-    const rid = route.meta.rid;
-    if (rid === null) throw new Error("Missing archive request ID");
-    const send = (message: Parameters<typeof server.sessionRouter.sendToSession>[1]) => server.sessionRouter.sendToSession(route.meta.session.sessionId, message);
-    await send({ type: "command_output", rid: "unrelated", name, data: {} });
-    if (scenario !== "missing") await send({ type: "command_output", rid, name: scenario === "wrong-name" ? "status" : name, data: scenario === "invalid" ? {} : data });
-    if (scenario === "duplicate") await send({ type: "command_output", rid, name, data });
-    await send({ type: "request_finished", rid, outcome: scenario === "failed" ? "failed" : scenario === "cancelled" ? "cancelled" : "completed", ...(scenario === "failed" ? { error: { code: "invalid_request" as const, message: "Refusing to overwrite existing character" } } : {}) });
-  };
-  return { server, transfers, next, finish, count: () => count };
-}
-
 test("a transfer is gone for its owner the moment their sign-in ends", async () => {
-  const f = await archiveFixture(); const a = owner();
+  const f = await archiveFixture(cleanups); const a = owner();
   const info = f.transfers.export(a.session, "ada");
   const route = await f.next(); await f.finish(route);
   await until(() => f.transfers.get(a.session, info.id).downloadable, "the archive transfer to settle");
@@ -497,14 +447,14 @@ test("a transfer is gone for its owner the moment their sign-in ends", async () 
       return e instanceof ArchiveTransferError ? [e.status, e.message] : e;
     }
   };
-  expect(missing(owner().session)).toEqual([404, "Archive transfer is missing or expired"]);
+  expect(missing(owner().session)).toEqual([404, "The transfer is missing or expired"]);
   a.controller.abort();
-  expect(missing(a.session)).toEqual([404, "Archive transfer is missing or expired"]);
+  expect(missing(a.session)).toEqual([404, "The transfer is missing or expired"]);
   expect(f.transfers.list(a.session).archives).toEqual([]);
 });
 
 test("download refuses substituted links and changed files and releases its download claim", async () => {
-  const f = await archiveFixture(); const a = owner();
+  const f = await archiveFixture(cleanups); const a = owner();
   const info = f.transfers.export(a.session, "ada");
   const route = await f.next(); await f.finish(route);
   await until(() => f.transfers.get(a.session, info.id).downloadable, "the archive transfer to settle");
@@ -513,24 +463,24 @@ test("download refuses substituted links and changed files and releases its down
   await rm(path); await symlink(target, path);
   expect(await outcomeOf(f.transfers.download(a.session, info.id, upload()))).toThrow();
   await rm(path); await writeFile(path, "changed");
-  expect(await outcomeOf(f.transfers.download(a.session, info.id, upload()))).toThrow("Archive changed");
+  expect(await outcomeOf(f.transfers.download(a.session, info.id, upload()))).toThrow("The export changed");
   await writeFile(path, "download archive"); await chmod(path, 0o600);
   expect(await (await f.transfers.download(a.session, info.id, upload())).text()).toBe("download archive");
 });
 
 test("uploads enforce declared and streamed byte limits, valid filenames, content type and nonempty complete bodies", async () => {
-  const f = await archiveFixture({ uploadBytes: 16 }); const a = owner();
+  const f = await archiveFixture(cleanups, { uploadBytes: 16 }); const a = owner();
   for (const request of [upload("", {}), upload("short", { "content-length": "10" }), upload("x", { "content-type": "text/plain" }), upload("x", { "x-shore-filename": "%ZZ" }), upload("x", { "x-shore-filename": "%00bad" })]) {
     expect(await outcomeOf(f.transfers.upload(a.session, request))).toThrow();
   }
-  expect(await outcomeOf(f.transfers.upload(a.session, upload("x", { "content-length": "17" })))).toThrow("size limit");
-  expect(await outcomeOf(f.transfers.upload(a.session, upload(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(10)); controller.enqueue(new Uint8Array(7)); controller.close(); } }))))).toThrow("size limit");
+  expect(await outcomeOf(f.transfers.upload(a.session, upload("x", { "content-length": "17" })))).toThrow("bigger than an upload can be");
+  expect(await outcomeOf(f.transfers.upload(a.session, upload(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(10)); controller.enqueue(new Uint8Array(7)); controller.close(); } }))))).toThrow("bigger than an upload can be");
   await until(() => f.transfers.list(a.session).archives.length === 0, "the archive transfer to settle");
   expect(f.server.sessionRouter.sessions()).toHaveLength(0);
 });
 
 test("HTTP archive endpoints authenticate and enforce origin before attaching a bounded worker alongside a browser", async () => {
-  const f = await archiveFixture();
+  const f = await archiveFixture(cleanups);
   const web = startWebServer({ server: f.server, dataDir: signedInData(), config: { ...defaultWebConfig(), enabled: true, bind_addr: "127.0.0.1:0", max_connections: 1 }, archiveLimits: { uploadBytes: 8192 } });
   cleanups.push(() => web.stop()); web.activate();
   const post = (path: string, cookie = "", body: NonNullable<RequestInit["body"]> = "{}", headers: Record<string, string> = {}) => fetch(`${web.origin}/api${path}`, { method: "POST", body, headers: { cookie, origin: web.origin, "content-type": "application/json", ...headers } });
@@ -577,7 +527,7 @@ test("a refusal's code follows its status: signed out, not found and too many ha
 });
 
 test("an archive goes the whole way over HTTP: exported, downloaded, removed, with exact refusals for what it can't do", async () => {
-  const f = await archiveFixture();
+  const f = await archiveFixture(cleanups);
   const web = startWebServer({ server: f.server, dataDir: signedInData(), config: { ...defaultWebConfig(), enabled: true, bind_addr: "127.0.0.1:0" }, archiveLimits: { uploadBytes: 8192 } });
   cleanups.push(() => web.stop()); web.activate();
   const post = (path: string, cookie: string, body: NonNullable<RequestInit["body"]> = "{}", headers: Record<string, string> = {}) => fetch(`${web.origin}/api${path}`, { method: "POST", body, headers: { cookie, origin: web.origin, "content-type": "application/json", ...headers } });
@@ -594,16 +544,16 @@ test("an archive goes the whole way over HTTP: exported, downloaded, removed, wi
   const removed = await post(`/archives/${uploaded.id}/remove`, cookie);
   expect([removed.status, await removed.text()]).toEqual([204, ""]);
   const refusals: [Response, number, string, string][] = [
-    [await post(`/archives/${uploaded.id}/status`, cookie), 404, "not_found", "Archive transfer is missing or expired"],
-    [await post(`/archives/${uploaded.id}/sideways`, cookie), 404, "not_found", "Unknown archive transfer endpoint"],
-    [await post("/archives", cookie, "x".repeat(8193), { "content-type": "application/octet-stream" }), 413, "invalid_request", "Archive exceeds the upload size limit"],
+    [await post(`/archives/${uploaded.id}/status`, cookie), 404, "not_found", "The transfer is missing or expired"],
+    [await post(`/archives/${uploaded.id}/sideways`, cookie), 404, "not_found", "Unknown export or import endpoint"],
+    [await post("/archives", cookie, "x".repeat(8193), { "content-type": "application/octet-stream" }), 413, "invalid_request", "The file is bigger than an upload can be"],
     [await post("/archives/export", cookie, JSON.stringify({ character: "x".repeat(5000) })), 413, "invalid_request", "Request body is too large"],
   ];
   for (const [answer, status, problemCode, message] of refusals) expect([answer.status, await answer.json()]).toEqual([status, { code: problemCode, message }]);
   const broken = spyOn(ArchiveTransfers.prototype, "list").mockImplementation(() => { throw new Error("the records are gone"); });
   try {
     const failed = await post("/archives/list", cookie);
-    expect([failed.status, await failed.json()]).toEqual([400, { code: "invalid_request", message: "Archive transfer could not be completed" }]);
+    expect([failed.status, await failed.json()]).toEqual([400, { code: "invalid_request", message: "The export or import could not be completed" }]);
   } finally { broken.mockRestore(); }
 });
 
@@ -654,6 +604,25 @@ test("a listener that fails to start lets go of its port, its stored sign-ins an
   await again.stop(true);
 });
 
+test("a listener that fails to start closes the recovery store it opened and frees its port, and no sign-in it took back runs out later on the closed store", async () => {
+  const recovery = await recoveryOptions();
+  const port = await freePort();
+  const first = recoveringServer(recovery, port, 300);
+  const { code } = await (await fetch(`${first.web.origin}/api/login-code`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` } })).json() as WebLoginCode;
+  expect((await first.post("/login", "", JSON.stringify({ code }))).status).toBe(200);
+  await first.web.stop(); first.swp.stop();
+  const restoring = spyOn(ArchiveTransfers.prototype, "restore").mockImplementation(() => { throw new Error("the archive records are unreadable"); });
+  const closing = spyOn(WebRecovery.prototype, "close");
+  try {
+    expect(() => recoveringServer(recovery, port, 300)).toThrow("the archive records are unreadable");
+    expect(closing).toHaveBeenCalledTimes(1);
+  } finally { restoring.mockRestore(); closing.mockRestore(); }
+  await Bun.sleep(400);
+  const again = Bun.serve({ port, hostname: "127.0.0.1", fetch: () => new Response("free") });
+  expect(await (await fetch(`http://127.0.0.1:${String(port)}/`)).text()).toBe("free");
+  await again.stop(true);
+});
+
 test("a sign-in store names its cookie after its origin, secures it for HTTPS, and keeps from before only what fits, is well formed and hasn't run out", async () => {
   const named = (url: string) => `shore_web_${createHash("sha256").update(url).digest("hex").slice(0, 12)}`;
   const plain = new WebSessions("http://127.0.0.1:7430", 4, 60_000);
@@ -677,7 +646,7 @@ test("a sign-in store names its cookie after its origin, secures it for HTTPS, a
 });
 
 test("an archive whose outcome the daemon can't vouch for says so, and one the daemon refused says why", async () => {
-  const f = await archiveFixture(); const a = owner();
+  const f = await archiveFixture(cleanups); const a = owner();
   const outcomes: [string, string, string][] = [];
   for (const scenario of ["failed", "cancelled", "missing", "duplicate", "wrong-name"]) {
     const info = await f.transfers.upload(a.session, upload());
@@ -690,10 +659,10 @@ test("an archive whose outcome the daemon can't vouch for says so, and one the d
   }
   expect(outcomes).toEqual([
     ["failed", "failed", "Refusing to overwrite existing character"],
-    ["cancelled", "uncertain", "Archive outcome could not be confirmed; inspect the character list before trying again"],
-    ["missing", "uncertain", "Archive outcome could not be confirmed; inspect the character list before trying again"],
-    ["duplicate", "uncertain", "Unexpected archive response"],
-    ["wrong-name", "uncertain", "Unexpected archive response"],
+    ["cancelled", "uncertain", "The outcome could not be confirmed; look at the character list before trying again"],
+    ["missing", "uncertain", "The outcome could not be confirmed; look at the character list before trying again"],
+    ["duplicate", "uncertain", "Unexpected export or import response"],
+    ["wrong-name", "uncertain", "Unexpected export or import response"],
   ]);
 });
 
@@ -1331,7 +1300,7 @@ describe("a request that fails inside the daemon", () => {
       await fetch(`${f.web.address}/api/transfers/${crypto.randomUUID()}`, { headers: { authorization: `Bearer ${TOKEN}` } }),
       await fetch(`${f.web.address}/api/transfers`, { method: "POST", body: "x", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/octet-stream" } }),
     ];
-    for (const answer of transfers) expect([answer.status, await answer.json()]).toEqual([503, { code: "unavailable", message: "This daemon keeps no archive transfers" }]);
+    for (const answer of transfers) expect([answer.status, await answer.json()]).toEqual([503, { code: "unavailable", message: "This daemon keeps no export or import transfers" }]);
   });
 });
 
@@ -1404,7 +1373,11 @@ describe("stopping the web listener", () => {
     const rid = crypto.randomUUID();
     browser.send({ type: "message", rid, text: "hello" });
     await untilAsync(async () => ((await (await listener.post("/requests/list", cookie)).json()) as { requests: unknown[] }).requests.length === 1, "the request to be recorded");
-    await listener.web.stop(); listener.swp.stop();
+    const closing = spyOn(WebRecovery.prototype, "close");
+    try {
+      await listener.web.stop(); listener.swp.stop();
+      expect(closing).toHaveBeenCalledTimes(1);
+    } finally { closing.mockRestore(); }
     await Bun.sleep(1_000);
     const again = recoveringServer(recovery, port);
     cleanups.push(async () => { await again.web.stop(); again.swp.stop(); });

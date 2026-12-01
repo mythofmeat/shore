@@ -3,7 +3,6 @@ export const SETTINGS_PAGES = [
   { id: "characters", label: "Characters", group: "Chat" },
   { id: "appearance", label: "Appearance", group: "Chat" },
   { id: "keyboard", label: "Keyboard shortcuts", group: "Chat" },
-  { id: "texts", label: "Texts for the model", group: "Chat" },
   { id: "providers", label: "Providers", group: "Daemon" },
   { id: "usage", label: "Usage & budgets", group: "Daemon" },
   { id: "configuration", label: "Configuration", group: "Daemon" },
@@ -12,7 +11,8 @@ export const SETTINGS_PAGES = [
   { id: "diagnostics", label: "Diagnostics", group: "Advanced" },
   { id: "traces", label: "Traces & call log", group: "Advanced" },
   { id: "tools", label: "Tool runner", group: "Advanced" },
-  { id: "archives", label: "Character archives", group: "Advanced" },
+  { id: "texts", label: "Texts for the model", group: "Advanced" },
+  { id: "export", label: "Export and import", group: "Advanced" },
   { id: "debug", label: "Debug", group: "Advanced" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];

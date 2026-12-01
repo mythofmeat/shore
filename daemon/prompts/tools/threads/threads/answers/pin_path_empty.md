@@ -1,1 +1,1 @@
-a pinned file's path is empty
+a prompt file's path is empty
