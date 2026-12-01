@@ -142,6 +142,7 @@ test("unpinning the last pinned character, or pinning only ones that are gone, s
 
 test("the picker finds a character by name, moves with the arrow keys, and opens the one picked with Enter, closing first", async () => {
   pinning();
+  app.answer((request) => request["name"] === "switch_character" ? { character: "dee", changed: true } : undefined);
   const state = await chrome();
   const closed: string[] = [];
   const view = await picker(state, () => closed.push("closed"));
@@ -247,10 +248,11 @@ test("the row picked stays put when a character is added below it, and moves up 
 
 test("the picker starts on the first pinned character, and Enter opens it in the chat from wherever the page was", async () => {
   pinning();
+  app.answer((request) => request["name"] === "switch_character" ? { character: "eli", changed: true } : undefined);
   const { navigate } = await import("../../src/browser/app/route.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
-  navigate({ view: "settings", page: "usage" });
-  expect(location.hash).toBe("#settings/usage");
+  navigate({ view: "settings", page: "models" });
+  expect(location.hash).toBe("#settings/models");
   const view = await picker(await chrome());
   await view.pin("eli");
   expect(view.lit()).toEqual(["eli"]);
