@@ -42,7 +42,7 @@ function SubagentChip({ stream, openImage }: { stream: LiveTurn; openImage: Open
 
 function StreamingMessage({ stream, saved, character, state, openImage, mobile }: { stream: LiveTurn; saved: Message | undefined; character: string; state: WorkspaceSnapshot; openImage: OpenImage; mobile: boolean }) {
   const display = useDisplay();
-  const images = state.media.filter((image) => image.rid === stream.rid && image.subagent === null).flatMap((image) => {
+  const images = state.media.filter((image) => image.rid === stream.rid && (image.subagent ?? null) === null).flatMap((image) => {
     const source = mediaSource(image.previewData ?? image.data);
     return source === undefined ? [] : [{ source, caption: image.caption ?? image.path.split(/[\\/]/).at(-1) ?? "Image" }];
   });

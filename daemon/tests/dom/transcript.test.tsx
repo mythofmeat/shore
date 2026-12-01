@@ -379,6 +379,37 @@ test("after an earlier page fails to load, going back to the thread doesn't jump
   expect([view.ids(), node.size.top]).toEqual([["m_1", "m_2"], 119]);
 });
 
+const PNG = "iVBORw0KGgo=";
+
+async function showing(key: "images" | "subagent", value: string): Promise<void> {
+  const { display } = app.state();
+  const was = display.getSnapshot().values[key];
+  await acting(() => { display.change(key, value); });
+  app.restores.push(() => { display.change(key, was); });
+}
+
+test("a reply on its way shows the pictures sent for it, by caption or file name, and not those of other requests or its helpers, unless pictures are off", async () => {
+  await showing("images", "on");
+  const view = await transcript();
+  await history([message("m_1", "user")]);
+  await frame({ type: "stream_start", rid: "r_1", regen: false });
+  await frame({ type: "stream_chunk", rid: "r_1", text: "Here.", content_type: "text" });
+  const thumbs = () => {
+    const shown = view.host.querySelector(".message.streaming .message-body > .images");
+    return shown === null ? null : [...shown.querySelectorAll(".image-thumb")].map((thumb) => thumb.getAttribute("aria-label"));
+  };
+  expect(thumbs()).toBeNull();
+  await frame({ type: "send_image", rid: "r_1", path: "/shots/cat.png", data: PNG });
+  expect(thumbs()).toEqual(["Open cat.png"]);
+  await frame({ type: "send_image", rid: "r_1", path: "/shots/dog.png", caption: "a dog", data: PNG });
+  await frame({ type: "send_image", rid: "r_1", path: "/shots/bad.png", data: "not base64!" });
+  await frame({ type: "send_image", rid: "r_2", path: "/shots/elsewhere.png", data: PNG });
+  await frame({ type: "send_image", rid: "r_1", subagent: "scout", path: "/shots/scout.png", data: PNG });
+  expect(thumbs()).toEqual(["Open cat.png", "Open a dog"]);
+  await showing("images", "off");
+  expect(thumbs()).toBeNull();
+});
+
 test("a request in flight when the connection dropped is listed once the daemon says it is still running, until dismissed, and waiting for the daemon shows a spinner", async () => {
   const { conversation, workspace } = app.state();
   await acting(() => { void conversation.submit("message", { text: "lost" }).catch(() => undefined); });
