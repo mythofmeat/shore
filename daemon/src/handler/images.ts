@@ -10,6 +10,7 @@ import type { Texts } from "../texts/texts.ts";
 import { prepareImageBlock, reduceImage } from "../llm/prepare_images.ts";
 import { DEFAULT_IMAGE_SETTINGS, type ImageSettings } from "../llm/image_settings.ts";
 import { atomicWrite } from "../engine/atomic.ts";
+import { required } from "../util/required.ts";
 
 export interface ImageUpload {
   filename: string;
@@ -42,9 +43,7 @@ export function sniffMediaType(bytes: Uint8Array): string | undefined {
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "image/jpeg";
   if (startsWith(bytes, ascii("GIF87a")) || startsWith(bytes, ascii("GIF89a"))) return "image/gif";
-  if (startsWith(bytes, ascii("RIFF")) && bytes.length >= 12 && matchesAt(bytes, 8, ascii("WEBP"))) {
-    return "image/webp";
-  }
+  if (startsWith(bytes, ascii("RIFF")) && matchesAt(bytes, 8, ascii("WEBP"))) return "image/webp";
   return undefined;
 }
 
@@ -57,7 +56,6 @@ function startsWith(bytes: Uint8Array, prefix: readonly number[]): boolean {
 }
 
 function matchesAt(bytes: Uint8Array, offset: number, expected: readonly number[]): boolean {
-  if (bytes.length < offset + expected.length) return false;
   return expected.every((b, i) => bytes[offset + i] === b);
 }
 
@@ -195,10 +193,8 @@ async function saveModelCopy(original: string, bytes: Uint8Array, settings: Read
   if (mediaType === undefined) return 0;
   try {
     const reduced = await reduceImage({ type: "base64", media_type: mediaType, data: Buffer.from(bytes).toString("base64") }, settings);
-    const target = modelCopyPath(original, reduced.source.media_type);
-    if (target === undefined) return 0;
     const copy = Buffer.from(reduced.source.data, "base64");
-    await atomicWrite(target, copy);
+    await atomicWrite(required(modelCopyPath(original, reduced.source.media_type)), copy);
     return copy.byteLength;
   } catch (e) {
     shoreLog.warn(`shore: could not reduce ${original} for the model; it will be sent the way older attachments are: ${String(e)}`);

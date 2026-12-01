@@ -15,7 +15,7 @@ export interface DispatchRuntime {
 
   reloadGlobalConfig(): LoadedConfig | undefined;
 
-  setEffectiveConfig(character: string, config: LoadedConfig): Promise<void>;
+  setEffectiveConfig(character: string, config: LoadedConfig): void;
 
   reloadRuntimeConfig(config: LoadedConfig): void;
 
@@ -126,11 +126,11 @@ function afterChatModelChange(
   return invalidated(data, { cached_request: true });
 }
 
-async function afterConfigSet(
+function afterConfigSet(
   data: unknown,
   ctx: ConfigurationDispatchContext,
-): Promise<Record<string, unknown>> {
-  if (ctx.character !== undefined) await ctx.runtime.setEffectiveConfig(ctx.character, ctx.config);
+): Record<string, unknown> {
+  if (ctx.character !== undefined) ctx.runtime.setEffectiveConfig(ctx.character, ctx.config);
   ctx.runtime.reloadRuntimeConfig(ctx.config);
   return invalidated(data, { merged_character_configs: true });
 }
@@ -266,13 +266,11 @@ function afterThreadModelChange(
   ctx: DispatchContext,
 ): Record<string, unknown> | undefined {
   const pinned = isRecord(args) ? args["name"] : undefined;
-  if (typeof pinned !== "string") return undefined;
-
   const live =
     ctx.router.threadFor(ctx.sessionId) ?? ctx.runtime.homeThread(ctx.character);
   if (pinned !== live) return undefined;
 
-  ctx.runtime.refreshCachedRequest(ctx.character, "model_change", pinned);
+  ctx.runtime.refreshCachedRequest(ctx.character, "model_change", live);
   return invalidated(data, { cached_request: true });
 }
 
