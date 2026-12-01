@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, jest, setSystemTime, spyOn, te
 
 import type { UsageConfig } from "../src/ledger/budget.ts";
 import { budgetBlockFor } from "../src/ledger/gate.ts";
-import { calculateCost, PRICING_TTL_MS, type ModelPricing } from "../src/ledger/pricing.ts";
+import { calculateCost, catalogId, isAnthropicPricing, PRICING_TTL_MS, type ModelPricing } from "../src/ledger/pricing.ts";
 import { beginCallAttempt, closeLedgers, ledgerFor, recordingStream } from "../src/ledger/record.ts";
-import { setSubscriptionProviders, type Ledger, type RecordCall } from "../src/ledger/store.ts";
+import { Ledger, setSubscriptionProviders, type RecordCall } from "../src/ledger/store.ts";
 import { backfillLedgerCosts } from "../src/ledger/usage.ts";
 import { NANOGPT_MODELS_URL } from "../src/llm/providers/nanogpt_config.ts";
 import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
+import { shoreLog } from "../src/log.ts";
 import { required } from "../src/util/required.ts";
 import { collect } from "./support/stream.ts";
 import { freshLedger, type LedgerFixture } from "./support/ledger_fixture.ts";
@@ -496,6 +497,256 @@ describe("a paid call", () => {
       const landed = landCall(ledger, path);
       jest.advanceTimersByTime(MINUTE);
       expect(await landed).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("a model's catalog id", () => {
+  test("is NanoGPT's own id under nanogpt/, an OpenRouter or already namespaced id as it is, and any other under its provider", () => {
+    expect(catalogId("nanogpt", "vendor/model")).toBe("nanogpt/vendor/model");
+    expect(catalogId("openrouter", "qwen-plus")).toBe("qwen-plus");
+    expect(catalogId("deepseek", "vendor/model")).toBe("vendor/model");
+    expect(catalogId("deepseek", "deepseek-chat")).toBe("deepseek/deepseek-chat");
+  });
+
+  test("for Anthropic, drops a snapshot date and writes only the last dash between two digits as a dot", () => {
+    const ids = {
+      "claude-opus-4-6": "claude-opus-4.6",
+      "claude-opus-4-5-20251101": "claude-opus-4.5",
+      "claude-opus-5": "claude-opus-5",
+      "claude-opus-5-fast": "claude-opus-5-fast",
+      "claude-3-5-sonnet-4-6": "claude-3-5-sonnet-4.6",
+      "claude-opus-4-100": "claude-opus-4.100",
+      "claude-opus-9-0": "claude-opus-9.0",
+      "4-5": "4.5",
+    };
+    for (const [model, id] of Object.entries(ids)) expect(catalogId("anthropic", model)).toBe(`anthropic/${id}`);
+  });
+
+  test("is priced as Anthropic's when Anthropic serves it or its id is under anthropic/", () => {
+    expect(isAnthropicPricing("anthropic", "claude-opus-4-6")).toBe(true);
+    expect(isAnthropicPricing("openrouter", "anthropic/claude-opus-4.6")).toBe(true);
+    expect(isAnthropicPricing("deepseek", "vendor/anthropic")).toBe(false);
+  });
+});
+
+describe("the pricing engine", () => {
+  const T0 = Date.parse("2026-11-03T00:00:00.000Z");
+  const ledgers: Ledger[] = [];
+  const restores: Array<() => void> = [];
+
+  afterEach(() => {
+    for (const restore of restores.splice(0)) restore();
+    for (const ledger of ledgers.splice(0)) ledger.close();
+    setSystemTime();
+  });
+
+  const engine = (): Ledger["pricing"] => {
+    const ledger = Ledger.create(":memory:");
+    ledgers.push(ledger);
+    return ledger.pricing;
+  };
+
+  const ledgerAt = (): Ledger => {
+    const ledger = Ledger.create(":memory:");
+    ledgers.push(ledger);
+    return ledger;
+  };
+
+  const catalogAnswers = (answer: (url: string) => Response | Promise<Response>): string[] => {
+    const fetched: string[] = [];
+    const spy = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      fetched.push(url);
+      return await answer(url);
+    }) as typeof fetch);
+    restores.push(() => spy.mockRestore());
+    return fetched;
+  };
+
+  const catalogCarries = (...entries: unknown[]): string[] => catalogAnswers(() => Response.json({ data: entries }));
+
+  const warnings = (): (() => string[]) => {
+    const spy = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    restores.push(() => spy.mockRestore());
+    return () => spy.mock.calls.map((args: unknown[]) => String(args[0]));
+  };
+
+  const rates = (pricing: ModelPricing | undefined): number[] | undefined =>
+    pricing === undefined ? undefined : [pricing.input_per_token, pricing.output_per_token, pricing.cache_read_per_token, pricing.cache_write_per_token].map((rate) => Number(rate.toPrecision(12)));
+
+  const unavailable = (detail: string): string =>
+    `shore: pricing catalog ${OPENROUTER_CATALOG} could not be read (${detail}); models it prices keep whatever cached rates they already have, and calls with none are left unpriced`;
+
+  test("reads OpenRouter's rates per token, a price it leaves out as free, and an Anthropic cache write it doesn't price as 1.25 times input", async () => {
+    const pricing = engine();
+    catalogCarries(
+      { id: "vendor/plain", pricing: { prompt: "0.000002" } },
+      { id: "vendor/written", pricing: { prompt: "0.000001", completion: "0.000002", cache_read: "0.0000001", cache_write: "0.000003" } },
+      { id: "anthropic/claude-new", pricing: { prompt: "0.000004", completion: "0.00002" } },
+      { id: "anthropic/claude-zero", pricing: { prompt: "0.000004", input_cache_write: "0" } },
+      { id: "anthropic/claude-own", pricing: { prompt: "0.000004", input_cache_read: "0.0000004", input_cache_write: "0.000006" } },
+    );
+    expect(rates(await pricing.getOrFetch("openrouter", "vendor/plain"))).toEqual([0.000002, 0, 0, 0]);
+    expect(rates(pricing.cached("openrouter", "vendor/written"))).toEqual([0.000001, 0.000002, 0.0000001, 0.000003]);
+    expect(rates(pricing.cached("openrouter", "anthropic/claude-new"))).toEqual([0.000004, 0.00002, 0, 0.000005]);
+    expect(rates(pricing.cached("openrouter", "anthropic/claude-zero"))).toEqual([0.000004, 0, 0, 0.000005]);
+    expect(rates(pricing.cached("openrouter", "anthropic/claude-own"))).toEqual([0.000004, 0, 0.0000004, 0.000006]);
+  });
+
+  test("reads NanoGPT's rates per million tokens and its cache rates per thousand, with a Claude cache write it doesn't price as 1.25 times input", async () => {
+    const pricing = engine();
+    const fetched = catalogCarries(
+      { id: "vendor/model", pricing: { prompt: 2, completion: 8, cacheReadInputPer1kTokens: 0.0002, cacheWriteInputPer1kTokens: 0.003 } },
+      { id: "anthropic/claude-x", pricing: { prompt: 4, completion: 20 } },
+    );
+    expect(rates(await pricing.getOrFetch("nanogpt", "vendor/model"))).toEqual([0.000002, 0.000008, 0.0000002, 0.000003]);
+    expect(rates(pricing.cached("nanogpt", "anthropic/claude-x"))).toEqual([0.000004, 0.00002, 0, 0.000005]);
+    expect(fetched).toEqual([NANOGPT_MODELS_URL]);
+  });
+
+  test("throws away an Anthropic rate that charges nothing for cache writes, saying so once, and keeps such a rate for anyone else", () => {
+    const ledger = ledgerAt();
+    const said = warnings();
+    for (const id of ["anthropic/claude-free", "deepseek/deepseek-chat"]) {
+      ledger.database.query(
+        "INSERT INTO pricing (model_id, input_per_token, output_per_token, cache_read_per_token, cache_write_per_token, fetched_at) VALUES (?1, 0.000001, 0.000002, 0, 0, ?2)",
+      ).run(id, new Date().toISOString());
+    }
+    expect(ledger.pricing.cached("anthropic", "claude-free")).toBeUndefined();
+    expect(ledger.pricing.cached("anthropic", "claude-free")).toBeUndefined();
+    expect(rates(ledger.pricing.cached("deepseek", "deepseek-chat"))).toEqual([0.000001, 0.000002, 0, 0]);
+    expect(said()).toEqual([
+      "shore: catalog pricing for anthropic/claude-free charges nothing for cache writes, which cannot be right for an Anthropic-priced model; discarding it so calls are left unpriced rather than under-reported",
+    ]);
+  });
+
+  test("prices a model with a current rate without asking the catalog", async () => {
+    const ledger = ledgerAt();
+    const fetched = catalogCarries();
+    seedRate(ledger, "deepseek/deepseek-chat", 1, new Date().toISOString());
+    expect(rates(await ledger.pricing.getOrFetch("deepseek", "deepseek-chat"))).toEqual([0.000001, 0.000005, 0.0000001, 0.00000125]);
+    expect(fetched).toEqual([]);
+  });
+
+  test("reads the catalog again for a model it lacked once that reading is a day old, and not before", async () => {
+    const pricing = engine();
+    const fetched = catalogCarries();
+    setSystemTime(T0);
+    expect(await pricing.getOrFetch("deepseek", "deepseek-gone")).toBeUndefined();
+    setSystemTime(T0 + 24 * HOUR - 1);
+    await pricing.getOrFetch("deepseek", "deepseek-gone");
+    expect(fetched).toHaveLength(1);
+    setSystemTime(T0 + 24 * HOUR);
+    await pricing.getOrFetch("deepseek", "deepseek-gone");
+    expect(fetched).toHaveLength(2);
+  });
+
+  test("before a call, reads the catalog again once that reading is 23 hours old, and not before", async () => {
+    const pricing = engine();
+    const fetched = catalogCarries();
+    setSystemTime(T0);
+    await pricing.refreshForCall("deepseek");
+    setSystemTime(T0 + 23 * HOUR - 1);
+    await pricing.refreshForCall("deepseek");
+    expect(fetched).toHaveLength(1);
+    setSystemTime(T0 + 23 * HOUR);
+    await pricing.refreshForCall("deepseek");
+    expect(fetched).toHaveLength(2);
+  });
+
+  test("tries a catalog that couldn't be read again five minutes later, and not before", async () => {
+    const pricing = engine();
+    warnings();
+    const fetched = catalogAnswers(() => new Response("down", { status: 503 }));
+    setSystemTime(T0);
+    await pricing.refreshForCall("deepseek");
+    setSystemTime(T0 + 5 * MINUTE - 1);
+    await pricing.refreshForCall("deepseek");
+    expect(fetched).toHaveLength(1);
+    setSystemTime(T0 + 5 * MINUTE);
+    await pricing.refreshForCall("deepseek");
+    expect(fetched).toHaveLength(2);
+  });
+
+  test("after a good read, a clock that steps back still lets the catalog be read again", async () => {
+    const pricing = engine();
+    const fetched = catalogAnswers(() => {
+      setSystemTime(T0 + 10_000);
+      return Response.json({ data: [] });
+    });
+    setSystemTime(T0);
+    await pricing.getOrFetch("deepseek", "deepseek-gone");
+    setSystemTime(T0 + 5_000);
+    await pricing.getOrFetch("deepseek", "deepseek-gone");
+    expect(fetched).toHaveLength(2);
+  });
+
+  test("leaves calls unpriced when the catalog answers with an error, even one carrying models, and says why once", async () => {
+    const pricing = engine();
+    const said = warnings();
+    catalogAnswers(() => Response.json({ data: [{ id: "vendor/model", pricing: { prompt: "0.000001" } }] }, { status: 503 }));
+    expect(await pricing.getOrFetch("openrouter", "vendor/model")).toBeUndefined();
+    expect(said()).toEqual([unavailable("HTTP 503")]);
+  });
+
+  test("leaves calls unpriced when the catalog can't be reached, and says why once", async () => {
+    const pricing = engine();
+    const said = warnings();
+    catalogAnswers(() => { throw new TypeError("fetch failed"); });
+    expect(await pricing.getOrFetch("openrouter", "vendor/model")).toBeUndefined();
+    expect(said()).toEqual([unavailable("TypeError: fetch failed")]);
+  });
+
+  test("leaves calls unpriced when the catalog's answer has no list of models, and says so", async () => {
+    const pricing = engine();
+    const said = warnings();
+    catalogAnswers(() => Response.json({ models: [] }));
+    expect(await pricing.getOrFetch("openrouter", "vendor/model")).toBeUndefined();
+    expect(said()).toEqual([unavailable("the response carried no model array")]);
+  });
+
+  test("passes over catalog entries without an id or without pricing", async () => {
+    const pricing = engine();
+    catalogCarries(
+      { id: "vendor/unpriced" },
+      { pricing: { prompt: "0.000009" } },
+      { id: 7, pricing: { prompt: "0.000009" } },
+      { id: "vendor/model", pricing: { prompt: "0.000001" } },
+    );
+    expect(rates(await pricing.getOrFetch("openrouter", "vendor/model"))).toEqual([0.000001, 0, 0, 0]);
+    expect(pricing.cached("openrouter", "vendor/unpriced")).toBeUndefined();
+  });
+
+  test("shares one catalog read among calls that ask at once, and prices them all from it", async () => {
+    const pricing = engine();
+    const fetched = catalogCarries({ id: "vendor/model", pricing: { prompt: "0.000001" } });
+    const both = await Promise.all([pricing.getOrFetch("openrouter", "vendor/model"), pricing.getOrFetch("openrouter", "vendor/model")]);
+    expect(both.map(rates)).toEqual([[0.000001, 0, 0, 0], [0.000001, 0, 0, 0]]);
+    expect(fetched).toHaveLength(1);
+  });
+
+  test("gives up on a catalog that hasn't answered within ten seconds", async () => {
+    const pricing = engine();
+    const signals: AbortSignal[] = [];
+    const spy = spyOn(globalThis, "fetch").mockImplementation(((_input: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = required(init?.signal ?? undefined);
+        signals.push(signal);
+        signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+      })) as typeof fetch);
+    restores.push(() => spy.mockRestore());
+    warnings();
+    jest.useFakeTimers();
+    try {
+      const priced = pricing.getOrFetch("openrouter", "vendor/model");
+      jest.advanceTimersByTime(10_000 - 1);
+      expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+      jest.advanceTimersByTime(1);
+      expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+      expect(await priced).toBeUndefined();
     } finally {
       jest.useRealTimers();
     }
