@@ -96,10 +96,6 @@ export async function keepalivePingNowCommand(
         : "Read 0 cached tokens, and this provider itemises no write — the " +
           "prefix is not in the cache, so the ping paid full input price for " +
           "nothing. The autonomous keepalive disarms on this."
-      : ping.usage.cacheReadTokens === 0
-        ? "Read 0 with no write — nothing on this request carried a " +
-          "cache_control marker, or a non-cached fallback answered. Not a " +
-          "cold write."
-        : "Read the cached prefix, which is what the keepalive exists to do.",
+      : "Read the cached prefix, which is what the keepalive exists to do.",
   };
 }

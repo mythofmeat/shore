@@ -30,6 +30,7 @@ import type { CredentialStanding } from "../protocol/CredentialStanding.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import { commitConfigEdits, type ConfigContext } from "./config.ts";
 import { busy, invalidRequest, notFound, providerError } from "./errors.ts";
+import { required } from "../util/required.ts";
 
 export interface LoginContext {
   config: ConfigContext;
@@ -260,7 +261,6 @@ export function limitLogin(ctx: LoginContext, target: LoginTarget, args: Operati
     said.push(`${which} limit ${String(Math.round(limit * 100))}%`);
   }
   commit(ctx, target, withEntry(target, login, (before, index) => edits.reduce((text, edit) => edit(text, index), before)), `limiting login ${name} of ${provider}`);
-  rescanClaudeAccounts(clock(ctx), true);
   const others = claudeLoginOverview(clock(ctx)).logins.some((other) => other.account.name !== name && other.enabled && !other.signed_out);
   const past = settingLimit(ctx, target, name)
     ? login.pinned || !others ? "; past a limit its calls are refused" : "; past a limit calls move on to a login with room, or are refused if none has any"
@@ -321,7 +321,6 @@ function startFailure(e: unknown): Error {
 export async function startLoginSignIn(ctx: LoginContext, target: LoginTarget, args: OperationInput<"start_sign_in">): Promise<OperationResult<"start_sign_in">> {
   const { provider } = target;
   const now = clock(ctx);
-  rescanClaudeAccounts(now, true);
   const { logins } = claudeLoginOverview(now);
   const requested = args.credential?.trim() ?? "";
   let credential: string;
@@ -369,8 +368,7 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
   const pasted = readPastedCode(args.code);
   if (pasted === undefined) throw invalidRequest("that isn't the whole code; the page shows one long code with a # in the middle. Paste all of it");
   if (pasted.state !== waiting.flow.state) throw invalidRequest("that code is from a different sign-in. Open the link from this sign-in, and paste the code that page shows");
-  const taken = takeSignIn<SignInDetail>(provider, credential);
-  if (taken === undefined) throw notFound(`the sign-in for "${credential}" just ended; start again if it isn't signed in`);
+  const taken = required(takeSignIn<SignInDetail>(provider, credential));
   let signedIn: SignedIn;
   try {
     signedIn = await taken.flow.submit(pasted.code, pasted.state);
@@ -414,7 +412,6 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
       if (detail.replaces !== undefined) notes.push(`${provider} now uses the logins in ${claudeLoginsRoot()} instead of the daemon's own Claude login`);
     }
   }
-  rescanClaudeAccounts(now, true);
   await refreshClaudeAccount(name, now);
   return { file: target.file, message: `${describeSignedIn(name, signedIn)}${notes.length === 0 ? "" : `; ${notes.join("; ")}`}` };
 }

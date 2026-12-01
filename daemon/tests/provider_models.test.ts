@@ -1,20 +1,23 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
-import { listProviderModels, refreshAllProviderModels, refreshOne } from "../src/commands/providers.ts";
+import { CommandError } from "../src/commands/errors.ts";
+import { listProviderModels, refreshAllProviderModels, refreshOne, refreshProviderModels, reportedNanoGptSubscription } from "../src/commands/providers.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { refreshPass } from "../src/daemon/auto_discovery.ts";
 import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
+import { isSubscriptionCall, setNanoGptSubscription } from "../src/ledger/store.ts";
 import { CACHE_VERSION, cachePath, readCacheSync, writeCache } from "../src/llm/discovery.ts";
 import type { ClaudeAgentModelQuery } from "../src/llm/providers/claude_agent_models.ts";
 import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
-import { outcomeOf } from "./support/outcome.ts";
+import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 afterAll(() => {
   restoreTestEnv();
   configureClaudePlanLimits();
+  setNanoGptSubscription([], undefined);
 });
 
 const KEY_ENV = "SHORE_TEST_PROVIDER_MODELS_KEY";
@@ -107,6 +110,78 @@ test("a provider's model list sets apart the ones its ignore_models hides, and a
   expect(ids("on", true)).toEqual([["open-a", "tucked-away"], [], [], 2]);
   expect(ids("written")).toEqual([["tucked-other"], [], ["model-w"], 1]);
   expect(() => ids("nowhere")).toThrow('provider "nowhere" is not configured');
+});
+
+test("refreshing one provider says how many models it found and where it keeps them, and needs a provider that is configured", async () => {
+  const w = await world(PROVIDERS);
+  const refreshed = await refreshProviderModels({ config: w.config, fetchImpl: w.fetchImpl }, { provider: "on" });
+  expect(refreshed).toEqual({ provider: "on", model_count: 2, fetched_at: refreshed.fetched_at, cache_path: cachePath(w.config.dirs.cache, "on") });
+  expect(Number.isFinite(Date.parse(refreshed.fetched_at))).toBe(true);
+  const refused = async (provider: string) => {
+    const error = await rejectionOf(refreshProviderModels({ config: w.config, fetchImpl: w.fetchImpl }, { provider }));
+    return error instanceof CommandError ? [error.code, error.message] : error;
+  };
+  expect(await refused("")).toEqual(["invalid_request", "missing required argument: provider"]);
+  expect(await refused("nowhere")).toEqual(["not_found", 'provider "nowhere" is not configured']);
+});
+
+test("a provider's models are fetched with the first of its keys that is set, or with none when it needs none", async () => {
+  unsetTestEnv("SHORE_TEST_PROVIDER_MODELS_UNSET");
+  const w = await world([
+    "[providers.on]", 'base_url = "https://on.example/v1"', "discover = true",
+    "[[providers.on.keys]]", 'name = "first"', 'api_key_env = "SHORE_TEST_PROVIDER_MODELS_UNSET"',
+    "[[providers.on.keys]]", 'name = "second"', `api_key_env = "${KEY_ENV}"`,
+    "[providers.local]", 'sdk = "openai"', 'base_url = "https://local.example/v1"', "discover = true", "no_auth = true",
+  ]);
+  await refreshOne(w.config, w.config.dirs.cache, "on", w.fetchImpl);
+  await refreshOne(w.config, w.config.dirs.cache, "local", w.fetchImpl);
+  expect(w.requests).toEqual(["https://on.example/v1/models authorization: Bearer fixture-key", "https://local.example/v1/models authorization: Bearer"]);
+});
+
+test("a cache that can't be written is refused saying why", async () => {
+  const w = await world(PROVIDERS);
+  await mkdir(dirname(dirname(cachePath(w.config.dirs.cache, "on"))), { recursive: true });
+  await writeFile(dirname(cachePath(w.config.dirs.cache, "on")), "in the way");
+  const refused = await rejectionOf(refreshOne(w.config, w.config.dirs.cache, "on", w.fetchImpl));
+  expect([refused instanceof CommandError && refused.code, (refused as Error).message.startsWith("failed to write provider cache: "), (refused as Error).message.includes("Error:")])
+    .toEqual(["internal_error", true, false]);
+});
+
+test("refreshing NanoGPT keeps its subscription beside its models, and counts as covered only the models the subscription alone lists", async () => {
+  const usage = { active: true, state: "active", weeklyInputTokens: { used: 10, remaining: 90, limit: 100, resetAt: "2026-12-09T00:00:00+00:00" } };
+  const w = await world(["[providers.nanogpt]", 'base_url = "https://nano.example/api/v1"', `api_key_env = "${KEY_ENV}"`, "discover = true"], (url) => {
+    if (url.pathname.endsWith("/usage")) return Response.json(usage);
+    return Response.json({ data: url.pathname.includes("/paid/") ? [{ id: "both" }, { id: "paid-only" }] : [{ id: "covered" }, { id: "both" }] });
+  });
+  expect((await refreshProviderModels({ config: w.config, fetchImpl: w.fetchImpl }, { provider: "nanogpt" })).model_count).toBe(3);
+  expect(reportedNanoGptSubscription(w.config)).toMatchObject({ active: true, state: "active", weeklyInputTokens: { used: 10, remaining: 90, limit: 100 } });
+  expect(["covered", "both", "paid-only"].map((model) => isSubscriptionCall("nanogpt", model))).toEqual([true, false, false]);
+  expect(listProviderModels({ config: w.config }, { provider: "nanogpt" }).discovered.map((model) => [model.model_id, model.subscription_included])).toEqual([["covered", true], ["both", false], ["paid-only", false]]);
+});
+
+test("a NanoGPT subscription that can't be read stops the refresh and keeps no models", async () => {
+  const down = await world(["[providers.nanogpt]", 'base_url = "https://nano.example/api/v1"', `api_key_env = "${KEY_ENV}"`, "discover = true"], (url) => {
+    if (url.pathname.endsWith("/usage")) return Response.json({}, { status: 500 });
+    return Response.json({ data: [{ id: "covered" }] });
+  });
+  const refused = await rejectionOf(refreshOne(down.config, down.config.dirs.cache, "nanogpt", down.fetchImpl));
+  expect([refused instanceof CommandError && refused.code, (refused as Error).message]).toEqual(["internal_error", "provider nanogpt: discovery HTTP 500"]);
+  expect(down.found("nanogpt")).toBeUndefined();
+});
+
+test("a provider's listed models say whether a subscription covers them and at what rate, and a provider never refreshed has an empty cache", async () => {
+  const w = await world(PROVIDERS);
+  await writeCache(cachePath(w.config.dirs.cache, "on"), {
+    version: CACHE_VERSION, provider_key: "on", fetched_at: "2026-11-12T10:00:00Z",
+    models: [
+      { provider_key: "on", model_id: "covered", sdk: "openai", discovered_at: "2026-11-12T10:00:00Z", subscription_included: true, subscription_input_multiplier: 0.5 },
+      { provider_key: "on", model_id: "plain", sdk: "openai", discovered_at: "2026-11-12T10:00:00Z" },
+    ],
+  });
+  const listed = listProviderModels({ config: w.config }, { provider: "on" });
+  expect(listed.discovered.map((model) => [model.model_id, "subscription_included" in model, model.subscription_included, model.subscription_input_multiplier]))
+    .toEqual([["covered", true, true, 0.5], ["plain", false, undefined, undefined]]);
+  expect(listProviderModels({ config: w.config }, { provider: "off" }).cache).toEqual({ fetched_at: null, model_count: 0 });
 });
 
 const GEMINI_MODELS = {
