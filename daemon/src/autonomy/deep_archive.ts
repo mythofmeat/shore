@@ -36,7 +36,7 @@ export function deepArchiveNotification(
 ): { title: string; body: string } {
   return {
     title: `Shore - ${character}`,
-    body: `Idle conversation archived (${archivable} messages)`,
+    body: `Idle conversation compacted (${archivable} messages)`,
   };
 }
 

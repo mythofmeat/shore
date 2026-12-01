@@ -781,7 +781,7 @@ test("with triggers off an idle conversation is still compacted and later archiv
     await runtime.autonomy.runDue();
     expect(await shownIn(thread)).toEqual([]);
     expect(archivedIn(data)).toBe(2);
-    expect(announced.filter(([kind]) => kind === "compaction_complete")).toEqual([["compaction_complete", "Shore - ada", "Idle conversation archived (2 messages)"]]);
+    expect(announced.filter(([kind]) => kind === "compaction_complete")).toEqual([["compaction_complete", "Shore - ada", "Idle conversation compacted (2 messages)"]]);
     expect(script.wakes).toEqual([]);
   }, (app) => {
     compactsWhenIdle(app);
@@ -1090,7 +1090,7 @@ test("starting a wake by hand answers that it is queued, and making a character 
     at(20);
     expect((await answered("wake_now")).data).toEqual({
       status: "queued", character: "ada",
-      warning: "ada is dormant, so nothing wakes them and this wake is dropped. Run `shore debug set_active` first.",
+      warning: "ada is dormant, so nothing wakes them and this wake is dropped. Run `shore debug set-awake` first.",
     });
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
@@ -3775,7 +3775,7 @@ test("a wake started by hand runs at the next look, one for a dormant character 
     expect(await answered("session_activate")).toEqual({ character: "ada", registered: false, keepalive: { status: "off" }, triggers: "Dormant" });
     expect(await answered("wake_now")).toEqual({
       status: "queued", character: "ada",
-      warning: "ada is dormant, so nothing wakes them and this wake is dropped. Run `shore debug set_active` first.",
+      warning: "ada is dormant, so nothing wakes them and this wake is dropped. Run `shore debug set-awake` first.",
     });
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);

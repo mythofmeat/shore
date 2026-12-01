@@ -140,7 +140,7 @@ fn find_lists_every_copy_of_each_message_and_says_when_there_is_none() {
         [
             "m_1   main segment 2",
             "      story segment 4, excluded",
-            "m_22  main, not archived",
+            "m_22  main, not compacted",
             "m_3   not found",
         ]
         .join("\n")

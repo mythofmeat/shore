@@ -66,8 +66,8 @@ export function KeyboardPage(_: { state: ChromeSnapshot }) {
   const [bindings, change] = useKeyBindings();
   const rows = shortcutRows(bindings, enterSends, vim);
   return <>
-    <p className="settings-description">Shortcuts work everywhere in the chat. Change any of them here; the daemon keeps them, so every browser and device has the same ones.</p>
-    <SettingsSection title="Writing messages" description="Kept by the daemon, so every browser and device shows the same.">
+    <p className="settings-description">Shortcuts work everywhere in the chat. The daemon keeps everything on this page, so every browser and device has the same.</p>
+    <SettingsSection title="Writing messages">
       <div className="rows">
         <SettingRow label="Enter sends" description={`When off, Enter adds a new line and ${keyLabel("Mod")}+Enter sends. On phones Enter always adds a new line.`}>
           <Switch label="Enter sends" checked={enterSends} change={setEnterSends} />

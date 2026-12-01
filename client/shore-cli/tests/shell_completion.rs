@@ -273,6 +273,10 @@ fn model_settings_are_asked_for_the_target_named_on_the_line() {
         ]),
         ["temperature\tunset"]
     );
+    assert_eq!(
+        fish(&["--addr", &daemon.addr, "model", "setting", "--wake", ""]),
+        ["temperature\tunset"]
+    );
 }
 
 #[test]

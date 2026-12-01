@@ -17,10 +17,10 @@ function DeleteCharacterDialog({ name, close }: { name: string; close: () => voi
       const result = await workspace.actions.run("delete_character", { character: name, confirm, ...(archive.trim() === "" ? {} : { archive: archive.trim() }) });
       await workspace.refreshNavigation();
       close();
-      return result.archive === null ? `Deleted ${name}` : `Deleted ${name}; archive saved to ${result.archive}`;
+      return result.archive === null ? `Deleted ${name}` : `Deleted ${name}; exported to ${result.archive} first`;
     }); }}>
-      <p className="form-text">This removes {name}’s definition, threads and memory from the daemon. It can’t be undone unless you save an archive first.</p>
-      <label className="field"><span>Save an archive first <span className="muted">(optional path on the daemon’s machine)</span></span><input className="input mono" value={archive} placeholder="e.g. ~/backups/nova.shore" onChange={(event) => setArchive(event.target.value)} /></label>
+      <p className="form-text">This removes {name}’s definition, threads and memory from the daemon. It can’t be undone unless you export {name} first.</p>
+      <label className="field"><span>Export first, to <span className="muted">(optional path on the daemon’s machine)</span></span><input className="input mono" value={archive} placeholder="e.g. ~/backups/nova.shore" onChange={(event) => setArchive(event.target.value)} /></label>
       <label className="field"><span>Type <strong>{name}</strong> to confirm</span><input className="input" autoComplete="off" value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
       <div className="form-actions"><button type="button" className="button" onClick={close}>Cancel</button><button type="submit" className="button danger" disabled={busy || confirm !== name}>{busy ? "Deleting…" : "Delete character"}</button></div>
     </form>
@@ -56,7 +56,7 @@ export function CharactersPage({ state }: { state: ChromeSnapshot }) {
   const [creating, setCreating] = useState(false);
   const current = state.characters.some((item) => item.name === selected) ? selected : state.characters[0]?.name ?? null;
   return <>
-    <p className="settings-description">Characters on this daemon, one for each folder in the config folder’s characters folder. What their prompt is made of is the [[prompt]] list in the configuration.</p>
+    <p className="settings-description">Every character on this daemon. Choose one to see where its files are, or to delete it.</p>
     <SettingsSection title="All characters" actions={<button type="button" className="button" onClick={() => setCreating(true)}>New character</button>}>
       <div className="character-grid" role="listbox" aria-label="Characters">
         {state.characters.map((character) => <button key={character.name} type="button" role="option" aria-selected={character.name === current} className={`character-card ${character.name === current ? "on" : ""}`} onClick={() => setSelected(character.name)}>

@@ -214,7 +214,7 @@ export function wakeNow(ctx: StatusContext): OperationResult<"wake_now"> {
       ? {
           warning:
             `${ctx.characterName} is dormant, so nothing wakes them and this wake is dropped. ` +
-            "Run `shore debug set_active` first.",
+            "Run `shore debug set-awake` first.",
         }
       : {}),
   };

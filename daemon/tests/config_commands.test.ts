@@ -275,6 +275,7 @@ describe("sub-agents in the model and tool commands", () => {
     "[subagents.idle]", 'description = "rests"', 'prompt = "rest"', 'model = "anthropic:claude-y"',
     "[providers.anthropic]", 'api_key_env = "K"', "",
   ].join("\n");
+  const NO_SUBAGENTS = ["[chat]", 'model = "anthropic:claude-x"', "[providers.anthropic]", 'api_key_env = "K"', ""].join("\n");
 
   test("giving every sub-agent one model writes subagents.model and clears the models that sub-agents had of their own", async () => {
     const w = await build(undefined, TOML);
@@ -288,7 +289,7 @@ describe("sub-agents in the model and tool commands", () => {
       idle: { description: "rests", prompt: "rest" },
     });
 
-    expect(() => modelSettings(models, { key: "scout" })).toThrow("scout is a sub-agent, not a setting; write --subagent=scout to target it");
+    expect(() => modelSettings(models, { key: "scout" })).toThrow("scout is a subagent, not a setting; write --subagent=scout to target it");
     expect(() => modelSettings(models, { key: "bogus" })).toThrow("unknown setting key: bogus; supported: ");
   });
 
@@ -300,18 +301,39 @@ describe("sub-agents in the model and tool commands", () => {
     expect(() => setModelSetting({ ...unknown.ctx, dataDir: unknown.ctx.config.dirs.data }, { key: "reasoning_effort", value: "low", subagent: "idle" })).toThrow("nowhere");
   });
 
+  test("a sub-agent that isn't configured is refused by the model and tool commands, naming the ones that are or saying there are none", async () => {
+    const w = await build(undefined, TOML);
+    const models = { ...w.ctx, dataDir: w.ctx.config.dirs.data };
+    expect(() => switchModel(models, { name: "anthropic:claude-z", subagent: "ghost", include_hidden: true })).toThrow("unknown subagent: ghost; known: idle, scout");
+    expect(() => resetModel(models, { subagent: "ghost" })).toThrow("unknown subagent: ghost; known: idle, scout");
+    expect(() => modelSettings(models, { subagent: "ghost" })).toThrow("unknown subagent: ghost; known: idle, scout");
+
+    const none = await build(undefined, NO_SUBAGENTS);
+    const bare = { ...none.ctx, dataDir: none.ctx.config.dirs.data };
+    expect(() => switchModel(bare, { name: "anthropic:claude-x", subagent: "ghost" })).toThrow("unknown subagent: ghost; none are configured");
+    expect(() => resolveTool("ask_ghost", none.ctx.config, [])).toThrow("No subagents are configured, so ask_ghost does not exist");
+  });
+
+  test("every sub-agent at once is refused when there are none, or when they run on different models", async () => {
+    const none = await build(undefined, NO_SUBAGENTS);
+    expect(() => modelSettings({ ...none.ctx, dataDir: none.ctx.config.dirs.data }, { subagent: "all" })).toThrow("no subagents are configured");
+    const split = await build("ada", TOML.replace('enabled = ["scout"]', "enabled = []"));
+    expect(() => modelSettings({ ...split.ctx, dataDir: split.ctx.config.dirs.data }, { subagent: "all" }))
+      .toThrow("subagents use different models (idle → anthropic:claude-y, scout → anthropic:claude-x); target one by name instead of `all`");
+  });
+
   test("a sub-agent can be looked up as a tool: whether it is on, what it is for, and what it takes", async () => {
     const w = await build(undefined, TOML);
     const loaded = w.ctx.config;
     expect([resolveTool("ask_scout", loaded, []).kind, resolveTool("ask_scout", loaded, []).enabled, resolveTool("ask_idle", loaded, []).enabled]).toEqual(["subagent", true, false]);
-    expect(() => resolveTool("ask_ghost", loaded, [])).toThrow("There is no sub-agent named 'ghost'. Configured: idle, scout");
+    expect(() => resolveTool("ask_ghost", loaded, [])).toThrow("There is no subagent named 'ghost'. Configured: idle, scout");
 
     const run = { config: loaded, mcpTools: () => [] } as unknown as RunToolContext;
     const described = describeTool("Ada", run, { tool: "ask_scout" });
     expect(described).toMatchObject({ mode: "tool_definition", tool: "ask_scout", kind: "subagent", enabled: true, description: `looks for ${process.env["USER"] ?? "User"}` });
     expect(Object.keys(described.input_schema["properties"] ?? {})).toEqual(["query"]);
     expect(describeTool("Ada", run, { tool: "ask_idle" })).toMatchObject({ enabled: false, description: "rests" });
-    expect(() => describeTool("Ada", run, { tool: "ask_ghost" })).toThrow("There is no sub-agent named 'ghost'. Configured: idle, scout");
+    expect(() => describeTool("Ada", run, { tool: "ask_ghost" })).toThrow("There is no subagent named 'ghost'. Configured: idle, scout");
   });
 
   test("a built-in or MCP tool is looked up with the description the character gets, the user's wording included, whether it is on, and what it takes", async () => {
@@ -752,7 +774,7 @@ describe("the models and settings for wakes and sub-agents", () => {
   test("a setting for one sub-agent, or for every sub-agent on a model, is kept in its own section, and clearing it drops the section", async () => {
     const { models } = await world();
     expect(setModelSetting(models, { key: "max_tool_rounds", value: 3, subagent: "scout" })).toEqual({ changed: true, scope: "character", ...CLAUDE_X, subagent: "scout", key: "max_tool_rounds", value: 3 });
-    expect(setModelSetting(models, { key: "max_tool_rounds", value: 4, subagent: "all" })).toEqual({ changed: true, scope: "character", ...CLAUDE_X, subagent: "all", applies_to: "every sub-agent on this model", key: "max_tool_rounds", value: 4 });
+    expect(setModelSetting(models, { key: "max_tool_rounds", value: 4, subagent: "all" })).toEqual({ changed: true, scope: "character", ...CLAUDE_X, subagent: "all", applies_to: "every subagent on this model", key: "max_tool_rounds", value: 4 });
     const saved = () => readFileSync(characterPreferencesPath(models.dataDir, "ada"), "utf8");
     expect([saved().includes('[subagents."scout"]\nmax_tool_rounds = 3\n'), saved().includes('[subagent_models."anthropic:claude-x"]\nmax_tool_rounds = 4\n'), saved().includes("[models.")]).toEqual([true, true, false]);
     const chat = modelSettings(models, {}) as ModelSettingsDetail;
@@ -779,9 +801,9 @@ describe("the models and settings for wakes and sub-agents", () => {
       overview: true, character: "ada", inherited_count: 1,
       roles: [
         { role: "chat", flag: "--chat", model: "anthropic:claude-x", source: "character", inherited: false, settings: [], error: null },
-        { role: "wake", flag: "--background=wake", model: "anthropic:claude-x", source: "inherits chat", inherited: true, settings: [{ key: "max_tool_rounds", value: 2, scope: "character" }], error: null },
+        { role: "wake", flag: "--wake", model: "anthropic:claude-x", source: "inherits chat", inherited: true, settings: [{ key: "max_tool_rounds", value: 2, scope: "character" }], error: null },
         { role: "sub-agent: idle", flag: "--subagent=idle", model: "anthropic:claude-y", source: "subagents.idle.model", inherited: false, settings: [], error: null },
-        { role: "sub-agent: scout", flag: "--subagent=scout", model: "anthropic:claude-x", source: "inherits sub-agents", inherited: true, settings: [{ key: "max_tool_rounds", value: 3, scope: "character" }], error: null },
+        { role: "sub-agent: scout", flag: "--subagent=scout", model: "anthropic:claude-x", source: "inherits subagents", inherited: true, settings: [{ key: "max_tool_rounds", value: 3, scope: "character" }], error: null },
       ],
     });
   });

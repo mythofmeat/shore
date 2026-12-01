@@ -72,8 +72,8 @@ describe("the models page", () => {
     const view = await page();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Which models ada uses. Changes apply to the next response.");
     expect(choices(section(view.host, "Chat"))).toEqual([["ada’s default", "anthropic:opus", "Chosen for ada"], ["This thread", "anthropic:haiku", "Chosen for thread story"]]);
-    expect(section(view.host, "Background tasks")?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Wakes can use a different model or settings from chat.");
-    expect(choices(section(view.host, "Background tasks"))).toEqual([["Wakes", "anthropic:haiku", "From the configuration (triggers.model)"]]);
+    expect(section(view.host, "Wakes")?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Wakes can use a different model or settings from chat.");
+    expect(choices(section(view.host, "Wakes"))).toEqual([["Wakes", "anthropic:haiku", "From the configuration (triggers.model)"]]);
     expect(choices(section(view.host, "Subagents"))).toEqual([["Subagent helper", "anthropic:sonnet", null], ["Subagent scout", "anthropic:haiku", "inherits"]]);
     const plain = await page({ thread: "side" });
     expect(choices(section(plain.host, "Chat"))[1]).toEqual(["This thread", "Not set", "Uses ada’s default"]);
@@ -90,7 +90,7 @@ describe("the models page", () => {
     const facts = () => [details?.querySelector(".setting-label")?.textContent, ...[...details?.querySelectorAll(".kv-row") ?? []].map((item) => [item.querySelector("dt")?.textContent, item.querySelector("dd")?.textContent, item.querySelector("dd")?.className].join("|"))];
     expect(facts()).toEqual([
       "anthropic:opus", "Provider|anthropic|", "Model ID|claude-opus|mono", "SDK|anthropic|", `Context window|${(200000).toLocaleString()}|`, `Max output|${(32000).toLocaleString()}|`,
-      "Temperature|0.7|", "Reasoning effort|high|", "Thinking budget|1024|", "Images|Supported|", "Prompt cache TTL|1h|", "Tool iterations|50|", "API key variable|ANTHROPIC_API_KEY|mono",
+      "Temperature|0.7|", "Reasoning effort|high|", "Thinking budget|1024|", "Images|Supported|", "Prompt cache TTL|1h|", "Tool rounds|50|", "API key variable|ANTHROPIC_API_KEY|mono",
     ]);
     expect(details?.querySelector(".setting-label")?.className).toBe("setting-label mono");
     const select = view.host.querySelector<HTMLSelectElement>("select[aria-label='Show details for']");
@@ -139,11 +139,11 @@ describe("the models page", () => {
     serve({ set_model_setting: (args) => saving(args), model_settings: (args) => args["key"] === undefined ? settings : detail({ saved_global: { temperature: 0.8 } }) });
     const view = await page();
     const panel = section(view.host, "Settings for opus");
-    expect(panel?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Sampler and provider options. Empty fields use the model’s configured value.");
+    expect(panel?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Only the settings this model’s provider uses. Empty fields use the model’s configured value.");
     const scope = () => [...view.host.querySelectorAll("[aria-label='Save settings for'] [role=radio]")].map((radio) => [radio.textContent, radio.getAttribute("aria-checked")]);
     expect(scope()).toEqual([["ada", "true"], ["All characters", "false"]]);
     const labels = () => [...panel?.querySelectorAll(".rows > .setting-row") ?? []].map((item) => [item.querySelector(".setting-label")?.textContent, item.querySelector(".setting-description")?.textContent, [...item.querySelectorAll(".setting-control > button")].map((action) => action.textContent)]);
-    expect(labels()).toEqual([["Temperature", "Current value: 0.7", ["Save", "Reset", ""]], ["Top p", "This provider ignores this setting.", ["Save", ""]], ["Thinking", "Current value: —", ["Save", ""]]]);
+    expect(labels(), "Top P, which this provider ignores, is left out while nothing is saved for it").toEqual([["Temperature", "Current value: 0.7", ["Save", "Reset", ""]], ["Thinking", "Current value: —", ["Save", ""]]]);
     const temperature = settingRow(view.host, "Temperature");
     const field = temperature.querySelector<HTMLInputElement>("input[aria-label=Temperature]");
     expect([field?.value, button(temperature, "Save").disabled, button(temperature, "Where is Temperature set?").tagName]).toEqual(["0.7", true, "BUTTON"]);
@@ -174,9 +174,11 @@ describe("the models page", () => {
     await click(button(settingRow(view.host, "Temperature"), "Where is Temperature set?"));
     await settle();
     expect(settingRow(view.host, "Temperature").querySelector(".setting-description")?.textContent).toBe("Set for this character: 0.7; set for all characters: 0.8; in effect: 0.7; from character");
-    await click(button(settingRow(view.host, "Top p"), "Where is Top p set?"));
+    await click(button(view.host, "All characters"));
+    expect(labels().find(([label]) => label === "Top P"), "saved for everyone, it shows so it can be reset").toEqual(["Top P", "This model’s provider ignores it. Reset it to remove it.", ["Save", "Reset", ""]]);
+    await click(button(settingRow(view.host, "Top P"), "Where is Top P set?"));
     await settle();
-    expect(settingRow(view.host, "Top p").querySelector(".setting-description")?.textContent).toBe("Not set for ada in story; not set for all characters; in effect: 0.9; from global");
+    expect(settingRow(view.host, "Top P").querySelector(".setting-description")?.textContent).toBe("Not set for ada in story; not set for all characters; in effect: 0.9; from global");
     expect(named(before, "model_settings").slice(-2)).toEqual([{ key: "temperature", name: "anthropic:opus" }, { key: "top_p", name: "anthropic:opus" }]);
     settings = detail({ saved_character: null, saved_global: null, scopes: {} });
     serve({ model_settings: (args) => args["key"] === undefined ? settings : detail({ saved_character: null, saved_global: null, scopes: { thinking: null } }) });
@@ -232,7 +234,7 @@ describe("the models page", () => {
     expect([dialog(), app.state().workspace.getSnapshot().config]).toMatchObject([null, { active_model: "anthropic:haiku" }]);
     expect(named(before, "switch_model")).toEqual([{ name: "anthropic:haiku", include_hidden: false }]);
     expect(named(before, "model_info").length, "the details follow the new listing").toBe(1);
-    await click(section(view.host, "Background tasks")?.querySelector(".select-button"));
+    await click(section(view.host, "Wakes")?.querySelector(".select-button"));
     expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector(".form-text")?.textContent]).toEqual(["Model for wakes", "Currently using anthropic:haiku."]);
     await click(button(dialog() ?? view.host, "Close"));
     expect(dialog()).toBeNull();

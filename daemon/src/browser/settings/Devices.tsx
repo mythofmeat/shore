@@ -115,6 +115,7 @@ function NewKey({ state, made }: { state: ChromeSnapshot; made: () => void }) {
   const [key, setKey] = useState<WebNewDevice>();
   const { busy, run } = useAction();
   const offered = [...state.requests, ...state.operations].filter((operation) => !["switch_character", "switch_thread"].includes(operation.name));
+  const groups = [...new Set(offered.map((operation) => operation.category))].map((category) => [category, offered.filter((operation) => operation.category === category)] as const);
   const toggle = (operation: string, on: boolean) => { setChosen((current) => on ? [...current, operation] : current.filter((item) => item !== operation)); };
   const create = () => void run(async () => {
     setKey(await workspace.connection.automationKey(name, chosen));
@@ -129,10 +130,13 @@ function NewKey({ state, made }: { state: ChromeSnapshot; made: () => void }) {
       </label>
       <fieldset className="field key-operations">
         <legend>Operations it may run</legend>
-        {offered.map((operation) => <label key={operation.name} className="check">
-          <input type="checkbox" checked={chosen.includes(operation.name)} onChange={(event) => toggle(operation.name, event.target.checked)} />
-          {operation.label} <code>{operation.name}</code>
-        </label>)}
+        {groups.map(([category, operations]) => <div key={category} className="key-operation-group" role="group" aria-label={category}>
+          <div className="key-operation-heading">{category}</div>
+          {operations.map((operation) => <label key={operation.name} className="check">
+            <input type="checkbox" checked={chosen.includes(operation.name)} onChange={(event) => toggle(operation.name, event.target.checked)} />
+            {operation.label}
+          </label>)}
+        </div>)}
       </fieldset>
       <div className="actions-row tight"><button type="button" className="button primary" disabled={busy || name.trim() === "" || chosen.length === 0} onClick={create}>Make key</button></div>
       {key === undefined ? null : <div className="new-key" role="status">

@@ -15,13 +15,13 @@ async function transfer(path: string, body?: BodyInit, headers?: HeadersInit, si
   const response = await fetch(`/api/archives${path}`, { method: "POST", credentials: "same-origin", ...(body === undefined ? {} : { body }), ...(headers === undefined ? {} : { headers }), signal: signal ?? AbortSignal.timeout(60_000) });
   if (!response.ok) {
     const problem: unknown = await response.json().catch(() => null);
-    throw new Error(problem !== null && typeof problem === "object" && "message" in problem && typeof problem.message === "string" ? problem.message : "The archive transfer failed");
+    throw new Error(problem !== null && typeof problem === "object" && "message" in problem && typeof problem.message === "string" ? problem.message : "The transfer failed");
   }
   return response;
 }
 
 async function expectArchive(response: Response): Promise<void> {
-  if (!validWebArchiveInfo(await response.json())) throw new Error("The daemon sent an unexpected archive response. Reload the page.");
+  if (!validWebArchiveInfo(await response.json())) throw new Error("The daemon sent an unexpected answer. Reload the page.");
 }
 
 
@@ -44,7 +44,7 @@ function PathTools({ state }: { state: ChromeSnapshot }) {
       await workspace.refreshNavigation();
       return `Imported ${result.character}`;
     }); }}>
-      <input className="input mono" aria-label="Archive path to import" placeholder="/path/to/character.tar" value={archive} onChange={(event) => setArchive(event.target.value)} />
+      <input className="input mono" aria-label="Path of the export to import" placeholder="/path/to/character.tar" value={archive} onChange={(event) => setArchive(event.target.value)} />
       <button type="submit" className="button" disabled={busy || archive.trim() === ""}>Import from path</button>
     </form>
   </div>;
@@ -66,7 +66,7 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
     const poll = async () => {
       try {
         const value: unknown = await (await transfer("/list")).json();
-        if (!validWebArchiveList(value)) throw new Error("The daemon sent an unexpected archive list. Reload the page.");
+        if (!validWebArchiveList(value)) throw new Error("The daemon sent an unexpected list of transfers. Reload the page.");
         if (alive) { setListing(value); setError(""); }
       } catch (failure) { if (alive) setError(errorText(failure)); }
       finally { if (alive) timer = setTimeout(() => { void poll(); }, 1500); }
@@ -76,7 +76,7 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
   }, [ready, version]);
   const refresh = () => { setVersion({}); };
   const receive = (file: File) => void run(async () => {
-    if (listing !== undefined && file.size > listing.max_upload_bytes) throw new Error(`Choose an archive no larger than ${mib(listing.max_upload_bytes)}`);
+    if (listing !== undefined && file.size > listing.max_upload_bytes) throw new Error(`Choose a file no larger than ${mib(listing.max_upload_bytes)}`);
     const controller = new AbortController(); upload.current = controller;
     try { await expectArchive(await transfer("", file, { "content-type": "application/octet-stream", "x-shore-filename": encodeURIComponent(file.name) }, controller.signal)); }
     finally { upload.current = null; refresh(); }
@@ -93,14 +93,14 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
     return `Downloaded ${archive.filename}`;
   });
   return <>
-    <p className="settings-description">Move a character between Shore installations. An archive holds the character’s configuration, workspace, threads, media, usage and diagnostics.</p>
-    <SettingsSection title="From this computer" description={listing === undefined ? undefined : `Up to ${mib(listing.max_upload_bytes)} per archive.`}>
+    <p className="settings-description">Move a character between Shore installations. An export holds the character’s configuration, workspace, threads, media, usage and diagnostics.</p>
+    <SettingsSection title="From this computer" description={listing === undefined ? undefined : `Up to ${mib(listing.max_upload_bytes)} per file.`}>
       <div className="rows padded">
         <div className="inline-form wrap">
           <select className="select" aria-label="Character to export" value={selected} onChange={(event) => setSelected(event.target.value)}><option value="">Choose a character</option>{state.characters.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select>
           <button type="button" className="button primary" disabled={!ready || busy || selected === ""} onClick={() => void run(async () => { await expectArchive(await transfer("/export", JSON.stringify({ character: selected }), { "content-type": "application/json" })); refresh(); return undefined; })}>Export and download</button>
         </div>
-        <label className="button file-button">Upload an archive to import<input type="file" accept=".tar,.tar.gz,.tgz,application/x-tar,application/gzip" disabled={!ready || busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file !== undefined) receive(file); }} /></label>
+        <label className="button file-button">Upload an export to import<input type="file" accept=".tar,.tar.gz,.tgz,application/x-tar,application/gzip" disabled={!ready || busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file !== undefined) receive(file); }} /></label>
         {upload.current === null ? null : <button type="button" className="button ghost" onClick={() => upload.current?.abort()}>Stop upload</button>}
       </div>
       {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
@@ -115,7 +115,7 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
         </div>; })}
       </div>
     </SettingsSection>
-    <SettingsSection title="Using paths on the daemon’s machine" description="For archives that already live on the machine running the daemon.">
+    <SettingsSection title="Using paths on the daemon’s machine" description="For exports that are already on the machine running the daemon.">
       <PathTools state={state} />
     </SettingsSection>
     {confirm === undefined ? null : <Dialog title={`Import ${confirm.filename}?`} close={() => setConfirm(undefined)}>

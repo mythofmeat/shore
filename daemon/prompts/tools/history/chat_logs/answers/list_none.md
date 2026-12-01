@@ -1,1 +1,1 @@
-No archived conversations{{#if thread}} in thread {{thread}}{{/if}}.
+No compacted conversations{{#if thread}} in thread {{thread}}{{/if}}.

@@ -38,7 +38,7 @@ describe("the segments page", () => {
     await settle();
     expect(askedFor(before)).toEqual([{ thread: "story" }]);
     expect(view.host.querySelector("h2")?.textContent).toBe("Segments in ada");
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("When a thread is compacted, its older turns become a segment.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("When a thread is compacted, its older turns become a segment. The character can search segments for past conversations, unless you exclude one from search.");
     const picker = view.host.querySelector<HTMLSelectElement>("select[aria-label=Thread]");
     expect([picker?.value, [...(picker?.options ?? [])].map((option) => [option.value, option.textContent])]).toEqual(["story", [["", "All threads"], ["main", "Home"], ["story", "story"]]]);
     expect(segmentRows(view.host).map(([label]) => label)).toEqual(["Segment 4", "Segment 2", "Segment 3", "The startexcluded"]);
@@ -75,7 +75,7 @@ describe("the segments page", () => {
     expect(segmentRows(view.host).map(([label, about]) => [label, about?.split(" · ")[0]])).toEqual([["Segment 1", "story"], ["Segment 1", "Home"], ["Segment 2", "story"]]);
     const home = view.host.querySelectorAll<HTMLElement>(".segment")[1];
     const own = view.host.querySelectorAll<HTMLElement>(".segment")[0];
-    await click(button(home ?? view.host, "Exclude from chat logs"));
+    await click(button(home ?? view.host, "Exclude from search"));
     await settle();
     expect(changes).toEqual([{ action: "exclude", index: 1, thread: "main" }]);
     await click(button(own ?? view.host, "Open in chat"));
@@ -158,7 +158,7 @@ describe("the segments page", () => {
     expect(shows, "shown once").toBe(1);
   });
 
-  test("excludes or includes a segment in the chat logs, labels and notes it, and opens it in the chat", async () => {
+  test("excludes a segment from search or includes it again, labels and notes it, and opens it in the chat", async () => {
     const SegmentsPage = await page();
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
     const shown = spyOn(toasts, "show");
@@ -178,9 +178,9 @@ describe("the segments page", () => {
     });
     const view = await mount(<SegmentsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: THREADS }} />);
     await settle();
-    await click(button(view.host, "Exclude from chat logs"));
+    await click(button(view.host, "Exclude from search"));
     await settle();
-    await click(button(view.host, "Include in chat logs"));
+    await click(button(view.host, "Include in search"));
     await settle();
     await click(button(view.host, "Add label"));
     await type(view.host.querySelector("input[aria-label=Label]"), "Named");
@@ -201,7 +201,7 @@ describe("the segments page", () => {
     await acting(() => { view.host.querySelector("input[aria-label=Note]")?.closest("form")?.requestSubmit(); });
     await settle();
     expect(changes).toEqual([{ action: "exclude", index: 4, thread: "story" }, { action: "include", index: 4, thread: "story" }, { action: "label", index: 4, thread: "story", value: "Named" }, { action: "note", index: 4, thread: "story", value: "why" }]);
-    expect(shown.mock.calls).toEqual([["Segment 4 excluded from chat logs"], ["Segment 4 included in chat logs"]]);
+    expect(shown.mock.calls).toEqual([["Segment 4 excluded from search"], ["Segment 4 included in search"]]);
     expect(lists, "the list is read again after each change").toBe(5);
     location.hash = "#settings/segments";
     await click(button(view.host, "Open in chat"));
@@ -299,24 +299,19 @@ describe("the diagnostics page", () => {
     app.restores.push(() => { fetches.mockRestore(); });
   }
 
-  test("shows the character's status by section, and refreshes it", async () => {
+  test("shows the character's status details once each, and refreshes them", async () => {
     const { DiagnosticsPage } = await import("../../src/browser/settings/Diagnostics.tsx");
     serveHistory([[], []], []);
     let reads = 0;
     app.answer((asked) => { if (asked["name"] !== "status") return undefined; reads += 1; return report(); });
     const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada" }} />);
     await settle();
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("What ada is doing, when it next wakes, and how its recent calls to the model went. Everything the daemon reports is at the end.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("What ada is doing, when it next wakes, and how its recent calls to the model went.");
     expect([...view.host.querySelectorAll(".stat")].map((stat) => [stat.querySelector(".stat-label")?.textContent, stat.querySelector(".stat-value")?.textContent])).toEqual([
       ["Turns", "56"], ["Context tokens", (7890).toLocaleString()], ["Model", "opus"],
     ]);
-    const select = view.host.querySelector<HTMLSelectElement>("select[aria-label='Status section']");
-    expect([...(select?.options ?? [])].map((option) => [option.value, option.textContent])).toEqual([["all", "All sections"], ["conversation", "Conversation"], ["folders", "Folders"], ["autonomy", "Autonomy"], ["edits", "Edits"]]);
-    expect([...view.host.querySelectorAll(".status-section > .setting-label")].map((label) => label.textContent)).toEqual(["Conversation", "Folders", "Autonomy", "Edits"]);
-    await type(select, "folders");
-    expect([...view.host.querySelectorAll(".status-section .kv-row dt")].map((term) => term.textContent)).toEqual(["Config dir", "Data dir", "Cache dir"]);
-    await type(select, "autonomy");
-    expect(view.host.querySelector(".status-section > span")?.textContent, "a section of one field shows that field alone").toBe("—");
+    expect(view.host.querySelector("select[aria-label='Status section']")).toBeNull();
+    expect([...view.host.querySelectorAll(".kv-row dt")].map((term) => term.textContent)).toEqual(["Tokens", "When you write", "Search", "Configuration folder", "Data folder", "Cache folder"]);
     await click(view.host.querySelector(":scope > .settings-section-head button"));
     await settle();
     expect(reads).toBe(2);

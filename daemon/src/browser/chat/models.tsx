@@ -83,7 +83,7 @@ export function targetLabel(target: ModelTarget, character: string | null): stri
   switch (target.kind) {
     case "thread": return target.id === undefined ? "This thread" : `Thread ${target.id}`;
     case "character": return `${character ?? "Character"}’s default`;
-    case "background": return target.task === "all" ? "All background tasks" : "Wakes";
+    case "background": return "Wakes";
     case "subagent": return `Subagent ${target.name}`;
   }
 }

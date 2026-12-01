@@ -25,7 +25,7 @@ export function sanitizeReason(raw: unknown): string {
     case "http_status":
       return `HTTP ${error.status}`;
     case "missing_api_key":
-      return error.var.startsWith("stored key ") ? `${error.var} not saved` : `env ${debugString(error.var)} not set`;
+      return missingKeyReason(error.var);
     case "launch_failed":
       return truncateBytes(error.message, MAX_REASON_BYTES);
     case "provider":
@@ -49,8 +49,10 @@ export function sanitizeReason(raw: unknown): string {
   }
 }
 
+const STORED_KEY = "stored key ";
+
 export function missingKeyReason(source: string): string {
-  return source.startsWith("stored key ") ? `${source} not saved` : `env ${debugString(source)} unset or empty`;
+  return source.startsWith(STORED_KEY) ? `the key ${source.slice(STORED_KEY.length)} isn't saved on the daemon` : `${source} isn't set on the daemon`;
 }
 
 function debugString(s: string): string {

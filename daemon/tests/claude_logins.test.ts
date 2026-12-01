@@ -1,15 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { inspectableRequest } from "../src/browser/workspace.ts";
+import * as configCommands from "../src/commands/config.ts";
 import type { ConfigContext } from "../src/commands/config.ts";
 import {
   addCredential, cancelSignIn, finishSignIn, orderCredentials, providerDetail, removeCredential, selectCredential, setCredentialLimit, startSignIn, testCredential, updateCredential,
   type ProviderAdminContext,
 } from "../src/commands/provider_admin.ts";
+import { updateLogin } from "../src/commands/provider_logins.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { claudeLoginSettingsOf, ProviderRegistry } from "../src/config/providers.ts";
 import { claudeAccountOrder, configureClaudePlanLimits, holdClaudeAccount, noClaudeLoginReason, observeClaudeRateLimit, rescanClaudeAccounts, type ClaudePlanCheck } from "../src/ledger/plan_limits.ts";
@@ -198,9 +200,9 @@ describe("signing a login in", () => {
     const w = await world(`${CONFIG}pin = "work"\n\n[[providers.claude_agent.keys]]\nname = "work"\n`);
     signedIn(w, "other", "other@example.com");
     expect(order()).toEqual([]);
-    expect(noClaudeLoginReason()).toContain('pinned to the Claude login "work"');
-    expect(noClaudeLoginReason()).toContain("auth work --login");
-    expect(noClaudeLoginReason()).toContain("use --auto");
+    const refusal = 'claude_agent uses only the Claude login "work", but not signed in yet. Sign it in with `shore provider claude_agent auth work --login`, or go back to choosing with `shore provider claude_agent use --auto`';
+    expect(noClaudeLoginReason()).toBe(refusal);
+    expect(providerDetail(w.ctx, { provider: "claude_agent" }).selection_detail).toBe(refusal);
   });
 
   test("a sign-in code stays out of the browser's request history", () => {
@@ -252,7 +254,7 @@ describe("choosing a login", () => {
     expect(await testCredential(w.ctx, { provider: "claude_agent", credential: "out" })).toMatchObject({ ok: false, standing: "signed_out" });
     expect(() => selectCredential(w.ctx, { provider: "claude_agent", credential: "out" })).toThrow("isn't signed in");
     await updateCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com", enabled: false });
-    expect(() => selectCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" })).toThrow("is disabled");
+    expect(() => selectCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" })).toThrow('"a@example.com" is disabled; enable it before using only it');
   });
 
   test("pinning a login named by its email ties the setting to its folder", async () => {
@@ -297,6 +299,74 @@ describe("choosing a login", () => {
     expect(await outcomeOf(updateCredential(w.ctx, { provider: "claude_agent", credential: "personal", rename: "b@example.com" }))).toThrow("already has a login");
   });
 
+  test("a provider says why its login is the one in use: the only one, the one in use while it may have room, or the one it's set to use alone", async () => {
+    const w = await world();
+    const detail = () => providerDetail(w.ctx, { provider: "claude_agent" }).selection_detail;
+    signedIn(w, "a", "a@example.com");
+    expect(detail()).toBe('"a@example.com" is the only Claude login');
+    signedIn(w, "b", "b@example.com");
+    expect(detail()).toBe('"a@example.com" not checked yet');
+    selectCredential(w.ctx, { provider: "claude_agent", credential: "b@example.com" });
+    expect(detail()).toBe('set to use only "b@example.com"');
+  });
+
+  test("a pin written into the config by hand takes calls over from the login in use", async () => {
+    const w = await world(`${CONFIG}pin = "zed"\n\n[[providers.claude_agent.keys]]\nname = "zed"\ndir = "z"\n`);
+    signedIn(w, "a", "a@example.com");
+    signedIn(w, "z", "z@example.com");
+    expect(order()).toEqual(["zed"]);
+    expect(logins(w).map((login) => [login.name, login.in_use])).toEqual([["a@example.com", false], ["zed", true]]);
+  });
+
+  test("changing a login says what changed, and what a login doesn't have is refused", async () => {
+    const w = await world();
+    const change = async (args: Omit<Parameters<typeof updateCredential>[1], "provider">) => (await updateCredential(w.ctx, { provider: "claude_agent", ...args })).message;
+    expect(await outcomeOf(change({ credential: "subscription", rename: "mine" }))).toThrow(`"subscription" is the daemon's own Claude login and keeps that name`);
+    signedIn(w, "a", "a@example.com");
+    signedIn(w, "b", "b@example.com");
+    expect(await outcomeOf(change({ credential: "a@example.com", secret: "sk-0123456789abcdef" }))).toThrow(
+      'claude_agent signs in with Claude logins, so "a@example.com" has no key to replace; sign it in again with `shore provider claude_agent auth a@example.com --login`',
+    );
+    expect(await outcomeOf(change({ credential: "a@example.com", warn_on_fallback: true }))).toThrow("a Claude login has no fallback warning; logins move on by room left");
+    expect(await outcomeOf(change({ credential: "a@example.com", rename: "a@example.com" }))).toThrow("nothing to change");
+    expect(await change({ credential: "a@example.com", enabled: true })).toBe('claude_agent login "a@example.com": already enabled');
+    expect(await change({ credential: "a@example.com", enabled: false })).toBe('claude_agent login "a@example.com": disabled: nothing new starts on it');
+    expect(await change({ credential: "a@example.com", enabled: true })).toBe('claude_agent login "a@example.com": enabled');
+    expect(await change({ credential: "a@example.com", enabled: false })).toBe('claude_agent login "a@example.com": disabled: nothing new starts on it');
+    selectCredential(w.ctx, { provider: "claude_agent", credential: "b@example.com" });
+    expect(await change({ credential: "b@example.com", enabled: false })).toBe('claude_agent login "b@example.com": disabled: nothing new starts on it, no longer the only login used');
+  });
+
+  test("a renamed login names its folder in the config only when the folder goes by another name", async () => {
+    const w = await world();
+    signedIn(w, "b", "b@example.com");
+    signedIn(w, "c", "c@example.com");
+    const renamed = await updateCredential(w.ctx, { provider: "claude_agent", credential: "b@example.com", rename: "personal" });
+    expect(renamed.message).toBe('claude_agent login "b@example.com": renamed to "personal" (earlier usage stays under "b@example.com")');
+    expect(renamed.provider.pinned).toBeNull();
+    await updateCredential(w.ctx, { provider: "claude_agent", credential: "c@example.com", rename: "c" });
+    expect(await readFile(w.configPath, "utf8")).toBe(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "personal"\ndir = "b"\n\n[[providers.claude_agent.keys]]\nname = "c"\n`);
+    await updateCredential(w.ctx, { provider: "claude_agent", credential: "personal", rename: "b" });
+    expect(await readFile(w.configPath, "utf8")).toBe(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "b"\n\n[[providers.claude_agent.keys]]\nname = "c"\n`);
+    expect(logins(w).map((login) => [login.name, login.hint, login.standing])).toEqual([["b", "b@example.com", "not_checked"], ["c", "c@example.com", "not_checked"]]);
+
+    selectCredential(w.ctx, { provider: "claude_agent", credential: "c" });
+    const off = await updateCredential(w.ctx, { provider: "claude_agent", credential: "c", enabled: false, rename: "see" });
+    expect(off.message).toBe('claude_agent login "c": disabled: nothing new starts on it, no longer the only login used, renamed to "see" (earlier usage stays under "c")');
+    expect(off.provider.pinned).toBeNull();
+  });
+
+  test("a renamed login takes its place by its new name among the logins at once", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    signedIn(w, "b", "b@example.com");
+    for (const credential of ["a@example.com", "b@example.com"]) await updateCredential(w.ctx, { provider: "claude_agent", credential, enabled: false });
+    const entry = w.session.config.providers.get("claude_agent");
+    if (entry === undefined) throw new Error("claude_agent isn't configured");
+    updateLogin(w.ctx, { provider: "claude_agent", entry, file: w.configPath }, { provider: "claude_agent", credential: "a@example.com", rename: "zed" });
+    expect(noClaudeLoginReason()).toBe('no Claude login can be used ("b@example.com": disabled; "zed": disabled). Sign one in with `shore provider claude_agent auth --add NAME`');
+  });
+
   test("logins have no order or keys of their own", async () => {
     const w = await world();
     expect(() => orderCredentials(w.ctx, { provider: "claude_agent", order: ["a"] })).toThrow("no order of logins");
@@ -326,6 +396,17 @@ describe("limits", () => {
     expect(order()).toContain("a@example.com");
   });
 
+  test("a login's own limit shows its window before anything is read, and a reading right at a limit is at it", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    const windows = () => logins(w).find((login) => login.name === "a@example.com")?.windows;
+    expect(windows()).toEqual([]);
+    setCredentialLimit(w.ctx, { provider: "claude_agent", credential: "a@example.com", windows: [{ window: "weekly", limit: 0.5 }] });
+    expect(windows()).toEqual([{ window: "seven_day", label: "weekly", percent_used: 0, resets_at: null, limit: 0.5, limit_set: true, at_limit: false }]);
+    observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: 0.5 }, "a@example.com");
+    expect(windows()).toEqual([{ window: "seven_day", label: "weekly", percent_used: 0.5, resets_at: null, limit: 0.5, limit_set: true, at_limit: true }]);
+  });
+
   test("nonsense limits are refused, a login has no spend limit, and a key has no windows", async () => {
     const w = await world("[providers.claude_agent]\ndiscover = false\n\n[providers.openrouter]\ndiscover = false\n");
     signedIn(w, "a", "a@example.com");
@@ -347,16 +428,66 @@ describe("removing a login", () => {
     signedIn(w, "b", "b@example.com");
     selectCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
     const removed = removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
-    expect(removed.message).toContain('calls now go to "b@example.com"');
+    const [aside] = readdirSync(join(w.root, ".removed"));
+    expect(removed.message).toBe(
+      `Removed claude_agent login "a@example.com": its saved sign-in is deleted, and the rest of its folder moved to ${join(w.root, ".removed", String(aside))}, and it's no longer the only login used; calls now go to "b@example.com"`,
+    );
     expect(removed.provider.pinned).toBeNull();
     expect(removed.provider.credentials.map((login) => [login.name, login.in_use])).toEqual([["b@example.com", true]]);
     expect(existsSync(join(w.root, "a"))).toBe(false);
-    const [aside] = readdirSync(join(w.root, ".removed"));
+    expect(statSync(join(w.root, ".removed")).mode & 0o777).toBe(0o700);
     expect(aside).toStartWith("a-");
     expect(existsSync(join(w.root, ".removed", String(aside), ".claude.json"))).toBe(true);
     expect(existsSync(join(w.root, ".removed", String(aside), ".credentials.json"))).toBe(false);
     expect(await readFile(w.configPath, "utf8")).not.toContain("a@example.com");
     expect(order()).toEqual(["b@example.com"]);
+  });
+
+  test("removing a login not in use leaves calls where they are, and each folder removed, signed in or not, is kept aside", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    signedIn(w, "b", "b@example.com");
+    mkdirSync(join(w.root, "fresh"));
+    const removed = removeCredential(w.ctx, { provider: "claude_agent", credential: "b@example.com" });
+    const [aside] = readdirSync(join(w.root, ".removed"));
+    expect(removed.message).toBe(`Removed claude_agent login "b@example.com": its saved sign-in is deleted, and the rest of its folder moved to ${join(w.root, ".removed", String(aside))}`);
+    removeCredential(w.ctx, { provider: "claude_agent", credential: "fresh" });
+    expect(readdirSync(join(w.root, ".removed")).map((folder) => folder.slice(0, folder.indexOf("-"))).sort()).toEqual(["b", "fresh"]);
+    expect(logins(w).map((login) => [login.name, login.in_use])).toEqual([["a@example.com", true]]);
+  });
+
+  test("a login the config names whose folder is gone, or isn't a folder, is only taken out of the config", async () => {
+    const w = await world(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "work"\n\n[[providers.claude_agent.keys]]\nname = "flat"\n`);
+    signedIn(w, "other", "other@example.com");
+    writeFileSync(join(w.root, "flat"), "not a folder");
+    expect(removeCredential(w.ctx, { provider: "claude_agent", credential: "work" }).message).toBe('Removed claude_agent login "work": its saved sign-in is deleted');
+    expect(removeCredential(w.ctx, { provider: "claude_agent", credential: "flat" }).message).toBe('Removed claude_agent login "flat": its saved sign-in is deleted; calls now go to "other@example.com"');
+    expect(readFileSync(join(w.root, "flat"), "utf8")).toBe("not a folder");
+    expect(existsSync(join(w.root, ".removed"))).toBe(false);
+    expect(logins(w).map((login) => login.name)).toEqual(["other@example.com"]);
+  });
+
+  test("a removal the config can't take puts the login's folder back, still signed in", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    signedIn(w, "b", "b@example.com");
+    const failing = spyOn(configCommands, "commitConfigEdits").mockImplementation(() => { throw new Error("the config is read-only"); });
+    try {
+      expect(() => removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" })).toThrow("the config is read-only");
+    } finally { failing.mockRestore(); }
+    expect(existsSync(join(w.root, "a", ".credentials.json"))).toBe(true);
+    expect(readdirSync(join(w.root, ".removed"))).toEqual([]);
+    expect(logins(w).map((login) => login.name)).toEqual(["a@example.com", "b@example.com"]);
+  });
+
+  test("removing a login ends a sign-in waiting for it", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    signedIn(w, "b", "b@example.com");
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
+    removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
+    expect(w.closed).toEqual(["state-1"]);
+    expect(await outcomeOf(finishSignIn(w.ctx, { provider: "claude_agent", credential: "a@example.com", code: "the-code#state-1" }))).toThrow("no sign-in is waiting");
   });
 
   test("a login something is running on isn't removed", async () => {

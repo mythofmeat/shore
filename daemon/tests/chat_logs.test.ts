@@ -328,7 +328,7 @@ describe("listing a character's archived conversations", () => {
     w.label("main", 0, "Naming the keeper");
     w.label("story", 0, "The night watch");
     expect((await w.ask({ action: "list" })).split("\n")).toEqual([
-      "Archived conversations: 1–3 of 3, newest first (UTC)",
+      "Compacted conversations: 1–3 of 3, newest first (UTC)",
       "",
       "2026-11-03 08:00 → 08:00  1 turn  (no label)",
       "2026-11-02 23:50 → 2026-11-03 00:10  1 turn  [story] The night watch",
@@ -342,7 +342,7 @@ describe("listing a character's archived conversations", () => {
     await w.archive("story", talk("b", "02", "09:00"));
     await archiveThread(w.data, "frank", "story", { now: () => NOW });
     expect((await w.ask({ action: "list" })).split("\n")).toEqual([
-      "Archived conversations: 1–1 of 1, newest first (UTC)",
+      "Compacted conversations: 1–1 of 1, newest first (UTC)",
       "",
       "2026-11-01 09:00 → 09:00  1 turn  (no label)",
     ]);
@@ -353,18 +353,18 @@ describe("listing a character's archived conversations", () => {
     await w.archive("main", talk("a", "01", "09:00"));
     await w.archive("story", talk("b", "02", "09:00"));
     expect((await w.ask({ action: "list", thread: "story" })).split("\n")).toEqual([
-      "Archived conversations in thread story: 1–1 of 1, newest first (UTC)",
+      "Compacted conversations in thread story: 1–1 of 1, newest first (UTC)",
       "",
       "2026-11-02 09:00 → 09:00  1 turn  [story] (no label)",
     ]);
-    expect(await w.ask({ action: "list", thread: "attic" })).toBe("No archived conversations in thread attic.");
+    expect(await w.ask({ action: "list", thread: "attic" })).toBe("No compacted conversations in thread attic.");
   });
 
   test("comes a page at a time, and says where the next page starts and when there is none", async () => {
     const w = await world();
     for (const [id, date] of [["a", "01"], ["b", "02"], ["c", "03"]] as const) await w.archive("main", talk(id, date, "09:00"));
     expect((await w.ask({ action: "list", limit: 2 })).split("\n")).toEqual([
-      "Archived conversations: 1–2 of 3, newest first (UTC)",
+      "Compacted conversations: 1–2 of 3, newest first (UTC)",
       "",
       "2026-11-03 09:00 → 09:00  1 turn  (no label)",
       "2026-11-02 09:00 → 09:00  1 turn  (no label)",
@@ -372,16 +372,16 @@ describe("listing a character's archived conversations", () => {
       "Next page: offset=2",
     ]);
     expect((await w.ask({ action: "list", limit: 2, offset: 2 })).split("\n")).toEqual([
-      "Archived conversations: 3–3 of 3, newest first (UTC)",
+      "Compacted conversations: 3–3 of 3, newest first (UTC)",
       "",
       "2026-11-01 09:00 → 09:00  1 turn  (no label)",
     ]);
     expect((await w.ask({ action: "list", limit: 0, offset: 1 })).split("\n").slice(0, 3)).toEqual([
-      "Archived conversations: 2–2 of 3, newest first (UTC)",
+      "Compacted conversations: 2–2 of 3, newest first (UTC)",
       "",
       "2026-11-02 09:00 → 09:00  1 turn  (no label)",
     ]);
-    expect(await w.ask({ action: "list", offset: 3 })).toBe("3 archived conversations, so offset 3 is past the end.");
+    expect(await w.ask({ action: "list", offset: 3 })).toBe("3 compacted conversations, so offset 3 is past the end.");
     expect((await w.ask({ action: "list", limit: 99 })).split("\n")).toHaveLength(5);
   });
 
@@ -395,12 +395,12 @@ describe("listing a character's archived conversations", () => {
   test("says there are none before anything is archived, and counts one as one", async () => {
     const root = testTmp(`chat-logs-list-${crypto.randomUUID()}`);
     const options: ChatLogOptions = { texts: new Texts(), userName: "user", character: "frank", dbPath: join(root, "data", HISTORY_DB_FILE), dataDir: join(root, "data"), timeZone: "UTC" };
-    expect(await handleChatLogs({ action: "list" }, join(root, "data", "frank"), options)).toBe("No archived conversations.");
+    expect(await handleChatLogs({ action: "list" }, join(root, "data", "frank"), options)).toBe("No compacted conversations.");
     expect(existsSync(options.dbPath)).toBe(false);
     const w = await world();
-    expect(await w.ask({ action: "list" })).toBe("No archived conversations.");
+    expect(await w.ask({ action: "list" })).toBe("No compacted conversations.");
     await w.archive("main", talk("a", "01", "09:00"));
-    expect(await w.ask({ action: "list", offset: 1 })).toBe("1 archived conversation, so offset 1 is past the end.");
+    expect(await w.ask({ action: "list", offset: 1 })).toBe("1 compacted conversation, so offset 1 is past the end.");
   });
 
   test("uses the time a conversation was archived when its messages carry no time", async () => {
@@ -415,7 +415,7 @@ describe("listing a character's archived conversations", () => {
     await w.archive("story", talk("b", "02", "09:00"));
     const { dataDir: _unknown, ...withoutData } = w.options;
     expect((await handleChatLogs({ action: "list" }, threadDataDir(w.data, "frank", "main"), { ...withoutData, timeZone: "Australia/Canberra" })).split("\n")).toEqual([
-      "Archived conversations: 1–1 of 1, newest first (Australia/Canberra)",
+      "Compacted conversations: 1–1 of 1, newest first (Australia/Canberra)",
       "",
       "2026-11-01 20:00 → 20:00  1 turn  (no label)",
     ]);

@@ -18,7 +18,7 @@ export function pinSize(bytes: number): string {
   return tenths % 10 === 0 ? `${String(tenths / 10)} KB` : `${(tenths / 10).toFixed(1)} KB`;
 }
 
-const OVER = "past what a thread’s pins can take together";
+const OVER = "past what a thread’s prompt files can take together";
 
 function pinState(pin: ThreadPinStatus): { text: string; tone: "" | "warn" | "danger" | "quiet" } {
   if (pin.shown === "nothing") {
@@ -31,7 +31,7 @@ function pinState(pin: ThreadPinStatus): { text: string; tone: "" | "warn" | "da
 }
 
 export function SavedPins({ pins }: { pins: readonly ThreadPinStatus[] }) {
-  return <ul className="pin-status" aria-label="Saved pins">
+  return <ul className="pin-status" aria-label="Saved prompt files">
     {pins.map((pin) => {
       const state = pinState(pin);
       return <li key={pin.pin} className="pin-status-row"><span className="pin-path mono">{pin.pin}</span><span className={`pin-state ${state.tone}`}>{state.text}</span></li>;
@@ -50,7 +50,7 @@ function FilePicker({ pinned, pick, close }: { pinned: readonly string[]; pick: 
   }, []);
   const needle = query.trim().toLowerCase();
   const matching = useMemo(() => (files ?? []).filter((file) => file.toLowerCase().includes(needle)), [files, needle]);
-  return <Dialog title="Pin a file" close={close} wide>
+  return <Dialog title="Add a prompt file" close={close} wide>
     <p className="form-text">Hidden files, pictures and videos aren’t listed. Any path, [[link]] or !command can still be typed into the list.</p>
     <div className="picker-tools">
       <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search workspace files" placeholder="Search workspace files" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -80,7 +80,7 @@ export function PinsField({ value, change, note, hint, children }: { value: stri
     if (picked !== undefined) box.current?.focus();
   }, [picked]);
   return <>
-    <label className="field"><span>Pinned in the prompt <span className="muted">({note})</span></span><textarea ref={box} className="input textarea mono" rows={3} wrap="off" placeholder={"stories/lighthouse.md\n!git log --oneline -5\n[[lighthouse/]]"} value={value} onChange={(event) => change(event.target.value)} /></label>
+    <label className="field"><span>Prompt files <span className="muted">({note})</span></span><textarea ref={box} className="input textarea mono" rows={3} wrap="off" placeholder={"stories/lighthouse.md\n!git log --oneline -5\n[[lighthouse/]]"} value={value} onChange={(event) => change(event.target.value)} /></label>
     {hint === undefined ? null : <p className="form-hint">{hint}</p>}
     <div className="pin-actions">
       <button type="button" className="button" onClick={() => setPicking(true)}>Add a file…</button>
@@ -103,7 +103,7 @@ export function ThreadPromptDialog({ thread, label, view, replying, refresh, clo
   };
   const bytes = (text: string) => new TextEncoder().encode(text).length;
   return <Dialog title={`Prompt for “${label}”`} close={close} wide footer={<div className="prompt-refresh">
-    <p className="form-hint">The prompt refreshes on its own {thread.home ? "when this thread compacts" : "after a long pause here, and when this thread compacts"}. Refreshing now reads the pinned files and runs the pinned commands again, and the next message misses the prompt cache.</p>
+    <p className="form-hint">The prompt refreshes on its own {thread.home ? "when this thread compacts" : "after a long pause here, and when this thread compacts"}. Refreshing now reads the prompt files and runs their commands again, and the next message misses the prompt cache.</p>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     <button type="button" className="button" disabled={busy || replying} onClick={refreshNow}>{busy ? "Refreshing…" : "Refresh now"}</button>
   </div>}>
@@ -118,7 +118,7 @@ export function ThreadPromptDialog({ thread, label, view, replying, refresh, clo
 }
 
 export function pinnedToast(pins: readonly string[]): string {
-  if (pins.length === 0) return "Pins cleared";
+  if (pins.length === 0) return "Prompt files cleared";
   const named = pins.slice(0, 3).join(", ");
-  return pins.length > 3 ? `Pinned ${named} and ${String(pins.length - 3)} more` : `Pinned ${named}`;
+  return pins.length > 3 ? `Prompt files: ${named} and ${String(pins.length - 3)} more` : `Prompt files: ${named}`;
 }

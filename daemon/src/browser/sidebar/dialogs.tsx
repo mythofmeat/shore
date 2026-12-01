@@ -7,7 +7,7 @@ import { PinsField, threadPinList } from "../chat/thread_prompt.tsx";
 import { namedThread } from "./thread_names.ts";
 
 export function WhenLongField({ compaction, setCompaction }: { compaction: boolean; setCompaction: (compaction: boolean) => void }) {
-  return <label className="field"><span>Older turns are archived</span><select className="select" value={compaction ? "compact" : "trim"} onChange={(event) => setCompaction(event.target.value === "compact")}><option value="trim">Only when the context fills up</option><option value="compact">At the compaction limits</option></select></label>;
+  return <label className="field"><span>Compact older turns</span><select className="select" value={compaction ? "compact" : "trim"} onChange={(event) => setCompaction(event.target.value === "compact")}><option value="trim">Only when the context fills up</option><option value="compact">At the compaction limits</option></select></label>;
 }
 
 function errorText(error: unknown): string {
