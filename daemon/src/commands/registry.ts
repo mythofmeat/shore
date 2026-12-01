@@ -16,7 +16,6 @@ import type { OperationPrerequisite } from "../protocol/OperationPrerequisite.ts
 import { effectiveChatModel, listModels, favoriteModel, modelInfo, modelSettings, qualifiedModelName, resetModel, setModelSetting, switchModel } from "./models.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { OperationInput, OperationName, OperationResult } from "../operations/contracts.ts";
-import { assertContractBindings } from "../operations/contracts.ts";
 import { defineOperation, discoverOperations, type OperationPresentation, type OperationRegistry } from "../operations/registry.ts";
 import type { CommandDeps, CommandSession } from "./dispatch.ts";
 import { internalError, invalidRequest } from "./errors.ts";
@@ -550,8 +549,6 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last message shown; omit for everything so far" } },
   }, (context, args) => markRead(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
 };
-
-assertContractBindings(Object.keys(commandOperations));
 
 export function isRegisteredOperation(name: string): name is OperationName {
   return Object.hasOwn(commandOperations, name);

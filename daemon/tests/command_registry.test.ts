@@ -61,7 +61,7 @@ async function refusal(run: () => unknown): Promise<unknown> {
 
 describe("the operations offered", () => {
   test("mark the fields that take long text and the ones that hold secrets, and the requests that only read", () => {
-    const operations = new Map(commandCatalogue().map((operation) => [operation.name, operation]));
+    const operations = new Map<string, { fields: unknown; policies?: unknown }>(commandCatalogue().map((operation) => [operation.name, operation]));
     const field = (name: string, key: string): Record<string, unknown> => (operations.get(name)?.fields as Record<string, Record<string, unknown>> | undefined)?.[key] ?? {};
     expect([
       field("segments", "value")["multiline"], field("config", "value")["multiline"], field("edit", "content")["multiline"], field("inject_system", "text")["multiline"],
@@ -245,6 +245,14 @@ describe("operations on a character's threads", () => {
   test("the workspace's files are listed", async () => {
     await withAda(async ({ run }) => {
       expect(output(await run("workspace_files", {}))).toEqual({ files: ["SOUL.md"] });
+    });
+  });
+});
+
+describe("operations on the daemon's characters", () => {
+  test("an archive operation goes to the daemon's character archives, which know which characters there are", async () => {
+    await withAda(async ({ run }) => {
+      expect(await run("delete_character", { character: "nobody", confirm: "nobody" }, null)).toMatchObject({ type: "error", code: "not_found", message: "Character not found: nobody" });
     });
   });
 });
