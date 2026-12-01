@@ -425,6 +425,14 @@ test("an error mid-stream is recorded with the usage it reports, or with an esti
   ]);
 });
 
+test("an error event that says the call was aborted is recorded as cancelled, and any other as failed", async () => {
+  const { path, ctx, req } = subscribedStream();
+  await collect(recordingStream(ctx, req, events(text(32), { ...failed(usage({ input_tokens: 40, output_tokens: 0 })), aborted: true }), beginCallAttempt(ctx, req)));
+  await collect(recordingStream(ctx, req, events({ ...failed(usage({ input_tokens: 40, output_tokens: 0 })), aborted: false }), beginCallAttempt(ctx, req)));
+  expect(rows(path).map((row) => [row.finish_reason, row.output_tokens, row.output_tokens_estimated])).toEqual([["cancelled", 10, 1], ["error", 0, 0]]);
+  expect(attemptRows(path).map((row) => [row.status, row.error])).toEqual([["cancelled", null], ["error", "overloaded"]]);
+});
+
 test("a stream that breaks before anything is recorded is recorded as failed, or cancelled when aborted, with the output streamed so far", async () => {
   const { path, ctx, req } = subscribedStream();
   expect(await outcomeOf(collect(recordingStream(ctx, req, breaking(new Error("socket closed"), text(32)))))).toThrow("socket closed");
