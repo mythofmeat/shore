@@ -240,7 +240,7 @@ export class ArchiveTransfers {
         record.info.error = (error instanceof Error ? error.message : "Archive operation failed").slice(0, 4096);
         delete record.info.result;
         this.#save(record);
-        await record.directory.then((directory) => rm(directory, { recursive: true, force: true })).catch(() => {});
+        await record.directory.then((directory) => rm(directory, { recursive: true })).catch(() => {});
         record.reserved = 0;
       } finally { this.#commands -= 1; }
     })();
