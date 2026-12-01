@@ -262,7 +262,7 @@ test("the palette offers to make the open thread home unless it already is, and 
   app.restores.push(() => { navigate({ view: "chat" }); });
   const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
   const elsewhere = { ...chrome, threads: chrome.threads.map((thread) => ({ ...thread, home: false })) };
-  const palette = async (state: typeof chrome) => await mount(<Palette state={state} close={() => {}} newThread={() => {}} newCharacter={() => {}} />);
+  const palette = async (state: typeof chrome) => await mount(<Palette state={state} close={() => {}} newThread={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const option = (host: HTMLElement, label: string) => [...host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith(label));
 
   const home = await palette(chrome);
@@ -325,7 +325,7 @@ test("the wakes thread is for reading: a note stands in for the composer, its me
   expect(talking.offered.filter((label) => label === "Make home")).toEqual(["Make home"]);
   await talking.view.unmount();
 
-  const palette = await mount(<Palette state={kept} close={() => {}} newThread={() => {}} newCharacter={() => {}} />);
+  const palette = await mount(<Palette state={kept} close={() => {}} newThread={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const options = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.textContent ?? "");
   expect(options.filter((label) => label.startsWith("Make home") || label.startsWith("Another take"))).toEqual([]);
   expect(options.some((label) => label.startsWith("Thread settings"))).toBe(true);

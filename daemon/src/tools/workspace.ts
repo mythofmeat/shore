@@ -108,6 +108,8 @@ export async function saveWorkspaceAtArchive(
   pushing: ((push: Promise<void>) => void) | undefined,
 ): Promise<void> {
   const workspace = asCharacterWorkspace(target);
+  const [there] = await workspace.call("exists", { paths: [workspace.dir] }).catch(() => [true]);
+  if (there !== true) return;
   try {
     if (await midGitOperation(workspace)) return;
     await gitCommitAll(workspace, character, ARCHIVE_COMMIT_MESSAGE);

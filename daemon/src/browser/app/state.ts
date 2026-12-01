@@ -47,9 +47,10 @@ export const ENTER_SENDS_KEY = "shore.enter-sends";
 export const VIM_MODE_KEY = "shore.vim-mode";
 export const SIDEBAR_KEY = "shore.sidebar";
 const COLLAPSED_FOLDERS_KEY = "shore.folders.collapsed";
+const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, COLLAPSED_FOLDERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, COLLAPSED_FOLDERS_KEY, PINNED_CHARACTERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
   perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
@@ -59,7 +60,7 @@ export const display = new DisplayPreferences(kept);
 export const notifier = new Notifier({ storage: kept, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
 
 function reloadStored(): void {
-  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); collapsedFolders.reload();
+  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); collapsedFolders.reload(); pinnedCharacters.reload();
   storedChanged();
 }
 
@@ -162,6 +163,40 @@ export const collapsedFolders = new CollapsedFolders(kept);
 
 export function useCollapsedFolders(character: string | null): ReadonlySet<string> {
   return useSyncExternalStore(collapsedFolders.subscribe, () => collapsedFolders.of(character));
+}
+
+class PinnedCharacters {
+  readonly #listeners = new Set<() => void>();
+  #raw: string | null = null;
+  #names: readonly string[] | null = null;
+  constructor(readonly storage: Pick<Storage, "getItem" | "setItem">) { this.reload(); }
+  subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
+  reload(): void {
+    const raw = this.storage.getItem(PINNED_CHARACTERS_KEY);
+    if (raw === this.#raw) return;
+    this.#raw = raw;
+    try {
+      const parsed: unknown = JSON.parse(raw ?? "null");
+      const names = Array.isArray(parsed) ? parsed.filter((name): name is string => typeof name === "string") : [];
+      this.#names = names.length === 0 ? null : names;
+    } catch { this.#names = null; }
+    for (const listener of this.#listeners) listener();
+  }
+  names = (): readonly string[] | null => this.#names;
+  toggle(name: string): void {
+    const now = this.#names ?? [];
+    const next = now.includes(name) ? now.filter((each) => each !== name) : [...now, name];
+    this.#names = next.length === 0 ? null : next;
+    this.#raw = JSON.stringify(next);
+    try { this.storage.setItem(PINNED_CHARACTERS_KEY, this.#raw); } catch {}
+    for (const listener of this.#listeners) listener();
+  }
+}
+
+export const pinnedCharacters = new PinnedCharacters(kept);
+
+export function usePinnedCharacters(): readonly string[] | null {
+  return useSyncExternalStore(pinnedCharacters.subscribe, pinnedCharacters.names);
 }
 
 export function errorText(error: unknown): string {

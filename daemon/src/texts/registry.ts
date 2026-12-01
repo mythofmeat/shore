@@ -264,6 +264,7 @@ import t__engine__pins__too_many from "../../prompts/engine/pins/too_many.md" wi
 import t__tools__answers__bash_command_form from "../../prompts/tools/answers/bash_command_form.md" with { type: "text" };
 import t__tools__answers__bash_workdir_form from "../../prompts/tools/answers/bash_workdir_form.md" with { type: "text" };
 import t__tools__answers__bash_not_run from "../../prompts/tools/answers/bash_not_run.md" with { type: "text" };
+import t__tools__answers__workspace_not_made from "../../prompts/tools/answers/workspace_not_made.md" with { type: "text" };
 import t__tools__answers__patch_form from "../../prompts/tools/answers/patch_form.md" with { type: "text" };
 import t__tools__answers__patch_helper_path from "../../prompts/tools/answers/patch_helper_path.md" with { type: "text" };
 import t__tools__answers__patch_helper_missing from "../../prompts/tools/answers/patch_helper_missing.md" with { type: "text" };
@@ -957,6 +958,7 @@ export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
   must("bash_command_form", t__tools__answers__bash_command_form, "bash's error for a command that is blank or has a NUL byte in it."),
   must("bash_workdir_form", t__tools__answers__bash_workdir_form, "bash's error for a workdir with a NUL byte in it."),
   must("bash_not_run", t__tools__answers__bash_not_run, "bash's error when the command couldn't be started.", { workdir: "where it was to run", error: "why" }),
+  must("workspace_not_made", t__tools__answers__workspace_not_made, "The error of bash or apply_patch when the character has no workspace yet and it can't be made.", { dir: "the workspace folder", user: "the user the tools run as, or empty when they run as the daemon's", error: "why" }),
   must("patch_form", t__tools__answers__patch_form, "apply_patch's error for a patch that is blank or has a NUL byte in it."),
   must("patch_helper_path", t__tools__answers__patch_helper_path, "apply_patch's error when SHORE_APPLY_PATCH_PATH isn't an absolute path."),
   must("patch_helper_missing", t__tools__answers__patch_helper_missing, "apply_patch's error when the patch helper can't be found."),

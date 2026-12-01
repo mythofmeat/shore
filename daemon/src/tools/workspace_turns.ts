@@ -246,7 +246,8 @@ export class WorkspaceRecorder {
   }
 
   async #snapshot(): Promise<Taken | undefined> {
-    return await bestEffort(this.#turns, undefined, async () => await turnSnapshot(this.#turns));
+    const turns = this.#turns;
+    return await bestEffort(turns, undefined, async () => await turnSnapshot(turns), async () => await emptySnapshot(turns));
   }
 
   async #finish(group: WriteGroup, taken: Promise<Taken | undefined>): Promise<CallRecord | undefined> {
@@ -513,6 +514,13 @@ async function turnSnapshot(turns: WorkspaceTurns): Promise<Taken> {
   return { id: (await git(turns, ["commit-tree", tree, "-m", label], { env: SNAPSHOT_IDENTITY })).trim(), label };
 }
 
+async function emptySnapshot(turns: WorkspaceTurns): Promise<Taken> {
+  await ensureRepo(turns);
+  const output = await accessOf(turns).run("git", [...GIT_SAFETY_FLAGS, "-c", "safe.directory=*", `--git-dir=${await repoOf(turns)}`, "mktree"], { stdin: "" });
+  if (output.code !== 0) throw new Error(`git mktree failed: ${output.stderr.trim()}`);
+  return { id: output.stdout.trim(), label: "" };
+}
+
 async function moveHead(turns: WorkspaceTurns, record: CompleteSegment, from: Snapshot, to: Snapshot, direction: Direction): Promise<void> {
   if (from.head === to.head && from.branch === to.branch) return;
   const leave = (reason: string): void => {
@@ -593,10 +601,12 @@ async function serialized<T>(turns: WorkspaceTurns, run: () => Promise<T>): Prom
   return await next;
 }
 
-async function bestEffort<T>(turns: WorkspaceTurns, fallback: T, run: () => Promise<T>): Promise<T> {
-  if (!(await exists(turns, turns.workspace).catch(() => false))) return fallback;
+async function bestEffort<T>(turns: WorkspaceTurns, fallback: T, run: () => Promise<T>, absent?: () => Promise<T>): Promise<T> {
+  const there = await exists(turns, turns.workspace).catch(() => undefined);
+  const chosen = there === true ? run : there === false ? absent : undefined;
+  if (chosen === undefined) return fallback;
   try {
-    return await serialized(turns, run);
+    return await serialized(turns, chosen);
   } catch (error) {
     shoreLog.warn(`shore: workspace turn history unavailable for ${turns.workspace}: ${error instanceof Error ? error.message : String(error)}`);
     return fallback;

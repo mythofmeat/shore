@@ -144,7 +144,7 @@ test("a key changed here shows at once wherever else the app names it, such as t
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const snapshot = app.state().workspace.getSnapshot();
-  const view = await mount(<><KeyboardPage state={snapshot} /><Sidebar state={chromeOf(undefined, snapshot)} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} /></>);
+  const view = await mount(<><KeyboardPage state={snapshot} /><Sidebar state={chromeOf(undefined, snapshot)} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} /></>);
   const hint = () => view.host.querySelector("button.sidebar-search kbd")?.textContent ?? null;
   expect(hint()).toBe("Ctrl K");
   await click(button(view.host, "Change the keys for Open the command palette"));

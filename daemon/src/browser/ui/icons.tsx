@@ -32,6 +32,8 @@ const ICONS = {
   settings: stroke(<><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>),
   back: stroke(<path d="M19 12H5M11 6l-6 6 6 6" />),
   person: stroke(<><circle cx="12" cy="8.5" r="3.5" /><path d="M5 19.5c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8" /></>),
+  people: stroke(<><circle cx="9" cy="8.5" r="3" /><path d="M3.5 19c.9-2.8 3-4.3 5.5-4.3s4.6 1.5 5.5 4.3" /><circle cx="16.5" cy="9.5" r="2.5" /><path d="M15.8 14.7c2.1.1 3.8 1.5 4.7 4.3" /></>),
+  pin: stroke(<path d="M9 4h6M10 4v5.5L7 13h10l-3-3.5V4M12 13v7" />),
   image: stroke(<><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><circle cx="9" cy="10" r="1.8" /><path d="M20.5 16l-5-5-9 8.5" /></>),
   video: stroke(<><rect x="3.5" y="5.5" width="17" height="13" rx="2.5" /><path d="M10 9.5v5l4.5-2.5z" /></>),
   folder: stroke(<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />),

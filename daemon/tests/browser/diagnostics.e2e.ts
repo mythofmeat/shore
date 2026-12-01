@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
@@ -71,7 +71,9 @@ test("at phone width the diagnostics page puts nested status values under their 
   await select.selectOption("folders");
   const configDir = await row(section(page, "Folders"), "Config dir").locator(":scope > dd").textContent();
   if (configDir === null) throw new Error("the folders section shows no config dir");
-  await writeFile(join(configDir, "characters/ada/workspace/TRIGGERS.toml"), TRIGGERS);
+  const workspace = join(configDir, "characters/ada/workspace");
+  await mkdir(workspace, { recursive: true });
+  await writeFile(join(workspace, "TRIGGERS.toml"), TRIGGERS);
   await page.getByRole("button", { name: "Refresh", exact: true }).first().click();
   await select.selectOption("triggers");
   const triggers = section(page, "Triggers");

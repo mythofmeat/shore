@@ -77,7 +77,7 @@ export async function handleBash(
     if (error instanceof CharacterUserError) throw new ToolIoError(error.message);
     throw error;
   }
-  await workspace.call("mkdir", { path: root });
+  await workspace.make(signal);
   const before = await promptContents(workspace, root);
   let changed: string[] = [];
   const execute = async () => {

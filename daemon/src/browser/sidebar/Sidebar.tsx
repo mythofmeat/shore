@@ -7,11 +7,12 @@ import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { navigate, openSettings } from "../app/route.ts";
-import { collapsedFolders, conversation, errorText, perform, useActiveRequests, useCollapsedFolders, workspace } from "../app/state.ts";
+import { collapsedFolders, conversation, errorText, perform, useActiveRequests, useCollapsedFolders, usePinnedCharacters, workspace } from "../app/state.ts";
 import { openFolderDialog } from "../app/intents.ts";
 import { moveFolderTo, moveThreadTo } from "../chat/actions.ts";
 import { toasts } from "../ui/toast.tsx";
 import { unsentConversations, watchUnsent } from "../drafts.ts";
+import { pinnedAmong, sidebarCharacters } from "./characters.ts";
 import { FolderRow } from "./FolderRow.tsx";
 import { PresenceStore, StatusPicker } from "./StatusPicker.tsx";
 import { ARCHIVED_GROUP, laterIn, shownUnread, threadSections, threadsByCharacter, totalUnread, type CharacterThreadsView } from "./order.ts";
@@ -122,8 +123,8 @@ function ConnectionStatus({ status }: { status: ChromeSnapshot["status"] }) {
   return <span className="connection" data-tone={tone} title={text}><span className="connection-dot" />{text}</span>;
 }
 
-export function Sidebar({ state, mobile, close, collapse, newCharacter, newThread, openSwitcher }: {
-  state: ChromeSnapshot; mobile: boolean; close: () => void; collapse: () => void; newCharacter: () => void; newThread: () => void; openSwitcher: () => void;
+export function Sidebar({ state, mobile, close, collapse, newCharacter, newThread, openSwitcher, openCharacters }: {
+  state: ChromeSnapshot; mobile: boolean; close: () => void; collapse: () => void; newCharacter: () => void; newThread: () => void; openSwitcher: () => void; openCharacters: () => void;
 }) {
   useActiveRequests();
   const [bindings] = useKeyBindings();
@@ -132,7 +133,10 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
   const opening = state.opening;
   const shownCharacter = opening?.character ?? state.character;
   const shownThread = opening === null ? state.thread : opening.thread;
-  const everyCharacter = threadsByCharacter(state);
+  const threadsOf = new Map(threadsByCharacter(state).map((each) => [each.character, each.threads]));
+  const { shown, hidden } = sidebarCharacters(state.characters, pinnedAmong(state.characters, usePinnedCharacters()), shownCharacter);
+  const hiddenUnread = hidden.reduce((total, character) => total + totalUnread(threadsOf.get(character.name) ?? []), 0);
+  const pickCharacter = () => { if (mobile) close(); openCharacters(); };
   const selectCharacter = (name: string) => {
     navigate({ view: "chat" });
     if (mobile) close();
@@ -147,6 +151,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
     <div className="sidebar-header">
       <span className="wordmark">shore</span>
       <div className="sidebar-header-actions">
+        <IconButton icon="people" label="All characters" disabled={!ready} onClick={pickCharacter} />
         <IconButton icon="plus" label="New character" disabled={!ready} onClick={newCharacter} />
         {mobile ? <IconButton icon="close" label="Close sidebar" onClick={close} /> : <IconButton icon="panel" label="Collapse sidebar" onClick={collapse} />}
       </div>
@@ -155,14 +160,19 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
       <Icon name="search" size={16} /><span className="sidebar-search-text">Find a thread or command</span>{mobile || palette === undefined ? null : <kbd>{chordParts(palette).join(" ")}</kbd>}
     </button>
     <nav className="sidebar-list" aria-label="Characters">
-      {state.characters.map((character, index) => {
+      {shown.map((character) => {
         const selected = character.name === shownCharacter;
         const openingThis = opening !== null && opening.character === character.name && character.name !== state.character;
         return <div key={character.name} className="sidebar-group">
-          <CharacterRow state={state} character={character} threads={character.name === state.character ? null : everyCharacter[index]?.threads ?? []} selected={selected} openingThis={openingThis} ready={ready} select={() => selectCharacter(character.name)} newThread={newThread} />
+          <CharacterRow state={state} character={character} threads={character.name === state.character ? null : threadsOf.get(character.name) ?? []} selected={selected} openingThis={openingThis} ready={ready} select={() => selectCharacter(character.name)} newThread={newThread} />
           {character.name === state.character ? <ThreadList state={state} shownThread={shownThread} ready={ready} select={selectThread} /> : null}
         </div>;
       })}
+      {hidden.length === 0 ? null : <button type="button" className="sidebar-item character-more" disabled={!ready} onClick={pickCharacter}>
+        <span className="character-more-icon"><Icon name="people" size={18} /></span><span className="sidebar-name">All characters</span>
+        <span className="character-more-count">{`${String(hidden.length)} more`}</span>
+        {hiddenUnread > 0 ? <UnreadBadge count={hiddenUnread} /> : null}
+      </button>}
       {state.characters.length === 0 && ready ? <p className="sidebar-empty">No characters yet.</p> : null}
     </nav>
     <div className="sidebar-footer">

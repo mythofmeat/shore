@@ -388,6 +388,82 @@ button.sidebar-search:hover {
   pointer-events: none;
 }
 
+.sidebar-item.character-more {
+  color: var(--text-2);
+}
+
+.character-more-icon {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+
+.character-more-count {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.character-picker-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.character-picker-section + .character-picker-section {
+  margin-top: 8px;
+}
+
+.character-picker-heading {
+  margin: 4px 10px;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.character-pick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius);
+}
+
+.character-pick.on {
+  background: var(--accent-soft);
+}
+
+.character-pick-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-body);
+  text-align: left;
+}
+
+.character-pick.on .character-pick-open {
+  color: var(--text);
+}
+
+.character-pin {
+  color: var(--text-3);
+}
+
+.character-pin.on {
+  color: var(--accent);
+}
+
 .sidebar-empty {
   margin: 8px 10px;
   color: var(--text-3);

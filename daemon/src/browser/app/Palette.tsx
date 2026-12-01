@@ -16,7 +16,7 @@ export type PaletteScope = "full" | "shortcuts" | "config";
 interface Command { id: string; label: string; detail?: string; keywords?: string; unread?: number; icon: IconName; group: string; run: () => void }
 
 
-export function Palette({ state, close, newThread, newCharacter, initialScope = "full" }: { state: ChromeSnapshot; close: () => void; newThread: () => void; newCharacter: () => void; initialScope?: PaletteScope }) {
+export function Palette({ state, close, newThread, newCharacter, openCharacters, initialScope = "full" }: { state: ChromeSnapshot; close: () => void; newThread: () => void; newCharacter: () => void; openCharacters: () => void; initialScope?: PaletteScope }) {
   const [scope, setScope] = useState<PaletteScope>(initialScope);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -53,10 +53,11 @@ export function Palette({ state, close, newThread, newCharacter, initialScope = 
       ...threads,
       ...conversation,
       ...state.characters.map((character) => ({ id: `character:${character.name}`, label: `Go to ${character.name}`, icon: "person" as const, group: "Characters", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openCharacter(character.name)); }) })),
+      { id: "all-characters", label: "All characters", detail: "Characters · pin and search", icon: "people", group: "Characters", run: run(openCharacters) },
       { id: "new-character", label: "New character", icon: "plus", group: "Characters", run: run(newCharacter) },
       ...SETTINGS_PAGES.map((page) => ({ id: `settings:${page.id}`, label: page.label, detail: `Settings · ${page.group}`, icon: "settings" as const, group: "Settings", run: run(() => navigate({ view: "settings", page: page.id })) })),
     ];
-  }, [scope, keys, state.characters, state.threads, state.allThreads, state.character, state.thread, close, newThread, newCharacter]);
+  }, [scope, keys, state.characters, state.threads, state.allThreads, state.character, state.thread, close, newThread, newCharacter, openCharacters]);
   const visible = paletteMatches(commands, query).map((index) => commands[index]).filter((item): item is Command => item !== undefined).slice(0, 60);
   const current = Math.min(active, Math.max(visible.length - 1, 0));
   useEffect(() => { list.current?.querySelector(`[data-index="${String(current)}"]`)?.scrollIntoView({ block: "nearest" }); }, [current]);

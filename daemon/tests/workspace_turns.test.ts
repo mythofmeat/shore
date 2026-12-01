@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Message } from "../src/engine/types.ts";
+import { shoreLog } from "../src/log.ts";
 import { required } from "../src/util/required.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import {
@@ -365,6 +366,46 @@ describe("workspace turns", () => {
     await turn(turns, "mv_1", () => undefined);
     expect(await recordedTurns(turns, "main", ["mv_1"])).toEqual([]);
     expect(await undoTurns(turns, "main", ["mv_1"])).toEqual({ restored: [], skipped: [] });
+  });
+
+  test("a tool call that makes the workspace is undone back to an empty one, and redone", async () => {
+    const turns = setup();
+    rmSync(turns.workspace, { recursive: true });
+    await turn(turns, "mv_1", () => write(turns, "notes/reply-1.md", "hi\n"));
+    expect(await recordedTurns(turns, "main", ["mv_1"])).toEqual(["mv_1"]);
+
+    expect(await undoTurns(turns, "main", ["mv_1"])).toEqual({ restored: ["notes/reply-1.md"], skipped: [] });
+    expect(existsSync(file(turns, "notes"))).toBe(false);
+
+    await redoTurns(turns, "main", ["mv_1"]);
+    expect(read(turns, "notes/reply-1.md")).toBe("hi\n");
+  });
+
+  test("a history that can't note the empty workspace, or can't be read, has nothing to undo and says why", async () => {
+    const turns = setup();
+    rmSync(turns.workspace, { recursive: true });
+    const realRun = CharacterWorkspace.prototype.run.bind(new CharacterWorkspace(turns.workspace));
+    let failing = "mktree";
+    const run = spyOn(CharacterWorkspace.prototype, "run").mockImplementation(async (command, args, options) => {
+      if (command === "git" && args.includes(failing)) return { code: 1, stdout: "", stderr: "disk full" };
+      return await realRun(command, args, options);
+    });
+    const warn = spyOn(shoreLog, "warn");
+    try {
+      await turn(turns, "mv_1", () => write(turns, "notes/reply-1.md", "hi\n"));
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual([`shore: workspace turn history unavailable for ${turns.workspace}: git mktree failed: disk full`]);
+      expect(await recordedTurns(turns, "main", ["mv_1"])).toEqual([]);
+
+      failing = "none";
+      await turn(turns, "mv_2", () => write(turns, "notes/reply-2.md", "hi\n"));
+      failing = "for-each-ref";
+      expect(await recordedTurns(turns, "main", ["mv_2"])).toEqual([]);
+      expect(await undoTurns(turns, "main", ["mv_2"])).toEqual({ restored: [], skipped: [] });
+      expect(read(turns, "notes/reply-2.md")).toBe("hi\n");
+    } finally {
+      run.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   test("undoing a reply leaves files another reply changed while its tool call ran", async () => {

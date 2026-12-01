@@ -482,7 +482,9 @@ async function stageCharacter(
     verbatimSymlinks: true,
     filter: async (source) => (!workspaceInConfig || resolve(source) !== excluded) && await admit(source),
   });
-  if (workspace === undefined) {
+  if (!await workspaceThere(workspace, workspaceSource)) {
+    await mkdir(join(stage, "workspace"));
+  } else if (workspace === undefined) {
     await cp(workspaceSource, join(stage, "workspace"), {
       filter: admit,
       recursive: true,
@@ -634,7 +636,9 @@ async function installCharacter(ctx: ArchiveContext, stage: string, character: s
       created.push(configTarget);
     }
     const workspace = isolatedWorkspace(ctx, character);
-    if (workspace === undefined) {
+    if (!await hasEntries(join(stage, "workspace"))) {
+      if (await workspaceTaken(workspace, workspaceTarget)) throw invalidRequest(`Refusing to overwrite existing character '${character}'`);
+    } else if (workspace === undefined) {
       if (await exists(workspaceTarget)) throw invalidRequest(`Refusing to overwrite existing character '${character}'`);
       await cp(join(stage, "workspace"), workspaceTarget, copyOptions());
       if (!created.includes(workspaceTarget)) created.push(workspaceTarget);
@@ -743,6 +747,17 @@ async function copyWorkspaceIn(workspace: CharacterWorkspace, source: string): P
   const child = await workspace.spawn("tar", ["--extract", "--file=-", `--directory=${workspace.dir}`, "--no-same-owner"]);
   child.stdout.resume();
   await finished(child, pipeline(create({ cwd: source, portable: true }, ["."]), child.stdin), `could not write ${workspace.dir} as ${workspace.tools.user ?? "the character"}`);
+}
+
+async function workspaceThere(workspace: CharacterWorkspace | undefined, dir: string): Promise<boolean> {
+  if (workspace === undefined) return await exists(dir);
+  const [there] = await workspace.call("exists", { paths: [dir] });
+  return there === true;
+}
+
+async function workspaceTaken(workspace: CharacterWorkspace | undefined, dir: string): Promise<boolean> {
+  if (workspace === undefined) return await exists(dir);
+  return ((await workspace.call("entries", { path: dir })) ?? []).length > 0;
 }
 
 async function hasEntries(path: string): Promise<boolean> {

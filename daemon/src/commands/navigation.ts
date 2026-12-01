@@ -112,17 +112,8 @@ export async function createCharacter(
   const name = requestedCharacterName(args);
   const charDir = characterConfigDir(configDir, name);
   if (pathExists(charDir)) throw invalidRequest(`Character '${name}' already exists at ${charDir}`);
-  const workspace = workspaceFor(name);
-  try {
-    await workspace.call("mkdir", { path: workspace.dir });
-  } catch (error) {
-    throw invalidRequest(
-      `${name}'s tools run as ${workspace.tools.user ?? "another user"}, who cannot create ${workspace.dir} ` +
-        `(${error instanceof Error ? error.message : String(error)}): create that folder owned by them first`,
-    );
-  }
   mkdirSync(charDir, { recursive: true });
-  return { character: name, workspace_dir: workspace.dir, config_dir: charDir };
+  return { character: name, workspace_dir: workspaceFor(name).dir, config_dir: charDir };
 }
 
 export type CharacterSwitch = CharacterSelection;

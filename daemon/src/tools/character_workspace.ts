@@ -16,6 +16,7 @@ import {
   switchUserProblem,
   type CharacterUser,
 } from "./character_user.ts";
+import { ToolIoError } from "./errors.ts";
 import { helperCommand, WorkspaceHelper } from "./workspace_helper.ts";
 import { WORKSPACE_OPS, type OpArgs, type OpResult, type WorkspaceOp } from "./workspace_ops.ts";
 import { envWithoutInheritedGitRepo, runProcess, type ProcessOutput, type ProcessStreams } from "./process.ts";
@@ -143,6 +144,15 @@ export class CharacterWorkspace {
     const env = withChanges(characterEnv(user, process.env, this.tools.passEnv), options.env);
     const cwd = options.cwd ?? user.home ?? "/";
     return { command: setprivFor(env.PATH), args: [...setprivArgs(user, this.tools.noNewPrivs), "--", "env", `--chdir=${cwd}`, "--", program, ...args], cwd: "/", env };
+  }
+
+  async make(signal?: AbortSignal): Promise<void> {
+    try {
+      await this.call("mkdir", { path: this.dir }, signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw new ToolIoError(this.texts.always("workspace_not_made", { dir: this.dir, user: this.tools.user ?? "", error: error instanceof Error ? error.message : String(error) }));
+    }
   }
 
   async call<K extends WorkspaceOp>(op: K, args: OpArgs<K>, signal?: AbortSignal): Promise<OpResult<K>> {

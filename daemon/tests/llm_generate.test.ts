@@ -202,6 +202,14 @@ describe("shared generation contract", () => {
     expect(await outcomeOf(generate(request(), deps(recordingProvider(keys)), controller.signal))).toThrow();
     expect(keys).toEqual([]);
   });
+
+  test("a call that comes without a context is booked as a message from no known character, thinking as its options say", async () => {
+    for (const thinking of [true, false, undefined]) {
+      const sent = request({ provider_options: thinking === undefined ? {} : { thinking_enabled: thinking } });
+      await runGeneration(sent, { providerKey: "anthropic" }, deps(recordingProvider([])));
+      expect(sent.context, `thinking ${String(thinking)}`).toMatchObject({ character: "unknown", call_type: "message", thinking_enabled: thinking === true });
+    }
+  });
 });
 
 function freshLedger(): string {
