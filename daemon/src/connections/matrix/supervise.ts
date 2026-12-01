@@ -1,5 +1,5 @@
 import { isTerminalMatrixError } from "./bot.ts";
-import { attemptMatrixBridge, type BridgeHandle, type StartOptions } from "./start.ts";
+import { attemptMatrixBridge, type StartOptions } from "./start.ts";
 
 export const RETRY_BASE_MS = 30_000;
 
@@ -34,25 +34,24 @@ export function superviseMatrixBridge(options: SupervisorOptions): SupervisedBri
   const now = options.retry?.now ?? Date.now;
 
   const stopController = new AbortController();
+  const stopping = new Promise<undefined>((resolve) => {
+    stopController.signal.addEventListener("abort", () => resolve(undefined));
+  });
   let stopped = false;
-  let current: BridgeHandle | undefined;
-  let wake: (() => void) | undefined;
   let attempt = 0;
 
   const pause = async (): Promise<void> => {
     const delayMs = retryDelay(attempt, baseMs, capMs);
     attempt += 1;
     options.log?.warn?.("Matrix bridge will retry", { in_ms: delayMs });
-    await new Promise<void>((resolve) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const finish = () => {
-        clearTimeout(timer);
-        wake = undefined;
-        resolve();
-      };
-      timer = setTimeout(finish, delayMs);
-      wake = finish;
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, delayMs);
+      }),
+      stopping,
+    ]);
+    clearTimeout(timer);
   };
 
   const giveUp = (error: unknown): void => {
@@ -73,19 +72,14 @@ export function superviseMatrixBridge(options: SupervisorOptions): SupervisedBri
         await pause();
         continue;
       }
-      if (stopped) {
-        await outcome.handle.stop();
-        return;
-      }
 
-      current = outcome.handle;
       const startedAt = now();
       const fault = await Promise.race([
         outcome.handle.done.then(() => undefined),
         outcome.handle.faulted,
+        stopping,
       ]);
       await outcome.handle.stop();
-      current = undefined;
 
       if (stopped || fault === undefined) return;
       if (isTerminalMatrixError(fault)) return giveUp(fault);
@@ -99,8 +93,6 @@ export function superviseMatrixBridge(options: SupervisorOptions): SupervisedBri
     stop: async () => {
       stopped = true;
       stopController.abort();
-      wake?.();
-      await current?.stop();
       await done;
     },
   };

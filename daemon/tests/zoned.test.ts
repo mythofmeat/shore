@@ -5,6 +5,7 @@ import {
   daysFromMonday,
   daysInMonth,
   formatLocalAmPm,
+  hostZone,
   normalizeToZone,
   toZonedRfc3339,
   HOUR_MS,
@@ -166,6 +167,25 @@ describe("rendering", () => {
     expect(formatLocalAmPm("2026-04-15T04:00:00+00:00", NY)).toBe(
       "2026-04-15 12:00 AM",
     );
+    expect(formatLocalAmPm("2026-04-15T16:00:00+00:00", NY)).toBe(
+      "2026-04-15 12:00 PM",
+    );
+    expect(formatLocalAmPm("2026-04-15T15:59:00+00:00", NY)).toBe(
+      "2026-04-15 11:59 AM",
+    );
+  });
+
+  test("the host zone is named, and a time read in it agrees with the local clock", () => {
+    const zone = hostZone();
+    expect(typeof zone).toBe("string");
+    const at = iso("2026-07-04T15:30:00Z");
+    const local = new Date(at);
+    expect(partsOf(naiveInZone(at, zone))).toEqual({
+      year: local.getFullYear(),
+      month: local.getMonth() + 1,
+      day: local.getDate(),
+      hour: local.getHours(),
+    });
   });
 
   test("an unparseable timestamp passes through", () => {

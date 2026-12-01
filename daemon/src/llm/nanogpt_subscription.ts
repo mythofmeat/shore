@@ -7,11 +7,7 @@ import { join } from "node:path";
 import { toRfc3339 } from "../ledger/zoned.ts";
 import { makeProviderCacheFolder, providerCacheDir } from "../storage/provider_cache.ts";
 import { truncateForLog, type DiscoveryResult } from "./discovery.ts";
-import {
-  NANOGPT_BASE_URL,
-  NANOGPT_PROVIDER,
-  NANOGPT_USAGE_URL,
-} from "./providers/nanogpt_config.ts";
+import { NANOGPT_PROVIDER } from "./providers/nanogpt_config.ts";
 
 export const NANOGPT_SUBSCRIPTION_TTL_MS = 5 * 60 * 1000;
 
@@ -25,10 +21,6 @@ export function nanoGptSubscriptionPath(cacheDir: string): string {
 
 export function nanoGptUsageUrl(baseUrl: string): string {
   const base = baseUrl.replace(/\/+$/, "").replace(/\/(?:subscription|paid)\/v1$/, "/v1");
-  if (base === NANOGPT_BASE_URL) return NANOGPT_USAGE_URL;
-  if (base.endsWith("/api/v1")) {
-    return `${base.slice(0, -"/api/v1".length)}/api/subscription/v1/usage`;
-  }
   if (base.endsWith("/v1")) {
     return `${base.slice(0, -"/v1".length)}/subscription/v1/usage`;
   }
@@ -138,9 +130,7 @@ export function nanoGptSubscriptionFresh(
   now: number = Date.now(),
 ): boolean {
   if (state === undefined) return false;
-  const fetched = Date.parse(state.fetched_at);
-  if (!Number.isFinite(fetched)) return false;
-  const age = now - fetched;
+  const age = now - Date.parse(state.fetched_at);
   return age >= 0 && age < NANOGPT_SUBSCRIPTION_TTL_MS;
 }
 
@@ -187,7 +177,7 @@ function routingHint(value: unknown): { recommendedMode?: string } | undefined {
 }
 
 function timestamp(value: unknown): string | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) {
+  if (typeof value === "number") {
     if (!Number.isFinite(new Date(value).getTime())) return undefined;
     return toRfc3339(value);
   }

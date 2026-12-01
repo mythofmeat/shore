@@ -145,7 +145,7 @@ function totalsFrom(r: Record<string, unknown>): UsageTotals {
     total_output: count(r["total_output"]),
     total_cache_read: count(r["total_cache_read"]),
     total_cache_write: count(r["total_cache_write"]),
-    total_cost: typeof r["total_cost"] === "number" ? r["total_cost"] : 0,
+    total_cost: Number(r["total_cost"]),
   };
 }
 
@@ -159,17 +159,7 @@ export function usageTotals(db: Database, filter: QueryFilter): UsageTotals {
                   TOTAL(total_cost) as total_cost
              FROM calls
              ${where}`;
-  const row = db.query(sql).get(...values) as Record<string, unknown> | null;
-  return row === null
-    ? {
-        call_count: 0,
-        total_input: 0,
-        total_output: 0,
-        total_cache_read: 0,
-        total_cache_write: 0,
-        total_cost: 0,
-      }
-    : totalsFrom(row);
+  return totalsFrom(db.query(sql).get(...values) as Record<string, unknown>);
 }
 
 export interface UsageCostEntry {
@@ -226,7 +216,7 @@ export function costSourceTotals(db: Database, filter: QueryFilter): CostSourceT
     cost_source: text(r["source"]),
     calls: count(r["calls"]),
     unpriced_calls: count(r["unpriced"]),
-    total_cost: typeof r["total_cost"] === "number" ? r["total_cost"] : 0,
+    total_cost: Number(r["total_cost"]),
   }));
 }
 
@@ -376,13 +366,9 @@ function tsvNumber(v: number | null): string {
   const [, sign = "", intPart = "", fracPart = "", expStr = "0"] = m;
   const digits = intPart + fracPart;
   const pointPos = intPart.length + Number(expStr);
-  if (pointPos <= 0) {
-    return `${sign}0.${"0".repeat(-pointPos)}${digits}`;
-  }
-  if (pointPos >= digits.length) {
-    return `${sign}${digits}${"0".repeat(pointPos - digits.length)}`;
-  }
-  return `${sign}${digits.slice(0, pointPos)}.${digits.slice(pointPos)}`;
+  return expStr.startsWith("-")
+    ? `${sign}0.${"0".repeat(-pointPos)}${digits}`
+    : `${sign}${digits}${"0".repeat(pointPos - digits.length)}`;
 }
 
 function rowToTsv(r: CallRow): string {

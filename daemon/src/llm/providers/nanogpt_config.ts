@@ -73,12 +73,6 @@ interface WireMessage {
   content?: unknown;
 }
 
-export interface NanogptPlacement {
-  requested: number;
-  placed: number;
-  droppedNoAnchor: number;
-}
-
 function markerFor(ttl: NanogptCacheTtl): NanogptCacheControl {
   return ttl === "1h" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" };
 }
@@ -94,8 +88,7 @@ function markLastPersistedBlock(
 ): boolean {
   if (typeof msg.content === "string") {
     if (msg.content.trim() === "" || transientTrailing > 0) return false;
-    msg.content = [{ type: "text", text: msg.content, cache_control: cc }] satisfies TextBlock[];
-    return true;
+    msg.content = [{ type: "text", text: msg.content }] satisfies TextBlock[];
   }
   if (!Array.isArray(msg.content)) return false;
 
@@ -120,44 +113,25 @@ export function placeNanogptBreakpoints(
   messages: WireMessage[],
   ttl: NanogptCacheTtl,
   transientTail: readonly number[] = [],
-): NanogptPlacement {
+): void {
   const cc = markerFor(ttl);
-  const result: NanogptPlacement = { requested: 0, placed: 0, droppedNoAnchor: 0 };
 
   const firstConversationIndex = messages.findIndex((m) => m.role !== "system");
   const systemSpanEnd = firstConversationIndex === -1 ? messages.length : firstConversationIndex;
 
-  if (systemSpanEnd > 0) {
-    result.requested += 1;
-    const lastSystemMessage = messages[systemSpanEnd - 1];
-    const landed =
-      lastSystemMessage !== undefined &&
-      markLastPersistedBlock(lastSystemMessage, cc, transientTail[systemSpanEnd - 1] ?? 0);
-    if (landed) result.placed += 1;
-    else result.droppedNoAnchor += 1;
+  const lastSystemMessage = messages[systemSpanEnd - 1];
+  if (lastSystemMessage !== undefined) {
+    markLastPersistedBlock(lastSystemMessage, cc, transientTail[systemSpanEnd - 1] ?? 0);
   }
 
   const conversation = messages.slice(systemSpanEnd);
-  const marked = new Set<number>();
 
   for (const anchor of messageBreakpoints(conversation.map(toPlacementTurn))) {
-    result.requested += 1;
-    let landed = false;
     for (let i = anchor; i >= 0; i--) {
-      if (marked.has(i)) break;
       const msg = conversation[i];
-      if (msg === undefined) continue;
-      if (markLastPersistedBlock(msg, cc, transientTail[systemSpanEnd + i] ?? 0)) {
-        marked.add(i);
-        result.placed += 1;
-        landed = true;
-        break;
-      }
+      if (msg !== undefined && markLastPersistedBlock(msg, cc, transientTail[systemSpanEnd + i] ?? 0)) break;
     }
-    if (!landed) result.droppedNoAnchor += 1;
   }
-
-  return result;
 }
 
 export function isNanoGptProvider(providerKey: string): boolean {
