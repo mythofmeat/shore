@@ -1,5 +1,5 @@
 import { until, untilAsync } from "./support/until.ts";
-import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { hostname, tmpdir } from "node:os";
@@ -34,6 +34,8 @@ import { sizedImage } from "./support/sized_image.ts";
 import { testTmp } from "./support/tmp.ts";
 import { required } from "../src/util/required.ts";
 import { handlesUnder } from "./support/handles.ts";
+import { Browser, BROWSER_HELLO } from "./support/web_socket.ts";
+import { socketState } from "../src/web/socket.ts";
 
 const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -205,7 +207,7 @@ describe("browser authentication boundary", () => {
     expect(await browser.frame("history")).toMatchObject({ selected_character: "ada" });
   });
 
-  test("malformed sign-in bodies and oversized native HTTP bodies cannot create a session", async () => {
+  test("malformed sign-in bodies, and any over 4 KiB however it is sent, cannot create a session", async () => {
     const f = await fixture(); f.web.activate();
     for (const body of [{}, { code: 1 }, { password: 1 }, { token: TOKEN }, { code: TOKEN, extra: true }, { code: TOKEN, password: TOKEN }, [TOKEN]]) {
       const refused = await f.api("/api/login", "", body);
@@ -216,18 +218,21 @@ describe("browser authentication boundary", () => {
     const malformed = await fetch(`${f.web.origin}/api/login`, { method: "POST", headers: { origin: f.web.origin, "content-type": "application/json" }, body: "{" });
     expect(malformed.status).toBe(400);
     expect((await f.api("/api/login", "", { code: "x".repeat(WEB_LIMITS.loginBytes) })).status).toBe(413);
+    const sized = (bytes: number) => JSON.stringify({ code: "x".repeat(bytes - JSON.stringify({ code: "" }).length) });
+    const sent = async (bytes: number) => (await fetch(`${f.web.origin}/api/login`, { method: "POST", headers: { origin: f.web.origin, "content-type": "application/json" }, body: sized(bytes) })).status;
+    expect([await sent(4096), await sent(4097)]).toEqual([401, 413]);
     const chunked = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new Uint8Array(WEB_LIMITS.loginBytes + 1)); controller.close(); } });
     expect((await fetch(`${f.web.origin}/api/login`, { method: "POST", headers: { origin: f.web.origin, "content-type": "application/json" }, body: chunked })).status).toBe(413);
     expect(f.histories()).toBe(0);
     expect((await f.api("/api/session")).status).toBe(401);
   });
 
-  test("session storage and repeated failed sign-ins are bounded", async () => {
+  test("session storage is bounded, and a place gets 60 failed sign-ins before the next is refused", async () => {
     const f = await fixture({ config: { ...defaultWebConfig(), enabled: true, bind_addr: "127.0.0.1:0", max_connections: 1 } }); f.web.activate();
     const first = await f.login(); await f.login();
     expect((await f.api("/api/login", "", { code: await f.code() })).status).toBe(200);
     expect((await f.api("/api/session", first.cookie)).status).toBe(401);
-    for (let i = 0; i < WEB_LIMITS.loginAttemptsPerMinute; i += 1) {
+    for (let i = 0; i < 60; i += 1) {
       const wrong = await f.api("/api/login", "", { code: "wrong" });
       expect(wrong.status).toBe(401);
       expect((await wrong.json() as WebProblem).message).toBe("That sign-in code has expired or was already used");
@@ -315,17 +320,20 @@ describe("browser authentication boundary", () => {
 
 describe("staying signed in and signing in other devices", () => {
 
-  test("a signed-in browser's code signs in one other browser, once", async () => {
+  test("a signed-in browser's code lasts five minutes and signs in one other browser, once", async () => {
     const f = await fixture(); f.web.activate();
     expect((await f.api("/api/login-code")).status).toBe(401);
     const { cookie } = await f.login();
+    const asked = Date.now();
+    setSystemTime(new Date(asked));
+    cleanups.push(() => { setSystemTime(); });
     const created = await f.api("/api/login-code", cookie);
+    setSystemTime();
     expect(created.status).toBe(200);
     expect(created.headers.get("cache-control")).toBe("no-store");
     const code = await created.json() as WebLoginCode;
     expect(code.code).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(code.expires_at - Date.now()).toBeGreaterThan(WEB_LIMITS.loginCodeMs - 5000);
-    expect(code.expires_at - Date.now()).toBeLessThanOrEqual(WEB_LIMITS.loginCodeMs);
+    expect(code.expires_at).toBe(asked + 5 * 60_000);
     const phone = await f.api("/api/login", "", { code: code.code });
     expect(phone.status).toBe(200);
     const phoneCookie = phone.headers.get("set-cookie")?.split(";", 1)[0] ?? "";
@@ -347,12 +355,17 @@ describe("staying signed in and signing in other devices", () => {
     expect((await f.api("/api/login", "", { code: fromClient.code })).status).toBe(200);
   });
 
-  test("sign-in codes expire, and only the newest few stay usable", async () => {
+  test("sign-in codes expire, and only the newest eight stay usable", async () => {
     const f = await fixture({ loginCodeMs: 50 }); f.web.activate();
     const { cookie } = await f.login();
     const stale = await (await f.api("/api/login-code", cookie)).json() as WebLoginCode;
     await Bun.sleep(80);
     expect((await f.api("/api/login", "", { code: stale.code })).status).toBe(401);
+    const g = await fixture(); g.web.activate();
+    const signedIn = (await g.login()).cookie;
+    const made: string[] = [];
+    for (let count = 0; count < 9; count += 1) made.push((await (await g.api("/api/login-code", signedIn)).json() as WebLoginCode).code);
+    expect([(await g.api("/api/login", "", { code: made[0] })).status, (await g.api("/api/login", "", { code: made[1] })).status]).toEqual([401, 200]);
     const codes = new LoginCodes(60_000, 2);
     const [first, second, third] = [codes.create(), codes.create(), codes.create()];
     expect(codes.redeem(first.code)).toBe(false);
@@ -1328,6 +1341,24 @@ describe("what the listener asks of Bun", () => {
     let drained = 0;
     given.websocket.drain({ data: { drain: () => { drained += 1; } } });
     expect(drained).toBe(1);
+  });
+
+  test("lets a socket go ten seconds after it opened without a hello, and ten seconds after the browser fell behind on it", async () => {
+    const recorded = recordingServe();
+    const f = await fixture(); f.web.activate();
+    const sockets = recorded.given().websocket as unknown as { open: (socket: unknown) => void; message: (socket: unknown, text: string) => void };
+    jest.useFakeTimers();
+    cleanups.push(() => { jest.useRealTimers(); });
+    const silent = new Browser(socketState(owner().session));
+    const behind = new Browser(socketState(owner().session));
+    behind.accepts = () => -1;
+    sockets.open(silent); sockets.open(behind);
+    sockets.message(behind, JSON.stringify(BROWSER_HELLO));
+    await behind.until(() => behind.frames.length > 0);
+    jest.advanceTimersByTime(9_999);
+    expect([silent.closes, behind.closes]).toEqual([[], []]);
+    jest.advanceTimersByTime(1);
+    expect([silent.closes, behind.closes]).toEqual([["1008 Handshake timed out"], ["1013 Slow connection; reconnect to refresh history"]]);
   });
 
   test("keeps the connection open, however long it is quiet, for every operation, follower, transfer and archive", async () => {

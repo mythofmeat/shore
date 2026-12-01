@@ -62,12 +62,10 @@ async function jsonBody(request: Request): Promise<unknown> {
 }
 
 function sessionInfo(session: WebSession, maxBytes: number): WebSessionInfo {
-  const info: WebSessionInfo = {
+  return checked(validWebSession, {
     contract: WEB_CONTRACT, protocol: WEB_PROTOCOL, expires_at: session.expiresAt,
     max_message_bytes: Math.min(maxBytes, WEB_LIMITS.messageBytes), max_pending_requests: WEB_LIMITS.pendingRequests,
-  };
-  if (!validWebSession(info)) throw new Error("Invalid browser session response");
-  return info;
+  }, "browser session response");
 }
 
 export function startWebServer(options: WebServerOptions): RunningWebServer {

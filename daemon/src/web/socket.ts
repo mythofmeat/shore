@@ -98,8 +98,6 @@ export class WebSocketPeers {
     state.detachAuth?.();
     state.abort.abort();
     state.drain?.();
-    state.pending.clear();
-    state.pendingBytes = 0;
     this.#sockets.delete(socket);
     socket.close(code, reason);
     if (state.peer !== undefined) this.#track(state.peer.detach().catch(() => {}));
@@ -149,7 +147,6 @@ export class WebSocketPeers {
       const timer = setTimeout(() => { this.close(socket, 1013, "Slow connection; reconnect to refresh history"); }, this.#drainTimeout);
       socket.data.drain = () => {
         clearTimeout(timer);
-        delete socket.data.drain;
         resolve();
       };
     });

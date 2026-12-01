@@ -2,8 +2,9 @@ import { writeFile } from "node:fs/promises";
 import { parseOperationInput } from "../../src/operations/contracts.ts";
 import { Server } from "../../src/swp/server.ts";
 import { type RoutedMessage } from "../../src/swp/session.ts";
-import { ArchiveTransfers, type ArchiveTransferLimits } from "../../src/web/archives.ts";
+import { ArchiveTransferError, ArchiveTransfers, type ArchiveTransferLimits } from "../../src/web/archives.ts";
 import { type WebSession } from "../../src/web/auth.ts";
+import { type WebRecovery } from "../../src/web/recovery.ts";
 import { until } from "./until.ts";
 
 export type CommandRoute = Extract<RoutedMessage, { kind: "command" }>;
@@ -24,14 +25,30 @@ export function upload(body: NonNullable<RequestInit["body"]> = "archive bytes",
   return new Request("http://localhost/api/archives", { method: "POST", body, headers: { "content-type": "application/octet-stream", "x-shore-filename": "ada.tar.gz", ...headers }, ...(signal === undefined ? {} : { signal }) });
 }
 
-export async function archiveFixture(cleanups: (() => Promise<unknown> | void)[], limits: Partial<ArchiveTransferLimits> = {}, singleCharacter = false) {
+export async function startWhenFree<T>(start: () => T): Promise<T> {
+  const started: T[] = [];
+  await until(() => {
+    try {
+      started.push(start());
+      return true;
+    } catch (error) {
+      if (error instanceof ArchiveTransferError && error.message === "Another export or import is running; try again after it finishes") return false;
+      throw error;
+    }
+  }, "the export or import under way to finish");
+  const [first] = started;
+  if (first === undefined) throw new Error("Nothing was started");
+  return first;
+}
+
+export async function archiveFixture(cleanups: (() => Promise<unknown> | void)[], limits: Partial<ArchiveTransferLimits> = {}, singleCharacter = false, recovery?: WebRecovery) {
   const server = new Server({
     handshake: { hello: async () => ({ characters: singleCharacter ? [{ name: "ada" }] : [] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter, selectedThread: null, revision: 0 }), select: async (character) => ({ character, thread: null }) },
   });
   const commands: CommandRoute[] = [];
   let count = 0;
   const routing = (async () => { for await (const route of server.routes()) if (route.kind === "command") { commands.push(route); count += 1; } })();
-  const transfers = new ArchiveTransfers(server, () => true, limits);
+  const transfers = new ArchiveTransfers(server, () => true, limits, recovery);
   cleanups.push(async () => { await transfers.close(); server.stop(); await routing; });
   const next = async () => { await until(() => commands.length > 0, "the archive transfer to settle"); const command = commands.shift(); if (command === undefined) throw new Error("Missing archive command"); return command; };
   const finish = async (route: CommandRoute, scenario = "completed", contents: Uint8Array = new TextEncoder().encode("download archive")) => {

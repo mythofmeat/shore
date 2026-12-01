@@ -23,9 +23,9 @@ export function webBinding(config: WebConfig): { hostname: string; port: number;
   if (match === null) throw new Error("daemon.web.bind_addr must be host:port");
   const hostname = (match[1] ?? "").replace(/^\[|\]$/g, "");
   const port = Number(match[2]);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid daemon.web port");
-  const tls = config.tls_key !== undefined && config.tls_cert !== undefined;
+  if (port > 65535) throw new Error("Invalid daemon.web port");
   if ((config.tls_key === undefined) !== (config.tls_cert === undefined)) throw new Error("Set both daemon.web.tls_cert and daemon.web.tls_key");
+  const tls = config.tls_cert !== undefined;
   if (!Number.isSafeInteger(config.max_connections) || config.max_connections < 1 || config.max_connections > 256) {
     throw new Error("daemon.web.max_connections must be between 1 and 256");
   }
