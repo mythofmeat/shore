@@ -367,7 +367,7 @@ const text = (chars: number): StreamEvent => ({ type: "text", text: "t".repeat(c
 const thinking = (chars: number): StreamEvent => ({ type: "thinking", text: "r".repeat(chars) });
 const complete = (finish: string, continuation: boolean, used: Usage = usage()): StreamEvent => ({ type: "call_complete", usage: used, timing: TIMING, finish_reason: finish, continuation });
 const done = (finish = "end_turn"): StreamEvent => ({ type: "done", content: "", finish_reason: finish, usage: usage(), timing: TIMING });
-const failed = (used: Usage): StreamEvent => ({ type: "error", message: "overloaded", usage: used, timing: TIMING });
+const failed = (used: Usage, aborted?: boolean): StreamEvent => ({ type: "error", message: "overloaded", usage: used, timing: TIMING, ...(aborted === undefined ? {} : { aborted }) });
 
 async function* events(...list: StreamEvent[]): AsyncGenerator<StreamEvent> {
   for (const event of list) yield await Promise.resolve(event);
@@ -423,6 +423,14 @@ test("an error mid-stream is recorded with the usage it reports, or with an esti
     ["end_turn", 50, 5, 0],
     ["error", 0, 0, 0],
   ]);
+});
+
+test("an error event that says the call was aborted is recorded as cancelled, and any other as failed", async () => {
+  const { path, ctx, req } = subscribedStream();
+  await collect(recordingStream(ctx, req, events(text(32), failed(usage({ input_tokens: 40, output_tokens: 0 }), true)), beginCallAttempt(ctx, req)));
+  await collect(recordingStream(ctx, req, events(failed(usage({ input_tokens: 40, output_tokens: 0 }), false)), beginCallAttempt(ctx, req)));
+  expect(rows(path).map((row) => [row.finish_reason, row.output_tokens, row.output_tokens_estimated])).toEqual([["cancelled", 10, 1], ["error", 0, 0]]);
+  expect(attemptRows(path).map((row) => [row.status, row.error])).toEqual([["cancelled", null], ["error", "overloaded"]]);
 });
 
 test("a stream that breaks before anything is recorded is recorded as failed, or cancelled when aborted, with the output streamed so far", async () => {

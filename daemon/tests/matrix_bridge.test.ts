@@ -3,7 +3,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { HELP } from "../src/connections/matrix/commands.ts";
-import { renderCommandOutput } from "../src/connections/matrix/render.ts";
 import { RoomBindings } from "../src/connections/matrix/rooms.ts";
 import { shoreLog } from "../src/log.ts";
 import {
@@ -184,9 +183,8 @@ describe("commands typed in a room", () => {
   test("the daemon's answer to a command typed in the room is shown there", async () => {
     const { bot, daemon } = await startBridge({ bound: [[ROOM, "ada"]] });
     await bot.hear(textEvent(ROOM, "!status"));
-    const data = { character: "ada", active_model: "test:model" };
-    await daemon.session("ada").say({ type: "command_output", rid: "matrix-1", name: "status", data });
-    expect(bot.notices(ROOM)).toEqual([renderCommandOutput("status", data)]);
+    await daemon.session("ada").say({ type: "command_output", rid: "matrix-1", name: "status", data: { character: "ada", active_model: "test:model" } });
+    expect(bot.notices(ROOM)).toEqual(["**ada** — status\n- model: `test:model`"]);
   });
 
   test("commands and messages in a room that isn't bound ask for a !bind and reach no daemon", async () => {
@@ -361,13 +359,12 @@ describe("edits, redactions and reactions in a room", () => {
     await bot.hear(reactionEvent(ROOM, "$e1", "◀️"));
     await bot.hear(reactionEvent(ROOM, "$e1", "➡"));
     const session = daemon.session("ada");
-    const data = { position: 2, count: 3 };
-    await session.say({ type: "command_output", rid: "matrix-2", name: "alt", data });
+    await session.say({ type: "command_output", rid: "matrix-2", name: "alt", data: { position: 2, count: 3 } });
     expect(session.received).toEqual([
       { type: "command", rid: "matrix-1", name: "alt", args: { ref: "m1", direction: "prev" } },
       { type: "command", rid: "matrix-2", name: "alt", args: { ref: "m1", direction: "next" } },
     ]);
-    expect(bot.notices(ROOM)).toEqual([renderCommandOutput("alt", data)]);
+    expect(bot.notices(ROOM)).toEqual(["**alt**\n```json\n{\n  \"position\": 2,\n  \"count\": 3\n}\n```"]);
   });
 
   test("reactions the bridge has no use for, or on messages it doesn't track, do nothing", async () => {
@@ -389,7 +386,7 @@ describe("edits, redactions and reactions in a room", () => {
     await daemon.session("ada").say({ type: "command_output", rid: "matrix-1", name: "edit", data: {} });
     expect(before).toEqual([]);
     expect(warnings).toEqual([{ message: "no answer from the daemon", fields: { rid: "matrix-1" } }]);
-    expect(bot.notices(ROOM)).toEqual([renderCommandOutput("edit", {})]);
+    expect(bot.notices(ROOM)).toEqual(["**edit**\n```json\n{}\n```"]);
   });
 
   test("an edit the daemon answers in time is not reported as unanswered", async () => {

@@ -398,7 +398,7 @@ export async function* recordingStream(
         tryRecord(ctx, req, {
           usage: useEstimate ? { ...seen, output_tokens: partial.usage.output_tokens } : seen,
           timing: event.timing,
-          finish_reason: "error",
+          finish_reason: event.aborted === true ? "cancelled" : "error",
           error: event.message,
           ...(useEstimate ? { output_tokens_estimated: true } : {}),
         }, attempt);
