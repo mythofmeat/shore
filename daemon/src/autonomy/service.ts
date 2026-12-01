@@ -88,7 +88,7 @@ function toSnapshot(p: PersistedKeepalive): KeepaliveSnapshot {
 }
 
 export class AutonomyService {
-  readonly #foreground = new Map<string, number>();
+  readonly #foreground = new Set<{ readonly character: string }>();
   readonly #entries = new Map<string, Entry>();
   readonly #executor: AutonomyExecutor;
   readonly #now: () => number;
@@ -182,14 +182,10 @@ export class AutonomyService {
   }
 
   beginForeground(character: string): () => void {
-    this.#foreground.set(character, (this.#foreground.get(character) ?? 0) + 1);
-    let released = false;
+    const hold = { character };
+    this.#foreground.add(hold);
     return () => {
-      if (released) return;
-      released = true;
-      const remaining = (this.#foreground.get(character) ?? 1) - 1;
-      if (remaining > 0) this.#foreground.set(character, remaining);
-      else this.#foreground.delete(character);
+      this.#foreground.delete(hold);
     };
   }
 
@@ -261,7 +257,7 @@ export class AutonomyService {
     await Promise.all(
       due.map(async ([character, entry]) => {
         try {
-          await entry.runner.tick(this.#foreground.has(character));
+          await entry.runner.tick([...this.#foreground].some((hold) => hold.character === character));
         } catch (err) {
           failed.push(`autonomy tick failed for ${character}: ${String(err)}`);
         } finally {
@@ -336,7 +332,7 @@ export class AutonomyService {
     character: string,
     turnCount: number,
     contextTokens: number,
-    crowded = false,
+    crowded: boolean,
   ): boolean | undefined {
     return this.#entries.get(character)?.runner.shouldCompactNow(turnCount, contextTokens, crowded);
   }

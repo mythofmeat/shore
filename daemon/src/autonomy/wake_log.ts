@@ -32,13 +32,16 @@ export function encodeEvent(event: WakeEvent): string {
   });
 }
 
-export function decodeEvent(line: string): WakeEvent | undefined {
-  let parsed: unknown;
+function parsedJson(line: string): unknown {
   try {
-    parsed = JSON.parse(line);
+    return JSON.parse(line);
   } catch {
     return undefined;
   }
+}
+
+export function decodeEvent(line: string): WakeEvent | undefined {
+  const parsed = parsedJson(line);
   if (parsed === null || typeof parsed !== "object") return undefined;
 
   const { timestamp, kind, detail } = parsed as Record<string, unknown>;
@@ -50,11 +53,10 @@ export function decodeEvent(line: string): WakeEvent | undefined {
 
 export class WakeLog {
   #events: WakeEvent[] = [];
-  #dirty = false;
   #pending: WakeEvent[] = [];
-  readonly #path: string | undefined;
+  readonly #path: string;
 
-  constructor(path?: string) {
+  private constructor(path: string) {
     this.#path = path;
   }
 
@@ -68,15 +70,10 @@ export class WakeLog {
     return log;
   }
 
-  get isDirty(): boolean {
-    return this.#dirty;
-  }
-
   push(kind: WakeEventKind, detail: string, timestamp: string): void {
     const event = { timestamp, kind, detail };
     this.#append(event);
     this.#pending.push(event);
-    this.#dirty = true;
   }
 
   #append(event: WakeEvent): void {
@@ -85,7 +82,7 @@ export class WakeLog {
   }
 
   recent(limit: number): WakeEvent[] {
-    if (this.#path !== undefined && limit > this.#events.length) {
+    if (limit > this.#events.length) {
       const { data, character } = characterScope(dirname(this.#path));
       try {
         const stored = readEvents(data, character, "wake", limit).flatMap((line) => {
@@ -100,19 +97,9 @@ export class WakeLog {
     return this.#events.slice(Math.max(this.#events.length - limit, 0));
   }
 
-  encode(): string {
-    return this.#events.map((e) => `${encodeEvent(e)}\n`).join("");
-  }
-
   async flushIfDirty(): Promise<void> {
-    if (!this.#dirty) return;
+    if (this.#pending.length === 0) return;
     const path = this.#path;
-    if (path === undefined) {
-      this.#dirty = false;
-      this.#pending = [];
-      return;
-    }
-
     try {
       const { data, character } = characterScope(dirname(path));
       withStorage(data, (db) => db.transaction(() => {
@@ -122,7 +109,6 @@ export class WakeLog {
       shoreLog.error(`shore: failed to flush the wake log at ${path}: ${String(err)}`);
       return;
     }
-    this.#dirty = false;
     this.#pending = [];
   }
 }

@@ -149,6 +149,7 @@ test("a wake is shown at most forty messages and as many as fit in 24,000 charac
   expect(await parts(forty)).toEqual(["since", "<1 one>", ...forty.slice(1).map((each) => each.content)]);
   const fits = said(6, 4_000);
   expect(await parts(fits)).toEqual(["since", ...fits.map((each) => each.content)]);
+  expect(await parts([user(0.5, "x"), ...fits])).toEqual(["since", "<1 one>", ...fits.map((each) => each.content)]);
   const over = said(8, 4_000);
   expect(await parts(over)).toEqual(["since", "<2>", ...over.slice(2).map((each) => each.content)]);
 });

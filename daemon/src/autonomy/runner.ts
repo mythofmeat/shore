@@ -288,7 +288,6 @@ export class CharacterAutonomy {
   onAssistantMessage(turnCount: number, now: number): void {
     this.#state.activeTurnCount = turnCount;
     this.#state.lastActivityAt = now;
-    this.#state.dirty = true;
   }
 
   onCompactionComplete(newTurnCount: number, now: number): void {
@@ -310,7 +309,7 @@ export class CharacterAutonomy {
     this.#dormancy.setConfig(config);
   }
 
-  shouldCompactNow(turnCount: number, contextTokens: number, crowded = false): boolean {
+  shouldCompactNow(turnCount: number, contextTokens: number, crowded: boolean): boolean {
     const c = this.#config;
     if (!c.compactionEnabled) return false;
     if (!crowded) {
@@ -321,7 +320,6 @@ export class CharacterAutonomy {
     }
 
     this.#state.compactionTriggered = true;
-    this.#state.dirty = true;
     return true;
   }
 
@@ -392,7 +390,7 @@ export class CharacterAutonomy {
       deepArchiveDone: s.deepArchiveDone,
       activeTurnCount: s.activeTurnCount,
       minTurns: c.minTurns,
-      idleSecs: Math.trunc(Math.max(now - s.lastActivityAt, 0) / 1000),
+      idleSecs: Math.trunc((now - s.lastActivityAt) / 1000),
       idleTriggerSecs: c.idleTriggerSecs,
       archiveAfterSecs: c.archiveAfterSecs,
     };
