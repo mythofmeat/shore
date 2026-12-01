@@ -77,6 +77,16 @@ describe("role decides what a block means", () => {
     const got = sanitizeToolPairs([assistant(use("a"), result("a"))]);
     expect(got).toEqual([assistant(result("a"))]);
   });
+
+  test("a tool_use in a user turn stays when the call it shares an id with is dropped", () => {
+    const got = sanitizeToolPairs([user(use("a")), assistant(use("a"))]);
+    expect(got).toEqual([user(use("a"))]);
+  });
+
+  test("a tool_result in an assistant turn stays when the result it shares an id with is dropped", () => {
+    const got = sanitizeToolPairs([assistant(result("ghost")), user(result("ghost"))]);
+    expect(got).toEqual([assistant(result("ghost"))]);
+  });
 });
 
 describe("the rewrite", () => {

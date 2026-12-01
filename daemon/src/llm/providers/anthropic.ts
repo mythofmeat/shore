@@ -221,10 +221,7 @@ export function buildAnthropicPlan(req: SidecarRequest): {
   const opts = req.provider_options ?? {};
   const cacheTtl = effectiveCacheTtl(req.sdk, opts.cache_ttl ?? "");
   const cacheEnabled = cacheTtl !== "";
-  if (req.context !== undefined && cacheTtl !== (opts.cache_ttl ?? "")) {
-    if (cacheTtl === "") delete req.context.cache_ttl;
-    else req.context.cache_ttl = cacheTtl;
-  }
+  if (req.context !== undefined && cacheTtl !== (opts.cache_ttl ?? "")) delete req.context.cache_ttl;
 
   const { turns: converted, transientTail } = foldInlineSystemMessagesWithTail(
     replayableForAnthropic(req),
@@ -495,9 +492,7 @@ function systemToBlocks(system: SystemContent | undefined): TextBlockParam[] {
   return (system ?? []).map((b) => ({ type: "text", text: b.text }));
 }
 
-function carriesSignature(block: ContentBlock): boolean {
-  if (block.type === "redacted_thinking") return true;
-  if (block.type !== "thinking") return false;
+function carriesSignature(block: Extract<ContentBlock, { type: "thinking" }>): boolean {
   return (
     block.signature !== undefined ||
     block.reasoning_details !== undefined ||

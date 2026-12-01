@@ -212,7 +212,7 @@ export function describeCandidateSource(candidate: KeyCandidate): string {
 }
 
 export function readCandidateEnv(
-  candidate: KeyCandidate,
+  candidate: Omit<KeyCandidate, "warn_on_fallback">,
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
   if (candidate.none === true) return "";

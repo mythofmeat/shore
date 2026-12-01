@@ -1,7 +1,10 @@
 import { afterEach, expect, test, describe } from "bun:test";
 import { type ChatCompletionChunk, type ChatCompletionCreateParams } from "openai/resources/chat/completions";
 import { openAIStreamEvents, applyPromptCaching, buildOpenAIMessages, buildOpenAIMessagesWithTail, OpenAIProvider, turnToOpenAI } from "../src/llm/providers/openai.ts";
+import { base64ImageDimensions } from "../src/llm/image_dimensions.ts";
 import { collect, tickingClock, timedChunks } from "./support/stream.ts";
+import { rejectionOf } from "./support/outcome.ts";
+import { sizedImage } from "./support/sized_image.ts";
 import { REASONING_OFF, type Sdk, type SidecarRequest, type StreamEvent } from "../src/llm/types.ts";
 
 function asChunk(c: unknown): ChatCompletionChunk {
@@ -146,13 +149,13 @@ afterEach(() => {
   for (const server of servers.splice(0)) void server.stop(true);
 });
 
-function fakeOpenAI(reply: () => Response) {
+function fakeOpenAI(reply: (call: number) => Response | Promise<Response>) {
   const seen: Seen[] = [];
   const server = Bun.serve({
     port: 0,
     fetch: async (incoming) => {
       seen.push({ body: (await incoming.json()) as Record<string, unknown>, accept: incoming.headers.get("accept") });
-      return reply();
+      return reply(seen.length);
     },
   });
   servers.push(server);
@@ -187,7 +190,9 @@ describe("what OpenAI-compatible endpoints are sent", () => {
       top_p: 0.9,
       tools: [{ name: "search", description: "look it up", input_schema: { type: "object", properties: { q: { type: "string" } } } }, { name: "ping", description: "no input", input_schema: { type: "object" } }],
     })));
-    await collect(new OpenAIProvider().stream(call(server.url)));
+    const events = await collect(new OpenAIProvider().stream(call(server.url)));
+    expect(events.slice(0, 2)).toEqual([{ type: "start", model: "gpt-test" }, { type: "text", text: "ok" }]);
+    expect(events.slice(2)).toMatchObject([{ type: "done", content: "ok", finish_reason: "end_turn" }]);
     const [tuned, plain] = server.seen;
     expect(tuned?.body).toMatchObject({
       model: "gpt-test",
@@ -226,7 +231,58 @@ describe("what OpenAI-compatible endpoints are sent", () => {
     await new OpenAIProvider().generate(call(server.url, { provider_options: { reasoning_effort: "high" } }));
     await new OpenAIProvider().generate(call(server.url, { provider_options: { reasoning_effort: REASONING_OFF } }));
     await new OpenAIProvider().generate(call(server.url, { provider_options: { reasoning_effort: "", thinking_enabled: false } }));
-    expect(server.seen.map((s) => s.body["reasoning_effort"])).toEqual(["high", "none", undefined]);
+    await new OpenAIProvider().generate(call(server.url, { provider_options: { reasoning_effort: "x" } }));
+    expect(server.seen.map((s) => s.body["reasoning_effort"])).toEqual(["high", "none", undefined, "x"]);
+  });
+
+  test("a single tool is sent as a function too", async () => {
+    const server = fakeOpenAI(() => completion({ content: "ok" }));
+    await new OpenAIProvider().generate(call(server.url, { tools: [{ name: "ping", description: "no input", input_schema: { type: "object" } }] }));
+    expect(server.seen[0]?.body["tools"]).toEqual([{ type: "function", function: { name: "ping", description: "no input", parameters: { type: "object" } } }]);
+  });
+
+  test("an image wider than the API takes is narrowed before either kind of call sends it", async () => {
+    const wide = (await sizedImage(8001, 2)).toString("base64");
+    const messages: SidecarRequest["messages"] = [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: wide } }, { type: "text", text: "what is it" }] }];
+    const streamed = fakeOpenAI(() => sse([{ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] }]));
+    const whole = fakeOpenAI(() => completion({ content: "ok" }));
+    await collect(new OpenAIProvider().stream(call(streamed.url, { messages })));
+    await new OpenAIProvider().generate(call(whole.url, { messages }));
+    const sentWidth = (seen: Seen | undefined): number | undefined => {
+      const sent = (seen?.body["messages"] ?? []) as Array<{ content: Array<{ image_url?: { url: string } }> }>;
+      const parts = sent[0]?.content ?? [];
+      return base64ImageDimensions(parts.find((part) => part.image_url !== undefined)?.image_url?.url.split("base64,")[1] ?? "")?.width;
+    };
+    expect([sentWidth(streamed.seen[0]), sentWidth(whole.seen[0])]).toEqual([8000, 8000]);
+  });
+
+  test("a refusal comes straight back rather than being retried inside the client, so Shore's own retry decides", async () => {
+    const server = fakeOpenAI((n) => n === 1 ? Response.json({ error: { message: "overloaded" } }, { status: 503 }) : completion({ content: "ok" }));
+    expect(String(await rejectionOf(new OpenAIProvider().generate(call(server.url))))).toContain("overloaded");
+    expect(server.seen).toHaveLength(1);
+  });
+
+  test("a call cancelled while it waits for the reply stops instead of finishing", async () => {
+    for (const how of ["stream", "generate"] as const) {
+      let arrived = (): void => {};
+      const arrival = new Promise<void>((resolve) => { arrived = resolve; });
+      let release = (): void => {};
+      const released = new Promise<void>((resolve) => { release = resolve; });
+      const server = fakeOpenAI(async () => {
+        arrived();
+        await released;
+        return how === "stream" ? sse([{ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] }]) : completion({ content: "ok" });
+      });
+      const controller = new AbortController();
+      const provider = new OpenAIProvider();
+      const pending = how === "stream"
+        ? collect(provider.stream(call(server.url), controller.signal))
+        : provider.generate(call(server.url), controller.signal);
+      await arrival;
+      controller.abort();
+      release();
+      expect(String(await rejectionOf(pending)), how).toContain("abort");
+    }
   });
 });
 
@@ -254,6 +310,8 @@ describe("what comes back", () => {
       model: "gpt-test",
     });
     expect(reply.timing.total_ms).toBe(reply.timing.time_to_first_token_ms);
+    expect(reply.timing.total_ms).toBeGreaterThanOrEqual(0);
+    expect(reply.timing.total_ms).toBeLessThan(60_000);
 
     const other = fakeOpenAI(() => completion({ reasoning: "other field", content: null }, "length"));
     expect(await new OpenAIProvider().generate(call(other.url))).toMatchObject({
@@ -264,6 +322,8 @@ describe("what comes back", () => {
     });
     const empty = fakeOpenAI(() => completion({ reasoning_content: "", content: "" }, "content_filter"));
     expect(await new OpenAIProvider().generate(call(empty.url))).toMatchObject({ content_blocks: [], finish_reason: "content_filter" });
+    const brief = fakeOpenAI(() => completion({ reasoning_content: "r", content: "k" }));
+    expect((await new OpenAIProvider().generate(call(brief.url))).content_blocks).toEqual([{ type: "thinking", thinking: "r" }, { type: "text", text: "k" }]);
   });
 
   test("a stream that never sends a token counts the whole time as waiting, and ignores empty deltas", async () => {

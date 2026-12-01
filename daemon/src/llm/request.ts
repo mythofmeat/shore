@@ -1,5 +1,4 @@
 import { missingKeyText } from "./errors.ts";
-import { shoreLog } from "../log.ts";
 
 import {
   defaultApiKeyEnv,
@@ -9,10 +8,8 @@ import {
   resolveKeyCandidates,
 } from "./credentials";
 import type { ProviderEntry } from "./credentials";
-import { sanitizeToolPairs } from "./sanitize";
 import type {
   GeminiThinkingMode,
-  GenerateResponse,
   ProviderOptions,
   Sdk,
   SidecarRequest,
@@ -20,7 +17,6 @@ import type {
   WireMessage,
 } from "./types";
 import type { ContentBlock } from "../engine/types";
-import { rustTrim } from "../memory/lines";
 import { zaiBaseUrl, ZAI_API_PROVIDER, ZAI_SUB_PROVIDER } from "./providers/zai_config";
 import { NANOGPT_BASE_URL, NANOGPT_PROVIDER, nanogptTransportError } from "./providers/nanogpt_config";
 import { DEFAULT_KEEPALIVE_PINGS } from "../config/keepalive.ts";
@@ -169,8 +165,7 @@ export function buildRequestWithResolvedKey(
 }
 
 function keepaliveIntervalMs(setting: string | undefined): number | undefined {
-  if (setting === undefined || setting === "off") return undefined;
-  return parseDurationMs(setting);
+  return parseDurationMs(setting ?? "");
 }
 
 export function parseDurationMs(raw: string): number | undefined {
@@ -206,7 +201,7 @@ export function buildRequest(
   env: NodeJS.ProcessEnv = process.env,
 ): BuiltRequest {
   const apiKeyEnv = model.api_key_env ?? defaultApiKeyEnv(model.provider_key);
-  const apiKey = readCandidateEnv({ name: "default", env: apiKeyEnv, warn_on_fallback: false }, env);
+  const apiKey = readCandidateEnv({ name: "default", env: apiKeyEnv }, env);
   if (apiKey === undefined) throw new MissingApiKey(apiKeyEnv);
 
   const built = buildRequestWithResolvedKey(model, apiKey, inputs);
@@ -243,28 +238,6 @@ export function buildRequestWithProviderKeys(
   throw new MissingApiKey(lastEnv);
 }
 
-export function preprocessRequest(request: SidecarRequest): SidecarRequest {
-  const cleaned = sanitizeToolPairs(request.messages);
-  if (cleaned === undefined) return request;
-
-  shoreLog.warn(
-    `stripped orphan tool_use/tool_result blocks from outbound LLM request ` +
-      `(${request.messages.length} messages -> ${cleaned.length})`,
-  );
-  return { ...request, messages: cleaned };
-}
-
-export function pushAssistantTurn(request: SidecarRequest, resp: GenerateResponse): void {
-  let content: ContentBlock[];
-  if (resp.content_blocks.length === 0) {
-    if (rustTrim(resp.content) === "") return;
-    content = [{ type: "text", text: resp.content }];
-  } else {
-    content = resp.content_blocks;
-  }
-  pushAssistantBlocks(request, content);
-}
-
 export function pushAssistantBlocks(request: SidecarRequest, content: ContentBlock[]): void {
   request.messages.push({
     role: "assistant",
@@ -272,8 +245,4 @@ export function pushAssistantBlocks(request: SidecarRequest, content: ContentBlo
     ...(request.provider_key === undefined ? {} : { provider_key: request.provider_key }),
     model: request.model,
   });
-}
-
-export function pushInlineSystem(request: SidecarRequest, content: string): void {
-  request.messages.push({ role: "system", content: [{ type: "text", text: content }] });
 }
