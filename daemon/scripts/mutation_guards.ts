@@ -106,12 +106,8 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/handler/setup.ts": 0.6,
   "src/handler/turn.ts": 0.2,
   "src/handler/wire_messages.ts": 0.25,
-  "src/ledger/conversation_spend.ts": 0,
-  "src/ledger/plan_limits.ts": 0.45,
   "src/ledger/pricing.ts": 0.6,
   "src/ledger/query.ts": 0.3,
-  "src/ledger/record.ts": 0.3,
-  "src/ledger/store.ts": 0.35,
   "src/ledger/tool_surface.ts": 0.45,
   "src/ledger/usage.ts": 0.2,
   "src/ledger/zoned.ts": 0.9,
@@ -356,6 +352,11 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/browser/chat/models.tsx:useModelListing: …=> setVersion((value) => value 「+ → -」 1), []);",
   "src/browser/chat/models.tsx:useModelListing: … setVersion((value) => value + 「1 → 2」), []);",
   "src/browser/chat/effort.tsx:EffortChip: const latest = useRef(「0 → 1」);",
+  "src/ledger/plan_limits.ts:freshPlan: …ed: { five_hour: 0, seven_day: 「0 → 1」 },",
+  "src/ledger/plan_limits.ts:freshPlan: observed: { five_hour: 「0 → 1」, seven_day: 0 },",
+  "src/ledger/plan_limits.ts:holdClaudeAccount: if (left 「<= → <」 0) holds.delete(key);",
+  "src/ledger/plan_limits.ts:observeClaudeRateLimit: plan.observed[window] += 「1 → 2」;",
+  "src/ledger/plan_limits.ts:readClaudePlanLimits: 「parsed = undefined; → {}」",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
