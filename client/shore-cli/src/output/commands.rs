@@ -76,7 +76,7 @@ pub(crate) fn message_copy_label(copy: &MessageCopy) -> String {
     match copy.segment {
         Some(segment) if copy.excluded => format!("{} segment {segment}, excluded", copy.thread),
         Some(segment) => format!("{} segment {segment}", copy.thread),
-        None => format!("{}, not archived", copy.thread),
+        None => format!("{}, not compacted", copy.thread),
     }
 }
 
@@ -652,7 +652,7 @@ fn print_subagent_trace(data: &serde_json::Value) {
 
 pub(crate) fn write_subagent_trace<W: Write>(out: &mut W, data: &serde_json::Value, width: usize) {
     let char_name = data["character"].as_str().unwrap_or("?");
-    write_section_header(out, "sub-agent runs", char_name, width);
+    write_section_header(out, "subagent runs", char_name, width);
 
     let Some(entries) = data["entries"].as_array().filter(|e| !e.is_empty()) else {
         print_dim_line(out, &subagent_trace_empty_message(data));
@@ -667,10 +667,10 @@ pub(crate) fn write_subagent_trace<W: Write>(out: &mut W, data: &serde_json::Val
 fn subagent_trace_empty_message(data: &serde_json::Value) -> String {
     match data["requested_ids"].as_array().and_then(|ids| ids.first()) {
         Some(id) => format!(
-            "(no sub-agent run with id {} — `shore trace subagent` lists what is stored)",
+            "(no subagent run with id {} — `shore trace subagent` lists what is stored)",
             id.as_str().unwrap_or("?")
         ),
-        None => "(no sub-agent runs recorded yet)".to_owned(),
+        None => "(no subagent runs recorded yet)".to_owned(),
     }
 }
 
@@ -1089,7 +1089,7 @@ pub(crate) fn write_run_tool<W: Write>(out: &mut W, data: &serde_json::Value, wi
 
 fn run_tool_subtitle(data: &serde_json::Value) -> &str {
     match data["kind"].as_str().unwrap_or("") {
-        "subagent" => "sub-agent",
+        "subagent" => "subagent",
         "mcp" => "mcp",
         _ => "",
     }
@@ -1318,10 +1318,10 @@ fn print_alt_list(data: &serde_json::Value) {
 
 fn role_label(role: &str) -> String {
     if role == "background" {
-        return "background tasks".to_owned();
+        return "wakes".to_owned();
     }
     role.strip_prefix("sub-agent: ")
-        .map_or_else(|| role.to_owned(), |name| format!("sub-agent {name}"))
+        .map_or_else(|| role.to_owned(), |name| format!("subagent {name}"))
 }
 
 fn join_names(names: &[String]) -> String {
@@ -1338,18 +1338,18 @@ fn print_model_switched(data: &serde_json::Value) {
         cli_out!("Switched to model: {}", abbreviate_model(model));
         if let Some(thread) = data.get("shadowed_by_thread") {
             match thread.as_str() {
-                Some(id) => cli_out!(
-                    "  this thread ({id}) is pinned to its own model, so it keeps using that"
-                ),
+                Some(id) => {
+                    cli_out!("  this thread ({id}) has its own model, so it keeps using that")
+                }
                 None => {
-                    cli_out!("  this thread is pinned to its own model, so it keeps using that")
+                    cli_out!("  this thread has its own model, so it keeps using that")
                 }
             }
         }
         return;
     };
     cli_out!(
-        "Pinned {} to: {}",
+        "Model for {} set to: {}",
         role_label(role),
         abbreviate_model(model)
     );
@@ -1393,13 +1393,13 @@ fn model_reset_lines(data: &serde_json::Value) -> Vec<String> {
     if !diverged {
         let source = data["source"].as_str().unwrap_or("config default");
         return vec![format!(
-            "Unpinned {}; now {} ({source})",
+            "Cleared the model for {}; now {} ({source})",
             role_label(role),
             abbreviate_model(model)
         )];
     }
     let mut lines = vec![format!(
-        "Unpinned {}; each now uses its own default:",
+        "Cleared the model for {}; each now uses its own default:",
         role_label(role)
     )];
     lines.extend(roles.iter().map(|each| {
@@ -1559,10 +1559,14 @@ fn write_compact_result<W: Write>(out: &mut W, data: &serde_json::Value, width: 
     let dry = data["dry_run"].as_bool().unwrap_or(false);
     write_section_header(out, "Compaction", if dry { "dry run" } else { "" }, width);
     write_row(out, "Character", data["character"].as_str().unwrap_or("?"));
-    let archived = data["compacted_turns"].as_u64().unwrap_or(0);
+    let compacted = data["compacted_turns"].as_u64().unwrap_or(0);
     let kept = data["retained_turns"].as_u64().unwrap_or(0);
-    let verb = if dry { "would be archived" } else { "archived" };
-    write_row(out, "Turns", &format!("{archived} {verb}, {kept} kept"));
+    let verb = if dry {
+        "would be compacted"
+    } else {
+        "compacted"
+    };
+    write_row(out, "Turns", &format!("{compacted} {verb}, {kept} kept"));
     _ = writeln!(out);
 }
 
@@ -1576,12 +1580,12 @@ fn print_config_reload(data: &serde_json::Value) {
         .unwrap_or_default();
     if data["prompts_refreshed"].as_bool().unwrap_or(false) {
         cli_out!(
-            "System prompt refreshed: {} (next message pays a one-time cache write)",
+            "Prompt files now in use: {} (the next message misses the prompt cache)",
             changed.join(", ")
         );
     } else if !changed.is_empty() {
         cli_out!(
-            "System prompt files left inactive: {} (activate with `shore config reload --yes` or at the next compaction)",
+            "Edited prompt files not in use yet: {} (`shore config reload --yes` uses them; so does the next compaction)",
             changed.join(", ")
         );
     } else {
@@ -1694,4 +1698,63 @@ fn format_duration_compact(secs: i64) -> String {
         format!("{seconds}s")
     };
     if neg { format!("-{body}") } else { body }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn roles_are_named_in_the_words_people_read() {
+        assert_eq!(super::role_label("background"), "wakes");
+        assert_eq!(super::role_label("wake"), "wake");
+        assert_eq!(
+            super::role_label("sub-agent: librarian"),
+            "subagent librarian"
+        );
+        assert_eq!(super::role_label("chat"), "chat");
+    }
+
+    #[test]
+    fn clearing_a_role_s_model_says_what_it_uses_now() {
+        let one = json!({ "active": "anthropic:haiku", "role": "background", "source": "chat.model", "roles": [] });
+        assert_eq!(
+            super::model_reset_lines(&one),
+            ["Cleared the model for wakes; now anthropic:haiku (chat.model)"]
+        );
+        let split = json!({
+            "active": "anthropic:haiku", "role": "sub-agents", "source": null,
+            "roles": [{ "role": "librarian", "model": "anthropic:opus", "source": "catalog" }],
+        });
+        assert_eq!(
+            super::model_reset_lines(&split),
+            [
+                "Cleared the model for sub-agents; each now uses its own default:",
+                "  librarian: anthropic:opus (catalog)"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_subagent_run_by_hand_is_headed_as_a_subagent() {
+        let mut out = Vec::new();
+        super::write_run_tool(
+            &mut out,
+            &json!({ "tool": "ask_librarian", "kind": "subagent", "ok": true, "output": "found it" }),
+            60,
+        );
+        let shown = String::from_utf8_lossy(&out);
+        assert!(shown.contains("ask_librarian (subagent)"), "{shown}");
+        let mut plain = Vec::new();
+        super::write_run_tool(
+            &mut plain,
+            &json!({ "tool": "read", "kind": "builtin", "ok": true, "output": "text" }),
+            60,
+        );
+        assert!(
+            String::from_utf8_lossy(&plain).contains("\u{2500} read \u{2500}"),
+            "{}",
+            String::from_utf8_lossy(&plain)
+        );
+    }
 }

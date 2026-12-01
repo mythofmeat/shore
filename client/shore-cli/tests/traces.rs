@@ -109,8 +109,8 @@ fn stored_sub_agent_runs_are_listed_or_said_to_be_missing() {
         &["trace", "subagent"],
     );
     assert_eq!(
-        under("sub-agent runs (ada)", &lines(&none)),
-        ["(no sub-agent runs recorded yet)"]
+        under("subagent runs (ada)", &lines(&none)),
+        ["(no subagent runs recorded yet)"]
     );
     assert_eq!(
         sent(&frames),
@@ -122,8 +122,8 @@ fn stored_sub_agent_runs_are_listed_or_said_to_be_missing() {
         &["trace", "subagent", "tu_9"],
     );
     assert_eq!(
-        under("sub-agent runs (ada)", &lines(&missing)),
-        ["(no sub-agent run with id tu_9 \u{2014} `shore trace subagent` lists what is stored)"]
+        under("subagent runs (ada)", &lines(&missing)),
+        ["(no subagent run with id tu_9 \u{2014} `shore trace subagent` lists what is stored)"]
     );
 }
 
