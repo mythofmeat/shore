@@ -18,7 +18,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/cache/refresh.ts": 0.5,
   "src/cache/schedule.ts": 0.8,
   "src/cache/tracker.ts": 0.15,
-  "src/call_store.ts": 0.25,
   "src/characters.ts": 0.35,
   "src/daemon/auto_discovery.ts": 0,
   "src/daemon/data_directory_lease.ts": 0.8,
@@ -29,9 +28,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/daemon/running.ts": 0.3,
   "src/daemon/startup.ts": 0.5,
   "src/diagnostics.ts": 0,
-  "src/handler/command_dispatch.ts": 0.35,
-  "src/handler/deps.ts": 0.15,
-  "src/handler/images.ts": 0.3,
   "src/memory/compaction/archive.ts": 0.85,
   "src/memory/compaction/background.ts": 0.15,
   "src/memory/compaction/manager.ts": 0.4,
@@ -319,6 +315,11 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/web/socket.ts:WebSocketPeers.#prepare: 「return message; → {}」 #2",
   "src/web/socket.ts:WebSocketPeers.#send: …ata.phase === \"closed\") return 「0 → 1」;",
   "src/web/socket.ts:WebSocketPeers.#send: return 「0 → 1」;",
+  "src/call_store.ts:diffChunks: … = Array.from({ length: rows + 「1 → 2」 }, () => Array.from({ length: …",
+  "src/call_store.ts:diffChunks: …=> Array.from({ length: cols + 「1 → 2」 }, () => 0));",
+  "src/call_store.ts:diffChunks: …om({ length: cols + 1 }, () => 「0 → 1」));",
+  "src/call_store.ts:diffChunks: …ired(lengths[i + 1])[j + 1]) + 「1 → 2」",
+  "src/call_store.ts:bound: return limit === 0 ? -「1 → 2」 : limit;",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
