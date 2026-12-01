@@ -48,7 +48,7 @@ function render(node: RootContent, key: string, source: string): ReactNode {
       const embed = imageEmbed(source, node);
       if (embed !== undefined) return <EmbeddedPicture key={key} embed={embed} />;
       const href = safeHref(node.url);
-      const label = node.alt === null || node.alt === undefined || node.alt === "" ? node.url : node.alt;
+      const label = (node.alt ?? "") === "" ? node.url : node.alt;
       return href === undefined ? <span key={key}>{label}</span> : <a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a>;
     }
     case "html": return node.value;
@@ -84,7 +84,7 @@ export function markdownBlocks(text: string, previous: SettledMarkdown = UNSETTL
 const REMEMBERED_MESSAGES = 512;
 const remembered = new Map<string, { blocks: ReactNode[]; settled: SettledMarkdown }>();
 
-function firstRender(text: string): { blocks: ReactNode[]; settled: SettledMarkdown } {
+export function firstRender(text: string): { blocks: ReactNode[]; settled: SettledMarkdown } {
   const known = remembered.get(text);
   if (known !== undefined) {
     remembered.delete(text);
