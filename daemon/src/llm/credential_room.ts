@@ -29,8 +29,7 @@ function percentText(fraction: number): string {
 }
 
 function resetTime(reading: UsageReading): number | null {
-  if (reading.resets_at === null) return null;
-  const at = Date.parse(reading.resets_at);
+  const at = Date.parse(reading.resets_at ?? "");
   return Number.isFinite(at) ? at : null;
 }
 
@@ -59,27 +58,21 @@ export function roomLeft(windows: readonly UsageWindow[], now: number, unread: s
 
 const STATE_ORDER = { ok: 0, limited: 1, unknown: 2, out: 3 } as const;
 
+const NEVER = Number.MAX_SAFE_INTEGER;
+
 function minute(at: number | null): number {
-  return at === null ? Infinity : Math.floor(at / 60_000);
+  return at === null ? NEVER : Math.floor(at / 60_000);
 }
 
 export function rankByRoom<T extends { name: string; standing: Standing }>(items: readonly T[], current: string | undefined): T[] {
   const isCurrent = (item: T): number => Number(item.name === current);
-  const freeAt = (item: T): number => (item.standing.state === "limited" ? minute(item.standing.availableAt) : Infinity);
-  return items
-    .map((item, i) => ({ item, i }))
-    .sort(({ item: a, i }, { item: b, i: j }) => {
-      const byState = STATE_ORDER[a.standing.state] - STATE_ORDER[b.standing.state];
-      if (byState !== 0) return byState;
-      if (a.standing.state === "ok" && b.standing.state === "ok") {
-        const ra = minute(a.standing.resetsAt);
-        const rb = minute(b.standing.resetsAt);
-        if (ra !== rb) return ra < rb ? -1 : 1;
-        return isCurrent(b) - isCurrent(a) || b.standing.room - a.standing.room || i - j;
-      }
-      const fa = freeAt(a);
-      const fb = freeAt(b);
-      return fa === fb ? i - j : fa < fb ? -1 : 1;
-    })
-    .map(({ item }) => item);
+  const freeAt = (item: T): number => (item.standing.state === "limited" ? minute(item.standing.availableAt) : NEVER);
+  return [...items].sort((a, b) => {
+    const byState = STATE_ORDER[a.standing.state] - STATE_ORDER[b.standing.state];
+    if (byState !== 0) return byState;
+    if (a.standing.state === "ok" && b.standing.state === "ok") {
+      return minute(a.standing.resetsAt) - minute(b.standing.resetsAt) || isCurrent(b) - isCurrent(a) || b.standing.room - a.standing.room;
+    }
+    return freeAt(a) - freeAt(b);
+  });
 }

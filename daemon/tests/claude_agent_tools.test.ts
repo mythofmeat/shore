@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
-import { DuplicateToolName, ToolNameTooLong, ToolNames, shoreToolServer, toCallToolResult } from "../src/llm/providers/claude_agent_tools.ts";
+import { DuplicateToolName, ToolNameTooLong, ToolNames, UnknownShoreTool, shoreToolServer, toCallToolResult } from "../src/llm/providers/claude_agent_tools.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
 import type { ToolDefinition } from "../src/llm/types.ts";
 
@@ -100,6 +100,26 @@ describe("the names shore's tools travel under", () => {
     expect(() => new ToolNames([def("a".repeat(129 - prefix))])).toThrow(ToolNameTooLong);
     expect(() => new ToolNames([def("look.up"), def("look_up")])).toThrow(DuplicateToolName);
     expect(new ToolNames([def("look.up")]).bareOf("mcp__shore__look_up")).toBe("look.up");
+  });
+
+  test("a refused name says which tools clash or how long the name became, in an error named for the problem", () => {
+    const long = "a".repeat(129 - "mcp__shore__".length);
+    const refusal = (defs: ToolDefinition[]): unknown => {
+      try {
+        return new ToolNames(defs);
+      } catch (error) {
+        return error;
+      }
+    };
+    expect(refusal([def(long)])).toMatchObject({
+      name: "ToolNameTooLong",
+      message: `claude_agent: "${long}" becomes "mcp__shore__${long}", which is 129 characters — MCP allows 128`,
+    });
+    expect(refusal([def("look.up"), def("look_up")])).toMatchObject({
+      name: "DuplicateToolName",
+      message: "claude_agent: \"look.up\" and \"look_up\" are both advertised as \"mcp__shore__look_up\" — rename one of them",
+    });
+    expect(new UnknownShoreTool("rm")).toMatchObject({ name: "UnknownShoreTool", message: "claude_agent: \"rm\" is not one of shore's tools" });
   });
 });
 

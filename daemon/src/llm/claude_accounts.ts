@@ -64,7 +64,7 @@ function isDirectory(path: string): boolean {
 }
 
 function byName(a: ClaudeAccount, b: ClaudeAccount): number {
-  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  return Number(a.name > b.name) - Number(a.name < b.name);
 }
 
 function loginFolderOf(entry: ClaudeLoginEntry): string | undefined {

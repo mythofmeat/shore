@@ -24,7 +24,6 @@ export class SecretStore {
       mtime = statSync(this.path).mtimeMs;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-      mtime = undefined;
     }
     if (mtime === this.#mtime) return this.#secrets;
     this.#mtime = mtime;
