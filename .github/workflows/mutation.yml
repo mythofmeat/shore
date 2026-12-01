@@ -64,13 +64,41 @@ jobs:
       - env:
           FILES: ${{ inputs.files }}
         run: |
-          set -o pipefail
           read -ra files <<< "$FILES"
-          bun run mutate --shard=${{ matrix.shard }}/16 --workers=4 --survivors "${files[@]}" | tee "$RUNNER_TEMP/mutation.txt"
+          bun run mutate --shard=${{ matrix.shard }}/16 --workers=4 "${files[@]}" > "$RUNNER_TEMP/mutation.json"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: mutation-daemon-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutation.json
+          if-no-files-found: ignore
+
+  merge-daemon:
+    needs: mutate-daemon
+    if: ${{ !cancelled() && needs.mutate-daemon.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: daemon/.bun-version
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-daemon-*
+          path: ${{ runner.temp }}/shards
+      - run: |
+          set -o pipefail
+          shopt -s nullglob
+          bun run mutate --merge=16 --survivors "$RUNNER_TEMP"/shards/*/mutation.json | tee "$RUNNER_TEMP/mutation.txt"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-daemon
           path: ${{ runner.temp }}/mutation.txt
           if-no-files-found: ignore
 
@@ -112,7 +140,7 @@ jobs:
           if-no-files-found: ignore
 
   report:
-    needs: [changed, mutate-daemon, mutate-client]
+    needs: [changed, merge-daemon, mutate-client]
     if: ${{ !cancelled() && github.event_name == 'schedule' && needs.changed.outputs.commits != '0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -126,7 +154,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          DAEMON: ${{ needs.mutate-daemon.result }}
+          DAEMON: ${{ needs.merge-daemon.result }}
           CLIENT: ${{ needs.mutate-client.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |

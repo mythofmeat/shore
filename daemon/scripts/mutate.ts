@@ -6,6 +6,7 @@ import { availableParallelism, freemem, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { DAEMON_EQUIVALENTS, DAEMON_FLOORS } from "./mutation_guards.ts";
+import { dealt, emptyTally, merged, type ShardReport, type Tally } from "./mutation_shards.ts";
 import { unreclaimable } from "./scope_memory.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -663,20 +664,67 @@ export function tableProblems(mutants: ReadonlyMap<string, readonly Mutant[]>): 
   return problems;
 }
 
-function shardOf(files: readonly string[], mutants: ReadonlyMap<string, readonly Mutant[]>, index: number, count: number): string[] {
-  const loads = Array.from({ length: count }, () => 0);
-  const mine: string[] = [];
-  for (const file of [...files].sort((a, b) => (mutants.get(b)?.length ?? 0) - (mutants.get(a)?.length ?? 0) || a.localeCompare(b))) {
-    const lightest = loads.indexOf(Math.min(...loads));
-    loads[lightest] = (loads[lightest] ?? 0) + (mutants.get(file)?.length ?? 0);
-    if (lightest === index - 1) mine.push(file);
-  }
-  return mine.sort();
-}
-
 function describe(result: Result): string {
   const shown = result.outcome === "uncovered" ? "no test runs" : result.outcome === "leaked" ? "failed only from another test file's leftovers" : result.outcome;
   return `${shown}: ${result.mutant.file}:${String(result.mutant.line)}  ${result.mutant.id}`;
+}
+
+function tally(results: readonly Result[], mutants: ReadonlyMap<string, readonly Mutant[]>, equivalent: ReadonlySet<string>, problems: string[]): Record<string, Tally> {
+  const position = new Map<Mutant, number>();
+  for (const list of mutants.values()) {
+    list.forEach((mutant, i) => {
+      position.set(mutant, i);
+    });
+  }
+  const tallies: Record<string, Tally> = {};
+  for (const r of results) {
+    const counts = (tallies[r.mutant.file] ??= emptyTally());
+    const caught = r.outcome === "killed" || r.outcome === "timeout";
+    if (equivalent.has(r.mutant.id)) {
+      if (caught) problems.push(`listed as equivalent, but a test catches it: ${r.mutant.id}`);
+      continue;
+    }
+    counts.counted++;
+    if (caught) counts.caught++;
+    else counts.missed.push([position.get(r.mutant) ?? 0, describe(r)]);
+    if (r.outcome === "uncovered") counts.uncovered++;
+    if (r.outcome === "timeout") counts.timedOut++;
+    if (r.outcome === "leaked") counts.leaked++;
+  }
+  return tallies;
+}
+
+function report(tallies: Readonly<Record<string, Tally>>, problems: readonly string[], showSurvivors: boolean): number {
+  let below = 0;
+  let caughtAll = 0;
+  let countedAll = 0;
+  for (const [file, counts] of Object.entries(tallies).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    caughtAll += counts.caught;
+    countedAll += counts.counted;
+    const rate = counts.counted === 0 ? 1 : counts.caught / counts.counted;
+    const floor = floorFor(file);
+    const failing = rate < floor;
+    if (failing) below++;
+    const notes = [counts.uncovered > 0 ? `${String(counts.uncovered)} on lines no test runs` : "", counts.timedOut > 0 ? `${String(counts.timedOut)} timed out` : "", counts.leaked > 0 ? `${String(counts.leaked)} failed only from another test file's leftovers` : ""].filter((n) => n !== "").join(", ");
+    console.log(`${failing ? "BELOW" : "ok   "} ${(rate * 100).toFixed(1).padStart(5)}% (floor ${String(Math.round(floor * 100))}%) ${String(counts.caught)}/${String(counts.counted)}${notes === "" ? "" : ` (${notes})`}  ${file}`);
+    if (!showSurvivors && !failing) continue;
+    for (const [, line] of counts.missed) console.log(`    ${line}`);
+  }
+  console.log(`${String(caughtAll)}/${String(countedAll)} mutants caught`);
+  for (const p of problems) console.log(`problem: ${p}`);
+  return below > 0 || problems.length > 0 ? 1 : 0;
+}
+
+function shardReports(paths: readonly string[], problems: string[]): ShardReport[] {
+  const reports: ShardReport[] = [];
+  for (const path of paths) {
+    try {
+      reports.push(JSON.parse(readFileSync(path, "utf8")) as ShardReport);
+    } catch (error) {
+      problems.push(`${path} holds no shard results: ${String(error)}`);
+    }
+  }
+  return reports;
 }
 
 async function main(args: readonly string[]): Promise<number> {
@@ -684,6 +732,18 @@ async function main(args: readonly string[]): Promise<number> {
   if (args.includes("--client")) {
     const { main: client } = await import("./mutate_client.ts");
     return client(args.filter((a) => a !== "--client"));
+  }
+  const mergeArg = args.find((a) => a.startsWith("--merge="));
+  if (mergeArg !== undefined) {
+    const count = Number(mergeArg.slice("--merge=".length));
+    if (!Number.isInteger(count) || count < 1) {
+      console.error("--merge takes how many shards there were, such as --merge=16");
+      return 2;
+    }
+    const unreadable: string[] = [];
+    const reports = shardReports(args.filter((a) => !a.startsWith("--")), unreadable);
+    const { files, problems } = merged(reports, count);
+    return report(files, [...unreadable, ...problems], args.includes("--survivors"));
   }
   const listOnly = args.includes("--list");
   const filters = args.filter((a) => !a.startsWith("--"));
@@ -698,6 +758,15 @@ async function main(args: readonly string[]): Promise<number> {
   const mutants = await allMutants(files);
   const problems = tableProblems(mutants);
   const equivalent = new Set(DAEMON_EQUIVALENTS);
+  const finish = (tallies?: Record<string, Tally>): number => {
+    if (shard !== undefined) {
+      console.log(JSON.stringify({ shard: [Number(shard[1]), Number(shard[2])], files: tallies ?? {}, problems }));
+      return problems.length > 0 ? 1 : 0;
+    }
+    if (tallies !== undefined) return report(tallies, problems, args.includes("--survivors"));
+    for (const p of problems) console.log(`problem: ${p}`);
+    return problems.length > 0 ? 1 : 0;
+  };
 
   if (listOnly) {
     for (const file of files) {
@@ -712,8 +781,8 @@ async function main(args: readonly string[]): Promise<number> {
 
   const generated = Bun.spawnSync([process.execPath, join(ROOT, "scripts", "generate.ts")], { stdin: "ignore", stdout: "inherit", stderr: "inherit" });
   if (generated.exitCode !== 0) {
-    console.log("problem: generating the wire types, validators and browser assets failed");
-    return 1;
+    problems.push("generating the wire types, validators and browser assets failed");
+    return finish();
   }
   process.env.SHORE_GENERATED = "1";
   const requested = Number(args.find((a) => a.startsWith("--workers="))?.slice("--workers=".length));
@@ -768,47 +837,19 @@ async function main(args: readonly string[]): Promise<number> {
   }
 
   const filtered = files.filter((file) => (mutants.get(file)?.length ?? 0) > 0 && (filters.length === 0 || filters.some((f) => file.includes(f))));
-  const targets = shard === undefined ? filtered : shardOf(filtered, mutants, Number(shard[1]), Number(shard[2]));
-  const chosen = targets.flatMap((file) => mutants.get(file) ?? []);
+  const everyMutant = filtered.flatMap((file) => mutants.get(file) ?? []);
+  const chosen = shard === undefined ? everyMutant : dealt(everyMutant, Number(shard[1]), Number(shard[2]));
+  const targets = [...new Set(chosen.map((m) => m.file))];
   if (targets.length === 0) {
-    console.log("no files to mutate");
-    for (const p of problems) console.log(`problem: ${p}`);
-    return problems.length > 0 ? 1 : 0;
+    if (shard === undefined) console.log("no files to mutate");
+    return finish();
   }
   const { coverage, problems: baseline } = await collectCoverage(new Set(targets), workers);
   problems.push(...baseline);
-  if (baseline.length > 0 || args.includes("--baseline")) {
-    for (const p of problems) console.log(`problem: ${p}`);
-    return problems.length > 0 ? 1 : 0;
-  }
+  if (baseline.length > 0 || args.includes("--baseline")) return finish();
   const { results, problems: leaks } = await runMutants(chosen, coverage, workers);
   problems.push(...leaks);
-  const showSurvivors = args.includes("--survivors");
-  let below = 0;
-  let caughtAll = 0;
-  let countedAll = 0;
-  for (const file of targets) {
-    const mine = results.filter((r) => r.mutant.file === file);
-    const counted = mine.filter((r) => !equivalent.has(r.mutant.id));
-    for (const r of mine) if (equivalent.has(r.mutant.id) && (r.outcome === "killed" || r.outcome === "timeout")) problems.push(`listed as equivalent, but a test catches it: ${r.mutant.id}`);
-    const caught = counted.filter((r) => r.outcome === "killed" || r.outcome === "timeout").length;
-    caughtAll += caught;
-    countedAll += counted.length;
-    const rate = counted.length === 0 ? 1 : caught / counted.length;
-    const floor = floorFor(file);
-    const failing = rate < floor;
-    if (failing) below++;
-    const uncovered = counted.filter((r) => r.outcome === "uncovered").length;
-    const timedOut = counted.filter((r) => r.outcome === "timeout").length;
-    const leaked = counted.filter((r) => r.outcome === "leaked").length;
-    const notes = [uncovered > 0 ? `${String(uncovered)} on lines no test runs` : "", timedOut > 0 ? `${String(timedOut)} timed out` : "", leaked > 0 ? `${String(leaked)} failed only from another test file's leftovers` : ""].filter((n) => n !== "").join(", ");
-    console.log(`${failing ? "BELOW" : "ok   "} ${(rate * 100).toFixed(1).padStart(5)}% (floor ${String(Math.round(floor * 100))}%) ${String(caught)}/${String(counted.length)}${notes === "" ? "" : ` (${notes})`}  ${file}`);
-    if (!showSurvivors && !failing) continue;
-    for (const r of counted) if (r.outcome === "survived" || r.outcome === "uncovered" || r.outcome === "leaked") console.log(`    ${describe(r)}`);
-  }
-  console.log(`${String(caughtAll)}/${String(countedAll)} mutants caught`);
-  for (const p of problems) console.log(`problem: ${p}`);
-  return below > 0 || problems.length > 0 ? 1 : 0;
+  return finish(tally(results, mutants, equivalent, problems));
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));
