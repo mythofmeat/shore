@@ -535,6 +535,59 @@ describe("pictures in a Markdown file, at the edges", () => {
   });
 });
 
+describe("pictures in a Markdown file, by wikilink and by reference", () => {
+  const expanded = async (dir: string, file: string, input: Record<string, unknown> = {}, maxChars = 50_000) => {
+    const payload = toolMediaOf(await handleRead({ file_path: file, ...input }, dir, shipped, undefined, maxChars));
+    const output = String(payload?.value);
+    return { notes: payload?.notes ?? [], media: payload?.media ?? [], after: (line: string) => output.indexOf(line) + line.length };
+  };
+
+  test("a wikilink is sent after its line, named by what follows its bar unless that is a size, and not when escaped or in code", async () => {
+    const png = await sizedImage(2, 2);
+    const dir = await workspace({
+      "a.png": png, "b.png": png, "c.png": png, "d.png": png, "e.png": png,
+      "note.md": "ab ![[a.png|a lamp]]\n![[b.png|100x200]] and ![[c.png|300]]\n\\![[d.png]] `![[d.png]]` \\\\\\![[d.png]]\n\\\\![[e.png]]\n",
+    });
+    const { notes, media, after } = await expanded(dir, "note.md");
+    expect(notes).toEqual([]);
+    expect(media.map((item) => [item.label, item.at])).toEqual([
+      [`a lamp (${join(dir, "a.png")})`, after("1\tab ![[a.png|a lamp]]\n")],
+      [join(dir, "b.png"), after("2\t![[b.png|100x200]] and ![[c.png|300]]\n")],
+      [join(dir, "c.png"), after("2\t![[b.png|100x200]] and ![[c.png|300]]\n")],
+      [join(dir, "e.png"), after("4\t\\\\![[e.png]]\n")],
+    ]);
+  });
+
+  test("a picture by reference is sent from the first definition of its label", async () => {
+    const png = await sizedImage(2, 2);
+    const dir = await workspace({ "a.png": png, "b.png": png, "note.md": "![lamp][ref]\n\n[ref]: a.png\n[ref]: b.png\n" });
+    expect((await expanded(dir, "note.md")).media.map((item) => item.label)).toEqual([`lamp (${join(dir, "a.png")})`]);
+  });
+
+  test("a picture is sent only when the read shows all of it", async () => {
+    const png = await sizedImage(2, 2);
+    const dir = await workspace({ "a.png": png, "b.png": png, "lines.md": "![](a.png)\nsecond\n![[b.png]]\n", "cut.md": `${"x".repeat(100)}![[a.png]]\n${"x".repeat(100)}![](b.png)\n` });
+    expect((await expanded(dir, "lines.md", { offset: 2, limit: 1 })).media).toEqual([]);
+    expect((await expanded(dir, "cut.md", {}, 700)).media).toEqual([]);
+  });
+
+  test("a picture ending a last line with no newline is sent after that line", async () => {
+    const dir = await workspace({ "a.png": await sizedImage(2, 2), "end.md": "text\n![](a.png)" });
+    const { media, after } = await expanded(dir, "end.md");
+    expect(media.map((item) => item.at)).toEqual([after("2\t![](a.png)\n")]);
+  });
+
+  test("pictures are looked for in a Markdown file of up to a mebibyte, and not in a bigger one", async () => {
+    const png = await sizedImage(2, 2);
+    const head = "![](a.png)\n";
+    const of = (size: number) => `${head}${"z".repeat(size - head.length - 1)}\n`;
+    const dir = await workspace({ "a.png": png, "fits.md": of(1024 * 1024), "over.md": of(1024 * 1024 + 1) });
+    expect((await expanded(dir, "fits.md", { limit: 1 })).media).toHaveLength(1);
+    const over = await expanded(dir, "over.md", { limit: 1 });
+    expect([over.media.length, over.notes]).toEqual([0, [`[Markdown images not expanded: io: ${join(dir, "over.md")}: Markdown image source exceeds the 1048576-byte input limit]`]]);
+  });
+});
+
 describe("pictures read at their edges", () => {
   test("a picture over what a model takes is made small enough, one that can't be is refused, a picture that can't be decoded is refused, and a file named as a picture in Markdown that isn't one is noted", async () => {
     const big = await noisePng(1500, 1400);
