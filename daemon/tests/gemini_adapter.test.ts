@@ -1,7 +1,7 @@
-import { type GenerateContentResponse } from "@google/genai";
+import { HarmBlockThreshold, HarmCategory, type GenerateContentResponse } from "@google/genai";
 import { describe, expect, test } from "bun:test";
 
-import { buildGeminiParams, geminiStreamEvents, mergeConsecutiveRoles, translateMessages } from "../src/llm/providers/gemini.ts";
+import { buildGeminiParams, detectGeminiGeneration, geminiGenerateResponse, geminiStreamEvents, mergeConsecutiveRoles, translateMessages } from "../src/llm/providers/gemini.ts";
 import { collect, tickingClock } from "./support/stream.ts";
 import { ONE_PIXEL_GIF } from "./support/test_images.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
@@ -274,5 +274,89 @@ describe("how a Gemini request thinks and carries a tool's picture", () => {
     expect(built("gemini-3-pro", { reasoning_effort: "enormous" })).toEqual([{ thinkingBudget: -1 }, "inside"]);
     expect(built("gemini-3-pro", { reasoning_effort: "" })).toEqual([undefined, "inside"]);
     expect(built("gemini-3-pro", { gemini_thinking_mode: "level" })).toEqual([undefined, "inside"]);
+  });
+});
+
+describe("what a Gemini request is configured with", () => {
+  const base: SidecarRequest = { sdk: "gemini", model: "gemini-2.5-flash", api_key: "k", max_tokens: 100, reasoning_replay: "all", messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] };
+  const look = { name: "look", description: "look around", input_schema: { type: "object", properties: {} } };
+
+  test("sampling settings, a system prompt and tools are sent only when there are any, and every safety filter is off", () => {
+    const bare = buildGeminiParams({ ...base, system: [], tools: [] }).config;
+    expect(Object.keys(bare ?? {}).sort()).toEqual(["maxOutputTokens", "safetySettings"]);
+    expect(bare?.safetySettings).toEqual([
+      HarmCategory.HARM_CATEGORY_HARASSMENT,
+      HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+      HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+      HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+      HarmCategory.HARM_CATEGORY_CIVIC_INTEGRITY,
+    ].map((category) => ({ category, threshold: HarmBlockThreshold.OFF })));
+    const tuned = buildGeminiParams({ ...base, temperature: 0.4, top_p: 0.9, system: [{ text: "be brief", label: "soul" }], tools: [look] }).config;
+    expect(tuned).toMatchObject({
+      temperature: 0.4,
+      topP: 0.9,
+      systemInstruction: { parts: [{ text: "be brief" }] },
+      tools: [{ functionDeclarations: [{ name: "look", description: "look around", parameters: look.input_schema }] }],
+    });
+  });
+
+  test("the generation is read from the number after gemini-, and a name without one is generation zero", () => {
+    expect(["gemini-3-pro", "models/gemini-2.5-flash", "gemini-10-ultra", "gemini-pro", "llama-3.1-70b", "claude3"].map(detectGeminiGeneration)).toEqual([3, 2, 10, 0, 0, 0]);
+  });
+});
+
+describe("a Gemini reply fetched whole", () => {
+  const reply = (parts: unknown[], finishReason?: string, usageMetadata?: unknown) =>
+    geminiGenerateResponse("gemini-test", asGeminiResponse({ candidates: [{ content: { role: "model", parts }, ...(finishReason === undefined ? {} : { finishReason }) }], ...(usageMetadata === undefined ? {} : { usageMetadata }) }), 42);
+
+  test("keeps thoughts with their signatures, skips empty text but not a single letter, and numbers calls without an id in order", () => {
+    const got = reply([
+      { text: "signed", thought: true, thoughtSignature: "s" },
+      { text: "bare", thought: true, thoughtSignature: "" },
+      { text: "" },
+      { text: "Hello" },
+      { functionCall: { id: "call_a", name: "look", args: { at: "sky" } }, thoughtSignature: "s2" },
+      { functionCall: { name: "look" } },
+      { text: " again", thought: false },
+      { functionCall: {} },
+      { text: "!" },
+    ], "STOP", { promptTokenCount: 7, candidatesTokenCount: 3 });
+    expect(got).toStrictEqual({
+      content: "Hello again!",
+      content_blocks: [
+        { type: "thinking", thinking: "signed", signature: "s" },
+        { type: "thinking", thinking: "bare" },
+        { type: "text", text: "Hello" },
+        { type: "tool_use", id: "call_a", name: "look", input: { at: "sky" }, thought_signature: "s2" },
+        { type: "tool_use", id: "gemini_call_0", name: "look", input: {} },
+        { type: "text", text: " again" },
+        { type: "tool_use", id: "gemini_call_1", name: "", input: {} },
+        { type: "text", text: "!" },
+      ],
+      finish_reason: "tool_use",
+      usage: { input_tokens: 7, output_tokens: 3, cache_read_tokens: 0, cache_creation_tokens: 0 },
+      timing: { total_ms: 42, time_to_first_token_ms: 42 },
+      model: "gemini-test",
+    });
+  });
+
+  test("names why it stopped in Shore's words, and a stop without a call stays a stop", () => {
+    const reasons = ["STOP", "MAX_TOKENS", "SAFETY", "RECITATION", "MALFORMED_FUNCTION_CALL", "end_turn", "max_tokens", "tool_use", "OTHER", undefined];
+    expect(reasons.map((reason) => reply([{ text: "x" }], reason).finish_reason)).toEqual([
+      "end_turn", "max_tokens", "safety", "recitation", "tool_use", "end_turn", "max_tokens", "tool_use", "end_turn", "end_turn",
+    ]);
+    expect(reply([{ functionCall: { name: "look" } }], "MAX_TOKENS").finish_reason).toBe("max_tokens");
+  });
+
+  test("counts cached input apart from the rest and never below zero, and a reply with no usage used nothing", () => {
+    expect(reply([{ text: "x" }], "STOP", { promptTokenCount: 5, cachedContentTokenCount: 5 }).usage).toStrictEqual({ input_tokens: 0, output_tokens: 0, cache_read_tokens: 5, cache_creation_tokens: 0 });
+    expect(reply([{ text: "x" }], "STOP", { cachedContentTokenCount: 2 }).usage).toStrictEqual({ input_tokens: 0, output_tokens: 0, cache_read_tokens: 2, cache_creation_tokens: 0 });
+    expect(reply([{ text: "x" }]).usage).toStrictEqual({ input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 });
+  });
+
+  test("reads only the first candidate, and a reply with none is empty", () => {
+    const two = geminiGenerateResponse("g", asGeminiResponse({ candidates: [{ content: { parts: [{ text: "first" }] } }, { content: { parts: [{ text: "second" }] } }] }), 1);
+    expect(two.content).toBe("first");
+    expect(geminiGenerateResponse("g", asGeminiResponse({}), 1)).toMatchObject({ content: "", content_blocks: [], finish_reason: "end_turn" });
   });
 });
