@@ -1072,6 +1072,87 @@ describe("a ping's cost", () => {
   });
 });
 
+describe("a schedule's snapshot", () => {
+  const MIN = 60_000;
+  const snapshot = { model: "chat.m", identity: "key-a", interval: 10 * MIN, last_warm_at: 2 * MIN, last_active_at: MIN, pings_sent: 1, max_pings: 3 };
+
+  test("restores what it saved, and the next ping is due an interval after the last warm", () => {
+    const schedule = new CacheKeepalive(10);
+    expect(schedule.restore(snapshot, 5 * MIN)).toBe(true);
+    expect(schedule.snapshot()).toStrictEqual(snapshot);
+    expect([schedule.nextPingAt, schedule.interval, schedule.maxPings, schedule.pingsSent]).toEqual([12 * MIN, 10 * MIN, 3, 1]);
+    const { identity: _identity, max_pings: _max, pings_sent: _sent, ...bare } = snapshot;
+    const plain = new CacheKeepalive(7);
+    expect(plain.restore(bare, 5 * MIN)).toBe(true);
+    expect(plain.snapshot()).toStrictEqual({ ...bare, pings_sent: 0, max_pings: 7 });
+    expect(plain.maxPings).toBe(7);
+  });
+
+  test("is refused once its warm is a whole interval old, and leaves the schedule as it was", () => {
+    const schedule = new CacheKeepalive(10);
+    expect(schedule.restore(snapshot, 12 * MIN)).toBe(false);
+    expect([schedule.nextPingAt, schedule.snapshot(), schedule.maxPings]).toEqual([undefined, undefined, 10]);
+  });
+
+  test("restored, keeps the last warm as the prefix's, and forgets earlier ping failures", () => {
+    const schedule = new CacheKeepalive(10);
+    schedule.setInterval(10 * MIN, "chat.m", 0);
+    schedule.onCacheWarmed("chat.m", 0);
+    schedule.onPingFailed(MIN);
+    schedule.onPingFailed(2 * MIN);
+    schedule.restore(snapshot, 3 * MIN);
+    schedule.onPingFailed(4 * MIN);
+    expect(schedule.nextPingAt).toBe(4 * MIN + 30_000);
+    schedule.onCacheWarmed("chat.m", 5 * MIN, false);
+    expect(schedule.nextPingAt).toBe(12 * MIN);
+    schedule.onCacheWarmed("chat.other", 6 * MIN);
+    expect(schedule.nextPingAt).toBe(12 * MIN);
+  });
+
+  test("is only taken once the schedule has a model, an interval, a warm and real activity", () => {
+    const off = new CacheKeepalive(10);
+    off.setInterval(undefined, "chat.m", 0);
+    off.onCacheWarmed("chat.m", 0);
+    expect(off.snapshot()).toBeUndefined();
+    const prefixOnly = new CacheKeepalive(10);
+    prefixOnly.setInterval(10 * MIN, "chat.m", 0);
+    prefixOnly.onPrefixWarmed(0);
+    expect(prefixOnly.snapshot()).toBeUndefined();
+    const unnamed = new CacheKeepalive(10);
+    unnamed.setInterval(10 * MIN, "chat.m", 0);
+    unnamed.onCacheWarmed("chat.m", 0);
+    expect(unnamed.snapshot()).toStrictEqual({ model: "chat.m", interval: 10 * MIN, last_warm_at: 0, last_active_at: 0, pings_sent: 0, max_pings: 10 });
+  });
+
+  test("records a prefix warm after the last activity as the last warm", () => {
+    const schedule = new CacheKeepalive(10);
+    schedule.setInterval(10 * MIN, "chat.m", 0, "key-a");
+    schedule.onCacheWarmed("chat.m", 0);
+    schedule.onPrefixWarmed(5 * MIN);
+    expect(schedule.snapshot()).toStrictEqual({ model: "chat.m", identity: "key-a", interval: 10 * MIN, last_warm_at: 5 * MIN, last_active_at: 0, pings_sent: 0, max_pings: 10 });
+  });
+});
+
+describe("a schedule's identity", () => {
+  test("set again unchanged keeps the schedule", () => {
+    const schedule = new CacheKeepalive(10);
+    schedule.setInterval(10 * 60_000, "chat.m", 0, "key-a");
+    schedule.onCacheWarmed("chat.m", 0);
+    schedule.setInterval(10 * 60_000, "chat.m", 1, "key-a");
+    expect(schedule.nextPingAt).toBe(10 * 60_000);
+  });
+});
+
+describe("a prefix warmed before any reply", () => {
+  test("retries its first failed ping after 30 s", () => {
+    const schedule = new CacheKeepalive(10);
+    schedule.setInterval(10 * 60_000, "chat.m", 0);
+    schedule.onPrefixWarmed(0);
+    schedule.onPingFailed(60_000);
+    expect(schedule.nextPingAt).toBe(90_000);
+  });
+});
+
 describe("the schedule's resets", () => {
   test("an invalidated cache forgets earlier ping failures, so the first failure once it is warm again waits 30 s", () => {
     const schedule = new CacheKeepalive(10);
