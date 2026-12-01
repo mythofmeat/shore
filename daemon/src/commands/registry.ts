@@ -81,8 +81,7 @@ function markContext(context: CommandOperationContext): MarkContext {
 }
 
 function archiveContext({ session, deps }: CommandOperationContext): ArchiveContext {
-  if (deps.archive === undefined) throw internalError("Character archives are unavailable");
-  return archiveWithSignal(deps.archive, session.signal);
+  return archiveWithSignal(required(deps.archive), session.signal);
 }
 
 function providersContext({ session, deps }: CommandOperationContext): ProvidersContext {
@@ -177,9 +176,8 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     anomalies: { label: "Cache anomalies", hint: "today uses a seven-day lookback; exports and grouping take precedence" },
     export_csv: { label: "Export CSV", hint: "Full filtered ledger; takes precedence over grouping and anomalies" }, export_tsv: { label: "Export TSV", hint: "Full filtered ledger; takes precedence over CSV" },
   } }, ({ session, deps }, args) => {
-    if (deps.ledgerPath === undefined) throw internalError(LEDGER_UNAVAILABLE);
     const chatModel = args.budget === true ? effectiveChatModel(session.config, session.characterName, session.threadModel) : undefined;
-    return usage({ ledger: deps.ledgerPath, nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent" }, args);
+    return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent" }, args);
   }),
   run_tool: register("run_tool", { category: "Tools", scope: "character", prerequisites: ["tool_execution"], effects: ["workspace_write", "history_write", "config_write", "provider_call"], confirmation: "execute", label: "Run tool", fields: {
     tool: { label: "Tool", choices: "tools", hint: "Built-in tool, configured ask_<subagent>, or connected MCP tool" },
@@ -189,9 +187,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     describe: { label: "Describe only", hint: "Read the tool definition without running it" },
   }, policies: [{ condition: { kind: "equals", field: "describe", value: true }, effects: ["read"], confirmation: "none" }] }, (context, args) => {
     const engine = engineOf(context);
-    const dependencies = context.deps.runTool;
-    if (dependencies === undefined) throw internalError("run_tool is not available in this build");
-    const toolContext = { ...dependencies, config: context.session.config, dataDir: context.session.dataDir, conversation: engine.messages(), ...(context.session.emit === undefined ? {} : { emit: context.session.emit }), ...(context.session.signal === undefined ? {} : { signal: context.session.signal }) };
+    const toolContext = { ...required(context.deps.runTool), config: context.session.config, dataDir: context.session.dataDir, conversation: engine.messages(), ...(context.session.emit === undefined ? {} : { emit: context.session.emit }), ...(context.session.signal === undefined ? {} : { signal: context.session.signal }) };
     return args.describe === true ? describeTool(engine.characterName, toolContext, args) : runTool(engine.characterName, toolContext, args);
   }),
   compact: register("compact", { category: "Memory", scope: "character", prerequisites: ["compaction"], effects: ["history_write", "workspace_write", "provider_call"], confirmation: "archive", label: "Compact active context", fields: {
@@ -250,15 +246,9 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   set_active: register("set_active", { ...wakePresentation, label: "Set awake", fields: {} },
     (context) => setActive(statusContext(engineOf(context), context.session, context.deps))),
   keepalive_ping_now: register("keepalive_ping_now", { ...diagnosticPresentation, prerequisites: ["keepalive"], label: "Send cache keepalive ping", effects: ["runtime_write", "provider_call"], fields: {} },
-    (context) => {
-      if (context.deps.keepalive === undefined) throw internalError("keepalive_ping_now is not available in this build");
-      return keepalivePingNowCommand(engineOf(context).characterName, { ...context.deps.keepalive, config: context.session.config, dataDir: context.session.dataDir });
-    }),
+    (context) => keepalivePingNowCommand(engineOf(context).characterName, { ...required(context.deps.keepalive), config: context.session.config, dataDir: context.session.dataDir })),
   session_activate: register("session_activate", { ...diagnosticPresentation, prerequisites: ["keepalive", "session_activation"], label: "Start triggers and keepalive", effects: ["runtime_write", "provider_call"], fields: {} },
-    (context) => {
-      if (context.deps.keepalive === undefined || context.deps.activate === undefined) throw internalError("session_activate is not available in this build");
-      return sessionActivateCommand(engineOf(context).characterName, { ...context.deps.keepalive, ...context.deps.activate, autonomy: context.deps.autonomy, config: context.session.config, dataDir: context.session.dataDir, ...(context.deps.now === undefined ? {} : { now: context.deps.now }) });
-    }),
+    (context) => sessionActivateCommand(engineOf(context).characterName, { ...required(context.deps.keepalive), ...required(context.deps.activate), autonomy: context.deps.autonomy, config: context.session.config, dataDir: context.session.dataDir, ...(context.deps.now === undefined ? {} : { now: context.deps.now }) })),
 
   list_models: register("list_models", { ...modelPresentation, scope: "global", label: "Browse models", fields: { include_hidden: modelHiddenField, favorites_only: { label: "Favorites only" } } },
     ({ session }, args) => listModels(session, args)),
