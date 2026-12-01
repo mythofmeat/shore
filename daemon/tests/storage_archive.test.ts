@@ -98,6 +98,15 @@ describe("one character's slice of the database", () => {
     }
   }
 
+  function takenAlone(path: string): string {
+    const db = new Database(path);
+    try {
+      return (db.query("PRAGMA journal_mode = DELETE").get() as { journal_mode: string }).journal_mode;
+    } finally {
+      db.close();
+    }
+  }
+
   function seeded(): ReturnType<typeof dirs> {
     const source = dirs();
     initializeDatabase(source.data);
@@ -134,6 +143,17 @@ describe("one character's slice of the database", () => {
     expect(rows(archive, "SELECT count(*) FROM state_lines")).toEqual([1]);
     expect(rows(archive, "SELECT character FROM events")).toEqual(["ada"]);
     expect(rows(archive, "SELECT count(*) FROM pricing_catalog_checks")).toEqual([0]);
+  });
+
+  test("an export keeps attempts in flight pending, drops the payloads only another character's calls used, takes its draft away, and lets go of the database", () => {
+    const source = seeded();
+    const archive = join(source.root, "settled.db");
+    exportUnifiedDatabase(databasePath(source.data), "ada", archive);
+    expect(rows(archive, "SELECT character, status FROM call_attempts")).toEqual([["ada", "pending"]]);
+    expect(rows(archive, "SELECT count(*) FROM capture_payloads")).toEqual([1]);
+    expect(readdirSync(source.root).filter((name) => name.includes(".draft"))).toEqual([]);
+    closeStorageConnections();
+    expect(takenAlone(databasePath(source.data))).toBe("delete");
   });
 
   test("a character with no database yet exports an empty one, and one made by the ledger alone gains the other tables", () => {
@@ -222,6 +242,21 @@ describe("one character's slice of the database", () => {
     db.close();
     importUnifiedDatabase(databasePath(moved.data), pointing, "ada", source.data);
     expect(readDurable(join(moved.data, "ada", "notes.json"))).toBe(JSON.stringify({ picture: `${source.data}/media/ada/a.png` }));
+  });
+
+  test("an import keeps the attempts already in flight pending, leaves media paths alone when it isn't told where they move to, and lets go of the database", () => {
+    const { source, archive } = exported("settled-import");
+    const target = dirs();
+    initializeDatabase(target.data);
+    seed(target.data, "bea");
+    const db = new Database(archive);
+    db.query("UPDATE state_files SET content = ?1 WHERE path LIKE '%notes.json'").run(pack(JSON.stringify({ picture: `${source.data}/media/ada/a.png` })));
+    db.close();
+    importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data);
+    expect(rows(databasePath(target.data), "SELECT character, status FROM call_attempts ORDER BY character")).toEqual([["ada", "pending"], ["bea", "pending"]]);
+    expect(readDurable(join(target.data, "ada", "notes.json"))).toBe(JSON.stringify({ picture: `${source.data}/media/ada/a.png` }));
+    closeStorageConnections();
+    expect(takenAlone(databasePath(target.data))).toBe("delete");
   });
 
   test("an archive from when wakes were called heartbeats is imported with its calls, events and transcript entries under wake", () => {

@@ -275,6 +275,7 @@ describe("sub-agents in the model and tool commands", () => {
     "[subagents.idle]", 'description = "rests"', 'prompt = "rest"', 'model = "anthropic:claude-y"',
     "[providers.anthropic]", 'api_key_env = "K"', "",
   ].join("\n");
+  const NO_SUBAGENTS = ["[chat]", 'model = "anthropic:claude-x"', "[providers.anthropic]", 'api_key_env = "K"', ""].join("\n");
 
   test("giving every sub-agent one model writes subagents.model and clears the models that sub-agents had of their own", async () => {
     const w = await build(undefined, TOML);
@@ -298,6 +299,27 @@ describe("sub-agents in the model and tool commands", () => {
       .toThrow("subagent 'scout' has no model: subagents.scout.model and defaults.subagent_model are unset, and no character is attached to inherit a chat model from");
     const unknown = await build(undefined, TOML.replace('model = "anthropic:claude-y"', 'model = "nowhere:nothing"'));
     expect(() => setModelSetting({ ...unknown.ctx, dataDir: unknown.ctx.config.dirs.data }, { key: "reasoning_effort", value: "low", subagent: "idle" })).toThrow("nowhere");
+  });
+
+  test("a sub-agent that isn't configured is refused by the model and tool commands, naming the ones that are or saying there are none", async () => {
+    const w = await build(undefined, TOML);
+    const models = { ...w.ctx, dataDir: w.ctx.config.dirs.data };
+    expect(() => switchModel(models, { name: "anthropic:claude-z", subagent: "ghost", include_hidden: true })).toThrow("unknown subagent: ghost; known: idle, scout");
+    expect(() => resetModel(models, { subagent: "ghost" })).toThrow("unknown subagent: ghost; known: idle, scout");
+    expect(() => modelSettings(models, { subagent: "ghost" })).toThrow("unknown subagent: ghost; known: idle, scout");
+
+    const none = await build(undefined, NO_SUBAGENTS);
+    const bare = { ...none.ctx, dataDir: none.ctx.config.dirs.data };
+    expect(() => switchModel(bare, { name: "anthropic:claude-x", subagent: "ghost" })).toThrow("unknown subagent: ghost; none are configured");
+    expect(() => resolveTool("ask_ghost", none.ctx.config, [])).toThrow("No subagents are configured, so ask_ghost does not exist");
+  });
+
+  test("every sub-agent at once is refused when there are none, or when they run on different models", async () => {
+    const none = await build(undefined, NO_SUBAGENTS);
+    expect(() => modelSettings({ ...none.ctx, dataDir: none.ctx.config.dirs.data }, { subagent: "all" })).toThrow("no subagents are configured");
+    const split = await build("ada", TOML.replace('enabled = ["scout"]', "enabled = []"));
+    expect(() => modelSettings({ ...split.ctx, dataDir: split.ctx.config.dirs.data }, { subagent: "all" }))
+      .toThrow("subagents use different models (idle → anthropic:claude-y, scout → anthropic:claude-x); target one by name instead of `all`");
   });
 
   test("a sub-agent can be looked up as a tool: whether it is on, what it is for, and what it takes", async () => {
