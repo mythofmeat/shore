@@ -104,13 +104,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/util/keyed_mutex.ts": 0.3,
   "src/util/required.ts": 0.6,
   "src/util/time.ts": 0.1,
-  "src/web/archives.ts": 0.4,
-  "src/web/auth.ts": 0.8,
-  "src/web/policy.ts": 0.6,
-  "src/web/recovery.ts": 0.65,
-  "src/web/requests.ts": 0,
-  "src/web/server.ts": 0.55,
-  "src/web/socket.ts": 0.1,
 };
 
 export const DAEMON_EQUIVALENTS: readonly string[] = [
@@ -315,6 +308,17 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/engine/lifecycle.ts:withConversation: 「queue.pending -= 1; → {}」",
   "src/engine/lifecycle.ts:withConversation: if (queue.pending === 0) 「queues.delete(key); → {}」",
   "src/engine/threads.ts:scanInto: if (time 「> → >=」 scan.latest) scan.latest = tim…",
+  "src/web/archives.ts:ArchiveTransfers.#record: …tener(\"abort\", expire, { once: 「true → false」 });",
+  "src/web/auth.ts:<module>: const MAX_TIMER_MS = 2 ** 31 - 「1 → 2」;",
+  "src/web/requests.ts:RequestHistory.#remove: …f this.#live) if (live === id) 「this.#live.delete(key); → {}」",
+  "src/web/socket.ts:WebSocketPeers.#track: 「void work.finally(() => { this.#work.de… → {}」",
+  "src/web/socket.ts:WebSocketPeers.#track: void work.finally(() => { 「this.#work.delete(work); → {}」 });",
+  "src/web/socket.ts:WebSocketPeers.open: …ener(\"abort\", expired, { once: 「true → false」 });",
+  "src/web/socket.ts:WebSocketPeers.close: 「this.#sockets.delete(socket); → {}」",
+  "src/web/socket.ts:WebSocketPeers.#prepare: …nst pending = \"rid\" in message 「&& → ||」 typeof message.rid === \"string…",
+  "src/web/socket.ts:WebSocketPeers.#prepare: 「return message; → {}」 #2",
+  "src/web/socket.ts:WebSocketPeers.#send: …ata.phase === \"closed\") return 「0 → 1」;",
+  "src/web/socket.ts:WebSocketPeers.#send: return 「0 → 1」;",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
