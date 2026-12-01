@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_IMAGE_SETTINGS, type ImageSettings } from "../src/llm/image_settings.ts";
-import { limitImageBlock, reduceImage } from "../src/llm/prepare_images.ts";
+import { HIGH_RESOLUTION_IMAGE_TIER, STANDARD_IMAGE_TIER } from "../src/llm/image_tokens.ts";
+import { DEFAULT_IMAGE_LIMITS, fullResolution, imageLimitsFor, limitImageBlock, prepareImageBlock, prepareImageBlocks, reduceImage } from "../src/llm/prepare_images.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
 import { base64Bytes } from "../src/util/base64.ts";
 import { sizedImage } from "./support/sized_image.ts";
@@ -62,5 +63,80 @@ describe("reducing a picture", () => {
   test("a tool result's pictures are limited too", async () => {
     const block: ContentBlock = { type: "tool_result", tool_use_id: "t", content: [{ type: "image", source: source("image/gif", ONE_PIXEL_GIF) }] };
     expect(await limitImageBlock(block)).toMatchObject({ type: "tool_result", content: [{ type: "image", source: { media_type: "image/png" } }] });
+  });
+});
+
+describe("choosing a picture's format", () => {
+  const colorType = (data: string) => Buffer.from(data, "base64")[25];
+
+  test("a PNG asked for as WebP becomes one, and a JPEG asked for as PNG becomes one", async () => {
+    expect(await reduceImage(source("image/png", await sizedImage(40, 30)), settings({ format: "webp" }))).toMatchObject({ changed: true, source: { media_type: "image/webp" } });
+    expect(await reduceImage(source("image/jpeg", await sizedImage(40, 30, (image) => image.jpeg())), settings({ format: "png" }))).toMatchObject({ changed: true, source: { media_type: "image/png" } });
+  });
+
+  test("a see-through WebP asked for as JPEG that fits is left as it is", async () => {
+    const webp = Buffer.from(await new Bun.Image(transparentPng(40, 30)).webp({ quality: 80 }).bytes());
+    expect(await reduceImage(source("image/webp", webp), settings({ format: "jpeg" }))).toMatchObject({ changed: false, source: source("image/webp", webp) });
+  });
+
+  test("a PNG is written with a palette only when the settings ask for one", async () => {
+    const jpeg = source("image/jpeg", await sizedImage(40, 30, (image) => image.jpeg()));
+    const paletted = await reduceImage(jpeg, settings({ format: "png", png_palette: true }));
+    const full = await reduceImage(jpeg, settings({ format: "png", png_palette: false }));
+    expect([colorType(paletted.source.data), colorType(full.source.data)]).toEqual([3, 6]);
+  });
+});
+
+describe("shrinking a picture that won't fit", () => {
+  const pngAt = async (bytes: Buffer, edge: number) => await new Bun.Image(bytes).resize(edge, edge, { fit: "fill" }).png({ compressionLevel: 6 }).toBase64();
+
+  test("each try is four fifths the size of the one before, starting below the target", async () => {
+    const noisy = await noisePng(10, 10);
+    const [at9, at8] = [await pngAt(noisy, 9), await pngAt(noisy, 8)];
+    expect(base64Bytes(at9)).toBeGreaterThan(base64Bytes(at8));
+    expect(await reduceImage(source("image/jpeg", await encoded(noisy, "jpeg", 90)), settings({ format: "png", max_bytes: base64Bytes(at8) }))).toMatchObject({
+      sent: { dimensions: { width: 8, height: 8 } },
+    });
+  });
+
+  test("the last try is a single pixel", async () => {
+    const noisy = await noisePng(10, 10);
+    const [at2, at1] = [await pngAt(noisy, 2), await pngAt(noisy, 1)];
+    expect(base64Bytes(at2)).toBeGreaterThan(base64Bytes(at1));
+    expect(await reduceImage(source("image/png", noisy), settings({ format: "png", max_bytes: base64Bytes(at1) }))).toMatchObject({
+      sent: { dimensions: { width: 1, height: 1 } },
+    });
+  });
+});
+
+describe("the limits a model's pictures go under", () => {
+  test("a Claude agent's pictures go at most 2000 pixels a side and the API's at 8000, at the tier the model reads", () => {
+    expect(imageLimitsFor("claude_agent", "claude-opus-4-5")).toEqual({ tier: STANDARD_IMAGE_TIER, maxEdge: 2000 });
+    expect(imageLimitsFor("anthropic", "claude-opus-5-5")).toEqual({ tier: HIGH_RESOLUTION_IMAGE_TIER, maxEdge: 8000 });
+  });
+
+  test("a picture's full resolution is what its tier and edge allow, and an unknown size stays unknown", () => {
+    expect(fullResolution({ width: 3000, height: 1500 }, DEFAULT_IMAGE_LIMITS)).toEqual({ width: 2576, height: 1288 });
+    expect(fullResolution({ width: 3000, height: 1500 }, { tier: STANDARD_IMAGE_TIER, maxEdge: 1000 })).toEqual({ width: 1000, height: 500 });
+    expect(fullResolution(undefined, DEFAULT_IMAGE_LIMITS)).toBeUndefined();
+  });
+});
+
+describe("preparing a message's blocks", () => {
+  test("a picture that fits goes as the very same block, and blocks that aren't pictures go untouched", async () => {
+    const fits: ContentBlock = { type: "image", source: source("image/png", await sizedImage(40, 30)) };
+    const words: ContentBlock = { type: "text", text: "look" };
+    const plain: ContentBlock = { type: "tool_result", tool_use_id: "t", content: "done" };
+    const prepared = await prepareImageBlocks([fits, words, plain]);
+    expect(prepared).toHaveLength(3);
+    prepared.forEach((block, i) => { expect(block).toBe([fits, words, plain][i] as ContentBlock); });
+  });
+
+  test("a GIF goes as a PNG, in a tool result's content too", async () => {
+    const gif: ContentBlock = { type: "image", source: source("image/gif", ONE_PIXEL_GIF) };
+    const [alone, nested] = await prepareImageBlocks([gif, { type: "tool_result", tool_use_id: "t", content: [gif, { type: "text", text: "a dot" }] }]);
+    expect(alone).toMatchObject({ type: "image", source: { media_type: "image/png" } });
+    expect(nested).toMatchObject({ type: "tool_result", tool_use_id: "t", content: [{ type: "image", source: { media_type: "image/png" } }, { type: "text", text: "a dot" }] });
+    expect(await prepareImageBlock(gif)).toMatchObject({ source: { media_type: "image/png" } });
   });
 });

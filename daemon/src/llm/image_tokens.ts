@@ -6,11 +6,11 @@ export interface ImageTier {
   maxTokens: number;
 }
 
-export const STANDARD_IMAGE_TIER: ImageTier = { maxEdge: 1568, maxTokens: 1568 };
-
-export const HIGH_RESOLUTION_IMAGE_TIER: ImageTier = { maxEdge: 2576, maxTokens: 4784 };
-
 const PATCH_PIXELS = 28;
+
+export const STANDARD_IMAGE_TIER: ImageTier = { maxEdge: 56 * PATCH_PIXELS, maxTokens: 1568 };
+
+export const HIGH_RESOLUTION_IMAGE_TIER: ImageTier = { maxEdge: 92 * PATCH_PIXELS, maxTokens: 4784 };
 
 const CLAUDE_VERSIONS = [
   /claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:[-.](\d{1,2}))?(?!\d)/,

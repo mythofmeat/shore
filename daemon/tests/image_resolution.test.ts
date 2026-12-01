@@ -6,7 +6,7 @@ import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
 import { ingestImages } from "../src/handler/images.ts";
 import { stripImageBlocks, textOnlyReason } from "../src/llm/image_support.ts";
-import { findModelCopy, resolveImage, resolveImageBlock } from "../src/llm/images.ts";
+import { findModelCopy, modelCopies, modelCopyPath, resolveImage, resolveImageBlock } from "../src/llm/images.ts";
 import type { WireMessage } from "../src/llm/types.ts";
 import * as imageCache from "../src/storage/image_cache.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -58,6 +58,25 @@ describe("deciding whether a picture can be sent", () => {
     const named = join(dir, `${wrong}.gif`);
     await writeFile(named, GIF_BYTES);
     expect(resolveImage({ path: named, sha256: wrong })).toEqual({ image: { mediaType: "image/gif", base64: GIF } });
+  });
+});
+
+describe("a picture's copies for the model", () => {
+  test("sit in a model folder beside it, named for the format they're in, and only PNG, JPEG and WebP have one", () => {
+    expect(["image/png", "image/jpeg", "image/webp", "image/gif"].map((type) => modelCopyPath("/pics/dot.gif", type))).toEqual([
+      "/pics/model/dot.gif.png",
+      "/pics/model/dot.gif.jpg",
+      "/pics/model/dot.gif.webp",
+      undefined,
+    ]);
+  });
+
+  test("are only the files that are there", async () => {
+    const dir = await mkdtemp(testTmp("model-copies-"));
+    const original = join(dir, "dot.gif");
+    await mkdir(join(dir, "model", "dot.gif.webp"), { recursive: true });
+    await writeFile(join(dir, "model", "dot.gif.png"), GIF_BYTES);
+    expect(modelCopies(original)).toEqual([join(dir, "model", "dot.gif.png")]);
   });
 });
 

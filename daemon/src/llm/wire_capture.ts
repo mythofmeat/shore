@@ -208,10 +208,6 @@ function headerPairs(headers: Headers): [string, string][] {
 }
 
 async function readRequestBody(request: Request): Promise<Uint8Array | null> {
-  if (request.body === null && ! request.bodyUsed) {
-    const buffer = await request.clone().arrayBuffer();
-    return buffer.byteLength === 0 ? null : new Uint8Array(buffer);
-  }
   try {
     const buffer = await request.clone().arrayBuffer();
     return buffer.byteLength === 0 ? null : new Uint8Array(buffer);
@@ -224,17 +220,11 @@ async function drain(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value !== undefined && total < MAX_CAPTURED_BODY_BYTES) {
-        chunks.push(value);
-        total += value.byteLength;
-      }
+  for (let step = await reader.read(); !step.done; step = await reader.read()) {
+    if (total < MAX_CAPTURED_BODY_BYTES) {
+      chunks.push(step.value);
+      total += step.value.byteLength;
     }
-  } finally {
-    reader.releaseLock();
   }
   const out = new Uint8Array(total);
   let offset = 0;
