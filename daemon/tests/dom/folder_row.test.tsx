@@ -85,3 +85,19 @@ test("on a screen without hover, folders and threads can't be dragged", async ()
   const { TOUCH_ONLY } = await import(`../../src/browser/sidebar/ThreadRow.tsx?${copy}`) as typeof import("../../src/browser/sidebar/ThreadRow.tsx");
   expect(TOUCH_ONLY).toBe(true);
 });
+
+test("a folder's menu renames, sorts by activity, moves and deletes it once the daemon is ready, says when it sorts by activity, and turns that off again", async () => {
+  const { folderMenuItems } = await import("../../src/browser/sidebar/FolderRow.tsx");
+  const menu = (byActivity: boolean, ready: boolean) => folderMenuItems({ name: "work", byActivity, threads: [] }, ready, { up: "home", down: "play", atEnd: false });
+  const shown = (byActivity: boolean, ready: boolean): unknown[] => menu(byActivity, ready).map((item) => item === "separator" ? "—" : [item.label, item.detail ?? null, item.disabled === true, item.danger === true]);
+  const entries = (disabled: boolean, sorted: string | null): unknown[] => [
+    ["Rename folder…", null, disabled, false], ["Sort by activity", sorted, disabled, false], "—", ["Move folder up", null, disabled, false], ["Move folder down", null, disabled, false], "—", ["Delete folder…", null, disabled, true],
+  ];
+  expect([shown(false, true), shown(true, false)]).toEqual([entries(false, null), entries(true, "On")]);
+  const since = app.socket().sent.length;
+  for (const byActivity of [false, true]) {
+    const sort = menu(byActivity, true).find((item) => item !== "separator" && item.label === "Sort by activity");
+    if (sort !== undefined && sort !== "separator") await acting(() => { sort.onSelect(); });
+  }
+  expect(app.sent(since).filter((request) => request["name"] === "thread_folder_sort").map((request) => request["args"])).toEqual([{ name: "work", by_activity: true }, { name: "work", by_activity: false }]);
+});

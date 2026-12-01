@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { HOLD, useApp } from "./app.ts";
-import { acting, click, mount } from "./dom.ts";
+import { acting, button, click, mount } from "./dom.ts";
 
 const app = useApp();
 const settle = async () => { await acting(() => Bun.sleep(5)); };
@@ -204,5 +204,33 @@ describe("the diagnostics page's answers", () => {
     await settle();
     expect([...view.host.querySelectorAll("[role=alert]")].map((alert) => alert.textContent)).toEqual(["no status", "no call_log", "no status"]);
     expect([...view.host.querySelectorAll(".settings-section h2")].map((title) => title.textContent)).toEqual(["Recent requests", "Everything the daemon reports"]);
+  });
+});
+
+describe("the recent requests", () => {
+  test("say nothing until the list arrives, show only the newest list asked for, and clear a failure once the list reads", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const fetches = spyOn(globalThis, "fetch").mockImplementation((async () => await new Promise<Response>((resolve) => { answers.push(resolve); })) as unknown as typeof fetch);
+    app.restores.push(() => { fetches.mockRestore(); });
+    const listing = (...labels: string[]) => Response.json({ max_records: 50, max_result_bytes: 1024, requests: labels.map((label, index) => ({
+      id: String(index), rid: `r_${String(index)}`, operation: "message", label, character: "ada", thread: "story", started_at: Date.UTC(2026, 10, 10), expires_at: 0, phase: "completed", result_omitted: false,
+    })) });
+    const { DiagnosticsPage } = await import("../../src/browser/settings/Diagnostics.tsx");
+    const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: null, status: "ready" }} />);
+    await settle();
+    const seen = () => [
+      view.host.querySelector("[role=alert]")?.textContent ?? null, view.host.querySelector(".settings-empty")?.textContent ?? null,
+      [...view.host.querySelectorAll(".archive .setting-label")].map((label) => label.textContent),
+    ];
+    const answer = async (index: number, response: Response) => { await acting(async () => { answers[index]?.(response); await Bun.sleep(5); }); };
+    expect([answers.length, seen()]).toEqual([1, [null, null, []]]);
+    await answer(0, new Response("", { status: 500 }));
+    expect(seen()).toEqual(["Couldn’t load request history. Try again after reconnecting.", null, []]);
+    await click(button(view.host, "Refresh"));
+    await click(button(view.host, "Refresh"));
+    await answer(2, listing("Send a message"));
+    expect([answers.length, seen()]).toEqual([3, [null, null, ["Send a message"]]]);
+    await answer(1, listing());
+    expect(seen()).toEqual([null, null, ["Send a message"]]);
   });
 });

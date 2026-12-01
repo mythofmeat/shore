@@ -250,6 +250,8 @@ describe("the frames a browser accepts", () => {
     expect(parseServerFrame(`{"type":"ping","pad":"${padding}"}`)).toEqual({ kind: "invalid", reason: "Server frame exceeds the browser limit" });
     expect(parseServerFrame(`{"type":"history","pad":"${padding}"}`).kind).toBe("invalid");
     expect(parseServerFrame(`{"type":"history","pad":"${padding}"}`)).toEqual({ kind: "invalid", reason: "Server sent an invalid history event" });
+    const sized = (bytes: number) => `{"type":"hologram","pad":"${"x".repeat(bytes - 28)}"}`;
+    expect([sized(32 * 1024 * 1024).length, parseServerFrame(sized(32 * 1024 * 1024)).kind, parseServerFrame(sized(32 * 1024 * 1024 + 1))]).toEqual([32 * 1024 * 1024, "future", { kind: "invalid", reason: "Server frame exceeds the browser limit" }]);
   });
 });
 

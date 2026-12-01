@@ -13,7 +13,7 @@ export function parseServerFrame(text: string): ParsedFrame {
   let value: unknown;
   try { value = JSON.parse(text) as unknown; }
   catch { return { kind: "invalid", reason: "Server sent invalid JSON" }; }
-  if (value === null || typeof value !== "object" || Array.isArray(value) || !("type" in value) || typeof value.type !== "string" || value.type.length === 0 || value.type.length > 128) {
+  if (value === null || typeof value !== "object" || !("type" in value) || typeof value.type !== "string" || value.type.length === 0 || value.type.length > 128) {
     return { kind: "invalid", reason: "Server frame has no valid event type" };
   }
   if (value.type !== "history" && new TextEncoder().encode(text).byteLength > 32 * 1024 * 1024) return { kind: "invalid", reason: "Server frame exceeds the browser limit" };
