@@ -9,7 +9,7 @@ import { rejectionOf } from "./support/outcome.ts";
 
 const session = {} as CommandSession;
 const deps = {} as CommandDeps;
-const command = (name: string): Command => ({ name, args: {} }) as unknown as Command;
+const command = (name: string): Command => ({ name, args: {} });
 
 async function refusal(run: () => unknown): Promise<unknown> {
   const error = await rejectionOf(Promise.resolve().then(run));

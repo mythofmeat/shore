@@ -41,7 +41,7 @@ test("traces asked for by id are shown however many there are, and ids that aren
   expect([asked.requested_ids, parents(asked)]).toEqual([["p3", "p9"], ["p3", "p9"]]);
   expect(parents(await subagentTrace(ctx, { ids: ["p7"] }))).toEqual(["p7"]);
   for (const ids of [[], [5], "p3"]) {
-    const unasked = await subagentTrace(ctx, { ids: ids as string[] });
+    const unasked = await subagentTrace(ctx, { ids: ids as unknown as string[] });
     expect([Object.keys(unasked), parents(unasked)]).toEqual([["character", "entries"], range(5, 25)]);
   }
 });
