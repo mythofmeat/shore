@@ -6,7 +6,7 @@ import type { ReasoningEffort as OpenAiReasoningEffort } from "openai/resources/
 import type { ZhipuReasoningEffort } from "zhipu-ai-provider";
 
 import type { SamplerSettings } from "../config/preferences.ts";
-import { parseCacheKeepalive, parseKeepalivePings, parsePositiveDuration } from "../config/keepalive.ts";
+import { keepaliveToString, parseCacheKeepalive, parseKeepalivePings, parsePositiveDuration, type CacheKeepaliveSetting } from "../config/keepalive.ts";
 import { acceptsCacheTtl } from "./cache_capability.ts";
 import type { DiscoveredModelSupport } from "./discovery.ts";
 import { GEMINI_THINKING_MODES, isGeminiThinkingMode, REASONING_OFF, SDK_VARIANTS, sdkFromWire, type Sdk } from "./types.ts";
@@ -27,7 +27,7 @@ interface SettingDefinition {
   suggestions: readonly string[] | ((sdk: Sdk, support?: DiscoveredModelSupport) => readonly string[]);
   allowCustom: boolean | ((sdk: Sdk, support?: DiscoveredModelSupport) => boolean);
   editor?: SettingEditor;
-  applicability: (sdk: Sdk, support?: DiscoveredModelSupport) => SettingApplicability;
+  applicability: (sdk: Sdk, support?: DiscoveredModelSupport, modelId?: string) => SettingApplicability;
   parse: (value: unknown) => Parsed;
   serialize?: (value: unknown) => unknown;
 }
@@ -139,13 +139,6 @@ const parseCacheTtl = (value: unknown): Parsed => {
 
 function tomlUnrepresentable(value: unknown): string | undefined {
   if (value === null) return "unsupported unit type";
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const bad = tomlUnrepresentable(item);
-      if (bad !== undefined) return bad;
-    }
-    return undefined;
-  }
   if (typeof value === "object") {
     for (const item of Object.values(value)) {
       const bad = tomlUnrepresentable(item);
@@ -181,7 +174,6 @@ const OPENAI_EFFORT = ["minimal", "low", "medium", "high", "xhigh", "max"] as co
 const ZAI_EFFORT = ["minimal", "low", "medium", "high", "xhigh", "max"] as const satisfies readonly ZhipuReasoningEffort[];
 const DEEPSEEK_EFFORT = ["low", "high", "max"] as const satisfies readonly DeepSeekEffort[];
 const MOONSHOT_EFFORT = ["low", "high", "max"] as const satisfies readonly MoonshotEffort[];
-const OPENROUTER_EFFORT = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const NANOGPT_EFFORT = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const GEMINI_EFFORT = Object.values(ThinkingLevel)
   .map((v) => v.toLowerCase())
@@ -195,8 +187,8 @@ function adapterEffortSuggestions(sdk: Sdk): readonly string[] {
   switch (sdk) {
     case "anthropic": return ANTHROPIC_EFFORT;
     case "claude_agent": return CLAUDE_AGENT_EFFORT;
-    case "openai": return OPENAI_EFFORT;
-    case "openrouter": return OPENROUTER_EFFORT;
+    case "openai":
+    case "openrouter": return OPENAI_EFFORT;
     case "gemini": return GEMINI_EFFORT;
     case "zai": return ZAI_EFFORT;
     case "deepseek": return DEEPSEEK_EFFORT;
@@ -235,8 +227,8 @@ function vendor(owner: Sdk) {
   return (sdk: Sdk): SettingApplicability => sdk === owner ? "honored" : "ignored";
 }
 
-function cacheTtlApplicability(sdk: Sdk): SettingApplicability {
-  return acceptsCacheTtl(sdk) ? "honored" : "ignored";
+function cacheTtlApplicability(sdk: Sdk, _support?: DiscoveredModelSupport, modelId?: string): SettingApplicability {
+  return acceptsCacheTtl(sdk, modelId) ? "honored" : "ignored";
 }
 
 function budgetApplicability(sdk: Sdk, support?: DiscoveredModelSupport): SettingApplicability {
@@ -255,11 +247,7 @@ function reasoningApplicability(sdk: Sdk, support?: DiscoveredModelSupport): Set
 }
 
 const always = (): SettingApplicability => "always";
-const serializeKeepalive = (value: unknown): unknown => {
-  if (typeof value !== "object" || value === null || !("kind" in value)) return value;
-  const keepalive = value as { kind: string; interval?: { toString(): string } };
-  return keepalive.kind === "off" ? "off" : keepalive.interval?.toString();
-};
+const serializeKeepalive = (value: unknown): unknown => keepaliveToString(value as CacheKeepaliveSetting);
 
 export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   { key: "temperature", field: "temperature", kind: "number", suggestions: [], allowCustom: true, editor: { kind: "slider", min: 0, max: 2, step: 0.1 }, applicability: (sdk, support) => wireParameter(sdk, support, "temperature"), parse: parseNumber("temperature") },
@@ -304,18 +292,13 @@ export function parsedSettingValue(key: string, value: unknown): Parsed {
 }
 
 export function settingApplicability(sdk: Sdk, key: string, support?: DiscoveredModelSupport, modelId?: string): SettingApplicability {
-  if (key === "cache_ttl") return acceptsCacheTtl(sdk, modelId) ? "honored" : "ignored";
-  return BY_KEY.get(key)?.applicability(sdk, support) ?? "always";
+  return BY_KEY.get(key)?.applicability(sdk, support, modelId) ?? "always";
 }
 
 export function validateSetting(sdk: Sdk, key: string, value: unknown, support?: DiscoveredModelSupport, modelId?: string): string | undefined {
   if (value === null || value === undefined) return undefined;
   const definition = BY_KEY.get(key);
   if (definition === undefined) return undefined;
-  if (key === "cache_keepalive" && typeof value === "string") {
-    const keepalive = parseCacheKeepalive(value);
-    if ("ok" in keepalive && keepalive.ok.kind === "off") return undefined;
-  }
   const applicability = settingApplicability(sdk, key, support, modelId);
   if (applicability === "ignored" || applicability === "rejected") {
     return `\`${key}\` is not applicable to the \`${sdk}\` sdk for this model`;

@@ -1,8 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { ChatCompletionChunk } from "openai/resources/chat/completions";
 
-import { buildZaiMessages, zaiGenerateResponse, zaiStreamEvents } from "../src/llm/providers/zai.ts";
+import { buildZaiMessages, buildZaiParams, resolveZaiBaseUrl, zaiGenerateResponse, zaiStreamEvents, ZaiProvider } from "../src/llm/providers/zai.ts";
+import { isZaiProvider, ZAI_API_BASE_URL } from "../src/llm/providers/zai_config.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
+import { isAbortError } from "../src/llm/abort.ts";
+import { required } from "../src/util/required.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { collect, tickingClock, timedChunks } from "./support/stream.ts";
 
@@ -325,5 +328,137 @@ describe("stream timing", () => {
   test("a call that gives no index is the first call", async () => {
     const events = await collect(zaiStreamEvents("glm-5.1", fakeChunks([{ ...delta({ tool_calls: [{ function: { name: "look", arguments: "{}" } }] }, "tool_calls"), usage }]), tickingClock()));
     expect(events.find((e) => e.type === "tool_use")).toEqual({ type: "tool_use", id: "tc_0", name: "look", input: {} });
+  });
+});
+
+describe("what Z.ai is asked for", () => {
+  const SEARCH = { name: "search", description: "look it up", input_schema: { type: "object" } };
+  const hi: SidecarRequest["messages"] = [{ role: "user", content: [{ type: "text", text: "hi" }] }];
+
+  test("thinking is on by default, Z.ai may be told whether to clear it, and an effort goes with it unless it is off", () => {
+    expect(buildZaiParams(req({ messages: hi }), false)).toStrictEqual({
+      model: "glm-5.1", messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }], max_tokens: 4096, stream: false, thinking: { type: "enabled" },
+    });
+    expect(buildZaiParams(req({ provider_options: { thinking_enabled: true, zai_clear_reasoning: false, reasoning_effort: "high" } }), false)).toMatchObject({
+      thinking: { type: "enabled", clear_thinking: false }, reasoning_effort: "high",
+    });
+    expect(buildZaiParams(req({ provider_options: { zai_clear_reasoning: true, reasoning_effort: "off" } }), false)).not.toHaveProperty("reasoning_effort");
+    expect(buildZaiParams(req({ provider_options: { zai_clear_reasoning: true } }), false).thinking).toStrictEqual({ type: "enabled", clear_thinking: true });
+  });
+
+  test("thinking turned off says so and drops the effort and the clearing", () => {
+    const params = buildZaiParams(req({ provider_options: { thinking_enabled: false, zai_clear_reasoning: false, reasoning_effort: "high" } }), false);
+    expect(params.thinking).toStrictEqual({ type: "disabled" });
+    expect(params).not.toHaveProperty("reasoning_effort");
+  });
+
+  test("a stream asks for its usage, and only the tools and sampling settings asked for are sent", () => {
+    expect(buildZaiParams(req({ tools: [SEARCH], temperature: 0.3, top_p: 0.8 }), true)).toMatchObject({
+      stream: true,
+      stream_options: { include_usage: true },
+      tools: [{ type: "function", function: { name: "search", description: "look it up", parameters: { type: "object" } } }],
+      temperature: 0.3,
+      top_p: 0.8,
+    });
+    const plain = buildZaiParams(req({ tools: [] }), false);
+    for (const key of ["stream_options", "tools", "temperature", "top_p"]) expect(plain).not.toHaveProperty(key);
+  });
+
+  test("a base URL loses its trailing slashes, and with none the API endpoint is used", () => {
+    expect(resolveZaiBaseUrl(req({ base_url: "http://127.0.0.1:9/v4//" }))).toBe("http://127.0.0.1:9/v4");
+    expect(resolveZaiBaseUrl(req({ base_url: "http://127.0.0.1:9/v4" }))).toBe("http://127.0.0.1:9/v4");
+    expect(resolveZaiBaseUrl(req())).toBe(ZAI_API_BASE_URL);
+  });
+
+  test("both Z.ai plans are Z.ai, and nothing else is", () => {
+    expect(["zai-api", "zai-sub", "openai"].map(isZaiProvider)).toEqual([true, true, false]);
+  });
+});
+
+describe("whole replies, read closely", () => {
+  test("a one-letter thought and a one-letter model name count, and arguments that are null become no input", () => {
+    expect(zaiGenerateResponse("glm-5.1", {
+      model: "g",
+      choices: [{ message: { reasoning_content: "h", tool_calls: [{ id: "c1", type: "function", function: { name: "look", arguments: null } }] }, finish_reason: "tool_calls" }],
+      usage: { prompt_tokens: 5, prompt_tokens_details: { cached_tokens: 5 } },
+    }, 3)).toStrictEqual({
+      content: "",
+      content_blocks: [
+        { type: "thinking", thinking: "h", reasoning_content: "h" },
+        { type: "tool_use", id: "c1", name: "look", input: {} },
+      ],
+      finish_reason: "tool_use",
+      usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 5, cache_creation_tokens: 0 },
+      timing: { total_ms: 3, time_to_first_token_ms: 3 },
+      model: "g",
+    });
+  });
+
+  test("a whole reply that only wrote to the cache still counts as used", () => {
+    expect(zaiGenerateResponse("glm-5.1", { choices: [{ message: { content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 4, prompt_tokens_details: { cache_write_tokens: 4 } } }, 1).usage)
+      .toStrictEqual({ input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 4 });
+  });
+});
+
+describe("a Z.ai call over the wire", () => {
+  interface Seen {
+    readonly path: string;
+    readonly body: Record<string, unknown>;
+  }
+
+  const servers: Array<{ stop: (force: boolean) => unknown }> = [];
+  afterEach(() => {
+    setSystemTime();
+    for (const server of servers.splice(0)) void server.stop(true);
+  });
+
+  function fakeZai(...replies: ReadonlyArray<() => Response>) {
+    const seen: Seen[] = [];
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (incoming) => {
+        seen.push({ path: new URL(incoming.url).pathname, body: (await incoming.json()) as Record<string, unknown> });
+        return required(replies[Math.min(seen.length, replies.length) - 1])();
+      },
+    });
+    servers.push(server);
+    return { url: `http://127.0.0.1:${String(server.port)}/v4/`, seen };
+  }
+
+  const sse = (...chunks: readonly unknown[]): Response =>
+    new Response(`${chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("")}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+  const whole = (): Response => Response.json({ id: "r1", object: "chat.completion", created: 0, model: "glm-5.1", choices: [{ index: 0, message: { role: "assistant", content: "hello" }, finish_reason: "stop" }], usage });
+  const refusal = (): Response => Response.json({ error: { message: "slow down" } }, { status: 429, headers: { "retry-after-ms": "0" } });
+
+  test("a stream is asked for as one and comes back as events", async () => {
+    const server = fakeZai(() => sse({ choices: [{ index: 0, delta: { content: "hi" }, finish_reason: null }] }, stop()));
+    const events = await collect(new ZaiProvider().stream(req({ base_url: server.url, messages: [{ role: "user", content: [{ type: "text", text: "hey" }] }] })));
+    expect(server.seen[0]).toMatchObject({ path: "/v4/chat/completions", body: { stream: true } });
+    expect(events.map((e) => e.type)).toEqual(["start", "text", "done"]);
+  });
+
+  test("a whole reply is asked for as one, and timed by the call", async () => {
+    setSystemTime(new Date(1_700_000_000_000));
+    const server = fakeZai(whole);
+    const reply = await new ZaiProvider().generate(req({ base_url: server.url, messages: [{ role: "user", content: [{ type: "text", text: "hey" }] }] }));
+    expect(server.seen[0]?.body).toMatchObject({ stream: false });
+    expect(reply).toMatchObject({ content: "hello", finish_reason: "end_turn", timing: { total_ms: 0, time_to_first_token_ms: 0 } });
+  });
+
+  test("a refusal fails the call at once, since shore does its own retrying", async () => {
+    const streamed = fakeZai(refusal, () => sse(stop()));
+    expect(String(await rejectionOf(collect(new ZaiProvider().stream(req({ base_url: streamed.url })))))).toContain("slow down");
+    const asked = fakeZai(refusal, whole);
+    expect(String(await rejectionOf(new ZaiProvider().generate(req({ base_url: asked.url }))))).toContain("slow down");
+    expect([streamed.seen.length, asked.seen.length]).toEqual([1, 1]);
+  });
+
+  test("a call stopped before it starts is not made", async () => {
+    const stopped = new AbortController();
+    stopped.abort();
+    const server = fakeZai(() => sse(stop()), whole);
+    expect(isAbortError(await rejectionOf(collect(new ZaiProvider().stream(req({ base_url: server.url }), stopped.signal))))).toBe(true);
+    expect(isAbortError(await rejectionOf(new ZaiProvider().generate(req({ base_url: server.url }), stopped.signal)))).toBe(true);
+    expect(server.seen).toHaveLength(0);
   });
 });
