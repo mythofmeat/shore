@@ -390,11 +390,8 @@ function favoritesOutsideTheWalk(
     try {
       const resolved = findEffectiveModel(view, ctx.config.dirs.cache, favorite, true);
       if (seen.has(resolved.qualifiedName)) continue;
-      seen.add(resolved.qualifiedName);
       out.push({ source: "favorite", resolved, hidden: false });
-    } catch {
-      continue;
-    }
+    } catch {}
   }
   return out;
 }
