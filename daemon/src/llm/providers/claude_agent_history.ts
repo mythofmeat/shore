@@ -45,9 +45,8 @@ export function throwawayHistoryStore(): SessionStore {
   const pathOf = (key: SessionKey) => `${key.sessionId}/${key.subpath ?? ""}`;
   return {
     load: (key) => Promise.resolve(sessions.get(pathOf(key)) ?? null),
-    append: (key, added) => {
+    append: async (key, added) => {
       sessions.set(pathOf(key), [...(sessions.get(pathOf(key)) ?? []), ...added]);
-      return Promise.resolve();
     },
   };
 }
