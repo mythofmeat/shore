@@ -10,7 +10,7 @@ import {
 import { MODEL_FIELDS } from "./surface.ts";
 import type { ParseFailure, ParseResult } from "./duration.ts";
 import { configPathText, placed, within } from "./failure.ts";
-import { compareByCodePoint, sortedKeys } from "../util/sort.ts";
+import { sortedKeys } from "../util/sort.ts";
 import { isKeylessSdk, type ProviderEntry as CredentialsProviderEntry } from "../llm/credentials.ts";
 import type { ClaudeLoginSettings } from "../llm/claude_accounts.ts";
 import { ZAI_SUB_PROVIDER } from "../llm/providers/zai_config.ts";
@@ -111,7 +111,6 @@ export function globMatches(pattern: string, s: string): boolean {
   let cursor = first.length;
   const end = s.length - last.length;
   for (const middle of parts.slice(1, parts.length - 1)) {
-    if (middle === "") continue;
     const idx = s.slice(cursor, end).indexOf(middle);
     if (idx < 0) return false;
     cursor += idx + middle.length;
@@ -181,10 +180,6 @@ function defaultProviderEntry(name?: string): ProviderEntry {
     ignoreModels: [],
     defaults: {},
   };
-}
-
-export function enabledKeys(entry: ProviderEntry): ProviderKeyEntry[] {
-  return entry.keys.filter((k) => k.enabled);
 }
 
 export function toCredentialsEntry(entry: ProviderEntry): CredentialsProviderEntry {
@@ -268,15 +263,7 @@ export class ProviderRegistry {
     for (const name of sortedKeys(section)) {
       providers.set(name, parseEntry(name, section[name]));
     }
-    return new ProviderRegistry(
-      new Map([...providers].sort((a, b) => compareByCodePoint(a[0], b[0]))),
-    );
-  }
-
-  static fromEntries(entries: Iterable<readonly [string, ProviderEntry]>): ProviderRegistry {
-    return new ProviderRegistry(
-      new Map([...entries].sort((a, b) => compareByCodePoint(a[0], b[0]))),
-    );
+    return new ProviderRegistry(providers);
   }
 
   get(providerKey: string): ProviderEntry | undefined {
@@ -289,10 +276,6 @@ export class ProviderRegistry {
 
   entries(): [string, ProviderEntry][] {
     return [...this.providers];
-  }
-
-  enabled(): [string, ProviderEntry][] {
-    return this.entries().filter(([, e]) => e.enabled);
   }
 
   subscriptionSettings(): [string, boolean][] {
@@ -504,8 +487,6 @@ function readKey(value: unknown): ReadResult<ProviderKeyEntry> {
 }
 
 function expectedList(known: readonly string[]): string {
-  if (known.length === 1) return `\`${known[0]}\``;
-  if (known.length === 2) return `\`${known[0]}\` or \`${known[1]}\``;
   const head = known.slice(0, -1).map((k) => `\`${k}\``).join(", ");
   return `one of ${head}, \`${known[known.length - 1]}\``;
 }
