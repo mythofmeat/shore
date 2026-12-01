@@ -254,6 +254,17 @@ describe("a turn that runs tools", () => {
     }
   });
 
+  test("a call that comes before its round has finished waits for it, in later rounds too", async () => {
+    const tools = phase();
+    const { events } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read", input: { path: "a" } }], callsBeforeStop: true },
+      { blocks: [], toolCalls: [{ name: "read", input: { path: "b" } }], callsBeforeStop: true },
+      { blocks: [{ kind: "text", text: "Read both." }] },
+    ] }, tools);
+    expect(tools.dispatched.map((use) => use.id)).toEqual(["toolu_0_0", "toolu_1_0"]);
+    expect(done(events).content).toBe("Read both.");
+  });
+
   test("runs a call from a round the SDK handed over whole instead of streaming", async () => {
     const tools = phase();
     const { events } = await drive({ rounds: [
@@ -444,7 +455,7 @@ describe("what a tool round's run looks like", () => {
       const silent = await drive({ rounds: [], beforeResult: () => { setSystemTime(new Date(t0 + 40)); } }, quiet);
       expect(done(silent.events).timing).toEqual({ total_ms: 40, time_to_first_token_ms: 40 });
       expect(done(silent.events)).not.toHaveProperty("context_usage");
-      expect(quiet.finishedTurns).toEqual([]);
+      expect(quiet.finishedTurns).toHaveLength(0);
     } finally {
       setSystemTime();
     }
