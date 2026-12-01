@@ -263,3 +263,18 @@ test("the search at the top of the sidebar opens the switcher, closing the phone
   expect(await open(true)).toEqual(["Find a thread or command", null, ["ada", "bo"]]);
   expect(steps).toEqual(["close", "switcher"]);
 });
+
+test("the connection at the foot of the sidebar says whether it is connected, offline, waiting on an update or reconnecting", async () => {
+  app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
+  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const seen: unknown[] = [];
+  for (const status of ["ready", "error", "reload_required", "reconnecting"] as const) {
+    const view = await mount(<Sidebar state={{ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status }} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
+    await settle();
+    const connection = view.host.querySelector(".connection");
+    seen.push([connection?.textContent, connection?.getAttribute("data-tone"), connection?.getAttribute("title")]);
+    await view.unmount();
+  }
+  expect(seen).toEqual([["Connected", "ok", "Connected"], ["Offline", "bad", "Offline"], ["Update ready", "bad", "Update ready"], ["Reconnecting…", "wait", "Reconnecting…"]]);
+});
