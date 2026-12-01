@@ -3,7 +3,7 @@ import { classifyCredentialFailure, shouldRotate, type CredentialFailureKind } f
 import { shouldRetryError } from "./retry";
 import { retryAfterMsFromError } from "./retry_after";
 import { describeCandidateSource, type KeyCandidate } from "./credentials";
-import { describeError, toLlmError, type LlmError } from "./errors";
+import { toLlmError, type LlmError } from "./errors";
 
 export const DEFAULT_MAX_RETRIES = 5;
 export const DEFAULT_BACKOFF_BASE_MS = 2_000;
@@ -44,8 +44,6 @@ export function sanitizeReason(raw: unknown): string {
       return truncateBytes(error.message, MAX_REASON_BYTES);
     case "aborted":
       return "request cancelled";
-    default:
-      return truncateBytes(describeError(error), MAX_REASON_BYTES);
   }
 }
 
