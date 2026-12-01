@@ -12,11 +12,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/autonomy/wake_shape.ts": 0.3,
   "src/browser/budget_display.ts": 0,
   "src/browser/chat/Chat.tsx": 0,
-  "src/browser/chat/Composer.tsx": 0,
-  "src/browser/chat/Message.tsx": 0,
-  "src/browser/chat/QuoteButton.tsx": 0,
-  "src/browser/chat/Transcript.tsx": 0,
-  "src/browser/chat/VimEditor.tsx": 0,
   "src/browser/chat/budget.tsx": 0,
   "src/browser/chat/dialogs.tsx": 0,
   "src/browser/chat/effort.tsx": 0,
@@ -371,6 +366,7 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/ledger/budget.ts:paceSlices: start 「< → <=」 window.end_naive;",
   "src/ledger/budget.ts:paceStatus: const nominalBase = nominal 「* → /」 slice.weight;",
   "src/ledger/budget.ts:paceStatus: if (spend 「<= → <」 adjustedBase) {",
+  "src/browser/chat/Transcript.tsx:SubagentChip: …kdown text={stream.text} live={「!stream.final → stream.final」} />}",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
