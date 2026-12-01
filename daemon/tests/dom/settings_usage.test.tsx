@@ -143,29 +143,93 @@ describe("the usage page", () => {
 
   test("the period, the split and each filter ask again with their own arguments", async () => {
     const before = app.socket().sent.length;
-    app.answer((request) => request["name"] === "usage" ? HOLD : undefined);
-    const view = await page();
+    const seen: Record<string, string[]> = { provider: ["anthropic", "openai"], model: ["opus"], api_key: ["main", "unknown"], call_type: ["message", "wake", "brand_new"] };
+    app.answer((request) => {
+      if (request["name"] !== "usage") return undefined;
+      const args = request["args"] as Record<string, unknown>;
+      return args["last"] === "all" ? { mode: "summary_by", dimension: args["group_by"], period: "all", summary: (seen[String(args["group_by"])] ?? []).map((group) => ({ group, ...totals })) } : HOLD;
+    });
+    const { UsagePage } = await import("../../src/browser/settings/Usage.tsx");
+    const snapshot = app.state().workspace.getSnapshot();
+    const view = await mount(<UsagePage state={{ ...snapshot, characters: [{ ...snapshot.characters[0], name: "ada" }, { ...snapshot.characters[0], name: "bo" }] as typeof snapshot.characters }} />);
+    await settle();
     expect(view.host.querySelectorAll(".settings-empty [role=status]").length, "both reports are on their way").toBe(2);
+    expect(usageArgs(before), "the filters' choices wait until they are opened").toEqual([{}, { group_by: "model" }]);
     await type(view.host.querySelector("select[aria-label=Period]"), "30d");
     await type(view.host.querySelector("select[aria-label='Split by']"), "call_type");
-    const filter = (name: string) => [...view.host.querySelectorAll(".filter-grid label")].find((label) => label.querySelector("span")?.textContent === name)?.querySelector("input");
-    expect([view.host.querySelector(".usage-filters summary")?.textContent, [...view.host.querySelectorAll(".filter-grid label span")].map((label) => label.textContent)]).toEqual(["Only calls that match", ["Provider", "Model", "API key", "Call type", "Character"]]);
-    await type(filter("Provider"), "  anthropic ");
-    await type(filter("Model"), "   ");
+    const filters = view.host.querySelector<HTMLDetailsElement>(".usage-filters");
+    await acting(() => { if (filters !== null) { filters.open = true; filters.dispatchEvent(new Event("toggle")); } });
+    await settle();
+    const filter = (name: string) => [...view.host.querySelectorAll(".filter-grid label")].find((label) => label.querySelector("span")?.textContent === name)?.querySelector("select");
+    const choices = (name: string) => [...filter(name)?.querySelectorAll("option") ?? []].map((option) => [option.getAttribute("value"), option.textContent]);
+    expect([view.host.querySelector(".usage-filters summary")?.textContent, [...view.host.querySelectorAll(".filter-grid label span")].map((label) => label.textContent)]).toEqual(["Only calls that match", ["Provider", "Model", "API key", "For", "Character"]]);
+    expect(["Provider", "Model", "API key", "For", "Character"].map(choices)).toEqual([
+      [["", "Any"], ["anthropic", "anthropic"], ["openai", "openai"]],
+      [["", "Any"], ["opus", "opus"]],
+      [["", "Any"], ["main", "main"], ["unknown", "Not recorded"]],
+      [["", "Any"], ["message", "Reply"], ["wake", "Wake"], ["brand_new", "brand_new"]],
+      [["", "Any"], ["ada", "ada"], ["bo", "bo"]],
+    ]);
+    await type(filter("Provider"), "anthropic");
     await type(filter("API key"), "main");
-    await type(filter("Call type"), "chat");
+    await type(filter("For"), "wake");
     await type(filter("Character"), "ada");
     await settle();
-    const filtered = { last: "30d", provider: "anthropic", api_key: "main", call_type: "chat", character: "ada" };
+    const filtered = { last: "30d", provider: "anthropic", api_key: "main", call_type: "wake", character: "ada" };
     expect(usageArgs(before)).toEqual([
       {}, { group_by: "model" },
       { last: "30d" }, { last: "30d", group_by: "model" },
       { last: "30d", group_by: "call_type" },
+      { last: "all", group_by: "provider" }, { last: "all", group_by: "model" }, { last: "all", group_by: "api_key" }, { last: "all", group_by: "call_type" },
       { last: "30d", provider: "anthropic" }, { last: "30d", provider: "anthropic", group_by: "call_type" },
       { last: "30d", provider: "anthropic", api_key: "main" }, { last: "30d", provider: "anthropic", api_key: "main", group_by: "call_type" },
-      { last: "30d", provider: "anthropic", api_key: "main", call_type: "chat" }, { last: "30d", provider: "anthropic", api_key: "main", call_type: "chat", group_by: "call_type" },
+      { last: "30d", provider: "anthropic", api_key: "main", call_type: "wake" }, { last: "30d", provider: "anthropic", api_key: "main", call_type: "wake", group_by: "call_type" },
       filtered, { ...filtered, group_by: "call_type" },
     ]);
+    await type(filter("Provider"), "");
+    await settle();
+    expect(usageArgs(before).at(-2)).toEqual({ last: "30d", api_key: "main", call_type: "wake", character: "ada" });
+  });
+
+  test("a chosen filter the lists no longer hold stays chosen", async () => {
+    app.answer((request) => {
+      if (request["name"] !== "usage") return undefined;
+      const args = request["args"] as Record<string, unknown>;
+      return args["last"] === "all" ? { mode: "summary_by", dimension: args["group_by"], period: "all", summary: args["group_by"] === "model" && args["provider"] === undefined && filtered ? [] : [{ group: "opus", ...totals }] } : HOLD;
+    });
+    let filtered = false;
+    const view = await page();
+    const filters = view.host.querySelector<HTMLDetailsElement>(".usage-filters");
+    await acting(() => { if (filters !== null) { filters.open = true; filters.dispatchEvent(new Event("toggle")); } });
+    await settle();
+    const model = [...view.host.querySelectorAll(".filter-grid label")].find((label) => label.querySelector("span")?.textContent === "Model")?.querySelector("select");
+    await type(model, "opus");
+    filtered = true;
+    await acting(() => { if (filters !== null) { filters.open = false; filters.dispatchEvent(new Event("toggle")); } });
+    await acting(() => { if (filters !== null) { filters.open = true; filters.dispatchEvent(new Event("toggle")); } });
+    await settle();
+    expect([model?.value, [...model?.querySelectorAll("option") ?? []].map((option) => option.getAttribute("value"))]).toEqual(["opus", ["", "opus"]]);
+  });
+
+  test("the split names what it was for, the kind of call and where the price came from in words, and a model or key as it is", async () => {
+    serve({ grouped: (args) => ({ mode: "summary_by", dimension: args["group_by"], period: "day", summary: ({
+      model: [{ group: "anthropic opus", ...totals }],
+      call_type: [{ group: "tool_loop", ...totals }, { group: "mystery", ...totals }],
+      kind: [{ group: "message_with_tools", ...totals }],
+      cost_source: [{ group: "provider_reported", ...totals }],
+      api_key: [{ group: "unknown", ...totals }, { group: "main", ...totals }],
+    } as Record<string, unknown[]>)[String(args["group_by"])] ?? [] }) });
+    const view = await page();
+    const first = async (dimension: string) => {
+      await type(view.host.querySelector("select[aria-label='Split by']"), dimension);
+      await settle();
+      return [...(view.section("Spending")?.querySelectorAll("tbody tr") ?? [])].map((row) => [row.querySelector("td")?.textContent, row.querySelector("td .mono") !== null]);
+    };
+    expect(await first("model")).toEqual([["anthropic opus", true]]);
+    expect(await first("call_type")).toEqual([["Reply, after a tool", false], ["mystery", false]]);
+    expect(await first("kind")).toEqual([["Reply that used tools", false]]);
+    expect(await first("cost_source")).toEqual([["Reported by the provider", false]]);
+    expect(await first("api_key")).toEqual([["Not recorded", false], ["main", true]]);
   });
 
   test("worth a look says which calls cost more than they should have, which may be missing from the costs, which caches stay cold, and how much each rate limit allows", async () => {
@@ -207,9 +271,9 @@ describe("the usage page", () => {
     expect(table(more ?? undefined)).toEqual({
       head: [["When", ""], ["Character", ""], ["Model", ""], ["For", ""], ["What happened", ""], ["Cache read", "number"], ["Cache write", "number"]],
       rows: [
-        [[format.time(DAY), ""], ["ada", ""], ["opus", ""], ["message", ""], ["wrote the prompt cache again instead of reading it", ""], [(1000).toLocaleString(), "number"], ["2", "number"]],
-        [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["wake", ""], ["strange", ""], ["0", "number"], ["5", "number"]],
-        [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["keepalive", ""], ["—", ""], ["0", "number"], ["0", "number"]],
+        [[format.time(DAY), ""], ["ada", ""], ["opus", ""], ["Reply", ""], ["wrote the prompt cache again instead of reading it", ""], [(1000).toLocaleString(), "number"], ["2", "number"]],
+        [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["Wake", ""], ["strange", ""], ["0", "number"], ["5", "number"]],
+        [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["Cache keepalive", ""], ["—", ""], ["0", "number"], ["0", "number"]],
       ],
       empty: null,
     });

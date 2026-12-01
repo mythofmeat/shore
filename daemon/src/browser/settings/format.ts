@@ -46,3 +46,36 @@ export function sourceLabel(source: string | null | undefined, character: string
   if (/^[\w.]+\.model$/.test(source)) return `From the configuration (${source})`;
   return source;
 }
+
+const CALL_TYPES: Readonly<Record<string, string>> = {
+  message: "Reply", tool_loop: "Reply, after a tool", wake: "Wake", wake_tool_loop: "Wake, after a tool", compaction: "Compaction", label: "Segment label",
+  subagent: "Subagent", keepalive: "Cache keepalive", memory_query: "Memory search", dreaming: "Dreaming", dreaming_tool_loop: "Dreaming, after a tool",
+  message_with_tools: "Reply that used tools", message_no_tools: "Reply without tools",
+};
+
+export function callTypeLabel(type: string): string {
+  return CALL_TYPES[type] ?? type;
+}
+
+const COST_SOURCES: Readonly<Record<string, string>> = { provider_reported: "Reported by the provider", subscription: "Subscription", pricing_catalog: "Price list", unknown: "Unknown" };
+
+export function costSourceLabel(source: string): string {
+  return COST_SOURCES[source] ?? source;
+}
+
+function hourText(hour: number): string {
+  return `${String(hour % 24).padStart(2, "0")}:00`;
+}
+
+export function hourRanges(on: readonly boolean[]): string[] {
+  if (on.every(Boolean)) return ["all day"];
+  const start = on.findIndex((value) => !value);
+  const ranges: string[] = [];
+  let from: number | undefined;
+  for (let step = 1; step <= on.length; step++) {
+    const hour = (start + step) % on.length;
+    if (on[hour] === true && from === undefined) from = hour;
+    if (on[hour] !== true && from !== undefined) { ranges.push(`${hourText(from)}–${hourText(hour)}`); from = undefined; }
+  }
+  return ranges;
+}

@@ -299,24 +299,19 @@ describe("the diagnostics page", () => {
     app.restores.push(() => { fetches.mockRestore(); });
   }
 
-  test("shows the character's status by section, and refreshes it", async () => {
+  test("shows the character's status details once each, and refreshes them", async () => {
     const { DiagnosticsPage } = await import("../../src/browser/settings/Diagnostics.tsx");
     serveHistory([[], []], []);
     let reads = 0;
     app.answer((asked) => { if (asked["name"] !== "status") return undefined; reads += 1; return report(); });
     const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada" }} />);
     await settle();
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("What ada is doing, when it next wakes, and how its recent calls to the model went. Everything the daemon reports is at the end.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("What ada is doing, when it next wakes, and how its recent calls to the model went.");
     expect([...view.host.querySelectorAll(".stat")].map((stat) => [stat.querySelector(".stat-label")?.textContent, stat.querySelector(".stat-value")?.textContent])).toEqual([
       ["Turns", "56"], ["Context tokens", (7890).toLocaleString()], ["Model", "opus"],
     ]);
-    const select = view.host.querySelector<HTMLSelectElement>("select[aria-label='Status section']");
-    expect([...(select?.options ?? [])].map((option) => [option.value, option.textContent])).toEqual([["all", "All sections"], ["conversation", "Conversation"], ["folders", "Folders"], ["autonomy", "Autonomy"], ["edits", "Edits"]]);
-    expect([...view.host.querySelectorAll(".status-section > .setting-label")].map((label) => label.textContent)).toEqual(["Conversation", "Folders", "Autonomy", "Edits"]);
-    await type(select, "folders");
-    expect([...view.host.querySelectorAll(".status-section .kv-row dt")].map((term) => term.textContent)).toEqual(["Config dir", "Data dir", "Cache dir"]);
-    await type(select, "autonomy");
-    expect(view.host.querySelector(".status-section > span")?.textContent, "a section of one field shows that field alone").toBe("—");
+    expect(view.host.querySelector("select[aria-label='Status section']")).toBeNull();
+    expect([...view.host.querySelectorAll(".kv-row dt")].map((term) => term.textContent)).toEqual(["Tokens", "When you write", "Search", "Configuration folder", "Data folder", "Cache folder"]);
     await click(view.host.querySelector(":scope > .settings-section-head button"));
     await settle();
     expect(reads).toBe(2);

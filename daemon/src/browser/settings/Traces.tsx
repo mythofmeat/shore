@@ -8,6 +8,7 @@ import { workspace } from "../app/state.ts";
 import { SettingsSection } from "./layout.tsx";
 import { formatNumber, formatTime, Loading, NeedsCharacter, useAction, useOperation } from "./shared.tsx";
 import { Tree } from "./tree.tsx";
+import { callTypeLabel } from "./format.ts";
 
 type Tab = "calls" | "log" | "wakes" | "events" | "errors" | "subagents";
 const TABS: readonly [Tab, string][] = [["calls", "Model calls"], ["log", "Thread log"], ["wakes", "Wake transcript"], ["events", "Wake events"], ["errors", "Errors"], ["subagents", "Subagents"]];
@@ -37,7 +38,7 @@ function CallDialog({ id, close }: { id: number; close: () => void }) {
       <dl className="kv">
         <div className="kv-row"><dt>When</dt><dd>{formatTime(call.ts)}</dd></div>
         <div className="kv-row"><dt>Model</dt><dd className="mono">{call.provider ?? ""}:{call.model ?? "unknown"}</dd></div>
-        <div className="kv-row"><dt>Type</dt><dd>{call.call_type ?? "—"} · {call.finish_reason ?? "no finish reason"}</dd></div>
+        <div className="kv-row"><dt>For</dt><dd>{call.call_type === null ? "—" : callTypeLabel(call.call_type)} · {call.finish_reason ?? "no finish reason"}</dd></div>
         <div className="kv-row"><dt>Tokens</dt><dd>{formatNumber(call.usage.input_tokens)} in · {formatNumber(call.usage.output_tokens)} out · {formatNumber(call.usage.cache_read_tokens)} cache read · {formatNumber(call.usage.cache_write_tokens)} cache write</dd></div>
         <div className="kv-row"><dt>Duration</dt><dd>{call.duration_ms === null ? "—" : `${formatNumber(call.duration_ms)} ms`}</dd></div>
         {call.error === null ? null : <div className="kv-row"><dt>Error</dt><dd className="form-error">{call.error}</dd></div>}
@@ -68,14 +69,14 @@ function Calls({ state }: { state: ChromeSnapshot }) {
   const listing = calls.data !== undefined && "entries" in calls.data ? calls.data : undefined;
   return <>
     <div className="usage-controls"><Count value={count} change={setCount} />
-      <select className="select" aria-label="Call type" value={callType} onChange={(event) => setCallType(event.target.value)}>{["", "message", "wake", "compaction", "subagent", "keepalive"].map((type) => <option key={type} value={type}>{type === "" ? "All call types" : type}</option>)}</select>
+      <select className="select" aria-label="For" value={callType} onChange={(event) => setCallType(event.target.value)}>{["", "message", "wake", "compaction", "subagent", "keepalive"].map((type) => <option key={type} value={type}>{type === "" ? "Every kind of call" : callTypeLabel(type)}</option>)}</select>
     </div>
     <Loading error={calls.error} ready={listing !== undefined}>
       {listing?.enabled === false ? <p className="settings-empty">Call logging is off. Enable <code>diagnostics.call_log</code> in the configuration.</p> : null}
       <div className="table-wrap"><table className="data-table">
-        <thead><tr><th className="number">#</th><th>When</th><th>Type</th><th>Model</th><th className="number">In</th><th className="number">Out</th><th className="number">ms</th><th>Result</th></tr></thead>
+        <thead><tr><th className="number">#</th><th>When</th><th>For</th><th>Model</th><th className="number">In</th><th className="number">Out</th><th className="number">ms</th><th>Result</th></tr></thead>
         <tbody>{listing?.entries.map((entry) => <tr key={entry.id} className="clickable" tabIndex={0} onClick={() => setOpen(entry.id)} onKeyDown={(event) => { if (event.key === "Enter") setOpen(entry.id); }}>
-          <td className="number">{entry.id}</td><td>{formatTime(entry.ts)}</td><td>{entry.call_type ?? "—"}</td><td className="mono">{entry.model ?? "—"}</td>
+          <td className="number">{entry.id}</td><td>{formatTime(entry.ts)}</td><td>{entry.call_type === null ? "—" : callTypeLabel(entry.call_type)}</td><td className="mono">{entry.model ?? "—"}</td>
           <td className="number">{formatNumber(entry.usage.input_tokens)}</td><td className="number">{formatNumber(entry.usage.output_tokens)}</td><td className="number">{formatNumber(entry.duration_ms)}</td>
           <td className={entry.error === null ? "" : "form-error"}>{entry.error ?? entry.finish_reason ?? "—"}</td>
         </tr>)}</tbody>

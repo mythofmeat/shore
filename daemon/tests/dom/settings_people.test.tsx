@@ -157,13 +157,17 @@ describe("the devices page", () => {
     const { DevicesPage } = await import("../../src/browser/settings/Devices.tsx");
     const stub = stubDevices();
     const snapshot = { ...app.state().workspace.getSnapshot(), operations: [
-      { name: "presence", label: "Your status" }, { name: "switch_thread", label: "Switch thread" }, { name: "status", label: "Status" },
-    ] as never, requests: [{ name: "message", label: "Send message" }] as never };
+      { name: "presence", label: "Your status", category: "Application" }, { name: "switch_thread", label: "Switch thread", category: "Threads" }, { name: "status", label: "Status", category: "Diagnostics" },
+      { name: "wake_now", label: "Start a wake now", category: "Diagnostics" },
+    ] as never, requests: [{ name: "message", label: "Send message", category: "Conversation" }] as never };
     const view = await mount(<DevicesPage state={snapshot} />);
     const make = button(view.host, "Make key");
     expect(make.disabled).toBe(true);
-    const labels = [...view.host.querySelectorAll(".key-operations label")].map((label) => label.textContent);
-    expect(labels).toEqual(["Send message message", "Your status presence", "Status status"]);
+    const groups = [...view.host.querySelectorAll(".key-operations [role=group]")].map((group) => [group.getAttribute("aria-label"), group.querySelector(".key-operation-heading")?.textContent, [...group.querySelectorAll("label")].map((label) => label.textContent)]);
+    expect(groups, "labels by what they're for, without the operations' own names").toEqual([
+      ["Conversation", "Conversation", ["Send message"]], ["Application", "Application", ["Your status"]], ["Diagnostics", "Diagnostics", ["Status", "Start a wake now"]],
+    ]);
+    expect(view.host.querySelector(".key-operations code")).toBeNull();
     await type(view.host.querySelector("input[placeholder='Phone shortcuts']"), "Phone");
     expect(make.disabled, "a key needs an operation").toBe(true);
     await click(view.host.querySelectorAll(".key-operations input")[1]);
@@ -294,7 +298,7 @@ describe("the devices page", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { await Promise.resolve(); written.push(text); } } });
     const shown = spyOn(toasts, "show");
     app.restores.push(() => { shown.mockRestore(); Reflect.deleteProperty(navigator, "clipboard"); });
-    const snapshot = { ...app.state().workspace.getSnapshot(), operations: [{ name: "presence", label: "Your status" }, { name: "status", label: "Status" }, { name: "usage", label: "Usage" }] as never, requests: [] as never };
+    const snapshot = { ...app.state().workspace.getSnapshot(), operations: [{ name: "presence", label: "Your status", category: "Application" }, { name: "status", label: "Status", category: "Diagnostics" }, { name: "usage", label: "Usage", category: "Usage" }] as never, requests: [] as never };
     const view = await mount(<DevicesPage state={snapshot} />);
     const boxes = () => [...view.host.querySelectorAll<HTMLInputElement>(".key-operations input")];
     const nameField = () => view.host.querySelector<HTMLInputElement>("input[placeholder='Phone shortcuts']");
