@@ -45,6 +45,6 @@ export function characterPicks(
   const latest = (pick: CharacterPick) => pick.lastActive === undefined ? -Infinity : Date.parse(pick.lastActive);
   return {
     pinned: picks.filter((pick) => pick.pinned),
-    others: picks.filter((pick) => !pick.pinned).sort((a, b) => latest(a) === latest(b) ? 0 : latest(a) < latest(b) ? 1 : -1),
+    others: picks.filter((pick) => !pick.pinned).sort((a, b) => latest(b) - latest(a)),
   };
 }

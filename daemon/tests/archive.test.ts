@@ -578,7 +578,7 @@ describe("archive checks", () => {
     expect([manifest.contents.config, manifest.contents.data]).toEqual([false, false]);
   });
 
-  test("a character with no workspace exports an empty one, and importing it, or a backup holding it, makes none", async () => {
+  test("a character with no workspace exports an empty one, and importing it, or a backup holding it, makes none, and never over a workspace already there", async () => {
     const dirs = await root("no-workspace");
     await mkdir(join(dirs.config, "characters", "ada"), { recursive: true });
     await writeFile(join(dirs.config, "characters", "ada", "prompt.md"), "You are ada.\n");
@@ -592,6 +592,13 @@ describe("archive checks", () => {
     await importCharacter(context(target, new Set()), { archive: output });
     expect(await readFile(join(target.config, "characters", "ada", "prompt.md"), "utf8")).toBe("You are ada.\n");
     expect(existsSync(join(target.workspace as string, "ada"))).toBe(false);
+
+    const leftover = await root("no-workspace-leftover");
+    await mkdir(join(leftover.workspace as string, "ada"), { recursive: true });
+    await writeFile(join(leftover.workspace as string, "ada", "notes.md"), "keep me\n");
+    expect(await outcomeOf(importCharacter(context(leftover, new Set()), { archive: output }))).toThrow("Refusing to overwrite existing character 'ada'");
+    expect(await readFile(join(leftover.workspace as string, "ada", "notes.md"), "utf8")).toBe("keep me\n");
+    expect(existsSync(join(leftover.config, "characters", "ada"))).toBe(false);
 
     const sending = spooling(dirs, new Set(["ada"]), "laptop");
     const backup = await exportBackup(sending);
@@ -865,7 +872,7 @@ describe("a character whose tools run as its own user", () => {
     expect(failing.workspaceOf("ada").calls).toEqual(["entries", "clear"]);
   });
 
-  test("one with no workspace exports through its user and imports without a folder made for it first", async () => {
+  test("one with no workspace exports through its user and imports without a folder made for it first, but not over one already holding something", async () => {
     const source = await isolatedRoot("isolated-light-source");
     await mkdir(join(source.dirs.config, "characters", "ada"), { recursive: true });
     const output = join(source.dirs.runtime, "ada.tar");
@@ -876,6 +883,12 @@ describe("a character whose tools run as its own user", () => {
     await importCharacter(target.ctx(new Set()), { archive: output });
     expect(existsSync(join(target.dirs.config, "characters", "ada"))).toBe(true);
     expect(existsSync(join(target.dirs.workspace as string, "ada"))).toBe(false);
+
+    const occupied = await isolatedRoot("isolated-light-occupied");
+    await mkdir(join(occupied.dirs.workspace as string, "ada"), { recursive: true });
+    await writeFile(join(occupied.dirs.workspace as string, "ada", "notes.md"), "mine");
+    expect(await outcomeOf(importCharacter(occupied.ctx(new Set()), { archive: output }))).toThrow("Refusing to overwrite existing character 'ada'");
+    expect(await readFile(join(occupied.dirs.workspace as string, "ada", "notes.md"), "utf8")).toBe("mine");
   });
 });
 

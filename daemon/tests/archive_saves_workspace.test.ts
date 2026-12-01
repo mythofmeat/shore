@@ -175,6 +175,22 @@ describe("an archive", () => {
     expect(existsSync(world.workspace)).toBe(false);
   });
 
+  test("still commits what was left when it can't tell whether the workspace is there", async () => {
+    const world = await kept(false);
+    world.write("lamp.md", "lit\n");
+    const realCall = CharacterWorkspace.prototype.call.bind(new CharacterWorkspace(world.workspace));
+    const unsure = spyOn(CharacterWorkspace.prototype, "call").mockImplementation((op, args, signal) =>
+      op === "exists" && (args as { paths: string[] }).paths.includes(world.workspace)
+        ? Promise.reject(new Error("could not become the character's user"))
+        : realCall(op, args, signal));
+    try {
+      await world.archive();
+    } finally {
+      unsure.mockRestore();
+    }
+    expect(world.git("log", "-1", "--format=%s")).toBe(SAVED);
+  });
+
   test("still archives, and still pushes, when the commit can't be made", async () => {
     const world = await kept(true);
     const own = world.commit("lamp.md", "lit\n", "the lamp");

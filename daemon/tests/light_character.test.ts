@@ -3,8 +3,11 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CharacterRegistry } from "../src/characters.ts";
+import { defaultAppConfig } from "../src/config/app.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
-import { withWorkspaceDir } from "../src/llm/generate.ts";
+import { emptyCatalog } from "../src/config/models.ts";
+import { ProviderRegistry } from "../src/config/providers.ts";
+import { runGeneration, withWorkspaceDir, type GenerateDeps } from "../src/llm/generate.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { handleApplyPatch } from "../src/tools/apply_patch.ts";
 import { handleBash } from "../src/tools/bash.ts";
@@ -70,7 +73,7 @@ test("a character that is only a prompt answers without ever getting a workspace
   });
 });
 
-test("a Claude Agent call for a character with no workspace yet runs outside it, and inside it once it exists", () => {
+test("a Claude Agent call for a character with no workspace yet runs outside it, and inside it once it exists, unless it already says where", () => {
   const root = testTmp(`light-agent-${crypto.randomUUID()}`);
   const config = { dirs: { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"), runtime: join(root, "run") } } as LoadedConfig;
   const request = { sdk: "claude_agent", model: "claude-fixture", messages: [], context: { character: "Ada", thinking_enabled: false, call_type: "message" } } as unknown as SidecarRequest;
@@ -78,6 +81,41 @@ test("a Claude Agent call for a character with no workspace yet runs outside it,
   const workspace = join(root, "config", "characters", "Ada", "workspace");
   mkdirSync(workspace, { recursive: true });
   expect(withWorkspaceDir(request, config).context?.workspace_dir).toBe(workspace);
+  const placed = { ...request, context: { ...request.context, workspace_dir: "/elsewhere" } } as SidecarRequest;
+  expect(withWorkspaceDir(placed, config).context?.workspace_dir).toBe("/elsewhere");
+  const other = { ...request, sdk: "anthropic" } as SidecarRequest;
+  expect(withWorkspaceDir(other, config)).toBe(other);
+  const bare = { ...request, context: undefined } as unknown as SidecarRequest;
+  expect(withWorkspaceDir(bare, config)).toBe(bare);
+});
+
+test("a generation for Claude Agent runs in its character's workspace once there is one, and any other generation stays where it was", async () => {
+  const root = testTmp(`light-generation-${crypto.randomUUID()}`);
+  const workspace = join(root, "config", "characters", "Ada", "workspace");
+  mkdirSync(workspace, { recursive: true });
+  const refusing: SidecarProvider = {
+    generate: async () => { throw new Error("no reply here"); },
+    stream: async function* () { yield* []; throw new Error("no reply here"); },
+  };
+  const deps: GenerateDeps = {
+    config: {
+      app: defaultAppConfig(), models: emptyCatalog(), providers: ProviderRegistry.empty(), rawTable: undefined,
+      dirs: { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"), runtime: join(root, "run") },
+    },
+    providers: { claude_agent: refusing, anthropic: refusing },
+    retry: { maxRetries: 0, backoffBaseMs: 0 },
+  };
+  const placed = async (sdk: string, context?: Record<string, unknown>): Promise<unknown> => {
+    const request = { sdk, model: "fixture", api_key: "", messages: [], max_tokens: 16, reasoning_replay: "off", ...(context === undefined ? {} : { context }) } as unknown as SidecarRequest;
+    await runGeneration(request, { providerKey: sdk }, deps).catch(() => undefined);
+    return request.context?.workspace_dir;
+  };
+  const about = (character: string, more: Record<string, unknown> = {}) => ({ character, thinking_enabled: false, call_type: "message", ...more });
+  expect(await placed("claude_agent", about("Ada"))).toBe(workspace);
+  expect(await placed("claude_agent", about("Bo"))).toBeUndefined();
+  expect(await placed("claude_agent", about("Ada", { workspace_dir: "/elsewhere" }))).toBe("/elsewhere");
+  expect(await placed("anthropic", about("Ada"))).toBeUndefined();
+  expect(await placed("claude_agent")).toBeUndefined();
 });
 
 test("bash and apply_patch make a workspace that isn't there yet before running in it", async () => {
@@ -100,4 +138,12 @@ test("a workspace that can't be made stops bash and apply_patch with where, as w
   const isolatedWords = `ToolIoError: io: Could not make the workspace at ${isolated.dir} as stand-in, the user the tools run as: EACCES: permission denied. Make that folder owned by stand-in first.`;
   expect(String(await rejectionOf(handleBash({ command: "pwd" }, isolated, "Ada")))).toBe(isolatedWords);
   expect(String(await rejectionOf(handleApplyPatch({ patch: "*** Begin Patch" }, isolated)))).toBe(isolatedWords);
+});
+
+test("a workspace whose making was stopped says it was stopped, not that it couldn't be made", async () => {
+  const stopping = new AbortController();
+  const workspace = Object.assign(new CharacterWorkspace(testTmp(`light-stopped-${crypto.randomUUID()}`)), {
+    call: async () => { stopping.abort(); throw new Error("interrupted"); },
+  });
+  expect(await rejectionOf(workspace.make(stopping.signal))).toBe(stopping.signal.reason);
 });

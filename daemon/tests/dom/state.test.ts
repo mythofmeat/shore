@@ -189,7 +189,7 @@ describe("the app's state", () => {
 
 const EVERYWHERE = {
   "shore.theme": "fog", "shore.font-size": "large", "shore.stream": "false", "shore.enter-sends": "false", "shore.vim-mode": "true",
-  "shore.folders.collapsed": JSON.stringify({ ada: ["work"] }),
+  "shore.folders.collapsed": JSON.stringify({ ada: ["work"] }), "shore.characters.pinned": JSON.stringify(["bo"]),
   "shore.view.v1.timestamps": "off", "shore.view.v1.thinking": "off", "shore.view.v1.tools": "off", "shore.view.v1.subagent": "off",
   "shore.view.v1.images": "off", "shore.view.v1.metadata": "on", "shore.view.v1.usage": "always", "shore.view.v1.budget": "pace", "shore.view.v1.notes": "off",
 };
@@ -210,7 +210,7 @@ describe("settings the daemon keeps", () => {
     expect(Object.fromEntries(Object.keys({ ...EVERYWHERE, ...PER_BROWSER }).map((key) => [key, localStorage.getItem(key)]))).toEqual({ ...EVERYWHERE, ...PER_BROWSER });
     expect([state.themes.getSnapshot(), document.documentElement.dataset["theme"], state.fontSizes.getSnapshot(), vim.current()[0]]).toEqual(["fog", "fog", "large", true]);
     expect(state.display.getSnapshot().values).toEqual({ timestamps: "off", thinking: "off", tools: "off", subagent: "off", images: "off", metadata: "on", usage: "always", budget: "pace", notes: "off" });
-    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, [...state.collapsedFolders.of("ada")]]).toEqual([false, false, true, ["work"]]);
+    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, [...state.collapsedFolders.of("ada")], state.pinnedCharacters.names()]).toEqual([false, false, true, ["work"], ["bo"]]);
     expect(keptSettings.saves).toEqual([]);
     await vim.unmount();
   });
@@ -339,6 +339,51 @@ describe("collapsed folders", () => {
     blocked.collapsedFolders.toggle("ada", "work");
     blocked.collapsedFolders.reload();
     expect([...blocked.collapsedFolders.of("ada")], "kept in memory across a reload").toEqual(["work"]);
+  });
+});
+
+describe("pinned characters", () => {
+  test("start from what was stored before the page loaded", async () => {
+    localStorage.setItem("shore.characters.pinned", JSON.stringify(["ada", "bo"]));
+    const { pinnedCharacters } = await load();
+    expect(pinnedCharacters.names()).toEqual(["ada", "bo"]);
+  });
+
+  test("are toggled in the order pinned, stored, and told to subscribers until they leave", async () => {
+    const { pinnedCharacters } = await load();
+    let heard = 0;
+    const leave = pinnedCharacters.subscribe(() => { heard += 1; });
+    expect(pinnedCharacters.names()).toBeNull();
+    pinnedCharacters.toggle("bo");
+    pinnedCharacters.toggle("ada");
+    expect([pinnedCharacters.names(), localStorage.getItem("shore.characters.pinned")]).toEqual([["bo", "ada"], JSON.stringify(["bo", "ada"])]);
+    pinnedCharacters.toggle("bo");
+    pinnedCharacters.toggle("ada");
+    expect([pinnedCharacters.names(), localStorage.getItem("shore.characters.pinned")]).toEqual([null, "[]"]);
+    expect(heard).toBe(4);
+    pinnedCharacters.reload();
+    expect(heard, "what it stored itself is not read again").toBe(4);
+    leave();
+    pinnedCharacters.toggle("cy");
+    expect(heard).toBe(4);
+  });
+
+  test("are read again only when what is stored changed, keeping only names, and anything unreadable or empty counts as none", async () => {
+    const { pinnedCharacters } = await load();
+    let heard = 0;
+    pinnedCharacters.subscribe(() => { heard += 1; });
+    pinnedCharacters.reload();
+    expect(heard).toBe(0);
+    localStorage.setItem("shore.characters.pinned", JSON.stringify(["ada", 3, null, "bo"]));
+    pinnedCharacters.reload();
+    pinnedCharacters.reload();
+    expect([pinnedCharacters.names(), heard]).toEqual([["ada", "bo"], 1]);
+    for (const [raw, names] of [["not json", null], [JSON.stringify(["cy"]), ["cy"]], [JSON.stringify({ ada: true }), null], [JSON.stringify(["dee"]), ["dee"]], [JSON.stringify("ada"), null], [JSON.stringify(["eli"]), ["eli"]], ["[]", null]] as const) {
+      localStorage.setItem("shore.characters.pinned", raw);
+      pinnedCharacters.reload();
+      expect(pinnedCharacters.names(), raw).toEqual(names);
+    }
+    expect(heard).toBe(8);
   });
 });
 

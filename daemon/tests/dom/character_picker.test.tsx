@@ -50,6 +50,7 @@ async function sidebar(state: ChromeSnapshot, mobile = false) {
 async function picker(state: ChromeSnapshot, closed: () => void = () => {}) {
   const { CharacterPicker } = await import("../../src/browser/sidebar/CharacterPicker.tsx");
   const view = await mount(<CharacterPicker state={state} close={closed} />);
+  const rows = () => [...view.host.querySelectorAll<HTMLElement>(".character-pick")];
   const sections = () => [...view.host.querySelectorAll(".character-picker-section")].map((section) => [
     section.querySelector("h3")?.textContent,
     [...section.querySelectorAll(".character-pick")].map((row) => [row.querySelector(".palette-label")?.textContent, row.querySelector(".sr-only")?.textContent ?? null, row.querySelector(".palette-detail")?.textContent ?? null]),
@@ -62,8 +63,25 @@ async function picker(state: ChromeSnapshot, closed: () => void = () => {}) {
     pin: async (name: string) => { await click(button(view.host, `Pin ${name}`)); },
     unpin: async (name: string) => { await click(button(view.host, `Unpin ${name}`)); },
     search: async (query: string) => { await type(search(), query); },
-    press: async (key: string) => { await acting(() => { search()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); },
+    press: async (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await acting(() => { search()?.dispatchEvent(event); });
+      return event.defaultPrevented;
+    },
+    rows,
+    rerender: async (next: ChromeSnapshot) => { await view.update(<CharacterPicker state={next} close={closed} />); },
   };
+}
+
+function watchScrolling(): unknown[][] {
+  const scrolled: unknown[][] = [];
+  const had = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value(this: HTMLElement, options?: ScrollIntoViewOptions) { scrolled.push([this.querySelector(".palette-label")?.textContent, options]); },
+  });
+  app.restores.push(() => { if (had === undefined) Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView"); else Object.defineProperty(HTMLElement.prototype, "scrollIntoView", had); });
+  return scrolled;
 }
 
 test("with nothing pinned the sidebar lists everyone as before, and the picker says so and offers them all, most recent first, with their unread", async () => {
@@ -158,4 +176,100 @@ test("the palette offers all characters, and choosing it closes the palette and 
   await type(view.host.querySelector("input[type=search]"), "all characters");
   await click([...view.host.querySelectorAll("[role=option]")].find((item) => item.querySelector(".palette-label")?.textContent === "All characters"));
   expect(steps).toEqual(["closed", "characters"]);
+});
+
+test("a character's last activity is its latest thread's, the first listed among equally recent ones, and threads with none are passed over", async () => {
+  const { lastActive } = await import("../../src/browser/sidebar/characters.ts");
+  expect(lastActive([thread("a", { last_active: "2026-11-28T00:00:00Z" }), thread("b"), thread("c", { last_active: "2026-11-28T00:00:00.000Z" })])).toBe("2026-11-28T00:00:00Z");
+  expect(lastActive([thread("a"), thread("b", { last_active: "2026-11-02T00:00:00Z" }), thread("c", { last_active: "2026-11-01T00:00:00Z" })])).toBe("2026-11-02T00:00:00Z");
+  expect(lastActive([thread("a")])).toBeUndefined();
+});
+
+test("each row shows the character's avatar, how long ago it was last active when it ever was, and a pin lit only when pinned, at the palette's sizes", async () => {
+  pinning();
+  const view = await picker(await chrome());
+  await view.pin("bo");
+  expect(view.rows().map((row) => [
+    row.querySelector(".palette-label")?.textContent,
+    row.querySelector(".palette-detail")?.getAttribute("title")?.startsWith("Last message ") ?? null,
+    row.querySelector(".character-pin")?.classList.contains("on"),
+    row.querySelector(".character-pin svg")?.getAttribute("width"),
+    row.querySelector<HTMLElement>(".avatar")?.style.width,
+  ])).toEqual([
+    ["bo", true, true, "16", "26px"],
+    ["cy", true, false, "16", "26px"],
+    ["ada", true, false, "16", "26px"],
+    ["eli", true, false, "16", "26px"],
+    ["dee", null, false, "16", "26px"],
+  ]);
+  expect(view.host.querySelector(".picker-search svg")?.getAttribute("width")).toBe("16");
+});
+
+test("the arrow keys move one row at a time and stop at either end, the row picked is scrolled into view, and typing starts again from the top", async () => {
+  pinning();
+  const scrolled = watchScrolling();
+  const view = await picker(await chrome());
+  const moves: unknown[] = [];
+  const press = async (key: string) => { moves.push([key, await view.press(key), view.lit()[0]]); };
+  await press("ArrowUp");
+  await press("ArrowDown");
+  await press("ArrowDown");
+  await press("ArrowUp");
+  for (const _ of [1, 2, 3, 4]) await press("ArrowDown");
+  expect(moves).toEqual([
+    ["ArrowUp", true, "cy"],
+    ["ArrowDown", true, "bo"],
+    ["ArrowDown", true, "ada"],
+    ["ArrowUp", true, "bo"],
+    ["ArrowDown", true, "ada"],
+    ["ArrowDown", true, "eli"],
+    ["ArrowDown", true, "dee"],
+    ["ArrowDown", true, "dee"],
+  ]);
+  expect(scrolled).toEqual(["cy", "bo", "ada", "bo", "ada", "eli", "dee"].map((name) => [name, { block: "nearest" }]));
+  await view.search("e");
+  expect(view.lit()).toEqual(["eli"]);
+});
+
+test("the row picked stays put when a character is added below it, and moves up to the last row left when the list gets shorter", async () => {
+  pinning();
+  const state = await chrome();
+  const view = await picker(state);
+  for (const _ of [1, 2, 3, 4, 5]) await view.press("ArrowDown");
+  expect(view.lit()).toEqual(["dee"]);
+  await view.rerender({ ...state, characters: [...state.characters, { name: "fay" }] });
+  expect(view.lit()).toEqual(["dee"]);
+  await view.rerender({ ...state, characters: state.characters.filter((character) => character.name !== "dee") });
+  expect(view.lit()).toEqual(["eli"]);
+  await view.rerender({ ...state, characters: [{ name: "ada" }] });
+  expect(view.lit()).toEqual(["ada"]);
+});
+
+test("the picker starts on the first pinned character, and Enter opens it in the chat from wherever the page was", async () => {
+  pinning();
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); });
+  navigate({ view: "settings", page: "usage" });
+  expect(location.hash).toBe("#settings/usage");
+  const view = await picker(await chrome());
+  await view.pin("eli");
+  expect(view.lit()).toEqual(["eli"]);
+  const since = app.socket().sent.length;
+  expect(await view.press("Enter")).toBe(true);
+  await settle();
+  expect(location.hash).toBe("");
+  expect(app.sent(since).filter((request) => request["name"] === "switch_character").map((request) => request["args"])).toEqual([{ name: "eli" }]);
+});
+
+test("the sidebar's row for everyone left out shows the people icon, and their unread only when there is some", async () => {
+  const pins = pinning();
+  const state = await chrome();
+  pins.toggle("bo");
+  pins.toggle("dee");
+  const some = await sidebar(state);
+  expect([some.more()?.querySelector(".character-more-count")?.textContent, some.more()?.querySelector(".sr-only")?.textContent, some.more()?.querySelector(".character-more-icon svg")?.getAttribute("width")]).toEqual(["2 more", "(1 unread message)", "18"]);
+  await some.unmount();
+  pins.toggle("cy");
+  const none = await sidebar(state);
+  expect([none.more()?.querySelector(".character-more-count")?.textContent, none.more()?.querySelector(".sidebar-unread") ?? null]).toEqual(["1 more", null]);
 });
