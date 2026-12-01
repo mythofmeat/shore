@@ -35,7 +35,7 @@ function messageBody(node: Node | null): Element | null {
 }
 
 function quotableSelection(selection: Selection | null): Range | undefined {
-  if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return undefined;
+  if (selection === null || selection.rangeCount === 0) return undefined;
   const range = selection.getRangeAt(0).cloneRange();
   const first = messageBody(range.startContainer);
   const last = messageBody(range.endContainer);
@@ -90,22 +90,16 @@ export function QuoteButton() {
     const down = (event: PointerEvent) => { if (onButton(event)) return; pressed = true; setSpot(null); };
     const up = () => { if (!pressed) return; pressed = false; update(); };
     const key = (event: KeyboardEvent) => { if (event.key === "Escape") setSpot(null); };
-    document.addEventListener("selectionchange", update);
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("pointerup", up, true);
-    document.addEventListener("keydown", key);
-    addEventListener(QUOTE_SELECTION_EVENT, quoteSelection);
-    addEventListener("scroll", update, true);
-    addEventListener("resize", update);
-    return () => {
-      document.removeEventListener("selectionchange", update);
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("pointerup", up, true);
-      document.removeEventListener("keydown", key);
-      removeEventListener(QUOTE_SELECTION_EVENT, quoteSelection);
-      removeEventListener("scroll", update, true);
-      removeEventListener("resize", update);
-    };
+    const listening = new AbortController();
+    const { signal } = listening;
+    document.addEventListener("selectionchange", update, { signal });
+    document.addEventListener("pointerdown", down, { capture: true, signal });
+    document.addEventListener("pointerup", up, { capture: true, signal });
+    document.addEventListener("keydown", key, { signal });
+    addEventListener(QUOTE_SELECTION_EVENT, quoteSelection, { signal });
+    addEventListener("scroll", update, { capture: true, signal });
+    addEventListener("resize", update, { signal });
+    return () => listening.abort();
   }, []);
   if (spot === null) return null;
   const quote = () => {

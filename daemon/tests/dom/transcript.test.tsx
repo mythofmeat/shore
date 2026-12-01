@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import type { Message } from "../../src/protocol/Message.ts";
 import type { SegmentSummary } from "../../src/protocol/SegmentSummary.ts";
-import { useApp } from "./app.ts";
+import { HOLD, useApp } from "./app.ts";
 import { daemonRequests, FakeSocket, HELLO, replace } from "./daemon.ts";
 import { acting, button, click, mount } from "./dom.ts";
 
@@ -379,6 +379,157 @@ test("after an earlier page fails to load, going back to the thread doesn't jump
   expect([view.ids(), node.size.top]).toEqual([["m_1", "m_2"], 119]);
 });
 
+const PNG = "iVBORw0KGgo=";
+const texts = (root: ParentNode | null | undefined, selector: string) => [...root?.querySelectorAll(selector) ?? []].map((node) => node.textContent);
+
+
+async function drawn(name: "branch" | "check" | "archive", size: number): Promise<string> {
+  const { Icon } = await import("../../src/browser/ui/icons.tsx");
+  const icon = await mount(<Icon name={name} size={size} />);
+  const html = icon.host.innerHTML;
+  await icon.unmount();
+  return html;
+}
+
+async function showing(key: "images" | "subagent", value: string): Promise<void> {
+  const { display } = app.state();
+  const was = display.getSnapshot().values[key];
+  await acting(() => { display.change(key, value); });
+  app.restores.push(() => { display.change(key, was); });
+}
+
+async function twoCharacters(): Promise<void> {
+  app.answer((request) => request["name"] === "list_characters" ? { characters: [{ name: "bo", avatar: { mime_type: "image/png", data: "Qk8=" } }, { name: "ada", avatar: { mime_type: "image/png", data: "QUJD" } }] } : undefined);
+  await acting(async () => { await app.state().workspace.refreshNavigation(); });
+}
+
+test("a reply on its way shows the pictures sent for it, by caption or file name, and not those of other requests or its helpers, unless pictures are off", async () => {
+  await showing("images", "on");
+  const view = await transcript();
+  await history([message("m_1", "user")]);
+  await frame({ type: "stream_start", rid: "r_1", regen: false });
+  await frame({ type: "stream_chunk", rid: "r_1", text: "Here.", content_type: "text" });
+  const thumbs = () => {
+    const shown = view.host.querySelector(".message.streaming .message-body > .images");
+    return shown === null ? null : [...shown.querySelectorAll(".image-thumb")].map((thumb) => thumb.getAttribute("aria-label"));
+  };
+  expect(thumbs()).toBeNull();
+  await frame({ type: "send_image", rid: "r_1", path: "/shots/cat.png", data: PNG });
+  expect(thumbs()).toEqual(["Open cat.png"]);
+  await frame({ type: "send_image", rid: "r_1", path: "/shots/dog.png", caption: "a dog", data: PNG });
+  await frame({ type: "send_image", rid: "r_1", path: "/shots/bad.png", data: "not base64!" });
+  await frame({ type: "send_image", rid: "r_2", path: "/shots/elsewhere.png", data: PNG });
+  await frame({ type: "send_image", rid: "r_1", subagent: "scout", path: "/shots/scout.png", data: PNG });
+  expect(thumbs()).toEqual(["Open cat.png", "Open a dog"]);
+  await showing("images", "off");
+  expect(thumbs()).toBeNull();
+});
+
+test("a reply on its way carries its character's avatar at the size for the screen, says it is responding and then finishing, and says when only its latest part is shown", async () => {
+  await twoCharacters();
+  await history([message("m_1", "user")]);
+  const { Transcript } = await import("../../src/browser/chat/Transcript.tsx");
+  const phone = await mount(<Transcript character="ada" mobile readOnly={false} />);
+  const view = await transcript();
+  const { conversation } = app.state();
+  const since = app.socket().sent.length;
+  await acting(() => { void conversation.submit("message", { text: "again" }).catch(() => undefined); });
+  await settle();
+  const rid = String(app.sent(since).find((request) => request["type"] === "message")?.["rid"]);
+  await frame({ type: "stream_start", rid, regen: false });
+  await frame({ type: "stream_chunk", rid, text: "Partly.", content_type: "text" });
+  const live = (host: HTMLElement) => host.querySelector(".message.streaming");
+  const avatar = (host: HTMLElement) => live(host)?.querySelector<HTMLElement>("img.avatar");
+  expect([avatar(view.host)?.getAttribute("src"), avatar(view.host)?.style.width, avatar(phone.host)?.style.width]).toEqual(["data:image/png;base64,QUJD", "36px", "32px"]);
+  expect([live(view.host)?.querySelector(".responding")?.textContent, live(view.host)?.querySelector(".message-body .prose")?.className, present(live(view.host)?.querySelector(".notice-inline"))]).toEqual(["responding…", "prose streaming-text", false]);
+  await frame({ type: "stream_end", metadata: META, rid, content: "Partly done.", is_final: true });
+  expect([live(view.host)?.querySelector(".responding")?.textContent, live(view.host)?.querySelector(".message-body .prose")?.className]).toEqual(["finishing…", "prose"]);
+
+  await frame({ type: "stream_start", rid: "r_long", regen: false });
+  await frame({ type: "tool_call", rid: "r_long", tool_id: "t_big", tool_name: "write", input: { text: "x".repeat(512 * 1024) } });
+  expect([...view.host.querySelectorAll(".message.streaming .notice-inline")].map((notice) => notice.textContent)).toEqual(["Showing the most recent part of a long response."]);
+});
+
+test("a helper working for a reply shows as a chip that opens on what it is doing, and helpers can be turned off", async () => {
+  const view = await transcript();
+  await history([message("m_1", "user")]);
+  await frame({ type: "stream_start", rid: "r_1", regen: false });
+  await frame({ type: "stream_chunk", rid: "r_1", text: "Looking.", content_type: "text" });
+  await frame({ type: "stream_start", rid: "r_1", regen: false, subagent: "scout" });
+  await frame({ type: "tool_call", rid: "r_1", subagent: "scout", tool_id: "s_1", tool_name: "grep", input: { pattern: "tide" } });
+  await frame({ type: "tool_result", rid: "r_1", subagent: "scout", tool_id: "s_1", tool_name: "grep", output: "found", is_error: false });
+  await frame({ type: "tool_call", rid: "r_1", subagent: "scout", tool_id: "s_2", tool_name: "read", input: { path: "tide.md" } });
+  await frame({ type: "stream_chunk", rid: "r_1", subagent: "scout", text: "Found the tide.", content_type: "text" });
+  await frame({ type: "stream_start", rid: "r_2", regen: false, subagent: "stray" });
+  const chips = () => [...view.host.querySelectorAll<HTMLButtonElement>(".message.streaming button.chip")];
+  expect(chips().map((chip) => chip.getAttribute("aria-label"))).toEqual(["scout: working. Show its output"]);
+  expect([[...chips()[0]?.querySelectorAll("svg") ?? []].map((icon) => icon.outerHTML), chips()[0]?.querySelector("[role=status]")?.getAttribute("aria-label"), present(document.querySelector("dialog"))]).toEqual([[await drawn("branch", 14)], "scout working", false]);
+  await click(chips()[0]);
+  const dialog = () => document.querySelector("dialog");
+  expect([dialog()?.querySelector(".form-text")?.textContent, dialog()?.querySelector(".activity-label")?.textContent, dialog()?.querySelector(".activity-head .spinner")?.getAttribute("aria-label"), texts(dialog(), ".tool-name"), texts(dialog(), ".prose")]).toEqual(["Working…", "read", "Working", ["grep", "read"], ["Found the tide."]]);
+  await click(button(document.body, "Close"));
+  expect(dialog()).toBeNull();
+
+  await frame({ type: "stream_end", metadata: META, rid: "r_1", subagent: "scout", content: "", is_final: true });
+  expect([chips()[0]?.getAttribute("aria-label"), [...chips()[0]?.querySelectorAll("svg") ?? []].map((icon) => icon.outerHTML).at(-1), present(chips()[0]?.querySelector("[role=status]"))]).toEqual(["scout: finished. Show its output", await drawn("check", 14), false]);
+  await click(chips()[0]);
+  expect([dialog()?.querySelector(".form-text")?.textContent, present(dialog()?.querySelector(".activity-head .spinner")), texts(dialog(), ".prose")]).toEqual(["Finished.", false, []]);
+  await click(button(document.body, "Close"));
+  await showing("subagent", "off");
+  expect(chips()).toEqual([]);
+});
+
+test("an empty thread shows its own character's avatar", async () => {
+  await twoCharacters();
+  const view = await transcript();
+  const avatar = view.host.querySelector<HTMLElement>(".empty img.avatar");
+  expect([avatar?.getAttribute("src"), avatar?.style.width]).toEqual(["data:image/png;base64,QUJD", "56px"]);
+});
+
+test("a thread whose earlier turns were archived starts with the way to them, which opens the segment and says so while it does", async () => {
+  const served = pages({ first: { messages: [message("s_1", "user")], segment: segment(2, "The lamp") } }, false);
+  const view = await transcript();
+  await history([message("m_1", "user")]);
+  expect(view.host.querySelector(".segment-edge")).toBeNull();
+  revision += 1;
+  await acting(() => { app.socket().receive({ type: "history", messages: [message("m_1", "user")], config: {}, revision, selected_character: "ada", selected_thread: "story", previous_segment: segment(2, "The lamp") }); });
+  const edge = () => view.host.querySelector(".segment-edge");
+  const open = () => edge()?.querySelector<HTMLButtonElement>("button");
+  expect([edge()?.querySelector(".segment-link-name")?.textContent, edge()?.querySelector(".divider")?.textContent, open()?.textContent, open()?.disabled]).toEqual(["Before this: Segment 2 · The lamp", "Context starts here", "View", false]);
+  let release = () => {};
+  app.answer((request) => {
+    if (request["name"] !== "history_page") return undefined;
+    served.asked.push(request["args"]);
+    const rid = request["rid"];
+    release = () => { app.socket().receive({ type: "request_finished", rid, outcome: "failed", error: { code: "internal_error", message: "the archive is busy" } }); };
+    return HOLD;
+  });
+  app.restores.push(() => { app.state().workspace.dismissError(); });
+  await click(open());
+  expect([served.asked, open()?.textContent, open()?.disabled]).toEqual([[{ segment: 2, turns: 32 }], "Opening…", true]);
+  await acting(() => { release(); });
+  await settle();
+  expect([open()?.textContent, open()?.disabled, present(view.host.querySelector(".segment-banner"))]).toEqual(["View", false, false]);
+});
+
+test("a segment being read says when the live thread has moved on, by a new message or a reply under way, but not for a helper's work", async () => {
+  pages({ first: { messages: [message("s_1", "user")], segment: segment(3) } });
+  const view = await transcript();
+  await history([message("m_1", "user"), message("m_2")]);
+  await acting(async () => { await app.state().workspace.openSegment(3); });
+  await settle();
+  const tag = () => view.host.querySelector(".segment-banner .tag")?.textContent ?? null;
+  expect([tag(), view.host.querySelector(".segment-banner svg")?.outerHTML]).toEqual([null, await drawn("archive", 16)]);
+  await frame({ type: "stream_start", rid: "r_helper", regen: false, subagent: "scout" });
+  expect(tag()).toBeNull();
+  await frame({ type: "stream_start", rid: "r_live", regen: false });
+  expect(tag()).toBe("new messages");
+  await frame({ type: "stream_end", metadata: META, rid: "r_live", content: "", is_final: true, msg_id: "m_9" });
+  expect(tag()).toBeNull();
+  await frame({ type: "new_message", revision: (revision += 1), character: "ada", thread: "story", ...message("m_3") });
+  expect(tag()).toBe("new messages");
+});
+
 test("a request in flight when the connection dropped is listed once the daemon says it is still running, until dismissed, and waiting for the daemon shows a spinner", async () => {
   const { conversation, workspace } = app.state();
   await acting(() => { void conversation.submit("message", { text: "lost" }).catch(() => undefined); });
@@ -416,4 +567,3 @@ test("a request in flight when the connection dropped is listed once the daemon 
   await click(button(view.host, "Dismiss"));
   expect([listed > 0, view.host.querySelectorAll(".notice-card").length]).toEqual([true, listed - 1]);
 });
-

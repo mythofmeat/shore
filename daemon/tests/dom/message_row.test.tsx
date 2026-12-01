@@ -3,8 +3,8 @@ import { expect, test } from "bun:test";
 import type { Message } from "../../src/protocol/Message.ts";
 import type { StreamMetadata } from "../../src/protocol/StreamMetadata.ts";
 import type { ViewValues } from "../../src/browser/preferences.ts";
-import { useApp } from "./app.ts";
-import { acting, click, mount } from "./dom.ts";
+import { HOLD, useApp } from "./app.ts";
+import { acting, button, click, mount, type } from "./dom.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
 
 const app = useApp();
@@ -64,6 +64,8 @@ test("any other note Shore left in a thread is folded under its first line, cut 
   expect(stopped.querySelector("details")?.textContent).toBe("[wake] was the word.[wake] was the word.\nSecond line.");
   const long = await row(message({ origin: "autonomous", content: `Told: ${"a".repeat(80)}` }));
   expect(long.querySelector("summary")?.textContent).toBe(`Told: ${"a".repeat(73)}…`);
+  const over = await row(message({ origin: "autonomous", content: "d".repeat(81) }));
+  expect(over.querySelector("summary")?.textContent).toBe(`${"d".repeat(79)}…`);
   const exact = await row(message({ origin: "autonomous", content: "b".repeat(80) }));
   expect([exact.querySelector("details"), exact.querySelector("div.system-note")?.textContent]).toEqual([null, "b".repeat(80)]);
   const spaced = await row(message({ role: "system", origin: "autonomous", content: `  ${"c".repeat(78)}  ` }));
@@ -80,13 +82,13 @@ test("a message the character sent on its own is marked unprompted, and what the
   const reply = await row(message({ role: "assistant", content: "Hello.", content_blocks: [{ type: "text", text: "Hello." }] }), true);
   expect(reply.querySelector(".message-meta .tag")).toBeNull();
   expect(reply.querySelector("article")?.className).toBe("message assistant  last");
-  expect([...reply.querySelectorAll(".message-actions button")].map((button) => button.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Another take…", "Delete"]);
+  expect([...reply.querySelectorAll(".message-actions button")].map((each) => each.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Another take…", "Delete"]);
 
   const asked = await row(message({ content: "And then?", content_blocks: [{ type: "text", text: "And then?" }] }));
   expect(asked.querySelector("article.message.user")?.getAttribute("aria-label")).toBe(`You, ${clock}`);
   expect(asked.querySelector(".message-name")?.textContent).toBe("You");
   expect(asked.querySelector(".message-body")?.textContent).toBe("And then?");
-  expect([...asked.querySelectorAll(".message-actions button")].map((button) => button.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Delete"]);
+  expect([...asked.querySelectorAll(".message-actions button")].map((each) => each.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Delete"]);
 
   const system = await row(message({ role: "system", content: "Compacted." }));
   expect(system.querySelector("div.system-note")?.textContent).toBe("Compacted.");
@@ -144,7 +146,7 @@ test("Delete asks before it removes a message, and Copy puts the message's words
     expect(shown.querySelector(".confirm-bar")).toBeNull();
     await click(shown.querySelector("button[aria-label=Delete]"));
     expect(shown.querySelector(".confirm-bar")?.textContent).toBe("Delete this message?CancelDelete");
-    await click([...shown.querySelectorAll(".confirm-bar button")].find((button) => button.textContent === "Cancel"));
+    await click([...shown.querySelectorAll(".confirm-bar button")].find((each) => each.textContent === "Cancel"));
     expect(shown.querySelector(".confirm-bar")).toBeNull();
   } finally {
     if (original === undefined) Reflect.deleteProperty(navigator, "clipboard"); else Object.defineProperty(navigator, "clipboard", original);
@@ -206,4 +208,224 @@ test("a wake's opening, a line Shore left and a note in the thread show their no
   const left = await row(message({ role: "system", content: "Compacted.", notes: [{ place: "before", text: "[wake]" }] }));
   expect(notesOf(left)).toEqual([[["before", "[wake]"]]]);
   expect(left.querySelector("div.system-note")?.textContent).toBe("Compacted.[wake]");
+});
+
+interface Held { name: string; args: unknown; finish: (data: unknown) => Promise<void>; fail: (why: string) => Promise<void> }
+
+function hold(names: string[]): Held[] {
+  const held: Held[] = [];
+  app.answer((request) => {
+    const name = String(request["name"]);
+    if (!names.includes(name)) return undefined;
+    const rid = request["rid"];
+    const deliver = async (frames: unknown[]) => { await acting(async () => { for (const frame of frames) app.socket().receive(frame); await Bun.sleep(10); }); };
+    held.push({
+      name, args: request["args"],
+      finish: (data) => deliver([{ type: "command_output", rid, name, data }, { type: "request_finished", rid, outcome: "completed" }]),
+      fail: (why) => deliver([{ type: "request_finished", rid, outcome: "failed", error: { code: "internal_error", message: why } }]),
+    });
+    return HOLD;
+  });
+  return held;
+}
+
+async function said(): Promise<[string, string][]> {
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  return toasts.getSnapshot().map((toast) => [toast.text, toast.tone]);
+}
+
+async function quiet(): Promise<void> {
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  const clear = () => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); };
+  await acting(clear);
+  app.restores.push(clear);
+}
+
+const box = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Edit message']");
+const asks = (held: Held[]) => held.map((each) => [each.name, each.args]);
+
+function press(target: Element | null, key: string, held: { ctrlKey?: boolean; metaKey?: boolean } = {}): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...held });
+  target?.dispatchEvent(event);
+  return event;
+}
+
+test("Edit opens the message's words with the caret at their end, takes the newest copy of them, and grows with them up to a bound", async () => {
+  let natural = 100;
+  const had = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+  Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get(this: HTMLElement) { return this.style.height === "auto" ? natural : 999; } });
+  app.restores.push(() => { if (had === undefined) Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight"); else Object.defineProperty(HTMLElement.prototype, "scrollHeight", had); });
+  const caretAtStart = (event: FocusEvent) => { if (event.target instanceof HTMLTextAreaElement) event.target.setSelectionRange(0, 0); };
+  document.addEventListener("focus", caretAtStart, true);
+  app.restores.push(() => { document.removeEventListener("focus", caretAtStart, true); });
+  const held = hold(["get"]);
+  const shown = await row(asked());
+  await click(button(shown, "Edit"));
+  const area = box(shown);
+  expect([area?.value, document.activeElement === area, area?.selectionStart, area?.selectionEnd, area?.disabled, area?.style.height, asks(held)]).toEqual(["And then?", true, 9, 9, false, "102px", [["get", { ref: "m1" }]]]);
+  await held[0]?.finish({ ...asked(), content: "And then, later?" });
+  expect(area?.value).toBe("And then, later?");
+  natural = 600;
+  await type(area, "Longer now.");
+  expect(area?.style.height).toBe("480px");
+  await type(area, "And then, later?");
+  const since = app.socket().sent.length;
+  await click(button(shown, "Save"));
+  expect([box(shown) === null, app.sent(since).filter((request) => request["name"] === "edit")]).toEqual([true, []]);
+});
+
+test("words typed into the edit box stay when the newest copy arrives, and Esc or Cancel close it without saving", async () => {
+  const held = hold(["get", "edit"]);
+  const shown = await row(asked());
+  await click(button(shown, "Edit"));
+  await type(box(shown), "Mine.");
+  await held[0]?.finish({ ...asked(), content: "Theirs." });
+  expect(box(shown)?.value).toBe("Mine.");
+  let escaped: KeyboardEvent | undefined;
+  await acting(() => { escaped = press(box(shown), "Escape"); });
+  expect([escaped?.defaultPrevented, box(shown) === null]).toEqual([true, true]);
+  await click(button(shown, "Edit"));
+  await click(button(shown, "Cancel"));
+  expect([box(shown) === null, asks(held).map(([name]) => name)]).toEqual([true, ["get", "get"]]);
+});
+
+test("an unchanged message just closes, a changed one is saved with Ctrl or Command and Enter or Save, and Save waits for words", async () => {
+  const held = hold(["edit"]);
+  const shown = await row(asked());
+  await click(button(shown, "Edit"));
+  await click(button(shown, "Save"));
+  expect([box(shown) === null, held.length]).toEqual([true, 0]);
+
+  await click(button(shown, "Edit"));
+  await type(box(shown), "Changed.");
+  let entered: KeyboardEvent | undefined;
+  await acting(() => { entered = press(box(shown), "Enter"); });
+  expect([entered?.defaultPrevented, box(shown) === null, held]).toEqual([false, false, []]);
+  await acting(() => { entered = press(box(shown), "Enter", { ctrlKey: true }); });
+  expect([entered?.defaultPrevented, asks(held), box(shown)?.disabled, button(shown, "Saving…").disabled]).toEqual([true, [["edit", { ref: "m1", content: "Changed." }]], true, true]);
+  await held[0]?.finish({ ref: "m1", edited: true });
+  expect(box(shown)).toBeNull();
+
+  await click(button(shown, "Edit"));
+  await type(box(shown), "Changed again.");
+  await acting(() => { entered = press(box(shown), "Enter", { metaKey: true }); });
+  expect([entered?.defaultPrevented, asks(held).at(-1)]).toEqual([true, ["edit", { ref: "m1", content: "Changed again." }]]);
+  await held[1]?.finish({ ref: "m1", edited: true });
+
+  await click(button(shown, "Edit"));
+  await type(box(shown), "   ");
+  expect(button(shown, "Save").disabled).toBe(true);
+  await type(box(shown), "Third.");
+  expect(button(shown, "Save").disabled).toBe(false);
+  await click(button(shown, "Save"));
+  expect(asks(held).at(-1)).toEqual(["edit", { ref: "m1", content: "Third." }]);
+});
+
+test("an edit the daemon refuses says why and leaves the box open to try again", async () => {
+  await quiet();
+  const held = hold(["edit"]);
+  const shown = await row(asked());
+  await click(button(shown, "Edit"));
+  await type(box(shown), "Changed.");
+  await click(button(shown, "Save"));
+  await held[0]?.fail("the message is gone");
+  expect([await said(), box(shown)?.value, box(shown)?.disabled, button(shown, "Save").disabled]).toEqual([[["the message is gone", "error"]], "Changed.", false, false]);
+});
+
+test("an edit box moved to another message keeps to that message's words, whatever arrives late for the one before", async () => {
+  const held = hold(["get"]);
+  const view = await mount(await rowElement(asked("m1"), false, {}));
+  await click(button(view.host, "Edit"));
+  await view.update(await rowElement({ ...asked("m2"), content: "Other words." }, false, {}));
+  expect(asks(held)).toEqual([["get", { ref: "m1" }], ["get", { ref: "m2" }]]);
+  await held[1]?.finish({ ...asked("m2"), content: "Other words, newer." });
+  await held[0]?.finish({ ...asked("m1"), content: "Old words, newer." });
+  expect(box(view.host)?.value).toBe("Other words, newer.");
+});
+
+test("confirming a delete removes the message, saying which workspace files came back, and a delete that fails says why", async () => {
+  await quiet();
+  const held = hold(["delete"]);
+  const shown = await row(asked());
+  await click(button(shown, "Delete"));
+  const confirm = () => [...shown.querySelectorAll<HTMLButtonElement>(".confirm-bar button")].find((each) => each.classList.contains("danger"));
+  expect([document.activeElement === confirm(), confirm()?.disabled, confirm()?.textContent]).toEqual([true, false, "Delete"]);
+  await click(confirm());
+  expect([asks(held), confirm()?.disabled, confirm()?.textContent]).toEqual([[["delete", { refs: "m1" }]], true, "Deleting…"]);
+  await held[0]?.finish({ deleted: ["m1"], workspace: { restored: ["notes.md"], skipped: [] } });
+  expect(await said()).toEqual([["Restored 1 workspace file", "info"]]);
+
+  const other = await row(asked("m2"));
+  await click(button(other, "Delete"));
+  await click([...other.querySelectorAll(".confirm-bar button")].find((each) => each.textContent === "Delete"));
+  await held[1]?.fail("the message is gone");
+  expect([(await said()).at(-1), other.querySelector(".confirm-bar") === null]).toEqual([["the message is gone", "error"], true]);
+});
+
+const swiped = (alt_index: number | null, alt_count: number | null): Message => ({ ...reply(), alt_index, alt_count });
+const swipe = (host: HTMLElement) => {
+  const group = host.querySelector(".swipe");
+  return group === null ? null : [...group.querySelectorAll<HTMLButtonElement>("button")].map((each) => [each.getAttribute("aria-label"), each.textContent, each.disabled]);
+};
+
+test("a reply's responses can be stepped through, and the newest reply can always ask for another", async () => {
+  expect(swipe(await row(reply()))).toBeNull();
+  const newest = await row(reply(), true);
+  expect(swipe(newest)).toEqual([["Previous response", "", true], ["Response 1 of 1. Show all responses", "1 / 1", true], ["Generate another response", "", false]]);
+  expect([...newest.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
+  expect(swipe(await row(swiped(0, 2)))).toEqual([["Previous response", "", true], ["Response 1 of 2. Show all responses", "1 / 2", false], ["Next response", "", false]]);
+  expect(swipe(await row(swiped(1, 2)))).toEqual([["Previous response", "", false], ["Response 2 of 2. Show all responses", "2 / 2", false], ["Generate another response", "", true]]);
+  expect(swipe(await row(swiped(1, 2), true))).toEqual([["Previous response", "", false], ["Response 2 of 2. Show all responses", "2 / 2", false], ["Generate another response", "", false]]);
+  expect(swipe(await row(swiped(1, 3), false, { busy: true }))).toEqual([["Previous response", "", true], ["Response 2 of 3. Show all responses", "2 / 3", false], ["Next response", "", true]]);
+});
+
+test("stepping to another response waits for the daemon before the next step, and says why when it fails", async () => {
+  await quiet();
+  const held = hold(["alt"]);
+  const shown = await row(swiped(1, 3));
+  await click(button(shown, "Previous response"));
+  expect([asks(held), swipe(shown)?.map(([, , disabled]) => disabled)]).toEqual([[["alt", { ref: "m1", direction: "prev" }]], [true, false, true]]);
+  await held[0]?.finish({ ref: "m1", alt_index: 0, position: 1, alt_count: 3, content: "Try 1" });
+  expect(swipe(shown)?.map(([, , disabled]) => disabled)).toEqual([false, false, false]);
+  await click(button(shown, "Next response"));
+  await held[1]?.fail("no later response");
+  expect([asks(held).at(-1), await said(), swipe(shown)?.map(([, , disabled]) => disabled)]).toEqual([["alt", { ref: "m1", direction: "next" }], [["no later response", "error"]], [false, false, false]]);
+});
+
+const LISTED = (first: string) => ({ ref: "m1", alt_index: 1, position: 2, alt_count: 2, alternatives: [1, 2].map((position) => ({ index: position - 1, position, active: position === 2, content: `${first} ${String(position)}`, images: [], timestamp: AT })) });
+const picks = () => [...document.querySelectorAll<HTMLButtonElement>("dialog .alternative-pick")].map((pick) => [pick.getAttribute("aria-label"), pick.querySelector(".alternative-text")?.textContent, pick.disabled]);
+
+test("the list of responses loads under a spinner, shows another when picked, and says why when it can't", async () => {
+  const held = hold(["list_alternatives", "alt"]);
+  const shown = await row(swiped(1, 2), true);
+  await click(button(shown, "Response 2 of 2. Show all responses"));
+  expect([document.querySelector("dialog [role=status]")?.getAttribute("aria-label"), document.querySelector("dialog [role=alert]") === null, asks(held)]).toEqual(["Loading responses", true, [["list_alternatives", { ref: "m1" }]]]);
+  await held[0]?.finish(LISTED("Try"));
+  expect([document.querySelector("dialog [role=status]") === null, picks()]).toEqual([true, [["Response 1. Show it", "Try 1", false], ["Response 2, shown", "Try 2", false]]]);
+  await click(button(document.body, "Response 1. Show it"));
+  expect([asks(held).at(-1), picks().map(([, , disabled]) => disabled)]).toEqual([["alt", { ref: "m1", position: 1 }], [true, true]]);
+  await held[1]?.finish({ ref: "m1", alt_index: 0, position: 1, alt_count: 2, content: "Try 1" });
+  expect(document.querySelector("dialog")).toBeNull();
+
+  await click(button(shown, "Response 2 of 2. Show all responses"));
+  await held[2]?.finish(LISTED("Try"));
+  await click(button(document.body, "Response 1. Show it"));
+  await held[3]?.fail("that response is gone");
+  expect([document.querySelector("dialog [role=alert]")?.textContent, picks().map(([, , disabled]) => disabled)]).toEqual(["that response is gone", [false, false]]);
+  await click(button(document.body, "Close"));
+
+  await click(button(shown, "Response 2 of 2. Show all responses"));
+  await held[4]?.fail("the archive is busy");
+  expect([document.querySelector("dialog [role=alert]")?.textContent, document.querySelector("dialog [role=status]") === null, picks()]).toEqual(["the archive is busy", true, []]);
+});
+
+test("the list of responses moved to another message shows that message's, and a failure that arrives late for the one before says nothing", async () => {
+  const held = hold(["list_alternatives"]);
+  const view = await mount(await rowElement(swiped(1, 2), true, {}));
+  await click(button(view.host, "Response 2 of 2. Show all responses"));
+  await view.update(await rowElement({ ...swiped(1, 2), msg_id: "m2" }, true, {}));
+  expect(asks(held)).toEqual([["list_alternatives", { ref: "m1" }], ["list_alternatives", { ref: "m2" }]]);
+  await held[1]?.finish({ ...LISTED("New"), ref: "m2" });
+  await held[0]?.fail("too late");
+  expect([document.querySelector("dialog [role=alert]") === null, picks().map(([, text]) => text)]).toEqual([true, ["New 1", "New 2"]]);
 });

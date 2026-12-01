@@ -27,7 +27,7 @@ async function readImage(file: File): Promise<ImageUpload> {
   if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(`Choose images no larger than ${String(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MiB`);
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result.split(",", 2)[1] ?? "") : reject(new Error("Couldn’t read the image"));
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result.split(",")[1] ?? "") : reject(new Error("Couldn’t read the image"));
     reader.onerror = () => reject(new Error("Couldn’t read the image"));
     reader.readAsDataURL(file);
   });
