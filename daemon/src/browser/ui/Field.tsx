@@ -40,7 +40,7 @@ function NullField(_: FieldProps<"null">) {
 }
 
 function JsonField({ value, change, label, id }: FieldProps<"json">) {
-  const [text, setText] = useState(() => value === undefined || value === "" ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2));
+  const [text, setText] = useState(() => value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2));
   const [error, setError] = useState("");
   return <div className="field-stack">
     <textarea id={id} className="input textarea mono" aria-label={label} rows={4} value={text} onChange={(event) => {
@@ -107,7 +107,7 @@ function unionLabel(control: Control): string {
 
 function UnionField({ control, value, change, label, id }: FieldProps<"union">) {
   const found = control.options.findIndex((option) => value !== undefined && acceptsKind(option, value));
-  const [selected, setSelected] = useState(found < 0 ? 0 : found);
+  const [selected, setSelected] = useState(Math.max(found, 0));
   const option = control.options[selected];
   if (option === undefined) return null;
   return <div className="field-stack">
@@ -128,7 +128,7 @@ export function Field({ control, value, change, label, id, secret }: { control: 
   return <Renderer control={control} value={value} change={change} label={label} id={id} {...(secret === undefined ? {} : { secret })} />;
 }
 
-function FieldRow({ name, label, required, hint, control, value, change, id, secret }: { name: string; label?: string; required: boolean; hint?: string | undefined; control: Control; value: unknown; change: (value: unknown) => void; id?: string; secret?: boolean }) {
+function FieldRow({ name, label, required, hint, control, value, change, id }: { name: string; label?: string; required: boolean; hint?: string | undefined; control: Control; value: unknown; change: (value: unknown) => void; id?: string }) {
   const generated = useId();
   const fieldId = id ?? generated;
   const text = label ?? fieldLabel(name);
@@ -136,6 +136,6 @@ function FieldRow({ name, label, required, hint, control, value, change, id, sec
   return <div className={`field-row ${block ? "block" : ""}`}>
     <label className="field-label" htmlFor={fieldId}>{text}{required ? null : <span className="muted"> (optional)</span>}</label>
     {hint === undefined || hint === "" ? null : <span className="field-hint">{hint}</span>}
-    <div className="field-input"><Field control={control} value={value} change={change} label={text} id={fieldId} {...(secret === undefined ? {} : { secret })} /></div>
+    <div className="field-input"><Field control={control} value={value} change={change} label={text} id={fieldId} /></div>
   </div>;
 }
