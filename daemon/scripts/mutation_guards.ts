@@ -51,7 +51,6 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/commands/archive_spool.ts": 0.45,
   "src/commands/backup.ts": 0.45,
   "src/commands/call_log.ts": 0.05,
-  "src/commands/compact.ts": 0.1,
   "src/commands/config.ts": 0.45,
   "src/commands/conversation.ts": 0.15,
   "src/commands/decode_body.ts": 0,
