@@ -187,7 +187,6 @@ export function preview(content: string, maxChars: number): string {
 
 function scalar(value: unknown): string {
   if (typeof value === "string") return value;
-  if (value === null || value === undefined) return "—";
   return JSON.stringify(value) ?? "—";
 }
 
