@@ -1,4 +1,5 @@
 import { shoreLog } from "../log.ts";
+import { required } from "../util/required.ts";
 
 import { CacheKeepalive, type KeepaliveSnapshot } from "./schedule.ts";
 import { KEEPALIVE_REWRITE_TOKENS } from "./tracker.ts";
@@ -61,8 +62,7 @@ interface Entry {
   inFlight: boolean;
   armedFingerprint: string | undefined;
   lastCallFingerprint: string | undefined;
-  consecutiveMisses: number;
-  missKey: string | undefined;
+  missedOn: string | undefined;
 }
 
 export interface KeepaliveHalt {
@@ -114,7 +114,6 @@ export function pingRewrotePrefix(usage: {
   cache_read_tokens: number;
   cache_creation_tokens: number;
 }): boolean {
-  if (usage.cache_read_tokens === 0 && usage.cache_creation_tokens > 0) return false;
   return usage.cache_creation_tokens >= KEEPALIVE_REWRITE_TOKENS;
 }
 
@@ -287,7 +286,7 @@ export class KeepaliveService {
       entry.lastCallFingerprint = fingerprint;
     }
     if (usage !== undefined && usage.cache_read_tokens > 0 && readsFromMissedModel(entry, model, identity)) {
-      entry.consecutiveMisses = 0;
+      entry.missedOn = undefined;
     }
     if (elsewhere) return;
     entry.keepalive.onCacheWarmed(model, this.#now(), callType === "message" || callType === "tool_loop");
@@ -307,7 +306,7 @@ export class KeepaliveService {
 
   forgetMisses(character: string): void {
     const entry = this.#entries.get(character);
-    if (entry !== undefined) entry.consecutiveMisses = 0;
+    if (entry !== undefined) entry.missedOn = undefined;
   }
 
   nextPingAt(character: string): number | undefined {
@@ -328,13 +327,12 @@ export class KeepaliveService {
     const outcome = await this.pingNow(character);
     if (outcome.status !== "sent") return outcome;
     const entry = this.#entries.get(character);
-    const model = entry?.prefix?.model;
-    if (entry !== undefined && model !== undefined) {
-      if ((outcome.usage?.cache_read_tokens ?? 0) > 0 || (outcome.usage?.cache_creation_tokens ?? 0) > 0) {
-        entry.keepalive.onCacheWarmed(model, this.#now());
-      } else {
-        entry.keepalive.onCacheInvalidated();
-      }
+    if (entry?.prefix === undefined) return outcome;
+    const usage = required(outcome.usage);
+    if (usage.cache_read_tokens > 0 || usage.cache_creation_tokens > 0) {
+      entry.keepalive.onCacheWarmed(entry.prefix.model, this.#now());
+    } else {
+      entry.keepalive.onCacheInvalidated();
     }
     return outcome;
   }
@@ -419,8 +417,7 @@ export class KeepaliveService {
       inFlight: false,
       armedFingerprint: undefined,
       lastCallFingerprint: undefined,
-      consecutiveMisses: 0,
-      missKey: undefined,
+      missedOn: undefined,
     };
     this.#entries.set(character, entry);
     return entry;
@@ -494,15 +491,11 @@ export class KeepaliveService {
     const usage = response.usage;
     if (pingLandedCold(usage, prefix.sdk)) {
       const missKey = haltKey(prefix);
-      if (entry.missKey !== missKey) {
-        entry.missKey = missKey;
-        entry.consecutiveMisses = 0;
-      }
-      entry.consecutiveMisses += 1;
-      if (entry.consecutiveMisses >= 2) {
+      if (entry.missedOn === missKey) {
         this.#haltModel(character, prefix, usage);
         return;
       }
+      entry.missedOn = missKey;
       entry.keepalive.onCacheInvalidated();
       this.#push({
         character,
@@ -514,7 +507,7 @@ export class KeepaliveService {
       });
       return;
     }
-    entry.consecutiveMisses = 0;
+    entry.missedOn = undefined;
 
     if (pingRewrotePrefix(usage)) {
       entry.keepalive.onPingSucceeded(this.#now());
@@ -557,9 +550,8 @@ function readsFromMissedModel(
   model: string,
   identity: Pick<SidecarRequest, "sdk" | "model" | "provider_key"> | undefined,
 ): boolean {
-  if (entry.missKey === undefined) return true;
   const call = identity ?? (entry.prefix === undefined ? undefined : { ...entry.prefix, model });
-  return call !== undefined && haltKey(call) === entry.missKey;
+  return call !== undefined && haltKey(call) === entry.missedOn;
 }
 
 function truncate(text: string, limit: number): string {
