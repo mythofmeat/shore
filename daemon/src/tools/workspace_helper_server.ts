@@ -15,8 +15,7 @@ export async function serveWorkspaceHelper(
   input: NodeJS.ReadableStream = process.stdin,
   output: NodeJS.WritableStream = process.stdout,
 ): Promise<void> {
-  const controllers = new Map<number, AbortController>();
-  const running = new Set<Promise<void>>();
+  const running = new Map<number, { controller: AbortController; task: Promise<void> }>();
   const send = (reply: HelperReply): void => {
     output.write(`${JSON.stringify(reply)}\n`);
   };
@@ -27,23 +26,21 @@ export async function serveWorkspaceHelper(
       send({ id, result: await call(args, signal) });
     } catch (error) {
       send({ id, error: encodeError(error) });
-    } finally {
-      controllers.delete(id);
     }
   };
   for await (const line of createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY })) {
     if (line.trim() === "") continue;
     const request = JSON.parse(line) as HelperRequest;
     if ("cancel" in request) {
-      controllers.get(request.cancel)?.abort();
+      running.get(request.cancel)?.controller.abort();
       continue;
     }
+    const { id } = request;
     const controller = new AbortController();
-    controllers.set(request.id, controller);
-    const task = run(request.id, request.op, request.args, controller.signal);
-    running.add(task);
-    void task.finally(() => running.delete(task));
+    const task = run(id, request.op, request.args, controller.signal);
+    running.set(id, { controller, task });
+    void task.finally(() => running.delete(id));
   }
-  for (const controller of controllers.values()) controller.abort();
-  await Promise.all(running);
+  for (const { controller } of running.values()) controller.abort();
+  await Promise.all([...running.values()].map(({ task }) => task));
 }

@@ -108,7 +108,11 @@ export class CharacterWorkspace {
 
   async user(): Promise<CharacterUser | undefined> {
     if (this.tools.user === undefined) return undefined;
-    const user = await characterUser(this.tools.user);
+    return await this.#switchTo(this.tools.user);
+  }
+
+  async #switchTo(spec: string): Promise<CharacterUser> {
+    const user = await characterUser(spec);
     const problem = switchUserProblem(user);
     if (problem !== undefined) throw new CharacterUserError(problem);
     warnIfUnkillable(user);
@@ -167,8 +171,7 @@ export class CharacterWorkspace {
     const existing = helpers.get(spec);
     if (existing !== undefined) return existing;
     const helper = new WorkspaceHelper(spec, async () => {
-      const user = await this.user();
-      if (user === undefined) throw new CharacterUserError(`tools.user is unset; no helper is needed`);
+      const user = await this.#switchTo(spec);
       const [command = process.execPath, ...args] = helperCommand();
       const env = characterEnv(user, process.env, []);
       return { command: setprivFor(env.PATH), args: [...setprivArgs(user), "--", command, ...args], env };
