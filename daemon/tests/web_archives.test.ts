@@ -1,6 +1,10 @@
-import { afterEach, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import * as fsPromises from "node:fs/promises";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { getEventListeners } from "node:events";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { parseOperationInput } from "../src/operations/contracts.ts";
+import { required } from "../src/util/required.ts";
 import { Server } from "../src/swp/server.ts";
 import { ArchiveTransferError, ArchiveTransfers } from "../src/web/archives.ts";
 import { type WebSession } from "../src/web/auth.ts";
@@ -76,6 +80,16 @@ async function chunks(response: Response, gapMs: number): Promise<number[]> {
   return sizes;
 }
 
+async function settle(holds: () => boolean, turns = 2_000): Promise<void> {
+  for (let turn = 0; turn < turns && !holds(); turn += 1) await new Promise<void>((resolve) => { setImmediate(resolve); });
+}
+
+function lasting(session: WebSession): WebSession {
+  return { ...session, expiresAt: Date.now() + 60 * 60_000 };
+}
+
+const tooMany = [429, "Too many exports and imports are kept; remove a finished one first"];
+
 test("transfer limits must each be a positive whole number, and one is enough", () => {
   const server = new Server();
   for (const limits of [{ artifacts: 0 }, { perSession: -1 }, { uploadBytes: 1.5 }, { requestMs: Number.MAX_SAFE_INTEGER + 1 }]) {
@@ -124,7 +138,6 @@ test("an upload right at each limit is taken: a name one character or 200 long, 
 });
 
 test("the transfers kept are bounded overall, per sign-in and by the bytes they hold, each up to its limit exactly", async () => {
-  const tooMany = [429, "Too many exports and imports are kept; remove a finished one first"];
   const sent = async (f: Awaited<ReturnType<typeof archiveFixture>>, session: WebSession, length: number) => refusal(f.transfers.upload(session, upload(bytes(length))));
 
   const overall = await archiveFixture(cleanups, { artifacts: 2 });
@@ -317,4 +330,248 @@ test("a download cut off in the middle of a read gives up its claim once, and th
     expect(await refusal(f.transfers.download(a.session, info.id, downloading()))).toEqual([409, "The export is not ready to download"]);
     expect((await second.arrayBuffer()).byteLength).toBe(3 * 64 * 1024);
   } finally { opened.mockRestore(); }
+});
+
+test("unless told otherwise, a browser may upload 64 MiB that unpacks to 256 MiB in 20,000 entries, and an export's command is held to the same", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  const { archives: _none, ...limits } = f.transfers.list(a.session);
+  expect(limits).toEqual({ max_upload_bytes: 64 * 1024 * 1024, max_expanded_bytes: 256 * 1024 * 1024 });
+  f.transfers.export(a.session, "ada");
+  const { temporaryDirectory: _folder, ...held } = (await f.next()).meta.session.archiveLimits ?? {};
+  expect(held).toEqual({ bytes: 256 * 1024 * 1024, entries: 20_000 });
+});
+
+test("unless told otherwise, the transfers kept are four for each sign-in and 32 in all", async () => {
+  const f = await archiveFixture(cleanups);
+  const sent = async (session: WebSession) => refusal(f.transfers.upload(session, upload("x")));
+  const first = owner();
+  const own: unknown[] = [];
+  for (let count = 0; count < 5; count += 1) own.push(await sent(first.session));
+  expect(own).toEqual(["accepted", "accepted", "accepted", "accepted", tooMany]);
+  const others: unknown[] = [];
+  for (let other = 0; other < 7; other += 1) { const next = owner(); for (let count = 0; count < 4; count += 1) others.push(await sent(next.session)); }
+  expect([others.every((outcome) => outcome === "accepted"), await sent(owner().session)]).toEqual([true, tooMany]);
+});
+
+test("unless told otherwise, the transfers under way and kept hold 256 MiB between them", async () => {
+  const f = await archiveFixture(cleanups);
+  for (let count = 0; count < 3; count += 1) void f.transfers.upload(owner().session, upload(new ReadableStream({}))).catch(() => {});
+  const sent = async () => refusal(f.transfers.upload(owner().session, upload("x")));
+  expect([await sent(), await sent()]).toEqual(["accepted", tooMany]);
+});
+
+test("a transfer lasts fifteen minutes, or until its sign-in ends if that is sooner", async () => {
+  const f = await archiveFixture(cleanups);
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  try {
+    const long = lasting(owner().session);
+    const short = owner().session;
+    expect([(await f.transfers.upload(long, upload())).expires_at, (await f.transfers.upload(short, upload())).expires_at]).toEqual([now + 15 * 60_000, now + 60_000]);
+  } finally { setSystemTime(); }
+});
+
+test("a transfer started just as its sign-in runs out is gone a millisecond later", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  jest.useFakeTimers();
+  try {
+    const ending = { ...a.session, expiresAt: Date.now() };
+    void f.transfers.upload(ending, upload()).catch(() => {});
+    const before = f.transfers.list(ending).archives.length;
+    jest.advanceTimersByTime(1);
+    expect([before, f.transfers.list(ending).archives.length]).toEqual([1, 0]);
+  } finally { jest.useRealTimers(); }
+});
+
+test("unless told otherwise, an upload that stops sending is cut off a minute after its last byte, and not before", async () => {
+  const f = await archiveFixture(cleanups); const a = lasting(owner().session);
+  jest.useFakeTimers();
+  try {
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>({ async pull(controller) { pulls += 1; if (pulls === 1) controller.enqueue(bytes(1)); else await new Promise<void>(() => {}); } }, { highWaterMark: 0 });
+    let outcome: unknown = "sending";
+    void refusal(f.transfers.upload(a, upload(body))).then((reason) => { outcome = reason; });
+    await settle(() => pulls > 1);
+    await settle(() => false, 50);
+    jest.advanceTimersByTime(59_999);
+    await settle(() => false, 50);
+    const before = outcome;
+    jest.advanceTimersByTime(1);
+    await settle(() => outcome !== "sending");
+    expect([before, outcome]).toEqual(["sending", "The transfer stalled"]);
+  } finally { jest.useRealTimers(); }
+});
+
+test("unless told otherwise, an export the daemon never finishes is given up after five minutes, and not before", async () => {
+  const f = await archiveFixture(cleanups); const a = lasting(owner().session);
+  jest.useFakeTimers();
+  try {
+    const info = f.transfers.export(a, "ada");
+    const phase = () => f.transfers.get(a, info.id).phase;
+    await settle(() => f.count() > 0);
+    jest.advanceTimersByTime(5 * 60_000 - 1);
+    await settle(() => false, 50);
+    const before = phase();
+    jest.advanceTimersByTime(1);
+    await settle(() => phase() !== "exporting");
+    const { phase: after, error } = f.transfers.get(a, info.id);
+    expect([before, after, error]).toEqual(["exporting", "failed", "The operation timed out."]);
+  } finally { jest.useRealTimers(); }
+});
+
+test("only one export or import runs at a time, however many have run before", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  const busy = [429, "Another export or import is running; try again after it finishes"];
+  const uploaded = await f.transfers.upload(a.session, upload());
+  const refused: unknown[] = [];
+  for (let round = 0; round < 2; round += 1) {
+    const info = f.transfers.export(a.session, "ada");
+    refused.push(await refusal(() => f.transfers.export(a.session, "bo")), await refusal(() => f.transfers.import(a.session, uploaded.id)));
+    await f.finish(await f.next());
+    await until(() => f.transfers.get(a.session, info.id).downloadable, "the export to be ready");
+  }
+  expect(refused).toEqual([busy, busy, busy, busy]);
+});
+
+test("a finished transfer holds only its own bytes against what may be kept: an export its size, and an import or a failure nothing", async () => {
+  const exporting = await archiveFixture(cleanups, { uploadBytes: 16, totalBytes: 20 }); const a = owner();
+  const info = exporting.transfers.export(a.session, "ada");
+  await exporting.finish(await exporting.next(), "completed", bytes(4));
+  await until(() => exporting.transfers.get(a.session, info.id).downloadable, "the export to be ready");
+
+  const imported = await archiveFixture(cleanups, { uploadBytes: 16, totalBytes: 16 }); const b = owner();
+  const kept = await imported.transfers.upload(b.session, upload("x"));
+  imported.transfers.import(b.session, kept.id);
+  await imported.finish(await imported.next());
+  await until(() => imported.transfers.get(b.session, kept.id).phase === "imported", "the import to finish");
+
+  const failed = await archiveFixture(cleanups, { uploadBytes: 16, totalBytes: 16 }); const c = owner();
+  const refused = failed.transfers.export(c.session, "ada");
+  await failed.finish(await failed.next(), "failed");
+  await until(() => failed.transfers.get(c.session, refused.id).phase === "failed", "the export to fail");
+
+  expect([
+    await refusal(exporting.transfers.upload(a.session, upload("x"))),
+    await refusal(imported.transfers.upload(b.session, upload("x"))),
+    await refusal(failed.transfers.upload(c.session, upload("x"))),
+  ]).toEqual(["accepted", "accepted", "accepted"]);
+});
+
+test("an import clears its folder away once it is in, and still counts as imported if the folder has already gone", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  const imported: unknown[] = [];
+  for (const gone of [false, true]) {
+    const kept = await f.transfers.upload(a.session, upload());
+    f.transfers.import(a.session, kept.id);
+    const route = await f.next();
+    const folder = dirname(parseOperationInput("import_character", route.cmd.args).archive);
+    if (gone) await rm(folder, { recursive: true });
+    await f.finish(route);
+    await until(() => f.transfers.get(a.session, kept.id).phase !== "importing", "the import to finish");
+    imported.push([f.transfers.get(a.session, kept.id).phase, await stat(folder).then(() => "kept", () => "cleared")]);
+  }
+  expect(imported).toEqual([["imported", "cleared"], ["imported", "cleared"]]);
+});
+
+test("an export bigger than a download may be fails with its folder cleared and no result, and a failure's reason is cut to 4096 characters", async () => {
+  const f = await archiveFixture(cleanups, { uploadBytes: 16 }); const a = owner();
+  const big = f.transfers.export(a.session, "ada");
+  const route = await f.next();
+  await f.finish(route, "completed", bytes(17));
+  await until(() => f.transfers.get(a.session, big.id).phase !== "exporting", "the export to settle");
+  const { phase, error, result } = f.transfers.get(a.session, big.id);
+  expect([phase, error, result, await stat(dirname(exportOutput(route))).then(() => "kept", () => "cleared")]).toEqual(["failed", "Export exceeds the browser download size limit", undefined, "cleared"]);
+  const long = f.transfers.export(a.session, "ada");
+  const refused = await f.next();
+  await f.server.sessionRouter.sendToSession(refused.meta.session.sessionId, { type: "request_finished", rid: required(refused.meta.rid), outcome: "failed", error: { code: "invalid_request", message: "x".repeat(5000) } });
+  await until(() => f.transfers.get(a.session, long.id).phase !== "exporting", "the export to fail");
+  expect(f.transfers.get(a.session, long.id).error).toBe("x".repeat(4096));
+});
+
+test("a finished export carries the daemon's result, under a file name made from its character's", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  const name = `${"ä/".repeat(10)}${"n".repeat(150)}`;
+  const info = f.transfers.export(a.session, name);
+  const route = await f.next();
+  await f.finish(route);
+  await until(() => f.transfers.get(a.session, info.id).downloadable, "the export to be ready");
+  const ready = f.transfers.get(a.session, info.id);
+  expect([ready.filename, ready.result]).toEqual([`${"__".repeat(10)}${"n".repeat(80)}.shore.tar`, {
+    name: "export_character", data: { character: name, archive: exportOutput(route), bytes: 16, live: true, call_diagnostics: "included", external_memory: "rebuild_from_archived_segments" },
+  }]);
+});
+
+test("an upload whose sign-in ends before its file is open is refused without reading anything of the request's body", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  let cancelled = false;
+  const request = upload(new ReadableStream({ start(controller) { controller.enqueue(bytes(3)); }, cancel() { cancelled = true; } }));
+  const uploading = f.transfers.upload(a.session, request);
+  a.controller.abort();
+  expect(await rejectionOf(uploading)).toMatchObject({ name: "AbortError" });
+  expect([cancelled, request.bodyUsed]).toEqual([false, false]);
+});
+
+test("a transfer takes its listener off its sign-in when it is removed, and its folder goes with it", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  const listening = () => getEventListeners(a.session.signal, "abort").length;
+  const before = listening();
+  const info = f.transfers.export(a.session, "ada");
+  const route = await f.next();
+  await f.finish(route);
+  await until(() => f.transfers.get(a.session, info.id).downloadable, "the export to be ready");
+  const during = listening();
+  await f.transfers.remove(a.session, info.id);
+  expect([during - before, listening() - before, await stat(dirname(exportOutput(route))).then(() => "kept", () => "cleared")]).toEqual([1, 0, "cleared"]);
+});
+
+test("closing the transfers waits for the folders of those already removed to be cleared", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  const info = f.transfers.export(a.session, "ada");
+  const route = await f.next();
+  await f.finish(route);
+  await until(() => f.transfers.get(a.session, info.id).downloadable, "the export to be ready");
+  const removing = f.transfers.remove(a.session, info.id);
+  await f.transfers.close();
+  expect(await stat(dirname(exportOutput(route))).then(() => "kept", () => "cleared")).toBe("cleared");
+  await removing;
+});
+
+test("a transfer whose folder can't be cleared when its sign-in ends is gone all the same, and nothing is left unhandled", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  const info = await f.transfers.upload(a.session, upload());
+  const realRm = fsPromises.rm;
+  let refused = 0;
+  const removing = spyOn(fsPromises, "rm").mockImplementation(async (...args: Parameters<typeof realRm>) => { refused += 1; await Promise.resolve(); throw Object.assign(new Error(`EACCES: permission denied, rm '${String(args[0])}'`), { code: "EACCES" }); });
+  try {
+    a.controller.abort();
+    await settle(() => refused > 0);
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+    expect([refused, f.transfers.list(a.session).archives.some((archive) => archive.id === info.id)]).toEqual([1, false]);
+  } finally { removing.mockRestore(); }
+});
+
+test("closing the transfers lets an upload under way let go of its file before its folder is cleared", async () => {
+  const f = await archiveFixture(cleanups); const a = owner();
+  const holding = Promise.withResolvers<void>();
+  const closing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const realRm = fsPromises.rm;
+  const cleared: string[] = [];
+  const opened = spyOn(fsPromises, "open").mockImplementation(async (path, flags, mode) => {
+    const file = await realOpen(path, flags, mode);
+    holding.resolve();
+    return { write: file.write.bind(file), close: async () => { closing.resolve(); await release.promise; await file.close(); } } as unknown as fsPromises.FileHandle;
+  });
+  const removing = spyOn(fsPromises, "rm").mockImplementation(async (...args: Parameters<typeof realRm>) => { cleared.push(String(args[0])); await realRm(...args); });
+  try {
+    void f.transfers.upload(a.session, upload(new ReadableStream({}))).catch(() => {});
+    await holding.promise;
+    const stopping = f.transfers.close();
+    await closing.promise;
+    await settle(() => false, 20);
+    const early = cleared.length;
+    release.resolve();
+    await stopping;
+    expect([early, cleared.length]).toEqual([0, 1]);
+  } finally { opened.mockRestore(); removing.mockRestore(); }
 });

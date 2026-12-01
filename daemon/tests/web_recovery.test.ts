@@ -1,5 +1,6 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import * as fsPromises from "node:fs/promises";
 import { mkdir, mkdtemp, readFile, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,7 +12,9 @@ import { ArchiveTransfers, type ArchiveTransferLimits } from "../src/web/archive
 import { WebSessions } from "../src/web/auth.ts";
 import { WebRecovery, type WebRecoveryOptions } from "../src/web/recovery.ts";
 import { RequestHistory } from "../src/web/requests.ts";
-import { upload } from "./support/archive_transfers.ts";
+import { required } from "../src/util/required.ts";
+import { archiveFixture, upload } from "./support/archive_transfers.ts";
+import { until } from "./support/until.ts";
 
 const origin = "http://127.0.0.1:7430";
 const cleanups: (() => Promise<unknown> | void)[] = [];
@@ -244,4 +247,85 @@ test("a renewed sign-in is written down with its new expiry, so it outlives a re
   } finally {
     setSystemTime();
   }
+});
+
+async function recording() {
+  const recovery = new WebRecovery(await recoveryOptions(), origin);
+  const sessions = new WebSessions(origin, 4, 60_000, recovery);
+  cleanups.push(() => { sessions.close(); recovery.close(); });
+  const f = await archiveFixture(cleanups, {}, false, recovery);
+  const session = required(sessions.create());
+  const written = (id: string) => recovery.archives().find(({ info }) => info.id === id)?.info.phase;
+  return { recovery, f, session, written };
+}
+
+test("an export and an import are written down as they go, through to ready, imported or failed, and one removed is forgotten", async () => {
+  const { f, session, written } = await recording();
+  const phases: unknown[] = [];
+  const exported = f.transfers.export(session, "ada");
+  phases.push(written(exported.id));
+  await f.finish(await f.next());
+  await until(() => f.transfers.get(session, exported.id).downloadable, "the export to be ready");
+  phases.push(written(exported.id));
+  const kept = await f.transfers.upload(session, upload());
+  f.transfers.import(session, kept.id);
+  phases.push(written(kept.id));
+  await f.finish(await f.next());
+  await until(() => f.transfers.get(session, kept.id).phase === "imported", "the import to finish");
+  phases.push(written(kept.id));
+  const failing = f.transfers.export(session, "bo");
+  await f.finish(await f.next(), "failed");
+  await until(() => f.transfers.get(session, failing.id).phase === "failed", "the export to fail");
+  phases.push(written(failing.id));
+  await f.transfers.remove(session, exported.id);
+  phases.push(written(exported.id));
+  expect(phases).toEqual(["exporting", "ready", "importing", "imported", "failed", undefined]);
+});
+
+test("an import is written down as imported before its folder is cleared away", async () => {
+  const { f, session, written } = await recording();
+  const kept = await f.transfers.upload(session, upload());
+  const clearing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const realRm = fsPromises.rm;
+  const removing = spyOn(fsPromises, "rm").mockImplementation(async (...args: Parameters<typeof realRm>) => { clearing.resolve(); await release.promise; await realRm(...args); });
+  try {
+    f.transfers.import(session, kept.id);
+    await f.finish(await f.next());
+    await clearing.promise;
+    const during = written(kept.id);
+    release.resolve();
+    await until(() => f.transfers.get(session, kept.id).phase === "imported", "the import to finish");
+    expect(during).toBe("imported");
+  } finally { removing.mockRestore(); }
+});
+
+test("an export whose failure can't be written down still says it failed, and nothing is left unhandled", async () => {
+  const { recovery, f, session } = await recording();
+  const realSave = recovery.saveArchive.bind(recovery);
+  const saving = spyOn(recovery, "saveArchive").mockImplementation((owner: string, info: WebArchiveInfo) => {
+    if (info.phase === "failed") throw new Error("database or disk is full");
+    realSave(owner, info);
+  });
+  try {
+    const info = f.transfers.export(session, "ada");
+    await f.finish(await f.next(), "failed");
+    await until(() => f.transfers.get(session, info.id).phase === "failed", "the export to fail");
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+    expect(f.transfers.get(session, info.id).error).toBe("Refusing to overwrite existing character");
+  } finally { saving.mockRestore(); }
+});
+
+test("an upload under way when the daemon stops is remembered after the restart, as failed", async () => {
+  const config = await recoveryOptions();
+  const before = start(config);
+  const signed = signIn(before.sessions);
+  const uploading = before.transfers.upload(signed.session, upload(new ReadableStream({})));
+  void uploading.catch(() => {});
+  await until(() => before.recovery.archives().length === 1, "the upload to be written down");
+  await before.close();
+  const after = start(config);
+  const session = after.sessions.read(signed.request);
+  if (session === undefined) throw new Error("The sign-in did not survive the restart");
+  expect(after.transfers.list(session).archives.map((kept) => [kept.phase, kept.error])).toEqual([["failed", "The daemon restarted and removed the temporary file. Upload or export it again."]]);
 });
