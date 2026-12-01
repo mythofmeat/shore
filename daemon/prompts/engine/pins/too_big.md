@@ -1,1 +1,1 @@
-{{file}} is {{size}}; a pinned file can be at most {{limit}}
+{{file}} is {{size}}; a prompt file can be at most {{limit}}

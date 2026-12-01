@@ -152,7 +152,7 @@ describe("one character's slice of the database", () => {
     const { source, archive } = exported("sized");
     const size = statSync(archive).size;
     exportUnifiedDatabase(databasePath(source.data), "ada", join(source.root, "at-limit.db"), size);
-    expect(() => exportUnifiedDatabase(databasePath(source.data), "ada", join(source.root, "over-limit.db"), size - 1)).toThrow("Database snapshot exceeds the browser archive processing limit");
+    expect(() => exportUnifiedDatabase(databasePath(source.data), "ada", join(source.root, "over-limit.db"), size - 1)).toThrow("The character's database is too big to export through the browser");
   });
 
   test("an import refuses another character's rows, and data the destination already holds for the character", () => {
@@ -164,13 +164,13 @@ describe("one character's slice of the database", () => {
     const db = new Database(mixed);
     db.query("UPDATE calls SET character = 'bea'").run();
     db.close();
-    expect(() => importUnifiedDatabase(databasePath(crowded.data), mixed, "ada")).toThrow("archive database contains another character");
+    expect(() => importUnifiedDatabase(databasePath(crowded.data), mixed, "ada")).toThrow("the export's database holds another character");
     const otherHistory = join(crowded.root, "other-history.db");
     copyFileSync(archive, otherHistory);
     const history = new Database(otherHistory);
     history.query("UPDATE history_segments SET character = 'bea'").run();
     history.close();
-    expect(() => importUnifiedDatabase(databasePath(crowded.data), otherHistory, "ada")).toThrow("archive database contains another character");
+    expect(() => importUnifiedDatabase(databasePath(crowded.data), otherHistory, "ada")).toThrow("the export's database holds another character");
     const withHistory = dirs();
     initializeDatabase(withHistory.data);
     const store = HistoryStore.open(databasePath(withHistory.data));
@@ -193,13 +193,13 @@ describe("one character's slice of the database", () => {
     const collections = new Database(orphanCollection);
     collections.query("INSERT INTO state_collections VALUES ('nobody/list.jsonl', 'jsonl')").run();
     collections.close();
-    expect(() => importUnifiedDatabase(databasePath(target.data), orphanCollection, "ada")).toThrow("archive collection has no owned state file");
+    expect(() => importUnifiedDatabase(databasePath(target.data), orphanCollection, "ada")).toThrow("the export has a collection with no state file of its own");
     const orphanLine = join(target.root, "orphan-line.db");
     copyFileSync(archive, orphanLine);
     const lines = new Database(orphanLine);
     lines.query("INSERT INTO state_lines VALUES ('nobody/list.jsonl', 0, NULL, ?1)").run(new Uint8Array([1]));
     lines.close();
-    expect(() => importUnifiedDatabase(databasePath(target.data), orphanLine, "ada")).toThrow("archive row has no owned collection");
+    expect(() => importUnifiedDatabase(databasePath(target.data), orphanLine, "ada")).toThrow("the export has a row with no collection of its own");
     expect(rows(databasePath(target.data), "SELECT count(*) FROM state_files")).toEqual(before);
   });
 

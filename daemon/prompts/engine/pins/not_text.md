@@ -1,1 +1,1 @@
-{{file}} {{reason}}; a pinned file must be text
+{{file}} {{reason}}; a prompt file must be text

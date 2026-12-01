@@ -31,7 +31,7 @@ import { outcomeOf } from "./support/outcome.ts";
 describe("pinned file paths", () => {
   test("lose empty and dot parts, and one that names nothing is refused", () => {
     expect(threadPins(["stories//lighthouse.md", "stories/./notes.md", "/workspace/./plan.md"])).toEqual(["stories/lighthouse.md", "stories/notes.md", "plan.md"]);
-    expect(() => threadPins(["."])).toThrow("a pinned file's path is empty");
+    expect(() => threadPins(["."])).toThrow("a prompt file's path is empty");
   });
 });
 

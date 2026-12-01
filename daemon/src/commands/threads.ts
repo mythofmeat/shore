@@ -27,7 +27,7 @@ const asStr = (v: unknown): string | undefined => (typeof v === "string" ? v : u
 function pinList(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
-    throw invalidRequest("pins must be a list of workspace paths and !commands");
+    throw invalidRequest("prompt files must be a list of workspace paths and !commands");
   }
   return value.map((item) => item.trim()).filter((item) => item !== "");
 }

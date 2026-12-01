@@ -350,15 +350,15 @@ function unknownBuiltin(name: string): string {
   return (
     `There is no tool named '${name}'. Built-in tools: ` +
     `${ALL_TOOLS.map((t) => t.name).join(", ")}. ` +
-    `Sub-agents are called as ask_<name>, and MCP tools as mcp__<server>__<tool>.`
+    `Subagents are called as ask_<name>, and MCP tools as mcp__<server>__<tool>.`
   );
 }
 
 function unknownSubagent(agent: string, config: LoadedConfig): string {
   const configured = [...config.app.subagents.agents.keys()].sort();
   return configured.length === 0
-    ? `No sub-agents are configured, so ask_${agent} does not exist`
-    : `There is no sub-agent named '${agent}'. Configured: ${configured.join(", ")}`;
+    ? `No subagents are configured, so ask_${agent} does not exist`
+    : `There is no subagent named '${agent}'. Configured: ${configured.join(", ")}`;
 }
 
 function unknownMcpTool(name: string, mcpTools: readonly McpSchemaView[]): string {

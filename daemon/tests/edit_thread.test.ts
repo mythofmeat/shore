@@ -95,14 +95,14 @@ describe("the character editing a thread", () => {
     expect(await system("story")).not.toContain("Mara, the keeper.");
 
     expect(await edit({ name: "story", label: "The lighthouse at Brae", purpose: "Mara's winter, a chapter at a time.", pins: ["stories/lighthouse.md", "[[mara]]"] }))
-      .toBe('Changed the thread "story": label "The lighthouse at Brae"; purpose set; pins stories/lighthouse.md, cast/mara.md. You\'ll see the change from that thread\'s next turn, the same as when Sam changes it.');
+      .toBe('Changed the thread "story": label "The lighthouse at Brae"; purpose set; prompt files stories/lighthouse.md, cast/mara.md. You\'ll see the change from that thread\'s next turn, the same as when Sam changes it.');
     const changed = await system("story");
     expect(changed).toContain('\\"The lighthouse at Brae\\"');
     expect(changed).toContain("Mara's winter, a chapter at a time.");
     expect(changed).toContain("Mara, the keeper.");
     expect(events).toEqual([{ type: "threads_changed", character: "frank", thread: "story" }]);
 
-    expect(await edit({ name: "story", label: "", purpose: "", pins: [] })).toContain("label cleared; purpose cleared; pins cleared");
+    expect(await edit({ name: "story", label: "", purpose: "", pins: [] })).toContain("label cleared; purpose cleared; prompt files cleared");
     const cleared = await system("story");
     for (const gone of ["Brae", "Mara's winter", "Mara keeps the light.", "Mara, the keeper."]) expect(cleared).not.toContain(gone);
     const record = await stored("story");
@@ -115,7 +115,7 @@ describe("the character editing a thread", () => {
     const before = await stored("story");
 
     const refused = await outcomeOf(edit({ name: "story", label: "Renamed", purpose: "Something else", pins: ["stories/lighthouse.md", "stories/lighthose.md"] }));
-    expect(refused).toThrow("nothing changed, because a pin can't be loaded:\n- stories/lighthose.md does not exist");
+    expect(refused).toThrow("nothing changed, because a prompt file can't be loaded:\n- stories/lighthose.md does not exist");
     expect(await stored("story")).toEqual(before);
     expect(registry.listThreads("frank").find((thread) => thread.id === "story")).toEqual(before);
     expect(events).toEqual([]);
@@ -124,7 +124,7 @@ describe("the character editing a thread", () => {
   test("the home thread and a thread that doesn't exist are refused, and the result says why", async () => {
     const { edit, stored } = await setup({});
     const home = await stored("main");
-    expect(await outcomeOf(edit({ name: "main", label: "Home", purpose: "Everything" }))).toThrow(`thread "main" is the home thread for frank, so only the user changes its label and pins, and its prompt shows no purpose`);
+    expect(await outcomeOf(edit({ name: "main", label: "Home", purpose: "Everything" }))).toThrow(`thread "main" is the home thread for frank, so only the user changes its label and prompt files, and its prompt shows no purpose`);
     expect(await outcomeOf(edit({ name: "nowhere", label: "Somewhere" }))).toThrow(`no thread "nowhere" for frank`);
     expect(await stored("main")).toEqual(home);
     expect(await stored("nowhere")).toBeUndefined();
@@ -142,8 +142,8 @@ describe("the character editing a thread", () => {
     expect(await outcomeOf(registry.editThreadAsCharacter("frank", "main", { label: "Home" }))).toThrow('thread "main" is the home thread for frank, so only the user');
     expect(await outcomeOf(edit({ name: "story", pins: ["../away.md"] }))).toThrow('one pin won\'t load:\n- "../away.md" is outside.');
     expect(await outcomeOf(edit({ name: "story", pins: ["../away.md", "SOUL.md"] }))).toThrow('pins won\'t load:\n- "../away.md" is outside.\n- SOUL.md is always there.');
-    expect(await outcomeOf(registry.setThreadPins("frank", "story", ["../away.md"]))).toThrow('nothing changed, because a pin can\'t be loaded:\n- the pinned file "../away.md" leaves the workspace');
-    expect(await outcomeOf(registry.createThread("frank", "user-made", { label: "Mine", pins: ["../away.md"] }))).toThrow("nothing changed, because a pin can't be loaded");
+    expect(await outcomeOf(registry.setThreadPins("frank", "story", ["../away.md"]))).toThrow('nothing changed, because a prompt file can\'t be loaded:\n- the prompt file "../away.md" leaves the workspace');
+    expect(await outcomeOf(registry.createThread("frank", "user-made", { label: "Mine", pins: ["../away.md"] }))).toThrow("nothing changed, because a prompt file can't be loaded");
     expect(await outcomeOf(registry.createThread("frank", "its-own", { label: "Its", pins: ["../away.md"], created_by: "character" }))).toThrow('one pin won\'t load:\n- "../away.md" is outside.');
   });
 
@@ -154,7 +154,7 @@ describe("the character editing a thread", () => {
 
     expect((await threadLock(user, { name: "story", locked: true })).threads.find((thread) => thread.id === "story")?.locked).toBe(true);
     expect(await outcomeOf(edit({ name: "story", purpose: "Mine now" })))
-      .toThrow('Nothing changed: Sam locked the thread "story", so its label, purpose and pins change only when Sam changes them.');
+      .toThrow('Nothing changed: Sam locked the thread "story", so its label, purpose and prompt files change only when Sam changes them.');
     expect((await stored("story"))?.purpose).toBe("A story.");
     expect(await handleListThreads({ texts: new Texts(), dataDir: dirs.data, character: "frank", userName: "Sam", timeZone: "UTC", now: () => Date.parse(NOW) }))
       .toContain('story "Lighthouse" (locked) · compaction off');
@@ -174,9 +174,9 @@ describe("the character editing a thread", () => {
     await threadLock({ registry, character: "frank", current: "main" }, { name: "story", locked: true });
 
     expect(await outcomeOf(edit({ name: "story", pins: ["stories/missing.md"] })))
-      .toThrow('Nothing changed: Sam locked the thread "story", so its label, purpose and pins change only when Sam changes them.');
+      .toThrow('Nothing changed: Sam locked the thread "story", so its label, purpose and prompt files change only when Sam changes them.');
     expect(await outcomeOf(edit({ name: "main", pins: ["stories/missing.md"] })))
-      .toThrow(`thread "main" is the home thread for frank, so only the user changes its label and pins, and its prompt shows no purpose`);
+      .toThrow(`thread "main" is the home thread for frank, so only the user changes its label and prompt files, and its prompt shows no purpose`);
   });
 });
 
