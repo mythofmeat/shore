@@ -193,9 +193,13 @@ describe("retrying a provider's own tool loop", () => {
   test("a stop the caller already made reaches the loop at once, one made later reaches it then, and the caller's signal is let go", async () => {
     const stopped = new AbortController();
     stopped.abort();
-    const early = starting([replying]);
+    const stoppedAtStart: boolean[] = [];
+    const early = starting([async function* (_tools, signal) {
+      stoppedAtStart.push(signal.aborted);
+      yield* replying();
+    }]);
     await drained(retryToolStream(early.start, phase(), stopped.signal, undefined));
-    expect(early.signals[0]?.aborted).toBe(true);
+    expect(stoppedAtStart).toEqual([true]);
 
     const later = new AbortController();
     const mid = starting([replying]);
@@ -223,6 +227,7 @@ describe("retrying a provider's own tool loop", () => {
         yield { type: "text", text: "one" };
         yield { type: "text", text: "two" };
       } finally {
+        await new Promise((resolve) => { setImmediate(resolve); });
         wound = true;
       }
     }]);
@@ -231,10 +236,10 @@ describe("retrying a provider's own tool loop", () => {
       for await (const event of retryToolStream(run.start, phase(), undefined, undefined)) {
         if (event.type === "start") break;
       }
+      return wound;
     })().finally(() => { finished = true; });
     await until(() => finished, "the reader to stop", 2000);
-    await reading;
+    expect(await reading).toBe(true);
     expect(run.signals[0]?.aborted).toBe(true);
-    expect(wound).toBe(true);
   });
 });
