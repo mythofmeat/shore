@@ -452,7 +452,7 @@ fn credential_value(credential: &Value) -> String {
         parts.push("disabled".to_owned());
     }
     if flag(credential, "pinned") {
-        parts.push("pinned".to_owned());
+        parts.push("only this key".to_owned());
     }
     parts.join(" \u{00b7} ")
 }
@@ -781,9 +781,9 @@ fn thread_facts(row: &Value) -> String {
     }
     parts.push(
         if flag(row, "compaction") {
-            "compacts"
+            "compacts at limits"
         } else {
-            "trims"
+            "compacts when full"
         }
         .to_owned(),
     );
@@ -804,7 +804,10 @@ fn thread_facts(row: &Value) -> String {
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
     if pins > 0 {
-        parts.push(format!("{pins} pin{}", if pins == 1 { "" } else { "s" }));
+        parts.push(format!(
+            "{pins} prompt file{}",
+            if pins == 1 { "" } else { "s" }
+        ));
     }
     if flag(row, "locked") {
         parts.push("locked".to_owned());
@@ -898,7 +901,7 @@ pub(crate) fn write_thread_list<W: Write>(out: &mut W, data: &Value) {
     if threads.iter().any(|thread| flag(thread, "locked")) {
         note(
             out,
-            "a locked thread's label, purpose and pins change only when you change them",
+            "a locked thread's label, purpose and prompt files change only when you change them",
         );
     }
     if threads.iter().any(|thread| flag(thread, "on_hold")) {

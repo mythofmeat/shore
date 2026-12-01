@@ -194,3 +194,65 @@ fn config_texts_marks_a_text_an_update_reworded_or_added_shows_the_wording_befor
     assert_eq!(sent(&seen_frames), [(Some("texts_seen"), Some(&json!({})))]);
     assert!(printed(&seen).starts_with("time           yours"));
 }
+
+fn reloaded(refreshed: bool) -> serde_json::Value {
+    json!({
+        "applied": true, "config_path": "/config/config.toml", "character": "ada",
+        "changed_prompt_files": ["SOUL.md"], "prompts_refreshed": refreshed,
+    })
+}
+
+#[test]
+fn config_reload_without_a_terminal_leaves_edited_prompt_files_until_yes() {
+    let (output, frames) = asked(reloaded(false), &["config", "reload"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(
+            "Prompt files were edited (SOUL.md); they aren't in use yet. Run again with --yes to use them."
+        ),
+        "{output:?}"
+    );
+    assert_eq!(
+        printed(&output),
+        "Configuration reloaded from /config/config.toml\nEdited prompt files not in use yet: SOUL.md (`shore config reload --yes` uses them; so does the next compaction)"
+    );
+    assert_eq!(
+        sent(&frames),
+        [
+            (Some("config_reload"), Some(&json!({}))),
+            (
+                Some("config_reload"),
+                Some(&json!({ "apply": true, "refresh_prompts": false }))
+            ),
+        ]
+    );
+    let (yes, yes_frames) = asked(reloaded(true), &["config", "reload", "--yes"]);
+    assert_eq!(
+        printed(&yes),
+        "Configuration reloaded from /config/config.toml\nPrompt files now in use: SOUL.md (the next message misses the prompt cache)"
+    );
+    assert_eq!(
+        sent(&yes_frames).get(1),
+        Some(&(
+            Some("config_reload"),
+            Some(&json!({ "apply": true, "refresh_prompts": true }))
+        ))
+    );
+}
+
+#[test]
+fn config_tools_lists_the_tools_and_the_subagents_they_belong_to() {
+    let (output, frames) = asked(
+        json!({
+            "tools": [{ "tool": "read", "main": true, "subagents": ["librarian"] }],
+            "subagents": [{ "name": "librarian", "enabled": true, "tools": ["read"], "model": null }],
+            "mcp": [], "warnings": [],
+        }),
+        &["config", "tools"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let shown = printed(&output);
+    assert!(shown.contains("── subagents ─"), "{shown}");
+    assert!(shown.contains("librarian"), "{shown}");
+    assert_eq!(sent(&frames), [(Some("tools"), Some(&json!({})))]);
+}

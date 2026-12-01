@@ -826,6 +826,9 @@ impl Line {
         let background = self
             .at(&path)
             .and_then(|matches| {
+                if matches.get_flag("wake") {
+                    return Some(&BackgroundTarget::Wake);
+                }
                 matches
                     .try_get_one::<BackgroundTarget>("background")
                     .ok()
@@ -929,7 +932,7 @@ fn equals_forms(leaf: &Command, current: &str) -> Vec<clap::Arg> {
         return Vec::new();
     }
     leaf.get_arguments()
-        .filter(|arg| arg.is_require_equals_set())
+        .filter(|arg| arg.is_require_equals_set() && !arg.is_hide_set())
         .filter_map(|arg| Some((arg, arg.get_long()?)))
         .filter(|(_, long)| format!("--{long}").starts_with(current))
         .flat_map(|(arg, long)| {
@@ -1338,7 +1341,11 @@ mod tests {
             ("provider refresh ", &["openrouter", "anthropic"]),
             ("thread lock ", &["main", "story"]),
             ("thread pins story ", &["MEMORY.md", "notes/lighthouse.md"]),
-            ("thread new x --pin ", &["MEMORY.md", "notes/lighthouse.md"]),
+            ("thread files story ", &["MEMORY.md", "notes/lighthouse.md"]),
+            (
+                "thread new x --file ",
+                &["MEMORY.md", "notes/lighthouse.md"],
+            ),
             ("thread unlock ", &["main", "story"]),
             ("thread compaction ", &["main", "story"]),
             ("thread compaction story ", &["on", "off"]),
@@ -1388,13 +1395,36 @@ mod tests {
             ["sonnet", "opus"],
             "`--background all` is refused, so the next word is the model"
         );
-        let forms = completed("model use --b", filled_catalog())
+        assert_eq!(
+            offered("model use --subagent "),
+            ["sonnet", "opus"],
+            "`--subagent memory` is refused too"
+        );
+        let forms = completed("model use --s", daemon_catalog())
             .into_iter()
             .map(|(value, _)| value)
             .collect::<Vec<_>>();
+        assert_eq!(
+            forms,
+            ["--subagent", "--subagent=memory", "--subagent=music"],
+            "each subagent is offered spelled out with the flag"
+        );
+    }
+
+    #[test]
+    fn wakes_are_offered_as_wake_and_the_old_background_spelling_is_not_offered() {
+        let forms = completed("model setting --", filled_catalog())
+            .into_iter()
+            .map(|(value, _)| value)
+            .collect::<Vec<_>>();
+        assert!(forms.iter().any(|form| form == "--wake"), "{forms:?}");
         assert!(
-            forms.iter().any(|form| form.contains("--background=wake")),
-            "the spelled-out form is offered with the flag: {forms:?}"
+            !forms.iter().any(|form| form.contains("background")),
+            "{forms:?}"
+        );
+        assert!(
+            !forms.iter().any(|form| form.starts_with("--model=")),
+            "only a flag that needs its = is offered spelled out: {forms:?}"
         );
     }
 

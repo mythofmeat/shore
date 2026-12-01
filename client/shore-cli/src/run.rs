@@ -250,7 +250,7 @@ pub(crate) async fn execute(
                     ("trace wakes", "what each wake thought and did"),
                     ("trace events", "the wake timeline: fired, dormant, woke"),
                     ("trace errors", "errors hit since start, and key fallbacks"),
-                    ("trace subagent", "stored sub-agent runs and their tools"),
+                    ("trace subagent", "stored subagent runs and their tools"),
                 ],
             );
         }
@@ -259,16 +259,16 @@ pub(crate) async fn execute(
                 "debug",
                 "make the daemon do something now, out of band",
                 &[
-                    ("debug tick-now", "start a wake immediately"),
+                    ("debug wake-now", "start a wake now"),
+                    ("debug set-dormant", "make the character dormant"),
+                    ("debug set-awake", "make the character awake again"),
+                    ("debug keepalive-ping", "send a cache keepalive ping now"),
                     (
-                        "debug keepalive-ping-now",
-                        "send a cache keepalive ping now",
+                        "debug start-triggers",
+                        "start triggers and keepalive without a message",
                     ),
-                    ("debug session-activate", "mark the session active"),
-                    ("debug status-dormant", "make the character dormant"),
-                    ("debug status-active", "make the character active"),
-                    ("debug tool <name>", "invoke one tool directly"),
-                    ("debug subagent <name>", "invoke one sub-agent directly"),
+                    ("debug tool <name>", "run one tool by hand"),
+                    ("debug subagent <name>", "ask one subagent directly"),
                 ],
             );
         }
@@ -573,20 +573,18 @@ async fn handle_config_reload(
     } else if auto_yes {
         true
     } else if io::stdin().is_terminal() {
-        cli_err!("System prompt files differ from the active (cached) version:");
+        cli_err!("These prompt files were edited since the character last used them:");
         for file in &changed {
             cli_err!("  {file}");
         }
-        cli_err!(
-            "Activating them invalidates the warm prompt cache; the next message pays a one-time cache write."
-        );
-        cli_err!("Activate now? [y/N]");
+        cli_err!("If it uses them now, the next message misses the prompt cache.");
+        cli_err!("Use them now? [y/N]");
         let mut answer = String::new();
         let _ignored = io::stdin().read_line(&mut answer)?;
         matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
     } else {
         cli_err!(
-            "System prompt files differ ({}); leaving them inactive — re-run with --yes to activate.",
+            "Prompt files were edited ({}); they aren't in use yet. Run again with --yes to use them.",
             changed.join(", ")
         );
         false
@@ -1105,7 +1103,7 @@ fn thread_pin(change: &ModelChange<'_>, thread: Option<&str>) -> Option<ThreadMo
         ModelChange::SwitchTo(name, target) => (Some(*target), Some((*name).to_owned())),
         ModelChange::Reset(target) => (*target, None),
     };
-    if role.is_some_and(|picked| picked.background.is_some() || picked.subagent.is_some()) {
+    if role.is_some_and(|picked| picked.wakes().is_some() || picked.subagent.is_some()) {
         return None;
     }
     Some(ThreadModelArgs {
@@ -1136,7 +1134,7 @@ async fn apply_model_change(
             .find(|view| view.id == name)
             .and_then(|view| view.chat_model.as_deref())
         {
-            Some(model) => cli_out!("Pinned thread {name} to: {model}"),
+            Some(model) => cli_out!("Thread {name} now has its own model: {model}"),
             None => cli_out!("Thread {name} now uses the character's model"),
         }
         return Ok(());
@@ -1386,7 +1384,7 @@ fn confirm_delete_character(name: &str) -> Result<bool, Box<dyn std::error::Erro
     if !io::stdin().is_terminal() {
         return Err(format!(
             "deleting {name} cannot be undone; re-run with --yes \
-             (add --archive PATH to keep a backup first)"
+             (add --export FILE to save a copy first)"
         )
         .into());
     }
@@ -1982,6 +1980,14 @@ mod tests {
                 None
             ),
             None
+        );
+        assert_eq!(
+            pin(
+                &["-t", "lighthouse", "model", "use", "haiku", "--wake"],
+                None
+            ),
+            None,
+            "--wake sets the model wakes run on, not the thread's"
         );
         let bare =
             <Cli as clap::Parser>::parse_from(["shore", "model", "use", "openrouter:glm-5-3"]);

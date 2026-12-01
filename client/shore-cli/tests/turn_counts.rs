@@ -50,7 +50,7 @@ fn a_compaction_says_what_it_archived_and_kept_in_turns() {
         "{told}"
     );
     assert!(
-        told.ends_with("\u{2500} Character ada Turns 30 archived, 8 kept"),
+        told.ends_with("\u{2500} Character ada Turns 30 compacted, 8 kept"),
         "{told}"
     );
     let (dry, _dry_frames) = asked(rotated(true), &["compact"]);
@@ -60,7 +60,7 @@ fn a_compaction_says_what_it_archived_and_kept_in_turns() {
         "{planned}"
     );
     assert!(
-        planned.ends_with("\u{2500} Character ada Turns 30 would be archived, 8 kept"),
+        planned.ends_with("\u{2500} Character ada Turns 30 would be compacted, 8 kept"),
         "{planned}"
     );
 }
