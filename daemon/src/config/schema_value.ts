@@ -68,12 +68,18 @@ function enumLiteral(raw: string, variants: readonly string[]): string {
   return tomlString(trimmed);
 }
 
+function tomlValue(text: string): unknown {
+  try {
+    return (Bun.TOML.parse(`items = ${text}`) as Record<string, unknown>)["items"];
+  } catch {
+    return undefined;
+  }
+}
+
 function splitList(raw: string): string[] {
   const trimmed = raw.trim();
-  if (trimmed === "" || trimmed === "[]") return [];
   if (trimmed.startsWith("[")) {
-    let parsed: unknown;
-    try { parsed = (Bun.TOML.parse(`items = ${trimmed}`) as Record<string, unknown>)["items"]; } catch { parsed = undefined; }
+    const parsed = tomlValue(trimmed);
     if (Array.isArray(parsed)) {
       if (!parsed.every((item: unknown) => typeof item === "string" || typeof item === "number" || typeof item === "boolean")) throw new SchemaValueError("expected a list of scalar values");
       return parsed.map((item: unknown) => String(item));

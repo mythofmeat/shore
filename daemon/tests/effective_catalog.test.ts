@@ -4,13 +4,16 @@ import { join } from "node:path";
 
 import { findEffectiveModel, listEffectiveModels } from "../src/config/effective_catalog.ts";
 import { loadConfig } from "../src/config/loader.ts";
-import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
+import type { ResolvedModel } from "../src/config/models.ts";
+import { CACHE_VERSION, cachePath, writeCache, type DiscoveredModel } from "../src/llm/discovery.ts";
 import { shoreLog } from "../src/log.ts";
 import { testTmp } from "./support/tmp.ts";
 
-async function catalog(toml: string[], discovered: Record<string, string[]>): Promise<{
+async function catalog(toml: string[], discovered: Record<string, (string | Partial<DiscoveredModel>)[]>): Promise<{
   find: (name: string, includeHidden?: boolean) => string;
+  model: (name: string) => ResolvedModel;
   list: (includeHidden?: boolean) => unknown[];
+  subscriptions: () => unknown[];
 }> {
   const root = await mkdtemp(testTmp("shore-effective-catalog-"));
   await writeFile(join(root, "config.toml"), `${toml.join("\n")}\n`);
@@ -21,12 +24,14 @@ async function catalog(toml: string[], discovered: Record<string, string[]>): Pr
   for (const [provider, ids] of Object.entries(discovered)) {
     await writeCache(cachePath(config.dirs.cache, provider), {
       version: CACHE_VERSION, provider_key: provider, fetched_at: "2026-11-12T10:00:00Z",
-      models: ids.map((id) => ({ provider_key: provider, model_id: id, sdk: "openai", discovered_at: "2026-11-12T10:00:00Z" })),
+      models: ids.map((id) => ({ provider_key: provider, model_id: "", sdk: "openai", discovered_at: "2026-11-12T10:00:00Z", ...(typeof id === "string" ? { model_id: id } : id) })),
     });
   }
   return {
     find: (name, includeHidden = false) => findEffectiveModel(config, config.dirs.cache, name, includeHidden).qualifiedName,
+    model: (name) => findEffectiveModel(config, config.dirs.cache, name, false),
     list: (includeHidden = false) => listEffectiveModels(config, config.dirs.cache, includeHidden).map((model) => [model.resolved.qualifiedName, model.source, model.hidden]),
+    subscriptions: () => listEffectiveModels(config, config.dirs.cache, false).map((model) => [model.resolved.qualifiedName, "subscriptionIncluded" in model, model.subscriptionIncluded]),
   };
 }
 
@@ -114,4 +119,56 @@ test("a reasoning budget from a provider's table is left off a found model that 
   } finally {
     warned.mockRestore();
   }
+});
+
+test("a model under a provider that is off, under one never configured or with no id is not found, even when another provider has found one of that id", async () => {
+  const { find } = await catalog([...PROVIDERS, '[chat."moonshotai:open-a"]', '[chat."moonshotai:written"]'], DISCOVERED);
+  for (const name of ["open-a", "moonshotai:open-a", "moonshotai:moon-a", "ghost:m", "nanogpt:"]) expect(() => find(name)).toThrow(`model ${JSON.stringify(name)} not found in static catalog or discovered models`);
+  expect(find("written")).toBe("deepseek:written");
+});
+
+test("a provider with discover on that has found nothing yet offers nothing more, and a found model says whether a subscription covers it", async () => {
+  const { subscriptions } = await catalog([...PROVIDERS, "[providers.gemini]", 'api_key_env = "K"', "discover = true"], {
+    deepseek: [{ model_id: "deep-a", subscription_included: true }, "shared", { model_id: "written", subscription_included: false }],
+  });
+  expect(subscriptions()).toEqual([
+    ["deepseek:written", true, false],
+    ["deepseek:deep-a", true, true],
+    ["deepseek:shared", false, undefined],
+  ]);
+});
+
+test("a model a provider offers takes its sdk, address and limits from what was found, then from what is known of the provider, then from the provider's sdk", async () => {
+  const { model } = await catalog(
+    [...PROVIDERS, "[providers.relay]", 'api_key_env = "K"', "discover = true"],
+    {
+      relay: [
+        { model_id: "plain", sdk: "anthropic", base_url: "https://relay.example/v1", context_length: 4_294_967_295, max_output_tokens: 4096 },
+        { model_id: "alias", sdk: "anthropic", raw_provider_metadata: { resolvedModel: "claude-sonnet-4-6" } },
+        { model_id: "claude-x", sdk: "anthropic", raw_provider_metadata: { resolvedModel: "" } },
+        { model_id: "claude-y", sdk: "anthropic", raw_provider_metadata: { resolvedModel: 5 } },
+        { model_id: "none", sdk: "openai", context_length: 0 },
+        ...[4_294_967_296, 1.5, -1].map((length, at) => ({ model_id: `odd-${String(at)}`, sdk: "openai", context_length: length })),
+      ],
+    },
+  );
+  const shown = (name: string) => {
+    const found = model(name);
+    return [found.sdk, found.baseUrl, found.maxContextTokens, found.maxOutputTokens];
+  };
+  expect(["relay:plain", "relay:alias", "relay:claude-x", "relay:claude-y", "relay:none", "relay:odd-0", "relay:odd-1", "relay:odd-2", "relay:unlisted"].map(shown)).toEqual([
+    ["anthropic", "https://relay.example/v1", 4_294_967_295, 4096],
+    ["anthropic", undefined, 1_000_000, undefined],
+    ["anthropic", undefined, 200_000, undefined],
+    ["anthropic", undefined, 200_000, undefined],
+    ["openai", undefined, 0, undefined],
+    ["openai", undefined, undefined, undefined],
+    ["openai", undefined, undefined, undefined],
+    ["openai", undefined, undefined, undefined],
+    ["openai", undefined, undefined, undefined],
+  ]);
+  expect([shown("openrouter:anthropic/claude-x"), shown("nanogpt:anthropic/claude-x")]).toEqual([
+    ["anthropic", "https://openrouter.ai/api/v1", 200_000, 32_768],
+    ["nanogpt", "https://nano-gpt.com/api/v1", 200_000, 32_768],
+  ]);
 });

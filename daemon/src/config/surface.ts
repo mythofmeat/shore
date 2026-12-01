@@ -27,6 +27,6 @@ export function parseConfigPath(key: string): string[] {
     path.push(entry[0]);
     current = entry[1];
   }
-  if (current !== 0 || path.length === 0) throw new Error("expected one TOML key path");
+  if (current !== 0) throw new Error("expected one TOML key path");
   return path;
 }
