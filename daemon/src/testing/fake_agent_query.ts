@@ -38,6 +38,7 @@ interface FakeRound {
   before?: (options: Options) => void | Promise<void>;
   callsTogether?: boolean;
   callsBeforeStop?: boolean;
+  beforeStop?: (options: Options) => void | Promise<void>;
   frames?: unknown[];
 }
 
@@ -302,12 +303,16 @@ function wireName(bare: string): string {
   return `mcp__shore__${bare}`;
 }
 
+const connected = new WeakMap<object, Client>();
+
 async function shoreClient(options: Options): Promise<Client | undefined> {
   const server = options.mcpServers?.["shore"];
   if (server === undefined || server.type !== "sdk") return undefined;
+  await connected.get(server.instance)?.close();
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "fake-cli", version: "1.0.0" });
   await Promise.all([server.instance.connect(serverSide), client.connect(clientSide)]);
+  connected.set(server.instance, client);
   return client;
 }
 
@@ -380,9 +385,9 @@ export function fakeAgent(scripts: FakeScript | readonly FakeScript[]): FakeAgen
 
     for (const [index, round] of script.rounds.entries()) {
       await live(Promise.resolve(round.before?.(options)));
-      const own = [...roundFrames(round, index, sessionId)];
+      const own = [...roundFrames(round, index, sessionId), ...(round.frames ?? [])];
       const asked = round.toolCalls ?? [];
-      const early = round.callsBeforeStop === true ? own.length - 2 : own.length;
+      const early = round.callsBeforeStop === true ? own.length - 2 - (round.frames ?? []).length : own.length;
       for (const value of own.slice(0, early)) {
         yield frame(value);
         await Promise.resolve();
@@ -392,7 +397,8 @@ export function fakeAgent(scripts: FakeScript | readonly FakeScript[]): FakeAgen
         ? undefined
         : callTools(asked, index, options, client, round.callsTogether === true, toolOutcomes);
       calling?.catch(() => {});
-      for (const value of [...own.slice(early), ...(round.frames ?? [])]) {
+      await live(Promise.resolve(round.beforeStop?.(options)));
+      for (const value of own.slice(early)) {
         yield frame(value);
         await Promise.resolve();
       }

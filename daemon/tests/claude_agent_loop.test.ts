@@ -1,14 +1,22 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { claudeAgentToolLoopEvents } from "../src/llm/providers/claude_agent.ts";
+import { claudeAccountBusy, claudeAccountInUse, claudeAccountNamed, configureClaudePlanLimits, observeClaudeRateLimit } from "../src/ledger/plan_limits.ts";
+import { claudeAccountsRoot } from "../src/llm/claude_accounts.ts";
+import { readBook } from "../src/llm/providers/agent_sessions.ts";
+import { claudeAgentToolLoopEvents, conversationKey } from "../src/llm/providers/claude_agent.ts";
+import { RESUME_PROMPT } from "../src/llm/providers/claude_agent_injections.ts";
+import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
 import { fakeAgent, type FakeScript } from "../src/testing/fake_agent_query.ts";
+import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
 import type { ToolUseEvent } from "../src/engine/tool_loop.ts";
 import type { ContentBlock, Message, Role } from "../src/engine/types.ts";
-import type { SidecarRequest, StreamEvent, ToolDefinition } from "../src/llm/types.ts";
+import type { GenerateResponse, SidecarRequest, StreamEvent, ToolDefinition, ToolLoopOptions } from "../src/llm/types.ts";
+import { until } from "./support/until.ts";
 
 const SCHEMA: Record<string, unknown> = { type: "object" };
 
@@ -24,16 +32,28 @@ interface Recorded {
 interface Phase extends ToolPhase {
   dispatched: ToolUseEvent[];
   recorded: Recorded[];
+  turns: GenerateResponse[];
+  finishedTurns: GenerateResponse[];
 }
 
 function phase(output: (use: ToolUseEvent) => string = () => "ok"): Phase {
   const dispatched: ToolUseEvent[] = [];
   const recorded: Recorded[] = [];
+  const turns: GenerateResponse[] = [];
+  const finishedTurns: GenerateResponse[] = [];
   const messages: Message[] = [];
   return {
     messages,
     dispatched,
     recorded,
+    turns,
+    finishedTurns,
+    onTurn: (turn) => {
+      turns.push(turn);
+    },
+    afterTurn: (turn) => {
+      finishedTurns.push(turn);
+    },
     runTool: (use) => {
       dispatched.push(use);
       return Promise.resolve({
@@ -61,21 +81,48 @@ function request(overrides: Partial<SidecarRequest> = {}): SidecarRequest {
   };
 }
 
+interface Driven {
+  events: StreamEvent[];
+  agent: ReturnType<typeof fakeAgent>;
+  path: string;
+  record: () => ReturnType<typeof readBook>[string] | undefined;
+}
+
 async function drive(
-  script: FakeScript,
+  script: FakeScript | FakeScript[],
   tools: Phase,
   req: SidecarRequest = request(),
-): Promise<{ events: StreamEvent[]; agent: ReturnType<typeof fakeAgent>; path: string }> {
+  options: ToolLoopOptions = {},
+  signal?: AbortSignal,
+): Promise<Driven> {
   const dir = await mkdtemp(join(tmpdir(), "shore-agent-loop-"));
   const path = join(dir, "sessions.json");
   const agent = fakeAgent(script);
   const events: StreamEvent[] = [];
-  const stream = claudeAgentToolLoopEvents(req, tools, undefined, {
+  const stream = claudeAgentToolLoopEvents(req, tools, signal, {
     runQuery: agent.query,
     bookPath: () => path,
-  });
+  }, options);
   for await (const event of stream) events.push(event);
-  return { events, agent, path };
+  return { events, agent, path, record: () => readBook(path)[conversationKey(req)] };
+}
+
+function failure(events: readonly StreamEvent[]): Extract<StreamEvent, { type: "error" }> {
+  const found = events.find((e) => e.type === "error");
+  if (found === undefined) throw new Error(`no error event in ${JSON.stringify(events)}`);
+  return found;
+}
+
+function texts(events: readonly StreamEvent[]): string[] {
+  return events.flatMap((event) => event.type === "text" ? [event.text] : []);
+}
+
+function result(id: string, content: string): ContentBlock {
+  return { type: "tool_result", tool_use_id: id, content };
+}
+
+function call(id: string, name: string, input: unknown): ContentBlock {
+  return { type: "tool_use", id, name, input };
 }
 
 function done(events: readonly StreamEvent[]): Extract<StreamEvent, { type: "done" }> {
@@ -128,5 +175,667 @@ describe("the options a tool turn runs with", () => {
     expect(open).not.toHaveProperty("maxTurns");
     const capped = (await drive(script, phase(), request({ max_tool_rounds: 3 }))).agent.calls[0]?.options;
     expect(capped?.maxTurns).toBe(5);
+  });
+});
+
+describe("a turn that runs tools", () => {
+  const ROUNDS: FakeScript = { rounds: [
+    {
+      blocks: [{ kind: "text", text: "Looking." }, { kind: "thinking", text: "the web first", signature: "sig-1" }],
+      toolCalls: [{ name: "ask_internet", input: { q: "x" } }],
+    },
+    {
+      blocks: [{ kind: "thinking", text: "and the files", signature: "sig-2" }, { kind: "text", text: "Checking." }],
+      toolCalls: [{ name: "read", input: { path: "a" } }, { name: "read", input: { path: "b" } }, { name: "read", input: { path: "a" } }],
+    },
+    { blocks: [{ kind: "text", text: "Done." }] },
+  ] };
+
+  test("runs every call once under its own id, records each round, and answers with the last round", async () => {
+    const tools = phase((use) => `${use.name} ${JSON.stringify(use.input)}`);
+    const { events } = await drive(ROUNDS, tools);
+    expect(tools.dispatched).toEqual([
+      { id: "toolu_0_0", name: "ask_internet", input: { q: "x" } },
+      { id: "toolu_1_0", name: "read", input: { path: "a" } },
+      { id: "toolu_1_1", name: "read", input: { path: "b" } },
+      { id: "toolu_1_2", name: "read", input: { path: "a" } },
+    ]);
+    const asked = [call("toolu_1_0", "read", { path: "a" }), call("toolu_1_1", "read", { path: "b" }), call("toolu_1_2", "read", { path: "a" })];
+    expect(tools.recorded).toEqual([
+      { role: "assistant", blocks: [{ type: "text", text: "Looking." }, { type: "thinking", thinking: "the web first", signature: "sig-1" }, call("toolu_0_0", "ask_internet", { q: "x" })] },
+      { role: "user", blocks: [result("toolu_0_0", "ask_internet {\"q\":\"x\"}")] },
+      { role: "assistant", blocks: [{ type: "thinking", thinking: "and the files", signature: "sig-2" }, { type: "text", text: "Checking." }, ...asked] },
+      { role: "user", blocks: [result("toolu_1_0", "read {\"path\":\"a\"}"), result("toolu_1_1", "read {\"path\":\"b\"}"), result("toolu_1_2", "read {\"path\":\"a\"}")] },
+    ]);
+    expect(events.filter((event) => event.type === "tool_use").map((event) => event.type === "tool_use" ? event.name : "")).toEqual(["ask_internet", "read", "read", "read"]);
+    expect(done(events)).toMatchObject({ content: "Done.", content_blocks: [{ type: "text", text: "Done." }], finish_reason: "end_turn" });
+  });
+
+  test("shows the tool phase each round as it finishes, and again once its calls are answered", async () => {
+    const tools = phase();
+    await drive(ROUNDS, tools);
+    const usage = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
+    const turns = tools.recorded.filter((entry) => entry.role === "assistant").map((entry) => entry.blocks);
+    const expected: GenerateResponse[] = [
+      { model: "claude-opus-5", content: "Looking.", content_blocks: turns[0] ?? [], finish_reason: "tool_use", usage, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
+      { model: "claude-opus-5", content: "Checking.", content_blocks: turns[1] ?? [], finish_reason: "tool_use", usage, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
+      { model: "claude-opus-5", content: "Done.", content_blocks: [{ type: "text", text: "Done." }], finish_reason: "end_turn", usage, timing: { total_ms: 0, time_to_first_token_ms: 0 } },
+    ];
+    expect(tools.turns).toEqual(expected);
+    expect(tools.finishedTurns).toEqual(expected);
+  });
+
+  test("records its tool rounds in the book under the SDK's ids, with the final reply still to be confirmed", async () => {
+    const { record } = await drive(ROUNDS, phase());
+    expect(record()).toMatchObject({ sessionId: "session-fake", storedTranscript: true, model: "claude-opus-5", pendingAssistantUuids: ["msg_2_asst_0"] });
+    expect(record()?.entries.map((entry) => entry.uuid)).toEqual([undefined, "msg_0_asst_2", undefined, "msg_1_asst_4", undefined]);
+    expect(record()?.pendingAssistantHashes).toHaveLength(1);
+    const plain = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Nothing to look up." }] }] }, phase());
+    expect(plain.record()?.pendingAssistantUuids).toEqual(["msg_0_asst_0"]);
+    expect(plain.record()?.entries.map((entry) => entry.uuid)).toEqual([undefined]);
+  });
+
+  test("a round whose calls are only partly allowed records the answers it got once the next round starts, or once the run ends", async () => {
+    for (const answered of [true, false]) {
+      const tools = phase();
+      await drive({ rounds: [
+        { blocks: [], toolCalls: [{ name: "read" }, { name: "rm" }] },
+        ...(answered ? [{ blocks: [{ kind: "text" as const, text: "Only read." }] }] : []),
+      ] }, tools);
+      expect(tools.recorded).toEqual([
+        { role: "assistant", blocks: [call("toolu_0_0", "read", {}), call("toolu_0_1", "mcp__shore__rm", {})] },
+        { role: "user", blocks: [result("toolu_0_0", "ok")] },
+      ]);
+      expect(tools.finishedTurns).toHaveLength(answered ? 2 : 1);
+    }
+  });
+
+  test("runs a call from a round the SDK handed over whole instead of streaming", async () => {
+    const tools = phase();
+    const { events } = await drive({ rounds: [
+      { blocks: [{ kind: "text", text: "Reading." }], toolCalls: [{ name: "read", input: { path: "a" } }], unstreamed: true },
+      { blocks: [{ kind: "text", text: "Read it." }] },
+    ] }, tools);
+    expect(tools.dispatched).toEqual([{ id: "toolu_0_0", name: "read", input: { path: "a" } }]);
+    expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant", "user"]);
+    expect(done(events).content).toBe("Read it.");
+  });
+
+  test("with no tools to offer, the turn is an ordinary reply", async () => {
+    const tools = phase();
+    const { events, agent } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Hi." }] }] }, tools, request({ tools: [] }));
+    expect(events.map((event) => event.type)).toEqual(["start", "text", "done"]);
+    expect(agent.calls[0]?.options).not.toHaveProperty("mcpServers");
+    expect(tools.turns).toEqual([]);
+  });
+
+  test("leaves the caller's request as it was", async () => {
+    const req = request({ messages: [
+      { role: "user", content: [{ type: "text", text: "read SOUL.md" }] },
+      { role: "system", content: [{ type: "text", text: "It is late." }] },
+    ] });
+    const { agent } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Done." }] }] }, phase(), req);
+    expect(req.messages.map((message) => message.role)).toEqual(["user", "system"]);
+    expect(agent.calls[0]?.options).not.toHaveProperty("resume");
+  });
+});
+
+describe("how the tool budget ends a turn", () => {
+  test("a budget of two rounds lets two rounds of calls run", async () => {
+    const tools = phase();
+    const { events } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read" }] },
+      { blocks: [], toolCalls: [{ name: "read" }] },
+      { blocks: [{ kind: "text", text: "Enough." }] },
+    ] }, tools, request({ max_tool_rounds: 2 }));
+    expect(tools.dispatched).toHaveLength(2);
+    expect(done(events).finish_reason).toBe("end_turn");
+  });
+
+  test("stopping once the budget's calls are dispatched ends the turn there, on its calls", async () => {
+    const tools = phase();
+    const { events, agent, record } = await drive({ rounds: [
+      { blocks: [{ kind: "text", text: "Reading." }], toolCalls: [{ name: "read" }] },
+      { blocks: [{ kind: "text", text: "Read it." }] },
+    ] }, tools, request({ max_tool_rounds: 1 }), { capBehavior: "stop_after_dispatch" });
+    expect(agent.calls[0]?.options.maxTurns).toBe(1);
+    expect(tools.dispatched).toHaveLength(1);
+    expect(texts(events)).toEqual(["Reading."]);
+    expect(done(events)).toMatchObject({ content: "Reading.", finish_reason: "tool_use", content_blocks: [{ type: "text", text: "Reading." }, call("toolu_0_0", "read", {})] });
+    expect(record()).toBeUndefined();
+  });
+
+  test("stopping once the budget's calls are dispatched reports the calls when the SDK stops there itself", async () => {
+    const { events } = await drive({ rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }], subtype: "error_max_turns" }, phase(), request({ max_tool_rounds: 1 }), { capBehavior: "stop_after_dispatch" });
+    expect(done(events).finish_reason).toBe("tool_use");
+  });
+
+  test("stopping once the budget's calls are dispatched leaves a turn that answered within it alone", async () => {
+    const { events } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read" }] },
+      { blocks: [{ kind: "text", text: "Done early." }] },
+    ] }, phase(), request({ max_tool_rounds: 2 }), { capBehavior: "stop_after_dispatch" });
+    expect(done(events)).toMatchObject({ content: "Done early.", finish_reason: "end_turn" });
+  });
+});
+
+describe("a tool phase that ends the turn", () => {
+  test("ends it after the round in progress when it says to stop between rounds", async () => {
+    const tools = phase();
+    let asked = 0;
+    tools.beforeTurn = () => {
+      asked += 1;
+      if (asked === 2) throw new ToolLoopStop();
+    };
+    const { events, record } = await drive({ rounds: [
+      { blocks: [{ kind: "text", text: "Looking." }], toolCalls: [{ name: "read" }] },
+      { blocks: [{ kind: "text", text: "Never said." }] },
+    ] }, tools);
+    expect(texts(events)).toEqual(["Looking."]);
+    expect(done(events)).toMatchObject({ content: "Looking.", finish_reason: "end_turn" });
+    expect(record()).toBeUndefined();
+  });
+
+  test("ends it on its calls when it says to stop after the SDK's last round", async () => {
+    const tools = phase();
+    let asked = 0;
+    tools.beforeTurn = () => {
+      asked += 1;
+      if (asked === 2) throw new ToolLoopStop();
+    };
+    const { events, record } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Looking." }], toolCalls: [{ name: "read" }] }] }, tools);
+    expect(done(events)).toMatchObject({ content: "Looking.", finish_reason: "end_turn" });
+    expect(events.filter((event) => event.type === "done")).toHaveLength(1);
+    expect(record()).toBeUndefined();
+  });
+
+  test("never starts it when it says to stop before the first round", async () => {
+    const tools = phase();
+    tools.beforeTurn = () => {
+      throw new ToolLoopStop();
+    };
+    const { events, agent } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Never said." }] }] }, tools);
+    expect(events.map((event) => event.type)).toEqual(["start", "done"]);
+    expect(done(events)).toMatchObject({ content: "", finish_reason: "end_turn" });
+    expect(agent.calls).toHaveLength(0);
+  });
+
+  test("ends it when a tool says the turn is over", async () => {
+    const tools = phase();
+    tools.runTool = () => Promise.reject(new ToolLoopStop());
+    const { events } = await drive({ rounds: [
+      { blocks: [{ kind: "text", text: "Wrapping up." }], toolCalls: [{ name: "read" }] },
+      { blocks: [{ kind: "text", text: "Never said." }] },
+    ] }, tools, request(), { capBehavior: "stop_after_dispatch" });
+    expect(done(events)).toMatchObject({ content: "Wrapping up.", finish_reason: "tool_use" });
+    expect(events.filter((event) => event.type === "error")).toEqual([]);
+  });
+
+  test("fails it with its own error when something else goes wrong between rounds", async () => {
+    const tools = phase();
+    const broken = new Error("the wake's clock is broken");
+    let asked = 0;
+    tools.beforeTurn = () => {
+      asked += 1;
+      if (asked === 2) throw broken;
+    };
+    const { events } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read" }] },
+      { blocks: [{ kind: "text", text: "Never said." }] },
+    ] }, tools);
+    expect(failure(events).cause).toBe(broken);
+    expect(texts(events)).toEqual([]);
+  });
+
+  test("times a stopped turn from the call to its first piece and to the stop", async () => {
+    const t0 = Date.parse("2026-03-01T09:00:00Z");
+    setSystemTime(new Date(t0));
+    try {
+      const tools = phase();
+      let asked = 0;
+      tools.beforeTurn = () => {
+        asked += 1;
+        if (asked === 2) {
+          setSystemTime(new Date(t0 + 300));
+          throw new ToolLoopStop();
+        }
+      };
+      const { events } = await drive({ rounds: [
+        { blocks: [{ kind: "text", text: "a" }], toolCalls: [{ name: "read" }], before: () => { setSystemTime(new Date(t0 + 100)); } },
+        { blocks: [{ kind: "text", text: "b" }] },
+      ] }, tools);
+      expect(done(events).timing).toEqual({ total_ms: 300, time_to_first_token_ms: 100 });
+      setSystemTime(new Date(t0));
+      const early = phase();
+      early.beforeTurn = () => {
+        setSystemTime(new Date(t0 + 40));
+        throw new ToolLoopStop();
+      };
+      const stopped = await drive({ rounds: [] }, early);
+      expect(done(stopped.events).timing).toEqual({ total_ms: 40, time_to_first_token_ms: 40 });
+    } finally {
+      setSystemTime();
+    }
+  });
+});
+
+describe("what a tool round's run looks like", () => {
+  test("times the turn from the call to its first piece and to the end, and counts the usage of every round", async () => {
+    const t0 = Date.parse("2026-03-01T09:00:00Z");
+    setSystemTime(new Date(t0));
+    try {
+      const { events } = await drive({
+        rounds: [
+          { blocks: [{ kind: "text", text: "a" }], toolCalls: [{ name: "read" }], before: () => { setSystemTime(new Date(t0 + 100)); } },
+          { blocks: [{ kind: "text", text: "b" }], startUsage: { input_tokens: 3, cache_read_input_tokens: 3 }, deltaUsage: { output_tokens: 2 }, before: () => { setSystemTime(new Date(t0 + 200)); } },
+        ],
+        resultUsage: { input_tokens: 9, output_tokens: 4 },
+        beforeResult: () => { setSystemTime(new Date(t0 + 250)); },
+      }, phase());
+      expect(done(events).timing).toEqual({ total_ms: 250, time_to_first_token_ms: 100 });
+      expect(done(events).usage).toEqual({ input_tokens: 9, output_tokens: 4, cache_read_tokens: 0, cache_creation_tokens: 0 });
+      expect(done(events).context_usage).toEqual({ input_tokens: 3, output_tokens: 2, cache_read_tokens: 3, cache_creation_tokens: 0 });
+      setSystemTime(new Date(t0));
+      const silent = await drive({ rounds: [], beforeResult: () => { setSystemTime(new Date(t0 + 40)); } }, phase());
+      expect(done(silent.events).timing).toEqual({ total_ms: 40, time_to_first_token_ms: 40 });
+      expect(done(silent.events)).not.toHaveProperty("context_usage");
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("a caller that already gave up, or gives up partway, stops the run", async () => {
+    const gone = new AbortController();
+    gone.abort();
+    const before = await drive({ rounds: [{ blocks: [{ kind: "text", text: "never" }] }] }, phase(), request(), {}, gone.signal);
+    expect(failure(before.events).aborted).toBe(true);
+    const leaving = new AbortController();
+    const tools = phase();
+    const partway = await drive({ rounds: [
+      { blocks: [{ kind: "text", text: "so" }], toolCalls: [{ name: "read" }] },
+      { blocks: [{ kind: "text", text: "never" }], before: () => { leaving.abort(); } },
+    ] }, tools, request(), {}, leaving.signal);
+    expect(failure(partway.events).aborted).toBe(true);
+    expect(texts(partway.events)).toEqual(["so"]);
+  });
+
+  test("holds the account while the run goes, and stops the run and lets the account go after", async () => {
+    const busy: boolean[] = [];
+    const { agent } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "hi" }], before: () => { busy.push(claudeAccountBusy(claudeAccountInUse())); } }] }, phase());
+    expect(busy).toEqual([true]);
+    expect(claudeAccountBusy(claudeAccountInUse())).toBe(false);
+    expect(agent.calls[0]?.options.abortController?.signal.aborted).toBe(true);
+  });
+
+  test("a round that ended before the run failed is still shown to the tool phase as finished", async () => {
+    const tools = phase();
+    const { events } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Hmm." }] }], compactMidTurn: true }, tools);
+    expect(failure(events).message).toContain("compacted mid-turn");
+    expect(tools.finishedTurns.map((turn) => turn.content)).toEqual(["Hmm."]);
+  });
+});
+
+function stopAgain(): Record<string, unknown> {
+  return { type: "stream_event", event: { type: "message_stop" }, parent_tool_use_id: null, uuid: "again", session_id: "session-fake" };
+}
+
+function nextTick(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+describe("a call that goes wrong", () => {
+  test("a call the SDK makes with input it never streamed fails the turn, and the SDK is told why", async () => {
+    for (const ignoresAbort of [false, true]) {
+      const tools = phase();
+      const { events, agent } = await drive({ ignoresAbort, rounds: [
+        { blocks: [], toolCalls: [{ name: "read", input: { path: "a" }, invokedWith: { path: "b" } }] },
+        { blocks: [{ kind: "text", text: "Carrying on." }] },
+      ] }, tools);
+      expect(tools.dispatched).toEqual([]);
+      expect(agent.toolOutcomes[0]).toMatchObject({ allowed: true, isError: true });
+      expect(String(agent.toolOutcomes[0]?.output)).toContain("SDK invoked read without a streamed tool call");
+      expect((failure(events).cause as Error).message).toBe("SDK invoked read without a streamed tool call");
+      expect(texts(events)).toEqual(ignoresAbort ? ["Carrying on."] : []);
+    }
+  });
+
+  test("a round the tool phase cannot record fails the turn there, even if the SDK would carry on", async () => {
+    const tools = phase();
+    const broken = new Error("the transcript is read-only");
+    tools.recordTurn = (role) => {
+      if (role === "assistant") throw broken;
+    };
+    const { events } = await drive({ ignoresAbort: true, rounds: [
+      { blocks: [], toolCalls: [{ name: "read" }] },
+      { blocks: [{ kind: "text", text: "Never said." }] },
+    ] }, tools);
+    expect(failure(events).cause).toBe(broken);
+    expect(texts(events)).toEqual([]);
+    expect(tools.dispatched).toEqual([]);
+  });
+
+  test("a call that came before its round was recorded is refused when recording the round fails", async () => {
+    const tools = phase();
+    tools.recordTurn = (role) => {
+      if (role === "assistant") throw new Error("the transcript is read-only");
+    };
+    const { agent } = await drive({ rounds: [{ blocks: [], toolCalls: [{ name: "read" }], callsBeforeStop: true }] }, tools);
+    await until(() => agent.toolOutcomes.length === 1, "the early call to be answered");
+    expect(tools.dispatched).toEqual([]);
+    expect(String(agent.toolOutcomes[0]?.output)).toContain("the transcript is read-only");
+  });
+
+  test("a call waiting for its round to finish is refused when the caller gives up", async () => {
+    const leaving = new AbortController();
+    const tools = phase();
+    const { agent, events } = await drive({ rounds: [{
+      blocks: [], toolCalls: [{ name: "read" }], callsBeforeStop: true,
+      beforeStop: async () => {
+        await nextTick();
+        leaving.abort();
+      },
+    }] }, tools, request(), {}, leaving.signal);
+    expect(failure(events).aborted).toBe(true);
+    await until(() => agent.toolOutcomes.length === 1, "the waiting call to be answered");
+    expect(tools.dispatched).toEqual([]);
+    expect(String(agent.toolOutcomes[0]?.output)).toContain("SDK tool run aborted");
+  });
+
+  test("a call made after the caller gave up is refused", async () => {
+    const leaving = new AbortController();
+    const tools = phase();
+    tools.onTurn = () => {
+      leaving.abort();
+    };
+    const { agent } = await drive({ ignoresAbort: true, rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }] }, tools, request(), {}, leaving.signal);
+    expect(tools.dispatched).toEqual([]);
+    expect(String(agent.toolOutcomes[0]?.output)).toContain("SDK tool run aborted");
+  });
+
+  test("a call still running when the turn is given up is not recorded once it finishes", async () => {
+    const leaving = new AbortController();
+    const tools = phase();
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    tools.runTool = async (use) => {
+      leaving.abort();
+      await gate;
+      tools.dispatched.push(use);
+      return result(use.id, "late");
+    };
+    const { events, agent } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read" }] },
+      { blocks: [{ kind: "text", text: "Never said." }] },
+    ] }, tools, request(), {}, leaving.signal);
+    expect(failure(events).aborted).toBe(true);
+    release();
+    await until(() => agent.toolOutcomes.length === 1, "the late call to finish");
+    expect(tools.dispatched).toHaveLength(1);
+    expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant"]);
+    expect(tools.finishedTurns).toHaveLength(1);
+  });
+});
+
+describe("calls the SDK makes together", () => {
+  test.each([
+    ["run together", undefined, 2],
+    ["run one at a time when the tool phase asks", false, 1],
+  ])("%s", async (_name, parallel, most) => {
+    const tools = phase();
+    if (parallel !== undefined) tools.parallel = parallel;
+    let running = 0;
+    let peak = 0;
+    tools.runTool = async (use) => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await nextTick();
+      running -= 1;
+      tools.dispatched.push(use);
+      return result(use.id, use.name);
+    };
+    const { events } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read" }, { name: "ask_internet" }], callsTogether: true },
+      { blocks: [{ kind: "text", text: "Both." }] },
+    ] }, tools);
+    expect(peak).toBe(most);
+    expect(tools.recorded[1]).toEqual({ role: "user", blocks: [result("toolu_0_0", "read"), result("toolu_0_1", "ask_internet")] });
+    expect(done(events).content).toBe("Both.");
+  });
+});
+
+describe("frames the SDK repeats", () => {
+  test("a round whose end arrives twice is shown to the tool phase once", async () => {
+    const tools = phase();
+    await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read" }], frames: [stopAgain()] },
+      { blocks: [{ kind: "text", text: "Done." }] },
+    ] }, tools);
+    expect(tools.turns).toHaveLength(2);
+    expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant", "user"]);
+  });
+});
+
+describe("a tool turn whose resume point has gone", () => {
+  test("forgets the session, so the next message starts afresh", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "shore-agent-loop-"));
+    const path = join(dir, "sessions.json");
+    const agent = fakeAgent([
+      { rounds: [{ blocks: [{ kind: "text", text: "Hi." }] }] },
+      { rounds: [], throwOn: new Error("No message found with message.uuid of: msg_0_asst_0") },
+    ]);
+    const turn = async (req: SidecarRequest): Promise<StreamEvent[]> => {
+      const events: StreamEvent[] = [];
+      for await (const event of claudeAgentToolLoopEvents(req, phase(), undefined, { runQuery: agent.query, bookPath: () => path })) events.push(event);
+      return events;
+    };
+    const first = request();
+    await turn(first);
+    expect(readBook(path)[conversationKey(first)]).toBeDefined();
+    const events = await turn(request({ messages: [...first.messages, { role: "assistant", content: [{ type: "text", text: "Hi." }] }, { role: "user", content: [{ type: "text", text: "again" }] }] }));
+    expect(agent.calls[1]?.options.resumeSessionAt).toBe("msg_0_asst_0");
+    expect(failure(events).message).toContain("No message found");
+    expect(readBook(path)[conversationKey(first)]).toBeUndefined();
+  });
+});
+
+describe("a call the plan's limit has caught up with", () => {
+  afterEach(() => {
+    configureClaudePlanLimits();
+  });
+
+  test("is refused with the limit's own words once the turn has crossed it", async () => {
+    const home = await mkdtemp(join(tmpdir(), "shore-agent-plan-"));
+    configureClaudePlanLimits({ home, cacheDir: home });
+    const crossed = { type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.9 }, uuid: "r-1", session_id: "session-fake" };
+    const tools = phase();
+    const { agent } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read" }], frames: [crossed] },
+      { blocks: [{ kind: "text", text: "Stopping." }] },
+    ] }, tools, request({ context: {
+      character: "ada", call_type: "message", thinking_enabled: false,
+      usage: { plan_limits: { five_hour: { warn_fractions: [], limit_fraction: 0.5, limit_action: "block" }, seven_day: { warn_fractions: [], limit_fraction: 1, limit_action: "block" } } },
+    } }));
+    expect(tools.dispatched).toEqual([]);
+    expect(agent.toolOutcomes[0]?.allowed).toBe(false);
+    expect(agent.toolOutcomes[0]?.denial).toContain("Shore plan limit");
+  });
+});
+
+describe("an account that refuses partway through a tool turn", () => {
+  afterEach(() => {
+    configureClaudePlanLimits();
+  });
+
+  async function signIn(home: string, folder: string, name: string): Promise<string> {
+    const dir = join(claudeAccountsRoot(home), folder);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: `${name}@example.com` } }));
+    return dir;
+  }
+
+  async function twoAccounts(): Promise<{ first: string; second: string; home: string }> {
+    const home = await mkdtemp(join(tmpdir(), "shore-agent-accounts-"));
+    const first = await signIn(home, "a", "first");
+    const second = await signIn(home, "b", "second");
+    configureClaudePlanLimits({ home, cacheDir: home });
+    return { first, second, home };
+  }
+
+  function held(name: string): boolean {
+    const account = claudeAccountNamed(name);
+    return account !== undefined && claudeAccountBusy(account);
+  }
+
+  const REFUSED = { blocks: [{ kind: "text" as const, text: "You've hit your limit." }], apiError: "rate_limit" };
+
+  test("before any round, hands the turn to the next account, letting the first go and stopping its run", async () => {
+    const { second } = await twoAccounts();
+    const legs: Options[] = [];
+    const seen: unknown[] = [];
+    const { events } = await drive([
+      { rounds: [{ ...REFUSED, before: (options) => { legs.push(options); } }] },
+      { rounds: [{ blocks: [{ kind: "text", text: "Hello from the next account." }], before: (options) => {
+        seen.push(legs[0]?.abortController?.signal.aborted, held("first@example.com"), held("second@example.com"), options.env?.CLAUDE_CONFIG_DIR);
+      } }] },
+    ], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
+    expect(seen).toEqual([true, false, true, second]);
+    expect(events.filter((event) => event.type === "provider_warning")).toEqual([{
+      type: "provider_warning",
+      message: "Claude account first@example.com refused to go on (usage limit reached: You've hit your limit.); carrying on with second@example.com",
+    }]);
+    expect(done(events).content).toBe("Hello from the next account.");
+    expect([held("first@example.com"), held("second@example.com")]).toEqual([false, false]);
+  });
+
+  test.each([
+    ["more calls", [{ blocks: [], toolCalls: [{ name: "ask_internet" }] }, { blocks: [{ kind: "text" as const, text: "Done." }] }], [undefined, "seeded", undefined, "msg_0_asst_0", undefined], ["msg_1_asst_0"]],
+    ["just an answer", [{ blocks: [{ kind: "text" as const, text: "Done." }] }], [undefined, "seeded", undefined], ["msg_0_asst_0"]],
+  ])("after a round of calls, hands the rounds done so far to the next account, which goes on with %s", async (_name, rounds, uuids, pending) => {
+    await twoAccounts();
+    const tools = phase();
+    const { events, agent, record } = await drive([
+      { rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }, REFUSED] },
+      { rounds },
+    ], tools, request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
+    expect(done(events).content).toBe("Done.");
+    expect(agent.calls[1]?.options.resume).toBeDefined();
+    for await (const message of agent.calls[1]?.prompt ?? []) expect(message.message.content).toEqual([{ type: "text", text: RESUME_PROMPT }]);
+    const stored = record();
+    expect(stored?.entries.map((entry, index) => uuids[index] === "seeded" ? typeof entry.uuid : entry.uuid)).toEqual(uuids.map((uuid) => uuid === "seeded" ? "string" : uuid));
+    expect(stored?.pendingAssistantUuids).toEqual(pending);
+  });
+
+  test("whose next account's run ends without a reply, does not pass off the refused account's round as the answer", async () => {
+    await twoAccounts();
+    const { events } = await drive([
+      { rounds: [{ blocks: [{ kind: "text", text: "Let me check." }], toolCalls: [{ name: "read" }], startUsage: { input_tokens: 5 } }, REFUSED] },
+      { rounds: [] },
+    ], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
+    expect(done(events).content).toBe("");
+    expect(done(events)).not.toHaveProperty("context_usage");
+  });
+
+  test.each([
+    ["an ordinary failure", [{ rounds: [], throwOn: new Error("the CLI fell over") }], "the CLI fell over"],
+    ["a refusal in the middle of a round", [{ rounds: [{ blocks: [], toolCalls: [{ name: "rm" }] }, REFUSED] }], "claude_agent: usage limit reached: You've hit your limit."],
+  ] satisfies [string, FakeScript[], string][])("is not handed on for %s", async (_name, scripts, message) => {
+    await twoAccounts();
+    const { events, agent } = await drive([...scripts, { rounds: [{ blocks: [{ kind: "text", text: "Never said." }] }] }], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
+    expect(failure(events).message).toBe(message);
+    expect(events.filter((event) => event.type === "provider_warning")).toEqual([]);
+    expect(agent.calls).toHaveLength(1);
+  });
+
+  test("is not handed to an account Shore's own plan limit has stopped", async () => {
+    await twoAccounts();
+    observeClaudeRateLimit({ status: "allowed", rateLimitType: "five_hour", utilization: 0.6 }, "second@example.com");
+    const { events, agent } = await drive([
+      { rounds: [REFUSED] },
+      { rounds: [{ blocks: [{ kind: "text", text: "Never said." }] }] },
+    ], phase(), request({ context: {
+      character: "ada", call_type: "message", thinking_enabled: false,
+      usage: { plan_limits: { five_hour: { warn_fractions: [], limit_fraction: 0.5, limit_action: "block" }, seven_day: { warn_fractions: [], limit_fraction: 1, limit_action: "block" } } },
+    } }));
+    expect(failure(events).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
+    expect(agent.calls).toHaveLength(1);
+  });
+
+  test("with no other account, ends the turn with the refusal", async () => {
+    const home = await mkdtemp(join(tmpdir(), "shore-agent-accounts-"));
+    configureClaudePlanLimits({ home, cacheDir: home });
+    const { events } = await drive({ rounds: [REFUSED] }, phase());
+    expect(failure(events).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
+    expect(failure(events).cause).toMatchObject({ name: "ClaudeAccountRefusal", status: 429 });
+  });
+
+  test("when every account is out, the refusal says when the first is free again, and an ordinary failure doesn't", async () => {
+    const home = await mkdtemp(join(tmpdir(), "shore-agent-accounts-"));
+    configureClaudePlanLimits({ home, cacheDir: home });
+    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+    const limited = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt }, uuid: "r-1", session_id: "session-fake" };
+    const refused = await drive({ rounds: [{ blocks: [], frames: [limited] }, REFUSED] }, phase());
+    expect(Date.parse((failure(refused.events).cause as { resetAt?: string }).resetAt ?? "")).toBe(resetsAt * 1000);
+    const fell = await drive({ rounds: [{ blocks: [], frames: [limited] }], throwOn: new Error("the CLI fell over") }, phase());
+    expect(failure(fell.events).cause).not.toHaveProperty("resetAt");
+  });
+});
+
+async function sent(options: Options, messages: readonly unknown[]): Promise<void> {
+  const base = (options.env ?? {}).ANTHROPIC_BASE_URL;
+  const response = await fetch(`${String(base)}/v1/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "claude-opus-5", max_tokens: 16, messages }),
+  });
+  await response.text();
+}
+
+describe("notes during a tool turn", () => {
+  const ASK = { role: "user", content: [{ type: "text", text: "read SOUL.md" }] };
+  const NOTE = { role: "system", content: [{ type: "text", text: "It is late." }] };
+
+  test("a note in the conversation reaches the model with the turn's first request", async () => {
+    const mock = await startMockAnthropic({ fallback: { text: "ok" } });
+    try {
+      await drive({ rounds: [{ blocks: [{ kind: "text", text: "Done." }], before: (options) => sent(options, [ASK]) }] }, phase(), request({
+        base_url: mock.url,
+        messages: [{ role: "user", content: [{ type: "text", text: "read SOUL.md" }] }, { role: "system", content: [{ type: "text", text: "It is late." }] }],
+      }));
+      expect(mock.requests[0]?.body.messages).toEqual([ASK, NOTE]);
+    } finally {
+      await mock.stop();
+    }
+  });
+
+  test("what the tool phase adds between rounds reaches the model after the results it followed, and the phase sees the conversation as it was each time", async () => {
+    const mock = await startMockAnthropic({ fallback: { text: "ok" } });
+    try {
+      const tools = phase();
+      const seen: string[] = [];
+      tools.beforeTurn = (req) => {
+        seen.push(JSON.stringify(req.messages));
+        if (seen.length !== 2) return;
+        req.messages.at(-1)?.content.push({ type: "text", text: "Mind the time." });
+        req.messages.push({ role: "user", content: [{ type: "text", text: "Wrap up soon." }] });
+      };
+      const asked = { role: "assistant", content: [{ type: "tool_use", id: "toolu_0_0", name: "mcp__shore__read", input: {} }] };
+      const answered = { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_0_0", content: "ok" }] };
+      const { record } = await drive({ rounds: [
+        { blocks: [], toolCalls: [{ name: "read" }] },
+        { blocks: [], toolCalls: [{ name: "read" }], before: (options) => sent(options, [ASK, asked, answered]) },
+        { blocks: [{ kind: "text", text: "Done." }] },
+      ] }, tools, request({ base_url: mock.url }));
+      const wrapUp = { type: "text", text: "Mind the time.\nWrap up soon." };
+      expect(mock.requests[0]?.body.messages.at(-1)).toEqual({ role: "system", content: [wrapUp] });
+      expect(seen).toHaveLength(3);
+      expect(seen[2]).toBe(seen[1]);
+      expect(record()?.systemNotes).toEqual([{ anchor: "result:toolu_0_0", text: wrapUp.text }]);
+    } finally {
+      await mock.stop();
+    }
   });
 });

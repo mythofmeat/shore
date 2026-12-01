@@ -233,11 +233,8 @@ function splitSystemNotes(req: SidecarRequest): { request: SidecarRequest; notes
     let reply = before;
     while (reply < messages.length && messages[reply]?.role !== "assistant") reply += 1;
     const anchor = messages[reply - 1]?.role === "user" ? keys[reply - 1]?.[0] : undefined;
-    if (anchor === undefined) {
-      shoreLog.warn("claude_agent: left out a system message with no user turn before the reply it applies to");
-      continue;
-    }
-    notes.push({ anchor, text, ...(message.attempt_only === true ? { attempt_only: true } : {}) });
+    if (anchor === undefined) shoreLog.warn("claude_agent: left out a system message with no user turn before the reply it applies to");
+    else notes.push({ anchor, text, ...(message.attempt_only === true ? { attempt_only: true } : {}) });
   }
   return { request: { ...req, messages }, notes };
 }
@@ -1080,16 +1077,9 @@ class RoundLog {
   async runTool(bare: string, input: unknown, signal: AbortSignal): Promise<ContentBlock> {
     const run = async (): Promise<ContentBlock> => {
       if (signal.aborted) throw new Error("SDK tool run aborted");
-      let onAbort: () => void = () => {};
-      const aborted = new Promise<never>((_resolve, reject) => {
-        onAbort = () => reject(new Error("SDK tool run aborted"));
-        signal.addEventListener("abort", onAbort, { once: true });
-      });
-      try {
-        await Promise.race([this.#ready, aborted]);
-      } finally {
-        signal.removeEventListener("abort", onAbort);
-      }
+      await Promise.race([this.#ready, new Promise<never>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("SDK tool run aborted")));
+      })]);
       if (this.#failure !== undefined) throw this.#failure;
       const turn = this.#turn;
       const use = turn?.content_blocks.find((block) =>
@@ -1116,8 +1106,7 @@ class RoundLog {
     this.#finished = true;
     this.iterations += 1;
     const results = this.#turn.content_blocks.flatMap((block) => {
-      if (block.type !== "tool_use") return [];
-      const found = this.#results.find((result) => result.type === "tool_result" && result.tool_use_id === block.id);
+      const found = this.#results.find((result) => result.type === "tool_result" && block.type === "tool_use" && result.tool_use_id === block.id);
       return found === undefined ? [] : [found];
     });
     await this.#phase.recordTurn("user", results);

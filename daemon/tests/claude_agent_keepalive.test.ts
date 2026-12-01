@@ -122,6 +122,12 @@ describe("a keepalive ping with no stored transcript to re-read", () => {
     expect(readBook(ping.path)[ping.key]).toEqual(record);
   });
 
+  test("of a conversation with nothing but notes in it fails rather than sending a note as the prompt", async () => {
+    const ping = await pinging([WARM]);
+    expect(await outcomeOf(ping.provider.generate(request("keepalive", [{ role: "system", content: [{ type: "text", text: "It is late." }] }])))).toThrow("native history must end with a user turn");
+    expect(ping.agent.calls).toHaveLength(0);
+  });
+
   test("of a conversation that ends with a reply replays it in a throwaway fork and sends a single dot", async () => {
     const ping = await pinging([WARM]);
     await ping.provider.generate(request("keepalive", [user("hello"), reply("Hi.")]));

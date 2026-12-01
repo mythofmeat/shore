@@ -374,6 +374,14 @@ describe("what a reply looks like to the caller", () => {
     expect(whole.events.filter((event) => event.type === "tool_use")).toEqual([{ type: "tool_use", id: "toolu_x", name: "read", input: { path: "a" } }]);
   });
 
+  test("a block of a kind Shore doesn't take is passed over in a reply handed over whole", async () => {
+    const { events } = await collect({ rounds: [], frames: [wholeMessage("m1", [
+      { type: "server_tool_use", id: "srvtoolu_1", name: "web_search", input: { query: "weather" } },
+      { type: "text", text: "Found it." },
+    ])] });
+    expect(finished(events).content_blocks).toEqual([{ type: "text", text: "Found it." }]);
+  });
+
   test("a whole message the SDK sends again is not reported again", async () => {
     const again = wholeMessage("m1", [{ type: "text", text: "Once." }]);
     const { events } = await collect({ rounds: [], frames: [again, again] });

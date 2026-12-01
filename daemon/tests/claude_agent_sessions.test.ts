@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import { ClaudeAgentProvider, conversationKey, nextEntries, planTurn, type Agent
 import { SESSION_BOOK_VERSION, readBook, writeBook } from "../src/llm/providers/agent_sessions.ts";
 import { RESUME_PROMPT } from "../src/llm/providers/claude_agent_injections.ts";
 import { fakeAgent, type FakeAgent, type FakeScript } from "../src/testing/fake_agent_query.ts";
+import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
 import type { SidecarRequest, StreamEvent, WireMessage } from "../src/llm/types.ts";
 
@@ -167,12 +169,12 @@ interface Book {
 
 interface Conversation extends Book {
   agent: FakeAgent;
-  turn: (messages: WireMessage[]) => Promise<StreamEvent[]>;
+  turn: (messages: WireMessage[], baseUrl?: string) => Promise<StreamEvent[]>;
   record: () => SessionRecord | undefined;
 }
 
-function request(messages: WireMessage[]): SidecarRequest {
-  return { sdk: "claude_agent", model: "claude-opus-5", api_key: "", messages, max_tokens: 4096, reasoning_replay: "all" };
+function request(messages: WireMessage[], baseUrl?: string): SidecarRequest {
+  return { sdk: "claude_agent", model: "claude-opus-5", api_key: "", messages, max_tokens: 4096, reasoning_replay: "all", ...(baseUrl === undefined ? {} : { base_url: baseUrl }) };
 }
 
 async function chatting(scripts: (book: Book) => FakeScript[]): Promise<Conversation> {
@@ -183,9 +185,9 @@ async function chatting(scripts: (book: Book) => FakeScript[]): Promise<Conversa
   return {
     ...where,
     agent,
-    turn: async (messages) => {
+    turn: async (messages, baseUrl) => {
       const events: StreamEvent[] = [];
-      for await (const event of provider.stream(request(messages))) events.push(event);
+      for await (const event of provider.stream(request(messages, baseUrl))) events.push(event);
       return events;
     },
     record: () => readBook(where.path)[where.key],
@@ -317,5 +319,81 @@ describe("a session whose resume point has gone", () => {
     await chat.turn([user("hello")]);
     await chat.turn([user("hello"), reply("Hi."), user("again")]);
     expect(chat.record()?.model).toBe("claude-sonnet-5");
+  });
+});
+
+function note(text: string): WireMessage {
+  return { role: "system", content: [{ type: "text", text }] };
+}
+
+async function sent(options: Options, messages: readonly WireMessage[]): Promise<void> {
+  const base = (options.env ?? {}).ANTHROPIC_BASE_URL;
+  const response = await fetch(`${String(base)}/v1/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "claude-opus-5", max_tokens: 16, messages }),
+  });
+  await response.text();
+}
+
+function replying(wire: readonly WireMessage[]): FakeScript {
+  return { rounds: [{ blocks: [{ kind: "text", text: "Hi." }], before: (options) => sent(options, wire) }] };
+}
+
+describe("notes Shore adds to the conversation", () => {
+  test("a note reaches the model right after the message it belongs to, and the book remembers it once it has", async () => {
+    const mock = await startMockAnthropic({ fallback: { text: "ok" } });
+    try {
+      const chat = await chatting(() => [replying([user("hello")])]);
+      await chat.turn([user("hello"), note("It is late.")], mock.url);
+      expect(mock.requests[0]?.body.messages).toEqual([user("hello"), note("It is late.")]);
+      expect(chat.record()?.systemNotes?.map((kept) => kept.text)).toEqual(["It is late."]);
+    } finally {
+      await mock.stop();
+    }
+  });
+
+  test.each([
+    ["after the latest message", [user("hello"), reply("Hi."), user("and?"), note("It is late.")], [user("hello"), reply("Hi."), user("and?"), note("It is late.")]],
+    ["before the message it precedes", [user("hello"), reply("Hi."), note("It is late."), user("and?")], [user("hello"), reply("Hi."), user("and?"), note("It is late.")]],
+    ["with nothing to follow, or nothing to say", [note("Before anything."), reply("Good morning!"), user("hello"), note(" "), note("It is late.")], [reply("Good morning!"), user("hello"), note("It is late.")]],
+  ])("a note placed %s goes with the message whose reply it bears on", async (_name, messages, seen) => {
+    const mock = await startMockAnthropic({ fallback: { text: "ok" } });
+    try {
+      const wire = messages.filter((message) => message.role !== "system");
+      const chat = await chatting(() => [replying(wire)]);
+      await chat.turn(messages, mock.url);
+      expect(mock.requests[0]?.body.messages).toEqual(seen);
+    } finally {
+      await mock.stop();
+    }
+  });
+
+  test("a note from an earlier turn reaches the model again once, and the same words noted later reach it there too", async () => {
+    const mock = await startMockAnthropic({ fallback: { text: "ok" } });
+    try {
+      const later = [user("hello"), reply("Hi."), user("and?")];
+      const chat = await chatting(() => [replying([user("hello")]), replying(later)]);
+      await chat.turn([user("hello"), note("It is late.")], mock.url);
+      await chat.turn([user("hello"), note("It is late."), reply("Hi."), user("and?"), note("It is late.")], mock.url);
+      expect(chat.agent.calls[1]?.options.resume).toBe("session-fake");
+      expect(mock.requests[1]?.body.messages).toEqual([user("hello"), note("It is late."), reply("Hi."), user("and?"), note("It is late.")]);
+    } finally {
+      await mock.stop();
+    }
+  });
+
+  test("a turn started over from Shore's history forgets notes the conversation no longer has", async () => {
+    const mock = await startMockAnthropic({ fallback: { text: "ok" } });
+    try {
+      const retold = [user("hello"), reply("Hello!"), user("and?")];
+      const chat = await chatting(() => [replying([user("hello")]), replying(retold)]);
+      await chat.turn([user("hello"), note("It is late.")], mock.url);
+      await chat.turn(retold, mock.url);
+      expect(chat.agent.calls[1]?.options.resume).not.toBe("session-fake");
+      expect(mock.requests[1]?.body.messages).toEqual(retold);
+    } finally {
+      await mock.stop();
+    }
   });
 });
