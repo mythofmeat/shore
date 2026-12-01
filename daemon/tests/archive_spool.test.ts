@@ -108,7 +108,7 @@ describe("the archive spool", () => {
     } finally { setSystemTime(); }
   });
 
-  test("stops its minute sweeper once the last transfer is collected, whichever way it goes", async () => {
+  test("stops its minute sweeper once the last transfer is collected or discarded, whichever way it goes", async () => {
     const set = spyOn(globalThis, "setInterval");
     const cleared = spyOn(globalThis, "clearInterval");
     try {
@@ -120,10 +120,59 @@ describe("the archive spool", () => {
       cleared.mockClear();
       spool.send("laptop", await spooledDownload(spool, "laptop", bytes(5)));
       expect(cleared.mock.calls.some(([handle]) => handle === sweeper())).toBe(true);
+      cleared.mockClear();
+      const entry = await spool.reserve("laptop");
+      spool.publish(entry, "download", 1);
+      await spool.discard(entry);
+      expect(cleared.mock.calls.some(([handle]) => handle === sweeper())).toBe(true);
     } finally {
       set.mockRestore();
       cleared.mockRestore();
     }
+  });
+
+  test("keeps a single minute sweeper that doesn't hold the process open, stops it once the last transfer is discarded, and starts it again for the next", async () => {
+    const set = spyOn(globalThis, "setInterval");
+    const cleared = spyOn(globalThis, "clearInterval");
+    try {
+      const spool = new ArchiveSpool(place());
+      const sweepers = () => set.mock.calls.flatMap((call, at) => call[1] === 60_000 ? [set.mock.results[at]?.value as ReturnType<typeof setInterval>] : []);
+      const first = await spool.receive("laptop", new Blob(["x"]).stream());
+      const second = await spool.receive("phone", new Blob(["y"]).stream());
+      expect(sweepers()).toHaveLength(1);
+      expect(sweepers()[0]?.hasRef()).toBe(false);
+      await spool.discard(spool.claim("laptop", first.transfer));
+      await spool.discard(spool.claim("phone", second.transfer));
+      expect(cleared.mock.calls.filter(([handle]) => handle === sweepers()[0])).toHaveLength(1);
+      await spool.receive("laptop", new Blob(["z"]).stream());
+      expect(sweepers()).toHaveLength(2);
+    } finally {
+      set.mockRestore();
+      cleared.mockRestore();
+    }
+  });
+
+  test("keeps sweeping for the transfers left after one is collected", async () => {
+    const directory = place();
+    const spool = new ArchiveSpool(directory, 10);
+    jest.useFakeTimers();
+    try {
+      const collected = await spool.receive("laptop", new Blob(["x"]).stream());
+      const left = await spool.receive("phone", new Blob(["y"]).stream());
+      spool.claim("laptop", collected.transfer);
+      jest.setSystemTime(Date.now() + 61_000);
+      jest.advanceTimersByTime(60_000);
+      jest.useRealTimers();
+      for (let tries = 0; tries < 50 && readdirSync(directory).includes(left.transfer); tries += 1) await Bun.sleep(10);
+      expect(readdirSync(directory)).not.toContain(left.transfer);
+    } finally { jest.useRealTimers(); }
+  });
+
+  test("discarding a transfer whose folder is already gone is not an error", async () => {
+    const spool = new ArchiveSpool(place());
+    const entry = await spool.reserve("laptop");
+    rmSync(entry.directory, { recursive: true });
+    expect(await spool.discard(entry)).toBeUndefined();
   });
 
   test("a download stops at the size its archive was recorded at", async () => {
