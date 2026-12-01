@@ -23,6 +23,8 @@ afterEach(async () => {
     for (const request of app.socket().sent) if (typeof request["rid"] === "string") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
     await Bun.sleep(5);
   });
+  revision += 1;
+  await acting(() => { app.socket().receive({ type: "history", messages: [], config: {}, revision, selected_character: "ada", selected_thread: null }); });
   await history([]);
   app.state().workspace.closeSegment();
 });
