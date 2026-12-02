@@ -13,3 +13,17 @@ pub(crate) fn resolve_display_character(
         .unwrap_or("Assistant")
         .to_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_display_character;
+
+    #[test]
+    fn the_character_shown_is_the_one_the_daemon_serves_else_the_one_asked_for_else_assistant() {
+        assert_eq!(resolve_display_character(Some("ada"), Some("bo")), "ada");
+        assert_eq!(resolve_display_character(Some(""), Some("bo")), "bo");
+        assert_eq!(resolve_display_character(None, Some("bo")), "bo");
+        assert_eq!(resolve_display_character(Some(""), Some("")), "Assistant");
+        assert_eq!(resolve_display_character(None, None), "Assistant");
+    }
+}
