@@ -5,6 +5,7 @@ import { characterCacheDir } from "../config/dirs.ts";
 import { atomicWrite } from "../engine/atomic.ts";
 import { sha256Hex } from "../engine/picture_files.ts";
 import { shoreLog } from "../log.ts";
+import { megabytes } from "./log_units.ts";
 
 export const DEFAULT_IMAGE_CACHE_BYTES = 512 * 1024 * 1024;
 const RECENT_USE_MS = 60 * 60 * 1000;
@@ -128,8 +129,4 @@ function filesUnder(dir: string): { path: string; bytes: number; usedAt: number 
     else if (stat.isFile()) files.push({ path, bytes: stat.size, usedAt: stat.mtimeMs });
   }
   return files;
-}
-
-function megabytes(bytes: number): string {
-  return (bytes / 1_048_576).toFixed(1);
 }
