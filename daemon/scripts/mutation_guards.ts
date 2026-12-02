@@ -1,6 +1,4 @@
 export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
-  "src/browser/budget_display.ts": 0,
-  "src/browser/notifications.ts": 0,
 };
 
 export const DAEMON_EQUIVALENTS: readonly string[] = [
