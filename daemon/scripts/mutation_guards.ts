@@ -51,7 +51,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/engine/threads.ts:currentScan: 「rememberedScans.delete(key); → {}」",
   "src/browser/chat/QuoteButton.tsx:QuoteButton: const half = (width ?? 「0 → 1」) / 2;",
   "src/swp/outbound.ts:OutboundQueue.push: …|| limits.bytes === Infinity ? 「0 → 1」 : encodeServerMessage(message)…",
-  "src/swp/server.ts:Server.attachLocal: this.#nextId += 「1 → 2」;",
   "src/handler/context.ts:threadPrompt: if (thread === undefined) 「return undefined; → {}」",
   "src/memory/history_index.ts:readCorpus: cursor.run += 「1 → 2」;",
   "src/memory/history_index.ts:readCorpus: id: 「0 → 1」,",
