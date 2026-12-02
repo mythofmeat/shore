@@ -393,10 +393,8 @@ impl Table {
         let all = self.rows.iter().chain(self.total.iter());
         for row in all {
             for (i, cell) in row.iter().enumerate() {
-                let len = cell.chars().count();
-                match widths.get_mut(i) {
-                    Some(w) if *w < len => *w = len,
-                    Some(_) | None => {}
+                if let Some(w) = widths.get_mut(i) {
+                    *w = (*w).max(cell.chars().count());
                 }
             }
         }
@@ -413,18 +411,14 @@ impl Table {
             match align {
                 Align::Left => {
                     line.push_str(cell);
-                    if i.saturating_add(1) < cells.len() {
-                        line.push_str(&" ".repeat(pad));
-                    }
+                    line.push_str(&" ".repeat(pad));
                 }
                 Align::Right => {
                     line.push_str(&" ".repeat(pad));
                     line.push_str(cell);
                 }
             }
-            if i.saturating_add(1) < cells.len() {
-                line.push_str(&" ".repeat(COLUMN_GAP));
-            }
+            line.push_str(&" ".repeat(COLUMN_GAP));
         }
         paint(out, tone, line.trim_end());
         newline(out);
@@ -791,4 +785,253 @@ pub(crate) fn write_row(out: &mut impl Write, label: &str, value: &str) {
 
 pub(crate) fn write_row_colored(out: &mut impl Write, label: &str, value: &str, color: Tone) {
     write_row_with(out, label, value, Some(color));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drawn(write: impl FnOnce(&mut Vec<u8>)) -> String {
+        crate::output::set_color_enabled(false);
+        let mut out = Vec::new();
+        write(&mut out);
+        String::from_utf8(out).unwrap_or_default()
+    }
+
+    fn coloured(write: impl FnOnce(&mut Vec<u8>)) -> String {
+        crate::output::set_color_enabled(true);
+        let mut out = Vec::new();
+        write(&mut out);
+        String::from_utf8(out).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_toned_text_is_wrapped_in_its_colour_and_plain_text_is_left_bare() {
+        assert_eq!(
+            coloured(|out| paint(out, Tone::Good, "ok")),
+            "\u{1b}[38;5;10mok\u{1b}[0m"
+        );
+        assert_eq!(coloured(|out| paint(out, Tone::Plain, "ok")), "ok");
+        assert_eq!(drawn(|out| paint(out, Tone::Good, "ok")), "ok");
+    }
+
+    #[test]
+    fn a_text_longer_than_its_room_ends_in_an_ellipsis() {
+        assert_eq!(ellipsize("lighthouse", 5), "ligh\u{2026}");
+        assert_eq!(ellipsize("light", 5), "light");
+    }
+
+    #[test]
+    fn hidden_rows_are_counted_only_when_there_are_some() {
+        assert_eq!(
+            drawn(|out| hidden(out, 3, "--all")),
+            "  3 hidden \u{b7} --all to include\n"
+        );
+        assert_eq!(drawn(|out| hidden(out, 0, "--all")), "");
+    }
+
+    #[test]
+    fn rows_line_up_their_values_mark_each_row_when_any_is_marked_and_indent_by_depth() {
+        let mut rows = Rows::at_depth(1);
+        assert!(rows.is_empty(), "no rows yet");
+        rows.add_marked(Mark::On, "read", "librarian", Tone::Plain);
+        rows.add_marked(Mark::Warn, "write_file", "", Tone::Plain);
+        rows.add("search", "web");
+        assert!(!rows.is_empty(), "three rows");
+        assert_eq!(
+            drawn(|out| rows.write(out)),
+            [
+                "    \u{2713} read        librarian",
+                "    ! write_file",
+                "      search      web",
+                "",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn a_table_sizes_each_column_to_its_widest_cell_including_the_total() {
+        let mut table = Table::new(&["model", "cost"], &[Align::Left, Align::Right]);
+        assert!(table.is_empty(), "no rows yet");
+        table.row(&["opus".to_owned(), "$1.00".to_owned()]);
+        table.row_toned(&["haiku".to_owned(), "$0.10".to_owned()], Tone::Warn);
+        table.total(&["all models".to_owned(), "$12.10".to_owned()]);
+        assert!(!table.is_empty(), "two rows");
+        assert_eq!(
+            drawn(|out| table.write(out)),
+            [
+                "  MODEL         COST",
+                "  opus         $1.00",
+                "  haiku        $0.10",
+                "  all models  $12.10",
+                "",
+            ]
+            .join("\n")
+        );
+        assert!(
+            coloured(|out| table.write(out))
+                .contains("\n  \u{1b}[38;5;11mhaiku        $0.10\u{1b}[0m\n"),
+            "the toned row is painted"
+        );
+    }
+
+    #[test]
+    fn a_cell_too_long_for_a_table_is_cut_short() {
+        let mut table = Table::new(&["name"], &[Align::Left]);
+        table.row(&["x".repeat(40)]);
+        assert_eq!(
+            drawn(|out| table.write(out)),
+            format!("  NAME\n  {}\u{2026}\n", "x".repeat(35))
+        );
+    }
+
+    #[test]
+    fn a_meter_fills_with_the_share_used_and_overflows_past_the_limit() {
+        let meter = |current: f64, limit: f64| drawn(|out| Meter::new(current, limit).write(out));
+        let full = "\u{2588}";
+        let left = "\u{2591}";
+        let past = "\u{25b8}";
+        assert_eq!(
+            meter(50.0, 100.0),
+            format!("{}{}    ", full.repeat(10), left.repeat(10))
+        );
+        assert_eq!(meter(100.0, 100.0), format!("{}    ", full.repeat(20)));
+        assert_eq!(
+            meter(110.0, 100.0),
+            format!("{}{}  ", full.repeat(20), past.repeat(2))
+        );
+        assert_eq!(
+            meter(500.0, 100.0),
+            format!("{}{}", full.repeat(20), past.repeat(4))
+        );
+        assert_eq!(meter(5.0, 0.0), format!("{}    ", left.repeat(20)));
+        assert_eq!(meter(-5.0, 100.0), format!("{}    ", left.repeat(20)));
+        assert_eq!(meter(f64::NAN, 100.0), format!("{}    ", left.repeat(20)));
+        assert_eq!(
+            meter(1e300, 1e-300),
+            format!("{}    ", full.repeat(20)),
+            "a share too big to count fills the bar and nothing past it"
+        );
+    }
+
+    #[test]
+    fn a_meter_is_over_at_its_limit_and_warns_from_85_percent() {
+        let meter = Meter::new;
+        assert!(!meter(84.0, 100.0).is_over(), "under");
+        assert!(meter(100.0, 100.0).is_over(), "at the limit");
+        assert!(meter(150.0, 100.0).is_over(), "past it");
+        assert!(
+            meter(5e306, 1.0).is_over(),
+            "past it by more than a percentage can say"
+        );
+        assert!(!meter(1e300, 1e-300).is_over(), "a share too big to count");
+        assert_eq!(meter(84.0, 100.0).tone(), Tone::Good);
+        assert_eq!(meter(85.0, 100.0).tone(), Tone::Warn);
+        assert_eq!(meter(100.0, 100.0).tone(), Tone::Bad);
+    }
+
+    #[test]
+    fn a_meter_row_gives_the_label_the_bar_the_detail_and_the_percent() {
+        assert_eq!(
+            drawn(|out| Meter::new(42.0, 100.0).write_row(out, "spend", 7, "$4.20 of $10")),
+            format!(
+                "  spend    {}{}{}$4.20 of $10    42%\n",
+                "\u{2588}".repeat(8),
+                "\u{2591}".repeat(12),
+                " ".repeat(12)
+            )
+        );
+        assert_eq!(
+            drawn(|out| Meter::new(1e300, 1e-300).write_row(out, "spend", 5, "")),
+            format!("  spend  {}{}0%\n", "\u{2588}".repeat(20), " ".repeat(29))
+        );
+        assert!(
+            !coloured(|out| Meter::new(42.0, 100.0).write(out)).contains("\u{1b}[38;5;9m"),
+            "nothing is painted past the bar when it isn't over"
+        );
+    }
+
+    #[test]
+    fn counts_are_a_dash_for_none_and_shortened_past_a_thousand() {
+        assert_eq!(count(0), "\u{2014}");
+        assert_eq!(count(999), "999");
+        assert_eq!(count(1_000), "1.0K");
+        assert_eq!(count(999_999), "1000.0K");
+        assert_eq!(count(1_000_000), "1.0M");
+    }
+
+    #[test]
+    fn money_shows_cents_and_says_less_than_a_cent_for_a_sliver() {
+        assert_eq!(money(0.0), "$0.00");
+        assert_eq!(money(0.005), "<$0.01");
+        assert_eq!(money(0.01), "$0.01");
+        assert_eq!(money(5.0), "$5.00");
+        assert_eq!(money(-0.5), "$-0.50");
+        assert_eq!(money(f64::NAN), "$0.00");
+    }
+
+    #[test]
+    fn a_process_body_wraps_to_the_terminal_and_keeps_each_line_s_indent() {
+        let long = "word ".repeat(14);
+        assert_eq!(
+            drawn(|out| write_process_body(out, &format!("input:\n  {long}\n\n"))),
+            format!(
+                " \u{2502}   input:\n \u{2502}     {}\n \u{2502}\n",
+                long.trim_end()
+            )
+        );
+        assert_eq!(drawn(|out| write_process_body(out, "")), "");
+        let longer = "word ".repeat(16);
+        assert_eq!(
+            drawn(|out| write_thinking_content_line(out, &longer, 30)),
+            [
+                " \u{2502}   word word word word word word",
+                " \u{2502}   word word word word word word",
+                " \u{2502}   word word word word",
+                "",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn a_tool_is_named_by_its_first_argument_that_says_something() {
+        assert_eq!(
+            primary_tool_arg(&serde_json::json!({ "path": "  ", "command": " ls -la " })),
+            Some("ls -la".to_owned())
+        );
+        assert_eq!(
+            primary_tool_arg(&serde_json::json!({ "query": "q".repeat(61) })),
+            Some(format!("{}\u{2026}", "q".repeat(59)))
+        );
+        assert_eq!(
+            primary_tool_arg(&serde_json::json!({ "query": "q".repeat(60) })),
+            Some("q".repeat(60))
+        );
+        assert_eq!(primary_tool_arg(&serde_json::json!({ "other": "x" })), None);
+    }
+
+    #[test]
+    fn words_wrap_onto_a_new_line_only_when_the_next_one_would_not_fit() {
+        assert_eq!(wrap_line("one two three", 7), ["one two", "three"]);
+        assert_eq!(wrap_line("one two three", 6), ["one", "two", "three"]);
+        assert_eq!(wrap_line("", 6), [""]);
+    }
+
+    #[test]
+    fn a_row_label_is_padded_to_a_column_and_a_long_one_gets_a_space() {
+        assert_eq!(
+            drawn(|out| write_row(out, "cost", "$1")),
+            "  cost         $1\n"
+        );
+        assert_eq!(
+            drawn(|out| write_row(out, "thirteen char", "$1")),
+            "  thirteen char $1\n"
+        );
+        assert_eq!(
+            coloured(|out| write_row_colored(out, "cost", "$1", Tone::Good)),
+            "\u{1b}[38;5;8m  cost         \u{1b}[0m\u{1b}[38;5;10m$1\u{1b}[0m\n"
+        );
+    }
 }
