@@ -195,3 +195,11 @@ test("a segment label is on the ledger as the character's label call, thinking o
     ]);
   });
 });
+
+test("a wake the user has already interrupted asks the model nothing", async () => {
+  await withWorld(async ({ executor, script }) => {
+    const result = await executor.runWake("ada", { thread: "main", fired: [{ name: "lamp", reason: "Trim the lamp.", at: Date.now() }], limitMs: 60_000, interrupted: () => true }, { news: () => [], newsHeard: () => {} });
+    expect(script.seen).toEqual([]);
+    expect(result.interrupted).toBe(true);
+  });
+});
