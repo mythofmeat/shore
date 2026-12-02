@@ -15,14 +15,6 @@ export class RingBuffer<T> {
     return this.#buf.length;
   }
 
-  get isEmpty(): boolean {
-    return this.#buf.length === 0;
-  }
-
-  items(): T[] {
-    return [...this.#buf];
-  }
-
   lastN(n: number): T[] {
     return this.#buf.slice(Math.max(this.#buf.length - n, 0));
   }
@@ -53,12 +45,6 @@ export class Diagnostics {
   }
 }
 
-function ring<T extends object>(buffer: RingBuffer<T>, lastN: number): Ring<T> {
-  return { count: buffer.length, recent: buffer.lastN(lastN).map(omitAbsent) };
-}
-
-function omitAbsent<T extends object>(entry: T): T {
-  return Object.fromEntries(
-    Object.entries(entry).filter(([, v]) => v !== undefined && v !== null),
-  ) as T;
+function ring<T>(buffer: RingBuffer<T>, lastN: number): Ring<T> {
+  return { count: buffer.length, recent: buffer.lastN(lastN) };
 }
