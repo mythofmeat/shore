@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { mkdtempSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -66,6 +67,26 @@ describe("opening a call store", () => {
     }
   });
 
+  test("one from before payloads stopped recording their stored size still reads its payloads back, and takes new ones", () => {
+    const path = join(mkdtempSync(testTmp("shore-call-store-")), "shore.db");
+    const text = request(["kept"]);
+    const bytes = encode(text);
+    const hash = createHash("sha256").update(bytes).digest().subarray(0, 16);
+    const old = new Database(path);
+    old.run(`CREATE TABLE capture_blobs (hash TEXT PRIMARY KEY, size INTEGER NOT NULL, compressed INTEGER NOT NULL, data BLOB NOT NULL);
+             CREATE TABLE capture_payloads (id INTEGER PRIMARY KEY AUTOINCREMENT, sha256 TEXT NOT NULL, size INTEGER NOT NULL, stored INTEGER NOT NULL, chunks INTEGER NOT NULL, manifest BLOB NOT NULL);`);
+    old.run("INSERT INTO capture_blobs (hash, size, compressed, data) VALUES (?1, ?2, 0, ?3)", [hash.toString("hex"), bytes.byteLength, bytes]);
+    old.run("INSERT INTO capture_payloads (sha256, size, stored, chunks, manifest) VALUES ('', ?1, 99, 1, ?2)", [bytes.byteLength, zstd(hash)]);
+    old.close();
+    const store = CallStore.open(path);
+    try {
+      const fresh = store.storePayload(request(["new"]));
+      expect([decode(store.loadPayload(1)), decode(store.loadPayload(fresh))]).toEqual([text, request(["new"])]);
+    } finally {
+      store.close();
+    }
+  });
+
   test("one source's transcripts are found through an index rather than by reading them all", () => {
     const store = CallStore.openInMemory();
     const plan = store.database.query(
@@ -128,9 +149,8 @@ describe("storing a payload", () => {
     expect(store.payloadChunks(id)?.map((chunk) => chunk.text)).toEqual(['{"model":"m","messages":[', '"same"', ",", '"same"', ",", '"other"', "]}"]);
     expect(decode(store.loadPayload(id))).toBe(text);
     const blobs = stored(store);
-    const payload = store.database.query("SELECT size, stored, chunks, length(manifest) AS manifest FROM capture_payloads WHERE id = ?1").get(id) as { size: number; stored: number; chunks: number; manifest: number };
+    const payload = store.database.query("SELECT size, chunks FROM capture_payloads WHERE id = ?1").get(id) as { size: number; chunks: number };
     expect([blobs.length, payload.size, payload.chunks]).toEqual([5, text.length, 7]);
-    expect(payload.stored).toBe(blobs.reduce((total, blob) => total + blob.data.byteLength, 0) + payload.manifest);
   });
 
   test("chunks under 256 bytes are kept as they are, and longer ones are zstd-compressed at level 3, with no size in the frame, when that makes them smaller", () => {
@@ -318,7 +338,7 @@ describe("moving inline images out of old captures", () => {
     const bytes = encode(text);
     const hash = createHash("sha256").update(bytes).digest().subarray(0, 16);
     store.database.run("INSERT OR IGNORE INTO capture_blobs (hash, size, compressed, data) VALUES (?1, ?2, 0, ?3)", [hash.toString("hex"), bytes.byteLength, bytes]);
-    store.database.run("INSERT INTO capture_payloads (sha256, size, stored, chunks, manifest) VALUES ('', ?1, 0, 1, ?2)", [bytes.byteLength, zstd(hash)]);
+    store.database.run("INSERT INTO capture_payloads (sha256, size, chunks, manifest) VALUES ('', ?1, 1, ?2)", [bytes.byteLength, zstd(hash)]);
     return (store.database.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id;
   }
 

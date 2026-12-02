@@ -89,7 +89,6 @@ CREATE TABLE IF NOT EXISTS capture_payloads (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     sha256   TEXT NOT NULL,
     size     INTEGER NOT NULL,
-    stored   INTEGER NOT NULL,
     chunks   INTEGER NOT NULL,
     manifest BLOB NOT NULL
 );
@@ -226,6 +225,9 @@ export class CallStore {
              PRAGMA journal_mode = WAL;
              PRAGMA busy_timeout = 5000;`);
     db.run(SCHEMA);
+    if ((db.query("PRAGMA table_info(capture_payloads)").all() as { name: string }[]).some((column) => column.name === "stored")) {
+      db.run("ALTER TABLE capture_payloads DROP COLUMN stored");
+    }
     db.run(
       `CREATE INDEX IF NOT EXISTS idx_capture_transcripts_source
            ON capture_transcripts (source, character, ts_unix);`,
@@ -259,31 +261,16 @@ export class CallStore {
     const insertBlob = this.#db.query(
       "INSERT OR IGNORE INTO capture_blobs (hash, size, compressed, data) VALUES (?1, ?2, ?3, ?4)",
     );
-    const counted = new Set<string>();
-    let stored = 0;
     chunks.forEach((chunk, index) => {
       const hash = chunkHash(chunk);
       manifest.set(hash, index * HASH_BYTES);
       const packed = packBlob(chunk);
-      const hex = hexOf(hash);
-      insertBlob.run(hex, chunk.byteLength, packed.compressed ? 1 : 0, packed.data);
-      if (counted.has(hex)) return;
-      counted.add(hex);
-      stored += packed.data.byteLength;
+      insertBlob.run(hexOf(hash), chunk.byteLength, packed.compressed ? 1 : 0, packed.data);
     });
 
-    const manifestBlob = zstdCompress(manifest);
     this.#db
-      .query(
-        "INSERT INTO capture_payloads (sha256, size, stored, chunks, manifest) VALUES (?1, ?2, ?3, ?4, ?5)",
-      )
-      .run(
-        sha256,
-        bytes.byteLength,
-        stored + manifestBlob.byteLength,
-        chunks.length,
-        manifestBlob,
-      );
+      .query("INSERT INTO capture_payloads (sha256, size, chunks, manifest) VALUES (?1, ?2, ?3, ?4)")
+      .run(sha256, bytes.byteLength, chunks.length, zstdCompress(manifest));
     return this.#lastInsertRowid();
   }
 
