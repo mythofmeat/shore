@@ -33,7 +33,7 @@ jobs:
     needs: changed
     if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.changed.outputs.commits != '0') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
@@ -150,6 +150,11 @@ jobs:
               /^(ok |[0-9]+\/[0-9]+ mutants caught)/ { keep = 0; next }
               keep && /^    / { print }
             ' | head -c 60000
+            for part in daemon:16 client:12; do
+              for shard in $(seq 1 "${part#*:}"); do
+                [ -s "reports/mutation-${part%:*}-$shard/mutation.txt" ] || echo "problem: ${part%:*} shard $shard/${part#*:} sent no report (it timed out, was cancelled or broke before writing one), so its files are missing above"
+              done
+            done
             echo '```'
           } > body.md
           if [ -n "$open" ]; then
