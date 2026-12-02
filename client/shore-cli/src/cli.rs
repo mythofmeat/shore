@@ -1115,7 +1115,8 @@ pub(crate) enum ModelCommand {
     ///
     /// Bare, it lists every role with settings of its own. With a key and a
     /// value it saves that setting; --reset with a key clears it. --wake and
-    /// --subagent change only those, not chat.
+    /// --subagent change only those, not chat. With --thread (or SHORE_THREAD),
+    /// reasoning_effort is saved for just that thread, and --reset clears it.
     ///
     ///   shore model setting temperature 0.8
     ///   shore model setting reasoning_effort low --wake

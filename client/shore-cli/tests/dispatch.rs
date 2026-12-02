@@ -155,6 +155,78 @@ fn a_model_used_in_a_named_thread_is_pinned_to_that_thread() {
     );
 }
 
+fn efforts(lighthouse: &Value) -> Value {
+    let thread = |id: &str, effort: &Value| json!({ "id": id, "created_at": "2026-11-12T00:00:00Z", "compaction": true, "reasoning_effort": effort, "home": id == "main", "current": id == "main" });
+    json!({
+        "character": "ada", "home": "main", "current": "main",
+        "threads": [thread("main", &json!("low")), thread("lighthouse", lighthouse)],
+    })
+}
+
+#[test]
+fn a_reasoning_effort_set_in_a_named_thread_is_kept_for_that_thread() {
+    let (kept, frames) = asked(
+        efforts(&json!("high")),
+        &[
+            "--thread",
+            "lighthouse",
+            "model",
+            "setting",
+            "reasoning_effort",
+            "high",
+        ],
+    );
+    assert!(kept.status.success(), "{kept:?}");
+    assert_eq!(
+        printed(&kept),
+        "Thread lighthouse now has its own reasoning effort: high"
+    );
+    assert_eq!(
+        sent(&frames),
+        [(
+            Some("thread_effort"),
+            Some(&json!({ "name": "lighthouse", "effort": "high" }))
+        )]
+    );
+
+    let (cleared, cleared_frames) = asked(
+        efforts(&Value::Null),
+        &[
+            "--thread",
+            "lighthouse",
+            "model",
+            "setting",
+            "reasoning_effort",
+            "--reset",
+        ],
+    );
+    assert_eq!(
+        printed(&cleared),
+        "Thread lighthouse now uses the character's reasoning effort"
+    );
+    assert_eq!(
+        sent(&cleared_frames),
+        [(
+            Some("thread_effort"),
+            Some(&json!({ "name": "lighthouse" }))
+        )]
+    );
+
+    let (raw_effort, _raw_frames) = asked(
+        efforts(&json!("low")),
+        &[
+            "--thread",
+            "lighthouse",
+            "model",
+            "setting",
+            "reasoning_effort",
+            "low",
+            "--json",
+        ],
+    );
+    assert_eq!(raw(&raw_effort), efforts(&json!("low")));
+}
+
 #[test]
 fn the_config_path_is_the_local_config_folder_when_no_daemon_says_otherwise() {
     let home = tempfile::tempdir().unwrap();

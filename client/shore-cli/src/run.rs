@@ -2,8 +2,8 @@ use shore_common::protocol::operations::{
     ConfigReloadArgs, ConversationLog, ConversationLogArgs, ConversationPage, CreateCharacter,
     DeleteCharacter, DeleteCharacterArgs, EmptyOperationArgs, GetMessage, GetMessageArgs,
     NamedOperationArgs, Operation, OperationResponse, PinThreadModel, ReadStatus,
-    ReloadConfiguration, ResetModel, ResetModelArgs, SwitchModel, SwitchModelArgs, ThreadModelArgs,
-    is_registered_operation,
+    ReloadConfiguration, ResetModel, ResetModelArgs, SetThreadEffort, SwitchModel, SwitchModelArgs,
+    ThreadEffortArgs, ThreadModelArgs, is_registered_operation,
 };
 use std::io::{self, IsTerminal, Read as _};
 use std::path::{Path, PathBuf};
@@ -298,6 +298,12 @@ pub(crate) async fn execute(
         }
         CliCommand::Import { archive, json } => {
             crate::archives::handle_import(&mut conn, archive, *json).await?;
+        }
+        CliCommand::Model { .. } if thread_effort(command_ref, cli.thread.as_deref()).is_some() => {
+            let Some(effort) = thread_effort(command_ref, cli.thread.as_deref()) else {
+                return Ok(());
+            };
+            apply_thread_effort(&mut conn, effort, wants_json(command_ref)).await?;
         }
         CliCommand::Model { .. } if model_change(command_ref).is_some() => {
             let Some(change) = model_change(command_ref) else {
@@ -1108,6 +1114,57 @@ fn thread_pin(change: &ModelChange<'_>, thread: Option<&str>) -> Option<ThreadMo
         name: named.to_owned(),
         model,
     })
+}
+
+fn thread_effort(cmd: &CliCommand, thread: Option<&str>) -> Option<ThreadEffortArgs> {
+    let named = thread.filter(|name| !name.is_empty())?;
+    let CliCommand::Model {
+        subcommand:
+            Some(ModelCommand::Setting {
+                key: Some(key),
+                value,
+                global: false,
+                reset,
+                target,
+                model: None,
+                ..
+            }),
+        ..
+    } = cmd
+    else {
+        return None;
+    };
+    if key.trim() != "reasoning_effort" || target.wakes().is_some() || target.subagent.is_some() {
+        return None;
+    }
+    let effort = if *reset { None } else { Some(value.clone()?) };
+    Some(ThreadEffortArgs {
+        name: named.to_owned(),
+        effort,
+    })
+}
+
+async fn apply_thread_effort(
+    conn: &mut SWPConnection,
+    effort: ThreadEffortArgs,
+    json: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let name = effort.name.clone();
+    let (listing, data) = execute_operation_with_raw::<SetThreadEffort>(conn, effort).await?;
+    if json {
+        cli_out!("{}", serde_json::to_string_pretty(&data)?);
+        return Ok(());
+    }
+    match listing
+        .threads
+        .iter()
+        .find(|view| view.id == name)
+        .and_then(|view| view.reasoning_effort.as_deref())
+    {
+        Some(level) => cli_out!("Thread {name} now has its own reasoning effort: {level}"),
+        None => cli_out!("Thread {name} now uses the character's reasoning effort"),
+    }
+    Ok(())
 }
 
 async fn apply_model_change(
@@ -1992,6 +2049,49 @@ mod tests {
         let change =
             super::model_change(bare.command.as_ref().expect("a command")).expect("a model change");
         assert!(super::thread_pin(&change, None).is_none());
+    }
+
+    #[test]
+    fn only_a_named_thread_keeps_a_reasoning_effort_of_its_own() {
+        let effort = |args: &[&str]| {
+            let mut full = vec!["shore"];
+            full.extend_from_slice(args);
+            let cli = <Cli as clap::Parser>::parse_from(full);
+            let command = cli.command.as_ref().expect("a command");
+            super::thread_effort(command, cli.thread.as_deref())
+                .map(|asked| (asked.name, asked.effort))
+        };
+        let kept = |level: Option<&str>| Some(("lighthouse".to_owned(), level.map(str::to_owned)));
+        let named = ["-t", "lighthouse", "model", "setting"];
+        let with = |rest: &[&'static str]| [&named[..], rest].concat();
+        assert_eq!(
+            effort(&with(&["reasoning_effort", "high"])),
+            kept(Some("high"))
+        );
+        assert_eq!(
+            effort(&with(&[" reasoning_effort ", "high", "--chat"])),
+            kept(Some("high"))
+        );
+        assert_eq!(effort(&with(&["reasoning_effort", "--reset"])), kept(None));
+        assert_eq!(
+            effort(&with(&["reasoning_effort", "high", "--reset"])),
+            kept(None)
+        );
+        let unchanged: [&[&str]; 10] = [
+            &["model", "setting", "reasoning_effort", "high"],
+            &["-t", "", "model", "setting", "reasoning_effort", "high"],
+            &with(&["reasoning_effort"]),
+            &named,
+            &with(&["temperature", "0.5"]),
+            &with(&["reasoning_effort", "high", "--global"]),
+            &with(&["reasoning_effort", "high", "--wake"]),
+            &with(&["reasoning_effort", "high", "--subagent"]),
+            &with(&["reasoning_effort", "high", "--model", "opus"]),
+            &["-t", "lighthouse", "model", "use", "opus"],
+        ];
+        for args in unchanged {
+            assert_eq!(effort(args), None, "{args:?}");
+        }
     }
 
     #[test]
