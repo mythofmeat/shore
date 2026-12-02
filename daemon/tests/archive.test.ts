@@ -17,7 +17,7 @@ import { Ledger } from "../src/ledger/store.ts";
 import { freezeDatabase } from "../src/storage/frozen_database.ts";
 import { imageBlobDir } from "../src/storage/image_blobs.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
-import { outcomeOf, rejectionOf } from "./support/outcome.ts";
+import { outcomeOf } from "./support/outcome.ts";
 import { StandInWorkspace } from "./support/stand_in_workspace.ts";
 
 describe("character archives", () => {
@@ -386,7 +386,7 @@ describe("character archives", () => {
     setup.run("CREATE TABLE rows (data BLOB)");
     setup.close();
     await symlink(`${path}-wal`, `${path}-wal`);
-    expect(await rejectionOf(freezeDatabase(path, 1))).toMatchObject({ code: "ELOOP" });
+    expect(await outcomeOf(freezeDatabase(path))).toThrow("ELOOP");
     const writer = new Database(path);
     try {
       writer.run("BEGIN EXCLUSIVE");

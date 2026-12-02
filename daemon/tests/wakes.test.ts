@@ -3845,8 +3845,8 @@ test("the ledger records which triggers set off each of a wake's calls, a wake s
   });
 });
 
-test("a wake on a model that thinks through its reasoning effort is booked as thinking in each of its rounds, as a reply is", async () => {
-  await withCharacter(async ({ runtime, data, say, wakeNow }) => {
+test("a wake on a model that thinks through its reasoning effort is booked as thinking in each of its rounds, as a reply is, and as a call in the background", async () => {
+  await withCharacter(async ({ runtime, script, data, say, wakeNow }) => {
     required(runtime.config.models.chat.get("chat.fixture")).reasoningEffort = "high";
     await say("hello");
     at(20);
@@ -3860,6 +3860,7 @@ test("a wake on a model that thinks through its reasoning effort is booked as th
     } finally {
       ledger.close();
     }
+    expect(script.wakes.map((request) => request.context?.foreground)).toEqual([false, false]);
   });
 });
 

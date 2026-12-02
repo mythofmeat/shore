@@ -48,3 +48,22 @@ test("a failure from the helper that runs a character's tools as its own user is
   expect([denied.name, denied.message, (denied as NodeJS.ErrnoException).code]).toEqual(["Error", "permission denied", "EACCES"]);
   expect(errorText(mine, crossed("thrown as text"))).toBe("thrown as text");
 });
+
+test("an error from the helper keeps its own name, and one that comes without the detail its kind is worded from keeps the message it came with", () => {
+  expect(String(decodeError(encodeError(new TypeError("not a function"))))).toBe("TypeError: not a function");
+  const bare = [
+    { name: "InvalidArgs", message: "invalid args: path is empty" },
+    { name: "ToolIoError", message: "io: disk full" },
+    { name: "NotImplemented", message: "mcp__x__y: not yet implemented" },
+    { name: "Error", message: "something else", reason: "stray", tool: "stray" },
+  ];
+  expect(bare.map((encoded) => {
+    const error = decodeError(encoded);
+    return [error.constructor.name, String(error), errorText(mine, error)];
+  })).toEqual([
+    ["Error", "InvalidArgs: invalid args: path is empty", "invalid args: path is empty"],
+    ["Error", "ToolIoError: io: disk full", "io: disk full"],
+    ["Error", "NotImplemented: mcp__x__y: not yet implemented", "mcp__x__y: not yet implemented"],
+    ["Error", "Error: something else", "something else"],
+  ]);
+});
