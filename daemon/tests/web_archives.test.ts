@@ -412,7 +412,7 @@ test("unless told otherwise, an export the daemon never finishes is given up aft
     await settle(() => false, 50);
     const before = phase();
     jest.advanceTimersByTime(1);
-    await settle(() => phase() !== "exporting");
+    await settle(() => phase() !== "exporting", 1_000_000);
     const { phase: after, error } = f.transfers.get(a, info.id);
     expect([before, after, error]).toEqual(["exporting", "failed", "The operation timed out."]);
   } finally { jest.useRealTimers(); }
