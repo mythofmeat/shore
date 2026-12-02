@@ -6,9 +6,6 @@ import { handleActivityHeatmap } from "../src/tools/activity.ts";
 function stats(over: Partial<ActivityStats> = {}): ActivityStats {
   return {
     engagementScore: 0.75,
-    consistency: 0.5,
-    tempoScore: 0.5,
-    sessionCount: 6,
     sessionsPerDay: 1.5,
     hourHistogram: [],
     hourClassifications: [],
@@ -16,10 +13,8 @@ function stats(over: Partial<ActivityStats> = {}): ActivityStats {
     pooledHourClassifications: Array.from({ length: 24 }, (_, hour) => (hour === 9 ? "peak" : "normal")),
     weekdayCounts: { Mon: 2, Tue: 1, Wed: 0, Thu: 0, Fri: 1, Sat: 0, Sun: 0 },
     windowMessageCount: 4,
-    hasSufficientData: true,
     hasSufficientHeatmap: true,
     medianSessionGap: undefined,
-    anomalyZScore: undefined,
     computedAt: 0,
     ...over,
   };
