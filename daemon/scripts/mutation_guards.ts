@@ -41,7 +41,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/web/auth.ts:WebSessions.#presented: …== null || token === undefined 「|| → &&」 !/^[A-Za-z0-9_-]{43}$/.test(to…",
   "src/web/auth.ts:LoginCodes.create: … of this.#codes) if (expiresAt 「<= → <」 now) this.#codes.delete(id);",
   "src/web/auth.ts:LoginCodes.create: ….#codes) if (expiresAt <= now) 「this.#codes.delete(id); → {}」",
-  "src/tools/workspace_turns.ts:foreignTo: 「window.overlaps.clear(); → {}」",
   "src/tools/workspace_turns.ts:aliasTurn: if (record === undefined 「|| → &&」 completeSegments(record).lengt…",
   "src/tools/workspace_turns.ts:aliasTurn: …Segments(record).length === 0) 「return; → {}」",
   "src/tools/workspace_turns.ts:pruneTurns: 「await git(turns, [\"-c\", \"gc.autoDetach=… → {}」",
