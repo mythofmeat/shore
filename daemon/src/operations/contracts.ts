@@ -8,11 +8,9 @@ export type { OperationInput, OperationName, OperationResult } from "./types.ts"
 
 let validator: ReturnType<typeof contractValidator> | undefined;
 
-const contracts = new Map<string, { schemas: typeof schemas[number]; input?: ValidateFunction; output?: ValidateFunction }>();
-for (const schema of schemas) {
-  if (contracts.has(schema.name)) throw new Error(`Duplicate operation contract: ${schema.name}`);
-  contracts.set(schema.name, { schemas: schema });
-}
+const contracts = new Map<string, { schemas: typeof schemas[number]; input?: ValidateFunction; output?: ValidateFunction }>(
+  schemas.map((schema) => [schema.name, { schemas: schema }]),
+);
 
 function check(name: string, kind: "input" | "output"): ValidateFunction {
   const contract = contracts.get(name);
