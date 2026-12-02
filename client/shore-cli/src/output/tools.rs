@@ -130,3 +130,85 @@ pub(crate) fn print(data: &Value) {
     let mut out = stdout.lock();
     write_tools(&mut out, data);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drawn(data: &Value) -> String {
+        crate::output::set_color_enabled(false);
+        let mut out = Vec::new();
+        write_tools(&mut out, data);
+        String::from_utf8(out).unwrap_or_default()
+    }
+
+    fn rule(title: &str) -> String {
+        let head = format!("\u{2500}\u{2500} {title} ");
+        format!(
+            "{head}{}",
+            "\u{2500}".repeat(80_usize.saturating_sub(head.chars().count()))
+        )
+    }
+
+    #[test]
+    fn each_tool_and_subagent_is_marked_on_or_off_and_a_warning_sits_under_the_subagent_it_names() {
+        let data = serde_json::json!({
+            "tools": [
+                { "tool": "read", "main": true, "subagents": ["librarian", "scout"] },
+                { "tool": "write_file", "main": false, "subagents": [] },
+            ],
+            "subagents": [
+                { "name": "librarian", "enabled": true, "tools": ["read"], "model": null },
+                { "name": "scout", "enabled": false, "tools": ["read", "web"], "model": null },
+                { "name": "broken", "enabled": true, "tools": [], "model": null },
+            ],
+            "mcp": [],
+            "warnings": [
+                "subagent 'broken' names tool 'nope', which doesn't exist",
+                "mcp server 'tavily' failed to start",
+                "no tool list was found",
+            ],
+        });
+        assert_eq!(
+            drawn(&data),
+            [
+                rule("tools"),
+                "  \u{2713} read        librarian, scout".to_owned(),
+                "  \u{b7} write_file".to_owned(),
+                String::new(),
+                rule("subagents"),
+                "  \u{2713} librarian  read".to_owned(),
+                "  \u{b7} scout      read, web".to_owned(),
+                "  ! broken".to_owned(),
+                "  ! subagent 'broken' names tool 'nope', which doesn't exist".to_owned(),
+                String::new(),
+                "  ! mcp server 'tavily' failed to start".to_owned(),
+                "  ! no tool list was found".to_owned(),
+                String::new(),
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn with_no_tools_or_subagents_it_says_so_and_still_shows_the_warnings() {
+        assert_eq!(
+            drawn(&serde_json::json!({
+                "tools": [], "subagents": [], "mcp": [],
+                "warnings": ["mcp server 'tavily' failed to start"],
+            })),
+            [
+                rule("tools"),
+                "  (no tools registered)".to_owned(),
+                String::new(),
+                "  ! mcp server 'tavily' failed to start".to_owned(),
+                String::new(),
+            ]
+            .join("\n")
+        );
+        assert_eq!(
+            drawn(&serde_json::json!({ "tools": [], "subagents": [], "mcp": [], "warnings": [] })),
+            format!("{}\n  (no tools registered)\n", rule("tools"))
+        );
+    }
+}
