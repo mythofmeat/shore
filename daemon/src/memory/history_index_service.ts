@@ -10,11 +10,6 @@ export interface HistoryIndexRegistration {
   indexPath: string;
 }
 
-export interface HistoryIndexServiceOptions {
-  now?: () => number;
-  timerIntervalMs?: number;
-}
-
 export interface HistoryIndexProgress extends HistoryIndexRegistration {
   failures: number;
   retryAt: number;
@@ -27,29 +22,16 @@ interface Entry extends HistoryIndexProgress {
 
 export class HistoryIndexService {
   readonly #entries = new Map<string, Entry>();
-  readonly #now: () => number;
-  readonly #timerIntervalMs: number;
   #foreground = 0;
   #timer: ReturnType<typeof setInterval> | undefined;
   #running: Promise<void> | undefined;
   #closed = false;
 
-  constructor(options: HistoryIndexServiceOptions = {}) {
-    this.#now = options.now ?? (() => Date.now());
-    this.#timerIntervalMs = options.timerIntervalMs ?? 1_000;
-  }
-
   register(registration: HistoryIndexRegistration): void {
     const previous = this.#entries.get(registration.character);
-    const moved = previous?.conversationDir !== registration.conversationDir || previous.indexPath !== registration.indexPath ||
-      previous.dbPath !== registration.dbPath;
-    this.#entries.set(registration.character, {
-      ...registration,
-      dirty: moved || (previous?.dirty ?? true),
-      failures: moved ? 0 : previous?.failures ?? 0,
-      retryAt: moved ? 0 : previous?.retryAt ?? 0,
-      lastError: moved ? undefined : previous?.lastError,
-    });
+    const kept = previous?.conversationDir === registration.conversationDir && previous.indexPath === registration.indexPath &&
+      previous.dbPath === registration.dbPath;
+    this.#entries.set(registration.character, kept ? { ...previous } : { ...registration, dirty: true, failures: 0, retryAt: 0, lastError: undefined });
   }
 
   unregister(character: string): void {
@@ -77,7 +59,7 @@ export class HistoryIndexService {
   async start(): Promise<void> {
     if (this.#closed || this.#timer !== undefined) return;
     await this.reconcileAll();
-    this.#timer = setInterval(() => { void this.runOnce(); }, this.#timerIntervalMs);
+    this.#timer = setInterval(() => { void this.runOnce(); }, 1_000);
     this.#timer.unref?.();
   }
 
@@ -92,7 +74,7 @@ export class HistoryIndexService {
     return () => {
       if (ended) return;
       ended = true;
-      this.#foreground = Math.max(0, this.#foreground - 1);
+      this.#foreground -= 1;
     };
   }
 
@@ -113,15 +95,14 @@ export class HistoryIndexService {
 
   async shutdown(): Promise<void> {
     this.#closed = true;
-    if (this.#timer !== undefined) clearInterval(this.#timer);
-    this.#timer = undefined;
+    clearInterval(this.#timer);
     await this.#running;
   }
 
   async #runOnce(): Promise<void> {
     if (this.#foreground > 0) return;
     for (const entry of this.#entries.values()) {
-      if (entry.dirty && this.#now() >= entry.retryAt) await this.#rebuild(entry);
+      if (entry.dirty && Date.now() >= entry.retryAt) await this.#rebuild(entry);
     }
   }
 
@@ -141,7 +122,7 @@ export class HistoryIndexService {
       entry.dirty = true;
       entry.failures += 1;
       entry.lastError = describeError(error);
-      entry.retryAt = this.#now() + Math.min(1_000 * 2 ** (entry.failures - 1), 60_000);
+      entry.retryAt = Date.now() + Math.min(1_000 * 2 ** (entry.failures - 1), 60_000);
       shoreLog.warn(`shore: chat log index rebuild failed for ${entry.character}; retrying later: ${entry.lastError}`);
     }
   }

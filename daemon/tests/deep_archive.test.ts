@@ -14,6 +14,7 @@ import { MessageStore } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
+import { pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
 import * as files from "../src/storage/files.ts";
 import { threadFile, writeDurable } from "../src/storage/files.ts";
@@ -51,7 +52,6 @@ async function world(messages: readonly Message[] = TALK) {
   } as unknown as LastRequestCache;
   const deps: DeepArchiveDeps = {
     config, cache, rebuild: { mcpRegistry: { toolDefsFiltered: () => [] } },
-    engine: { reload: async (character) => { happened.push(["reload", character]); } },
     notify: (title, body) => { happened.push(["notify", title, body]); },
   };
   return { data, deps, happened, active: () => files.readDurable(threadFile(data, "ada", "main", "active.jsonl")) };
@@ -69,8 +69,18 @@ describe("a deep-idle archive", () => {
     expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ turnCount: 0, events: [], deepArchiveDone: true });
     expect(w.active()).toBe(`${JSON.stringify(WAKE)}\n`);
     expect(w.happened).toEqual([
-      ["reload", "ada"], ["notify", "Shore - ada", "Idle conversation compacted (4 messages)"], ["invalidate", "ada", "deep_idle_archive"], ["reprime", "ada"],
+      ["notify", "Shore - ada", "Idle conversation compacted (4 messages)"], ["invalidate", "ada", "deep_idle_archive"], ["reprime", "ada"],
     ]);
+  });
+
+  test("then applies the edits the character put off and lets the next compaction start", async () => {
+    const w = await world([...TALK, WAKE]);
+    await queueDeferredEdit(join(w.data, "ada"), "SOUL.md");
+    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ turnCount: 0, events: [], deepArchiveDone: true });
+    expect(await pendingDeferredEditPaths(join(w.data, "ada"))).toEqual([]);
+    const next = tryBeginCompaction(w.data, "ada");
+    expect(next).toBeDefined();
+    next?.release();
   });
 
   test("with nothing to archive is done without doing anything", async () => {

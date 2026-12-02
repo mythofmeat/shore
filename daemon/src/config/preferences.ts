@@ -23,7 +23,7 @@ import { parseKeepalivePings } from "./keepalive.ts";
 import { compareByCodePoint, sortedKeys } from "../util/sort.ts";
 import { isGeminiThinkingMode, type GeminiThinkingMode, type ThinkingReplay } from "../llm/types.ts";
 import type { ProviderRegistry } from "./providers.ts";
-import { resolveBackgroundModelName, type AppConfig } from "./app.ts";
+import type { AppConfig } from "./app.ts";
 import {
   SETTING_STORAGE_FIELDS,
   settingApplicability,
@@ -87,12 +87,6 @@ function applyOverlay(target: SamplerSettings, overlay: SamplerSettings): void {
   }
 }
 
-export function keepaliveOrUndefined(
-  setting: CacheKeepaliveSetting | undefined,
-): string | undefined {
-  return setting === undefined ? undefined : keepaliveToString(setting);
-}
-
 export function samplerIsEmpty(settings: SamplerSettings): boolean {
   return SAMPLER_FIELDS.every(([field]) => settings[field] === undefined);
 }
@@ -112,18 +106,9 @@ export interface SelectedModel {
   modelId?: string;
 }
 
-export function selectionIsSet(selected: SelectedModel): boolean {
-  return selected.provider !== undefined && selected.modelId !== undefined;
-}
-
 function selectionPair(selected: SelectedModel): [string, string] | undefined {
   const { provider, modelId } = selected;
   return provider !== undefined && modelId !== undefined ? [provider, modelId] : undefined;
-}
-
-export function selectionKey(selected: SelectedModel): string | undefined {
-  const pair = selectionPair(selected);
-  return pair === undefined ? undefined : preferenceKey(pair[0], pair[1]);
 }
 
 export interface ModelPreference {
@@ -156,18 +141,6 @@ export function emptyPreferences(): ModelPreferences {
   };
 }
 
-export function preferencesAreEmpty(prefs: ModelPreferences): boolean {
-  return (
-    !selectionIsSet(prefs.selected) &&
-    prefs.favorites.length === 0 &&
-    samplerIsEmpty(prefs.defaults.sampler) &&
-    prefs.models.size === 0 &&
-    prefs.subagents.size === 0 &&
-    prefs.subagentModels.size === 0 &&
-    prefs.background.size === 0
-  );
-}
-
 export function isFavorite(prefs: ModelPreferences, qualifiedName: string): boolean {
   return prefs.favorites.includes(qualifiedName);
 }
@@ -194,32 +167,11 @@ export function subagentModelPreference(
   return prefs.subagentModels.get(preferenceKey(provider, modelId));
 }
 
-export function setSubagentModelPreference(
-  prefs: ModelPreferences,
-  provider: string,
-  modelId: string,
-  pref: ModelPreference,
-): void {
-  prefs.subagentModels.set(preferenceKey(provider, modelId), pref);
-  prefs.subagentModels = new Map(
-    [...prefs.subagentModels].sort((a, b) => compareByCodePoint(a[0], b[0])),
-  );
-}
-
 export function subagentPreference(
   prefs: ModelPreferences,
   name: string,
 ): ModelPreference | undefined {
   return prefs.subagents.get(name);
-}
-
-export function setSubagentPreference(
-  prefs: ModelPreferences,
-  name: string,
-  pref: ModelPreference,
-): void {
-  prefs.subagents.set(name, pref);
-  prefs.subagents = new Map([...prefs.subagents].sort((a, b) => compareByCodePoint(a[0], b[0])));
 }
 
 export function backgroundPreference(
@@ -239,18 +191,6 @@ export function modelPreference(
   modelId: string,
 ): ModelPreference | undefined {
   return prefs.models.get(preferenceKey(provider, modelId));
-}
-
-export function setModelPreference(
-  prefs: ModelPreferences,
-  provider: string,
-  modelId: string,
-  pref: ModelPreference,
-): void {
-  prefs.models.set(preferenceKey(provider, modelId), pref);
-  prefs.models = new Map(
-    [...prefs.models].sort((a, b) => compareByCodePoint(a[0], b[0])),
-  );
 }
 
 export function globalPreferencesPath(dataDir: string): string {
@@ -333,17 +273,6 @@ export function saveCharacterPreferences(
 
 export function saveGlobalPreferences(dataDir: string, prefs: ModelPreferences): void {
   savePreferences(globalPreferencesPath(dataDir), prefs);
-}
-
-export function resolveSelectedModel(
-  global: ModelPreferences,
-  character: ModelPreferences | undefined,
-): [string, string] | undefined {
-  if (character !== undefined) {
-    const pair = selectionPair(character.selected);
-    if (pair !== undefined) return pair;
-  }
-  return selectionPair(global.selected);
 }
 
 function settingsFromLayers(
@@ -501,13 +430,9 @@ function backgroundLayers(
 }
 
 function sanitizePersistedOverlay(layer: SamplerSettings): SamplerSettings {
-  const badSdk = layer.sdk !== undefined && sdkFromWire(layer.sdk) === undefined;
-  const zeroCap = layer.maxToolRounds === 0;
-  if (!badSdk && !zeroCap) return layer;
-
   const cleaned: SamplerSettings = { ...layer };
-  if (badSdk) delete cleaned.sdk;
-  if (zeroCap) {
+  if (layer.sdk !== undefined && sdkFromWire(layer.sdk) === undefined) delete cleaned.sdk;
+  if (layer.maxToolRounds === 0) {
     shoreLog.warn(
       "shore: preferences carry max_tool_rounds = 0; treating as unset (unlimited)",
     );
@@ -656,7 +581,6 @@ function synthesizeSelectedProviderModel(
   const fields: ModelConfigFields = { ...hardcodedProviderDefaults(provider).fields };
   if (entry.sdk !== undefined) fields.sdk = entry.sdk;
   if (entry.baseUrl !== undefined) fields.baseUrl = entry.baseUrl;
-  if (entry.apiKeyEnv !== undefined) fields.apiKeyEnv = entry.apiKeyEnv;
   if (entry.defaults.systemPrompt !== undefined) fields.systemPrompt = entry.defaults.systemPrompt;
 
   return resolvedModelFromParts(
@@ -840,27 +764,6 @@ export function resolveSubagentModelSettings(
       base,
     ),
   );
-}
-
-export function resolveBackgroundModel(
-  config: LoadedConfigView,
-  task: BackgroundTask,
-  character: string,
-  findEffective: FindEffectiveModel,
-  threadModel?: string,
-): ResolvedModel | undefined {
-  const name = resolveBackgroundModelName(config.app, task);
-  let base: ResolvedModel | undefined;
-  try {
-    base = name === undefined ? undefined : findEffective(config, config.dirs.cache, name, true);
-  } catch (e) {
-    shoreLog.warn(
-      `shore: configured ${task} model "${name}" not found in catalog for ${character}; ` +
-        `falling back to active chat model: ${(e as Error).message}`,
-    );
-  }
-  base ??= resolveChatModelForCharacter(config, character, findEffective, threadModel);
-  return base === undefined ? undefined : applyBackgroundSettings(config.dirs.data, character, task, base);
 }
 
 export function pinnedModel(
@@ -1247,10 +1150,6 @@ function samplerLines(sampler: SamplerSettings): string[] {
       out.push(`${key} = ${tomlString(keepaliveToString(value as CacheKeepaliveSetting))}`);
     } else if (field === "temperature" || field === "topP") {
       out.push(`${key} = ${tomlFloat(value as number)}`);
-    } else if (typeof value === "string") {
-      out.push(`${key} = ${tomlString(value)}`);
-    } else if (typeof value === "number" || typeof value === "boolean") {
-      out.push(`${key} = ${tomlScalar(value)}`);
     } else {
       out.push(`${key} = ${tomlInline(value)}`);
     }
@@ -1260,10 +1159,6 @@ function samplerLines(sampler: SamplerSettings): string[] {
 
 function tomlString(s: string): string {
   return JSON.stringify(s);
-}
-
-function tomlScalar(value: number | boolean): string {
-  return String(value);
 }
 
 function tomlFloat(value: number): string {

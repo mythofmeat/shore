@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
+import type { ContentBlock } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
-import { consumeStream, emptyTiming, emptyUsage, type RegenStart } from "../src/llm/stream.ts";
+import { consumeStream, emitStreamEnd, type RegenStart, type StreamResult } from "../src/llm/stream.ts";
 import type { StreamEvent, Usage } from "../src/llm/types.ts";
 
 async function* events(list: readonly StreamEvent[]): AsyncIterable<StreamEvent> {
@@ -93,6 +94,11 @@ test("thinking ends where text, a hidden thought or a tool call begins, and text
   ]);
 });
 
+test("text still gathering when the stream ends is kept as the reply's last block", async () => {
+  const { outcome } = await consume([{ type: "start", model: "m" }, { type: "thinking", text: "hm" }, { type: "text", text: "the end" }, done()]);
+  expect("ok" in outcome ? outcome.ok.content_blocks : []).toStrictEqual([{ type: "thinking", thinking: "hm" }, { type: "text", text: "the end" }]);
+});
+
 test("a stream with no start has no model, and the blocks a provider sends with its end take the place of what was gathered", async () => {
   const blocks = [{ type: "text" as const, text: "from the provider" }];
   const { outcome } = await consume([{ type: "text", text: "gathered" }, done({ content_blocks: blocks })]);
@@ -113,10 +119,58 @@ test("an error ends the stream, as a stop when it was aborted and otherwise with
   expect((await consume([{ type: "error", message: "stopped", usage, timing, aborted: true }])).outcome).toEqual({ err: { kind: "aborted", message: "stopped" } });
   expect((await consume([{ type: "error", message: "overloaded", usage, timing, cause, retry_after_ms: 2000, timeout: true }])).outcome)
     .toEqual({ err: { kind: "stream_errored", cause, message: "overloaded", usage, timing, retry_after_ms: 2000, timeout: true } });
-  expect((await consume([{ type: "error", message: "broke", usage: emptyUsage(), timing: emptyTiming(), timeout: false }])).outcome)
-    .toEqual({ err: { kind: "stream_errored", message: "broke", usage: emptyUsage(), timing: emptyTiming() } });
+  expect((await consume([{ type: "error", message: "broke", usage, timing, timeout: false }])).outcome)
+    .toEqual({ err: { kind: "stream_errored", message: "broke", usage, timing } });
 });
 
 test("a stream that ends without saying so is incomplete", async () => {
   expect((await consume([{ type: "text", text: "and then" }])).outcome).toEqual({ err: { kind: "incomplete_stream" } });
+});
+
+describe("the end of a reply on the wire", () => {
+  const result = (content_blocks: ContentBlock[]): StreamResult => ({ content: "said", model: "m", finish_reason: "end_turn", usage, timing, tool_uses: [], content_blocks });
+  const ended = (reply: StreamResult, options: Parameters<typeof emitStreamEnd>[2]): ServerMessage[] => {
+    const frames: ServerMessage[] = [];
+    emitStreamEnd((frame) => frames.push(frame), reply, options);
+    return frames;
+  };
+
+  test("carries the reply's tokens, times and model, with the revision, request and message only when it has them", () => {
+    const frame = {
+      type: "stream_end" as const,
+      subagent: null,
+      content: "said",
+      terminal_content_blocks: [],
+      metadata: { tokens: { input: 10, output: 5, cache_read: 2, cache_write: 1 }, timing: { total_ms: 40, ttft_ms: 7 }, model: "m" },
+      finish_reason: "end_turn",
+    };
+    expect(ended(result([]), { isFinal: true, rid: "r1", msgId: "m1", revision: 4 })).toStrictEqual([{ ...frame, rid: "r1", msg_id: "m1", is_final: true, revision: 4 }]);
+    expect(ended(result([]), { isFinal: false })).toStrictEqual([{ ...frame, rid: null, msg_id: null, is_final: false }]);
+  });
+
+  test("sends every kind of block as the wire knows it, leaving out what only the daemon keeps", () => {
+    const picture = { type: "image" as const, source: { type: "base64" as const, media_type: "image/png", data: "AAAA" } };
+    const [frame] = ended(result([
+      { type: "text", text: "said" },
+      { type: "thinking", thinking: "signed", signature: "sig", reasoning_content: "kept here" },
+      { type: "thinking", thinking: "plain" },
+      { type: "tool_use", id: "t1", name: "read", input: { path: "a" }, thought_signature: "ts", input_error: "bad", input_length: 3 },
+      { type: "tool_use", id: "t2", name: "bash", input: {} },
+      { type: "redacted_thinking", data: "hidden" },
+      { type: "tool_result", tool_use_id: "t1", content: "contents" },
+      { type: "tool_result", tool_use_id: "t2", content: [{ type: "text", text: "failed" }, picture], is_error: true },
+      picture,
+    ]), { isFinal: true });
+    expect(frame?.type === "stream_end" ? frame.terminal_content_blocks : undefined).toStrictEqual([
+      { type: "text", text: "said" },
+      { type: "thinking", thinking: "signed", signature: "sig" },
+      { type: "thinking", thinking: "plain" },
+      { type: "tool_use", id: "t1", name: "read", input: { path: "a" }, thought_signature: "ts" },
+      { type: "tool_use", id: "t2", name: "bash", input: {} },
+      { type: "redacted_thinking", data: "hidden" },
+      { type: "tool_result", tool_use_id: "t1", content: "contents", is_error: false },
+      { type: "tool_result", tool_use_id: "t2", content: [{ type: "text", text: "failed" }, picture], is_error: true },
+      picture,
+    ]);
+  });
 });

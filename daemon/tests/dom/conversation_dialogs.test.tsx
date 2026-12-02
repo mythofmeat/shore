@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 
-import { useApp } from "./app.ts";
+import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 
 const app = useApp();
@@ -79,4 +79,50 @@ test("the compact dialog shows the thread's limits, and compacting waits for the
   const message = app.sent(since).find((request) => request["type"] === "message");
   await acting(() => { app.socket().receive({ type: "request_finished", rid: message?.["rid"], outcome: "completed" }); });
   expect(button(view.host, "Compact").disabled).toBe(false);
+});
+
+test("a form says it is working while its action runs, clears an earlier failure when tried again, and keeps the page where it is when submitted", async () => {
+  const { ConversationDialogs } = await import("../../src/browser/chat/dialogs.tsx");
+  let answer: () => unknown = () => { throw new Error("the thread is busy"); };
+  let held: Record<string, unknown> | undefined;
+  app.answer((asked) => {
+    if (asked["name"] !== "inject_system") return undefined;
+    const given = answer();
+    if (given === HOLD) held = asked;
+    return given;
+  });
+  let closed = 0;
+  const view = await mount(<ConversationDialogs dialog="system" state={app.state().workspace.getSnapshot()} close={() => { closed += 1; }} />);
+  const shown = () => {
+    const add = view.host.querySelector<HTMLButtonElement>("button[type=submit]");
+    return [add?.textContent, add?.disabled, add?.className, view.host.querySelector("[role=alert]")?.textContent ?? null];
+  };
+  await type(view.host.querySelector("textarea"), "keep it brief");
+  await click(button(view.host, "Add"));
+  await settle();
+  expect([shown(), closed]).toEqual([["Add", false, "button primary", "the thread is busy"], 0]);
+  answer = () => HOLD;
+  await click(button(view.host, "Add"));
+  expect(shown()).toEqual(["Working…", true, "button primary", null]);
+  await acting(async () => {
+    app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "inject_system", data: { injected: true } });
+    app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
+    await Bun.sleep(5);
+  });
+  expect([shown()[0], closed]).toEqual(["Add", 1]);
+  const submitted = new Event("submit", { bubbles: true, cancelable: true });
+  await acting(() => { view.host.querySelector("form")?.dispatchEvent(submitted); });
+  expect(submitted.defaultPrevented).toBe(true);
+});
+
+test("a compaction that fails says why", async () => {
+  const { ConversationDialogs } = await import("../../src/browser/chat/dialogs.tsx");
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  const shown = spyOn(toasts, "show");
+  app.restores.push(() => { shown.mockRestore(); });
+  app.answer((asked) => { if (asked["name"] === "compact") throw new Error("nothing to compact"); return undefined; });
+  const view = await mount(<ConversationDialogs dialog="compact" state={app.state().workspace.getSnapshot()} close={() => {}} />);
+  await click(button(view.host, "Compact"));
+  await settle();
+  expect(shown.mock.calls.map(([text, tone]) => [text, tone])).toEqual([["nothing to compact", "error"]]);
 });

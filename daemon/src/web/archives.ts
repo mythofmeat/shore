@@ -9,7 +9,7 @@ import type { WebArchiveInfo } from "../protocol/WebArchiveInfo.ts";
 import type { WebArchiveList } from "../protocol/WebArchiveList.ts";
 import type { WebArchiveResult } from "../protocol/WebArchiveResult.ts";
 import type { OperationInput } from "../operations/types.ts";
-import { parseOperationInput, parseOperationResult } from "../operations/contracts.ts";
+import { parseOperationResult } from "../operations/contracts.ts";
 import { runRequest } from "./operations.ts";
 import { securityHeaders } from "./policy.ts";
 
@@ -62,8 +62,6 @@ export class ArchiveTransfers {
     if (Object.values(this.#limits).some((value) => !Number.isSafeInteger(value) || value < 1)) throw new Error("Transfer limits must be positive safe integers");
   }
 
-  get activePeers(): number { return this.#commands; }
-
   restore(sessions: WebSessions): void {
     for (const saved of this.recovery?.archives() ?? []) {
       const owner = sessions.get(saved.owner);
@@ -114,7 +112,6 @@ export class ArchiveTransfers {
       timer: setTimeout(expire, Math.max(1, info.expires_at - Date.now())), reserved,
       detach: () => owner.signal.removeEventListener("abort", expire),
     };
-    void record.directory.catch(() => {});
     owner.signal.addEventListener("abort", expire, { once: true });
     this.#records.set(info.id, record);
     return record;
@@ -205,7 +202,6 @@ export class ArchiveTransfers {
 
   export(owner: WebSession, character: string): WebArchiveInfo {
     this.#available();
-    parseOperationInput("export_character", { character, output: "/controlled/archive.tar.gz" });
     const filename = `${character.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 100)}.shore.tar`;
     const record = this.#allocate(owner, filename, "exporting");
     this.#start(record, "export_character", async () => ({ character, output: await this.#path(record) }));
@@ -244,7 +240,7 @@ export class ArchiveTransfers {
         record.info.error = (error instanceof Error ? error.message : "Archive operation failed").slice(0, 4096);
         delete record.info.result;
         this.#save(record);
-        await record.directory.then((directory) => rm(directory, { recursive: true, force: true })).catch(() => {});
+        await record.directory.then((directory) => rm(directory, { recursive: true })).catch(() => {});
         record.reserved = 0;
       } finally { this.#commands -= 1; }
     })();

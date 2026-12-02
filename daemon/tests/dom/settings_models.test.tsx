@@ -240,4 +240,20 @@ describe("the models page", () => {
     expect(dialog()).toBeNull();
     expect(toasts()).toEqual([["ada’s default now uses haiku", "info"]]);
   });
+
+  test("each part shown in the details starts its settings saving for this character again, whichever was chosen for the part before", async () => {
+    serve();
+    const view = await page();
+    const scopes = () => [...view.host.querySelectorAll("[aria-label='Save settings for'] [role=radio]")].map((radio) => radio.getAttribute("aria-checked"));
+    const seen = [scopes()];
+    await click(button(view.host, "All characters"));
+    seen.push(scopes());
+    for (const part of ["background:wake", "subagent:helper", "character"]) {
+      await type(view.host.querySelector("select[aria-label='Show details for']"), part);
+      await settle();
+      seen.push(scopes());
+      await click(button(view.host, "All characters"));
+    }
+    expect(seen).toEqual([["true", "false"], ["false", "true"], ["true", "false"], ["true", "false"], ["true", "false"]]);
+  });
 });

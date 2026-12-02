@@ -140,9 +140,7 @@ async function unseenThreads(options: ChatLogOptions): Promise<LiveThread[]> {
     try {
       const { store, raw } = await MessageStore.loadWithRaw(threadFile(dataDir, options.character, record.id, "active.jsonl"));
       live.push({ thread: record.id, raw, messages: store.messages() });
-    } catch {
-      continue;
-    }
+    } catch {}
   }
   return live;
 }
@@ -208,21 +206,17 @@ function stamp(ms: number, zone: string): string {
 }
 
 function localInstant(parts: number[], zone: string): number | undefined {
-  const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0] = parts;
+  const [year, month, day, hour = 0, minute = 0, second = 0] = parts as [number, number, number, ...number[]];
   const naive = Date.UTC(year, month - 1, day, hour, minute, second);
   const check = new Date(naive);
-  if (
-    check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day ||
-    check.getUTCHours() !== hour || check.getUTCMinutes() !== minute || check.getUTCSeconds() !== second
-  ) {
-    return undefined;
-  }
+  const read = [check.getUTCFullYear(), check.getUTCMonth() + 1, check.getUTCDate(), check.getUTCHours(), check.getUTCMinutes(), check.getUTCSeconds()];
+  const asked = [year, month, day, hour, minute, second];
+  if (read.some((value, at) => value !== asked[at])) return undefined;
   return resolveInZone(asNaive(naive), zone);
 }
 
 function nextMidnight(year: number, month: number, day: number, zone: string): number {
-  const next = new Date(Date.UTC(year, month - 1, day + 1));
-  return localInstant([next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate()], zone) ?? Date.UTC(year, month - 1, day + 1);
+  return resolveInZone(asNaive(Date.UTC(year, month - 1, day + 1)), zone);
 }
 
 const LOCAL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -628,8 +622,8 @@ function conversationsOf(rows: readonly ChatLogMessage[]): ChatLogMessage[][] {
   for (const row of rows) {
     const current = conversations.at(-1);
     const last = current?.at(-1);
-    if (current === undefined || last === undefined || last.thread !== row.thread || row.ts - last.ts >= GAP_MS) conversations.push([row]);
-    else current.push(row);
+    if (last !== undefined && last.thread === row.thread && row.ts - last.ts < GAP_MS) current?.push(row);
+    else conversations.push([row]);
   }
   return conversations;
 }

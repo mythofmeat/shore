@@ -5,6 +5,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { readBoundedFile } from "./file_access.ts";
 import { MAX_INLINE_TOOL_IMAGES, MAX_LISTED_MEDIA_NOTES, carryToolMedia, type ToolResultPayload } from "./media.ts";
 import { base64Bytes } from "../util/base64.ts";
+import { required } from "../util/required.ts";
 import { readImageAt } from "./read_image.ts";
 import { embeddedPicture, workspaceNames, type WorkspaceNames } from "./workspace_names.ts";
 import type { Texts } from "../texts/texts.ts";
@@ -15,6 +16,8 @@ const MAX_MARKDOWN_IMAGE_SOURCE_BYTES = 1024 * 1024;
 const WIKILINK_IMAGE = /!\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/g;
 
 const WIKILINK_SIZE = /^\d+(x\d+)?$/;
+
+const ESCAPED = /(?<!\\)(?:\\\\)*\\$/;
 
 export interface TextPage {
   output: string;
@@ -37,18 +40,19 @@ function localImagePath(texts: Texts, url: string, documentPath: string): string
   return resolve(dirname(documentPath), path);
 }
 
+function span(node: Nodes): { start: number; end: number } {
+  return { start: required(node.position?.start.offset), end: required(node.position?.end.offset) };
+}
+
 function wikilinkImages(source: string, node: Text, visible: (start: number, end: number) => boolean): ImageRef[] {
-  const start = node.position?.start.offset;
-  const end = node.position?.end.offset;
-  if (start === undefined || end === undefined) return [];
+  const { start, end } = span(node);
   return Array.from(source.slice(start, end).matchAll(WIKILINK_IMAGE)).flatMap((match) => {
     const offset = start + match.index;
-    let escapes = 0;
-    while (offset - escapes > start && source[offset - escapes - 1] === "\\") escapes += 1;
+    const after = offset + match[0].length;
     const target = (match[1] ?? "").trim();
     const option = match[2]?.trim();
-    if (escapes % 2 === 1 || !visible(offset, offset + match[0].length)) return [];
-    return [{ alt: option === undefined || WIKILINK_SIZE.test(option) ? undefined : option, target, wikilink: true, end: offset + match[0].length }];
+    if (ESCAPED.test(source.slice(start, offset)) || !visible(offset, after)) return [];
+    return [{ alt: option === undefined || WIKILINK_SIZE.test(option) ? undefined : option, target, wikilink: true, end: after }];
   });
 }
 
@@ -57,14 +61,11 @@ function imageRefs(source: string, page: TextPage): ImageRef[] {
   const pending: Nodes[] = [fromMarkdown(source)];
   const definitions = new Map<string, Definition>();
   const found: ({ node: Image | ImageReference; end: number } | ImageRef)[] = [];
-  while (pending.length > 0) {
-    const node = pending.pop();
-    if (node === undefined) break;
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node);
     if (node.type === "image" || node.type === "imageReference") {
-      const start = node.position?.start.offset;
-      const end = node.position?.end.offset;
-      if (start !== undefined && end !== undefined && visible(start, end)) found.push({ node, end });
+      const { start, end } = span(node);
+      if (visible(start, end)) found.push({ node, end });
     }
     if (node.type === "text") found.push(...wikilinkImages(source, node, visible));
     if ("children" in node) for (const child of node.children.toReversed()) pending.push(child);

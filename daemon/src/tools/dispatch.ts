@@ -370,7 +370,7 @@ async function waitFor(
   try {
     return await Promise.race([work, expiry]);
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 
@@ -395,7 +395,6 @@ export async function dispatchWithinDeadline(
   input: unknown,
   ctx: ToolContext,
   deadlineMs: number | undefined,
-  graceMs: number = CANCEL_GRACE_MS,
 ): Promise<unknown> {
   if (deadlineMs === undefined) return await dispatchTool(name, input, ctx);
 
@@ -415,10 +414,10 @@ export async function dispatchWithinDeadline(
   controller.abort();
 
   const seconds = Math.floor(deadlineMs / 1000);
-  const stopping = await waitFor(work, graceMs);
+  const stopping = await waitFor(work, CANCEL_GRACE_MS);
   if (stopping === STILL_RUNNING) {
     shoreLog.warn(
-      `Tool did not confirm it stopped within ${String(graceMs)}ms; ` +
+      `Tool did not confirm it stopped within ${String(CANCEL_GRACE_MS)}ms; ` +
         `reporting an unconfirmed timeout: ${name}`,
     );
     drain(work, name);

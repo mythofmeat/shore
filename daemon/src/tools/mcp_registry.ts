@@ -1,8 +1,11 @@
+import { setTimeout as pause } from "node:timers/promises";
+
 import { shoreLog } from "../log.ts";
 
 import { toolPatternMatches } from "./registry.ts";
 import { InvalidArgs } from "./errors.ts";
 import { compareByCodePoint } from "../util/sort.ts";
+import { required } from "../util/required.ts";
 import type { ToolDefinition } from "../llm/types.ts";
 import { McpTransportError } from "../mcp/client.ts";
 import type { McpClient, McpServerSpec, Transport } from "../mcp/client.ts";
@@ -98,26 +101,9 @@ export interface McpRegistryOptions {
     | undefined;
 }
 
-const realSleep: Sleep = (ms) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
-const realRecoveryWait: RecoveryWait = (ms, signal) =>
-  new Promise((resolve) => {
-    let settled = false;
-    const finish = (): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal.removeEventListener("abort", finish);
-      resolve();
-    };
-    const timer = setTimeout(finish, ms);
-    timer.unref();
-    signal.addEventListener("abort", finish, { once: true });
-    if (signal.aborted) finish();
-  });
+const realRecoveryWait: RecoveryWait = async (ms, signal) => {
+  await pause(ms, undefined, { signal, ref: false });
+};
 
 const HTTP_CONNECT_RETRY_DELAYS_MS: readonly number[] = [200, 500, 1000, 2000, 4000];
 const MCP_RECOVERY_BASE_MS = 1000;
@@ -125,8 +111,7 @@ const MCP_RECOVERY_MAX_MS = 60_000;
 const MCP_RECOVERY_JITTER = 0.2;
 
 export function mcpRecoveryDelayMs(failures: number, random: () => number = Math.random): number {
-  const exponent = Math.min(Math.max(0, failures), 16);
-  const uncapped = MCP_RECOVERY_BASE_MS * 2 ** exponent;
+  const uncapped = MCP_RECOVERY_BASE_MS * 2 ** Math.max(0, failures);
   const base = Math.min(MCP_RECOVERY_MAX_MS, uncapped);
   const jitter = 1 - MCP_RECOVERY_JITTER + random() * MCP_RECOVERY_JITTER * 2;
   return Math.min(MCP_RECOVERY_MAX_MS, Math.max(1, Math.round(base * jitter)));
@@ -136,20 +121,17 @@ async function connectWithRetry(
   spec: McpServerSpec,
   connect: (spec: McpServerSpec) => Promise<McpClient>,
   sleep: Sleep,
+  attempts = 1,
 ): Promise<
   { ok: true; client: McpClient; attempts: number } | { ok: false; attempts: number; error: string }
 > {
-  const delays = spec.transport.kind === "http" ? HTTP_CONNECT_RETRY_DELAYS_MS : [];
-  let attempts = 0;
-  for (;;) {
-    try {
-      attempts += 1;
-      return { ok: true, client: await connect(spec), attempts };
-    } catch (e) {
-      const delay = delays[attempts - 1];
-      if (delay === undefined) return { ok: false, attempts, error: String(e) };
-      await sleep(delay);
-    }
+  try {
+    return { ok: true, client: await connect(spec), attempts };
+  } catch (e) {
+    const delay = (spec.transport.kind === "http" ? HTTP_CONNECT_RETRY_DELAYS_MS : [])[attempts - 1];
+    if (delay === undefined) return { ok: false, attempts, error: String(e) };
+    await sleep(delay);
+    return await connectWithRetry(spec, connect, sleep, attempts + 1);
   }
 }
 
@@ -268,7 +250,7 @@ export class McpRegistry {
   private readonly servers: Map<string, ServerLifecycle>;
   private readonly recovery: RecoveryDeps | undefined;
   private readonly recovering = new Map<string, Promise<void>>();
-  private readonly connecting = new Map<string, Promise<McpClient | undefined>>();
+  private readonly connecting = new Map<string, Promise<void>>();
   private readonly stopRecovery = new AbortController();
   private closed = false;
   private shutdownTask: Promise<void> | undefined;
@@ -293,42 +275,28 @@ export class McpRegistry {
     return this.surface.clients.size;
   }
 
-  static empty(): McpRegistry {
-    return new McpRegistry(new Map(), [], {});
-  }
-
-  static fromTools(
-    tools: McpToolDef[],
-    clients: Map<string, McpClient> = new Map(),
-    source: Record<string, McpServerConfigView> = {},
-  ): McpRegistry {
+  static fromTools(tools: McpToolDef[]): McpRegistry {
     const registeredTools = acceptedTools(tools);
     const servers = new Map<string, ServerLifecycle>();
-    const names = new Set([
-      ...Object.keys(source),
-      ...clients.keys(),
-      ...registeredTools.map((tool) => tool.server),
-    ]);
-    for (const name of names) {
-      const client = clients.get(name);
-      servers.set(name, {
-        name,
+    for (const { server } of registeredTools) {
+      servers.set(server, {
+        name: server,
         spec: undefined,
-        state: client === undefined ? "unavailable" : "connected",
-        client,
-        tools: registeredTools.filter((tool) => tool.server === name),
+        state: "unavailable",
+        client: undefined,
+        tools: [],
         lastError: undefined,
         nextRetryAt: undefined,
       });
     }
-    return new McpRegistry(clients, registeredTools, source, servers);
+    return new McpRegistry(new Map(), registeredTools, {}, servers);
   }
 
   static async fromConfig(
     mcp: Record<string, McpServerConfigView>,
     pluginsDir: string,
     connect: (spec: McpServerSpec) => Promise<McpClient>,
-    sleep: Sleep = realSleep,
+    sleep: Sleep = Bun.sleep,
     options: McpRegistryOptions = {},
   ): Promise<McpRegistry> {
     const names = Object.keys(mcp).sort(compareByCodePoint);
@@ -485,17 +453,11 @@ export class McpRegistry {
     }
   }
 
-  private async reviveClient(server: string): Promise<McpClient | undefined> {
+  private async reviveClient(server: string): Promise<void> {
     const spec = this.recovery?.specs.get(server);
-    if (this.recovery === undefined || spec === undefined) return undefined;
-    if (this.closed) return undefined;
-    if (spec.transport.kind !== "http") {
-      this.startRecovery(server);
-      return undefined;
-    }
-    const next = await this.attemptConnection(server, false);
-    if (next === undefined) this.startRecovery(server);
-    return next;
+    if (spec === undefined) return;
+    if (spec.transport.kind === "http") await this.attemptConnection(server, false);
+    this.startRecovery(server);
   }
 
   async shutdown(): Promise<void> {
@@ -504,11 +466,8 @@ export class McpRegistry {
   }
 
   private startRecovery(server: string): void {
-    if (this.closed || this.recovering.has(server)) return;
-    const entry = this.servers.get(server);
-    if (entry?.spec === undefined || entry.state === "invalid") return;
-    const task = this.trackRecovery(server);
-    this.recovering.set(server, task);
+    if (this.recovering.has(server)) return;
+    this.recovering.set(server, this.trackRecovery(server));
   }
 
   private async trackRecovery(server: string): Promise<void> {
@@ -520,9 +479,8 @@ export class McpRegistry {
   }
 
   private async recover(server: string): Promise<void> {
-    const entry = this.servers.get(server);
-    const recovery = this.recovery;
-    if (entry === undefined || recovery === undefined) return;
+    const entry = required(this.servers.get(server));
+    const recovery = required(this.recovery);
     let failures = 0;
     for (;;) {
       if (this.closed || entry.state === "connected") return;
@@ -535,69 +493,51 @@ export class McpRegistry {
       try {
         await recovery.wait(delay, this.stopRecovery.signal);
       } catch (e) {
-        if (this.closed || this.stopRecovery.signal.aborted) return;
+        if (this.stopRecovery.signal.aborted) return;
         this.recordFailure(entry, `recovery wait failed: ${String(e)}`);
         failures += 1;
         continue;
       }
-      if (
-        this.closed ||
-        this.stopRecovery.signal.aborted ||
-        this.servers.get(server)?.state === "connected"
-      ) {
-        return;
-      }
+      if (this.closed || this.servers.get(server)?.state === "connected") return;
       entry.state = "retrying";
       entry.nextRetryAt = undefined;
-      const next = await this.attemptConnection(server, true);
-      if (next !== undefined) return;
+      await this.attemptConnection(server, true);
       failures += 1;
     }
   }
 
-  private async attemptConnection(
-    server: string,
-    refreshTools: boolean,
-  ): Promise<McpClient | undefined> {
+  private async attemptConnection(server: string, refreshTools: boolean): Promise<void> {
     const inFlight = this.connecting.get(server);
     if (inFlight !== undefined) return await inFlight;
     const attempt = this.trackConnectionAttempt(server, refreshTools);
     this.connecting.set(server, attempt);
-    return await attempt;
+    await attempt;
   }
 
-  private async trackConnectionAttempt(
-    server: string,
-    refreshTools: boolean,
-  ): Promise<McpClient | undefined> {
+  private async trackConnectionAttempt(server: string, refreshTools: boolean): Promise<void> {
     try {
-      return await this.connectServer(server, refreshTools);
+      await this.connectServer(server, refreshTools);
     } finally {
       this.connecting.delete(server);
     }
   }
 
-  private async connectServer(
-    server: string,
-    refreshTools: boolean,
-  ): Promise<McpClient | undefined> {
-    const entry = this.servers.get(server);
-    const spec = entry?.spec;
-    const recovery = this.recovery;
-    if (entry === undefined || spec === undefined || recovery === undefined || this.closed) {
-      return undefined;
-    }
+  private async connectServer(server: string, refreshTools: boolean): Promise<void> {
+    const entry = required(this.servers.get(server));
+    const spec = required(entry.spec);
+    const recovery = required(this.recovery);
+    if (this.closed) return;
 
     let next: McpClient;
     try {
       next = await recovery.connect(spec);
     } catch (e) {
       this.recordFailure(entry, String(e));
-      return undefined;
+      return;
     }
     if (this.closed) {
       await this.shutdownClient(next, server);
-      return undefined;
+      return;
     }
 
     let tools = entry.tools;
@@ -607,21 +547,19 @@ export class McpRegistry {
       } catch (e) {
         await this.shutdownClient(next, server);
         this.recordFailure(entry, String(e));
-        return undefined;
+        return;
       }
     }
     if (this.closed) {
       await this.shutdownClient(next, server);
-      return undefined;
+      return;
     }
     await this.adoptClient(entry, next, tools);
-    return next;
   }
 
   private recordFailure(entry: ServerLifecycle, error: string): void {
     entry.state = "unavailable";
     entry.lastError = error;
-    entry.nextRetryAt = undefined;
     shoreLog.warn(`shore: mcp server '${entry.name}' is still unavailable: ${error}`);
   }
 
@@ -634,9 +572,7 @@ export class McpRegistry {
   }
 
   private markUnavailable(server: string, error: string): void {
-    const entry = this.servers.get(server);
-    if (entry === undefined) return;
-    this.recordFailure(entry, error);
+    this.recordFailure(required(this.servers.get(server)), error);
     const clients = new Map(this.surface.clients);
     clients.delete(server);
     this.surface = { clients, tools: this.surface.tools };
@@ -693,7 +629,6 @@ export class McpRegistry {
     this.stopRecovery.abort();
     await Promise.allSettled([...this.recovering.values(), ...this.connecting.values()]);
     const clients = new Set<McpClient>();
-    for (const client of this.surface.clients.values()) clients.add(client);
     for (const entry of this.servers.values()) {
       if (entry.client !== undefined) clients.add(entry.client);
       entry.nextRetryAt = undefined;

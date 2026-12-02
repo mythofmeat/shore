@@ -154,9 +154,7 @@ export class ImageLocator {
     let sha256: string | undefined;
     try {
       sha256 = sha256Hex(readFileSync(path));
-    } catch {
-      sha256 = undefined;
-    }
+    } catch {}
     this.#hashes.set(path, sha256);
     return sha256;
   }

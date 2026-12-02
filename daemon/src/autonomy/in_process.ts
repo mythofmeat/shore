@@ -4,7 +4,6 @@ import type { LoopToolResult, TranscriptRound } from "./background_loop.ts";
 import { runIdleCompaction } from "./idle_compaction.ts";
 import { runDeepIdleArchive } from "./deep_archive.ts";
 import type { LastRequestCache } from "../cache/last_request.ts";
-import type { PostArchiveEngine } from "./post_archive.ts";
 import type { AutonomyActionResult, AutonomyExecutor, OpenedSeal, WakeHooks, WakeResult, WakeRun } from "./runner.ts";
 import { runWake } from "./wake.ts";
 import { threadAway } from "../engine/threads.ts";
@@ -129,7 +128,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
         config,
         cache: this.#deps.cache,
         rebuild: this.#deps.rebuild,
-        engine: this.#engineReloader(),
       });
     });
   }
@@ -141,7 +139,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
         config,
         cache: this.#deps.cache,
         rebuild: this.#deps.rebuild,
-        engine: this.#engineReloader(),
         ...(this.#deps.notifyCompactionComplete === undefined
           ? {}
           : { notify: this.#deps.notifyCompactionComplete }),
@@ -158,7 +155,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
       imageLimits: () => imageLimits,
       generate: async (request, phase, signal) => {
         labelAccountedCall(request, config, character, first);
-        imageLimits = imageLimitsFor(request.sdk, request.model);
         let round = 0;
         const { response, fallbacks } = await generate(request, this.#generateDeps(config), signal, {
           tools: {
@@ -216,15 +212,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
       run: async (character, effective, thread) => {
         const pass = async () => await runner.run(character, effective, thread);
         return await (this.#deps.runActivity?.(pass) ?? pass());
-      },
-    };
-  }
-
-  #engineReloader(): PostArchiveEngine {
-    return {
-      reload: async (name: string) => {
-        const engine = await this.#deps.registry.getOrCreate(name);
-        await engine.reload();
       },
     };
   }

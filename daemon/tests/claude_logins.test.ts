@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { inspectableRequest } from "../src/browser/workspace.ts";
 import * as configCommands from "../src/commands/config.ts";
 import type { ConfigContext } from "../src/commands/config.ts";
+import { CommandError } from "../src/commands/errors.ts";
 import {
-  addCredential, cancelSignIn, finishSignIn, orderCredentials, providerDetail, removeCredential, selectCredential, setCredentialLimit, startSignIn, testCredential, updateCredential,
-  type ProviderAdminContext,
+  addCredential, addProvider, cancelSignIn, finishSignIn, listProviderStatuses, orderCredentials, providerDetail, refreshedProviderDetail, removeCredential, selectCredential,
+  setCredentialLimit, startSignIn, testCredential, updateCredential, type ProviderAdminContext,
 } from "../src/commands/provider_admin.ts";
 import { updateLogin } from "../src/commands/provider_logins.ts";
 import { loadConfig } from "../src/config/loader.ts";
@@ -19,7 +20,7 @@ import { claudeAccountsRoot, type ClaudeAccount } from "../src/llm/claude_accoun
 import { startClaudeSignIn, type SignInFlow } from "../src/llm/claude_sign_in.ts";
 import { claudeAgentEnvironment } from "../src/llm/providers/claude_agent.ts";
 import { closeSignIns } from "../src/llm/sign_in.ts";
-import { outcomeOf } from "./support/outcome.ts";
+import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 afterEach(() => {
@@ -38,6 +39,7 @@ interface World {
   started: (string | undefined)[];
   closed: string[];
   signingInAs: { email: string };
+  claude: { down?: string | undefined; clears?: boolean };
 }
 
 async function world(toml: string = CONFIG, checks: Record<string, ClaudePlanCheck> = {}): Promise<World> {
@@ -56,8 +58,13 @@ async function world(toml: string = CONFIG, checks: Record<string, ClaudePlanChe
   const started: (string | undefined)[] = [];
   const closed: string[] = [];
   const signingInAs = { email: "work@example.com" };
+  const claude: { down?: string | undefined; clears?: boolean } = {};
   let flows = 0;
   const signIn = (configDir: string | undefined): Promise<SignInFlow> => {
+    if (claude.down !== undefined) {
+      if (claude.clears === true && configDir !== undefined) rmSync(configDir, { recursive: true });
+      return Promise.reject(new Error(claude.down));
+    }
     started.push(configDir);
     flows += 1;
     const state = `state-${String(flows)}`;
@@ -81,7 +88,7 @@ async function world(toml: string = CONFIG, checks: Record<string, ClaudePlanChe
     fetch: (account: ClaudeAccount) => Promise.resolve(checks[account.name] ?? { status: "ok", poll: { subscription_type: "pro", five_hour: { percent_used: 0.1, resets_at: null }, seven_day: { percent_used: 0.2, resets_at: null } } }),
     signIn,
   });
-  return { ctx: { config: session }, session, configPath, home, root: claudeAccountsRoot(home), started, closed, signingInAs };
+  return { ctx: { config: session }, session, configPath, home, root: claudeAccountsRoot(home), started, closed, signingInAs, claude };
 }
 
 function signedIn(w: World, folder: string, email: string): void {
@@ -162,6 +169,7 @@ describe("signing a login in", () => {
     await startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true });
     expect(await outcomeOf(finishSignIn(w.ctx, { provider: "claude_agent", credential: "work", code: "the-code#state-1" }))).toThrow("already the login");
     expect(existsSync(join(w.root, "work"))).toBe(false);
+    expect(readdirSync(join(w.root, ".signing-in"))).toEqual([]);
   });
 
   test("a signed-out login signs back in where it is, and shore can't be sent outside its logins folder", async () => {
@@ -203,6 +211,124 @@ describe("signing a login in", () => {
     const refusal = 'claude_agent uses only the Claude login "work", but not signed in yet. Sign it in with `shore provider claude_agent auth work --login`, or go back to choosing with `shore provider claude_agent use --auto`';
     expect(noClaudeLoginReason()).toBe(refusal);
     expect(providerDetail(w.ctx, { provider: "claude_agent" }).selection_detail).toBe(refusal);
+  });
+
+  test("a new login left unnamed is called login-1, or the first number no folder, sign-in, leftover or login already has", async () => {
+    const w = await world();
+    const unnamed = async () => (await startSignIn(w.ctx, { provider: "claude_agent", add: true })).credential;
+    expect(await unnamed()).toBe("login-1");
+    expect(await unnamed(), "login-1 is still signing in").toBe("login-2");
+    for (const credential of ["login-1", "login-2"]) cancelSignIn(w.ctx, { provider: "claude_agent", credential });
+    signedIn(w, "login-1", "one@example.com");
+    writeFileSync(join(w.root, "login-2"), "not a login");
+    mkdirSync(join(w.root, ".signing-in", "login-3"), { recursive: true });
+    expect(await unnamed()).toBe("login-4");
+  });
+
+  test("a new login's name must be free: not a login, with or without an email, nor anything else in the logins folder", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    mkdirSync(join(w.root, "fresh"));
+    writeFileSync(join(w.root, "flat"), "not a login");
+    const add = async (credential: string) => await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent", credential, add: true }));
+    expect(await add("a")).toThrow('claude_agent already has a login named "a@example.com" (a@example.com); pick another name, or sign that one in again with `shore provider claude_agent auth a@example.com --login`');
+    expect(await add("fresh")).toThrow('claude_agent already has a login named "fresh"; pick another name, or sign that one in again with `shore provider claude_agent auth fresh --login`');
+    expect(await add("flat")).toThrow(`${join(w.root, "flat")} is already there, so a new login can't use that name`);
+    expect(w.started).toEqual([]);
+  });
+
+  test("signing in an existing login needs its name, and one there isn't is refused saying how to add it", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    expect(await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent" }))).toThrow("name the login to sign in, or add a new one with `shore provider claude_agent auth --add NAME`");
+    expect(await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent", credential: "nobody" }))).toThrow('claude_agent has no login named "nobody"; add it with `shore provider claude_agent auth --add nobody`');
+    expect(w.started).toEqual([]);
+  });
+
+  test("a sign-in Claude won't start leaves nothing behind and says why", async () => {
+    const w = await world();
+    w.claude.down = "the sign-in page is down";
+    const refused = await rejectionOf(startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true }));
+    expect([refused instanceof CommandError && refused.code, (refused as Error).message]).toEqual(["provider_error", "Couldn't start signing in: the sign-in page is down"]);
+    expect(readdirSync(join(w.root, ".signing-in"))).toEqual([]);
+    expect(statSync(join(w.root, ".signing-in")).mode & 0o777).toBe(0o700);
+    w.claude.clears = true;
+    expect(await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true })), "Claude cleared the folder itself").toThrow(/^Couldn't start signing in: the sign-in page is down$/);
+    w.claude.down = undefined;
+    expect((await startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true })).url).toBe("https://claude.example/authorize?state=state-1");
+  });
+
+  test("a sign-in folder left over from before is cleared for the new sign-in, which keeps its folder to itself", async () => {
+    const w = await world();
+    mkdirSync(join(w.root, ".signing-in", "work"), { recursive: true });
+    writeFileSync(join(w.root, ".signing-in", "work", "stale.json"), "{}");
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true });
+    expect(readdirSync(join(w.root, ".signing-in", "work"))).toEqual([]);
+  });
+
+  test("stopping a sign-in says whether one was waiting, even when its folder has gone already", async () => {
+    const w = await world();
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true });
+    rmSync(join(w.root, ".signing-in", "work"), { recursive: true });
+    expect(cancelSignIn(w.ctx, { provider: "claude_agent", credential: "work" })).toEqual({ provider: "claude_agent", credential: "work", message: 'Stopped signing in "work"; nothing changed' });
+    expect(cancelSignIn(w.ctx, { provider: "claude_agent", credential: "work" })).toEqual({ provider: "claude_agent", credential: "work", message: 'No sign-in was waiting for "work"' });
+  });
+
+  test("the first login signed in takes over from the daemon's own, unless that one is signed out or another login is there already", async () => {
+    const finish = async (w: World) => {
+      await startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true });
+      return (await finishSignIn(w.ctx, { provider: "claude_agent", credential: "work", code: "the-code#state-1" })).message;
+    };
+    const first = await world();
+    expect(await finish(first)).toBe(`Signed in "work" (work@example.com, pro); claude_agent now uses the logins in ${first.root} instead of the daemon's own Claude login`);
+    const out = await world(CONFIG, { subscription: { status: "logged_out" } });
+    await testCredential(out.ctx, { provider: "claude_agent", credential: "subscription" });
+    expect(await finish(out)).toBe('Signed in "work" (work@example.com, pro)');
+    const second = await world();
+    signedIn(second, "a", "a@example.com");
+    expect(await finish(second)).toBe('Signed in "work" (work@example.com, pro)');
+  });
+
+  test("a code Claude refuses is refused in Claude's words", async () => {
+    const w = await world();
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true });
+    expect(await outcomeOf(finishSignIn(w.ctx, { provider: "claude_agent", credential: "work", code: "refused#state-1" }))).toThrow(
+      /^Claude didn't accept that code \(Request failed with status code 400\), and nothing changed\. A code works once and soon expires, so sign in again$/,
+    );
+  });
+
+  test("a new login whose folder turns up while it signs in adds nothing and clears its sign-in", async () => {
+    const w = await world();
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true });
+    mkdirSync(join(w.root, "work"));
+    expect(await outcomeOf(finishSignIn(w.ctx, { provider: "claude_agent", credential: "work", code: "the-code#state-1" })))
+      .toThrow(`${join(w.root, "work")} appeared while you were signing in, so nothing was added; pick another name`);
+    expect(readdirSync(join(w.root, ".signing-in"))).toEqual([]);
+    expect(readdirSync(join(w.root, "work"))).toEqual([]);
+  });
+
+  test("a new login whose name the config can't take goes by its email and says why", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "work", add: true });
+    const failing = spyOn(configCommands, "commitConfigEdits").mockImplementation(() => { throw new Error("the config is read-only"); });
+    let message: string;
+    try {
+      message = (await finishSignIn(w.ctx, { provider: "claude_agent", credential: "work", code: "the-code#state-1" })).message;
+    } finally { failing.mockRestore(); }
+    expect(message).toBe("Signed in \"work@example.com\" (pro); it goes by its email because shore couldn't save the name: the config is read-only");
+    expect(logins(w).map((login) => login.name)).toEqual(["a@example.com", "work@example.com"]);
+  });
+
+  test("a signed-out login signed back in keeps its name, and one whose folder is gone isn't taken for a login it shares an email with", async () => {
+    const w = await world(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "work"\n`);
+    signedIn(w, "other", "work@example.com");
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "work" });
+    expect((await finishSignIn(w.ctx, { provider: "claude_agent", credential: "work", code: "the-code#state-1" })).message).toBe('Signed in "work" (work@example.com, pro)');
+    mkdirSync(join(w.root, "expired"));
+    await startSignIn(w.ctx, { provider: "claude_agent", credential: "expired" });
+    w.signingInAs.email = "expired@example.com";
+    expect((await finishSignIn(w.ctx, { provider: "claude_agent", credential: "expired", code: "the-code#state-2" })).message).toBe('Signed in "expired" (expired@example.com, pro)');
   });
 
   test("a sign-in code stays out of the browser's request history", () => {
@@ -356,6 +482,14 @@ describe("choosing a login", () => {
     expect(off.provider.pinned).toBeNull();
   });
 
+  test("a login the config doesn't name yet is written in by its name alone when its folder goes by that name", async () => {
+    const w = await world();
+    mkdirSync(join(w.root, "fresh"), { recursive: true });
+    signedIn(w, "a", "a@example.com");
+    await updateCredential(w.ctx, { provider: "claude_agent", credential: "fresh", enabled: false });
+    expect(await readFile(w.configPath, "utf8")).toBe(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "fresh"\nenabled = false\n`);
+  });
+
   test("a renamed login takes its place by its new name among the logins at once", async () => {
     const w = await world();
     signedIn(w, "a", "a@example.com");
@@ -405,6 +539,38 @@ describe("limits", () => {
     expect(windows()).toEqual([{ window: "seven_day", label: "weekly", percent_used: 0, resets_at: null, limit: 0.5, limit_set: true, at_limit: false }]);
     observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: 0.5 }, "a@example.com");
     expect(windows()).toEqual([{ window: "seven_day", label: "weekly", percent_used: 0.5, resets_at: null, limit: 0.5, limit_set: true, at_limit: true }]);
+  });
+
+  test("setting a limit says where calls go past it: to another login with room, or nowhere when there is none or the login is the only one used", async () => {
+    const w = await world(CONFIG, { c: { status: "logged_out" } });
+    signedIn(w, "a", "a@example.com");
+    const limit = (credential: string, windows: { window: string; limit: number | null }[]) => setCredentialLimit(w.ctx, { provider: "claude_agent", credential, windows }).message;
+    const REFUSED = "; past a limit its calls are refused";
+    const MOVES = "; past a limit calls move on to a login with room, or are refused if none has any";
+    expect(limit("a@example.com", [{ window: "session", limit: 1 }])).toBe(`claude_agent login "a@example.com": session limit 100%${REFUSED}`);
+    signedIn(w, "b", "b@example.com");
+    expect(limit("a@example.com", [{ window: "weekly", limit: 0.5 }])).toBe(`claude_agent login "a@example.com": weekly limit 50%${MOVES}`);
+    mkdirSync(join(w.root, "c"));
+    await testCredential(w.ctx, { provider: "claude_agent", credential: "c" });
+    await updateCredential(w.ctx, { provider: "claude_agent", credential: "b@example.com", enabled: false });
+    expect(limit("a@example.com", [{ window: "weekly", limit: 0.6 }]), "b is disabled and c isn't signed in").toBe(`claude_agent login "a@example.com": weekly limit 60%${REFUSED}`);
+    await updateCredential(w.ctx, { provider: "claude_agent", credential: "b@example.com", enabled: true });
+    selectCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
+    expect(limit("a@example.com", [{ window: "weekly", limit: 0.7 }])).toBe(`claude_agent login "a@example.com": weekly limit 70%${REFUSED}`);
+  });
+
+  test("clearing a login's limits says so, and it is judged by its own limits, not another login's", async () => {
+    const w = await world();
+    signedIn(w, "a", "a@example.com");
+    signedIn(w, "b", "b@example.com");
+    const limit = (credential: string, windows: { window: string; limit: number | null }[]) => setCredentialLimit(w.ctx, { provider: "claude_agent", credential, windows }).message;
+    const MOVES = "; past a limit calls move on to a login with room, or are refused if none has any";
+    const NONE = "; shore moves off it near the end of a window when another login has room";
+    expect(limit("a@example.com", [{ window: "weekly", limit: 0.5 }])).toBe(`claude_agent login "a@example.com": weekly limit 50%${MOVES}`);
+    expect(limit("b@example.com", [{ window: "session", limit: 0.5 }])).toBe(`claude_agent login "b@example.com": session limit 50%${MOVES}`);
+    expect(limit("b@example.com", [{ window: "session", limit: null }])).toBe(`claude_agent login "b@example.com": no session limit of its own${NONE}`);
+    expect(limit("a@example.com", [{ window: "five_hour", limit: 0.4 }, { window: "seven_day", limit: null }])).toBe(`claude_agent login "a@example.com": session limit 40%, no weekly limit of its own${MOVES}`);
+    expect(() => limit("a@example.com", [])).toThrow("say which window to limit: session or weekly");
   });
 
   test("nonsense limits are refused, a login has no spend limit, and a key has no windows", async () => {
@@ -509,5 +675,34 @@ describe("removing a login", () => {
     expect(removed.message).toContain("daemon's own Claude login");
     expect(removed.provider.credentials.map((login) => login.name)).toEqual(["subscription"]);
     expect(() => removeCredential(w.ctx, { provider: "claude_agent", credential: "subscription" })).toThrow("leaves it alone");
+  });
+});
+
+describe("a login provider's status", () => {
+  test("a login provider uses whichever login has room, says which, and has no keys or spending of its own", async () => {
+    const w = await world("");
+    expect(addProvider(w.ctx, { name: "claude_agent" }).message).toBe("Added provider claude_agent; sign a Claude login in with `shore provider claude_agent auth --add NAME`");
+    signedIn(w, "a", "a@example.com");
+    const status = providerDetail(w.ctx, { provider: "claude_agent" });
+    expect([status.selection, status.credential_kind, status.selection_detail, status.keys]).toEqual(["room", "login", '"a@example.com" is the only Claude login', []]);
+    expect(status.credentials.map((login) => [login.name, login.kind, login.warn_on_fallback, login.limit, login.env])).toEqual([["a@example.com", "login", false, null, null]]);
+  });
+
+  test("listing providers starts a check of each login's plan, and a provider's refreshed detail waits for it", async () => {
+    const asked: string[] = [];
+    const checks = new Proxy({}, { get: (_target, name) => { asked.push(String(name)); return undefined; } });
+    const w = await world(CONFIG, checks);
+    signedIn(w, "a", "a@example.com");
+    expect(providerDetail(w.ctx, { provider: "claude_agent" }).credentials.map((login) => login.plan)).toEqual([undefined]);
+    listProviderStatuses(w.ctx);
+    expect(asked).toEqual(["a@example.com"]);
+    const other = await world(CONFIG);
+    signedIn(other, "b", "b@example.com");
+    expect((await refreshedProviderDetail(other.ctx, { provider: "claude_agent" })).credentials.map((login) => [login.name, login.plan])).toEqual([["b@example.com", "pro"]]);
+  });
+
+  test("logins are managed only on the provider that holds their settings", async () => {
+    const w = await world(`${CONFIG}\n[providers.work]\nsdk = "claude_agent"\n`);
+    expect(await outcomeOf(Promise.resolve().then(() => startSignIn(w.ctx, { provider: "work", add: true })))).toThrow("Claude logins are managed on claude_agent, which holds their settings; use `shore provider claude_agent auth`");
   });
 });

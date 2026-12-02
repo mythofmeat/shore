@@ -5,7 +5,6 @@ import type { DraftContent } from "../../src/browser/drafts.ts";
 import { useApp } from "./app.ts";
 import { HISTORY, replace } from "./daemon.ts";
 import { acting, click, mount, type } from "./dom.ts";
-import { untilAsync } from "../support/until.ts";
 
 const app = useApp();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
@@ -55,7 +54,7 @@ async function composer({ over = {}, mobile = false, draft }: { over?: Partial<C
   const { Composer } = await import("../../src/browser/chat/Composer.tsx");
   const element = (state: ChromeSnapshot, phone = mobile) => <Composer state={state} character="ada" mobile={phone} />;
   const view = await mount(element(await chrome(over)));
-  await settle(20);
+  await until(() => view.host.querySelector<HTMLButtonElement>("[aria-label='Attach image']")?.disabled === false, "the draft loading");
   const box = () => view.host.querySelector<HTMLTextAreaElement>("textarea");
   return {
     ...view,
@@ -78,13 +77,22 @@ async function composer({ over = {}, mobile = false, draft }: { over?: Partial<C
 }
 
 const messages = (since: number) => app.sent(since).filter((request) => request["type"] === "message");
-const until = (holds: () => boolean, what: string) => untilAsync(async () => { await settle(); return holds(); }, what, 3000);
-const sentAfter = async (since: number, count = 1) => {
-  await until(() => messages(since).length >= count, `${String(count)} message(s) going`);
+
+async function until(holds: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  const deadline = performance.now() + 10_000;
+  while (!(await holds())) {
+    if (performance.now() > deadline) throw new Error(`${what} never happened`);
+    await settle(2);
+  }
+}
+
+async function outgoing(since: number, count = 1): Promise<Record<string, unknown>[]> {
+  await until(() => messages(since).length >= count, "the message going out");
   return messages(since);
-};
+}
 
 async function finish(rid: unknown, outcome: string, extra: Record<string, unknown> = {}) {
+  if (typeof rid !== "string") throw new Error("there is no request to finish");
   await acting(async () => { app.socket().receive({ type: "request_finished", rid, outcome, ...extra }); await Bun.sleep(10); });
 }
 
@@ -135,7 +143,7 @@ test("what is typed is kept as the draft and comes back with the box, and a draf
   await view.unmount();
   const { Composer } = await import("../../src/browser/chat/Composer.tsx");
   const again = await mount(<Composer state={await chrome()} character="ada" mobile={false} />);
-  await settle(20);
+  await until(() => again.host.querySelector("textarea")?.disabled === false, "the draft loading");
   expect(again.host.querySelector("textarea")?.value).toBe("Kept for later");
   await again.unmount();
 
@@ -146,7 +154,7 @@ test("what is typed is kept as the draft and comes back with the box, and a draf
   await acting(() => { app.state().workspace.dismissError(); });
   const since = app.socket().sent.length;
   await failing.press("Enter");
-  expect((await sentAfter(since)).map((request) => request["text"]), "what the box shows still goes").toEqual(["Not kept"]);
+  expect((await outgoing(since)).map((request) => request["text"]), "what the box shows still goes").toEqual(["Not kept"]);
 });
 
 test("a draft changed elsewhere shows in the box, and says it isn't kept only once it is done trying", async () => {
@@ -161,7 +169,7 @@ test("a draft changed elsewhere shows in the box, and says it isn't kept only on
   expect([view.box()?.value, view.status()]).toEqual(["From another tab", ""]);
   const since = app.socket().sent.length;
   await view.press("Enter");
-  expect((await sentAfter(since)).map((request) => request["text"]), "the box sends what it shows").toEqual(["From another tab"]);
+  expect((await outgoing(since)).map((request) => request["text"]), "the box sends what it shows").toEqual(["From another tab"]);
   await finish(messages(since)[0]?.["rid"], "completed");
 
   const state = (unsaved: boolean, saving: boolean) => {
@@ -294,15 +302,19 @@ test("pictures are attached from the button, a paste or a drop, shown with a way
   expect(picked).toBe(1);
   let chosen = "";
   Object.defineProperty(input, "value", { configurable: true, get: () => chosen, set: (next: string) => { chosen = next; } });
+  const shown = () => [...view.host.querySelectorAll(".attachment img")].map((image) => [image.getAttribute("alt"), image.getAttribute("src")]);
+  const taken = async (work: () => void) => {
+    const before = [shown().length, view.toasts().length].join();
+    await acting(work);
+    await until(() => [shown().length, view.toasts().length].join() !== before, "the pictures being taken or refused");
+  };
   const choose = async (files: File[]) => {
     Object.defineProperty(input, "files", { configurable: true, get: () => files });
     chosen = files.length === 0 ? "" : `C:\\fakepath\\${files[0]?.name ?? ""}`;
-    await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
-    await settle(20);
+    if (files.length === 0) await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    else await taken(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
   };
   await choose([picture("one.png"), picture("two.gif", "image/gif")]);
-  await until(() => view.host.querySelectorAll(".attachment img").length === 2, "both pictures showing");
-  const shown = () => [...view.host.querySelectorAll(".attachment img")].map((image) => [image.getAttribute("alt"), image.getAttribute("src")]);
   expect(shown()).toEqual([["one.png", "data:image/png;base64,QUFB"], ["two.gif", "data:image/gif;base64,QUFB"]]);
   expect([input?.value, view.send()?.disabled], "the same picture can be chosen again").toEqual(["", false]);
   const remove = view.host.querySelector<HTMLButtonElement>("[aria-label='Remove one.png']");
@@ -320,33 +332,30 @@ test("pictures are attached from the button, a paste or a drop, shown with a way
   await choose([picture("huge.png", "image/png", 5 * 1024 * 1024 + 1)]);
   await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("note.txt", "text/plain") : picture(`${String(index)}.png`)));
   await choose([picture(`${"x".repeat(300)}.png`)]);
-  await until(() => view.toasts().length >= 4, "each refusal said");
   expect(view.toasts(), "too many is said before any is read").toEqual([["Choose PNG, JPEG, WebP or GIF images", "error"], ["Choose images no larger than 5 MiB", "error"], ["Attach at most 16 images", "error"], ["Image filename or media type is too long", "error"]]);
   expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
   await choose(Array.from({ length: 15 }, (_, index) => picture(`${String(index)}.png`)));
-  await until(() => shown().length === 16, "sixteen pictures showing");
   expect(shown().length, "sixteen is allowed").toBe(16);
 
   const paste = async (files: File[]) => {
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", { value: { files } });
-    await acting(() => { view.box()?.dispatchEvent(event); });
-    await settle(20);
+    if (files.some((file) => file.type.startsWith("image/"))) await taken(() => { view.box()?.dispatchEvent(event); });
+    else await acting(() => { view.box()?.dispatchEvent(event); });
     return event.defaultPrevented;
   };
   await acting(async () => { await view.store.save({ text: "", images: [] }); });
   await settle();
   expect(await paste([picture("note.txt", "text/plain")])).toBe(false);
   expect(await paste([picture("pasted.webp", "image/webp"), picture("note.txt", "text/plain")])).toBe(true);
-  await until(() => shown().length === 1, "the pasted picture showing");
   expect(shown().map(([alt]) => alt)).toEqual(["pasted.webp"]);
 
   const zone = view.host.querySelector(".composer");
   const drag = async (name: string, files: string[]) => {
     const event = new Event(name, { bubbles: true, cancelable: true });
     Object.defineProperty(event, "dataTransfer", { value: { types: files, files: files.length === 0 ? [] : [picture("dropped.jpg", "image/jpeg")] } });
-    await acting(() => { zone?.dispatchEvent(event); });
-    await settle(20);
+    if (name === "drop") await taken(() => { zone?.dispatchEvent(event); });
+    else await acting(() => { zone?.dispatchEvent(event); });
     return event.defaultPrevented;
   };
   expect([await drag("dragover", ["text/plain"]), zone?.className]).toEqual([false, "composer "]);
@@ -355,19 +364,21 @@ test("pictures are attached from the button, a paste or a drop, shown with a way
   expect(zone?.className).toBe("composer ");
   await drag("dragover", ["Files"]);
   expect([await drag("drop", ["Files"]), zone?.className]).toEqual([true, "composer "]);
-  await until(() => shown().length === 2, "the dropped picture showing");
   expect(shown().map(([alt]) => alt)).toEqual(["pasted.webp", "dropped.jpg"]);
 });
 
-test("a picture whose bytes can't be read says so", async () => {
+test("a picture whose bytes can't be read says so, and one too big is refused by its size before its bytes are read", async () => {
   const view = await composer();
   const reader = spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (this: FileReader) { queueMicrotask(() => { this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>); }); });
   app.restores.push(() => { reader.mockRestore(); });
   const input = view.host.querySelector<HTMLInputElement>("input[type=file]");
-  Object.defineProperty(input, "files", { configurable: true, get: () => [picture("broken.png")] });
-  await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
-  await settle(20);
-  expect(view.toasts()).toEqual([["Couldn’t read the image", "error"]]);
+  for (const [name, size] of [["broken.png", 3], ["huge.png", 5 * 1024 * 1024 + 1], ["largest.png", 5 * 1024 * 1024]] as const) {
+    const told = view.toasts().length;
+    Object.defineProperty(input, "files", { configurable: true, get: () => [picture(name, "image/png", size)] });
+    await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await until(() => view.toasts().length > told, "the failure being said");
+  }
+  expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Couldn’t read the image", "error"], ["Choose images no larger than 5 MiB", "error"], ["Couldn’t read the image", "error"]], 2]);
 });
 
 test("while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a helper's or a finished stream doesn't count", async () => {
@@ -404,7 +415,7 @@ test("a message sent from this tab shows Stop until the daemon is done with it",
   await view.type("Tell me");
   const since = app.socket().sent.length;
   await view.press("Enter");
-  const [sent] = await sentAfter(since);
+  const [sent] = await outgoing(since);
   expect([view.stop()?.textContent, view.box()?.value]).toEqual(["Stop", ""]);
   await finish(sent?.["rid"], "completed");
   expect([view.stop(), view.send() !== null]).toEqual([null, true]);
@@ -447,7 +458,7 @@ test("the response keys wait for an answer to step through and for the reply to 
   await frame({ type: "stream_end", metadata: META, rid: "r_live", content: "", is_final: true });
   app.answer((request) => { if (request["name"] === "alt") throw new Error("That response is gone"); return undefined; });
   expect(await view.press("ArrowLeft")).toBe(true);
-  await settle(10);
+  await until(() => view.toasts().length > 0, "the failure being said");
   expect(view.toasts()).toEqual([["That response is gone", "error"]]);
 });
 
@@ -509,7 +520,7 @@ test("Enter sends unless Shift or Alt is held, Ctrl or Command and Enter always 
     await view.type("Line");
     const since = app.socket().sent.length;
     const prevented = await view.press(key, init);
-    const sent = prevented ? await sentAfter(since) : messages(since);
+    const sent = prevented ? await outgoing(since) : messages(since);
     for (const request of sent) await finish(request["rid"], "completed");
     return [prevented, sent.length];
   };
@@ -530,8 +541,7 @@ test("a message goes with its words and pictures, streamed unless streaming is o
   app.restores.push(() => { closed.mockRestore(); });
   const since = app.socket().sent.length;
   await click(view.send());
-  await settle(10);
-  const [sent] = await sentAfter(since);
+  const [sent] = await outgoing(since);
   expect(sent).toMatchObject({ type: "message", text: "Look at this", image_data: [PICTURE], stream: true });
   expect([view.box()?.value, view.host.querySelectorAll(".attachment").length, closed.mock.calls.length]).toEqual(["", 0, 1]);
   await finish(sent?.["rid"], "completed");
@@ -541,7 +551,7 @@ test("a message goes with its words and pictures, streamed unless streaming is o
   await view.type("Quietly");
   const later = app.socket().sent.length;
   await view.press("Enter");
-  expect((await sentAfter(later)).map((request) => [request["text"], request["stream"]])).toEqual([["Quietly", false]]);
+  expect((await outgoing(later)).map((request) => [request["text"], request["stream"]])).toEqual([["Quietly", false]]);
 });
 
 test("nothing is sent from an empty box, while a reply is on its way, or away from the daemon", async () => {
@@ -579,7 +589,7 @@ test("a message isn't sent once the thread it was written in is no longer the op
     replace(app.restores, workspace, "getSnapshot", () => ({ ...snapshot(), thread: "elsewhere" }));
   });
   await view.press("Enter");
-  await until(() => view.toasts().length === 2, "the second refusal said");
+  await until(() => view.toasts().length === 2 && view.box()?.value === "For the story", "the draft coming back");
   expect([messages(since), view.toasts().at(-1), view.box()?.value]).toEqual([[], ["The thread changed before sending. Your draft was kept.", "error"], "For the story"]);
 });
 
@@ -624,13 +634,13 @@ test("a message is sent once however fast the keys come, and the next one after 
     for (let count = 0; count < 2; count += 1) view.box()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   });
   await acting(async () => { for (const release of waiting.splice(0)) release(); await Bun.sleep(10); });
-  const sent = await sentAfter(since);
+  const sent = await outgoing(since);
   expect(sent.map((request) => request["text"])).toEqual(["Once"]);
   await finish(sent[0]?.["rid"], "completed");
   Reflect.deleteProperty(store, "send");
   await view.type("Twice");
   await view.press("Enter");
-  expect((await sentAfter(since, 2)).map((request) => request["text"])).toEqual(["Once", "Twice"]);
+  expect((await outgoing(since, 2)).map((request) => request["text"])).toEqual(["Once", "Twice"]);
 });
 
 test("a picture too big to send is refused before anything goes", async () => {
@@ -645,22 +655,22 @@ test("once the daemon took a message, a failed reply says so and the draft stays
   for (const [error, said] of [[{ code: "internal_error", message: "The model refused" }, "The model refused"], [undefined, "The reply failed."]] as const) {
     await view.type("Taken");
     const since = app.socket().sent.length;
-    const before = view.toasts().length;
     await view.press("Enter");
-    const rid = (await sentAfter(since))[0]?.["rid"];
+    const rid = (await outgoing(since))[0]?.["rid"];
+    const before = view.toasts().length;
     await frame({ type: "request_accepted", rid });
-    await settle(10);
-    expect(await leftover(rid), "it isn't kept to send again once taken").toEqual([]);
+    await until(async () => (await leftover(rid)).length === 0, "the taken message being let go");
     await finish(rid, "failed", error === undefined ? {} : { error });
-    await until(() => view.toasts().length > before, "the failed reply said");
+    await until(() => view.toasts().length > before, "the failure being said");
     expect([view.toasts().at(-1), view.box()?.value]).toEqual([[said, "error"], ""]);
   }
   await view.type("Finished");
   const since = app.socket().sent.length;
   await view.press("Enter");
-  const [last] = await sentAfter(since);
-  await frame({ type: "request_accepted", rid: last?.["rid"] });
-  await finish(last?.["rid"], "completed");
+  const rid = (await outgoing(since))[0]?.["rid"];
+  await frame({ type: "request_accepted", rid });
+  await finish(rid, "completed");
+  await until(() => view.stop() === null, "the reply being done");
   expect(view.toasts().length).toBe(2);
 });
 
@@ -677,9 +687,10 @@ test("a message the daemon never took comes back to the box, saying why unless i
     await view.type(`Sent ${outcome}`);
     const since = app.socket().sent.length;
     await view.press("Enter");
+    const rid = (await outgoing(since))[0]?.["rid"];
     expect(view.box()?.value).toBe("");
-    await finish((await sentAfter(since))[0]?.["rid"], outcome, extra);
-    await settle(20);
+    await finish(rid, outcome, extra);
+    await until(() => view.box()?.value === `Sent ${outcome}` && view.toasts().length === before + (said === undefined ? 0 : 1), "the draft coming back");
     expect([view.box()?.value, view.toasts().slice(before).at(0)]).toEqual([`Sent ${outcome}`, said]);
   }
 
@@ -687,10 +698,11 @@ test("a message the daemon never took comes back to the box, saying why unless i
   await view.type("Taken back elsewhere");
   const since = app.socket().sent.length;
   await view.press("Enter");
-  const rid = (await sentAfter(since))[0]?.["rid"];
+  const rid = (await outgoing(since))[0]?.["rid"];
+  const told = view.toasts().length;
   await acting(async () => { await forgetSending(String(rid)); });
   await finish(rid, "failed", {});
-  await settle(20);
+  await until(() => view.toasts().length > told, "the failure being said");
   expect(view.box()?.value, "a message already put back somewhere else doesn't come back twice").toBe("");
 });
 
@@ -703,13 +715,13 @@ test("a message cut off by the connection is left for the page to recover, and o
   replace(app.restores, conversation, "submit", (name: "message" | "regen", values: Record<string, unknown>, options: { rid?: string }) => Promise.reject(new InterruptedRequestError(options.rid ?? "")));
   await view.type("Cut off");
   await view.press("Enter");
-  await untilAsync(async () => { await settle(); return (await unclaimedSending()).length > 0; }, "the cut-off message left to recover", 3000);
+  await until(async () => (await unclaimedSending()).length > 0, "the cut-off message being left for the page");
   expect([view.box()?.value, view.toasts(), (await unclaimedSending()).map((row) => row.text)]).toEqual(["", [], ["Cut off"]]);
 
   replace(app.restores, conversation, "submit", () => Promise.reject(new Error("The socket closed")));
   await view.type("Not gone");
   await view.press("Enter");
-  await until(() => view.toasts().length > 0, "the socket's failure said");
+  await until(() => view.toasts().length > 0, "the failure being said");
   expect([view.box()?.value, view.toasts()]).toEqual(["Not gone", [["The socket closed", "error"]]]);
 
   replace(app.restores, conversation, "submit", (name: "message" | "regen", values: Record<string, unknown>, options: { rid?: string; accepted?: () => void }) => {
@@ -719,8 +731,9 @@ test("a message cut off by the connection is left for the page to recover, and o
   });
   const since = app.socket().sent.length;
   await view.press("Enter");
-  const rid = (await sentAfter(since))[0]?.["rid"];
+  const rid = (await outgoing(since))[0]?.["rid"];
   await finish(rid, "completed");
+  await until(() => view.stop() === null, "the reply being done");
   expect([view.box()?.value, view.toasts().length]).toEqual(["", 1]);
 });
 
@@ -731,18 +744,19 @@ test("a message whose draft couldn't be put aside still goes, and comes back fro
   await view.type("Unkept");
   const since = app.socket().sent.length;
   await view.press("Enter");
-  expect([(await sentAfter(since)).map((request) => request["text"]), view.status(), app.state().workspace.getSnapshot().error]).toEqual([["Unkept"], "Draft not saved in this browser", "Storage is full"]);
+  expect([(await outgoing(since)).map((request) => request["text"]), view.status(), app.state().workspace.getSnapshot().error]).toEqual([["Unkept"], "Draft not saved in this browser", "Storage is full"]);
   await acting(() => { app.state().workspace.dismissError(); });
   await finish(messages(since)[0]?.["rid"], "failed", { error: { code: "internal_error", message: "No" } });
-  await settle(20);
+  await until(() => view.box()?.value === "Unkept", "the draft coming back");
   expect(view.box()?.value).toBe("Unkept");
 
   replace(app.restores, store, "restore", () => Promise.reject(new Error("Can't put it back")));
   Reflect.deleteProperty(store, "send");
   const again = app.socket().sent.length;
   await view.press("Enter");
-  await finish((await sentAfter(again))[0]?.["rid"], "failed", { error: { code: "internal_error", message: "Refused" } });
-  await settle(20);
+  const told = view.toasts().length;
+  await finish((await outgoing(again))[0]?.["rid"], "failed", { error: { code: "internal_error", message: "Refused" } });
+  await until(() => view.toasts().length > told, "the failure being said");
   expect([view.toasts().at(-1), app.state().workspace.getSnapshot().error]).toEqual([["Refused", "error"], "Can't put it back"]);
   await acting(() => { app.state().workspace.dismissError(); });
 });

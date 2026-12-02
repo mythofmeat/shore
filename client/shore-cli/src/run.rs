@@ -521,8 +521,6 @@ pub(crate) fn catalog_render(name: &str) -> Option<fn(&serde_json::Value)> {
         | "finish_sign_in" => Some(output::catalog::print_provider_changed),
         "remove_provider" => Some(output::catalog::print_provider_removed),
         "test_credential" => Some(output::catalog::print_credential_tested),
-        "start_sign_in" => Some(output::catalog::print_sign_in_started),
-        "cancel_sign_in" => Some(output::catalog::print_sign_in_cancelled),
         _ => None,
     }
 }
@@ -1668,7 +1666,7 @@ pub(crate) async fn print_version(
     cli_out!("shore {}", env!("CARGO_PKG_VERSION"));
     let addr = match requested_addr {
         Some(addr) => ServerAddr(addr),
-        None => match shore_common::swp_client::discover_or_default(None) {
+        None => match shore_common::swp_client::discover_or_default() {
             Ok(addr) => addr,
             Err(e) => {
                 cli_out!("daemon: not found ({e})");
@@ -1700,7 +1698,7 @@ fn resolve_addr(cli: &Cli) -> Result<ServerAddr, shore_common::swp_client::Clien
     if let Some(addr) = &cli.addr {
         return Ok(ServerAddr(addr.clone()));
     }
-    shore_common::swp_client::discover_or_default(None)
+    shore_common::swp_client::discover_or_default()
 }
 
 async fn recv_streaming_response(
@@ -2044,6 +2042,68 @@ mod tests {
         let failed = super::edit_text_with("printf 'half done' > \"$1\"; false", "the original")
             .expect("no hard failure");
         assert_eq!(failed, "", "a failed editor's file is not read");
+    }
+
+    #[test]
+    fn an_editor_that_leaves_the_file_alone_gives_back_the_text_it_was_seeded_with() {
+        assert_eq!(
+            super::edit_text_with("true", "the original\n\n").expect("the editor ran"),
+            "the original"
+        );
+    }
+
+    #[test]
+    fn an_editor_that_is_not_installed_is_an_error_and_not_an_empty_text() {
+        assert!(super::edit_text_with("no-such-editor-for-shore", "the original").is_err());
+    }
+
+    #[test]
+    fn the_editor_is_visual_then_editor_then_vi_skipping_blank_ones() {
+        let editor = |visual: Option<&str>, editor: Option<&str>| {
+            super::resolve_editor(visual.map(str::to_owned), editor.map(str::to_owned))
+        };
+        assert_eq!(editor(Some(" code -w "), Some("nano")), "code -w");
+        assert_eq!(editor(Some("  "), Some(" nano ")), "nano");
+        assert_eq!(editor(None, None), "vi");
+    }
+
+    #[test]
+    fn the_text_of_a_message_is_its_text_blocks_or_else_its_content() {
+        let text = |data: serde_json::Value| super::message_text(&data);
+        assert_eq!(
+            text(
+                serde_json::json!({ "content": "the summary", "content_blocks": [
+                { "type": "text", "text": "one" },
+                { "type": "thinking", "thinking": "hm" },
+                { "type": "text", "text": "two" },
+            ] })
+            ),
+            "one\ntwo"
+        );
+        assert_eq!(
+            text(
+                serde_json::json!({ "content": "the summary", "content_blocks": [{ "type": "thinking", "thinking": "hm" }] })
+            ),
+            "the summary"
+        );
+        assert_eq!(
+            text(serde_json::json!({ "content": "the summary", "content_blocks": [] })),
+            "the summary"
+        );
+        assert_eq!(text(serde_json::json!({ "content_blocks": [] })), "");
+    }
+
+    #[test]
+    fn one_setting_left_at_its_default_is_left_out_of_the_toml_and_a_changed_one_is_kept() {
+        let toml = |value: &str| {
+            super::render_config_toml(
+                &serde_json::json!({ "key": "chat.model", "config": value, "defaults": "opus" }),
+                false,
+            )
+            .expect("a TOML rendering")
+        };
+        assert_eq!(toml("haiku"), "\"chat.model\" = \"haiku\"\n");
+        assert_eq!(toml("opus"), "[\"chat.model\"]\n");
     }
 
     #[test]

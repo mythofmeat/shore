@@ -91,15 +91,14 @@ function walk(prefix: string, info: ConfigTypeInfo, live: LiveInstances, out: Sc
 
   if (info.kind === "table") {
     const shape = info.table?.();
-    if (shape === undefined) return;
-    for (const [field, child] of Object.entries(shape.fields)) {
+    const fields = shape?.fields ?? {};
+    for (const [field, child] of Object.entries(fields)) {
       walk(`${key}.${field}`, child, live, out);
     }
-    if (shape.others === undefined) return;
-    for (const instance of new Set(["<name>", ...live.instancesAt(key).filter((name) => !(name in shape.fields))])) {
+    if (shape?.others === undefined) return;
+    for (const instance of new Set(["<name>", ...live.instancesAt(key).filter((name) => !(name in fields))])) {
       walk(`${key}.${formatConfigPath([instance])}`, shape.others.item, live, out);
     }
-    return;
   }
 
   if (info.kind === "map" && info.item !== undefined) {
@@ -201,9 +200,8 @@ const IMAGE_SECTIONS: Record<string, string> = {
 function describeImageOption(path: readonly string[]): string | undefined {
   const leaf = path.at(-1) ?? "";
   const description = IMAGE_DESCRIPTIONS[leaf];
-  if (path.length === 2 || description === undefined) return description;
   const section = IMAGE_SECTIONS[path[1] ?? ""];
-  return section === undefined || leaf === "tell_model" || leaf === "allow_original" ? description : `${description} Overrides images.${leaf} for ${section}.`;
+  return section === undefined || description === undefined || leaf === "tell_model" || leaf === "allow_original" ? description : `${description} Overrides images.${leaf} for ${section}.`;
 }
 
 const USER_DESCRIPTIONS: Record<string, string> = {

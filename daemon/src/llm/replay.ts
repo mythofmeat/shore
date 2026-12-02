@@ -102,7 +102,6 @@ interface DropRules {
 
 function thinkingDropReason(msg: WireMessage, rules: DropRules): keyof ThinkingDrops | undefined {
   const thinking = msg.content.filter(isThinkingBlock);
-  if (thinking.length === 0) return undefined;
   if (rules.stripPrior && msg.role === "assistant") return "strippedByPolicy";
 
   const portable = thinking.every((block) =>

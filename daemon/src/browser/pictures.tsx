@@ -53,7 +53,7 @@ export function FullPicture({ source, caption }: { source: string; caption: stri
   </div>;
 }
 
-function NamedPicture({ name, title, video = false }: { name: string; title: string; video?: boolean }) {
+function NamedPicture({ name, title, video }: { name: string; title: string; video: boolean }) {
   return <span className="picture-name" title={title}><Icon name={video ? "video" : "image"} size={14} /><span>{name}</span></span>;
 }
 

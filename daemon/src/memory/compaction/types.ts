@@ -1,10 +1,7 @@
 export interface ConversationMessage {
   role: string;
-  content: string;
-  timestamp: string;
   isToolResultOnly: boolean;
   isAutonomous: boolean;
-  version?: string;
 }
 
 export interface CompactionOutcome {

@@ -464,6 +464,29 @@ test("the daily sweep's timer doesn't keep the daemon alive, and stopping releas
   }
 });
 
+test("wake events are kept for thirty days to the second, and the sweep comes round once a day", async () => {
+  const data = dataDir();
+  const thirtyDays = 30 * 24 * 3_600_000;
+  withStorage(data, (db) => {
+    insertEvent(db, { character: "ada", kind: "wake", timestamp: new Date(NOW - thirtyDays).toISOString(), content: "thirty days old" });
+    insertEvent(db, { character: "ada", kind: "wake", timestamp: new Date(NOW - thirtyDays - 500).toISOString(), content: "just older" });
+  });
+  expect((await pruneDiagnostics(data, NOW)).wakeEvents).toBe(1);
+  expect(readEvents(data, "ada", "wake")).toEqual(["thirty days old"]);
+
+  const set = spyOn(globalThis, "setInterval");
+  try {
+    const before = set.mock.calls.length;
+    const gate = new SnapshotGate();
+    const sweeping = startDiagnosticRetention(dataDir(), gate);
+    expect(set.mock.calls.slice(before).map((call) => call[1])).toEqual([24 * 3_600_000]);
+    await sweeping.stop();
+    await gate.withSnapshot(async () => {});
+  } finally {
+    set.mockRestore();
+  }
+});
+
 const start = Date.parse("2026-09-10T12:00:00Z");
 const DAY = 24 * 3_600_000;
 const record = (sessionId: string, parent?: string): SessionRecord => ({

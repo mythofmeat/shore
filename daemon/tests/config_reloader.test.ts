@@ -26,7 +26,16 @@ async function daemonConfig(): Promise<{ configDir: string; configPath: string; 
   return { configDir, configPath, reload: async () => { await configReloader(assembly)(["changed"]); }, emitted };
 }
 
-test("a config that won't load keeps the running one, warns once, and goes no further", async () => {
+function loadFailure(configPath: string): string {
+  try {
+    loadConfig(configPath, { onWarn: () => {} });
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+  return "it loaded";
+}
+
+test("a config that won't load keeps the running one, warns once with the error's own message, and goes no further", async () => {
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
     const { configPath, reload, emitted } = await daemonConfig();
@@ -34,6 +43,7 @@ test("a config that won't load keeps the running one, warns once, and goes no fu
     await reload();
     expect(emitted).toHaveLength(1);
     expect(emitted[0]).toMatchObject({ type: "config_warning", path: configPath });
+    expect(emitted[0]?.type === "config_warning" && emitted[0].message).toBe(loadFailure(configPath));
     expect(emitted[0]).not.toHaveProperty("character");
     expect(warned.mock.calls.map(([line]) => String(line).split(" — ")[0])).toEqual(["shore: config hot reload failed, keeping the running config"]);
   } finally {

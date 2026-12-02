@@ -8,7 +8,7 @@ import { required } from "../src/util/required.ts";
 import { noisePng } from "./support/test_images.ts";
 import { capRequestImages, countImageBlocks, MAX_REQUEST_IMAGES, REQUEST_IMAGE_DROP_STEP } from "../src/llm/image_support";
 import { type WireMessage } from "../src/llm/types";
-import { HIGH_RESOLUTION_IMAGE_TIER, STANDARD_IMAGE_TIER, fitLongEdge, imageTokens, sizeForTier, visualTokens } from "../src/llm/image_tokens.ts";
+import { HIGH_RESOLUTION_IMAGE_TIER, STANDARD_IMAGE_TIER, fitLongEdge, imageTierForModel, imageTokens, reducedSize, sizeForTier, visualTokens } from "../src/llm/image_tokens.ts";
 import { Texts } from "../src/texts/texts.ts";
 
 type ImageBlock = Extract<ContentBlock, { type: "image" }>;
@@ -101,6 +101,27 @@ describe("Anthropic's resize rule, and the costs its vision guide lists", () => 
     expect(sizeForTier(size(100, 50), { maxEdge: 27, maxTokens: 10 })).toEqual(size(1, 1));
   });
 
+  test("an image right at a tier's edge or its token ceiling is kept as it is, and a thin one past the edge is not", () => {
+    expect(sizeForTier(size(100, 1568), STANDARD_IMAGE_TIER)).toEqual(size(100, 1568));
+    expect(sizeForTier(size(1568, 784), STANDARD_IMAGE_TIER)).toEqual(size(1568, 784));
+    expect(sizeForTier(size(1568, 1568), { maxEdge: 1568, maxTokens: 56 * 56 })).toEqual(size(1568, 1568));
+    expect(sizeForTier(size(100, 2000), STANDARD_IMAGE_TIER)).toEqual(size(78, 1568));
+  });
+
+  test("a side one patch past a tier's edge is brought back to the edge: 1568 pixels for the standard tier, 2576 for high resolution", () => {
+    expect(sizeForTier(size(1596, 100), STANDARD_IMAGE_TIER)).toEqual(size(1568, 98));
+    expect(sizeForTier(size(2604, 100), HIGH_RESOLUTION_IMAGE_TIER)).toEqual(size(2576, 99));
+  });
+
+  test("a side that comes out at exactly half a pixel rounds to its even neighbour", () => {
+    expect(sizeForTier(size(1920, 1000), STANDARD_IMAGE_TIER)).toEqual(size(1512, 788));
+  });
+
+  test("a token budget in the settings shrinks a picture to fit it, down to a single patch", () => {
+    expect(reducedSize(size(100, 100), settings({ max_tokens: 1 }))).toEqual(size(28, 28));
+    expect(reducedSize(size(100, 100), settings({ max_tokens: 0 }))).toEqual(size(100, 100));
+  });
+
   test("the long edge is brought down to the limit, never up, and no side goes below a pixel", () => {
     expect(fitLongEdge(size(4000, 3000), 2000)).toEqual(size(2000, 1500));
     expect(fitLongEdge(size(3000, 4000), 2000)).toEqual(size(1500, 2000));
@@ -124,5 +145,23 @@ describe("fitting a long edge", () => {
     expect(fitLongEdge({ width: 1, height: 10_000 }, 1000)).toEqual({ width: 1, height: 1000 });
     expect(fitLongEdge({ width: 30_000, height: 2 }, 1000)).toEqual({ width: 1000, height: 1 });
     expect(fitLongEdge({ width: 400, height: 300 }, 1000)).toEqual({ width: 400, height: 300 });
+  });
+});
+
+describe("which tier a model reads pictures at", () => {
+  test("Claude 4.7 and later, by either naming, read at high resolution", () => {
+    for (const model of ["claude-opus-4-7", "claude-sonnet-4.8", "CLAUDE-OPUS-5", "claude-fable-5-5", "claude-mythos-6", "claude-4-7-opus"]) {
+      expect(imageTierForModel(model)).toBe(HIGH_RESOLUTION_IMAGE_TIER);
+    }
+  });
+
+  test("earlier Claude models read at the standard tier", () => {
+    for (const model of ["claude-opus-4-6", "claude-opus-4-20250514", "claude-haiku-4", "claude-3-7-sonnet-20250219", "claude-3-5-haiku"]) {
+      expect(imageTierForModel(model)).toBe(STANDARD_IMAGE_TIER);
+    }
+  });
+
+  test("a model that isn't Claude is taken to read at high resolution", () => {
+    expect(imageTierForModel("gpt-5")).toBe(HIGH_RESOLUTION_IMAGE_TIER);
   });
 });

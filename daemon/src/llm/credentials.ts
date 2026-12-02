@@ -35,21 +35,17 @@ export function classifyCredentialFailure(
       return "missing_key";
     case "http_status":
       return classifyHttp(error.status, error.body);
+    case "budget_blocked":
+      return error.credential === undefined ? "not_credential_failure" : "budget_exhausted";
     case "incomplete_stream":
     case "stream_errored":
-      return "not_credential_failure";
     case "transport":
     case "serialize":
     case "deserialize":
     case "provider":
-      return "not_credential_failure";
-    case "budget_blocked":
-      return error.credential === undefined ? "not_credential_failure" : "budget_exhausted";
     case "launch_failed":
     case "aborted":
       return "not_credential_failure";
-    default:
-      return "unknown";
   }
 }
 
@@ -67,13 +63,11 @@ function classifyHttp(status: number, body: string): CredentialFailureKind {
     case 429:
       if (mentionsBudget(bodyLc)) return "budget_exhausted";
       if (mentionsQuota(bodyLc)) return "quota_exhausted";
-      if (mentionsCredentialRateLimit(bodyLc)) return "rate_limited_credential";
-      return "not_credential_failure";
+      return mentionsCredentialRateLimit(bodyLc) ? "rate_limited_credential" : "not_credential_failure";
 
     case 400:
       if (mentionsInvalidCredential(bodyLc)) return "invalid_key";
-      if (mentionsQuota(bodyLc)) return "quota_exhausted";
-      return "not_credential_failure";
+      return mentionsQuota(bodyLc) ? "quota_exhausted" : "not_credential_failure";
 
     default:
       return "not_credential_failure";
@@ -218,7 +212,7 @@ export function describeCandidateSource(candidate: KeyCandidate): string {
 }
 
 export function readCandidateEnv(
-  candidate: KeyCandidate,
+  candidate: Omit<KeyCandidate, "warn_on_fallback">,
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
   if (candidate.none === true) return "";

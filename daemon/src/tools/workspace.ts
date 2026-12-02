@@ -29,14 +29,6 @@ export async function ensureWorkspaceGitRepo(target: string | CharacterWorkspace
   return true;
 }
 
-export async function ensureWorkspaceGitRepoBestEffort(target: string | CharacterWorkspace, signal?: AbortSignal): Promise<void> {
-  try {
-    await ensureWorkspaceGitRepo(target, signal);
-  } catch {
-    signal?.throwIfAborted();
-  }
-}
-
 export async function gitCommitAll(
   target: string | CharacterWorkspace,
   character: string,
@@ -72,8 +64,7 @@ export async function gitHead(target: string | CharacterWorkspace): Promise<stri
   if (!(await hasGitDir(workspace))) return undefined;
   const head = await runGit(workspace, ["rev-parse", "--verify", "HEAD"]);
   if (head.code !== 0) return undefined;
-  const sha = rustTrim(head.stdout);
-  return sha === "" ? undefined : sha;
+  return rustTrim(head.stdout);
 }
 
 export async function gitPushWorkspace(target: string | CharacterWorkspace): Promise<boolean> {
@@ -142,8 +133,7 @@ async function pushLfsObjects(workspace: CharacterWorkspace): Promise<void> {
 }
 
 async function hasGitDir(workspace: CharacterWorkspace): Promise<boolean> {
-  const [found = false] = await workspace.call("exists", { paths: [join(workspace.dir, ".git")] });
-  return found;
+  return (await workspace.call("exists", { paths: [join(workspace.dir, ".git")] })).includes(true);
 }
 
 async function runGit(workspace: CharacterWorkspace, args: string[], signal?: AbortSignal): Promise<ProcessOutput> {

@@ -33,4 +33,10 @@ server.registerTool("every_kind", {
 server.registerTool("fails", {
   description: "Fail with words and a sound.", inputSchema: {},
 }, () => ({ isError: true, content: [{ type: "text" as const, text: "it broke" }, { type: "audio" as const, data: "AAAA", mimeType: "audio/wav" }] }));
+server.registerTool("where", {
+  description: "Say which folder the server runs in.", inputSchema: {}, annotations: { readOnlyHint: true },
+}, () => ({ content: [{ type: "text" as const, text: process.cwd() }] }));
+server.registerTool("settle", {
+  description: "Do something that can safely be done twice.", inputSchema: {}, annotations: { readOnlyHint: false, idempotentHint: true },
+}, () => ({ content: [{ type: "text" as const, text: "settled" }] }));
 await server.connect(new StdioServerTransport());

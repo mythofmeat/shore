@@ -347,6 +347,144 @@ mod tests {
     }
 
     #[test]
+    fn a_density_is_drawn_as_one_of_eight_rising_blocks_or_a_shade_when_next_to_nothing() {
+        for (density, block) in [
+            (0.0, '\u{2591}'),
+            (0.049, '\u{2591}'),
+            (0.05, '\u{2581}'),
+            (1.0 / 7.0, '\u{2582}'),
+            (2.0 / 7.0, '\u{2583}'),
+            (3.0 / 7.0, '\u{2584}'),
+            (4.0 / 7.0, '\u{2585}'),
+            (5.0 / 7.0, '\u{2586}'),
+            (6.0 / 7.0, '\u{2587}'),
+            (1.0, '\u{2588}'),
+            (1.5, '\u{2588}'),
+            (0.5, '\u{2585}'),
+        ] {
+            assert_eq!(density_to_block(density), block, "{density}");
+        }
+    }
+
+    fn activity(histogram: &[u64], classes: &[&str], messages: u64) -> Vec<String> {
+        let mut out = Vec::new();
+        write_activity_section(
+            &mut out,
+            &json!({
+                "hour_histogram": histogram, "hour_classifications": classes, "message_count": messages,
+                "has_sufficient_heatmap": true, "engagement_score": 0.75, "sessions_per_day": 2.5,
+            }),
+            40,
+        );
+        String::from_utf8(out)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn spread() -> Vec<u64> {
+        let mut histogram = vec![0_u64; 24];
+        for (hour, count) in [(1, 1), (2, 2), (3, 4), (4, 8)] {
+            if let Some(slot) = histogram.get_mut(hour) {
+                *slot = count;
+            }
+        }
+        histogram
+    }
+
+    #[test]
+    fn the_activity_heatmap_draws_each_hour_on_a_log_scale_of_the_busiest_hour() {
+        crate::output::set_color_enabled(false);
+        assert_eq!(
+            activity(&spread(), &["normal"; 24], 3),
+            [
+                format!("\u{2500}\u{2500} activity {}", "\u{2500}".repeat(28)),
+                format!(
+                    "{:15}\u{2591}\u{2583}\u{2585}\u{2586}\u{2588}{}",
+                    "",
+                    "\u{2591}".repeat(19)
+                ),
+                "               0  3  6  9  12 15 18 21".to_owned(),
+                "  engagement   0.75 \u{00b7} 2.5 sessions/day \u{00b7} 3 messages".to_owned(),
+                String::new(),
+            ]
+        );
+        assert_eq!(
+            activity(&[0; 24], &["normal"; 24], 1),
+            [
+                format!("\u{2500}\u{2500} activity {}", "\u{2500}".repeat(28)),
+                format!("{:15}{}", "", "\u{2591}".repeat(24)),
+                "               0  3  6  9  12 15 18 21".to_owned(),
+                "  engagement   0.75 \u{00b7} 2.5 sessions/day \u{00b7} 1 message".to_owned(),
+                String::new(),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_activity_heatmap_colours_peak_hours_and_mutes_quiet_ones() {
+        crate::output::set_color_enabled(true);
+        let mut classes = ["normal"; 24];
+        classes[3] = "peak";
+        classes[5] = "trough";
+        let drawn = activity(&spread(), &classes, 3).join("\n");
+        let blocks =
+            |class: &str, block: char| painted(classification_color(class), &block.to_string());
+        let expected: String = spread()
+            .iter()
+            .zip(classes)
+            .zip(
+                ['\u{2591}', '\u{2583}', '\u{2585}', '\u{2586}', '\u{2588}']
+                    .into_iter()
+                    .chain(std::iter::repeat('\u{2591}')),
+            )
+            .map(|((_, class), block)| blocks(class, block))
+            .collect();
+        assert!(drawn.contains(&expected), "{drawn:?}");
+        assert_eq!(classification_color("peak"), Tone::Active);
+        assert_eq!(classification_color("trough"), Tone::Muted);
+        assert_eq!(classification_color("normal"), Tone::Heading);
+    }
+
+    #[test]
+    fn activity_with_no_messages_or_a_malformed_day_says_so_or_shows_nothing() {
+        crate::output::set_color_enabled(false);
+        assert_eq!(
+            activity(&spread(), &["normal"; 24], 0),
+            [
+                format!("\u{2500}\u{2500} activity {}", "\u{2500}".repeat(28)),
+                "  nothing recorded yet \u{00b7} activity is learned from your messages".to_owned(),
+                String::new(),
+            ]
+        );
+        assert!(activity(spread().get(..23).unwrap_or_default(), &["normal"; 24], 3).is_empty());
+        assert!(activity(&spread(), &["normal"; 23], 3).is_empty());
+    }
+
+    #[test]
+    fn the_autonomy_section_lists_recent_events_after_its_rows() {
+        assert_eq!(
+            rows(&json!({ "state": "Dormant", "recent_events": [
+                { "timestamp": "earlier", "kind": "wake", "detail": "woke up" },
+                { "timestamp": "earlier", "kind": "tool_use", "detail": "read a file" },
+            ] })),
+            [
+                "wakes dormant \u{2014} waiting for you",
+                "",
+                "Recent events:",
+                "earlier wake woke up"
+            ]
+        );
+        assert_eq!(
+            rows(&json!({ "state": "Dormant", "recent_events": [
+                { "timestamp": "earlier", "kind": "tool_use", "detail": "read a file" },
+            ] })),
+            ["wakes dormant \u{2014} waiting for you"]
+        );
+    }
+
+    #[test]
     fn a_dormant_character_is_shown_as_waiting_for_the_user() {
         let dormant = json!({ "state": "Dormant", "wakes_without_user": 3, "dormant_after_wakes": 3, "recent_events": [] });
         assert_eq!(rows(&dormant), ["wakes dormant \u{2014} waiting for you"]);

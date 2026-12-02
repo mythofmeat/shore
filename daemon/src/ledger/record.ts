@@ -352,7 +352,7 @@ export async function* recordingStream(
     yield* source;
     return;
   }
-  let recorded = 0;
+  let recorded = false;
   let attempt = initialAttempt;
   const trackAttempts = initialAttempt !== undefined;
   let streamedText = "";
@@ -375,12 +375,12 @@ export async function* recordingStream(
           call_type: event.continuation ? continuationOf(ctx.call_type) : ctx.call_type,
         }, attempt);
         attempt = undefined;
-        recorded += 1;
+        recorded = true;
         if (trackAttempts && event.finish_reason === "tool_use") {
           attempt = beforeContinuation(req, continuationOf(ctx.call_type));
         }
       } else if (event.type === "done") {
-        if (recorded === 0) {
+        if (!recorded) {
           await attempt?.pricingReady;
           tryRecord(ctx, req, {
             usage: event.usage,
@@ -388,27 +388,27 @@ export async function* recordingStream(
             finish_reason: event.finish_reason,
           }, attempt);
           attempt = undefined;
-          recorded += 1;
+          recorded = true;
         }
       } else if (event.type === "error") {
         await attempt?.pricingReady;
         const partial = partialUsage();
-        const seen = recorded === 0 ? event.usage : NO_USAGE;
+        const seen = recorded ? NO_USAGE : event.usage;
         const useEstimate = seen.output_tokens === 0 && partial.estimated;
         tryRecord(ctx, req, {
           usage: useEstimate ? { ...seen, output_tokens: partial.usage.output_tokens } : seen,
           timing: event.timing,
-          finish_reason: "error",
+          finish_reason: event.aborted === true ? "cancelled" : "error",
           error: event.message,
           ...(useEstimate ? { output_tokens_estimated: true } : {}),
         }, attempt);
         attempt = undefined;
-        recorded += 1;
+        recorded = true;
       }
       yield event;
     }
   } catch (error) {
-    if (recorded === 0 || attempt !== undefined) {
+    if (!recorded || attempt !== undefined) {
       await attempt?.pricingReady;
       const partial = partialUsage();
       tryRecord(ctx, req, {
@@ -418,11 +418,11 @@ export async function* recordingStream(
         error: describeError(toLlmError(error)),
         ...(partial.estimated ? { output_tokens_estimated: true } : {}),
       }, attempt);
-      recorded += 1;
+      recorded = true;
     }
     throw error;
   } finally {
-    if (recorded === 0) {
+    if (!recorded) {
       await attempt?.pricingReady;
       const partial = partialUsage();
       tryRecord(ctx, req, {

@@ -1,3 +1,4 @@
+import { AbortError } from "../abort.ts";
 import { coalesceToolResults } from "../tool_result_messages.ts";
 import { limitRequestImages } from "../prepare_images.ts";
 import { createDeepSeek } from "@ai-sdk/deepseek";
@@ -15,6 +16,7 @@ import {
   type LanguageModel,
   type LanguageModelUsage,
   type ModelMessage,
+  type ProviderMetadata,
   type Tool,
   type ToolSet,
 } from "ai";
@@ -51,10 +53,13 @@ export class VercelProvider implements SidecarProvider {
     yield { type: "start", model: req.model };
 
     let textAccum = "";
-    let finishReason = "stop";
-    let usage: Usage = emptyUsage();
     let carrierEmitted = false;
-    let finalProviderMetadata: unknown;
+    const carry = function* (providerMetadata: ProviderMetadata | undefined): Iterable<StreamEvent> {
+      const details = openRouterReasoningDetails(providerMetadata);
+      if (carrierEmitted || details === undefined) return;
+      carrierEmitted = true;
+      yield { type: "reasoning_details", details };
+    };
 
     for await (const part of result.stream) {
       switch (part.type) {
@@ -64,14 +69,9 @@ export class VercelProvider implements SidecarProvider {
             yield { type: "thinking", text: part.text };
           }
           break;
-        case "reasoning-end": {
-          const details = openRouterReasoningDetails(part.providerMetadata);
-          if (!carrierEmitted && details !== undefined) {
-            carrierEmitted = true;
-            yield { type: "reasoning_details", details };
-          }
+        case "reasoning-end":
+          yield* carry(part.providerMetadata);
           break;
-        }
         case "text-delta":
           if (part.text.length > 0) {
             markFirst();
@@ -79,50 +79,34 @@ export class VercelProvider implements SidecarProvider {
             yield { type: "text", text: part.text };
           }
           break;
-        case "tool-call": {
-          const details = openRouterReasoningDetails(part.providerMetadata);
-          if (!carrierEmitted && details !== undefined) {
-            carrierEmitted = true;
-            yield { type: "reasoning_details", details };
-          }
+        case "tool-call":
+          yield* carry(part.providerMetadata);
           markFirst();
           yield { type: "tool_use", id: part.toolCallId, name: part.toolName, input: part.input };
           break;
-        }
         case "finish-step": {
-          finalProviderMetadata = part.providerMetadata;
-          const details = openRouterReasoningDetails(finalProviderMetadata);
-          if (!carrierEmitted && details !== undefined) {
-            carrierEmitted = true;
-            yield { type: "reasoning_details", details };
-          }
-          finishReason = part.finishReason;
-          usage = toUsage(part.usage, finalProviderMetadata);
+          yield* carry(part.providerMetadata);
+          const total = Date.now() - startedAt;
+          yield {
+            type: "done",
+            content: textAccum,
+            finish_reason: mapFinishReason(part.finishReason),
+            usage: toUsage(part.usage, part.providerMetadata),
+            timing: {
+              total_ms: total,
+              time_to_first_token_ms: firstTokenAt === 0 ? total : firstTokenAt - startedAt,
+            },
+          };
           break;
         }
-        case "finish": {
-          finishReason = part.finishReason;
-          usage = toUsage(part.totalUsage, finalProviderMetadata);
-          break;
-        }
+        case "abort":
+          throw new AbortError();
         case "error":
           throw part.error;
         default:
           break;
       }
     }
-
-    const total = Date.now() - startedAt;
-    yield {
-      type: "done",
-      content: textAccum,
-      finish_reason: mapFinishReason(finishReason),
-      usage,
-      timing: {
-        total_ms: total,
-        time_to_first_token_ms: firstTokenAt === 0 ? total : firstTokenAt - startedAt,
-      },
-    };
   }
 
   async generate(req: SidecarRequest, signal?: AbortSignal): Promise<GenerateResponse> {
@@ -135,10 +119,7 @@ export class VercelProvider implements SidecarProvider {
     const content_blocks: ContentBlock[] = [];
     const reasoningText = result.finalStep.reasoningText;
     const reasoningDetails = openRouterReasoningDetails(result.finalStep.providerMetadata);
-    if (
-      (typeof reasoningText === "string" && reasoningText.length > 0) ||
-      reasoningDetails !== undefined
-    ) {
+    if (reasoningText !== undefined || reasoningDetails !== undefined) {
       content_blocks.push({
         type: "thinking",
         thinking: reasoningText ?? "",
@@ -377,11 +358,7 @@ function vercelImage(texts: Texts, source: Parameters<typeof resolveImageBlock>[
   return [{ type: "image", image: resolution.image.base64, mediaType: resolution.image.mediaType }];
 }
 
-function emptyUsage(): Usage {
-  return { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
-}
-
-export function toUsage(u: LanguageModelUsage | undefined, providerMetadata?: unknown): Usage {
+export function toUsage(u: LanguageModelUsage | undefined, providerMetadata?: ProviderMetadata): Usage {
   const cacheRead = u?.inputTokenDetails?.cacheReadTokens ?? 0;
   const cacheWrite = u?.inputTokenDetails?.cacheWriteTokens ?? 0;
   const usage: Usage = {
@@ -395,24 +372,16 @@ export function toUsage(u: LanguageModelUsage | undefined, providerMetadata?: un
   return usage;
 }
 
-function openRouterReasoningDetails(providerMetadata: unknown): unknown[] | undefined {
-  const openrouter = openRouterMetadata(providerMetadata);
-  return Array.isArray(openrouter?.reasoning_details) ? openrouter.reasoning_details : undefined;
+function openRouterReasoningDetails(providerMetadata: ProviderMetadata | undefined): unknown[] | undefined {
+  const details = providerMetadata?.openrouter?.reasoning_details;
+  return Array.isArray(details) ? details : undefined;
 }
 
-function openRouterCost(providerMetadata: unknown): number | undefined {
-  const usage = openRouterMetadata(providerMetadata)?.usage;
+function openRouterCost(providerMetadata: ProviderMetadata | undefined): number | undefined {
+  const usage = providerMetadata?.openrouter?.usage;
   if (usage === null || typeof usage !== "object" || Array.isArray(usage)) return undefined;
   const cost = (usage as Record<string, unknown>).cost;
   return typeof cost === "number" ? cost : undefined;
-}
-
-function openRouterMetadata(providerMetadata: unknown): Record<string, unknown> | undefined {
-  if (providerMetadata === null || typeof providerMetadata !== "object") return undefined;
-  const openrouter = (providerMetadata as Record<string, unknown>).openrouter;
-  return openrouter !== null && typeof openrouter === "object" && !Array.isArray(openrouter)
-    ? (openrouter as Record<string, unknown>)
-    : undefined;
 }
 
 function mapFinishReason(finish: string): string {

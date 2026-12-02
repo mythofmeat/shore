@@ -105,6 +105,7 @@ describe("reading the chat logs between two times", () => {
     expect(await outcomeOf(w.read({ start: "2026-02-30" }))).toThrow(form("start"));
     expect(await outcomeOf(w.read({ end: "2026-02-30T10:00" }))).toThrow(form("end"));
     expect(await outcomeOf(w.read({ start: "yesterday" }))).toThrow(form("start"));
+    expect(await outcomeOf(w.read({ start: "2026-13-01T10:00:00Z" }))).toThrow(form("start"));
     expect(await outcomeOf(w.read({ start: "2026-11-02", end: "2026-11-01" }))).toThrow("invalid args: start must not be after end");
   });
 
@@ -200,6 +201,13 @@ describe("reading the chat logs around a message", () => {
     expect(back.split("\n").at(-1)).toBe("Stopped at about 12,000 characters; 2 earlier messages not shown.");
   });
 
+  test("shows three messages on each side unless told otherwise, and never more than fifty on a side", async () => {
+    const w = await world();
+    await w.archive("main", Array.from({ length: 53 }, (_, n) => message(`${n % 2 === 0 ? "u" : "a"}${String(n)}`, "hi", new Date(Date.parse("2026-11-01T10:00:00Z") + n * 1000).toISOString())));
+    expect((await w.read({ around: "u10" })).split("\n")[0]).toBe("u10 in main: 3 before, 3 after (UTC)");
+    expect((await w.read({ around: "u52", before: 99 })).split("\n")[0]).toBe("u52 in main: 50 before, 0 after (UTC)");
+  });
+
   test("goes on along the side that has more once the other runs out", async () => {
     const w = await world();
     await w.archive("main", ["u1", "a1", "u2", "a2", "u3"].map((id, n) => message(id, "short", `2026-11-01T10:0${String(n)}:00Z`)));
@@ -237,6 +245,44 @@ describe("a day's overview of the chat logs", () => {
     ]);
     expect((await w.read({ overview: "2026-11-01" })).split("\n")[0]).toBe("2026-11-01 Sun: 2 conversations, 2 messages that day (split at gaps of 90+ min, UTC)");
     expect((await w.read({ overview: "2026-10-31" })).split("\n")[0]).toBe("2026-10-31 Sat: 1 conversation, 1 message that day (split at gaps of 90+ min, UTC)");
+  });
+
+  test("splits the day into conversations at a gap of 90 minutes or more, and where the thread changes", async () => {
+    const w = await world("garden");
+    await w.archive("main", [
+      message("u1", "one", "2026-11-01T09:00:00Z"),
+      message("a1", "two", "2026-11-01T10:29:59.999Z"),
+      message("u2", "three", "2026-11-01T11:59:59.999Z"),
+    ]);
+    await w.archive("garden", [message("u3", "four", "2026-11-01T12:00:00Z")]);
+    expect((await w.read({ overview: "2026-11-01" })).split("\n")).toEqual([
+      "2026-11-01 Sun: 3 conversations, 4 messages that day (split at gaps of 90+ min, UTC)",
+      "",
+      "09:00 → 10:29  2 msgs  first: one",
+      "11:59 → 11:59  1 msg   first: three",
+      "12:00 → 12:00  1 msg   [garden] first: four",
+    ]);
+  });
+
+  test("shows a conversation that runs into the day from as far back as a day before it", async () => {
+    const w = await world();
+    const start = Date.parse("2026-10-30T23:59:59.999Z");
+    await w.archive("main", Array.from({ length: 21 }, (_, n) => message(`${n % 2 === 0 ? "u" : "a"}${String(n)}`, `step ${String(n)}`, new Date(start + n * 80 * 60_000).toISOString())));
+    expect((await w.read({ overview: "2026-11-01" })).split("\n")).toEqual([
+      "2026-11-01 Sun: 1 conversation, 2 messages that day (split at gaps of 90+ min, UTC)",
+      "",
+      "Sat 01:19 → 02:39  20 msgs  first: step 2",
+    ]);
+  });
+
+  test("shows the first seventy characters of what opened each conversation", async () => {
+    const w = await world();
+    const seventy = "abcdefghij".repeat(7);
+    await w.archive("main", [message("u1", seventy, "2026-11-01T09:00:00Z"), message("u2", `${seventy}k`, "2026-11-01T12:00:00Z")]);
+    expect((await w.read({ overview: "2026-11-01" })).split("\n").slice(2)).toEqual([
+      `09:00 → 09:00  1 msg   first: ${seventy}`,
+      `12:00 → 12:00  1 msg   first: ${seventy.slice(0, 69)}…`,
+    ]);
   });
 
   test("says when the day has nothing, and refuses a day that isn't one", async () => {

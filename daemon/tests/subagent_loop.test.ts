@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { nestedContext, runSubagent } from "../src/tools/subagent_loop.ts";
+import { nestedContext, runSubagent, taggedSink } from "../src/tools/subagent_loop.ts";
 import { type ToolContext } from "../src/tools/dispatch.ts";
 import { defaultAppConfig, type SubagentConfig } from "../src/config/app.ts";
 import { emptyCatalog, type ModelCatalog } from "../src/config/models.ts";
@@ -186,6 +186,23 @@ describe("the recursion cap", () => {
     const nested = nestedContext(parent);
     expect(nested.mcpCall).toBe(parent.mcpCall);
     expect(nested.configDir).toBe(parent.configDir);
+  });
+});
+
+describe("what a sub-agent sends to the screen", () => {
+  test("is tagged with its name and the call it answers when it is part of its work, and passed on as it is otherwise", () => {
+    const sent: unknown[] = [];
+    const result = { type: "tool_result" as const, tool_id: "t1", tool_name: "read", output: "x", is_error: false };
+    const other = { type: "error", message: "lost" } as unknown as ServerMessage;
+    taggedSink("scout", (frame) => sent.push(frame), "toolu_parent")(result);
+    taggedSink("scout", (frame) => sent.push(frame))(result);
+    taggedSink("scout", (frame) => sent.push(frame), "toolu_parent")(other);
+    expect(sent).toStrictEqual([{ ...result, subagent: "scout", task_id: "toolu_parent" }, { ...result, subagent: "scout" }, other]);
+  });
+
+  test("goes nowhere when there is no screen to send to", () => {
+    const send = taggedSink("scout", undefined, "toolu_parent");
+    expect(send({ type: "tool_result", tool_id: "t1", tool_name: "read", output: "x", is_error: false })).toBeUndefined();
   });
 });
 

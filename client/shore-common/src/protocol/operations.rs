@@ -3104,4 +3104,32 @@ mod tests {
         )
         .expect("write schemas");
     }
+
+    #[test]
+    fn a_field_given_as_null_is_told_apart_from_one_left_out() {
+        let given: UsageArgs =
+            serde_json::from_value(serde_json::json!({ "last": null, "model": "opus" })).unwrap();
+        assert_eq!(given.last, Some(None));
+        assert_eq!(given.model, Some(Some("opus".to_owned())));
+        assert_eq!(given.character, None);
+    }
+
+    #[test]
+    fn a_payload_version_and_a_refresh_outcome_each_accept_and_describe_only_their_one_value() {
+        assert!(serde_json::from_value::<PayloadVersion<1>>(serde_json::json!(1)).is_ok());
+        assert!(serde_json::from_value::<PayloadVersion<1>>(serde_json::json!(2)).is_err());
+        let mut generator = SchemaSettings::draft2020_12().into_generator();
+        assert_eq!(
+            PayloadVersion::<1>::json_schema(&mut generator).as_value(),
+            &serde_json::json!({ "type": "integer", "const": 1 })
+        );
+        assert_eq!(
+            ProviderRefreshFlag::<true>::json_schema(&mut generator).as_value(),
+            &serde_json::json!({ "type": "boolean", "const": true })
+        );
+        assert_eq!(
+            ProviderRefreshFlag::<false>::json_schema(&mut generator).as_value(),
+            &serde_json::json!({ "type": "boolean", "const": false })
+        );
+    }
 }

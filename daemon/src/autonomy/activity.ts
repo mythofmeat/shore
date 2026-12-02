@@ -2,9 +2,6 @@ import { hostZone, naiveInZone } from "../ledger/zoned.ts";
 
 export const SESSION_GAP_SECS = 1800;
 
-export const SUFFICIENT_DATA_MSGS = 5;
-export const SUFFICIENT_DATA_DAYS = 2;
-
 export const SUFFICIENT_HEATMAP_MSGS = 20;
 export const SUFFICIENT_HEATMAP_DAYS = 7;
 
@@ -17,8 +14,6 @@ export const STATS_CACHE_TTL_MS = 60_000;
 
 export const SESSION_MEDIANS_WINDOW = 30;
 export const SESSION_TEMPO_WINDOW = 10;
-
-export const ANOMALY_Z_SCORE = 1.5;
 
 const DAY_MS = 86_400_000;
 
@@ -76,9 +71,6 @@ export interface ActivityWindow {
 
 export interface ActivityStats {
   readonly engagementScore: number;
-  readonly consistency: number;
-  readonly tempoScore: number;
-  readonly sessionCount: number;
   readonly sessionsPerDay: number;
   readonly hourHistogram: readonly number[];
   readonly hourClassifications: readonly HourClassification[];
@@ -86,10 +78,8 @@ export interface ActivityStats {
   readonly pooledHourClassifications: readonly HourClassification[];
   readonly weekdayCounts: WeekdayCounts;
   readonly windowMessageCount: number;
-  readonly hasSufficientData: boolean;
   readonly hasSufficientHeatmap: boolean;
   readonly medianSessionGap: number | undefined;
-  readonly anomalyZScore: number | undefined;
   readonly computedAt: number;
 }
 
@@ -136,7 +126,6 @@ export class ActivityTracker {
     const msgCount = source.length;
 
     const sessions = detectSessions(source);
-    const sessionCount = sessions.length;
 
     const recent = recentSessions(sessions);
     const consistency = consistencyOf(source, distinctDays);
@@ -147,27 +136,21 @@ export class ActivityTracker {
 
     return {
       engagementScore: 0.6 * consistency + 0.4 * tempoScore,
-      consistency,
-      tempoScore,
-      sessionCount,
-      sessionsPerDay: distinctDays > 0 ? sessionCount / distinctDays : 0,
+      sessionsPerDay: distinctDays > 0 ? sessions.length / distinctDays : 0,
       hourHistogram,
       hourClassifications: classifyHours(hourHistogram),
       pooledHourHistogram,
       pooledHourClassifications: classifyHours(pooledHourHistogram),
       weekdayCounts: countByWeekday(source),
       windowMessageCount: msgCount,
-      hasSufficientData:
-        msgCount >= SUFFICIENT_DATA_MSGS && distinctDays >= SUFFICIENT_DATA_DAYS,
       hasSufficientHeatmap:
         msgCount >= SUFFICIENT_HEATMAP_MSGS && distinctDays >= SUFFICIENT_HEATMAP_DAYS,
       medianSessionGap: median(sessionGaps),
-      anomalyZScore: anomalyZScore(sessionGaps),
     };
   }
 
   #within(window: ActivityWindow | undefined): readonly Recorded[] {
-    if (window === undefined || window.days <= 0) return this.#timestamps;
+    if (window === undefined) return this.#timestamps;
     const cutoff = window.localNow - window.days * DAY_MS;
     return this.#timestamps.filter((ts) => ts.at >= cutoff);
   }
@@ -178,20 +161,13 @@ function countDistinctDays(source: readonly Recorded[]): number {
 }
 
 function consistencyOf(source: readonly Recorded[], distinctDays: number): number {
-  if (source.length < 2) return source.length === 0 ? 0 : 1;
-
   const first = source[0];
-  const last = source[source.length - 1];
-  if (first === undefined || last === undefined) return 1;
-
-  const spanDays = last.day - first.day + 1;
-  if (spanDays <= 0) return 1;
-  return Math.min(Math.max(distinctDays / spanDays, 0), 1);
+  if (first === undefined) return 0;
+  const last = source.at(-1) ?? first;
+  return Math.min(distinctDays / Math.max(last.day - first.day + 1, 1), 1);
 }
 
 function detectSessions(source: readonly Recorded[]): Recorded[][] {
-  if (source.length === 0) return [];
-
   const sessions: Recorded[][] = [];
   let current: Recorded[] = [];
 
@@ -211,7 +187,6 @@ function detectSessions(source: readonly Recorded[]): Recorded[][] {
 function gapsBetweenSessions(sessions: readonly Recorded[][]): number[] {
   const gaps: number[] = [];
   for (const [i, next] of sessions.entries()) {
-    if (i === 0) continue;
     const prev = sessions[i - 1];
     const from = prev?.[prev.length - 1];
     const to = next[0];
@@ -224,26 +199,18 @@ function gapsBetweenSessions(sessions: readonly Recorded[][]): number[] {
 function tempoGaps(sessions: readonly Recorded[][]): number[] {
   const gaps: number[] = [];
   for (const session of sessions) {
-    for (const [i, ts] of session.entries()) {
-      const prev = session[i - 1];
-      if (prev === undefined) continue;
-      gaps.push(gapSecs(prev.at, ts.at));
+    let prev: Recorded | undefined;
+    for (const ts of session) {
+      if (prev !== undefined) gaps.push(gapSecs(prev.at, ts.at));
+      prev = ts;
     }
   }
   return gaps.slice(-SESSION_TEMPO_WINDOW);
 }
 
 function hourHistogramOf(source: readonly Recorded[]): number[] {
-  const histogram = Array.from({ length: 24 }, () => 0);
-  for (const ts of source) {
-    histogram[ts.hour] = (histogram[ts.hour] ?? 0) + 1;
-  }
-
-  const total = histogram.reduce((a, b) => a + b, 0);
-  if (total > 0) {
-    for (const [i, count] of histogram.entries()) histogram[i] = count / total;
-  }
-  return histogram;
+  const total = Math.max(source.length, 1);
+  return Array.from({ length: 24 }, (_unused, hour) => source.filter((ts) => ts.hour === hour).length / total);
 }
 
 function weekdayHourHistogram(source: readonly Recorded[], today: Weekday): number[] {
@@ -280,38 +247,18 @@ export function classifyHours(histogram: readonly number[]): HourClassification[
   const avg =
     nonZero.length === 0 ? 0 : nonZero.reduce((a, b) => a + b, 0) / nonZero.length;
 
-  if (avg < Number.EPSILON) return Array.from({ length: 24 }, (): HourClassification => "normal");
-
-  return Array.from({ length: 24 }, (_unused, hour): HourClassification => {
-    const density = histogram[hour] ?? 0;
+  return histogram.map((density): HourClassification => {
     if (density > avg * PEAK_HOUR_THRESHOLD) return "peak";
     if (density < avg * TROUGH_HOUR_THRESHOLD) return "trough";
     return "normal";
   });
 }
 
-export function anomalyZScore(gaps: readonly number[]): number | undefined {
-  if (gaps.length < 3) return undefined;
-
-  const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-  const variance = gaps.reduce((acc, g) => acc + (g - mean) ** 2, 0) / gaps.length;
-  const stdDev = Math.sqrt(variance);
-  if (stdDev < Number.EPSILON) return 0;
-
-  const last = gaps[gaps.length - 1];
-  if (last === undefined) return undefined;
-  return (last - mean) / stdDev;
-}
-
 export function median(values: readonly number[]): number | undefined {
-  if (values.length === 0) return undefined;
-
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 !== 0) return sorted[mid];
-
-  const lo = sorted[mid - 1];
   const hi = sorted[mid];
-  if (lo === undefined || hi === undefined) return undefined;
-  return (lo + hi) / 2;
+  if (hi === undefined) return undefined;
+  if (sorted.length % 2 !== 0) return hi;
+  return ((sorted[mid - 1] ?? hi) + hi) / 2;
 }

@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import * as fsPromises from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -89,5 +90,31 @@ describe("a workspace's file operations", () => {
 
     await only.call("remove", { root: only.dir, path: "gone.md" });
     expect(existsSync(only.dir)).toBe(true);
+  });
+
+  test("removing a path whose folder is already gone leaves the empty folders above it alone", async () => {
+    const ws = await workspace();
+    await mkdir(join(ws.dir, "x"));
+    await ws.call("remove", { root: ws.dir, path: "x/y/z.md" });
+    expect(await readdir(ws.dir)).toEqual(["x"]);
+  });
+
+  test("clearing a folder copes with something else removing one of its entries meanwhile", async () => {
+    const ws = await workspace();
+    const folder = join(ws.dir, "folder");
+    await put(join(folder, "a.md"));
+    await put(join(folder, "b.md"));
+    const list = fsPromises.readdir;
+    const listing = spyOn(fsPromises, "readdir").mockImplementation((async (path: string) => {
+      const names = await list(path);
+      await rm(join(folder, "b.md"));
+      return names;
+    }) as never);
+    try {
+      await ws.call("clear", { path: folder });
+    } finally {
+      listing.mockRestore();
+    }
+    expect(await readdir(folder)).toEqual([]);
   });
 });

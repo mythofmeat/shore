@@ -329,7 +329,6 @@ export function nestedCalls(
         input: clip(JSON.stringify(frame.input) ?? "", raw),
         output: "",
       });
-      continue;
     }
     if (frame.type === "tool_result") {
       const call = byId.get(frame.tool_id);

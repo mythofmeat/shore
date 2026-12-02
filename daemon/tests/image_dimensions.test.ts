@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { base64ImageDimensions, fileImageDimensions } from "../src/llm/image_dimensions.ts";
+import { base64ImageDimensions, fileImageDimensions, mayBeTransparent } from "../src/llm/image_dimensions.ts";
 import { sizedImage, type Encode } from "./support/sized_image.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -235,4 +235,104 @@ describe("anything else has no size", () => {
     expect(finished).toBe(true);
     expect((await new Response(probe.stdout).text()).trim()).toBe("undefined");
   }, PROBE_MS + 5_000);
+});
+
+describe("an image needs at least one pixel each way", () => {
+  const gif = (width: number, height: number) => {
+    const bytes = Buffer.alloc(13);
+    bytes.write("GIF89a");
+    bytes.writeUInt16LE(width, 6);
+    bytes.writeUInt16LE(height, 8);
+    return base64Size(bytes);
+  };
+
+  test("a single pixel has a size, and nothing wide or tall has none", () => {
+    expect(gif(1, 1)).toEqual({ width: 1, height: 1 });
+    expect([gif(0, 5), gif(5, 0), gif(0, 0)]).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+describe("reading a file's size", () => {
+  test("leaves no file open behind it", async () => {
+    const path = saved("open.png", await sizedImage(SIZE.width, SIZE.height));
+    const open = () => readdirSync("/dev/fd").length;
+    const before = open();
+    for (let i = 0; i < 20; i++) expect(fileImageDimensions(path)).toEqual(SIZE);
+    expect(open()).toBe(before);
+  });
+});
+
+const PNG_START = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function pngChunk(type: string, length: number): Buffer {
+  const chunk = Buffer.alloc(12 + length);
+  chunk.writeUInt32BE(length, 0);
+  chunk.write(type, 4, "ascii");
+  return chunk;
+}
+
+function pngOf(colorType: number, ...chunks: Buffer[]): Buffer {
+  const header = pngChunk("IHDR", 13);
+  header.writeUInt32BE(SIZE.width, 8);
+  header.writeUInt32BE(SIZE.height, 12);
+  header[16] = 8;
+  header[17] = colorType;
+  return Buffer.concat([PNG_START, header, ...chunks]);
+}
+
+function webpOf(kind: string, length = 30): Buffer {
+  const bytes = Buffer.alloc(length);
+  bytes.write("RIFF");
+  bytes.write(`WEBP${kind}`, 8);
+  return bytes;
+}
+
+describe("whether an image may have see-through pixels", () => {
+  test("a PNG whose color type carries alpha may, and so may one cut off before its color type", () => {
+    expect([mayBeTransparent(pngOf(6)), mayBeTransparent(pngOf(4)), mayBeTransparent(pngOf(2).subarray(0, 25))]).toEqual([true, true, true]);
+  });
+
+  test("an RGB or palette PNG may only when a transparency chunk comes before its image data", () => {
+    const palette = pngChunk("PLTE", 9);
+    expect(mayBeTransparent(pngOf(3, palette, pngChunk("tRNS", 3), pngChunk("IDAT", 10)))).toBe(true);
+    expect(mayBeTransparent(pngOf(2, pngChunk("tRNS", 6)))).toBe(true);
+    expect(mayBeTransparent(pngOf(3, palette, pngChunk("IDAT", 10), pngChunk("tRNS", 3)))).toBe(false);
+    expect(mayBeTransparent(pngOf(2, pngChunk("IEND", 0), pngChunk("tRNS", 6)))).toBe(false);
+    expect(mayBeTransparent(pngOf(2, pngChunk("IDAT", 10), pngChunk("IEND", 0)))).toBe(false);
+  });
+
+  test("a PNG cut off among its chunks may only if what's left names a transparency chunk", () => {
+    expect(mayBeTransparent(pngOf(2).subarray(0, 26))).toBe(false);
+    expect(mayBeTransparent(pngOf(2))).toBe(false);
+    expect(mayBeTransparent(pngOf(2, pngChunk("tRNS", 6).subarray(0, 8)))).toBe(true);
+    expect(mayBeTransparent(pngOf(2, pngChunk("tRNS", 6).subarray(0, 7)))).toBe(false);
+  });
+
+  test("an extended WebP may when its alpha flag is set, even with the rest of the file cut off", () => {
+    const alpha = webpOf("VP8X");
+    alpha[20] = 0x10;
+    const others = webpOf("VP8X");
+    others[20] = 0xef;
+    expect([mayBeTransparent(alpha), mayBeTransparent(alpha.subarray(0, 21)), mayBeTransparent(alpha.subarray(0, 20))]).toEqual([true, true, false]);
+    expect(mayBeTransparent(others)).toBe(false);
+  });
+
+  test("a lossless WebP may when its header's alpha bit is set, and not when only its version bits are", () => {
+    const alpha = webpOf("VP8L");
+    alpha.writeUInt32LE(1 << 28, 21);
+    const version = webpOf("VP8L");
+    version.writeUInt32LE(0xe000_0000, 21);
+    expect([mayBeTransparent(alpha), mayBeTransparent(alpha.subarray(0, 25)), mayBeTransparent(alpha.subarray(0, 24))]).toEqual([true, true, false]);
+    expect(mayBeTransparent(version)).toBe(false);
+  });
+
+  test("a lossy WebP, a RIFF file that isn't WebP, and a JPEG never do", async () => {
+    const lossy = webpOf("VP8 ");
+    lossy.fill(0xff, 16);
+    const wave = webpOf("VP8X");
+    wave.write("WAVE", 8);
+    wave[20] = 0xff;
+    const jpeg = await sizedImage(SIZE.width, SIZE.height, (image) => image.jpeg());
+    expect([mayBeTransparent(lossy), mayBeTransparent(wave), mayBeTransparent(jpeg)]).toEqual([false, false, false]);
+  });
 });

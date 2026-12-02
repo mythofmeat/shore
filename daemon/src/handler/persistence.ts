@@ -6,7 +6,6 @@ import { pictureText } from "../engine/embeds.ts";
 import { deriveContentFromBlocks, MessageStore } from "../engine/message_store.ts";
 import type { PendingAlt } from "../engine/message_store.ts";
 import { embedImageData } from "../engine/wire_images.ts";
-import { rustTrim } from "../memory/lines.ts";
 import { mergeToolLoopMessages } from "../engine/merge.ts";
 import type { UsageBudgetWarningEvent } from "../ledger/budget.ts";
 import type { PlanLimitWarningEvent } from "../ledger/plan_limits.ts";
@@ -97,7 +96,7 @@ export async function persistAndNotify(
   if (params.attempt !== undefined) for (const message of generatedMessages) if (message.role === "assistant") message.attempt = params.attempt;
   if (params.pictures !== undefined) await attachSentPictures(generatedMessages, params.pictures);
   const sentImages = generatedMessages.flatMap((message) => message.images);
-  const notifyContent = pictureText(notifyContentFromResponseMessages(completedMessages), sentImages);
+  const notifyContent = pictureText(responseMessages.map((message) => message.content).join("\n"), sentImages);
   const displayMessages = new Map(mergeToolLoopMessages(generatedMessages).map((message) => [message.msg_id, message]));
   for (const message of responseMessages) {
     message.images = displayMessages.get(message.msg_id)?.images ?? message.images;
@@ -129,8 +128,7 @@ export async function persistAndNotify(
 async function attachSentPictures(messages: Message[], sender: PictureSender): Promise<void> {
   for (const message of messages) {
     if (message.role !== "assistant") continue;
-    const sent = await sendPictures(textsOf(message.content_blocks), sender);
-    if (sent.length > 0) message.images = [...message.images, ...sent];
+    message.images = [...message.images, ...await sendPictures(textsOf(message.content_blocks), sender)];
   }
 }
 
@@ -300,7 +298,6 @@ export function appendResponseMessagesToRequest(
   responseMessages: CompletedResponseMessage[],
 ): void {
   for (const message of responseMessages) {
-    if (message.content_blocks.length === 0) continue;
     const turn: WireMessage = {
       role: message.role,
       content: message.content_blocks,
@@ -309,18 +306,4 @@ export function appendResponseMessagesToRequest(
     if (request.provider_key !== undefined) turn.provider_key = request.provider_key;
     request.messages.push(turn);
   }
-}
-
-export function notifyContentFromResponseMessages(
-  messages: CompletedResponseMessage[],
-): string {
-  const assistantText = joinPrintable(messages.filter((m) => m.role === "assistant"));
-  return assistantText === "" ? joinPrintable(messages) : assistantText;
-}
-
-function joinPrintable(messages: CompletedResponseMessage[]): string {
-  return messages
-    .map((m) => deriveContentFromBlocks(m.content_blocks, true))
-    .filter((content) => rustTrim(content) !== "")
-    .join("\n");
 }

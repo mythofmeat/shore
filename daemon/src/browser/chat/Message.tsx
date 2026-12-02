@@ -33,8 +33,8 @@ function truncatedLine(text: string): string {
 
 export type OpenImage = (source: string, caption: string) => void;
 
-function ReasoningChip({ text, redacted = false, live = false, detailed = false }: { text: string; redacted?: boolean; live?: boolean; detailed?: boolean }) {
-  const [open, setOpen] = useState(detailed);
+function ReasoningChip({ text, redacted, live }: { text: string; redacted: boolean; live: boolean }) {
+  const [open, setOpen] = useState(false);
   if (redacted) return <div className="chip static"><span>Reasoning hidden by the provider</span></div>;
   return <div className="reasoning">
     <button type="button" className="chip" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -44,8 +44,8 @@ function ReasoningChip({ text, redacted = false, live = false, detailed = false 
   </div>;
 }
 
-function ToolChip({ view, openImage, detailed = false }: { view: Extract<BlockView, { kind: "tool" }>; openImage: OpenImage; detailed?: boolean }) {
-  const [open, setOpen] = useState(detailed);
+function ToolChip({ view, openImage }: { view: Extract<BlockView, { kind: "tool" }>; openImage: OpenImage }) {
+  const [open, setOpen] = useState(false);
   const summary = toolSummary(view.input);
   const running = view.output === null;
   const input = formatToolInput(view.input);
@@ -70,24 +70,20 @@ function ChatLogOutput({ output }: { output: string }) {
   const ids = useMemo(() => [...new Set(lines.flatMap((line) => chatLogMessageId(line) ?? []))], [lines]);
   const [copies, setCopies] = useState<ReadonlyMap<string, readonly MessageCopy[]>>(() => new Map());
   const [changing, setChanging] = useState(false);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const lookup = useCallback(async () => {
     if (ids.length === 0) return;
     const result = await workspace.actions.run("segments", { action: "find", msg_ids: ids });
-    if (mounted.current && "found" in result) setCopies(new Map(result.found.map((message) => [message.msg_id, message.copies])));
+    if ("found" in result) setCopies(new Map(result.found.map((message) => [message.msg_id, message.copies])));
   }, [ids]);
   useEffect(() => { perform(lookup); }, [lookup]);
-  const toggle = (copy: MessageCopy) => {
-    const index = copy.segment;
-    if (index === null) return;
+  const toggle = (copy: MessageCopy, index: number) => {
     setChanging(true);
     perform(async () => {
       try {
         await workspace.actions.run("segments", { action: copy.excluded ? "include" : "exclude", index, thread: copy.thread });
         await lookup();
       } finally {
-        if (mounted.current) setChanging(false);
+        setChanging(false);
       }
     });
   };
@@ -96,10 +92,13 @@ function ChatLogOutput({ output }: { output: string }) {
     const found = id === undefined ? undefined : copies.get(id);
     return <Fragment key={row}>
       {line}
-      {found?.map((copy) => <span key={`${copy.thread}:${String(copy.segment)}`} className={`message-copy${copy.excluded ? " excluded" : ""}`}>
-        {messageCopyLabel(copy)}
-        {copy.segment === null ? null : <button type="button" className="message-copy-action" disabled={changing} aria-label={`${copy.excluded ? "Include" : "Exclude"} ${copy.thread} segment ${String(copy.segment)} ${copy.excluded ? "in" : "from"} search`} onClick={() => toggle(copy)}>{copy.excluded ? "Include" : "Exclude"}</button>}
-      </span>)}
+      {found?.map((copy) => {
+        const index = copy.segment;
+        return <span key={`${copy.thread}:${String(index)}`} className={`message-copy${copy.excluded ? " excluded" : ""}`}>
+          {messageCopyLabel(copy)}
+          {index === null ? null : <button type="button" className="message-copy-action" disabled={changing} aria-label={`${copy.excluded ? "Include" : "Exclude"} ${copy.thread} segment ${String(index)} ${copy.excluded ? "in" : "from"} search`} onClick={() => toggle(copy, index)}>{copy.excluded ? "Include" : "Exclude"}</button>}
+        </span>;
+      })}
       {row < lines.length - 1 ? "\n" : null}
     </Fragment>;
   })}</pre>;
@@ -109,14 +108,14 @@ export function ImageThumb({ source, caption, open }: { source: string; caption:
   return <button type="button" className="image-thumb" onClick={() => open(source, caption)} aria-label={`Open ${caption}`}><img src={source} alt={caption} loading="lazy" /></button>;
 }
 
-function Step({ step, live, openImage, detailed = false }: { step: StepView; live: boolean; openImage: OpenImage; detailed?: boolean }) {
-  return step.kind === "thinking" ? <ReasoningChip text={step.text} redacted={step.redacted} live={live} detailed={detailed} /> : <ToolChip view={step} openImage={openImage} detailed={detailed} />;
+function Step({ step, live, openImage }: { step: StepView; live: boolean; openImage: OpenImage }) {
+  return step.kind === "thinking" ? <ReasoningChip text={step.text} redacted={step.redacted} live={live} /> : <ToolChip view={step} openImage={openImage} />;
 }
 
-function Activity({ steps, live, openImage, expanded = false, detailed = false }: { steps: StepView[]; live: boolean; openImage: OpenImage; expanded?: boolean; detailed?: boolean }) {
+function Activity({ steps, live, openImage, expanded }: { steps: StepView[]; live: boolean; openImage: OpenImage; expanded: boolean }) {
   const [open, setOpen] = useState(expanded);
   const [only] = steps;
-  if (only !== undefined && steps.length === 1) return <Step step={only} live={live} openImage={openImage} detailed={detailed} />;
+  if (only !== undefined && steps.length === 1) return <Step step={only} live={live} openImage={openImage} />;
   const { label, detail } = activityHeadline(steps, live);
   const failed = steps.filter((step) => step.kind === "tool" && step.error).length;
   return <div className={`activity ${open ? "open" : ""}`}>
@@ -127,11 +126,11 @@ function Activity({ steps, live, openImage, expanded = false, detailed = false }
       {failed === 0 ? null : <span className="tool-status error"><Icon name="alert" size={14} />{failed} failed</span>}
       {live ? <span className="spinner" aria-label="Working" /> : null}
     </button>
-    {open ? <div className="activity-steps">{steps.map((step, index) => <Step key={step.key} step={step} live={live && index === steps.length - 1} openImage={openImage} detailed={detailed} />)}</div> : null}
+    {open ? <div className="activity-steps">{steps.map((step, index) => <Step key={step.key} step={step} live={live && index === steps.length - 1} openImage={openImage} />)}</div> : null}
   </div>;
 }
 
-export function MessageBody({ message, display, openImage, live = false, expanded = false, detailed = false, embeds = false }: { message: Pick<Message, "content" | "content_blocks" | "images">; display: ViewValues; openImage: OpenImage; live?: boolean; expanded?: boolean; detailed?: boolean; embeds?: boolean }) {
+export function MessageBody({ message, display, openImage, live = false, expanded = false, embeds = false }: { message: Pick<Message, "content" | "content_blocks" | "images">; display: ViewValues; openImage: OpenImage; live?: boolean; expanded?: boolean; embeds?: boolean }) {
   const views = message.content_blocks.length === 0 ? [{ kind: "text" as const, key: "content", text: message.content }] : blockViews(message.content_blocks);
   const shown = views.filter((view) => view.kind === "thinking" ? display.thinking !== "off" : view.kind === "tool" ? display.tools !== "off" : view.kind !== "image" || display.images !== "off");
   const items = bodyItems(shown);
@@ -148,7 +147,7 @@ export function MessageBody({ message, display, openImage, live = false, expande
       switch (item.kind) {
         case "text": return <Markdown key={item.key} text={item.text} live={latest} className={latest ? "prose streaming-text" : "prose"} />;
         case "image": return <div key={item.key} className="images"><ImageThumb source={item.source} caption="Image" open={openImage} /></div>;
-        case "activity": return <Activity key={item.key} steps={item.steps} live={latest} openImage={openImage} expanded={expanded} detailed={detailed} />;
+        case "activity": return <Activity key={item.key} steps={item.steps} live={latest} openImage={openImage} expanded={expanded} />;
       }
     })}
     {images.length === 0 ? null : <div className="images">{images.map((image, index) => <ImageThumb key={index} source={image.source} caption={image.caption} open={openImage} />)}</div>}
@@ -201,7 +200,7 @@ function DeleteConfirm({ message, done }: { message: Message; done: () => void }
   const remove = async () => {
     setBusy(true);
     try { showWorkspaceNote((await workspace.actions.run("delete", { refs: message.msg_id })).workspace); }
-    catch (error) { toasts.show(errorText(error), "error"); setBusy(false); done(); }
+    catch (error) { toasts.show(errorText(error), "error"); done(); }
   };
   return <div className="confirm-bar" role="group" aria-label="Confirm deletion">
     <span>Delete this message?</span>

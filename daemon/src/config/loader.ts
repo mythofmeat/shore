@@ -2,7 +2,7 @@ import { validateConfigSource } from "./schema.ts";
 import { placed } from "./failure.ts";
 import { shoreLog } from "../log.ts";
 
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { compareByCodePoint } from "../util/sort.ts";
 import { webBinding } from "../web/policy.ts";
@@ -99,15 +99,6 @@ export function deepMerge(base: TomlTable, overlay: TomlTable): void {
   }
 }
 
-function exists(path: string): boolean {
-  try {
-    statSync(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function readFileOrThrow(path: string): string {
   try {
     return readFileSync(path, "utf8");
@@ -123,7 +114,7 @@ function loadDotenv(
 ): (() => void) | undefined {
   const path = rustJoin(configDir, ".env");
   try {
-    const candidate = prepareDotenv(path, target, true);
+    const candidate = prepareDotenv(path, target);
     return () => {
       candidate.adopt();
       if (candidate.keys.length > 0) shoreLog.info(`shore: loaded ${candidate.keys.length} variables from ${path}`);
@@ -202,12 +193,12 @@ export function loadRawConfigTable(
     if (includes !== undefined) parsed.include = includes;
     return parsed;
   };
-  if (exists(configFile)) {
+  if (existsSync(configFile)) {
     table = read(readFileOrThrow(configFile), "parse_app", configFile);
     files.push(configFile);
   } else {
     options.createDefault?.(configDirectory);
-    if (exists(configFile)) {
+    if (existsSync(configFile)) {
       table = read(readFileOrThrow(configFile), "parse_app", configFile);
       files.push(configFile);
     } else table = {};
@@ -221,7 +212,7 @@ export function loadRawConfigTable(
   if (Array.isArray(includes)) {
     for (const item of includes as string[]) {
       const includePath = rustJoin(configDirectory, item);
-      if (!exists(includePath)) continue;
+      if (!existsSync(includePath)) continue;
       deepMerge(table, read(readFileOrThrow(includePath), "parse_include", includePath));
       files.push(includePath);
     }
@@ -234,9 +225,7 @@ export function loadRawConfigTable(
 }
 
 export function parentOf(path: string): string {
-  let end = path.length;
-  while (end > 1 && path[end - 1] === "/") end -= 1;
-  const trimmed = path.slice(0, end);
+  const trimmed = path.replace(/(?<!^)\/+$/, "");
 
   if (trimmed === "/") return ".";
 
@@ -372,7 +361,7 @@ export function loadCharacterConfig(
   onWarn: ConfigWarn = consoleConfigWarn,
 ): LoadedConfig | undefined {
   const path = rustJoin(global.dirs.config, "characters", characterName, "config.toml");
-  if (!exists(path)) return undefined;
+  if (!existsSync(path)) return undefined;
 
   const overlay = parseToml(readFileOrThrow(path), "parse_include", path);
   checkSource(overlay, path);
@@ -624,10 +613,7 @@ function validateBudgetPace(idx: number, budget: UsageBudgetConfig): void {
     if (budget.pace_warn_action !== undefined) {
       throw validationError(`budgets.${idx}.pace_warn_action requires pace_period`);
     }
-    return;
-  }
-
-  if (budgetPeriodRank(pace) >= budgetPeriodRank(budget.period)) {
+  } else if (budgetPeriodRank(pace) >= budgetPeriodRank(budget.period)) {
     throw validationError(
       `budgets.${idx}.pace_period = "${pace}" must be shorter than ` +
         `period = "${budget.period}"`,
@@ -643,20 +629,18 @@ function validateBudgetPace(idx: number, budget: UsageBudgetConfig): void {
   }
 }
 
-function splitOnce(s: string, sep: string): [string, string] | undefined {
-  const at = s.indexOf(sep);
-  if (at < 0) return undefined;
-  return [s.slice(0, at), s.slice(at + sep.length)];
+function refProvider(name: string): string | undefined {
+  const at = name.indexOf(":");
+  return at <= 0 || at === name.length - 1 ? undefined : name.slice(0, at);
 }
 
 function catalogHas(catalog: ModelCatalog, name: string): boolean {
   try {
     findModel(catalog, name);
-    return true;
-  } catch (e) {
-    if (e instanceof CatalogError) return false;
-    throw e;
+  } catch {
+    return false;
   }
+  return true;
 }
 
 export function modelRefResolves(
@@ -665,11 +649,8 @@ export function modelRefResolves(
   name: string,
 ): boolean {
   if (catalogHas(catalog, name)) return true;
-  const split = splitOnce(name, ":");
-  if (split === undefined) return false;
-  const [providerKey, modelId] = split;
-  if (providerKey === "" || modelId === "") return false;
-  return providers.get(providerKey)?.enabled ?? false;
+  const providerKey = refProvider(name);
+  return providerKey === undefined ? false : providers.get(providerKey)?.enabled ?? false;
 }
 
 function warnOnUnresolvableModelRef(
@@ -682,28 +663,15 @@ function warnOnUnresolvableModelRef(
   if (name === undefined) return;
   if (catalogHas(catalog, name)) return;
 
-  const split = splitOnce(name, ":");
-  if (split !== undefined) {
-    const [providerKey, modelId] = split;
-    if (providerKey !== "" && modelId !== "") {
-      const entry = providers.get(providerKey);
-      if (entry?.enabled === true) return;
-      if (entry !== undefined) {
-        onWarn(
-          "configured default model references a disabled provider; " +
-            "a disabled provider is unreferenceable, but per-character " +
-            "preferences can override at runtime",
-          [
-            ["field", field],
-            ["name", name],
-            ["provider", providerKey],
-          ],
-        );
-        return;
-      }
+  const providerKey = refProvider(name);
+  if (providerKey !== undefined) {
+    const entry = providers.get(providerKey);
+    if (entry?.enabled === true) return;
+    if (entry !== undefined) {
       onWarn(
-        `configured default model references provider "${providerKey}" which ` +
-          `is not configured under [providers.${providerKey}]`,
+        "configured default model references a disabled provider; " +
+          "a disabled provider is unreferenceable, but per-character " +
+          "preferences can override at runtime",
         [
           ["field", field],
           ["name", name],
@@ -712,6 +680,16 @@ function warnOnUnresolvableModelRef(
       );
       return;
     }
+    onWarn(
+      `configured default model references provider "${providerKey}" which ` +
+        `is not configured under [providers.${providerKey}]`,
+      [
+        ["field", field],
+        ["name", name],
+        ["provider", providerKey],
+      ],
+    );
+    return;
   }
 
   onWarn(

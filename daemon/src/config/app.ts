@@ -1,4 +1,4 @@
-import { compareByCodePoint, sortedKeys } from "../util/sort.ts";
+import { sortedKeys } from "../util/sort.ts";
 import { required } from "../util/required.ts";
 import { ConfigDuration, type ParseResult } from "./duration.ts";
 import { within } from "./failure.ts";
@@ -26,8 +26,7 @@ function isTable(value: unknown): value is Table {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function expectedList(known: readonly string[]): string | undefined {
-  if (known.length === 0) return undefined;
+function expectedList(known: readonly string[]): string {
   if (known.length === 1) return `\`${known[0]}\``;
   if (known.length === 2) return `\`${known[0]}\` or \`${known[1]}\``;
   const head = known
@@ -38,9 +37,7 @@ function expectedList(known: readonly string[]): string | undefined {
 }
 
 function unknownField(key: string, known: readonly string[]): string {
-  const expected = expectedList(known);
-  const suffix = expected === undefined ? "" : `, expected ${expected}`;
-  return `unknown field \`${key}\`${suffix}`;
+  return `unknown field \`${key}\`, expected ${expectedList(known)}`;
 }
 
 type Reader<T> = (value: TomlValue) => ParseResult<T>;
@@ -257,7 +254,7 @@ function readEnum<T extends string>(variants: readonly T[]): Reader<T> {
         return { err: invalidType(v, typeWords({ kind: "enum", variants })) };
       }
       if (!(variants as readonly string[]).includes(v)) {
-        return { err: `unknown variant \`${v}\`, expected ${expectedList(variants) ?? ""}` };
+        return { err: `unknown variant \`${v}\`, expected ${expectedList(variants)}` };
       }
       return { ok: v as T };
     },
@@ -774,9 +771,8 @@ const DAY_WINDOW = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/;
 export function parseDayWindow(raw: string): { startMinute: number; endMinute: number } | undefined {
   const match = DAY_WINDOW.exec(raw.trim());
   if (match === null) return undefined;
-  const [, startHour, startMinute, endHour, endMinute] = match.map(Number);
-  const start = (startHour ?? 0) * 60 + (startMinute ?? 0);
-  const end = (endHour ?? 0) * 60 + (endMinute ?? 0);
+  const start = Number(match[1]) * 60 + Number(match[2]);
+  const end = Number(match[3]) * 60 + Number(match[4]);
   return start === end ? undefined : { startMinute: start, endMinute: end };
 }
 
@@ -894,10 +890,6 @@ const BUDGET_WEEKDAYS: readonly BudgetWeekday[] = [
 
 export function budgetPeriodRank(period: UsageBudgetPeriod): number {
   return BUDGET_PERIODS.indexOf(period);
-}
-
-export function numDaysFromMonday(day: BudgetWeekday): number {
-  return BUDGET_WEEKDAYS.indexOf(day);
 }
 
 export interface UsageBudgetConfig {
@@ -1266,8 +1258,4 @@ export function validateAppConfigLayer(table: Table): ParseResult<AppConfig> {
 
 export function appConfigShape(): TableShape {
   return shapeOf(APP);
-}
-
-export function mapKeysInOrder(map: ReadonlyMap<string, unknown>): string[] {
-  return [...map.keys()].sort(compareByCodePoint);
 }

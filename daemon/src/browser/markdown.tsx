@@ -30,7 +30,6 @@ function render(node: RootContent, key: string, source: string): ReactNode {
     case "text": return textWithPictures(node.value, key, node.position?.start.offset === undefined || node.position.end.offset === undefined ? undefined : source.slice(node.position.start.offset, node.position.end.offset));
     case "emphasis": return <em key={key}>{children(node, key, source)}</em>;
     case "strong": return <strong key={key}>{children(node, key, source)}</strong>;
-    case "delete": return <del key={key}>{children(node, key, source)}</del>;
     case "inlineCode": return <code key={key}>{node.value}</code>;
     case "code": return <pre key={key}><code data-language={node.lang ?? undefined}>{node.value}</code></pre>;
     case "blockquote": return <blockquote key={key}>{children(node, key, source)}</blockquote>;
@@ -48,12 +47,12 @@ function render(node: RootContent, key: string, source: string): ReactNode {
       const embed = imageEmbed(source, node);
       if (embed !== undefined) return <EmbeddedPicture key={key} embed={embed} />;
       const href = safeHref(node.url);
-      const label = node.alt === null || node.alt === undefined || node.alt === "" ? node.url : node.alt;
+      const label = (node.alt ?? "") === "" ? node.url : node.alt;
       return href === undefined ? <span key={key}>{label}</span> : <a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a>;
     }
     case "html": return node.value;
     case "linkReference": case "imageReference": case "definition": case "footnoteReference": case "footnoteDefinition":
-    case "table": case "tableRow": case "tableCell": case "yaml":
+    case "delete": case "table": case "tableRow": case "tableCell": case "yaml":
       return "children" in node ? <span key={key}>{children(node, key, source)}</span> : null;
   }
 }
@@ -84,7 +83,7 @@ export function markdownBlocks(text: string, previous: SettledMarkdown = UNSETTL
 const REMEMBERED_MESSAGES = 512;
 const remembered = new Map<string, { blocks: ReactNode[]; settled: SettledMarkdown }>();
 
-function firstRender(text: string): { blocks: ReactNode[]; settled: SettledMarkdown } {
+export function firstRender(text: string): { blocks: ReactNode[]; settled: SettledMarkdown } {
   const known = remembered.get(text);
   if (known !== undefined) {
     remembered.delete(text);

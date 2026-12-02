@@ -35,20 +35,31 @@ impl LogFilter {
 }
 
 fn message_renders(
-    content_blocks: Option<&Vec<serde_json::Value>>,
+    blocks: &[serde_json::Value],
     content: &str,
-    is_tool_result_msg: bool,
     images: Option<&Vec<serde_json::Value>>,
     filter: LogFilter,
 ) -> bool {
     if images.is_some_and(|imgs| !imgs.is_empty()) {
         return true;
     }
-    match content_blocks {
-        Some(blocks) if !blocks.is_empty() => blocks.iter().any(|b| filter.block_renders(b)),
-        Some(_) => !content.is_empty(),
-        None => !content.is_empty() || !is_tool_result_msg,
+    if blocks.is_empty() {
+        !content.is_empty()
+    } else {
+        blocks.iter().any(|b| filter.block_renders(b))
     }
+}
+
+fn blocks_of(msg: &serde_json::Value) -> &[serde_json::Value] {
+    msg["content_blocks"].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn is_tool_results(role: &str, blocks: &[serde_json::Value]) -> bool {
+    role == "user"
+        && !blocks.is_empty()
+        && blocks
+            .iter()
+            .all(|b| b["type"].as_str() == Some("tool_result"))
 }
 
 pub(crate) fn character_color(name: &str) -> Tone {
@@ -262,76 +273,62 @@ fn write_thinking(out: &mut impl Write, thinking: &str) {
 
 fn render_message_content(
     out: &mut impl Write,
-    content_blocks: Option<&Vec<serde_json::Value>>,
+    blocks: &[serde_json::Value],
     content: &str,
-    is_tool_result_msg: bool,
     filter: LogFilter,
 ) {
-    if let Some(blocks) = content_blocks {
-        if blocks.is_empty() {
-            if !content.is_empty() {
-                let _ignored = writeln!(out, "{content}");
-            }
-        } else {
-            let mut prev_process: Option<bool> = None;
-            for block in blocks {
-                let block_type = block["type"].as_str().unwrap_or("text");
-                let is_process = block_type != "text";
-                if !filter.block_renders(block) {
-                    continue;
-                }
-                if let Some(prev) = prev_process {
-                    if prev && is_process {
-                        write_channel_rule(out);
-                    } else if prev || is_process {
-                        let _ignored = writeln!(out);
-                    } else {
-                    }
-                }
-                prev_process = Some(is_process);
-                match block_type {
-                    "text" => {
-                        let text = block["text"].as_str().unwrap_or("");
-                        if !text.is_empty() {
-                            let _ignored = writeln!(out, "{text}");
-                        }
-                    }
-                    "thinking" => {
-                        let thinking = block["thinking"].as_str().unwrap_or("");
-                        if !thinking.is_empty() {
-                            write_thinking(out, thinking);
-                        }
-                    }
-                    "tool_use" => {
-                        let name = block["name"].as_str().unwrap_or("?");
-                        let header = match primary_tool_arg(&block["input"]) {
-                            Some(arg) => format!("{name} \u{00b7} {arg}"),
-                            None => name.to_owned(),
-                        };
-                        write_sigil_header(out, SIGIL_TOOL, &header, COLOR_TOOL);
-                        if let Some(input_str) = format_tool_input(&block["input"]) {
-                            write_process_body(out, &input_str);
-                        }
-                    }
-                    "tool_result" => {
-                        let output = block["content"].as_str().unwrap_or("");
-                        let is_error = block["is_error"].as_bool().unwrap_or(false);
-                        let (sigil, label, color) = if is_error {
-                            (SIGIL_ERROR, "error", COLOR_ERROR)
-                        } else {
-                            (SIGIL_OK, "result", COLOR_RESULT)
-                        };
-                        write_sigil_header(out, sigil, label, color);
-                        let formatted = format_tool_output(output);
-                        write_process_body(out, &formatted);
-                    }
-                    _ => {}
-                }
+    if blocks.is_empty() {
+        if !content.is_empty() {
+            let _ignored = writeln!(out, "{content}");
+        }
+        return;
+    }
+    let mut prev_process: Option<bool> = None;
+    for block in blocks {
+        let block_type = block["type"].as_str().unwrap_or("text");
+        let is_process = block_type != "text";
+        if !filter.block_renders(block) {
+            continue;
+        }
+        if let Some(prev) = prev_process {
+            if prev && is_process {
+                write_channel_rule(out);
+            } else if prev || is_process {
+                let _ignored = writeln!(out);
+            } else {
             }
         }
-    } else if !content.is_empty() || !is_tool_result_msg {
-        let _ignored = writeln!(out, "{content}");
-    } else {
+        prev_process = Some(is_process);
+        match block_type {
+            "text" => {
+                let _ignored = writeln!(out, "{}", block["text"].as_str().unwrap_or(""));
+            }
+            "thinking" => write_thinking(out, block["thinking"].as_str().unwrap_or("")),
+            "tool_use" => {
+                let name = block["name"].as_str().unwrap_or("?");
+                let header = match primary_tool_arg(&block["input"]) {
+                    Some(arg) => format!("{name} \u{00b7} {arg}"),
+                    None => name.to_owned(),
+                };
+                write_sigil_header(out, SIGIL_TOOL, &header, COLOR_TOOL);
+                if let Some(input_str) = format_tool_input(&block["input"]) {
+                    write_process_body(out, &input_str);
+                }
+            }
+            "tool_result" => {
+                let output = block["content"].as_str().unwrap_or("");
+                let is_error = block["is_error"].as_bool().unwrap_or(false);
+                let (sigil, label, color) = if is_error {
+                    (SIGIL_ERROR, "error", COLOR_ERROR)
+                } else {
+                    (SIGIL_OK, "result", COLOR_RESULT)
+                };
+                write_sigil_header(out, sigil, label, color);
+                let formatted = format_tool_output(output);
+                write_process_body(out, &formatted);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -394,17 +391,9 @@ fn write_log(
         let content = msg["content"].as_str().unwrap_or("");
         let ts = msg["timestamp"].as_str().unwrap_or("");
         let images = msg["images"].as_array();
-        let content_blocks = msg["content_blocks"].as_array();
+        let blocks = blocks_of(msg);
 
-        let is_tool_result_msg = role_str == "user"
-            && content_blocks.is_some_and(|blocks| {
-                !blocks.is_empty()
-                    && blocks
-                        .iter()
-                        .all(|b| b["type"].as_str() == Some("tool_result"))
-            });
-
-        if !message_renders(content_blocks, content, is_tool_result_msg, images, filter) {
+        if !message_renders(blocks, content, images, filter) {
             continue;
         }
 
@@ -418,7 +407,7 @@ fn write_log(
             prev_date = Some(dt.format("%Y-%m-%d").to_string());
         }
 
-        if !is_tool_result_msg {
+        if !is_tool_results(role_str, blocks) {
             match role_str {
                 "user" => write_header(out, "You", &time_str, Tone::Active, width),
                 "assistant" => write_header(out, character_name, &time_str, char_color, width),
@@ -437,7 +426,7 @@ fn write_log(
             }
         }
 
-        render_message_content(out, content_blocks, content, is_tool_result_msg, filter);
+        render_message_content(out, blocks, content, filter);
 
         if let Some(imgs) = images {
             for img in imgs {
@@ -506,51 +495,47 @@ pub(crate) fn print_log_plain_framed(
 
 fn write_plain_message_content(
     out: &mut impl Write,
-    content_blocks: Option<&Vec<serde_json::Value>>,
+    blocks: &[serde_json::Value],
     content: &str,
     filter: LogFilter,
 ) {
-    if let Some(blocks) = content_blocks {
-        if !blocks.is_empty() {
-            for block in blocks {
-                match block["type"].as_str().unwrap_or("text") {
-                    "text" => {
-                        let text = block["text"].as_str().unwrap_or("");
-                        if !text.is_empty() {
-                            _ = writeln!(out, "{text}");
-                        }
-                    }
-                    "thinking" if filter.reasoning => {
-                        let t = block["thinking"].as_str().unwrap_or("");
-                        if !t.is_empty() {
-                            _ = writeln!(out, "[thinking] {t}");
-                        }
-                    }
-                    "tool_use" if filter.tools => {
-                        let tool_name = block["name"].as_str().unwrap_or("?");
-                        _ = writeln!(out, "[tool: {tool_name}]");
-                        if let Some(input_str) = format_tool_input(&block["input"]) {
-                            write_tool_body_plain(out, &input_str);
-                        }
-                    }
-                    "tool_result" if filter.tools => {
-                        let output = block["content"].as_str().unwrap_or("");
-                        let is_error = block["is_error"].as_bool().unwrap_or(false);
-                        let label = if is_error { "error" } else { "result" };
-                        _ = writeln!(out, "[{label}]");
-                        let formatted = format_tool_output(output);
-                        write_tool_body_plain(out, &formatted);
-                    }
-                    _ => {}
+    if blocks.is_empty() {
+        if !content.is_empty() {
+            _ = writeln!(out, "{content}");
+        }
+        return;
+    }
+    for block in blocks {
+        match block["type"].as_str().unwrap_or("text") {
+            "text" => {
+                let text = block["text"].as_str().unwrap_or("");
+                if !text.is_empty() {
+                    _ = writeln!(out, "{text}");
                 }
             }
-        } else if !content.is_empty() {
-            _ = writeln!(out, "{content}");
-        } else {
+            "thinking" if filter.reasoning => {
+                let t = block["thinking"].as_str().unwrap_or("");
+                if !t.is_empty() {
+                    _ = writeln!(out, "[thinking] {t}");
+                }
+            }
+            "tool_use" if filter.tools => {
+                let tool_name = block["name"].as_str().unwrap_or("?");
+                _ = writeln!(out, "[tool: {tool_name}]");
+                if let Some(input_str) = format_tool_input(&block["input"]) {
+                    write_tool_body_plain(out, &input_str);
+                }
+            }
+            "tool_result" if filter.tools => {
+                let output = block["content"].as_str().unwrap_or("");
+                let is_error = block["is_error"].as_bool().unwrap_or(false);
+                let label = if is_error { "error" } else { "result" };
+                _ = writeln!(out, "[{label}]");
+                let formatted = format_tool_output(output);
+                write_tool_body_plain(out, &formatted);
+            }
+            _ => {}
         }
-    } else if !content.is_empty() {
-        _ = writeln!(out, "{content}");
-    } else {
     }
 }
 
@@ -575,18 +560,9 @@ fn write_log_plain(
         let role_str = msg["role"].as_str().unwrap_or("user");
         let content = msg["content"].as_str().unwrap_or("");
         let ts = msg["timestamp"].as_str().unwrap_or("");
-        let images = msg["images"].as_array();
-        let content_blocks = msg["content_blocks"].as_array();
+        let blocks = blocks_of(msg);
 
-        let is_tool_result_msg = role_str == "user"
-            && content_blocks.is_some_and(|blocks| {
-                !blocks.is_empty()
-                    && blocks
-                        .iter()
-                        .all(|b| b["type"].as_str() == Some("tool_result"))
-            });
-
-        if !message_renders(content_blocks, content, is_tool_result_msg, images, filter) {
+        if !message_renders(blocks, content, msg["images"].as_array(), filter) {
             continue;
         }
 
@@ -602,7 +578,7 @@ fn write_log_plain(
 
         let _ignored = writeln!(out, "{name} [{time_str}]:");
 
-        write_plain_message_content(out, content_blocks, content, filter);
+        write_plain_message_content(out, blocks, content, filter);
 
         _ = writeln!(out);
     }
@@ -743,6 +719,53 @@ mod tests {
         let mut out = Vec::new();
         paint(&mut out, tone, text);
         String::from_utf8(out).unwrap_or_default()
+    }
+
+    fn compacted(first: Option<&str>, last: Option<&str>) -> SegmentSummary {
+        serde_json::from_value(json!({
+            "index": 2, "first_message_at": first, "last_message_at": last, "compacted_at": "2026-11-04T00:00:00Z",
+            "turn_count": 1, "excluded": false, "label": null, "note": null, "memory_before": null, "memory_after": null,
+        }))
+        .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    #[test]
+    fn a_segment_gives_its_days_with_the_year_only_when_it_is_not_this_one() {
+        let now = parse_timestamp("2026-06-20T11:00:00Z").unwrap_or_else(|| panic!("a time"));
+        let detail =
+            |first: Option<&str>, last: Option<&str>| segment_detail(&compacted(first, last), now);
+        assert_eq!(
+            detail(Some("2026-06-15T11:00:00Z"), Some("2026-06-15T11:00:00Z")),
+            "segment 2 \u{b7} Jun 15 \u{b7} 1 turn"
+        );
+        assert_eq!(
+            detail(Some("2025-06-15T11:00:00Z"), Some("2026-06-16T11:00:00Z")),
+            "segment 2 \u{b7} Jun 15 2025 \u{2013} Jun 16 \u{b7} 1 turn"
+        );
+        assert_eq!(
+            detail(None, Some("2026-06-16T11:00:00Z")),
+            "segment 2 \u{b7} Jun 16 \u{b7} 1 turn"
+        );
+        assert_eq!(detail(None, None), "segment 2 \u{b7} 1 turn");
+    }
+
+    #[test]
+    fn the_line_where_a_new_context_starts_is_centred_in_rules_when_there_is_room_for_them() {
+        crate::output::set_color_enabled(false);
+        let drawn = |width: usize, decorated: bool| {
+            let mut out = Vec::new();
+            write_segment_boundary(&mut out, width, 7, decorated);
+            String::from_utf8(out).unwrap_or_default()
+        };
+        let label = " earlier messages are now segment 7 \u{b7} new context starts here ";
+        let fits = label.chars().count();
+        assert_eq!(
+            drawn(fits + 5, true),
+            format!("\u{2500}\u{2500}{label}\u{2500}\u{2500}\u{2500}\n\n")
+        );
+        assert_eq!(drawn(fits, true), format!("{}\n\n", label.trim()));
+        assert_eq!(drawn(fits - 1, true), format!("{}\n\n", label.trim()));
+        assert_eq!(drawn(fits + 5, false), format!("---{label}---\n\n"));
     }
 
     #[test]

@@ -9,7 +9,6 @@ import type { Database } from "bun:sqlite";
 import {
   budgetStatuses,
   narrowestBudgetWindow,
-  newlyCrossedBudgetWarnings,
   type BudgetOptions,
   type UsageConfig,
 } from "./budget.ts";
@@ -19,7 +18,6 @@ import {
   activeAnthropicCharacters,
   allCostRows,
   exportTsv,
-  modelUsageSummary,
   nullCostRows,
   anomalyCounts,
   cacheCoverage,
@@ -98,28 +96,16 @@ function calendarStart(
   return resolveInZone(calendarStartNaive(naiveInZone(now, zone), window), zone);
 }
 
-function trimEnd(s: string, ch: string): string {
-  let end = s.length;
-  while (end > 0 && s[end - 1] === ch) {
-    end -= 1;
-  }
-  return s.slice(0, end);
-}
+type RelativeUnit = "h" | "d" | "w" | "M";
 
-function parseI64(s: string): number | undefined {
-  if (!/^[+-]?\d+$/.test(s)) {
-    return undefined;
-  }
-  const n = Number(s);
-  return Number.isSafeInteger(n) ? n : undefined;
-}
+const RELATIVE_UNIT_MS: Readonly<Record<RelativeUnit, number>> = {
+  h: HOUR_MS,
+  d: DAY_MS,
+  w: 7 * DAY_MS,
+  M: 30 * DAY_MS,
+};
 
-const RELATIVE_UNITS: ReadonlyArray<readonly [string, number]> = [
-  ["h", HOUR_MS],
-  ["d", DAY_MS],
-  ["w", 7 * DAY_MS],
-  ["M", 30 * DAY_MS],
-];
+const RELATIVE_PERIOD = /^([+-]?\d+)([hdwM])\2*$/;
 
 const PERIOD_FORMS = "today, week, month, all, or a count like 4h, 7d, 2w, 1M";
 
@@ -140,23 +126,16 @@ export function parseLastPeriod(
     case "month":
     case "this_month":
       return toRfc3339(calendarStart(now, "month", timezone, opts));
-    case "all":
-      return undefined;
     default:
       break;
   }
-  for (const [suffix, unitMs] of RELATIVE_UNITS) {
-    if (!last.endsWith(suffix)) {
-      continue;
-    }
-    const count = parseI64(trimEnd(last, suffix));
-    if (count === undefined) {
-      return undefined;
-    }
-    const at = now - count * unitMs;
-    return Number.isFinite(at) ? toRfc3339(at) : undefined;
+  const match = RELATIVE_PERIOD.exec(last);
+  if (match === null) {
+    return undefined;
   }
-  return undefined;
+  const count = Number(match[1]);
+  const unitMs = RELATIVE_UNIT_MS[match[2] as RelativeUnit];
+  return Number.isSafeInteger(count) ? toRfc3339(now - count * unitMs) : undefined;
 }
 
 function str(args: Record<string, unknown>, key: string): string | undefined {
@@ -396,22 +375,11 @@ async function backfillMissingCosts(
   force: boolean,
 ): Promise<CostBackfill> {
   const rows = force ? allCostRows(db) : nullCostRows(db);
-  if (rows.length === 0) {
-    return { updated: 0, total: 0, failures: [] };
-  }
-
-  const fetched = new Map<string, string | undefined>();
-  for (const row of rows) {
-    const key = `${row.provider}/${row.model}`;
-    if (fetched.has(key)) {
-      continue;
-    }
-    const found = await pricing.getOrFetch(row.provider, row.model);
-    if (found === undefined) {
-      const modelId = catalogId(row.provider, row.model);
-      fetched.set(key, `no pricing data for ${modelId}`);
-    } else {
-      fetched.set(key, undefined);
+  const failures: CostBackfill["failures"] = [];
+  const models = new Map(rows.map((row) => [`${row.provider}/${row.model}`, row] as const));
+  for (const [model, row] of models) {
+    if ((await pricing.getOrFetch(row.provider, row.model)) === undefined) {
+      failures.push({ model, reason: `no pricing data for ${catalogId(row.provider, row.model)}` });
     }
   }
 
@@ -437,54 +405,8 @@ async function backfillMissingCosts(
     }
   }
 
-  const failures = [...fetched.entries()]
-    .flatMap(([model, reason]) => (reason === undefined ? [] : [{ model, reason }]));
-
   return { updated, total: rows.length, failures };
 }
-
-export interface BudgetWarningsRequest {
-  ledger: string;
-  usage?: UsageConfig | undefined;
-}
-
-export function budgetWarnings(
-  request: BudgetWarningsRequest,
-  opts: UsageOptions = {},
-): unknown {
-  const config = request.usage ?? {};
-  if ((config.budgets ?? []).length === 0) {
-    return { warnings: [] };
-  }
-  const ledger = openOrThrow(request.ledger);
-  return {
-    warnings: newlyCrossedBudgetWarnings(
-      ledger.database,
-      config,
-      opts.now ?? Date.now(),
-      opts,
-    ),
-  };
-}
-
-export interface ModelHistoryRequest {
-  ledger: string;
-  character: string;
-  since?: string | undefined;
-  until?: string | undefined;
-}
-
-export function modelHistory(request: ModelHistoryRequest): unknown {
-  const ledger = openOrThrow(request.ledger);
-  return {
-    models: modelUsageSummary(ledger.database, {
-      since: request.since,
-      until: request.until,
-      character: request.character,
-    }),
-  };
-}
-
 
 function openOrThrow(path: string): Ledger {
   const ledger = ledgerFor(path);

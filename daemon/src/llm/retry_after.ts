@@ -78,9 +78,7 @@ export function rateLimitSnapshot(headers: unknown): RateLimitSnapshot | undefin
   const snapshot: RateLimitSnapshot = {};
   let seen = false;
   for (const [field, header] of RATE_LIMIT_FIELDS) {
-    const raw = read(header);
-    if (raw === undefined) continue;
-    const parsed = Number.parseInt(raw, 10);
+    const parsed = Number.parseInt(read(header) ?? "", 10);
     if (!Number.isFinite(parsed)) continue;
     snapshot[field] = parsed;
     seen = true;

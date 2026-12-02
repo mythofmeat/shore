@@ -204,11 +204,10 @@ function SignInDialog({ provider, credential, close, done }: { provider: string;
     if (started !== undefined) void workspace.actions.run("cancel_sign_in", { provider, credential: started.credential }).catch(() => undefined);
     close();
   };
-  const finish = async () => {
-    if (started === undefined) return;
+  const finish = async (flow: SignInStarted) => {
     setBusy(true); setError("");
     try {
-      const result = await workspace.actions.run("finish_sign_in", { provider, credential: started.credential, code: code.trim() });
+      const result = await workspace.actions.run("finish_sign_in", { provider, credential: flow.credential, code: code.trim() });
       done();
       toasts.show(result.message);
       close();
@@ -218,9 +217,8 @@ function SignInDialog({ provider, credential, close, done }: { provider: string;
       setBusy(false);
     }
   };
-  const again = async () => {
-    if (started === undefined) return;
-    await workspace.actions.run("cancel_sign_in", { provider, credential: started.credential }).catch(() => undefined);
+  const again = async (flow: SignInStarted) => {
+    await workspace.actions.run("cancel_sign_in", { provider, credential: flow.credential }).catch(() => undefined);
     setStarted(undefined);
     setCode("");
     await start();
@@ -237,14 +235,14 @@ function SignInDialog({ provider, credential, close, done }: { provider: string;
     </Dialog>;
   }
   return <Dialog title={title} close={stop}>
-    <form className="form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); void finish(); }}>
+    <form className="form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); void finish(started); }}>
       <p className="form-text">Claude’s sign-in page should have opened in a new tab. If it didn’t, <a href={started.url} target="_blank" rel="noopener noreferrer">open it here</a>. Once you’ve signed in, it shows a code to paste below.</p>
       <label className="field"><span>Code</span><input className="input mono" spellCheck={false} autoComplete="off" data-autofocus value={code} onChange={(event) => setCode(event.target.value)} /></label>
       <p className="form-text">This sign-in waits until {formatTime(started.expires_at)}.</p>
       {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
       <div className="form-actions">
         <button type="button" className="button" onClick={stop}>Cancel</button>
-        {error === "" ? null : <button type="button" className="button" disabled={busy} onClick={() => void again()}>Start over</button>}
+        {error === "" ? null : <button type="button" className="button" disabled={busy} onClick={() => void again(started)}>Start over</button>}
         <button type="submit" className="button primary" disabled={busy || code.trim() === ""}>{busy ? "Working…" : "Finish"}</button>
       </div>
     </form>
@@ -299,10 +297,9 @@ const STANDING: Record<CredentialStatus["standing"], { label: string; tone: stri
 };
 
 function credentialSource(credential: CredentialStatus): string {
-  if (credential.kind === "api_key") return `Saved on the daemon ${credential.hint ?? ""}`.trim();
   if (credential.kind === "env") return `$${credential.env ?? ""}${credential.hint === null ? "" : ` ${credential.hint}`}`;
   if (credential.kind === "login") return ["Claude login", credential.hint === credential.name ? null : credential.hint, credential.plan].filter((part) => part !== null && part !== undefined).join(" · ");
-  return "No key needed";
+  return `Saved on the daemon ${credential.hint ?? ""}`.trim();
 }
 
 function windowLine(window: CredentialStatus["windows"][number]): string {

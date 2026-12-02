@@ -177,10 +177,9 @@ export function filterInjectedContext(body: Record<string, unknown>): { body: Re
   const messages = body.messages as Message[];
   const kept: Message[] = [];
   let anchor: Block | undefined;
-  const drop = (block: unknown) => {
-    const cacheControl = typeof block === "object" && block !== null ? (block as Block).cache_control : undefined;
-    if (cacheControl !== undefined && anchor !== undefined && anchor.cache_control === undefined) {
-      anchor.cache_control = cacheControl;
+  const drop = (block: Block) => {
+    if (block.cache_control !== undefined && anchor !== undefined && anchor.cache_control === undefined) {
+      anchor.cache_control = block.cache_control;
     }
   };
   for (const [index, message] of messages.entries()) {
@@ -231,16 +230,11 @@ export function filterInjectedContext(body: Record<string, unknown>): { body: Re
   return { body: { ...body, ...system, messages: kept }, removed };
 }
 
-export function withoutInjectedContext(body: Record<string, unknown>): Record<string, unknown> {
-  return filterInjectedContext(body).body;
-}
-
 function filteredBody(raw: ArrayBuffer, notes: readonly SystemNote[]): { body: ArrayBuffer | string; removed: RemovedContext[]; wireNames?: WireNames } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(raw));
   } catch {
-    return { body: raw, removed: [] };
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { body: raw, removed: [] };
   const filtered = filterInjectedContext(parsed as Record<string, unknown>);

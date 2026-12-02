@@ -325,3 +325,18 @@ test("a thread with an unsent message in this tab shows it, unless it is the ope
   await settle();
   expect(marked(), "another tab's drafts aren't shown").toEqual([]);
 });
+
+test("threads in a manual order move above the one before them or below the one after them, and the last can't move down", async () => {
+  const view = await sidebar({ threads: [HOME, thread("first", { position: 1 }), thread("middle", { position: 2 }), thread("last", { position: 3 })], manualOrder: true });
+  const since = app.socket().sent.length;
+  const offered: unknown[] = [];
+  for (const [name, label] of [["first", "Move down"], ["middle", "Move up"], ["middle", "Move down"], ["last", "Move up"]] as const) {
+    const moves = (await view.menu(`Options for ${name}`)).filter((item) => item.textContent === "Move up" || item.textContent === "Move down");
+    offered.push([name, moves.map((item) => item.disabled)]);
+    await click(moves.find((item) => item.textContent === label));
+    await settle();
+  }
+  const last = (await view.menu("Options for last")).filter((item) => item.textContent === "Move up" || item.textContent === "Move down");
+  expect([...offered, ["last", last.map((item) => item.disabled)]]).toEqual([["first", [true, false]], ["middle", [false, false]], ["middle", [false, false]], ["last", [false, true]], ["last", [false, true]]]);
+  expect(sent(since, "thread_move")).toEqual([{ name: "first", before: "last" }, { name: "middle", before: "first" }, { name: "middle" }, { name: "last", before: "middle" }]);
+});

@@ -40,7 +40,7 @@ export class RoomBindings {
   }
 
   entries(): [character: string, roomId: string][] {
-    return [...this.#characterToRoom.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return [...this.#characterToRoom.keys()].sort().map((character) => [character, this.#characterToRoom.get(character) as string]);
   }
 
   #apply(roomId: string, character: string): void {

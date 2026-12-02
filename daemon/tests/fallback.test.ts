@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { getEventListeners } from "node:events";
-import { emptyTiming, emptyUsage } from "../src/llm/stream.ts";
 
 import { isAbortError } from "../src/llm/abort.ts";
 import { buildWarningMessage, llmHttpStatus, missingKeyReason, retryAfterHint, retryDelayMs, sanitizeReason, streamWithCredentialFallback, streamWithRetry, type FallbackEvent, type RetrySettings } from "../src/llm/fallback";
 import { CREDENTIAL_FAILURE_KINDS, type KeyCandidate } from "../src/llm/credentials";
 import type { LlmError } from "../src/llm/errors";
 import { rejectionOf } from "./support/outcome.ts";
+import { until } from "./support/until.ts";
 import { GOOGLE_REJECTS_KEY } from "./support/google.ts";
 
 const byteLen = (s: string) => Buffer.byteLength(s, "utf8");
@@ -51,8 +51,8 @@ describe("a fallback reason names the failure without leaking the credential", (
         {
           kind: "stream_errored",
           message: "upstream closed",
-          usage: emptyUsage(),
-          timing: emptyTiming(),
+          usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 },
+          timing: { total_ms: 0, time_to_first_token_ms: 0 },
         },
         "stream errored: upstream closed",
       ],
@@ -77,6 +77,16 @@ describe("a fallback reason names the failure without leaking the credential", (
     const exact = "x".repeat(200);
     expect(sanitizeReason({ kind: "provider", message: exact })).toContain(exact);
   });
+
+  test("a message is cut at the last whole character that fits in 200 bytes, and one that fits exactly is left whole", () => {
+    const cut = (message: string) => sanitizeReason({ kind: "transport", message });
+    expect(cut("x".repeat(200))).toBe(`transport error: ${"x".repeat(200)}`);
+    expect(cut("x".repeat(201))).toBe(`transport error: ${"x".repeat(200)}\u2026`);
+    expect(cut(`${"x".repeat(199)}\u4E16tail`)).toBe(`transport error: ${"x".repeat(199)}\u2026`);
+    expect(cut(`${"x".repeat(199)}\u4E41tail`)).toBe(`transport error: ${"x".repeat(199)}\u2026`);
+    expect(cut(`${"x".repeat(198)}\u4E16tail`)).toBe(`transport error: ${"x".repeat(198)}\u2026`);
+    expect(cut(`ab${"x".repeat(300)}`)).toBe(`transport error: ab${"x".repeat(198)}\u2026`);
+  });
 });
 
 describe("a rotation warning", () => {
@@ -92,6 +102,19 @@ describe("a rotation warning", () => {
       expect(message, kind).not.toContain("PRIMARY_KEY");
       expect(message, kind).not.toContain("BACKUP_KEY");
     }
+  });
+
+  test("says what went wrong with the key it leaves and names the one it moves to", () => {
+    const warned = Object.fromEntries(CREDENTIAL_FAILURE_KINDS.map((kind) => [kind, buildWarningMessage("openrouter", cand("primary", "P"), cand("backup", "B"), kind)]));
+    expect(warned).toEqual({
+      budget_exhausted: 'Budget warning: openrouter key "primary" is at its spending limit. Continuing with fallback key "backup".',
+      quota_exhausted: 'Quota warning: openrouter key "primary" appears over quota. Continuing with fallback key "backup".',
+      missing_key: 'openrouter key "primary" is not configured. Continuing with fallback key "backup".',
+      invalid_key: 'openrouter key "primary" was rejected. Continuing with fallback key "backup".',
+      rate_limited_credential: 'openrouter key "primary" is rate-limited. Continuing with fallback key "backup".',
+      unknown: 'openrouter key "primary" failed (credential-related). Continuing with fallback key "backup".',
+      not_credential_failure: 'openrouter fallback from "primary" to "backup".',
+    });
   });
 });
 
@@ -128,6 +151,46 @@ describe("credential rotation", () => {
     expect(h.tried).toEqual(["first", "second"]);
     expect(h.events[0]?.from.name).toBe("first");
     expect(h.events[0]?.to?.name).toBe("second");
+  });
+
+  test("a key whose variable isn't set is passed over for the next, and recorded with why", async () => {
+    const h = harness({ B: "sk-b" });
+    const got = await streamWithCredentialFallback("openrouter", [cand("first", "A", true), cand("second", "B")], h.readEnv, h.attempt({}), h.hooks);
+    expect(got).toBe("served by second");
+    expect(h.tried).toEqual(["second"]);
+    expect(h.events).toStrictEqual([{
+      from: cand("first", "A", true),
+      to: cand("second", "B"),
+      kind: "missing_key",
+      reason: "A isn't set on the daemon",
+      warning: 'openrouter key "first" is not configured. Continuing with fallback key "second".',
+    }]);
+  });
+
+  test("a warning is given only by a key that asks for one and only when there is a key to move to", async () => {
+    const h = harness({ A: "sk-a", B: "sk-b", C: "sk-c" });
+    const refused: LlmError = { kind: "http_status", status: 401, body: "nope" };
+    expect(await rejectionOf(streamWithCredentialFallback(
+      "openrouter",
+      [cand("quiet", "A"), cand("loud", "B", true), cand("last", "C", true)],
+      h.readEnv,
+      h.attempt({ quiet: refused, loud: refused, last: refused }),
+      h.hooks,
+    ))).toBe(refused);
+    expect(h.events).toStrictEqual([
+      { from: cand("quiet", "A"), to: cand("loud", "B", true), kind: "invalid_key", status: 401, reason: "HTTP 401" },
+      { from: cand("loud", "B", true), to: cand("last", "C", true), kind: "invalid_key", status: 401, reason: "HTTP 401", warning: 'openrouter key "loud" was rejected. Continuing with fallback key "last".' },
+      { from: cand("last", "C", true), kind: "invalid_key", status: 401, reason: "HTTP 401" },
+    ]);
+  });
+
+  test("with no key set the last missing one is the failure, and with no keys at all the provider is named", async () => {
+    const h = harness({});
+    expect(await rejectionOf(streamWithCredentialFallback("openrouter", [cand("first", "A"), cand("second", "B")], h.readEnv, h.attempt({}), h.hooks)))
+      .toStrictEqual({ kind: "missing_api_key", var: "B" });
+    expect(h.tried).toEqual([]);
+    expect(await rejectionOf(streamWithCredentialFallback("openrouter", [], h.readEnv, h.attempt({}), h.hooks)))
+      .toStrictEqual({ kind: "missing_api_key", var: "provider 'openrouter' has no enabled keys" });
   });
 
   test("a non-credential failure does not rotate", async () => {
@@ -245,6 +308,37 @@ describe("retrying a failed attempt", () => {
     expect(isAbortError(skipped)).toBe(true);
     expect(slept).toEqual([]);
     expect(tries).toBe(1);
+  });
+
+  test("by default a failure is tried five more times, waiting two seconds doubled each time plus a quarter, up to half a minute", async () => {
+    const waits: number[] = [];
+    let calls = 0;
+    expect(await rejectionOf(streamWithRetry(
+      async () => { calls += 1; await Promise.resolve(); throw overloaded; },
+      undefined,
+      undefined,
+      (ms) => { waits.push(ms); return Promise.resolve(); },
+      { random: () => 1 },
+    ))).toBe(overloaded);
+    expect(calls).toBe(6);
+    expect(waits).toEqual([2500, 5000, 10_000, 20_000, 22_500]);
+  });
+
+  test("without a sleep of its own it really waits before trying again", async () => {
+    let calls = 0;
+    let settled: unknown;
+    void streamWithRetry(
+      async () => {
+        calls += 1;
+        await Promise.resolve();
+        if (calls === 1) throw overloaded;
+        return "second try";
+      },
+      { maxRetries: 1, backoffBaseMs: 0, jitterFraction: 0 },
+      withinLimit,
+    ).then((value) => { settled = value; });
+    await until(() => settled !== undefined, "the retry to finish", 2000);
+    expect([settled, calls]).toEqual(["second try", 2]);
   });
 
   test("an abort thrown by the attempt itself is never retried, whatever the retry rule says", async () => {

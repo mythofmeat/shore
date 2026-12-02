@@ -202,8 +202,7 @@ export function captureProviders<K extends string>(
   if (store === undefined) return providers;
   const wrapped = new Map<SidecarProvider, SidecarProvider>();
   const out: Partial<Record<K, SidecarProvider>> = {};
-  for (const [key, provider] of Object.entries(providers) as [K, SidecarProvider | undefined][]) {
-    if (provider === undefined) continue;
+  for (const [key, provider] of Object.entries(providers) as [K, SidecarProvider][]) {
     let w = wrapped.get(provider);
     if (w === undefined) {
       w = withCallCapture(provider, store, now);

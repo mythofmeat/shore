@@ -19,7 +19,7 @@ export class McpHolder {
 
   callView(): Pick<McpRegistry, "call"> {
     return {
-      call: (fullName, args, signal) => this.#registry.call(fullName, args, signal),
+      call: (fullName, args, texts, signal) => this.#registry.call(fullName, args, texts, signal),
     };
   }
 }

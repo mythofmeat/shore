@@ -14,7 +14,7 @@ import { emptyCatalog, NO_CHAT_MODELS_MESSAGE } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
-import { generationEngine, runGeneration, type GenerationDeps } from "../src/handler/generation.ts";
+import { applyIntermediateMessages, generationEngine, OrderedDelivery, runGeneration, type GenerationDeps } from "../src/handler/generation.ts";
 import type { ImageUpload } from "../src/handler/images.ts";
 import { imageSupportFor } from "../src/llm/image_support.ts";
 import { sentPicturesDir } from "../src/storage/sent_pictures.ts";
@@ -107,6 +107,8 @@ interface Turn {
   provider?: SidecarProvider;
   maxRetries?: number;
   twoKeys?: boolean;
+  warnOnFallback?: boolean;
+  configure?: (config: LoadedConfig) => void;
   adjust?: (generation: GenerationDeps) => void;
   text?: string;
   pictures?: ImageUpload[];
@@ -126,8 +128,9 @@ async function runTurn(turn: Turn): Promise<{ error?: string; dataDir: string }>
   const fixture = loaded.models.chat.get("chat.fixture");
   if (fixture !== undefined && turn.takesPictures !== undefined) fixture.supportsImages = turn.takesPictures;
   const config: LoadedConfig = turn.twoKeys === true
-    ? { ...loaded, providers: ProviderRegistry.fromSection({ anthropic: { keys: [{ name: "primary", api_key_env: MODEL_KEY_ENV }, { name: "spare", api_key_env: SPARE_KEY_ENV }] } }) }
+    ? { ...loaded, providers: ProviderRegistry.fromSection({ anthropic: { keys: [{ name: "primary", api_key_env: MODEL_KEY_ENV, warn_on_fallback: turn.warnOnFallback === true }, { name: "spare", api_key_env: SPARE_KEY_ENV }] } }) }
     : loaded;
+  turn.configure?.(config);
   setTestEnv(MODEL_KEY_ENV, "fixture-key");
   setTestEnv(SPARE_KEY_ENV, "spare-key");
   const workspace = join(config.dirs.config, "characters", "ada", "workspace");
@@ -477,6 +480,124 @@ describe("a reply's turn", () => {
     expect([run.error, calls]).toEqual([undefined, 2]);
     expect((await readBack(run.dataDir)).map((message) => [message.role, message.content])).toEqual([["user", "Leave me a note"], ["assistant", "Here you go."]]);
   });
+
+  test("a key refused for the spare one is noted for diagnostics with its status and the request's id, and the user is told only when the key asks to be", async () => {
+    const fallBack = async (warnOnFallback: boolean): Promise<{ noted: unknown[]; warnings: ServerMessage[] }> => {
+      const noted: unknown[] = [];
+      const sent: ServerMessage[] = [];
+      let calls = 0;
+      const run = await runTurn({
+        history: [], regen: false, rid: "r-7", events: [], twoKeys: true, warnOnFallback, sent,
+        provider: {
+          async *stream() {
+            calls += 1;
+            if (calls === 1) throw { kind: "http_status", status: 401, body: "unauthorized" };
+            yield* answered;
+          },
+          generate: () => {
+            throw new Error("no turn here generates");
+          },
+        },
+        adjust: (generation) => { generation.diagnostics = { key_fallbacks: { push: (entry) => { noted.push(entry); } } }; },
+      });
+      expect(run.error).toBeUndefined();
+      return { noted, warnings: sent.filter((frame) => frame.type === "provider_fallback_warning") };
+    };
+
+    const quiet = await fallBack(false);
+    const [{ timestamp, ...noted } = {}] = quiet.noted as Record<string, unknown>[];
+    expect(Number.isNaN(Date.parse(String(timestamp)))).toBe(false);
+    expect([noted, quiet.noted.length]).toStrictEqual([{
+      rid: "r-7", provider: "anthropic", model: "chat.fixture", character: "ada",
+      from_key: "primary", to_key: "spare", kind: "invalid_key", status: 401, reason: "HTTP 401",
+    }, 1]);
+    expect(quiet.warnings).toEqual([]);
+
+    const warned = await fallBack(true);
+    expect(warned.warnings).toStrictEqual([{
+      type: "provider_fallback_warning", rid: "r-7", provider: "anthropic", from_key: "primary", to_key: "spare",
+      kind: "invalid_key", status: 401, message: "anthropic key \"primary\" was rejected. Continuing with fallback key \"spare\".",
+    }]);
+  });
+
+  test("what the call is told about itself carries the request's id when there is one, the model's reasoning effort, off when its thinking is turned off, and where cache forensics go when they are on", async () => {
+    let cache = "";
+    const contextOf = async (turn: Partial<Turn>, effort?: string, forensics = false): Promise<SidecarRequest["context"]> => {
+      const seen: SidecarRequest[] = [];
+      const run = await runTurn({
+        history: [], regen: false, events: answered, seen, ...turn,
+        configure: (config) => {
+          cache = config.dirs.cache;
+          config.app.daemon.cache_forensics = forensics;
+          const fixture = config.models.chat.get("chat.fixture");
+          if (fixture !== undefined && effort !== undefined) fixture.reasoningEffort = effort;
+        },
+      });
+      expect(run.error).toBeUndefined();
+      return seen[0]?.context;
+    };
+
+    const plain = await contextOf({});
+    expect(["rid" in (plain ?? {}), "forensics_dir" in (plain ?? {}), plain?.reasoning_effort]).toEqual([false, false, undefined]);
+
+    const asked = await contextOf({ rid: "r-3" }, "off", true);
+    expect([asked?.rid, asked?.reasoning_effort, asked?.forensics_dir]).toEqual(["r-3", "off", cache]);
+    expect((await contextOf({}, "high"))?.reasoning_effort).toBe("high");
+  });
+});
+
+describe("the frames of a reply", () => {
+  const warning = (message: string): ServerMessage => ({ type: "provider_warning", rid: null, message });
+
+  test("go out in the order they were sent, each send settling once its frame is out, and a failure to deliver names the first frame that was lost", async () => {
+    const delivered: string[] = [];
+    const delivery = new OrderedDelivery(async (frame) => {
+      await new Promise<void>((resolve) => { setImmediate(resolve); });
+      if (frame.type !== "provider_warning") return;
+      if (frame.message.startsWith("lost")) throw new Error(frame.message);
+      delivered.push(frame.message);
+    });
+
+    await delivery.send(warning("first"));
+    expect(delivered).toEqual(["first"]);
+
+    void delivery.send(warning("lost one"));
+    void delivery.send(warning("lost two"));
+    void delivery.send(warning("last"));
+    const failure = await delivery.flush().then(() => undefined, (error: unknown) => error as Error);
+    expect(failure?.message).toBe("failed to deliver one or more generation frames");
+    expect((failure?.cause as Error | undefined)?.message).toBe("lost one");
+    expect(delivered).toEqual(["first", "last"]);
+  });
+});
+
+describe("the rounds a reply's tools ran", () => {
+  const call: ContentBlock[] = [{ type: "tool_use", id: "tool_read", name: "read", input: {} }];
+  const result: ContentBlock[] = [{ type: "tool_result", tool_use_id: "tool_read", content: "ok" }];
+  const round: Message[] = [
+    { msg_id: "m_call", role: "assistant", content: "", images: [], content_blocks: call, timestamp: "2026-01-01T00:00:00Z" },
+    { msg_id: "m_result", role: "user", content: "", images: [], content_blocks: result, timestamp: "2026-01-01T00:00:01Z" },
+  ];
+  const request = (providerKey?: string): SidecarRequest => ({
+    sdk: "anthropic", model: "claude-fixture", api_key: "k", messages: [], max_tokens: 10,
+    ...(providerKey === undefined ? {} : { provider_key: providerKey }),
+  } as unknown as SidecarRequest);
+
+  test("are added to the request it was sent as, with the key it went to and the model that answered when either is known", () => {
+    const named = request("anthropic");
+    applyIntermediateMessages(named, round, "claude-answered");
+    expect(named.messages).toStrictEqual([
+      { role: "assistant", content: call, provider_key: "anthropic", model: "claude-answered" },
+      { role: "user", content: result, provider_key: "anthropic", model: "claude-answered" },
+    ]);
+
+    const bare = request();
+    applyIntermediateMessages(bare, round, "");
+    expect(bare.messages).toStrictEqual([
+      { role: "assistant", content: call },
+      { role: "user", content: result },
+    ]);
+  });
 });
 
 describe("what a reply checks before it runs and leaves behind after", () => {
@@ -610,6 +731,26 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     };
     expect(await pause([question, answer])).toBe(1);
     expect(await pause([question], "")).toBe(0);
+  });
+
+  test("a side thread's files are read afresh once the pause there is as long as the cache lasts, and not for its first message or for a pause in the home thread", async () => {
+    const refreshes = async (history: Message[], thread: string, now: string): Promise<number> => {
+      let refreshed = 0;
+      const run = await runTurn({
+        history, regen: false, thread, events: answered, sideThreads: ["ring"],
+        adjust: (generation) => {
+          generation.now = () => now;
+          generation.compaction = { ...generation.compaction, applyDeferredEdits: async () => { refreshed += 1; } };
+        },
+      });
+      expect(run.error).toBeUndefined();
+      return refreshed;
+    };
+    const hourAfterAnswer = "2025-12-31T11:00:01-05:00";
+    expect(await refreshes([question, answer], "ring", hourAfterAnswer)).toBe(1);
+    expect(await refreshes([question, answer], "ring", "2025-12-31T11:00:00-05:00")).toBe(0);
+    expect(await refreshes([], "ring", hourAfterAnswer)).toBe(0);
+    expect(await refreshes([question, answer], "main", hourAfterAnswer)).toBe(0);
   });
 
   test("a reply stopped while it was using a tool keeps none of the round it was on", async () => {

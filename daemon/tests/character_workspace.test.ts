@@ -1,0 +1,147 @@
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { shoreLog } from "../src/log.ts";
+import * as users from "../src/tools/character_user.ts";
+import { CharacterWorkspace, closeWorkspaceHelpers, type CharacterTools } from "../src/tools/character_workspace.ts";
+import { required } from "../src/util/required.ts";
+import { restoreTestEnv, setTestEnv } from "./support/env.ts";
+import {
+  CAN_SWITCH_USERS, CANNOT_KILL, daemonCapabilities, NO_CAPABILITIES, ownUserAs, standInSetpriv, WITH_AMBIENT,
+} from "./support/stand_in_user.ts";
+import { testTmp } from "./support/tmp.ts";
+import { until } from "./support/until.ts";
+
+afterEach(() => {
+  closeWorkspaceHelpers();
+  mock.restore();
+  restoreTestEnv();
+});
+
+async function tmp(name: string): Promise<string> {
+  return await mkdtemp(testTmp(`character-workspace-${name}-`));
+}
+
+function toolsAs(user: string, noNewPrivs = true): CharacterTools {
+  return { user, passEnv: [], noNewPrivs, checkLimitMs: 60_000 };
+}
+
+function running(pid: number): boolean {
+  const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)]).stdout.toString().trim();
+  return state !== "" && !state.startsWith("Z");
+}
+
+function groupOf(pid: number): number {
+  return Number(Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(pid)]).stdout.toString().trim());
+}
+
+describe("a character's workspace without a user of its own", () => {
+  test("runs commands directly, with the changes asked for made to their environment", async () => {
+    daemonCapabilities(NO_CAPABILITIES);
+    const setpriv = standInSetpriv(await tmp("bin"));
+    setTestEnv("SHORE_PROBE", "inherited");
+    const workspace = new CharacterWorkspace(await tmp("dir"));
+    const output = await workspace.run("sh", ["-c", "printf '%s|%s' \"${SHORE_PROBE-unset}\" \"${SHORE_EXTRA-unset}\""], { env: { SHORE_PROBE: undefined, SHORE_EXTRA: "added" } });
+    expect(output.stdout).toBe("unset|added");
+    expect(setpriv.runs()).toEqual([]);
+  });
+
+  test("drops the daemon's ambient capabilities from the commands it runs", async () => {
+    daemonCapabilities(WITH_AMBIENT);
+    const setpriv = standInSetpriv(await tmp("bin"));
+    const workspace = new CharacterWorkspace(await tmp("dir"));
+    expect((await workspace.run("sh", ["-c", "echo hi"])).stdout).toBe("hi\n");
+    expect(setpriv.runs().map((run) => run.args)).toEqual([["--inh-caps=-all", "--ambient-caps=-all", "--", "sh", "-c", "echo hi"]]);
+  });
+
+  test("starts detached commands in a process group of their own, and doesn't wait for them to exit", async () => {
+    const workspace = new CharacterWorkspace(await tmp("dir"));
+    const child = await workspace.detach("sleep", ["30"]);
+    const pid = child.pid ?? 0;
+    try {
+      expect(groupOf(pid)).toBe(pid);
+    } finally {
+      process.kill(pid);
+    }
+    const script = [
+      `import { CharacterWorkspace } from ${JSON.stringify(join(import.meta.dir, "..", "src", "tools", "character_workspace.ts"))};`,
+      `const child = await new CharacterWorkspace(${JSON.stringify(workspace.dir)}).detach("sleep", ["5"]);`,
+      `console.log(child.pid);`,
+      `setTimeout(() => console.log("still running"), 3_000).unref();`,
+    ].join("\n");
+    const daemon = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    expect(await daemon.exited).toBe(0);
+    const [sleeper = "", ...rest] = (await new Response(daemon.stdout).text()).trim().split("\n");
+    process.kill(Number(sleeper));
+    expect(rest).toEqual([]);
+  });
+});
+
+describe("a character's workspace with a user of its own", () => {
+  test("is refused when the daemon cannot switch to that user, saying why", async () => {
+    daemonCapabilities(NO_CAPABILITIES);
+    const user = ownUserAs("ada", await tmp("home"));
+    const workspace = new CharacterWorkspace(await tmp("dir"), toolsAs("ada"));
+    const refused = await workspace.user().then(() => undefined, (error: unknown) => error);
+    expect(refused).toBeInstanceOf(users.CharacterUserError);
+    expect((refused as Error).message).toBe(required(users.switchUserProblem(user, NO_CAPABILITIES)));
+  });
+
+  test("gives the user it runs as, warning once if the daemon could not stop that user's commands", async () => {
+    const warn = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    daemonCapabilities(CAN_SWITCH_USERS);
+    const user = ownUserAs("ada", await tmp("home"));
+    const workspace = new CharacterWorkspace(await tmp("dir"), toolsAs("ada"));
+    expect(await workspace.user()).toEqual(user);
+    expect(warn.mock.calls).toEqual([]);
+    daemonCapabilities(CANNOT_KILL);
+    expect(await workspace.user()).toEqual(user);
+    expect(await workspace.user()).toEqual(user);
+    expect(warn.mock.calls).toEqual([["shore: tools run as ada, but the daemon lacks CAP_KILL, so timeouts and cancellation cannot stop the character's commands"]]);
+  });
+
+  test("warns when it may raise privileges but the daemon itself runs with no_new_privs", async () => {
+    const warn = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    daemonCapabilities(CAN_SWITCH_USERS);
+    spyOn(users, "runsWithNoNewPrivs").mockReturnValue(true);
+    ownUserAs("bea", await tmp("home"));
+    await new CharacterWorkspace(await tmp("dir"), toolsAs("bea", false)).user();
+    expect(warn.mock.calls).toEqual([["shore: tools run as bea may raise privileges (tools.no_new_privs = false), but the daemon itself runs with no_new_privs, so they cannot"]]);
+  });
+
+  test.skipIf(process.platform !== "linux")("runs commands through setpriv as that user, in the user's home unless told otherwise", async () => {
+    daemonCapabilities(CAN_SWITCH_USERS);
+    const setpriv = standInSetpriv(await tmp("bin"));
+    const home = await tmp("home");
+    const user = ownUserAs("ada", home);
+    const elsewhere = await tmp("elsewhere");
+    const workspace = new CharacterWorkspace(await tmp("dir"), toolsAs("ada"));
+    expect((await workspace.run("pwd", [])).stdout).toBe(`${home}\n`);
+    expect((await workspace.run("pwd", [], { cwd: elsewhere })).stdout).toBe(`${elsewhere}\n`);
+    const identity = [`--reuid=${String(user.uid)}`, `--regid=${String(user.gid)}`, "--init-groups", "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--", "env"];
+    expect(setpriv.runs().map((run) => run.args)).toEqual([
+      [...identity, `--chdir=${home}`, "--", "pwd"],
+      [...identity, `--chdir=${elsewhere}`, "--", "pwd"],
+    ]);
+  });
+
+  test("does its file operations in one helper started as that user, until the helpers are closed", async () => {
+    daemonCapabilities(CAN_SWITCH_USERS);
+    const setpriv = standInSetpriv(await tmp("bin"));
+    const user = ownUserAs("ada", await tmp("home"));
+    const dir = await tmp("dir");
+    await mkdir(join(dir, "notes"));
+    await writeFile(join(dir, "a.md"), "");
+    const workspace = new CharacterWorkspace(dir, toolsAs("ada"));
+    expect(await workspace.call("exists", { paths: [join(dir, "a.md"), join(dir, "gone.md")] })).toEqual([true, false]);
+    expect(await workspace.call("entries", { path: dir })).toEqual(["a.md", "notes"]);
+    const [first] = setpriv.runs();
+    expect(setpriv.runs()).toHaveLength(1);
+    expect(first?.args.slice(0, 7)).toEqual([`--reuid=${String(user.uid)}`, `--regid=${String(user.gid)}`, "--init-groups", "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--"]);
+    closeWorkspaceHelpers();
+    expect(await workspace.call("exists", { paths: [dir] })).toEqual([true]);
+    expect(setpriv.runs()).toHaveLength(2);
+    await until(() => !running(first?.pid ?? 0), "the closed helper to exit");
+  });
+});

@@ -4,6 +4,7 @@ import { openRegularFile } from "./file_access.ts";
 import { IMAGE_EXTENSIONS } from "./read_image.ts";
 import { VIDEO_EXTENSIONS } from "./video.ts";
 import type { Texts } from "../texts/texts.ts";
+import { required } from "../util/required.ts";
 
 interface NamedFile {
   path: string;
@@ -98,10 +99,8 @@ async function probedText(path: string): Promise<boolean> {
   if (file === undefined) return false;
   try {
     const head = Buffer.alloc(TEXT_PROBE_BYTES);
-    const { bytesRead } = await file.read(head, 0, head.length, 0);
-    return !head.subarray(0, bytesRead).includes(0);
-  } catch {
-    return false;
+    const read = await file.read(head, 0, head.length, 0).catch(() => undefined);
+    return read !== undefined && !head.subarray(0, read.bytesRead).includes(0);
   } finally {
     await file.close();
   }
@@ -112,7 +111,7 @@ function isText(names: WorkspaceNames, file: NamedFile): Promise<boolean> {
 }
 
 function parseLink(text: string): Link | undefined {
-  const target = text.split(/[|#]/, 1)[0]?.trim() ?? "";
+  const target = text.split(/[|#]/)[0]?.trim() ?? "";
   const anchored = target.startsWith("/");
   const folder = target.endsWith("/");
   const folders = target.split("/").filter((part) => part !== "");
@@ -140,17 +139,17 @@ function render(link: Link, embed: boolean): string {
   return `${embed ? "!" : ""}[[${link.anchored ? "/" : ""}${[...link.folders, link.name].join("/")}${link.folder ? "/" : ""}]]`;
 }
 
-function spellings(file: NamedFile, folder: boolean): Link[] {
+function shorterSpellings(file: NamedFile, folder: boolean): Link[] {
   const spelled = !folder && isNote(file.file) ? [stem(file.file), file.file] : [file.file];
   return spelled.flatMap((name) => [
     ...file.folders.map((_, depth) => ({ anchored: false, folder, folders: file.folders.slice(file.folders.length - depth), name })),
     { anchored: false, folder, folders: file.folders, name },
-    { anchored: true, folder, folders: file.folders, name },
+    ...(name === file.file ? [] : [{ anchored: true, folder, folders: file.folders, name }]),
   ]);
 }
 
 async function linkTo(names: WorkspaceNames, file: NamedFile, folder: boolean, embed: boolean): Promise<string> {
-  for (const link of spellings(file, folder)) {
+  for (const link of shorterSpellings(file, folder)) {
     const found = await fitting(names, link);
     if (found.length === 1 && found[0] === file) return render(link, embed);
   }
@@ -159,15 +158,15 @@ async function linkTo(names: WorkspaceNames, file: NamedFile, folder: boolean, e
 
 function editDistance(a: string, b: string): number {
   const right = Array.from(b);
-  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  let previous = [0, ...right.map((_, index) => index + 1)];
   for (const [row, char] of Array.from(a).entries()) {
     const current = [row + 1];
     for (const [column, other] of right.entries()) {
-      current.push(Math.min((previous[column + 1] ?? 0) + 1, (current[column] ?? 0) + 1, (previous[column] ?? 0) + (char === other ? 0 : 1)));
+      current.push(Math.min(required(previous[column + 1]) + 1, required(current[column]) + 1, required(previous[column]) + (char === other ? 0 : 1)));
     }
     previous = current;
   }
-  return previous[right.length] ?? 0;
+  return required(previous[right.length]);
 }
 
 async function suggestions(names: WorkspaceNames, links: readonly Link[], embed: Embeddable | undefined): Promise<string[]> {

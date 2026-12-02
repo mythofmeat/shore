@@ -89,7 +89,6 @@ CREATE TABLE IF NOT EXISTS capture_payloads (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     sha256   TEXT NOT NULL,
     size     INTEGER NOT NULL,
-    stored   INTEGER NOT NULL,
     chunks   INTEGER NOT NULL,
     manifest BLOB NOT NULL
 );
@@ -226,6 +225,9 @@ export class CallStore {
              PRAGMA journal_mode = WAL;
              PRAGMA busy_timeout = 5000;`);
     db.run(SCHEMA);
+    if ((db.query("PRAGMA table_info(capture_payloads)").all() as { name: string }[]).some((column) => column.name === "stored")) {
+      db.run("ALTER TABLE capture_payloads DROP COLUMN stored");
+    }
     db.run(
       `CREATE INDEX IF NOT EXISTS idx_capture_transcripts_source
            ON capture_transcripts (source, character, ts_unix);`,
@@ -259,31 +261,16 @@ export class CallStore {
     const insertBlob = this.#db.query(
       "INSERT OR IGNORE INTO capture_blobs (hash, size, compressed, data) VALUES (?1, ?2, ?3, ?4)",
     );
-    const counted = new Set<string>();
-    let stored = 0;
     chunks.forEach((chunk, index) => {
       const hash = chunkHash(chunk);
       manifest.set(hash, index * HASH_BYTES);
       const packed = packBlob(chunk);
-      const hex = hexOf(hash);
-      insertBlob.run(hex, chunk.byteLength, packed.compressed ? 1 : 0, packed.data);
-      if (counted.has(hex)) return;
-      counted.add(hex);
-      stored += packed.data.byteLength;
+      insertBlob.run(hexOf(hash), chunk.byteLength, packed.compressed ? 1 : 0, packed.data);
     });
 
-    const manifestBlob = required(zstdCompressBytes(manifest));
     this.#db
-      .query(
-        "INSERT INTO capture_payloads (sha256, size, stored, chunks, manifest) VALUES (?1, ?2, ?3, ?4, ?5)",
-      )
-      .run(
-        sha256,
-        bytes.byteLength,
-        stored + manifestBlob.byteLength,
-        chunks.length,
-        manifestBlob,
-      );
+      .query("INSERT INTO capture_payloads (sha256, size, chunks, manifest) VALUES (?1, ?2, ?3, ?4)")
+      .run(sha256, bytes.byteLength, chunks.length, zstdCompress(manifest));
     return this.#lastInsertRowid();
   }
 
@@ -349,7 +336,7 @@ export class CallStore {
          ORDER BY ts_unix DESC, id DESC LIMIT 1`,
       )
       .get(id) as Row | null;
-    return row === null ? null : int(row["id"]);
+    return row === null ? null : row["id"] as number;
   }
 
   diffCalls(fromCall: number, toCall: number): CallDiff | null {
@@ -506,7 +493,7 @@ export class CallStore {
       )
       .all(call_id) as Row[];
     return rows.map((row) => ({
-      id: int(row["id"]),
+      id: row["id"] as number,
       call_id: text(row["call_id"]),
       seq: count(row["seq"]),
       ts: text(row["ts"]),
@@ -609,7 +596,7 @@ export class CallStore {
       )
       .all(source, opt(character), bound(limit)) as Row[];
     return rows.map((row) => ({
-      id: int(row["id"]),
+      id: row["id"] as number,
       ts: text(row["ts"]),
       source: text(row["source"]),
       character: optText(row["character"]),
@@ -653,17 +640,12 @@ export class CallStore {
     if (expired.captures > 0) yield* this.#garbageSteps();
   }
 
-  blobCount(): number {
-    const row = this.#db.query("SELECT COUNT(*) AS n FROM capture_blobs").get() as Row;
-    return count(row["n"]);
-  }
-
   collectUnusedPayloads(): void {
     this.#collectGarbage();
   }
 
   referenceInlineImages(): number {
-    const ids = (this.#db.query("SELECT id FROM capture_payloads ORDER BY id").all() as Row[]).map((row) => int(row["id"]));
+    const ids = (this.#db.query("SELECT id FROM capture_payloads ORDER BY id").all() as Row[]).map((row) => row["id"] as number);
     const replace = this.#db.transaction((id: number) => this.#referencePayloadImages(id));
     const changed = ids.filter((id) => replace(id)).length;
     if (changed > 0) this.#collectGarbage();
@@ -671,13 +653,7 @@ export class CallStore {
   }
 
   #referencePayloadImages(id: number): boolean {
-    let bytes: Uint8Array | null;
-    try {
-      bytes = this.loadPayload(id);
-    } catch {
-      return false;
-    }
-    const decoded = bytes === null ? null : decodeUtf8(bytes);
+    const decoded = this.#payloadText(id);
     if (decoded === null || withImageTokens(decoded) === decoded) return false;
     const replacement = this.storePayload(decoded);
     for (const table of ["capture_calls", "capture_http_calls"]) {
@@ -687,6 +663,15 @@ export class CallStore {
     }
     this.#db.query("DELETE FROM capture_payloads WHERE id = ?1").run(id);
     return true;
+  }
+
+  #payloadText(id: number): string | null {
+    try {
+      const bytes = this.loadPayload(id);
+      return bytes === null ? null : decodeUtf8(bytes);
+    } catch {
+      return null;
+    }
   }
 
   #collectGarbage(): void {
@@ -703,7 +688,7 @@ export class CallStore {
           .query(`SELECT id, request_payload_id, response_payload_id FROM ${table} WHERE id > ?1 ORDER BY id LIMIT ?2`)
           .all(after, SWEEP_STEP) as Row[];
         for (const row of rows) {
-          after = int(row["id"]);
+          after = row["id"] as number;
           referenced.add(row["request_payload_id"]).add(row["response_payload_id"]);
         }
         return rows.length;
@@ -722,7 +707,7 @@ export class CallStore {
         .query("SELECT id, manifest FROM capture_payloads WHERE id > ?1 ORDER BY id LIMIT ?2")
         .all(scanned, SWEEP_STEP) as Row[];
       for (const row of rows) {
-        scanned = int(row["id"]);
+        scanned = row["id"] as number;
         if (referenced.has(scanned)) markUsed(row["manifest"]);
         else orphans.add(scanned);
       }
@@ -778,15 +763,15 @@ export class CallStore {
   }
 
   *#inSteps(step: () => number): Generator<void, void> {
-    for (;;) {
-      const done = step();
+    let done: number;
+    do {
+      done = step();
       yield;
-      if (done < SWEEP_STEP) return;
-    }
+    } while (done >= SWEEP_STEP);
   }
 
   #freePages(): number {
-    return int((this.#db.query("PRAGMA freelist_count").get() as Row)["freelist_count"]);
+    return (this.#db.query("PRAGMA freelist_count").get() as Row)["freelist_count"] as number;
   }
 
   #changes(sql: string, ...values: (string | number | null)[]): number {
@@ -795,7 +780,7 @@ export class CallStore {
 
   #lastInsertRowid(): number {
     const row = this.#db.query("SELECT last_insert_rowid() AS id").get() as Row;
-    return int(row["id"]);
+    return row["id"] as number;
   }
 }
 
@@ -803,7 +788,7 @@ type Row = Record<string, unknown>;
 
 function rowToSummary(row: Row): CallSummary {
   return {
-    id: int(row["id"]),
+    id: row["id"] as number,
     call_id: text(row["call_id"]),
     ts: text(row["ts"]),
     call_type: optText(row["call_type"]),
@@ -836,8 +821,8 @@ function parseEntry(json: string): unknown {
   }
 }
 
-function zstdCompress(data: string): Uint8Array {
-  return zstdCompressSync(Buffer.from(data, "utf8"), {
+function zstdCompress(data: Uint8Array | string): Uint8Array {
+  return zstdCompressSync(data, {
     params: {
       [zlibConstants.ZSTD_c_compressionLevel]: ZSTD_LEVEL,
       [zlibConstants.ZSTD_c_contentSizeFlag]: 0,
@@ -874,9 +859,11 @@ function diffChunks(before: PayloadChunk[], after: PayloadChunk[]): PayloadDiffE
       j++;
     }
   }
-  while (i < rows) entries.push(entryOf("removed", required(before[i++])));
-  while (j < cols) entries.push(entryOf("added", required(after[j++])));
-  return entries;
+  return [
+    ...entries,
+    ...before.slice(i).map((chunk) => entryOf("removed", chunk)),
+    ...after.slice(j).map((chunk) => entryOf("added", chunk)),
+  ];
 }
 
 function entryOf(op: DiffOp, chunk: PayloadChunk): PayloadDiffEntry {
@@ -908,8 +895,7 @@ function capturedBytes(bytes: Uint8Array): Uint8Array {
 
 function chunkPayload(bytes: Uint8Array): Uint8Array[] {
   const decoded = decodeUtf8(bytes);
-  if (decoded === null) return [bytes];
-  const parts = splitJsonPayload(decoded);
+  const parts = decoded === null ? null : splitJsonPayload(decoded);
   if (parts === null) return [bytes];
 
   const chunks = parts.map((part) => Buffer.from(part, "utf8") as Uint8Array);
@@ -936,7 +922,7 @@ function hexOf(hash: Uint8Array): string {
 
 function packBlob(chunk: Uint8Array): { data: Uint8Array; compressed: boolean } {
   if (chunk.byteLength < BLOB_RAW_UNDER) return { data: chunk, compressed: false };
-  const packed = required(zstdCompressBytes(chunk));
+  const packed = zstdCompress(chunk);
   return packed.byteLength < chunk.byteLength
     ? { data: packed, compressed: true }
     : { data: chunk, compressed: false };
@@ -956,16 +942,6 @@ function unpackManifest(manifest: Uint8Array): string[] {
   return hashes;
 }
 
-function zstdCompressBytes(data: Uint8Array | null): Uint8Array | null {
-  if (data === null) return null;
-  return zstdCompressSync(data, {
-    params: {
-      [zlibConstants.ZSTD_c_compressionLevel]: ZSTD_LEVEL,
-      [zlibConstants.ZSTD_c_contentSizeFlag]: 0,
-    },
-  });
-}
-
 function hostOf(url: string): string | undefined {
   try {
     return new URL(url).host;
@@ -975,8 +951,7 @@ function hostOf(url: string): string | undefined {
 }
 
 function headersFrom(blob: unknown): [string, string][] {
-  const json = blobToText(blob);
-  if (json === null) return [];
+  const json = blobToText(blob) ?? "[]";
   try {
     const parsed: unknown = JSON.parse(json);
     return Array.isArray(parsed) ? (parsed as [string, string][]) : [];
@@ -1016,10 +991,6 @@ function opt(value: string | null | undefined): string | null {
   return value ?? null;
 }
 
-function int(v: unknown): number {
-  return typeof v === "number" ? v : 0;
-}
-
 function text(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
@@ -1029,7 +1000,7 @@ function optText(v: unknown): string | null {
 }
 
 function count(v: unknown): number {
-  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0;
+  return optCount(v) ?? 0;
 }
 
 function optCount(v: unknown): number | null {

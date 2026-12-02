@@ -146,3 +146,36 @@ fn find_lists_every_copy_of_each_message_and_says_when_there_is_none() {
         .join("\n")
     );
 }
+
+#[test]
+fn each_segment_says_how_its_memory_moved() {
+    let segment = |index: u64, before: &Value, after: &Value| {
+        json!({
+            "index": index, "first_message_at": null, "last_message_at": null, "compacted_at": "2026-11-01T10:00:00Z",
+            "turn_count": 2, "excluded": false, "label": null, "note": null, "memory_before": before, "memory_after": after,
+        })
+    };
+    let (output, _frames) = asked(
+        json!({ "character": "ada", "thread": "main", "count": 4, "segments": [
+            segment(0, &Value::Null, &json!("a1")),
+            segment(1, &json!("a1"), &json!("b2")),
+            segment(2, &json!("b2"), &json!("b2")),
+            segment(3, &Value::Null, &Value::Null),
+        ] }),
+        &["segments"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        printed(&output),
+        [
+            "#0    ? → ?  2 turns",
+            "      memory: root..a1",
+            "#1    ? → ?  2 turns",
+            "      memory: a1..b2",
+            "#2    ? → ?  2 turns",
+            "      memory: unchanged b2",
+            "#3    ? → ?  2 turns",
+        ]
+        .join("\n")
+    );
+}

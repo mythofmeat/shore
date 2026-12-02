@@ -64,7 +64,7 @@ export function toolLoopGroups(messages: readonly Message[]): Message[][] {
 
     const group: Message[] = [];
 
-    while (i < messages.length) {
+    for (;;) {
       const current = required(messages[i]);
       const next = messages[i + 1];
       const results = next !== undefined && isToolResultOnly(next) ? next : undefined;
@@ -82,7 +82,6 @@ export function toolLoopGroups(messages: readonly Message[]): Message[][] {
       if (following.role === "assistant") {
         group.push(following);
         i += 1;
-        break;
       }
       break;
     }

@@ -45,11 +45,6 @@ function compactionReason(i: TickInputs): CompactionReason | undefined {
   return undefined;
 }
 
-export function backgroundRetryDelayMs(failureCount: number): number {
-  const exponent = Math.min(Math.max(failureCount - 1, 0), 6);
-  return Math.min(60_000 * 2 ** exponent, 3_600_000);
-}
-
 export interface DayWindow {
   readonly startMinute: number;
   readonly endMinute: number;

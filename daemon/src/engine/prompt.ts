@@ -172,11 +172,7 @@ function availableMessageTokens(
   maxOutput: number,
 ): number {
   const systemTokens = estimateTokens(system.map((b) => b.content).join("\n"));
-  return withSafetyMargin(Math.max(0, maxContext - maxOutput - systemTokens));
-}
-
-export function stripOneTrailingNewline(raw: string): string {
-  return raw.endsWith("\n") ? raw.slice(0, -1) : raw;
+  return withSafetyMargin(maxContext - maxOutput - systemTokens);
 }
 
 function estimateBlockTokens(block: ContentBlock, tier: ImageTier): number {
@@ -333,12 +329,7 @@ function parseRfc3339(ts: string): number | undefined {
 function isToolLoopMessage(role: Role, blocks: ContentBlock[]): boolean {
   if (blocks.length === 0) return false;
   if (role === "user") return blocks.every((b) => b.type === "tool_result");
-  if (role === "assistant") {
-    const hasText = blocks.some((b) => b.type === "text" && b.text !== "");
-    const hasToolUse = blocks.some((b) => b.type === "tool_use");
-    return !hasText && hasToolUse;
-  }
-  return false;
+  return role === "assistant" && !blocks.some((b) => b.type === "text" && b.text !== "") && blocks.some((b) => b.type === "tool_use");
 }
 
 function trimMessages(

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CacheTracker, type Observation } from "../src/cache/tracker.ts";
+import { CacheTracker, CacheTrackers, reconstructState, type Observation } from "../src/cache/tracker.ts";
 
 const T0 = Date.UTC(2026, 10, 24, 12, 0, 0);
 const at = (seconds: number): string => new Date(T0 + seconds * 1000).toISOString();
@@ -223,5 +223,141 @@ describe("a tool loop", () => {
     const tracker = new CacheTracker();
     seen(tracker, call(0, { call_type: "tool_loop", cache_read_tokens: 1000 }));
     expect(seen(tracker, call(1, { call_type: "tool_loop", cache_read_tokens: 500, cache_write_tokens: 500 }))).toBe("cold unexpected_write");
+  });
+});
+
+describe("a tracker's defaults", () => {
+  test("keep the cache an hour when no time to live is given", () => {
+    for (const fresh of [() => new CacheTracker(), () => new CacheTrackers().forCharacter("ada")]) {
+      const kept = fresh();
+      seen(kept, call(0, { cache_read_tokens: 1000 }));
+      expect(seen(kept, call(3600, rewrite))).toBe("cold unexpected_write");
+      const expired = fresh();
+      seen(expired, call(0, { cache_read_tokens: 1000 }));
+      expect(seen(expired, call(3601, rewrite))).toBe("warm");
+    }
+  });
+
+  test("count nothing read before the first turn, so a write after a wake is no rewrite", () => {
+    const loop = new CacheTracker();
+    seen(loop, call(0, { call_type: "wake", cache_write_tokens: 500 }));
+    expect(seen(loop, call(60, { call_type: "tool_loop", ...rewrite }))).toBe("warm");
+    const turn = new CacheTracker();
+    seen(turn, call(0, { call_type: "wake", cache_write_tokens: 500 }));
+    expect(seen(turn, call(60, { cache_write_tokens: 1 }))).toBe("warm");
+  });
+});
+
+describe("a turn that read less than the last", () => {
+  test("is a rewrite only when it wrote at least a hundredth of what it read", () => {
+    for (const [read, verdict] of [[1000, "cold unexpected_write"], [1010, "warm"]] as const) {
+      const tracker = new CacheTracker();
+      seen(tracker, call(0, { cache_read_tokens: 2000 }));
+      expect(seen(tracker, call(60, { cache_read_tokens: read, cache_write_tokens: 10 })), String(read)).toBe(verdict);
+    }
+  });
+});
+
+describe("the model a call ran on", () => {
+  test("is another one through another SDK, but the same when either call names no SDK", () => {
+    const cases: [Partial<Observation>, Partial<Observation>, string][] = [
+      [{ sdk: "anthropic" }, { sdk: "claude_agent" }, "warm"],
+      [{}, { sdk: "claude_agent" }, "cold unexpected_write"],
+      [{ sdk: "anthropic" }, {}, "cold unexpected_write"],
+      [{ sdk: "anthropic" }, { sdk: "anthropic" }, "cold unexpected_write"],
+    ];
+    for (const [first, second, verdict] of cases) {
+      const tracker = new CacheTracker();
+      seen(tracker, call(0, { ...first, cache_read_tokens: 1000 }));
+      expect(seen(tracker, call(60, { ...second, ...rewrite })), JSON.stringify([first, second])).toBe(verdict);
+    }
+  });
+});
+
+describe("a tool loop's rewrites", () => {
+  test("are judged against the loop's last call only when nothing came between", () => {
+    const tracker = new CacheTracker();
+    seen(tracker, call(0, { call_type: "tool_loop", cache_read_tokens: 1000 }));
+    seen(tracker, call(1, { cache_read_tokens: 1000 }));
+    expect(seen(tracker, call(2, { call_type: "tool_loop", cache_read_tokens: 500, cache_write_tokens: 400 }))).toBe("warm");
+  });
+
+  test("don't include reading as much as the loop's last call, whatever it wrote", () => {
+    const tracker = new CacheTracker();
+    seen(tracker, call(0, { call_type: "tool_loop", cache_read_tokens: 1000 }));
+    expect(seen(tracker, call(1, { call_type: "tool_loop", cache_read_tokens: 1000, cache_write_tokens: 400 }))).toBe("warm");
+  });
+
+  test("starting cold after a turn that read anything is one when it reads nothing and writes anything", () => {
+    const after = (lastRead: number, loop: Partial<Observation>): string => {
+      const tracker = new CacheTracker();
+      seen(tracker, call(0, { call_type: "wake", cache_write_tokens: 500 }));
+      if (lastRead > 0) seen(tracker, call(1, { cache_read_tokens: lastRead }));
+      return seen(tracker, call(2, { call_type: "tool_loop", ...loop }));
+    };
+    expect(after(1, { cache_write_tokens: 1 })).toBe("cold unexpected_write");
+    expect(after(1000, { cache_write_tokens: 0 })).toBe("warm");
+    expect(after(1000, { cache_read_tokens: 1, cache_write_tokens: 500 })).toBe("warm");
+    expect(after(0, { cache_write_tokens: 500 })).toBe("warm");
+  });
+
+  test("forget the turn's read once one is caught, so the next loop starting cold isn't another", () => {
+    const tracker = new CacheTracker();
+    seen(tracker, call(0, { cache_read_tokens: 1000 }));
+    expect(seen(tracker, call(1, { call_type: "tool_loop", ...rewrite }))).toBe("cold unexpected_write");
+    seen(tracker, call(2, { call_type: "wake", cache_read_tokens: 100 }));
+    expect(seen(tracker, call(3, { call_type: "wake_tool_loop", ...rewrite }))).toBe("warm");
+  });
+});
+
+describe("a tracker rebuilt from the last call", () => {
+  const NOW = T0 + 60_000;
+  const rebuilt = (overrides: { ts?: string; read?: number; toolSurface?: string } = {}): CacheTracker =>
+    CacheTracker.reconstruct(overrides.ts ?? at(0), "opus", false, overrides.read ?? 1000, 3600, NOW, overrides.toolSurface ?? "a", "anthropic");
+
+  test("is warm with that call's read, model, thinking and tools", () => {
+    expect(seen(rebuilt(), call(60, { tool_surface: "a", cache_read_tokens: 500, cache_write_tokens: 400 }))).toBe("cold unexpected_write");
+    expect(seen(rebuilt(), call(60, { tool_surface: "a", cache_read_tokens: 1000, cache_write_tokens: 400 }))).toBe("warm");
+    const changes: [string, Partial<Observation>][] = [
+      ["model", { model: "sonnet" }],
+      ["provider", { provider: "openrouter" }],
+      ["thinking", { thinking_enabled: true }],
+      ["tools", { tool_surface: "b" }],
+      ["expiry", { ts: at(3601) }],
+    ];
+    for (const [name, change] of changes) {
+      expect(seen(rebuilt(), call(60, { tool_surface: "a", ...rewrite, ...change })), name).toBe("warm");
+    }
+  });
+
+  test("is cold when that call is past its time to live, read nothing, or has no readable time", () => {
+    expect(seen(rebuilt({ ts: at(-3600) }), call(60, { tool_surface: "a" }))).toBe("cold");
+    expect(seen(rebuilt({ read: 0 }), call(60, { tool_surface: "a" }))).toBe("cold");
+    expect(seen(rebuilt({ ts: "not a time" }), call(60, { tool_surface: "a" }))).toBe("cold");
+  });
+});
+
+describe("a cache's state from its last call alone", () => {
+  test("is warm only while that call read something and is under its time to live", () => {
+    const now = T0 + 3_599_999;
+    expect(reconstructState(at(0), 1, 3600, now)).toBe("warm");
+    expect(reconstructState(at(0), 1, 3600, T0 + 3_600_000)).toBe("cold");
+    expect(reconstructState(at(0), 1000, 3600, T0 + 3_600_000)).toBe("cold");
+    expect(reconstructState(at(0), 0, 3600, now)).toBe("cold");
+    expect(reconstructState("not a time", 1000, 3600, now)).toBe("cold");
+  });
+});
+
+describe("the trackers for every character", () => {
+  test("keep one tracker per character, and need a seed only for a character they have never tracked", () => {
+    const trackers = new CacheTrackers();
+    expect(trackers.needsSeed("ada")).toBe(true);
+    const ada = trackers.forCharacter("ada", 60);
+    expect(trackers.forCharacter("ada")).toBe(ada);
+    expect(trackers.needsSeed("ada")).toBe(false);
+    const seeded = new CacheTracker();
+    trackers.seed("bo", seeded);
+    expect(trackers.needsSeed("bo")).toBe(false);
+    expect(trackers.forCharacter("bo")).toBe(seeded);
   });
 });

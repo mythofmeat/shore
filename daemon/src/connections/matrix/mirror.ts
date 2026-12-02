@@ -16,7 +16,6 @@ export type MirrorAction =
       readonly kind: "post";
       readonly msgId: string | undefined;
       readonly replacesLast: boolean;
-      readonly autonomous: boolean;
       readonly thinking: string | undefined;
       readonly text: string;
       readonly images: readonly PendingImage[];
@@ -41,7 +40,6 @@ export function routeMirror(msg: ServerMessage): MirrorAction {
         kind: "post",
         msgId,
         replacesLast: msg.origin === "assistant_reply" && altCount >= 2,
-        autonomous: msg.origin === "autonomous",
         thinking: extractThinking(msg.content_blocks),
         text: pictureText(msg.content, msg.images),
         images: pendingImages(msg.images),
@@ -70,8 +68,6 @@ export function routeMirror(msg: ServerMessage): MirrorAction {
       };
 
     case "plan_limit_warning":
-      return { kind: "notice", text: `⚠️ ${msg.message}` };
-
     case "provider_warning":
       return { kind: "notice", text: `⚠️ ${msg.message}` };
 

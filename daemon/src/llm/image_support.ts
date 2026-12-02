@@ -25,22 +25,13 @@ export function readLearnedImageSupport(
   cacheDir: string,
   providerKey: string,
 ): Record<string, boolean> {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(learnedImageSupportPath(cacheDir, providerKey), "utf8");
-  } catch {
-    return {};
-  }
-
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(fs.readFileSync(learnedImageSupportPath(cacheDir, providerKey), "utf8"));
   } catch {
-    return {};
   }
 
-  if (typeof parsed !== "object" || parsed === null) return {};
-  const models = (parsed as { models?: unknown }).models;
+  const models = (parsed as { models?: unknown } | null | undefined)?.models;
   if (typeof models !== "object" || models === null) return {};
 
   const out: Record<string, boolean> = {};
@@ -110,15 +101,8 @@ export function isImageRejection(error: unknown): boolean {
 }
 
 function statusOf(error: unknown): number | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const direct = (error as { status?: unknown }).status;
-  if (typeof direct === "number") return direct;
-  const kind = (error as { kind?: unknown }).kind;
-  if (kind === "http_status") {
-    const status = (error as { status?: unknown }).status;
-    if (typeof status === "number") return status;
-  }
-  return undefined;
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  return typeof status === "number" ? status : undefined;
 }
 
 type ImageBlock = Extract<ContentBlock, { type: "image" }>;

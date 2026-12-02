@@ -1,8 +1,8 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { Message } from "../src/engine/types.ts";
 import { shoreLog } from "../src/log.ts";
@@ -10,6 +10,7 @@ import { required } from "../src/util/required.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import {
   aliasTurn,
+  isolatedTurnsRepo,
   pruneTurns,
   recordedTurns,
   redoTurns,
@@ -21,6 +22,12 @@ import {
   type WorkspaceTurns,
 } from "../src/tools/workspace_turns.ts";
 import { ensureWorkspaceGitRepo, gitCommitAll, gitHead } from "../src/tools/workspace.ts";
+import { CAN_SWITCH_USERS, daemonCapabilities, ownUserAs } from "./support/stand_in_user.ts";
+import { until } from "./support/until.ts";
+
+afterEach(() => {
+  mock.restore();
+});
 
 function setup(): WorkspaceTurns {
   const root = mkdtempSync(join(tmpdir(), "shore-turns-"));
@@ -55,6 +62,24 @@ async function turn(turns: WorkspaceTurns, version: string, change: () => void, 
   const recorder = new WorkspaceRecorder(turns);
   await recorder.track(async () => change());
   await recorder.settle(thread, version);
+}
+
+async function warningsFrom(during: () => Promise<unknown>): Promise<string[]> {
+  const warn = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    await during();
+    return warn.mock.calls.map(([line]) => String(line));
+  } finally {
+    warn.mockRestore();
+  }
+}
+
+function leftHeadAlone(turns: WorkspaceTurns, reason: string): string {
+  return `shore: left HEAD alone in ${turns.workspace} while undoing a reply's workspace changes: ${reason}`;
+}
+
+function said(version: string): Message {
+  return { msg_id: `m_${version}`, role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: "2026-10-08T00:00:00Z", version };
 }
 
 function reply(version: string, alternatives: string[] = []): Message {
@@ -399,7 +424,9 @@ describe("workspace turns", () => {
       failing = "none";
       await turn(turns, "mv_2", () => write(turns, "notes/reply-2.md", "hi\n"));
       failing = "for-each-ref";
+      warn.mockClear();
       expect(await recordedTurns(turns, "main", ["mv_2"])).toEqual([]);
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual([`shore: workspace turn history unavailable for ${turns.workspace}: git for-each-ref failed: disk full`]);
       expect(await undoTurns(turns, "main", ["mv_2"])).toEqual({ restored: [], skipped: [] });
       expect(read(turns, "notes/reply-2.md")).toBe("hi\n");
     } finally {
@@ -643,5 +670,306 @@ describe("workspace turns", () => {
     const toolUse: Message = { ...reply("mv_a"), content_blocks: [{ type: "tool_use", id: "t1", name: "read", input: {} }] };
     const toolResult: Message = { msg_id: "m_r", role: "user", content: "", images: [], content_blocks: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }], timestamp: "", version: "mv_r" };
     expect(replyVersions([toolUse, toolResult, reply("mv_b")])).toEqual(["mv_b"]);
+  });
+
+  test("prune keeps the records of every version still in the conversation, not only its replies'", async () => {
+    const turns = setup();
+    await turn(turns, "mv_asked", () => write(turns, "1.md", "1\n"));
+    await turn(turns, "mv_gone", () => write(turns, "2.md", "2\n"));
+    await pruneTurns(turns, "main", [said("mv_asked")]);
+    expect(await recordedTurns(turns, "main", ["mv_asked", "mv_gone"])).toEqual(["mv_asked"]);
+  });
+
+  test("tool calls a reply runs side by side are recorded as one", async () => {
+    const turns = setup();
+    const recorder = new WorkspaceRecorder(turns);
+    const both = Promise.withResolvers<void>();
+    let started = 0;
+    const call = async (name: string): Promise<void> => {
+      await recorder.track(async () => {
+        write(turns, `${name}.md`, `${name}\n`);
+        started += 1;
+        if (started === 2) both.resolve();
+        await both.promise;
+      });
+    };
+    await Promise.all([call("a"), call("b")]);
+    await recorder.settle("main", "mv_1");
+    expect(await undoTurns(turns, "main", ["mv_1"])).toEqual({ restored: ["a.md", "b.md"], skipped: [] });
+  });
+
+  test("undoing a reply leaves a file written by another reply whose tool call started first and ended during its own", async () => {
+    const turns = setup();
+    write(turns, "a.md", "a0\n");
+    const first = new WorkspaceRecorder(turns);
+    const second = new WorkspaceRecorder(turns);
+    const release = Promise.withResolvers<void>();
+    const earlier = first.track(async () => {
+      await release.promise;
+      write(turns, "a.md", "a1 from the other thread\n");
+    });
+    await second.track(async () => {
+      release.resolve();
+      await earlier;
+      write(turns, "b.md", "b\n");
+    });
+    await first.settle("side", "mv_1");
+    await second.settle("main", "mv_2");
+
+    expect((await undoTurns(turns, "main", ["mv_2"])).skipped).toContain("a.md");
+    expect(read(turns, "a.md")).toBe("a1 from the other thread\n");
+  });
+
+  test("a reply lets go of the writers its tool call overlapped once it has finished, while later ones still run", async () => {
+    const turns = setup();
+    const first = new WorkspaceRecorder(turns);
+    const second = new WorkspaceRecorder(turns);
+    const secondStarted = Promise.withResolvers<void>();
+    const secondGoes = Promise.withResolvers<void>();
+    const thirdGoes = Promise.withResolvers<void>();
+    let secondCall: Promise<void> = Promise.resolve();
+    let firstClosed: Promise<unknown> = Promise.resolve();
+    const writer = await (async () => {
+      const owner = {};
+      await first.track(async () => {
+        const written = await withWriteWindow(turns, owner, async () => ({ value: undefined, paths: [], head: false }));
+        firstClosed = written.foreign();
+        secondCall = second.track(async () => {
+          secondStarted.resolve();
+          await secondGoes.promise;
+        });
+        await secondStarted.promise;
+      });
+      return new WeakRef(owner);
+    })();
+    await firstClosed;
+    const third = withWriteWindow(turns, {}, async () => {
+      await thirdGoes.promise;
+      return { value: undefined, paths: [], head: false };
+    });
+    secondGoes.resolve();
+    await secondCall;
+    try {
+      await until(() => {
+        Bun.gc(true);
+        return writer.deref() === undefined;
+      }, "the finished writer to be let go", 3_000);
+    } finally {
+      thirdGoes.resolve();
+      await third;
+      await first.settle("main", "mv_1");
+      await second.settle("side", "mv_2");
+    }
+  });
+
+  test("undoing a reply that deleted a file while another reply wrote puts the file back, leaving no index files behind", async () => {
+    const turns = setup();
+    write(turns, "doomed.md", "keep me\n");
+    write(turns, "b.md", "b0\n");
+    const first = new WorkspaceRecorder(turns);
+    const second = new WorkspaceRecorder(turns);
+    await first.track(async () => {
+      rmSync(file(turns, "doomed.md"));
+      await second.track(async () => write(turns, "b.md", "b1 from the other thread\n"));
+    });
+    await first.settle("main", "mv_1");
+    await second.settle("side", "mv_2");
+
+    expect(await undoTurns(turns, "main", ["mv_1"])).toEqual({ restored: ["doomed.md"], skipped: ["b.md"] });
+    expect(read(turns, "doomed.md")).toBe("keep me\n");
+    expect(read(turns, "b.md")).toBe("b1 from the other thread\n");
+    expect(readdirSync(turns.repo).filter((name) => name.startsWith("index."))).toEqual([]);
+  });
+
+  test("a repository a reply made inside the workspace is left alone by undo, and reported as skipped", async () => {
+    const turns = setup();
+    await turn(turns, "mv_1", () => {
+      write(turns, "vendor/lib/code.md", "code\n");
+      const lib = file(turns, "vendor/lib");
+      execFileSync("git", ["init", "--quiet"], { cwd: lib });
+      execFileSync("git", ["add", "-A"], { cwd: lib });
+      execFileSync("git", ["-c", "user.name=Ada", "-c", "user.email=ada@shore.local", "commit", "--quiet", "-m", "lib"], { cwd: lib });
+      write(turns, "notes.md", "n\n");
+    });
+    expect(await undoTurns(turns, "main", ["mv_1"])).toEqual({ restored: ["notes.md"], skipped: ["vendor/lib"] });
+    expect(read(turns, "vendor/lib/code.md")).toBe("code\n");
+    expect(existsSync(file(turns, "notes.md"))).toBe(false);
+  });
+
+  test("snapshots of a committed workspace are commits by shore at the epoch, labelled with HEAD and its branch", async () => {
+    const { turns, start } = await startedRepo();
+    await turn(turns, "mv_1", () => write(turns, "a.md", "a\n"));
+    const ref = `refs/turns/${Buffer.from("main", "utf8").toString("hex")}/mv_1/0/before`;
+    const snapshot = execFileSync("git", ["--git-dir", turns.repo, "cat-file", "-p", ref], { encoding: "utf8" }).split("\n");
+    expect(snapshot).toContain("author shore <shore@shore.local> 0 +0000");
+    expect(snapshot).toContain("committer shore <shore@shore.local> 0 +0000");
+    expect(snapshot).toContain(`${required(start)} ${gitIn(turns, "symbolic-ref", "HEAD")}`);
+  });
+
+  test("undoing a turn in a workspace without git says nothing about HEAD", async () => {
+    const turns = setup();
+    await turn(turns, "mv_1", () => write(turns, "a.md", "a\n"));
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([]);
+    expect(existsSync(file(turns, "a.md"))).toBe(false);
+  });
+
+  test("undoing a reply in a detached HEAD moves HEAD back", async () => {
+    const { turns, start } = await startedRepo();
+    gitIn(turns, "checkout", "--quiet", "--detach");
+    await turn(turns, "mv_1", () => {
+      write(turns, "a.md", "a\n");
+      gitIn(turns, "add", "-A");
+      commit(turns, "a");
+    });
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([]);
+    expect(await gitHead(turns.workspace)).toBe(start);
+  });
+
+  test("undoing a reply that made the workspace's first commit leaves HEAD alone, and says so", async () => {
+    const turns = setup();
+    await ensureWorkspaceGitRepo(turns.workspace);
+    await turn(turns, "mv_1", () => {
+      write(turns, "a.md", "a\n");
+      gitIn(turns, "add", "-A");
+      commit(turns, "first");
+    });
+    const first = await gitHead(turns.workspace);
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([leftHeadAlone(turns, "the workspace had no commits on one side of the reply")]);
+    expect(await gitHead(turns.workspace)).toBe(first);
+    expect(existsSync(file(turns, "a.md"))).toBe(false);
+  });
+
+  test("undoing a reply that switched branches leaves HEAD alone, and says so", async () => {
+    const { turns } = await startedRepo();
+    await turn(turns, "mv_1", () => {
+      gitIn(turns, "checkout", "--quiet", "-b", "side");
+      write(turns, "a.md", "a\n");
+      gitIn(turns, "add", "-A");
+      commit(turns, "a");
+    });
+    const moved = await gitHead(turns.workspace);
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([leftHeadAlone(turns, "the reply switched branches")]);
+    expect(await gitHead(turns.workspace)).toBe(moved);
+  });
+
+  test("undoing a reply's commit after another branch was checked out leaves HEAD alone, and says so", async () => {
+    const { turns } = await startedRepo();
+    await turn(turns, "mv_1", () => {
+      write(turns, "a.md", "a\n");
+      gitIn(turns, "add", "-A");
+      commit(turns, "a");
+    });
+    const committed = await gitHead(turns.workspace);
+    gitIn(turns, "checkout", "--quiet", "-b", "elsewhere");
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([leftHeadAlone(turns, "a different branch is checked out now")]);
+    expect(await gitHead(turns.workspace)).toBe(committed);
+  });
+
+  test("undoing a reply's commit once the workspace's repository is gone puts its files back and says HEAD can't be read", async () => {
+    const { turns } = await startedRepo();
+    await turn(turns, "mv_1", () => {
+      write(turns, "a.md", "a\n");
+      gitIn(turns, "add", "-A");
+      commit(turns, "a");
+    });
+    rmSync(file(turns, ".git"), { recursive: true });
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([leftHeadAlone(turns, "HEAD can't be read")]);
+    expect(existsSync(file(turns, "a.md"))).toBe(false);
+  });
+
+  test("undoing a reply whose commits were since thrown away leaves HEAD alone, and says so", async () => {
+    const { turns, start } = await startedRepo();
+    await turn(turns, "mv_1", () => {
+      write(turns, "a.md", "a\n");
+      gitIn(turns, "add", "-A");
+      commit(turns, "a");
+    });
+    gitIn(turns, "reset", "--quiet", "--hard", required(start));
+    gitIn(turns, "reflog", "expire", "--expire=now", "--all");
+    gitIn(turns, "gc", "--quiet", "--prune=now");
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([leftHeadAlone(turns, "the reply's commits are gone")]);
+    expect(await gitHead(turns.workspace)).toBe(start);
+  });
+
+  test("undoing a pushed commit for a character git won't commit as leaves HEAD alone, and says so", async () => {
+    const started = setup();
+    const turns: WorkspaceTurns = { ...started, name: "" };
+    const remote = `${turns.workspace}-remote.git`;
+    execFileSync("git", ["init", "--quiet", "--bare", remote]);
+    await ensureWorkspaceGitRepo(turns.workspace);
+    write(turns, "SOUL.md", "soul\n");
+    await gitCommitAll(turns.workspace, "Ada", "start");
+    gitIn(turns, "remote", "add", "origin", remote);
+    gitIn(turns, "push", "--quiet", "--set-upstream", "origin", "HEAD");
+    await turn(turns, "mv_1", () => {
+      write(turns, "SOUL.md", "changed\n");
+      gitIn(turns, "-c", "user.name=Ada", "-c", "user.email=ada@shore.local", "commit", "--quiet", "-am", "new soul");
+      gitIn(turns, "push", "--quiet");
+    });
+    const pushed = await gitHead(turns.workspace);
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([leftHeadAlone(turns, "git commit-tree failed")]);
+    expect(await gitHead(turns.workspace)).toBe(pushed);
+  });
+
+  test("undoing a reply's commit while the workspace's index is locked leaves HEAD alone, and says so", async () => {
+    const { turns } = await startedRepo();
+    await turn(turns, "mv_1", () => {
+      write(turns, "a.md", "a\n");
+      gitIn(turns, "add", "-A");
+      commit(turns, "a");
+    });
+    const committed = await gitHead(turns.workspace);
+    writeFileSync(file(turns, ".git/index.lock"), "");
+    expect(await warningsFrom(() => undoTurns(turns, "main", ["mv_1"]))).toEqual([leftHeadAlone(turns, "git reset failed")]);
+    expect(await gitHead(turns.workspace)).toBe(committed);
+  });
+
+  test("undoing a reply keeps HEAD where another writer that failed partway left it", async () => {
+    const { turns } = await startedRepo();
+    const recorder = new WorkspaceRecorder(turns);
+    await recorder.track(async () => {
+      write(turns, "a.md", "a\n");
+      await withWriteWindow(turns, {}, async () => {
+        write(turns, "b.md", "b\n");
+        gitIn(turns, "add", "b.md");
+        commit(turns, "b");
+        throw new Error("gave up");
+      }).catch(() => undefined);
+    });
+    await recorder.settle("main", "mv_1");
+    const committed = await gitHead(turns.workspace);
+
+    await undoTurns(turns, "main", ["mv_1"]);
+    expect(existsSync(file(turns, "a.md"))).toBe(false);
+    expect(await gitHead(turns.workspace)).toBe(committed);
+  });
+
+  test("a history with a stale config lock still records turns", async () => {
+    const turns = setup();
+    await turn(turns, "mv_1", () => write(turns, "a.md", "a\n"));
+    writeFileSync(join(turns.repo, "config.lock"), "");
+    await turn(turns, "mv_2", () => write(turns, "b.md", "b\n"));
+    expect(await recordedTurns(turns, "main", ["mv_1", "mv_2"])).toEqual(["mv_1", "mv_2"]);
+  });
+
+  test("a history that can't be made says why, and records nothing", async () => {
+    const turns = setup();
+    mkdirSync(dirname(dirname(turns.repo)), { recursive: true });
+    writeFileSync(dirname(turns.repo), "not a folder");
+    const warned = await warningsFrom(() => turn(turns, "mv_1", () => write(turns, "a.md", "a\n")));
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toStartWith(`shore: workspace turn history unavailable for ${turns.workspace}: git init failed: `);
+    expect(await recordedTurns(turns, "main", ["mv_1"])).toEqual([]);
+  });
+
+  test("an isolated character's history is kept in its user's home, and one whose user has no home has none", async () => {
+    daemonCapabilities(CAN_SWITCH_USERS);
+    const home = mkdtempSync(join(tmpdir(), "shore-turns-home-"));
+    ownUserAs("ada", home);
+    const tools = { user: "ada", passEnv: [], noNewPrivs: true, checkLimitMs: 60_000 };
+    expect(await isolatedTurnsRepo(new CharacterWorkspace(home, tools), "Ada")).toBe(join(home, ".cache", "shore", "workspace-turns", "Ada.git"));
+    ownUserAs("ada", undefined);
+    const refused = await isolatedTurnsRepo(new CharacterWorkspace(home, tools), "Ada").then(() => undefined, (error: unknown) => error);
+    expect((refused as Error).message).toBe("ada has no home directory to keep workspace history in");
   });
 });

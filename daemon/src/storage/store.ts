@@ -125,11 +125,10 @@ export function withStorage<T>(data: string, run: (db: Database) => T): T {
   }
   connections.delete(key);
   connections.set(key, entry);
-  while (connections.size > MAX_CONNECTIONS) {
-    const oldest = connections.entries().next().value;
-    if (oldest === undefined) break;
-    oldest[1].db.close();
-    connections.delete(oldest[0]);
+  for (const [stale, open] of connections) {
+    if (connections.size <= MAX_CONNECTIONS) break;
+    open.db.close();
+    connections.delete(stale);
   }
   return run(entry.db);
 }

@@ -46,7 +46,7 @@ import {
   type SamplerSettings,
 } from "../config/preferences.ts";
 import { resolveBackgroundModelName, type SubagentConfig } from "../config/app.ts";
-import { SETTING_STORAGE_FIELDS, parsedSettingValue, samplerToWire, settingSchema } from "../llm/settings.ts";
+import { SETTING_STORAGE_FIELDS, applySamplerValue, parsedSettingValue, samplerToWire, settingSchema } from "../llm/settings.ts";
 import { missingModelMessage } from "../tools/subagent.ts";
 import type { Env } from "../config/dirs.ts";
 import {
@@ -55,7 +55,7 @@ import {
   type ConfigContext,
   type ConfigRuntime,
 } from "./config.ts";
-import { applySamplerValue, capabilityCheck } from "./model_settings.ts";
+import { capabilityCheck } from "./model_settings.ts";
 import { internalError, invalidRequest, notFound, type CommandError } from "./errors.ts";
 
 import type { OperationInput, OperationResult } from "../operations/types.ts";
@@ -390,11 +390,8 @@ function favoritesOutsideTheWalk(
     try {
       const resolved = findEffectiveModel(view, ctx.config.dirs.cache, favorite, true);
       if (seen.has(resolved.qualifiedName)) continue;
-      seen.add(resolved.qualifiedName);
       out.push({ source: "favorite", resolved, hidden: false });
-    } catch {
-      continue;
-    }
+    } catch {}
   }
   return out;
 }
@@ -910,7 +907,7 @@ function savedSettingsFor(
   };
   collect(global, "global");
   collect(charPrefs, "character");
-  return [...found.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return [...found.keys()].sort().map((key) => required(found.get(key)));
 }
 
 function overviewSlots(ctx: ModelsContext): OverviewSlot[] {

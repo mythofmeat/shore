@@ -1,4 +1,5 @@
 import { shoreLog } from "../log.ts";
+import { required } from "../util/required.ts";
 
 import type { Database } from "bun:sqlite";
 
@@ -140,7 +141,7 @@ function formatFixed(value: number, digits: number): string {
   }
 
   const text = scaled.toString().padStart(digits + 1, "0");
-  const whole = digits === 0 ? text : text.slice(0, text.length - digits);
+  const whole = text.slice(0, text.length - digits);
   const frac = digits === 0 ? "" : `.${text.slice(text.length - digits)}`;
   return `${negative ? "-" : ""}${whole}${frac}`;
 }
@@ -236,7 +237,7 @@ function blockMessage(block: Omit<BudgetBlock, "message" | "summary">): string {
         : `the ${block.period} pace allowance of $${formatFixed(block.cost_limit, 2)}`;
     const projected = block.projected_cost;
     const spend =
-      projected !== undefined && projected > 0
+      projected !== undefined
         ? `$${formatFixed(block.current_cost, 2)} spent plus up to $${formatFixed(projected, 2)} projected`
         : `$${formatFixed(block.current_cost, 2)} spent`;
     return (
@@ -247,7 +248,7 @@ function blockMessage(block: Omit<BudgetBlock, "message" | "summary">): string {
   }
 
   const projected = block.projected_cost;
-  if (projected !== undefined && projected > 0) {
+  if (projected !== undefined) {
     const limit =
       block.scope === "budget"
         ? `$${formatFixed(block.cost_limit, 2)} for ${periodDebug(block.period)}`
@@ -279,12 +280,6 @@ interface BudgetAnchors {
   day_of_month: number;
 }
 
-const DEFAULT_ANCHORS: BudgetAnchors = {
-  hour: 0,
-  day_of_week: 0,
-  day_of_month: 1,
-};
-
 function anchorsFrom(budget: UsageBudgetConfig): BudgetAnchors {
   return {
     hour: budget.reset_hour ?? 0,
@@ -300,7 +295,7 @@ function periodWindow(
   now: number,
   period: UsageBudgetPeriod,
   timezone: string,
-  anchors: BudgetAnchors | undefined,
+  anchors: BudgetAnchors,
   opts: BudgetOptions,
 ): PeriodWindow {
   const zone = zoneFor(timezone, opts.localZone);
@@ -320,9 +315,8 @@ function periodWindow(
 function periodStartNaive(
   now: Naive,
   period: UsageBudgetPeriod,
-  anchorsOpt: BudgetAnchors | undefined,
+  anchors: BudgetAnchors,
 ): Naive {
-  const anchors = anchorsOpt ?? DEFAULT_ANCHORS;
   switch (period) {
     case "hour":
       return atHour(now, partsOf(now).hour);
@@ -358,9 +352,8 @@ function periodStartNaive(
 function periodEndNaive(
   start: Naive,
   period: UsageBudgetPeriod,
-  anchorsOpt: BudgetAnchors | undefined,
+  anchors: BudgetAnchors,
 ): Naive {
-  const anchors = anchorsOpt ?? DEFAULT_ANCHORS;
   switch (period) {
     case "hour":
       return asNaive(start + HOUR_MS);
@@ -389,6 +382,7 @@ interface PaceWindow {
   start: number;
   end: number;
   periods_remaining: number;
+  step: number;
 }
 
 interface PaceSlice {
@@ -422,26 +416,20 @@ function paceWindow(
   }
   const nowNaive = naiveInZone(now, window.zone);
   const bounds = paceBoundsNaive(window, nowNaive, step);
-  if (bounds === undefined) {
-    return undefined;
-  }
   return {
     start: resolveInZone(bounds.start, window.zone),
     end: resolveInZone(bounds.end, window.zone),
     periods_remaining: bounds.periods_remaining,
+    step,
   };
 }
 
 function paceSlices(
   window: PeriodWindow,
   now: number,
-  pace: UsageBudgetPeriod,
+  step: number,
 ): PaceSlice[] {
-  const step = paceStep(pace);
-  if (step === undefined) return [];
   const stepSecs = Math.trunc(step / SECOND_MS);
-  if (stepSecs <= 0) return [];
-
   const nowNaive = naiveInZone(now, window.zone);
   const slices: PaceSlice[] = [];
   for (
@@ -450,14 +438,11 @@ function paceSlices(
     start = asNaive(start + stepSecs * SECOND_MS)
   ) {
     const end = asNaive(Math.min(start + stepSecs * SECOND_MS, window.end_naive));
-    const remainingSecs = Math.max(
-      Math.trunc((window.end_naive - start) / SECOND_MS),
-      0,
-    );
+    const remainingSecs = Math.trunc((window.end_naive - start) / SECOND_MS);
     slices.push({
       start: resolveInZone(start, window.zone),
       end: resolveInZone(end, window.zone),
-      weight: Math.max(Math.trunc((end - start) / SECOND_MS), 0) / stepSecs,
+      weight: Math.trunc((end - start) / SECOND_MS) / stepSecs,
       periods_remaining: remainingSecs / stepSecs,
     });
     if (nowNaive < end) break;
@@ -475,25 +460,13 @@ function paceBoundsNaive(
   window: Pick<PeriodWindow, "start_naive" | "end_naive">,
   nowNaive: Naive,
   stepMs: number,
-): PaceBounds | undefined {
-  if (stepMs <= 0) {
-    return undefined;
-  }
+): PaceBounds {
   const stepSecs = Math.trunc(stepMs / SECOND_MS);
-  if (stepSecs <= 0) {
-    return undefined;
-  }
-  const elapsedSecs = Math.max(
-    Math.trunc((nowNaive - window.start_naive) / SECOND_MS),
-    0,
-  );
+  const elapsedSecs = Math.trunc((nowNaive - window.start_naive) / SECOND_MS);
   const offsetSecs = Math.trunc(elapsedSecs / stepSecs) * stepSecs;
   const start = asNaive(window.start_naive + offsetSecs * SECOND_MS);
   const end = asNaive(Math.min(start + stepSecs * SECOND_MS, window.end_naive));
-  const remainingSecs = Math.max(
-    Math.trunc((window.end_naive - start) / SECOND_MS),
-    0,
-  );
+  const remainingSecs = Math.trunc((window.end_naive - start) / SECOND_MS);
   return {
     start,
     end,
@@ -576,11 +549,6 @@ function budgetStatus(
     db,
     filter,
   ).total_cost + pendingAttemptCost(db, budget, window.start);
-  const paceCost =
-    sub === undefined
-      ? undefined
-      : usageTotals(db, filterForBudget(budget, sub.start)).total_cost +
-        pendingAttemptCost(db, budget, sub.start);
 
   const costLimit = budget.cost_usd;
   const percentUsed = currentCost / costLimit;
@@ -590,17 +558,18 @@ function budgetStatus(
   );
   const overLimit = currentCost >= costLimit;
   const pace =
-    sub !== undefined && paceCost !== undefined && pacePeriod !== undefined
-      ? paceStatus(
+    sub === undefined || pacePeriod === undefined
+      ? undefined
+      : paceStatus(
           db,
           budget,
           pacePeriod,
           sub,
           window,
           now,
-          paceCost,
-        )
-      : undefined;
+          usageTotals(db, filterForBudget(budget, sub.start)).total_cost +
+            pendingAttemptCost(db, budget, sub.start),
+        );
 
   const status: BudgetStatus = {
     name: budgetName(budget, idx),
@@ -664,7 +633,6 @@ function pendingAttemptCost(
       "memory_query",
       "subagent",
     ].filter((callType) => kinds.some((kind) => callTypeMatchesUsageKind(callType, kind)));
-    if (accepted.length === 0) return 0;
     const placeholders = accepted.map((callType, index) => {
       const key = `$kind_${index}`;
       bindings[key] = callType;
@@ -688,7 +656,7 @@ function paceStatus(
   now: number,
   currentCost: number,
 ): PaceStatus {
-  const slices = paceSlices(window, now, pacePeriod);
+  const slices = paceSlices(window, now, pace.step);
   const currentIndex = Math.max(slices.length - 1, 0);
   const totalPeriods = slices[0]?.periods_remaining ?? pace.periods_remaining;
   const nominal = budget.cost_usd / Math.max(totalPeriods, 1);
@@ -697,25 +665,20 @@ function paceStatus(
   let sliceIndex = 0;
   for (const entry of entries) {
     const ts = Date.parse(entry.ts);
-    while (
-      sliceIndex < currentIndex &&
-      ts >= (slices[sliceIndex]?.end ?? Number.POSITIVE_INFINITY)
-    ) {
+    while (ts >= (slices[sliceIndex]?.end ?? Number.POSITIVE_INFINITY)) {
       sliceIndex += 1;
     }
     if (sliceIndex >= currentIndex) break;
-    const slice = slices[sliceIndex];
-    if (slice !== undefined && ts >= slice.start && ts < slice.end) {
+    if (ts >= required(slices[sliceIndex]).start) {
       completedSpend[sliceIndex] =
-        (completedSpend[sliceIndex] ?? 0) + entry.total_cost;
+        required(completedSpend[sliceIndex]) + entry.total_cost;
     }
   }
 
   let rollover = 0;
   let debt = 0;
   for (let i = 0; i < currentIndex; i += 1) {
-    const slice = slices[i];
-    if (slice === undefined) continue;
+    const slice = required(slices[i]);
     const nominalBase = nominal * slice.weight;
     const debtPayment = Math.min(
       nominalBase,
@@ -723,7 +686,7 @@ function paceStatus(
     );
     const adjustedBase = Math.max(nominalBase - debtPayment, 0);
     debt = Math.max(debt - debtPayment, 0);
-    const spend = completedSpend[i] ?? 0;
+    const spend = required(completedSpend[i]);
     if (spend <= adjustedBase) {
       let slack = adjustedBase - spend;
       const repaid = Math.min(slack, debt);
@@ -739,8 +702,7 @@ function paceStatus(
     }
   }
 
-  const currentSlice = slices[currentIndex];
-  const currentWeight = currentSlice?.weight ?? 1;
+  const currentWeight = required(slices[currentIndex]).weight;
   const nominalBase = nominal * currentWeight;
   const debtAdjustment = Math.min(
     nominalBase,
@@ -857,10 +819,6 @@ export function enforceBudgetForCall(
   opts: EnforceOptions = {},
 ): BudgetBlock | undefined {
   const budgets = config.budgets ?? [];
-  if (budgets.length === 0) {
-    return undefined;
-  }
-
   if (isSubscriptionCall(call.provider, call.model, now, call.character)) {
     return undefined;
   }
@@ -998,7 +956,7 @@ function blockSummary(block: Omit<BudgetBlock, "message" | "summary">, zone: str
   }
 
   const projected = block.projected_cost;
-  if (projected !== undefined && projected > 0) {
+  if (projected !== undefined) {
     return (
       `${name} ${paced}would be spent by this tool loop ` +
       `(${spent} plus up to $${formatFixed(projected, 2)}); ${resets}`

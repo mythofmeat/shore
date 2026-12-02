@@ -46,6 +46,12 @@ describe("loading a settings page's data", () => {
     await acting(() => Bun.sleep(5));
     expect(failing.current()).toMatchObject({ error: "no characters for you", loading: false });
     app.answer((request) => request["name"] === "list_characters" ? { characters: [] } : undefined);
+    await acting(async () => { failing.current().refresh(); await Bun.sleep(5); });
+    expect(failing.current().error, "a successful refresh clears the error").toBe("");
+    app.answer((request) => { if (request["name"] === "list_characters") throw new Error("no characters again"); return undefined; });
+    await acting(async () => { failing.current().refresh(); await Bun.sleep(5); });
+    expect(failing.current().error).toBe("no characters again");
+    app.answer((request) => request["name"] === "list_characters" ? { characters: [] } : undefined);
     await acting(async () => { await failing.current().reload(); });
     expect(failing.current().error, "a successful reload clears the error").toBe("");
     await failing.unmount();
@@ -127,7 +133,7 @@ describe("small settings pieces", () => {
     const { formatCost, formatNumber, formatTime } = await shared();
     expect([formatNumber(null), formatNumber(undefined), formatNumber(1234)]).toEqual(["—", "—", (1234).toLocaleString()]);
     expect([formatCost(12.3456), formatCost(0.123456)]).toEqual([(12.3456).toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }), (0.123456).toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 })]);
-    expect(formatCost(1)).toBe((1).toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    expect([formatCost(1), formatCost(1.2345)]).toEqual([1, 1.2345].map((value) => value.toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 })));
     expect([formatTime(null), formatTime(undefined), formatTime("whenever")]).toEqual(["—", "—", "whenever"]);
     expect(formatTime("2026-11-10T05:00:00Z")).toBe(new Date("2026-11-10T05:00:00Z").toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
   });
@@ -139,14 +145,17 @@ describe("small settings pieces", () => {
     const clicked: [string, string][] = [];
     const clicks = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { clicked.push([this.href, this.download]); });
     app.restores.push(() => { made.mockRestore(); revoked.mockRestore(); clicks.mockRestore(); });
+    jest.useFakeTimers();
+    app.restores.push(() => { jest.useRealTimers(); });
     downloadText("notes.json", "{}", "application/json");
     const blob = made.mock.calls[0]?.[0] as Blob;
     expect([blob.type, await blob.text(), clicked]).toEqual(["application/json", "{}", [["blob:made", "notes.json"]]]);
     downloadText("notes.txt", "x");
     expect((made.mock.calls[1]?.[0] as Blob | undefined)?.type).toBe("text/plain");
-    expect(revoked).not.toHaveBeenCalled();
-    await Bun.sleep(1100);
-    expect(revoked.mock.calls).toEqual([["blob:made"], ["blob:made"]]);
+    jest.advanceTimersByTime(999);
+    const early = revoked.mock.calls.length;
+    jest.advanceTimersByTime(1);
+    expect([early, revoked.mock.calls]).toEqual([0, [["blob:made"], ["blob:made"]]]);
   });
 });
 

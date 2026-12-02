@@ -226,10 +226,6 @@ export function reportedDefaults(): Record<string, unknown> {
   return out;
 }
 
-export function reportedSections(ctx: ConfigContext): string[] {
-  return Object.keys(reportedConfig(ctx));
-}
-
 function canonicalKey(key: string): string {
   try { return formatConfigPath(parseConfigPath(key)); }
   catch { throw notFound(`Config section not found: ${key}`); }

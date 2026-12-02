@@ -2,6 +2,7 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
+import { AbortError } from "../llm/abort.ts";
 import type { AgentPrompt, AgentQuery } from "../llm/providers/claude_agent.ts";
 
 type FakeBlock =
@@ -20,6 +21,8 @@ interface FakeUsage {
 interface FakeToolCall {
   name: string;
   input?: Record<string, unknown>;
+  invokedWith?: Record<string, unknown>;
+  id?: string;
 }
 
 interface FakeRound {
@@ -33,6 +36,11 @@ interface FakeRound {
   abandoned?: FakeBlock[];
   apiError?: string;
   synthetic?: boolean;
+  before?: (options: Options) => void | Promise<void>;
+  callsTogether?: boolean;
+  callsBeforeStop?: boolean;
+  beforeStop?: (options: Options) => void | Promise<void>;
+  frames?: unknown[];
 }
 
 export interface FakeScript {
@@ -42,7 +50,11 @@ export interface FakeScript {
   resultStopReason?: string | null;
   resultUsage?: FakeUsage;
   compactMidTurn?: boolean;
-  throwOn?: Error;
+  throwOn?: unknown;
+  frames?: unknown[];
+  beforeResult?: (options: Options) => void | Promise<void>;
+  noResult?: boolean;
+  ignoresAbort?: boolean;
 }
 
 interface FakeCall {
@@ -189,7 +201,7 @@ function deltaUsageBlock(usage: FakeUsage): unknown {
 function requestedBlocks(round: FakeRound, index: number): FakeBlock[] {
   const asked = (round.toolCalls ?? []).map<FakeBlock>((call, n) => ({
     kind: "tool_use",
-    id: `toolu_${String(index)}_${String(n)}`,
+    id: call.id ?? `toolu_${String(index)}_${String(n)}`,
     name: `mcp__shore__${call.name}`,
     input: call.input ?? {},
   }));
@@ -292,94 +304,142 @@ function wireName(bare: string): string {
   return `mcp__shore__${bare}`;
 }
 
+const connected = new WeakMap<object, Client>();
+
 async function shoreClient(options: Options): Promise<Client | undefined> {
   const server = options.mcpServers?.["shore"];
   if (server === undefined || server.type !== "sdk") return undefined;
+  await connected.get(server.instance)?.close();
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "fake-cli", version: "1.0.0" });
   await Promise.all([server.instance.connect(serverSide), client.connect(clientSide)]);
+  connected.set(server.instance, client);
   return client;
 }
 
-export function fakeAgent(script: FakeScript): FakeAgent {
+function abortion(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    if (signal.aborted) reject(new AbortError());
+    signal.addEventListener("abort", () => reject(new AbortError()), { once: true });
+  });
+}
+
+interface CallsMade {
+  results: unknown[];
+  interrupted: boolean;
+}
+
+async function callTools(
+  asked: readonly FakeToolCall[],
+  index: number,
+  options: Options,
+  client: Client,
+  together: boolean,
+  outcomes: FakeToolOutcome[],
+): Promise<CallsMade> {
+  let interrupted = false;
+  const one = async (call: FakeToolCall, n: number): Promise<unknown> => {
+    const id = call.id ?? `toolu_${String(index)}_${String(n)}`;
+    const input = call.input ?? {};
+    const verdict = await options.canUseTool?.(wireName(call.name), input, {
+      signal: new AbortController().signal,
+      toolUseID: id,
+      requestId: `req_${String(index)}_${String(n)}`,
+    });
+    if (verdict?.behavior === "deny") {
+      outcomes.push({ name: wireName(call.name), allowed: false, denial: verdict.message });
+      if (verdict.interrupt === true) interrupted = true;
+      return { type: "tool_result", tool_use_id: id, content: verdict.message, is_error: true };
+    }
+    try {
+      const output = await client.callTool({ name: call.name, arguments: call.invokedWith ?? input });
+      outcomes.push({ name: wireName(call.name), allowed: true, output: output.content, isError: output.isError === true });
+      return { type: "tool_result", tool_use_id: id, content: output.content };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      outcomes.push({ name: wireName(call.name), allowed: true, output: message, isError: true });
+      return { type: "tool_result", tool_use_id: id, content: message, is_error: true };
+    }
+  };
+  if (together) return { results: await Promise.all(asked.map(one)), interrupted };
+  const results: unknown[] = [];
+  for (const [n, call] of asked.entries()) results.push(await one(call, n));
+  return { results, interrupted };
+}
+
+export function fakeAgent(scripts: FakeScript | readonly FakeScript[]): FakeAgent {
   const calls: FakeCall[] = [];
   const toolOutcomes: FakeToolOutcome[] = [];
-  const sessionId = script.sessionId ?? "session-fake";
+  const list: readonly FakeScript[] = Array.isArray(scripts) ? scripts : [scripts as FakeScript];
 
-  const run = async function* (options: Options): AsyncIterable<SDKMessage> {
+  const run = async function* (script: FakeScript, options: Options): AsyncIterable<SDKMessage> {
+    const sessionId = script.sessionId ?? "session-fake";
+    const signal = script.ignoresAbort === true ? undefined : options.abortController?.signal;
+    const stopped = signal === undefined ? undefined : abortion(signal);
+    stopped?.catch(() => {});
+    const live = <T>(step: Promise<T>): Promise<T> => (stopped === undefined ? step : Promise.race([step, stopped]));
+    const frame = (value: unknown): SDKMessage => {
+      if (signal?.aborted === true) throw new AbortError();
+      return value as SDKMessage;
+    };
     let client: Client | undefined;
-    let interrupted = false;
 
     for (const [index, round] of script.rounds.entries()) {
-      for (const frame of roundFrames(round, index, sessionId)) {
-        yield frame as unknown as SDKMessage;
+      await live(Promise.resolve(round.before?.(options)));
+      const own = [...roundFrames(round, index, sessionId), ...(round.frames ?? [])];
+      const asked = round.toolCalls ?? [];
+      const early = round.callsBeforeStop === true ? own.length - 2 - (round.frames ?? []).length : own.length;
+      for (const value of own.slice(0, early)) {
+        yield frame(value);
         await Promise.resolve();
       }
-
-      const asked = round.toolCalls ?? [];
-      if (asked.length === 0) continue;
-      client ??= await shoreClient(options);
-      if (client === undefined) continue;
-
-      const results: unknown[] = [];
-      for (const [n, call] of asked.entries()) {
-        const input = call.input ?? {};
-        const verdict = await options.canUseTool?.(wireName(call.name), input, {
-          signal: new AbortController().signal,
-          toolUseID: `toolu_${String(index)}_${String(n)}`,
-          requestId: `req_${String(index)}_${String(n)}`,
-        });
-        if (verdict?.behavior === "deny") {
-          const denial = verdict.message;
-          toolOutcomes.push({ name: wireName(call.name), allowed: false, denial });
-          if (verdict.interrupt === true) interrupted = true;
-          results.push({
-            type: "tool_result",
-            tool_use_id: `toolu_${String(index)}_${String(n)}`,
-            content: denial,
-            is_error: true,
-          });
-          continue;
-        }
-        const output = await client.callTool({ name: call.name, arguments: input });
-        toolOutcomes.push({ name: wireName(call.name), allowed: true, output: output.content, isError: output.isError === true });
-        results.push({
-          type: "tool_result",
-          tool_use_id: `toolu_${String(index)}_${String(n)}`,
-          content: output.content,
-        });
+      if (asked.length > 0) client ??= await shoreClient(options);
+      const calling = asked.length === 0 || client === undefined
+        ? undefined
+        : callTools(asked, index, options, client, round.callsTogether === true, toolOutcomes);
+      calling?.catch(() => {});
+      await live(Promise.resolve(round.beforeStop?.(options)));
+      for (const value of own.slice(early)) {
+        yield frame(value);
+        await Promise.resolve();
       }
+      if (calling === undefined) continue;
+      const made = await live(calling);
 
-      yield {
+      yield frame({
         type: "user",
-        message: { role: "user", content: results },
+        message: { role: "user", content: made.results },
         parent_tool_use_id: null,
         uuid: `msg_${String(index)}_results`,
         session_id: sessionId,
-      } as unknown as SDKMessage;
+      });
 
-      if (interrupted) break;
+      if (made.interrupted) break;
     }
 
+    for (const value of script.frames ?? []) yield frame(value);
+
     if (script.compactMidTurn === true) {
-      yield {
+      yield frame({
         type: "system",
         subtype: "compact_boundary",
         session_id: sessionId,
         uuid: "compact-1",
-      } as unknown as SDKMessage;
+      });
     }
 
     if (script.throwOn !== undefined) throw script.throwOn;
+    await live(Promise.resolve(script.beforeResult?.(options)));
+    if (script.noResult === true) return;
 
-    yield {
+    yield frame({
       type: "result",
       subtype: script.subtype ?? "success",
       is_error: (script.subtype ?? "success") !== "success",
       num_turns: script.rounds.length,
       result: "",
       stop_reason: script.resultStopReason === undefined ? null : script.resultStopReason,
-      usage: usageBlock(script.resultUsage ?? {}),
+      usage: script.resultUsage ?? usageBlock({}),
       modelUsage: {},
       total_cost_usd: 0,
       permission_denials: [],
@@ -387,15 +447,16 @@ export function fakeAgent(script: FakeScript): FakeAgent {
       duration_api_ms: 1,
       uuid: "result-1",
       session_id: sessionId,
-    } as unknown as SDKMessage;
+    });
   };
 
   return {
     calls,
     toolOutcomes,
     query: (params) => {
+      const script = list[Math.min(calls.length, list.length - 1)] ?? { rounds: [] };
       calls.push({ prompt: params.prompt, options: params.options });
-      return run(params.options);
+      return run(script, params.options);
     },
   };
 }

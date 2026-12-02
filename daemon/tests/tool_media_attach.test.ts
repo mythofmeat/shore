@@ -1,27 +1,33 @@
 import { expect, test } from "bun:test";
+import { existsSync, utimesSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { defaultImagesConfig, type ImagesConfig } from "../src/config/app.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
+import { base64ImageDimensions } from "../src/llm/image_dimensions.ts";
+import { DEFAULT_IMAGE_CACHE_BYTES, setImageCacheLimit, toolImageCacheDir } from "../src/storage/image_cache.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
 import { Texts } from "../src/texts/texts.ts";
 import type { ToolContext } from "../src/tools/dispatch.ts";
 import { runToolUse, type ToolExecution } from "../src/tools/execute.ts";
 import { carryToolMedia, type ToolMediaItem } from "../src/tools/media.ts";
-import { transparentPng, withTextChunk } from "./support/test_images.ts";
+import { noisePng, transparentPng, withTextChunk } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const PNG = transparentPng(1, 1).toString("base64");
 
 const picture = (label: string, extra: Partial<ToolMediaItem> = {}): ToolMediaItem => ({ mime_type: "image/png", data: PNG, label, ...extra });
 
-async function world(media: ToolMediaItem[], options: { cache?: boolean; maxBytes?: number; rid?: string; value?: string } = {}) {
-  const root = testTmp(`tool-media-${crypto.randomUUID()}`);
+async function world(media: ToolMediaItem[], options: { cache?: boolean | string; maxBytes?: number; rid?: string; value?: string; images?: ImagesConfig; root?: string } = {}) {
+  const root = options.root ?? testTmp(`tool-media-${crypto.randomUUID()}`);
   await mkdir(root, { recursive: true });
   const frames: ServerMessage[] = [];
+  const cacheDir = options.cache === true ? join(root, "cache") : options.cache;
   const ctx: ToolContext = {
     texts: new Texts(), userName: "eve", characterName: "ada", workspaceDir: join(root, "workspace"), characterDataDir: root, conversationDir: root,
-    historyDbPath: join(root, "h.db"), configDir: root, ...(options.cache === true ? { cacheDir: join(root, "cache") } : {}),
+    historyDbPath: join(root, "h.db"), configDir: root, ...(cacheDir === undefined || cacheDir === false ? {} : { cacheDir }),
+    ...(options.images === undefined ? {} : { images: options.images }),
     mcpCall: () => Promise.resolve(carryToolMedia({ value: options.value ?? "looked", media, extra: [] })),
   };
   const exec: ToolExecution = {
@@ -34,7 +40,8 @@ async function world(media: ToolMediaItem[], options: { cache?: boolean; maxByte
   const content = (run.block as Extract<ContentBlock, { type: "tool_result" }>).content;
   const blocks = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
   const shape = blocks.map((block) => block.type === "text" ? block.text : block.type);
-  return { run, frames, shape, images: frames.flatMap((frame) => frame.type === "tool_result" ? frame.images ?? [] : []) };
+  const edges = blocks.flatMap((block) => block.type === "image" ? [base64ImageDimensions(block.source.data)?.width] : []);
+  return { run, frames, shape, edges, images: frames.flatMap((frame) => frame.type === "tool_result" ? frame.images ?? [] : []) };
 }
 
 async function preparedBytes(): Promise<number> {
@@ -117,4 +124,51 @@ test("a picture read made smaller before it reached the model says so, even when
   const exec: ToolExecution = { ctx, sendDirect: () => {}, limits: { timeout_ms: 0, max_result_chars: 0 }, now: () => "2026-11-24T00:00:00Z", newMessageId: () => "m_1" };
   const run = await runToolUse({ id: "t1", name: "read", input: { file_path: "padded.png" } }, exec);
   expect(run.output).toContain(`[${join(workspaceDir, "padded.png")}: reduced from 40×40 PNG`);
+});
+
+test("pictures placed in the text go in order of where they were placed, whatever order they came in", async () => {
+  const { shape } = await world([picture("b", { at: 8 }), picture("c", { at: 11 }), picture("a", { at: 4 })], { value: "aaa\nbbb\nccc" });
+  const sent = (label: string) => `[${label}: a separate media copy could not be saved]\n[${label} attached]`;
+  expect(shape).toEqual([`aaa\n${sent("a")}`, "image", `bbb\n${sent("b")}`, "image", `ccc\n${sent("c")}`, "image"]);
+});
+
+test("a picture placed at the very end of the text goes there, and one placed past it goes after everything else said", async () => {
+  const odd = picture("odd", { mime_type: "image/x-unknown" });
+  const notes = "[odd: a separate media copy could not be saved]\n[odd not sent to the model: image/x-unknown is not a supported format]";
+  const sent = "[map: a separate media copy could not be saved]\n[map attached]";
+  expect((await world([picture("map", { at: 3 }), odd], { value: "see" })).shape).toEqual([`see\n${sent}`, "image", notes]);
+  expect((await world([picture("map", { at: 4 }), odd], { value: "see" })).shape).toEqual([`see\n${notes}\n${sent}`, "image"]);
+});
+
+test("a picture is kept in no cache when the cache folder is blank, and a result without pictures sends none to the screen", async () => {
+  const { frames, shape } = await world([picture("the lamp")], { cache: "" });
+  expect(shape).toEqual(["looked\n[the lamp: a separate media copy could not be saved]\n[the lamp attached]", "image"]);
+  expect(frames.filter((frame) => frame.type === "send_image")).toEqual([]);
+  const plain = await world([]);
+  expect(plain.frames.find((frame) => frame.type === "tool_result")).not.toHaveProperty("images");
+  expect((plain.run.block as Extract<ContentBlock, { type: "tool_result" }>).content).toBe("looked");
+});
+
+test("a picture newly kept in the cache makes room by removing pictures not used for an hour once the cache is over its limit", async () => {
+  const root = testTmp(`tool-media-${crypto.randomUUID()}`);
+  const old = join(toolImageCacheDir(join(root, "cache"), "ada"), "old.png");
+  await mkdir(join(old, ".."), { recursive: true });
+  await writeFile(old, transparentPng(2, 2));
+  const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  utimesSync(old, twoHoursAgo, twoHoursAgo);
+  setImageCacheLimit(1);
+  try {
+    const { frames } = await world([picture("the lamp")], { cache: true, root });
+    const kept = (frames.find((frame) => frame.type === "send_image") as { path: string }).path;
+    expect([existsSync(old), existsSync(kept)]).toEqual([false, true]);
+  } finally {
+    setImageCacheLimit(DEFAULT_IMAGE_CACHE_BYTES);
+  }
+});
+
+test("an outside tool's picture is made as small as the mcp picture settings say, unless it was asked for at its original size", async () => {
+  const images = { ...defaultImagesConfig(), mcp: { ...defaultImagesConfig().mcp, max_edge: 8 } };
+  const data = (await noisePng(32, 32)).toString("base64");
+  expect((await world([picture("big", { data })], { images })).edges).toEqual([8]);
+  expect((await world([picture("big", { data, original: true })], { images })).edges).toEqual([32]);
 });

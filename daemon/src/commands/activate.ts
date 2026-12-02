@@ -4,6 +4,7 @@ import type { LastRequestCache } from "../cache/last_request.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import type { OperationResult } from "../operations/types.ts";
+import { required } from "../util/required.ts";
 import { rfc3339, untilSecs } from "./status.ts";
 
 export interface SessionActivateContext {
@@ -62,15 +63,15 @@ async function activateKeepalive(
   if (outcome.status === "failed") return { status: "failed", detail: outcome.detail ?? "" };
   if (outcome.status === "skipped") return { status: "skipped", detail: outcome.detail ?? "" };
 
-  const usage = outcome.usage;
-  const created = usage?.cache_creation_tokens ?? 0;
-  if (created === 0 && (usage?.cache_read_tokens ?? 0) === 0) {
+  const usage = required(outcome.usage);
+  const created = usage.cache_creation_tokens;
+  if (created === 0 && usage.cache_read_tokens === 0) {
     return { status: "skipped", detail: "The priming call was billed but read and wrote no cached tokens; keepalive remains disarmed" };
   }
   return {
     status: "primed",
-    input_tokens: usage?.input_tokens ?? 0,
-    cache_read_tokens: usage?.cache_read_tokens ?? 0,
+    input_tokens: usage.input_tokens,
+    cache_read_tokens: usage.cache_read_tokens,
     cache_creation_tokens: created,
     wrote_cache: created > 0,
     ...scheduled(ctx.keepalive.nextPingAt(character) ?? now() + intervalMs, intervalMs, now()),

@@ -193,9 +193,6 @@ function resolveProviderPrefixed(
 
   if (!entry.enabled) return undefined;
 
-  const staticMatch = findStaticByUpstream(config.models, provider, modelId);
-  if (staticMatch !== undefined) return staticMatch;
-
   if (entry.discover) {
     const disc = readProviderDiscovery(cacheDir, provider, modelId);
     if (disc !== undefined) {
@@ -249,7 +246,6 @@ function buildResolvedFromProvider(
   if (baseUrl !== undefined) fields.baseUrl = baseUrl;
   if (maxContextTokens !== undefined) fields.maxContextTokens = maxContextTokens;
   if (maxOutputTokens !== undefined) fields.maxOutputTokens = maxOutputTokens;
-  if (providerDefaults.temperature !== undefined) fields.temperature = providerDefaults.temperature;
   if (providerDefaults.zaiClearReasoning !== undefined) {
     fields.zaiClearReasoning = providerDefaults.zaiClearReasoning;
   }
@@ -279,7 +275,6 @@ function upstreamModelId(modelId: string, disc: DiscoveredModel | undefined): st
 }
 
 function asU32(value: number | undefined | null): number | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (!Number.isInteger(value) || value < 0 || value > 0xffff_ffff) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 0xffff_ffff) return undefined;
   return value;
 }

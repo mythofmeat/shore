@@ -76,8 +76,7 @@ export class CacheTracker {
   #lastToolSurface: string | undefined;
   #lastCallType: string | undefined;
   #lastCacheRead = 0;
-  #lastToolLoopKind: string | undefined;
-  #lastToolLoopCacheRead = 0;
+  #lastToolLoop: { readonly kind: string; readonly cacheRead: number } | undefined;
   #ttlSecs: number;
   readonly #keepaliveWindows = new Map<string, number>();
 
@@ -86,14 +85,6 @@ export class CacheTracker {
 
   constructor(ttlSecs: number = DEFAULT_TTL_SECS) {
     this.#ttlSecs = ttlSecs;
-  }
-
-  get state(): CacheState {
-    return this.#state;
-  }
-
-  get lastCacheRead(): number {
-    return this.#lastCacheRead;
   }
 
   static reconstruct(
@@ -214,12 +205,7 @@ export class CacheTracker {
     }
 
     if (loopKind !== undefined) {
-      if (anomaly === undefined) {
-        this.#lastToolLoopKind = loopKind;
-        this.#lastToolLoopCacheRead = obs.cache_read_tokens;
-      } else {
-        this.#clearToolLoopBaseline();
-      }
+      this.#lastToolLoop = anomaly === undefined ? { kind: loopKind, cacheRead: obs.cache_read_tokens } : undefined;
     } else if (!skipNormalCacheReadComparison) {
       this.#lastCacheRead = obs.cache_read_tokens;
     }
@@ -234,37 +220,27 @@ export class CacheTracker {
   }
 
   #observeWarmCache(obs: Observation, loopKind: string | undefined): Anomaly | undefined {
-    if (loopKind !== undefined) {
-      const continuedLoop =
-        this.#lastToolLoopKind === loopKind && this.#lastCallType === obs.call_type;
-      const droppedWithinLoop =
-        continuedLoop &&
-        obs.cache_read_tokens < this.#lastToolLoopCacheRead &&
-        materialWrite(obs.cache_read_tokens, obs.cache_write_tokens);
-      const coldWriteAfterWarmMessage =
-        !continuedLoop &&
-        this.#lastCacheRead > 0 &&
-        obs.cache_read_tokens === 0 &&
-        obs.cache_write_tokens > 0;
-
-      if (droppedWithinLoop || coldWriteAfterWarmMessage) {
-        this.#state = "cold";
-        this.#lastCacheRead = 0;
-        return "unexpected_write";
-      }
-      return undefined;
-    }
-
-    if (
-      obs.call_type !== "message" ||
-      obs.cache_read_tokens >= this.#lastCacheRead ||
-      !materialWrite(obs.cache_read_tokens, obs.cache_write_tokens)
-    ) {
-      return undefined;
-    }
+    const rewrote = loopKind === undefined ? this.#turnRewrote(obs) : this.#loopRewrote(obs, loopKind);
+    if (!rewrote) return undefined;
     this.#state = "cold";
     this.#lastCacheRead = 0;
     return "unexpected_write";
+  }
+
+  #turnRewrote(obs: Observation): boolean {
+    return (
+      obs.call_type === "message" &&
+      obs.cache_read_tokens < this.#lastCacheRead &&
+      materialWrite(obs.cache_read_tokens, obs.cache_write_tokens)
+    );
+  }
+
+  #loopRewrote(obs: Observation, loopKind: string): boolean {
+    const loop = this.#lastToolLoop;
+    if (loop?.kind === loopKind && this.#lastCallType === obs.call_type) {
+      return obs.cache_read_tokens < loop.cacheRead && materialWrite(obs.cache_read_tokens, obs.cache_write_tokens);
+    }
+    return this.#lastCacheRead > 0 && obs.cache_read_tokens === 0 && obs.cache_write_tokens > 0;
   }
 
   #updateMetadata(
@@ -277,11 +253,6 @@ export class CacheTracker {
     this.#lastModel = identity;
     this.#lastThinking = thinking;
     if (toolSurface !== undefined) this.#lastToolSurface = toolSurface;
-  }
-
-  #clearToolLoopBaseline(): void {
-    this.#lastToolLoopKind = undefined;
-    this.#lastToolLoopCacheRead = 0;
   }
 }
 

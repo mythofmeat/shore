@@ -36,20 +36,6 @@ function deserializeSdk(raw: string): ParseResult<Sdk> {
   return { ok: sdk };
 }
 
-export function sdkEchoesUnsignedThinking(sdk: Sdk): boolean {
-  return (
-    sdk === "openai" ||
-    sdk === "zai" ||
-    sdk === "deepseek" ||
-    sdk === "moonshot" ||
-    sdk === "nanogpt"
-  );
-}
-
-export function sdkUsesAnthropicPromptCache(sdk: Sdk): boolean {
-  return sdk === "anthropic" || sdk === "nanogpt";
-}
-
 export interface ModelConfigFields {
   reasoningReplay?: ThinkingReplay;
   maxToolRounds?: number;
@@ -215,10 +201,10 @@ export function resolvedModelFromParts(
     if (sdk === "anthropic") merged.cacheTtl = "1h";
   }
 
-  stripRejectedSampler(sdk, modelId, "temperature", merged, "temperature", undefined, support);
-  stripRejectedSampler(sdk, modelId, "top_p", merged, "topP", undefined, support);
-  stripRejectedSampler(sdk, modelId, "reasoning_budget_tokens", merged, "reasoningBudgetTokens", undefined, support);
-  stripRejectedSampler(sdk, modelId, "reasoning_effort", merged, "reasoningEffort", undefined, support);
+  stripRejectedSampler(sdk, modelId, "temperature", merged, "temperature", support);
+  stripRejectedSampler(sdk, modelId, "top_p", merged, "topP", support);
+  stripRejectedSampler(sdk, modelId, "reasoning_budget_tokens", merged, "reasoningBudgetTokens", support);
+  stripRejectedSampler(sdk, modelId, "reasoning_effort", merged, "reasoningEffort", support);
 
   warnIgnoredFields(sdk, modelId, merged, support);
 
@@ -265,7 +251,6 @@ function stripRejectedSampler(
   settingKey: string,
   fields: ModelConfigFields,
   key: "temperature" | "topP" | "reasoningBudgetTokens" | "reasoningEffort",
-  silentDefault: number | string | undefined,
   support: DiscoveredModelSupport | undefined,
 ): void {
   const value = fields[key];
@@ -274,12 +259,10 @@ function stripRejectedSampler(
   const closedReasoning = settingKey === "reasoning_effort" &&
     validateSetting(sdk, settingKey, value, support) !== undefined;
   if (!rejected && !closedReasoning) return;
-  if (fields[key] !== silentDefault) {
-    shoreLog.warn(
-      `shore: dropping \`${settingKey}\` for model ${modelId} (sdk ${sdk}): the ` +
-        `provider reports that this model does not accept it`,
-    );
-  }
+  shoreLog.warn(
+    `shore: dropping \`${settingKey}\` for model ${modelId} (sdk ${sdk}): the ` +
+      `provider reports that this model does not accept it`,
+  );
   delete fields[key];
 }
 
@@ -387,10 +370,6 @@ export const NO_CHAT_MODELS_MESSAGE =
 export function firstChatModel(catalog: ModelCatalog): ResolvedModel | undefined {
   for (const model of catalog.chat.values()) return model;
   return undefined;
-}
-
-export function chatModelNames(catalog: ModelCatalog): string[] {
-  return [...catalog.chat.keys()];
 }
 
 function parseCategory(
@@ -693,8 +672,6 @@ function denyUnknown(table: Record<string, unknown>, known: readonly string[]): 
 }
 
 function expectedList(known: readonly string[]): string {
-  if (known.length === 0) return "no fields";
-  if (known.length === 1) return `\`${known[0]}\``;
   const head = known.slice(0, -1).map((k) => `\`${k}\``).join(", ");
   return `one of ${head}, \`${known[known.length - 1]}\``;
 }

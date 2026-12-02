@@ -57,12 +57,7 @@ fn rejoin_fragment_separator_stream(text: &str) -> String {
         let prior = out.chars().next_back();
         let sentence_break = prior.is_some_and(|c| matches!(c, '.' | '!' | '?' | ';' | ':'));
         let filename_extension = prior == Some('.') && last_word_is_uppercase(&out);
-        if !out.is_empty()
-            && first.is_some_and(char::is_alphanumeric)
-            && !prior.is_some_and(char::is_whitespace)
-            && sentence_break
-            && !filename_extension
-        {
+        if first.is_some_and(char::is_alphanumeric) && sentence_break && !filename_extension {
             out.push(' ');
         }
         out.push_str(fragment);
@@ -111,5 +106,48 @@ mod tests {
             "Thinking about the cache.\n\nNext:\n - check"
         );
         assert_eq!(settled_reasoning("Done.\n\n"), "Done.");
+    }
+
+    #[test]
+    fn reasoning_streamed_as_short_fragments_between_blank_runs_is_joined_back_into_sentences() {
+        let fragments = [
+            "The user",
+            " asks about",
+            " the light",
+            "house.",
+            " It is",
+            " lit.",
+            "Check",
+            " README.",
+            "md",
+            " first:",
+            "then",
+            " answer.",
+        ];
+        assert_eq!(
+            reflow_reasoning(&fragments.join("\n\n\n")),
+            "The user asks about the lighthouse. It is lit. Check README.md first: then answer."
+        );
+    }
+
+    #[test]
+    fn reasoning_that_only_looks_a_little_like_a_fragment_stream_keeps_its_breaks() {
+        let words = [
+            "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight",
+        ];
+        let unchanged = |text: String| assert_eq!(reflow_reasoning(&text), text);
+        unchanged(words.join("\n"));
+        unchanged(format!(
+            "{}\n{}\n{}",
+            words.get(..6).unwrap_or_default().join("\n\n\n"),
+            "Seven",
+            "Eight"
+        ));
+        unchanged(words.get(..7).unwrap_or_default().join("\n\n\n"));
+        unchanged(
+            words
+                .map(|word| format!("{word} is a line too long to be a fragment"))
+                .join("\n\n\n"),
+        );
     }
 }

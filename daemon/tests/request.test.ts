@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { buildRequest, buildRequestWithProviderKeys, MissingApiKey, providerOptionsFor, thinkingEnabled, type ResolvedModel } from "../src/llm/request";
+import { buildRequest, buildRequestWithProviderKeys, MissingApiKey, parseDurationMs, providerOptionsFor, pushAssistantBlocks, thinkingEnabled, type ResolvedModel } from "../src/llm/request";
 import { type ProviderEntry } from "../src/llm/credentials";
-import type { ProviderOptions, ThinkingReplay } from "../src/llm/types";
+import type { ProviderOptions, SidecarRequest, ThinkingReplay } from "../src/llm/types";
 import { Texts } from "../src/texts/texts.ts";
 
 function model(over: Partial<ResolvedModel> = {}): ResolvedModel {
@@ -130,5 +130,30 @@ describe("what a built request carries", () => {
 
   test("a NanoGPT model on the Gemini sdk is refused before any request is made", () => {
     expect(() => built({ provider_key: "nanogpt", sdk: "gemini" })).toThrow("NanoGPT does not expose the native Gemini API");
+  });
+});
+
+describe("a duration written in settings", () => {
+  test("is read in milliseconds, seconds, minutes, hours or days, and anything else is no duration", () => {
+    expect(["250ms", "1.5s", "5m", "2h", "1d", "5", "5w", "soon", "off", ""].map(parseDurationMs)).toStrictEqual([250, 1500, 300_000, 7_200_000, 86_400_000, undefined, undefined, undefined, undefined, undefined]);
+  });
+
+  test("sets how often a model's cache is kept warm, and off, nothing or nonsense keeps nothing warm", () => {
+    const built = (over: Partial<ResolvedModel>) => buildRequest(model({ api_key_env: "KEY", ...over }), INPUTS, { KEY: "sk" });
+    expect(built({ cache_keepalive: "30m", cache_keepalive_pings: 2 })).toMatchObject({ keepalive_interval_ms: 1_800_000, keepalive_pings: 2 });
+    for (const over of [{ cache_keepalive: "off" }, {}, { cache_keepalive: "soon" }]) expect(built(over)).not.toHaveProperty("keepalive_interval_ms");
+  });
+});
+
+describe("a reply added to a request", () => {
+  test("is credited to the request's model, and to its provider when it names one", () => {
+    const request = (over: Partial<SidecarRequest> = {}): SidecarRequest => ({ sdk: "openai", model: "m", api_key: "k", max_tokens: 1, reasoning_replay: "all", messages: [], ...over });
+    const content = [{ type: "text" as const, text: "hi" }];
+    const named = request({ provider_key: "p" });
+    const unnamed = request();
+    pushAssistantBlocks(named, content);
+    pushAssistantBlocks(unnamed, content);
+    expect(named.messages).toStrictEqual([{ role: "assistant", content, provider_key: "p", model: "m" }]);
+    expect(unnamed.messages).toStrictEqual([{ role: "assistant", content, model: "m" }]);
   });
 });

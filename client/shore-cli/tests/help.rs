@@ -41,3 +41,50 @@ fn shore_help_ends_by_saying_what_the_words_it_uses_mean() {
         "{text}"
     );
 }
+
+#[test]
+fn shore_help_lists_its_commands_in_groups_with_the_first_line_of_what_each_does() {
+    let (help, _frames) = asked(json!({}), &["--help"]);
+    let text = printed(&help);
+    assert!(
+        text.contains(
+            "\n\nConversation:\n  msg          Send or change messages\n  log          Show the conversation\n\nMaintenance:\n"
+        ),
+        "{text}"
+    );
+    let listing = text
+        .split_once("\nConversation:")
+        .and_then(|(_, rest)| rest.split_once("\nOptions:"))
+        .map(|(listing, _)| format!("Conversation:{listing}"))
+        .unwrap_or_default();
+    let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+    for line in listing.lines().filter(|line| !line.is_empty()) {
+        if let Some(heading) = line.strip_suffix(':') {
+            groups.push((heading, Vec::new()));
+        } else if let Some((_, names)) = groups.last_mut() {
+            let mut words = line.split_whitespace();
+            names.push(words.next().unwrap_or_default());
+            assert!(words.next().is_some(), "{line:?} says what it does");
+        } else {
+        }
+    }
+    assert_eq!(
+        groups,
+        [
+            ("Conversation", vec!["msg", "log"]),
+            (
+                "Maintenance",
+                vec!["compact", "segments", "export", "import"]
+            ),
+            (
+                "Configuration",
+                vec!["character", "thread", "model", "provider", "config"]
+            ),
+            ("Inspection", vec!["status", "usage", "trace"]),
+            ("Shell", vec!["completions"]),
+            ("Signing in", vec!["sign-in", "devices"]),
+            ("Advanced", vec!["debug"]),
+        ]
+    );
+    assert!(!text.contains("Commands:"), "{text}");
+}

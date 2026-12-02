@@ -67,7 +67,6 @@ export function archiveWithSignal(
   archive: ArchiveContext,
   signal: AbortSignal | undefined,
 ): ArchiveContext {
-  if (signal === undefined) return archive;
   return {
     ...archive,
     withSnapshot: guardedSnapshot(

@@ -1,0 +1,87 @@
+import { describe, expect, test } from "bun:test";
+
+import { AbortError } from "../src/llm/abort.ts";
+import { describeLlmError, isLlmError, toLlmError, type LlmError } from "../src/llm/errors.ts";
+
+function circular(): Record<string, unknown> {
+  const self: Record<string, unknown> = {};
+  self["self"] = self;
+  return self;
+}
+
+describe("describing a failure", () => {
+  test("each kind of failure reads as what went wrong", () => {
+    const cases: [LlmError, string][] = [
+      [{ kind: "transport", message: "socket hang up" }, "HTTP request failed: socket hang up"],
+      [{ kind: "http_status", status: 503, body: "busy" }, "HTTP 503: busy"],
+      [{ kind: "serialize", message: "circular" }, "failed to serialize request: circular"],
+      [{ kind: "deserialize", message: "bad json" }, "failed to parse response: bad json"],
+      [{ kind: "incomplete_stream" }, "stream ended without done event"],
+      [{ kind: "stream_errored", message: "reset", usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 0, time_to_first_token_ms: 0 } }, "stream errored after partial usage: reset"],
+      [{ kind: "missing_api_key", var: "ANTHROPIC_API_KEY" }, "API key environment variable ANTHROPIC_API_KEY is not set"],
+      [{ kind: "missing_api_key", var: 'stored key "work"' }, 'the stored key "work" has no value saved on the daemon'],
+      [{ kind: "launch_failed", message: "claude exited with code 1" }, "claude exited with code 1"],
+      [{ kind: "provider", message: "quota exceeded" }, "provider error: quota exceeded"],
+      [{ kind: "budget_blocked", message: "weekly cap reached" }, "weekly cap reached"],
+      [{ kind: "aborted", message: "stopped" }, "request was cancelled: stopped"],
+    ];
+    for (const [error, text] of cases) expect(describeLlmError(error), error.kind).toBe(text);
+  });
+});
+
+describe("turning anything thrown into a failure", () => {
+  test("a failure that already has a kind passes through as it is, and nothing else is taken for one", () => {
+    const failure: LlmError = { kind: "provider", message: "no" };
+    expect(toLlmError(failure)).toBe(failure);
+    expect(isLlmError(null)).toBe(false);
+    expect(isLlmError("transport")).toBe(false);
+    expect(isLlmError({ kind: "teapot" })).toBe(false);
+  });
+
+  test("something thrown that isn't an object is a transport failure in its own words", () => {
+    expect(toLlmError("socket hang up")).toStrictEqual({ kind: "transport", message: "socket hang up" });
+    expect(toLlmError(42)).toStrictEqual({ kind: "transport", message: "42" });
+    expect(toLlmError(null)).toStrictEqual({ kind: "transport", message: "null" });
+    expect(toLlmError(undefined)).toStrictEqual({ kind: "transport", message: "undefined" });
+  });
+
+  test("an object without a status speaks through its message, else its fields, else says it can't", () => {
+    expect(toLlmError(new Error("boom"))).toStrictEqual({ kind: "transport", message: "boom" });
+    expect(toLlmError({ message: "from a plain object" })).toStrictEqual({ kind: "transport", message: "from a plain object" });
+    expect(toLlmError({ code: "ECONNRESET" })).toStrictEqual({ kind: "transport", message: '{"code":"ECONNRESET"}' });
+    expect(toLlmError(circular())).toStrictEqual({ kind: "transport", message: "unknown error" });
+  });
+
+  test("a cancel is a cancel, and a timeout says it timed out", () => {
+    expect(toLlmError(new AbortError("stopped by the user"))).toStrictEqual({ kind: "aborted", message: "stopped by the user" });
+    expect(toLlmError(Object.assign(new Error("took too long"), { name: "TimeoutError" }))).toStrictEqual({ kind: "transport", message: "the request timed out: took too long" });
+  });
+
+  test("a status from 100 to 599 makes it an HTTP failure, statusCode before status, and any other leaves it a transport failure", () => {
+    const failure = (fields: Record<string, unknown>): LlmError => toLlmError({ message: "m", ...fields });
+    expect(failure({ status: 100 })).toMatchObject({ kind: "http_status", status: 100 });
+    expect(failure({ status: 599 })).toMatchObject({ kind: "http_status", status: 599 });
+    expect(failure({ statusCode: 429, status: 500 })).toMatchObject({ kind: "http_status", status: 429 });
+    for (const odd of [50, 99, 600, 1000, 404.5, "500"]) expect(failure({ status: odd }).kind, String(odd)).toBe("transport");
+  });
+
+  test("an HTTP failure's body is its text, else its fields as JSON, else its error, else its message", () => {
+    const body = (fields: Record<string, unknown>): string => {
+      const failure = toLlmError({ status: 500, message: "server said no", ...fields });
+      return failure.kind === "http_status" ? failure.body : `not an HTTP failure: ${failure.kind}`;
+    };
+    expect(body({ responseBody: "upstream down", body: "not read" })).toBe("upstream down");
+    expect(body({ responseBody: null, body: "x" })).toBe("x");
+    expect(body({ body: "" })).toBe('""');
+    expect(body({ body: { reason: "busy" } })).toBe('{"reason":"busy"}');
+    expect(body({ error: { type: "overloaded_error" } })).toBe('{"type":"overloaded_error"}');
+    expect(body({ responseBody: circular(), body: "not read" })).toBe("server said no");
+    expect(body({ error: circular() })).toBe("server said no");
+    expect(body({ error: null })).toBe("server said no");
+  });
+
+  test("an HTTP failure carries the wait its headers ask for, and no wait when they don't", () => {
+    expect(toLlmError({ status: 429, body: "slow down", headers: { "retry-after": "2" } })).toStrictEqual({ kind: "http_status", status: 429, body: "slow down", retry_after_ms: 2000 });
+    expect(toLlmError({ status: 429, body: "slow down" })).toStrictEqual({ kind: "http_status", status: 429, body: "slow down" });
+  });
+});

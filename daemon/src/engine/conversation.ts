@@ -68,8 +68,8 @@ export class ConversationEngine {
   #segments: SegmentReader;
   #revision = 0;
   #closed = false;
-  #tailStart = 0;
-  #tailAnchor: string | null = null;
+  #tailStart: number;
+  #tailAnchor: string | null;
   readonly #deltaImages = new Map<string, string>();
   readonly #onHistory: HistoryListener | undefined;
 
@@ -90,7 +90,9 @@ export class ConversationEngine {
     this.#segments = segments;
     this.#onHistory = onHistory;
     registerConversation(conversationDir, this);
-    this.#resetTail();
+    const tail = tailOf(messages.messages());
+    this.#tailStart = tail.start;
+    this.#tailAnchor = tail.anchor;
   }
 
   static async load(
@@ -391,12 +393,9 @@ export class ConversationEngine {
 
   #resetTail(): void {
     this.#deltaImages.clear();
-    const messages = this.#messages.messages();
-    const groups = toolLoopGroups(messages);
-    const tail = groups.at(-1)?.[0];
-    this.#tailStart = tail === undefined ? 0 : messages.lastIndexOf(tail);
-    const previous = groups.at(-2);
-    this.#tailAnchor = previous === undefined ? null : mergeToolLoopMessages(previous)[0]?.msg_id ?? null;
+    const tail = tailOf(this.#messages.messages());
+    this.#tailStart = tail.start;
+    this.#tailAnchor = tail.anchor;
   }
 
   #broadcastDelta(): void {
@@ -423,7 +422,7 @@ export class ConversationEngine {
     }
     const tail = groups.at(-1)?.[0];
     if (tail !== undefined) this.#tailStart = messages.lastIndexOf(tail);
-    if (merged.length > 1) this.#tailAnchor = merged.at(-2)?.msg_id ?? this.#tailAnchor;
+    this.#tailAnchor = merged.at(-2)?.msg_id ?? this.#tailAnchor;
   }
 
   #advanceRevision(): void {
@@ -432,15 +431,20 @@ export class ConversationEngine {
 
 }
 
+function tailOf(messages: readonly Message[]): { start: number; anchor: string | null } {
+  const groups = toolLoopGroups(messages);
+  const tail = groups.at(-1)?.[0];
+  const previous = groups.at(-2);
+  return {
+    start: tail === undefined ? 0 : messages.lastIndexOf(tail),
+    anchor: previous === undefined ? null : mergeToolLoopMessages(previous)[0]?.msg_id ?? null,
+  };
+}
+
 function activeStartForTurns(active: readonly Message[], end: number, turns: number): number {
   if (turns === 0) return end;
-  let remaining = turns;
-  for (let index = end - 1; index >= 0; index -= 1) {
-    if (requiredMessage(active, index).role !== "user") continue;
-    remaining -= 1;
-    if (remaining === 0) return index;
-  }
-  return 0;
+  const users = active.flatMap((message, index) => (message.role === "user" && index < end ? [index] : []));
+  return users[users.length - turns] ?? 0;
 }
 
 function countUserTurns(messages: readonly Message[]): number {
@@ -451,8 +455,3 @@ function encodedMessageBytes(messages: readonly Message[]): number {
   return historyEncoder.encode(JSON.stringify(messages)).byteLength;
 }
 
-function requiredMessage(messages: readonly Message[], index: number): Message {
-  const message = messages[index];
-  if (message === undefined) throw new Error(`missing history message at index ${String(index)}`);
-  return message;
-}

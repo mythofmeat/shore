@@ -2310,12 +2310,6 @@ fn first_line(about: &str) -> String {
     about.lines().next().unwrap_or("").trim().to_owned()
 }
 
-fn grouped_names() -> impl Iterator<Item = &'static str> {
-    COMMAND_GROUPS
-        .iter()
-        .flat_map(|(_, names)| names.iter().copied())
-}
-
 fn render_command_groups(base: &clap::Command) -> String {
     let width = COMMAND_GROUPS
         .iter()
@@ -2346,19 +2340,13 @@ pub(crate) fn grouped_command() -> clap::Command {
     let base = Cli::command();
     let listing = render_command_groups(&base);
 
-    let ungrouped: Vec<String> = base
+    let names: Vec<String> = base
         .get_subcommands()
         .map(|sub| sub.get_name().to_owned())
-        .filter(|name| !grouped_names().any(|grouped| grouped == name))
         .collect();
 
     let mut cmd = base;
-    for (_, names) in COMMAND_GROUPS {
-        for name in names {
-            cmd = cmd.mut_subcommand(name, |sub| sub.hide(true));
-        }
-    }
-    for name in &ungrouped {
+    for name in &names {
         cmd = cmd.mut_subcommand(name.as_str(), |sub| sub.hide(true));
     }
     cmd.override_usage("shore [OPTIONS] [COMMAND]")
@@ -3053,7 +3041,7 @@ mod provider_key_tests {
     use clap::Parser;
     use serde_json::json;
 
-    fn plan(argv: &[&str]) -> ProviderPlan {
+    fn provider_command(argv: &[&str]) -> super::ProviderCommand {
         let cli = Cli::try_parse_from(std::iter::once("shore").chain(argv.iter().copied()))
             .unwrap_or_else(|error| panic!("{argv:?}: {error}"));
         let Some(CliCommand::Provider {
@@ -3063,7 +3051,11 @@ mod provider_key_tests {
         else {
             panic!("{argv:?} is not a provider command");
         };
-        provider_plan(&subcommand).unwrap_or_else(|error| panic!("{argv:?}: {error}"))
+        subcommand
+    }
+
+    fn plan(argv: &[&str]) -> ProviderPlan {
+        provider_plan(&provider_command(argv)).unwrap_or_else(|error| panic!("{argv:?}: {error}"))
     }
 
     #[test]
@@ -3160,6 +3152,193 @@ mod provider_key_tests {
         let ProviderPlan::Add { key: None, .. } = plan(&["provider", "add", "claude_agent"]) else {
             panic!("claude_agent signs in with logins, not keys");
         };
+    }
+
+    fn refused(argv: &[&str]) -> String {
+        provider_plan(&provider_command(argv))
+            .err()
+            .unwrap_or_else(|| panic!("{argv:?} should be refused"))
+    }
+
+    fn op(argv: &[&str]) -> (&'static str, serde_json::Value) {
+        match plan(argv) {
+            ProviderPlan::Op { name, args } => (name, args),
+            ProviderPlan::Confirm { .. }
+            | ProviderPlan::Key(_)
+            | ProviderPlan::SignIn(_)
+            | ProviderPlan::Add { .. } => panic!("{argv:?} should be a plain operation"),
+        }
+    }
+
+    #[test]
+    fn a_login_s_limits_are_sent_as_fractions_of_each_window() {
+        assert_eq!(
+            op(&[
+                "provider",
+                "claude_agent",
+                "limit",
+                "main",
+                "--session",
+                "80%",
+                "--weekly",
+                " 50 ",
+            ]),
+            (
+                "set_credential_limit",
+                json!({"windows": [{"window": "session", "limit": 0.8}, {"window": "weekly", "limit": 0.5}], "provider": "claude_agent", "credential": "main"})
+            )
+        );
+        assert_eq!(
+            op(&[
+                "provider",
+                "claude_agent",
+                "limit",
+                "main",
+                "--weekly",
+                "100%"
+            ]),
+            (
+                "set_credential_limit",
+                json!({"windows": [{"window": "weekly", "limit": 1.0}], "provider": "claude_agent", "credential": "main"})
+            )
+        );
+        assert_eq!(
+            op(&[
+                "provider",
+                "claude_agent",
+                "limit",
+                "main",
+                "--session",
+                "off"
+            ]),
+            (
+                "set_credential_limit",
+                json!({"windows": [{"window": "session", "limit": null}], "provider": "claude_agent", "credential": "main"})
+            )
+        );
+        for (given, problem) in [
+            (
+                "0%",
+                "--session takes a percentage above 0 and at most 100, or off; got \"0%\"",
+            ),
+            (
+                "100.5",
+                "--session takes a percentage above 0 and at most 100, or off; got \"100.5\"",
+            ),
+            (
+                "lots",
+                "--session takes a percentage like 80%, or off; got \"lots\"",
+            ),
+        ] {
+            assert_eq!(
+                refused(&[
+                    "provider",
+                    "claude_agent",
+                    "limit",
+                    "main",
+                    "--session",
+                    given
+                ]),
+                problem
+            );
+        }
+    }
+
+    #[test]
+    fn ignored_models_are_set_as_a_list() {
+        assert_eq!(
+            op(&[
+                "provider",
+                "openrouter",
+                "set",
+                "ignore-models",
+                "gpt-*,",
+                "claude-2,,"
+            ]),
+            (
+                "update_provider",
+                json!({"provider": "openrouter", "ignore_models": ["gpt-*", "claude-2"]})
+            )
+        );
+    }
+
+    #[test]
+    fn auth_without_a_key_name_adds_a_piped_or_named_key_and_otherwise_lists_them() {
+        let ProviderPlan::Key(piped) = plan(&["provider", "openrouter", "auth", "--stdin"]) else {
+            panic!("--stdin alone should read a key");
+        };
+        assert_eq!(
+            (piped.input, piped.name, piped.replace),
+            (KeyInput::Stdin, None, None)
+        );
+        let ProviderPlan::Key(named) = plan(&["provider", "openrouter", "auth", "--env", "KEY"])
+        else {
+            panic!("--env alone should name a key");
+        };
+        assert_eq!(named.input, KeyInput::Env("KEY".to_owned()));
+        assert_eq!(
+            op(&["provider", "openrouter", "auth"]),
+            ("provider_detail", json!({"provider": "openrouter"}))
+        );
+        assert_eq!(
+            refused(&[
+                "provider",
+                "openrouter",
+                "auth",
+                "work",
+                "--test",
+                "--remove"
+            ]),
+            "pick one of --test, --replace, --disable, --enable, --rename, --login and --remove"
+        );
+    }
+
+    #[test]
+    fn only_a_key_that_would_be_typed_in_may_turn_out_to_be_a_sign_in() {
+        let asks = |argv: &[&str]| match plan(argv) {
+            ProviderPlan::Key(request) => request.asks_for_a_key(),
+            ProviderPlan::Op { .. }
+            | ProviderPlan::Confirm { .. }
+            | ProviderPlan::SignIn(_)
+            | ProviderPlan::Add { .. } => panic!("{argv:?} should add or replace a key"),
+        };
+        assert!(asks(&["provider", "claude_agent", "auth", "--add", "work"]));
+        assert!(!asks(&[
+            "provider",
+            "claude_agent",
+            "auth",
+            "--add",
+            "work",
+            "--stdin"
+        ]));
+        assert!(!asks(&[
+            "provider",
+            "claude_agent",
+            "auth",
+            "work",
+            "--replace"
+        ]));
+    }
+
+    #[test]
+    fn a_sign_in_names_its_login_only_when_it_has_one_and_says_when_it_adds_one() {
+        let ProviderPlan::SignIn(again) =
+            plan(&["provider", "claude_agent", "auth", "main", "--login"])
+        else {
+            panic!("--login should sign in again");
+        };
+        assert_eq!(
+            again.args(),
+            json!({"provider": "claude_agent", "credential": "main"})
+        );
+        let ProviderPlan::Key(added) = plan(&["provider", "claude_agent", "auth", "--add", ""])
+        else {
+            panic!("--add should add");
+        };
+        assert_eq!(
+            added.sign_in().args(),
+            json!({"provider": "claude_agent", "add": true})
+        );
     }
 
     #[test]
@@ -3794,6 +3973,34 @@ mod tests {
                 )),
             ),
             (
+                &["provider", "openrouter", "auth", "work", "--disable"],
+                Some((
+                    "update_credential",
+                    json!({"provider": "openrouter", "credential": "work", "enabled": false}),
+                )),
+            ),
+            (
+                &["provider", "openrouter", "auth", "work", "--enable"],
+                Some((
+                    "update_credential",
+                    json!({"provider": "openrouter", "credential": "work", "enabled": true}),
+                )),
+            ),
+            (
+                &[
+                    "debug",
+                    "tool",
+                    "read",
+                    "--input",
+                    "{\"path\": \"a.md\", \"lines\": [1, 2]}",
+                    "path=b.md",
+                ],
+                Some((
+                    "run_tool",
+                    json!({"tool": "read", "input": {"lines": [1, 2], "path": "a.md"}, "pairs": {"path": "b.md"}, "raw": false, "describe": false}),
+                )),
+            ),
+            (
                 &["provider", "openrouter", "auth", "--order", "work,personal"],
                 Some((
                     "order_credentials",
@@ -4010,6 +4217,23 @@ mod tests {
                 "`shore {}` sends the wrong command (None means it is handled locally)",
                 argv.join(" ")
             );
+        }
+    }
+
+    #[test]
+    fn a_tool_s_input_must_be_a_json_object() {
+        for (given, problem) in [
+            (
+                "[1, 2]",
+                "must be a JSON object, e.g. '{\"path\":\"notes.md\"}'",
+            ),
+            ("{\"path\":", "not valid JSON: "),
+        ] {
+            let error = try_parse(&["debug", "tool", "read", "--input", given])
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default();
+            assert!(error.contains(problem), "{given}: {error}");
         }
     }
 

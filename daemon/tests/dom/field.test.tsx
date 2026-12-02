@@ -75,12 +75,12 @@ describe("other single fields", () => {
     const box = json.host.querySelector("textarea");
     expect([box?.id, box?.className, box?.getAttribute("rows"), box?.value, box?.getAttribute("aria-label")]).toEqual(["thing", "input textarea mono", "4", '{\n  "a": 1\n}', "Thing"]);
     await type(box, "{");
-    expect(json.host.querySelector(".form-error")?.textContent).toBe("Enter valid JSON");
+    expect([box?.value, json.host.querySelector(".form-error")?.textContent]).toEqual(["{", "Enter valid JSON"]);
     await type(box, "[1]");
-    expect(json.host.querySelector(".form-error")).toBeNull();
+    expect(json.host.querySelector(".form-error")?.textContent ?? null).toBeNull();
     await type(box, "{");
     await type(box, "  ");
-    expect([json.host.querySelector(".form-error"), json.changes]).toEqual([null, [[1], undefined]]);
+    expect([json.host.querySelector(".form-error")?.textContent ?? null, json.changes.length, json.changes]).toEqual([null, 2, [[1], undefined]]);
     expect((await field({ kind: "json" }, "raw text")).host.querySelector("textarea")?.value).toBe("raw text");
     expect((await field({ kind: "json" }, "")).host.querySelector("textarea")?.value).toBe("");
     expect((await field({ kind: "json" }, undefined)).host.querySelector("textarea")?.value).toBe("");

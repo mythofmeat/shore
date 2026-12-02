@@ -38,16 +38,6 @@ pub fn is_video_file(file: &str) -> bool {
     lowered.ends_with(".mp4") || lowered.ends_with(".webm")
 }
 
-impl PartialEq for ImageRef {
-    fn eq(&self, other: &Self) -> bool {
-        self.path == other.path
-            && self.caption == other.caption
-            && self.embed == other.embed
-            && self.name == other.name
-            && self.problem == other.problem
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ThinkingSignature {
     Opaque(String),
@@ -119,15 +109,6 @@ impl From<String> for ToolResultContent {
 impl From<&str> for ToolResultContent {
     fn from(value: &str) -> Self {
         Self::Text(value.to_owned())
-    }
-}
-
-impl ToolResultContent {
-    pub fn display_text(&self) -> String {
-        match self {
-            Self::Text(text) => text.clone(),
-            Self::Blocks(blocks) => derive_content_from_blocks(blocks),
-        }
     }
 }
 
@@ -233,7 +214,7 @@ pub struct MessageNote {
     pub text: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, schemars::JsonSchema, ts_rs::TS)]
+#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
 #[ts(export, export_to = "../../../daemon/src/protocol/")]
 pub struct MessageAlternative {
     #[serde(default)]
@@ -249,33 +230,7 @@ pub struct MessageAlternative {
     pub model: Option<String>,
 }
 
-impl MessageAlternative {
-    pub fn normalize(&mut self) {
-        self.content = derive_content_from_blocks(&self.content_blocks);
-    }
-}
-
 impl Message {
-    pub fn display_images(&self) -> Vec<ImageRef> {
-        let mut images = self.images.clone();
-        append_inline_images(&mut images, &self.msg_id, &self.content_blocks);
-        images
-    }
-
-    pub fn normalize(&mut self) {
-        self.content = derive_content_from_blocks(&self.content_blocks);
-
-        for alt in &mut self.alternatives {
-            alt.normalize();
-        }
-        if !self.alternatives.is_empty() {
-            let count = u32::try_from(self.alternatives.len()).unwrap_or(u32::MAX);
-            self.alt_count = Some(count);
-            let index = self.alt_index.unwrap_or(count.saturating_sub(1));
-            self.alt_index = Some(index.min(count.saturating_sub(1)));
-        }
-    }
-
     pub fn is_tool_result_only(&self) -> bool {
         if self.role != Role::User {
             return false;
@@ -314,88 +269,6 @@ pub struct StreamMetadata {
     pub tokens: TokenCounts,
     pub timing: TimingInfo,
     pub model: String,
-}
-
-pub fn derive_content_from_blocks_with(
-    blocks: &[ContentBlock],
-    include_tool_results: bool,
-) -> String {
-    let mut parts: Vec<String> = Vec::new();
-
-    for block in blocks {
-        match block {
-            ContentBlock::Text { text } => {
-                let trimmed = text.trim();
-                if !trimmed.is_empty() {
-                    parts.push(trimmed.to_owned());
-                }
-            }
-            ContentBlock::ToolResult { content, .. } if include_tool_results => {
-                let text = content.display_text();
-                let trimmed = text.trim();
-                if !trimmed.is_empty() {
-                    parts.push(trimmed.to_owned());
-                }
-            }
-            ContentBlock::Image { .. } => parts.push("[Image attached]".to_owned()),
-            ContentBlock::Thinking { .. }
-            | ContentBlock::ToolUse { .. }
-            | ContentBlock::RedactedThinking { .. }
-            | ContentBlock::ToolResult { .. } => {}
-        }
-    }
-
-    parts.join("\n")
-}
-
-pub fn derive_content_from_blocks(blocks: &[ContentBlock]) -> String {
-    derive_content_from_blocks_with(blocks, true)
-}
-
-pub fn inline_images(blocks: &[ContentBlock]) -> Vec<&ImageSource> {
-    let mut images = Vec::new();
-    for block in blocks {
-        match block {
-            ContentBlock::Image { source } => images.push(source),
-            ContentBlock::ToolResult {
-                content: ToolResultContent::Blocks(nested),
-                ..
-            } => images.extend(inline_images(nested)),
-            ContentBlock::ToolResult {
-                content: ToolResultContent::Text(_),
-                ..
-            }
-            | ContentBlock::Thinking { .. }
-            | ContentBlock::ToolUse { .. }
-            | ContentBlock::RedactedThinking { .. }
-            | ContentBlock::Text { .. } => {}
-        }
-    }
-    images
-}
-
-pub fn append_inline_images(images: &mut Vec<ImageRef>, scope: &str, blocks: &[ContentBlock]) {
-    use std::hash::{Hash, Hasher};
-    for block in blocks {
-        let ContentBlock::Image { source } = block else {
-            continue;
-        };
-        let ImageSource::Base64 { media_type, data } = source;
-        if images
-            .iter()
-            .any(|image| image.data.as_deref() == Some(data.as_str()))
-        {
-            continue;
-        }
-        let mut identity = std::hash::DefaultHasher::new();
-        data.hash(&mut identity);
-        images.push(ImageRef {
-            path: format!("embedded/{scope}/{:x}", identity.finish()),
-            caption: Some(format!("Embedded {} image", media_type)),
-            data: Some(data.clone()),
-            ..ImageRef::default()
-        });
-    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, schemars::JsonSchema, ts_rs::TS)]
@@ -475,16 +348,34 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_result_reads_as_its_text_or_as_the_text_of_its_blocks() {
-        assert_eq!(ToolResultContent::from(" done ").display_text(), " done ");
-        let blocks = ToolResultContent::Blocks(vec![
-            ContentBlock::Text {
-                text: " first ".to_owned(),
-            },
-            ContentBlock::Text {
-                text: "second".to_owned(),
-            },
-        ]);
-        assert_eq!(blocks.display_text(), "first\nsecond");
+    fn only_a_user_turn_made_wholly_of_tool_results_is_tool_results_only() {
+        let message = |role: Role, content_blocks: Vec<ContentBlock>| Message {
+            msg_id: "m_1".to_owned(),
+            role,
+            content: String::new(),
+            images: Vec::new(),
+            content_blocks,
+            alt_index: None,
+            alt_count: None,
+            alternatives: Vec::new(),
+            timestamp: String::new(),
+            provider_key: None,
+            model: None,
+            origin: None,
+            notes: Vec::new(),
+        };
+        let result = || ContentBlock::ToolResult {
+            tool_use_id: "t1".to_owned(),
+            content: ToolResultContent::from("done"),
+            is_error: None,
+        };
+        let text = || ContentBlock::Text {
+            text: "hi".to_owned(),
+        };
+        assert!(message(Role::User, vec![result(), result()]).is_tool_result_only());
+        assert!(!message(Role::User, vec![result(), text()]).is_tool_result_only());
+        assert!(!message(Role::User, vec![text()]).is_tool_result_only());
+        assert!(!message(Role::User, Vec::new()).is_tool_result_only());
+        assert!(!message(Role::Assistant, vec![result()]).is_tool_result_only());
     }
 }

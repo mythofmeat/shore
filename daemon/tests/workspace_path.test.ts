@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { resolvePath } from "../src/tools/workspace_path.ts";
+import { PathError, resolvePath } from "../src/tools/workspace_path.ts";
 
 function workspace(): string {
   const root = mkdtempSync(join(tmpdir(), "shore-workspace-path-"));
@@ -30,6 +30,23 @@ describe("resolving a tool's path inside the workspace", () => {
   test("a path in a memory folder that doesn't exist yet resolves as written", () => {
     const ws = workspace();
     expect(resolvePath(ws, "memory/new.md")).toBe(join(ws, "memory", "new.md"));
+  });
+
+  test("a workspace given with a trailing slash joins its paths without doubling it", () => {
+    const ws = workspace();
+    expect(resolvePath(`${ws}/`, "SOUL.md")).toBe(join(ws, "SOUL.md"));
+    expect(resolvePath(`${ws}/`, "memory/new.md")).toBe(join(ws, "memory", "new.md"));
+  });
+
+  test("a path that can't be resolved is refused as a path error", () => {
+    let refused: unknown;
+    try {
+      resolvePath("", "SOUL.md");
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(PathError);
+    expect(refused).toMatchObject({ name: "PathError", message: "invalid args: workspace not configured" });
   });
 
   test("a new file deep under a link that leaves the workspace is refused", () => {

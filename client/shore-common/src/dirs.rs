@@ -1,33 +1,19 @@
 use std::path::PathBuf;
 
-#[cfg(target_os = "macos")]
 fn platform_config_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|home| home.join(".config"))
+    if cfg!(target_os = "macos") {
+        dirs::home_dir().map(|home| home.join(".config"))
+    } else {
+        dirs::config_dir()
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn platform_config_dir() -> Option<PathBuf> {
-    dirs::config_dir()
-}
-
-#[cfg(target_os = "macos")]
 fn platform_data_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|home| home.join(".local/share"))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn platform_data_dir() -> Option<PathBuf> {
-    dirs::data_dir()
-}
-
-#[cfg(target_os = "macos")]
-fn platform_cache_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|home| home.join(".cache"))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn platform_cache_dir() -> Option<PathBuf> {
-    dirs::cache_dir()
+    if cfg!(target_os = "macos") {
+        dirs::home_dir().map(|home| home.join(".local/share"))
+    } else {
+        dirs::data_dir()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -35,8 +21,6 @@ pub struct ShoreDirs {
     pub config: PathBuf,
     pub data: PathBuf,
     pub runtime: PathBuf,
-    pub cache: PathBuf,
-    pub workspace: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -109,22 +93,8 @@ impl ShoreDirs {
                 dirs::runtime_dir,
                 LastResort::TempDir,
             ),
-            cache: resolve_xdg_dir(
-                env,
-                "SHORE_CACHE_DIR",
-                "XDG_CACHE_HOME",
-                platform_cache_dir,
-                LastResort::Refuse,
-            ),
-            workspace: workspace_root_from(env),
         }
     }
-}
-
-fn workspace_root_from(env: &impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    env("SHORE_WORKSPACE_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
 }
 
 pub fn config_dir() -> PathBuf {
@@ -157,12 +127,10 @@ mod tests {
             ("XDG_CONFIG_HOME", "/xdg/config"),
             ("XDG_DATA_HOME", "/xdg/data"),
             ("XDG_RUNTIME_DIR", "/xdg/run"),
-            ("XDG_CACHE_HOME", "/xdg/cache"),
         ]));
         assert_eq!(dirs.config, PathBuf::from("/xdg/config/shore"));
         assert_eq!(dirs.data, PathBuf::from("/xdg/data/shore"));
         assert_eq!(dirs.runtime, PathBuf::from("/xdg/run/shore"));
-        assert_eq!(dirs.cache, PathBuf::from("/xdg/cache/shore"));
     }
 
     #[test]
@@ -171,7 +139,6 @@ mod tests {
             ("SHORE_CONFIG_DIR", "/srv/shore-config"),
             ("XDG_CONFIG_HOME", "/xdg/config"),
             ("XDG_DATA_HOME", "/xdg/data"),
-            ("XDG_CACHE_HOME", "/xdg/cache"),
         ]));
         assert_eq!(
             dirs.config,

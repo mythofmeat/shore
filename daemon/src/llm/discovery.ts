@@ -220,7 +220,7 @@ function asSupport(value: unknown): DiscoveredModelSupport | undefined {
 }
 
 function inlineSubscriptionBlock(raw: unknown): Record<string, unknown> | undefined {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  if (typeof raw !== "object" || raw === null) return undefined;
   const block = (raw as Record<string, unknown>).subscription;
   if (typeof block !== "object" || block === null || Array.isArray(block)) return undefined;
   return block as Record<string, unknown>;
@@ -316,21 +316,12 @@ function serializeModel(m: DiscoveredModel): Record<string, unknown> {
 }
 
 export type DiscoveryError =
-  | { kind: "discovery_disabled"; provider: string; discoveryKind: string }
-  | { kind: "no_keys"; provider: string }
-  | { kind: "missing_base_url"; provider: string }
   | { kind: "http_status"; provider: string; status: number; body: string }
   | { kind: "network"; provider: string; message: string }
   | { kind: "parse"; provider: string; message: string };
 
 export function describeDiscoveryError(e: DiscoveryError): string {
   switch (e.kind) {
-    case "discovery_disabled":
-      return `provider ${e.provider}: ${e.discoveryKind} discovery is not enabled`;
-    case "no_keys":
-      return `provider ${e.provider}: no API key configured`;
-    case "missing_base_url":
-      return `provider ${e.provider}: missing base_url for discovery`;
     case "http_status":
       return `provider ${e.provider}: discovery HTTP ${e.status}`;
     case "network":
@@ -537,13 +528,7 @@ function trimTrailingSlashes(s: string): string {
 export function truncateForLog(body: string): string {
   const bytes = Buffer.from(body, "utf8");
   if (bytes.length <= MAX_LOG_BODY_BYTES) return body;
-  return `${bytes.toString("utf8", 0, floorCharBoundary(bytes, MAX_LOG_BODY_BYTES))}…`;
-}
-
-function floorCharBoundary(bytes: Buffer, index: number): number {
-  let i = index;
-  while (i > 0 && ((bytes[i] as number) & 0xc0) === 0x80) i -= 1;
-  return i;
+  return `${new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes.subarray(0, MAX_LOG_BODY_BYTES), { stream: true })}…`;
 }
 
 export function parseModelsResponse(
@@ -629,7 +614,7 @@ export function mapEntry(
       supportedParam(r, ["reasoning", "include_reasoning"]) ?? capabilityFlag(r, "reasoning"),
     ),
     ...maybe("supports_prompt_cache", supportedParam(r, ["prompt_cache", "cache_control"])),
-    ...maybe("support", normalizeDiscoveredSupport(raw)),
+    ...maybe("support", normalizeDiscoveredSupport(r)),
     raw_provider_metadata: raw,
     discovered_at: now,
   };
@@ -647,9 +632,7 @@ function displayName(r: Record<string, unknown>): string | undefined {
 function createdAt(r: Record<string, unknown>): number | undefined {
   const created = signedInt(r.created);
   if (created !== undefined) return created;
-  const iso = str(r.created_at);
-  if (iso === undefined) return undefined;
-  const ms = parseRfc3339(iso);
+  const ms = typeof r.created_at === "string" ? parseRfc3339(r.created_at) : undefined;
   return ms === undefined ? undefined : Math.floor(ms / 1000);
 }
 
@@ -667,14 +650,12 @@ function stringListPreservingEmpty(v: unknown): string[] | undefined {
   return v.filter((x): x is string => typeof x === "string");
 }
 
-function capabilityBlock(r: Record<string, unknown>): Record<string, unknown> | undefined {
-  const caps = r.capabilities;
-  if (typeof caps !== "object" || caps === null || Array.isArray(caps)) return undefined;
-  return caps as Record<string, unknown>;
+function capability(r: Record<string, unknown>, name: string): unknown {
+  return (r.capabilities as Record<string, unknown> | null | undefined)?.[name];
 }
 
 function capabilityFlag(r: Record<string, unknown>, name: string): boolean | undefined {
-  const flag = capabilityBlock(r)?.[name];
+  const flag = capability(r, name);
   return typeof flag === "boolean" ? flag : undefined;
 }
 
@@ -691,7 +672,7 @@ function advertisedEfforts(r: Record<string, unknown>): DiscoveredModelSupport["
 }
 
 function effortSupport(r: Record<string, unknown>): DiscoveredModelSupport["effort"] {
-  const effort = capabilityBlock(r)?.effort;
+  const effort = capability(r, "effort");
   if (typeof effort !== "object" || effort === null || Array.isArray(effort)) {
     return advertisedEfforts(r);
   }
@@ -704,7 +685,7 @@ function effortSupport(r: Record<string, unknown>): DiscoveredModelSupport["effo
 }
 
 function thinkingType(r: Record<string, unknown>, name: string): boolean | undefined {
-  const thinking = capabilityBlock(r)?.thinking;
+  const thinking = capability(r, "thinking");
   if (typeof thinking !== "object" || thinking === null || Array.isArray(thinking)) return undefined;
   const block = thinking as Record<string, unknown>;
   if (block.supported === false) return false;
@@ -713,9 +694,7 @@ function thinkingType(r: Record<string, unknown>, name: string): boolean | undef
   return isSupported((types as Record<string, unknown>)[name]);
 }
 
-function normalizeDiscoveredSupport(raw: unknown): DiscoveredModelSupport | undefined {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
-  const r = raw as Record<string, unknown>;
+function normalizeDiscoveredSupport(r: Record<string, unknown>): DiscoveredModelSupport | undefined {
   const supportedParameters = stringListPreservingEmpty(r.supported_parameters);
   const effort = effortSupport(r);
   const adaptive = thinkingType(r, "adaptive");

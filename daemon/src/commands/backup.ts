@@ -150,7 +150,7 @@ function treeSources(dirs: ShoreDirs, characters: readonly string[], isolated: (
     .filter((root): root is string => root !== undefined)
     .map((root) => resolve(root));
   const nested = (root: string) => [...roots, ...workspaces.map((workspace) => workspace.root)]
-    .filter((path) => path !== root && path.startsWith(`${root}/`));
+    .filter((path) => path.startsWith(`${root}/`));
   const config = resolve(dirs.config);
   const data = resolve(dirs.data);
   const live = ["shore.db", "shore.db-wal", "shore.db-shm", "shore.db-journal", DATA_DIRECTORY_LEASE_FILE, DATA_DIRECTORY_LOCK_FILE, `${DATA_DIRECTORY_LOCK_FILE}-journal`];
@@ -191,7 +191,7 @@ async function addLocalFile(writer: TarWriter, absolute: string, file: FileEntry
         const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
         if (bytesRead === 0) return;
         offset += bytesRead;
-        yield bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead);
+        yield chunk.subarray(0, bytesRead);
       }
     })());
     if (!await same()) throw changedWhileReading(file.path);
@@ -209,7 +209,6 @@ async function addWorkspaceFiles(writer: TarWriter, workspace: CharacterWorkspac
   let queue = Promise.resolve();
   const parser = new Parser({
     strict: true,
-    noResume: true,
     onReadEntry: (entry: ReadEntry) => {
       queue = queue.then(async () => {
         if (failure !== undefined) {

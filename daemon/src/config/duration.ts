@@ -14,7 +14,6 @@ export function rustTrim(s: string): string {
 }
 
 function parseU64(digits: string): bigint | undefined {
-  if (digits === "" || !/^[0-9]+$/.test(digits)) return undefined;
   const value = BigInt(digits);
   return value > U64_MAX ? undefined : value;
 }
@@ -46,9 +45,8 @@ export class ConfigDuration {
     return { err: invalidDurationType(value) };
   }
 
-  static fromSecs(secs: bigint | number): ConfigDuration {
-    const product = BigInt(secs) * MILLIS_PER_SECOND;
-    return new ConfigDuration(product > U64_MAX ? U64_MAX : product);
+  static fromSecs(secs: number): ConfigDuration {
+    return new ConfigDuration(BigInt(secs) * MILLIS_PER_SECOND);
   }
 
   static fromMillis(millis: bigint | number): ConfigDuration {
@@ -79,10 +77,6 @@ export class ConfigDuration {
 
   toJSON(): string {
     return this.toString();
-  }
-
-  equals(other: ConfigDuration): boolean {
-    return this.millis === other.millis;
   }
 }
 
@@ -147,7 +141,7 @@ function decimalParts(
 
   const wholeDigits = decimal.slice(0, dot);
   const fractionalDigits = decimal.slice(dot + 1);
-  if (fractionalDigits.includes(".") || (wholeDigits === "" && fractionalDigits === "")) {
+  if (fractionalDigits.includes(".")) {
     return { err: `invalid number in duration: ${raw}` };
   }
   return { ok: [wholeDigits, fractionalDigits] };
@@ -161,19 +155,14 @@ function millisFromFractionalDigits(
   const U128_MAX = (1n << 128n) - 1n;
   const precisionErr = { err: `duration fractional precision is too large: ${raw}` };
 
-  if (!/^[0-9]+$/.test(digits)) return precisionErr;
   const fractionalUnits = BigInt(digits);
-  if (fractionalUnits > U128_MAX) return precisionErr;
-
   if (10n ** BigInt(digits.length) > U128_MAX) return precisionErr;
   const scale = 10n ** BigInt(digits.length);
 
   const scaled = fractionalUnits * unitMillisValue;
   if (scaled > U128_MAX) return precisionErr;
 
-  const fractionalMillis = scaled / scale;
-  if (fractionalMillis > U64_MAX) return { err: `duration too large: ${raw}` };
-  return { ok: fractionalMillis };
+  return { ok: scaled / scale };
 }
 
 const DURATION_EXPECTING = 'a duration string (e.g. "30s", "2m")';

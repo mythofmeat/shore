@@ -29,21 +29,12 @@ export interface StreamResult {
   content_blocks: ContentBlock[];
 }
 
-export function emptyUsage(): Usage {
-  return { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
-}
-
-export function emptyTiming(): Timing {
-  return { total_ms: 0, time_to_first_token_ms: 0 };
-}
-
 export type FrameSink = (message: ServerMessage) => void;
 
 export type RegenStart = false | { readonly replaces: readonly string[] };
 
 export class StreamAccumulator {
   #model = "";
-  #started = false;
   #toolUses: ToolUseEvent[] = [];
   #contentBlocks: ContentBlock[] = [];
   #textBuf = "";
@@ -72,7 +63,6 @@ export class StreamAccumulator {
     switch (event.type) {
       case "start": {
         this.#model = event.model;
-        this.#started = true;
         sink({
           type: "stream_start",
           subagent: null,
@@ -191,18 +181,15 @@ export class StreamAccumulator {
     this.flushText();
     this.flushThinking();
 
-    const result: StreamResult = {
+    return {
       content,
-      model: this.#started ? this.#model : "",
+      model: this.#model,
       finish_reason: finishReason,
       usage,
       timing,
       tool_uses: this.#toolUses,
       content_blocks: this.#contentBlocks,
     };
-    this.#toolUses = [];
-    this.#contentBlocks = [];
-    return result;
   }
 }
 

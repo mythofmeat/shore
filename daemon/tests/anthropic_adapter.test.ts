@@ -1,6 +1,6 @@
 import { required } from "../src/util/required.ts";
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { RawMessageStreamEvent } from "@anthropic-ai/sdk/resources/messages";
 
 import {
@@ -10,6 +10,7 @@ import {
   buildAnthropicPlan,
   buildThinkingParams,
   dropUnverifiableThinking,
+  mostRecentAssistantTurnStart,
   newTurnAccumulator,
   placeBreakpoints,
   placeContinuationBreakpoints,
@@ -18,7 +19,8 @@ import { assistantTurnStart, messageBreakpoints, type PlacementTurn } from "../s
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { resolvedModelFromParts } from "../src/config/models.ts";
 import { settingSchema } from "../src/llm/settings.ts";
-import { collect, tickingClock } from "./support/stream.ts";
+import { collect, tickingClock, timedChunks } from "./support/stream.ts";
+import { shoreLog } from "../src/log.ts";
 
 function req(over: Partial<SidecarRequest>): SidecarRequest {
   return {
@@ -469,5 +471,197 @@ describe("streamed content", () => {
       { type: "tool_use", id: "t", name: "n", input: { a: 1 } },
       { type: "text", text: "yes" },
     ]);
+  });
+});
+
+describe("timing a streamed reply", () => {
+  test("the first token is the first thing the model says, not a signature that came before it", async () => {
+    const { clock, chunks } = timedChunks<RawMessageStreamEvent>(100, [
+      [110, { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "early" } }],
+      [120, { type: "content_block_stop", index: 0 }],
+      [130, { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }],
+      [140, { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "hi" } }],
+      [150, { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: " there" } }],
+      [160, { type: "content_block_stop", index: 1 }],
+    ], 200);
+    const out = await collect(anthropicStreamEvents("m", chunks, clock));
+    expect(out.map((event) => event.type)).toEqual(["start", "thinking_signature", "text", "text", "done"]);
+    expect(out.at(-1)).toMatchObject({ timing: { total_ms: 100, time_to_first_token_ms: 40 } });
+  });
+
+  test("a reply that says nothing counts its whole time to the first token, and usage it never reported is zero", async () => {
+    const zero = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
+    const silent = timedChunks<RawMessageStreamEvent>(100, [[110, { type: "message_start", message: { usage: {} } }]], 160);
+    expect(await collect(anthropicStreamEvents("m", silent.chunks, silent.clock))).toStrictEqual([
+      { type: "start", model: "m" },
+      { type: "done", content: "", finish_reason: "end_turn", usage: zero, timing: { total_ms: 60, time_to_first_token_ms: 60 } },
+    ]);
+    const empty = timedChunks<RawMessageStreamEvent>(100, [], 130);
+    expect((await collect(anthropicStreamEvents("m", empty.chunks, empty.clock))).at(-1)).toStrictEqual(
+      { type: "done", content: "", finish_reason: "end_turn", usage: zero, timing: { total_ms: 30, time_to_first_token_ms: 30 } },
+    );
+  });
+
+  test("a stream that breaks ends with an error carrying what was used and when, and nothing after it", async () => {
+    let time = 100;
+    async function* breaking(after: "text" | "nothing"): AsyncIterable<RawMessageStreamEvent> {
+      time = 110;
+      yield { type: "message_start", message: { usage: { input_tokens: 5, output_tokens: 1 } } } as unknown as RawMessageStreamEvent;
+      if (after === "text") {
+        time = 120;
+        yield { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } } as unknown as RawMessageStreamEvent;
+        time = 130;
+        yield { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "par" } } as unknown as RawMessageStreamEvent;
+      }
+      time = 170;
+      throw new Error("socket closed");
+    }
+    const usage = { input_tokens: 5, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 };
+    time = 100;
+    expect(await collect(anthropicStreamEvents("m", breaking("text"), () => time))).toStrictEqual([
+      { type: "start", model: "m" },
+      { type: "text", text: "par" },
+      { type: "error", message: "socket closed", usage, timing: { total_ms: 70, time_to_first_token_ms: 30 } },
+    ]);
+    time = 100;
+    expect(await collect(anthropicStreamEvents("m", breaking("nothing"), () => time))).toStrictEqual([
+      { type: "start", model: "m" },
+      { type: "error", message: "socket closed", usage, timing: { total_ms: 70, time_to_first_token_ms: 0 } },
+    ]);
+  });
+});
+
+describe("what goes on the wire", () => {
+  const tool = { name: "look", description: "look around", input_schema: { type: "object" as const } };
+
+  test("a request without a system prompt, tools, thinking or caching sends only the model, limit and messages, and plans no cache markers", () => {
+    const plan = buildAnthropicPlan(req({ messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] }));
+    expect(Object.keys(plan.params)).toEqual(["model", "max_tokens", "messages"]);
+    expect(plan.placement).toStrictEqual({
+      msg_breakpoints: [],
+      sys_breakpoints: [],
+      msg_count: 1,
+      sys_blocks: 0,
+      cache_enabled: false,
+      has_existing_markers: false,
+      breakpoints_requested: 0,
+      breakpoints_placed: 0,
+      breakpoints_dropped_no_anchor: 0,
+      breakpoints_dropped_over_limit: 0,
+    });
+  });
+
+  test("a single tool, an effort and a system prompt all reach the wire", () => {
+    const params = buildAnthropicParams(req({
+      system: [{ text: "be kind", label: "soul" }],
+      tools: [tool],
+      provider_options: { reasoning_effort: "high" },
+      messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+    }));
+    expect(params.system).toEqual([{ type: "text", text: "be kind" }]);
+    expect(params.tools).toEqual([tool]);
+    expect(params.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    expect(params.output_config).toEqual({ effort: "high" });
+  });
+
+  test("an OpenRouter provider order is sent without fallbacks unless it says otherwise, and anything that isn't a routing table is left off", () => {
+    const routed = (openrouter_routing: unknown): unknown => buildAnthropicParams(req({ provider_options: { openrouter_routing } })).provider;
+    expect(routed({ order: ["anthropic"] })).toEqual({ order: ["anthropic"], allow_fallbacks: false });
+    expect(routed({ order: ["anthropic"], allow_fallbacks: true })).toEqual({ order: ["anthropic"], allow_fallbacks: true });
+    expect(routed({ sort: "price" })).toEqual({ sort: "price" });
+    expect(routed("anthropic")).toBeUndefined();
+    expect(routed(undefined)).toBeUndefined();
+  });
+
+  test("a cache TTL the sdk can't carry is cleared from the call's context, and one it can is kept", () => {
+    const context = () => ({ character: "ada", call_type: "message", thinking_enabled: false, cache_ttl: "1h" });
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      const carried = req({ provider_options: { cache_ttl: "1h" }, context: context() });
+      buildAnthropicPlan(carried);
+      expect(carried.context?.cache_ttl).toBe("1h");
+      const dropped = req({ sdk: "openai", provider_options: { cache_ttl: "1h" }, context: context() });
+      expect(buildAnthropicPlan(dropped).placement.cache_enabled).toBe(false);
+      expect(dropped.context).not.toHaveProperty("cache_ttl");
+    } finally {
+      warned.mockRestore();
+    }
+  });
+});
+
+describe("where an answer starts", () => {
+  const user = (content: unknown) => ({ role: "user" as const, content: content as never });
+  const assistant = { role: "assistant" as const, content: [{ type: "text" as const, text: "a" }] };
+
+  test("a user turn of plain text, or with no blocks, starts a new answer, while one of tool results continues the last", () => {
+    const opening = user([{ type: "text", text: "q" }]);
+    expect(mostRecentAssistantTurnStart([opening, assistant, user("plain"), assistant])).toBe(3);
+    expect(mostRecentAssistantTurnStart([opening, assistant, user([]), assistant])).toBe(3);
+    expect(mostRecentAssistantTurnStart([opening, assistant, user([{ type: "tool_result", tool_use_id: "t", content: "ok" }]), assistant])).toBe(1);
+  });
+});
+
+describe("markers that can't all be placed", () => {
+  const cc = { type: "ephemeral" } as const;
+
+  function warningsFrom(run: () => unknown): string[] {
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      run();
+      return warned.mock.calls.map((call) => String(call[0]));
+    } finally {
+      warned.mockRestore();
+    }
+  }
+
+  test("are reported with how many were dropped and why, and a request that placed them all says nothing", () => {
+    const system = ["s1", "s2", "s3", "s4", "s5"].map((text) => ({ type: "text" as const, text }));
+    expect(warningsFrom(() => placeBreakpoints([], system, cc, [], [0, 1, 2, 3, 4, 9]))).toEqual([
+      "shore: dropped 2 cache breakpoint(s) of 6 requested — 1 had no block that would take a marker, 1 exceeded the 4 the API allows per request",
+    ]);
+    expect(warningsFrom(() => placeBreakpoints([], [{ type: "text", text: "s" }], cc, [], [0]))).toEqual([]);
+  });
+
+  test("an old system marker is cleared before a continuation places the new one", () => {
+    const system = [{ type: "text" as const, text: "one", cache_control: cc }, { type: "text" as const, text: "two" }];
+    placeContinuationBreakpoints([{ role: "user", content: [{ type: "text", text: "a" }] }], system, [{ text: "one", label: "SOUL.md" }, { text: "two", label: "MAP.md" }], "5m");
+    expect(system.map((block) => "cache_control" in block)).toEqual([false, true]);
+  });
+});
+
+describe("thinking that can't be verified", () => {
+  test("a block that carries reasoning details or reasoning content of its own stays, and only a bare one goes", () => {
+    const turn = (block: Record<string, unknown>) => ({ role: "assistant" as const, content: [block as never, { type: "text" as const, text: "a" }] });
+    const { messages, dropped } = dropUnverifiableThinking([
+      turn({ type: "thinking", thinking: "d", reasoning_details: [{ type: "reasoning.text" }] }),
+      turn({ type: "thinking", thinking: "c", reasoning_content: "why" }),
+      turn({ type: "thinking", thinking: "s", signature: "sig" }),
+      turn({ type: "thinking", thinking: "bare" }),
+    ]);
+    expect(dropped).toBe(1);
+    expect(messages.map((m) => m.content.length)).toEqual([2, 2, 2, 1]);
+  });
+
+  test("is counted on the call's context and warned about once, and a request with none says nothing", () => {
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      const unsigned = req({
+        provider_key: "anthropic",
+        context: { character: "ada", call_type: "message", thinking_enabled: false },
+        messages: [
+          { role: "user", content: [{ type: "text", text: "q" }] },
+          { role: "assistant", content: [{ type: "thinking", thinking: "bare" }, { type: "text", text: "a" }] },
+          { role: "user", content: [{ type: "text", text: "q2" }] },
+        ],
+      });
+      buildAnthropicPlan(unsigned);
+      expect(unsigned.context?.thinking_dropped).toBe(1);
+      buildAnthropicPlan(req({ messages: [{ role: "user", content: [{ type: "text", text: "q" }] }] }));
+      expect(warned.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("thinking block"))).toEqual([
+        "shore: 1 thinking block(s) carried no signature this account can verify and could not travel to anthropic/anthropic/claude-opus-4.8; the turn goes over the wire stripped",
+      ]);
+    } finally {
+      warned.mockRestore();
+    }
   });
 });

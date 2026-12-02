@@ -47,7 +47,6 @@ async function logBytes(path: string): Promise<number> {
 }
 
 function frozen(path: string, reader: Database, bytes: number): FrozenDatabase {
-  let released = false;
   return {
     bytes,
     async *blocks(size) {
@@ -82,9 +81,6 @@ function frozen(path: string, reader: Database, bytes: number): FrozenDatabase {
       if (total !== bytes) throw new Error(`The database snapshot changed size while it was read (${String(total)} of ${String(bytes)} bytes)`);
     },
     release() {
-      if (released) return;
-      released = true;
-      reader.run("ROLLBACK");
       reader.close();
     },
   };

@@ -139,7 +139,6 @@ export function pathTriggersReload(
   if (relative === undefined) return false;
   const parts = relative.split(sep).filter((part) => part !== "" && part !== ".");
   const first = parts[0];
-  if (first === undefined) return false;
 
   if (first === "characters" && parts[2] === CHARACTER_WORKSPACE_DIR) return false;
 
@@ -157,7 +156,6 @@ function absolutize(path: string): string {
 }
 
 function stripPrefix(prefix: string, path: string): string | undefined {
-  if (path === prefix) return "";
   const base = prefix.endsWith(sep) ? prefix : prefix + sep;
   return path.startsWith(base) ? path.slice(base.length) : undefined;
 }

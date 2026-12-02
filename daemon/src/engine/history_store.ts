@@ -374,8 +374,8 @@ export class HistoryStore {
          WHERE m.character = ?1 AND m.segment = ?2 AND s.committed = 1
            AND m.display_seq IS NOT NULL`,
       )
-      .get(character, idx) as { first: number | null; last: number | null };
-    if (row.first === null || row.last === null) return undefined;
+      .get(character, idx) as { first: null; last: null } | { first: number; last: number };
+    if (row.first === null) return undefined;
     return { start: row.first, end: row.last + 1 };
   }
 
@@ -505,7 +505,7 @@ export class HistoryStore {
     return this.#db.query(
       `UPDATE history_segments SET excluded = ?3
        WHERE character = ?1 AND idx = ?2 AND committed = 1`,
-    ).run(character, idx, excluded ? 1 : 0).changes > 0;
+    ).run(character, idx, excluded).changes > 0;
   }
 
   recordThreadFork(character: string, record: ThreadForkRecord): void {
@@ -800,10 +800,10 @@ export class HistoryStore {
         entry.file,
         entry.compacted_at,
         entry.compaction_id ?? null,
-        committed ? 1 : 0,
+        committed,
         entry.memory_before ?? null,
         entry.memory_after ?? null,
-        entry.excluded === true ? 1 : 0,
+        entry.excluded === true,
         entry.label ?? null,
         entry.note ?? null,
       );
@@ -912,12 +912,8 @@ export class HistoryStore {
   #referenceBodyImages(hash: string, cache: string): boolean {
     let blocks: unknown;
     try {
-      const bytes = this.#loadBlob(hash);
-      if (bytes === null) return false;
-      blocks = JSON.parse(decoder.decode(bytes));
-    } catch {
-      return false;
-    }
+      blocks = JSON.parse(decoder.decode(required(this.#loadBlob(hash))));
+    } catch {}
     const characters = this.#db
       .query(
         `SELECT character FROM history_messages WHERE blocks_hash = ?1
@@ -945,7 +941,7 @@ export class HistoryStore {
         `INSERT OR IGNORE INTO history_blobs (hash, size, compressed, data)
          VALUES (?1, ?2, ?3, ?4)`,
       )
-      .run(hash, bytes.byteLength, compressed ? 1 : 0, data);
+      .run(hash, bytes.byteLength, compressed, data);
     return hash;
   }
 

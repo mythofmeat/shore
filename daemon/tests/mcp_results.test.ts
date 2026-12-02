@@ -93,6 +93,16 @@ describe("what Shore makes of an MCP tool's result", () => {
     expect(sized(1368)).toBe("[audio omitted: audio/wav, 1.0 KB — shore cannot send audio to a model]");
     expect(sized(1_398_104)).toBe("[audio omitted: audio/wav, 1.0 MB — shore cannot send audio to a model]");
   });
+
+  test("a size is told in the larger unit from exactly 1024 of the smaller, rounded to a tenth", () => {
+    const sized = (data: string) => interpretResult(shipped, { content: [{ type: "audio", data, mimeType: "audio/wav" }] }).extra[0];
+    expect([sized(`${"A".repeat(1366)}==`), sized(`${"A".repeat(1435)}=`), sized(`${"A".repeat(1_398_102)}==`), sized(`${"A".repeat(1_468_667)}=`)]).toEqual([
+      "[audio omitted: audio/wav, 1.0 KB — shore cannot send audio to a model]",
+      "[audio omitted: audio/wav, 1.1 KB — shore cannot send audio to a model]",
+      "[audio omitted: audio/wav, 1.0 MB — shore cannot send audio to a model]",
+      "[audio omitted: audio/wav, 1.1 MB — shore cannot send audio to a model]",
+    ]);
+  });
 });
 
 describe("calling a tool on an MCP server", () => {

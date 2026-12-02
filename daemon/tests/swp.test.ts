@@ -2,11 +2,10 @@ import { describe, expect, test, afterEach } from "bun:test";
 import { type ClientMessage } from "../src/protocol/ClientMessage";
 import { decodeClientMessage, rustTrim, WireError } from "../src/swp/framing";
 import { type ServerMessage } from "../src/protocol/ServerMessage";
-import { type RoutedMessage } from "../src/swp/session";
+import { type ClientInfo, type RoutedMessage, sessionMetaOf, SessionRouter } from "../src/swp/session";
 import { Server } from "../src/swp/server.ts";
-import { eventMatchesSession } from "../src/swp/routing.ts";
-import { MAX_MARK_TAGS } from "../src/swp/limits.ts";
-import { MAX_TOTAL_ATTACHMENT_BYTES, AdmissionError, admitCapabilities, admitClientMessage, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_CAPABILITIES } from "../src/swp/admission.ts";
+import { eventMatchesSession, resolveHandshakeCharacter, routeClientMessage } from "../src/swp/routing.ts";
+import { MAX_TOTAL_ATTACHMENT_BYTES, AdmissionError, admitCapabilities, admitClientMessage, sanitiseRid } from "../src/swp/admission.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -105,7 +104,29 @@ describe("what a client may send", () => {
     ["attachment mime type", withMime, 255],
   ] as const)("%s is held to its byte limit, counted in bytes", (_name, build, limit) => {
     expect(() => admitClientMessage(build(at(limit)))).not.toThrow();
+    expect(() => admitClientMessage(build(at(limit + 1)))).toThrow(AdmissionError);
     expect(() => admitClientMessage(build(over(limit)))).toThrow(AdmissionError);
+  });
+
+  test("a field of the wrong type is refused by name, and a list's bad element by its place counting from one", () => {
+    expect(() => admitClientMessage({ ...message(), images: "shot.png" })).toThrow('Request field "images" is not an array');
+    expect(() => admitClientMessage({ ...message(), images: ["a.png", 42] })).toThrow('Request field "images" element 2 is not a string');
+    expect(() => admitClientMessage({ ...message(), stream: "yes" })).toThrow('Request field "stream" is not a boolean');
+    expect(() => admitClientMessage({ ...message(), rid: 42 })).toThrow('Request field "rid" is not a string');
+  });
+
+  test("time away is kept when it is a finite number of seconds, none or more, left out when absent, and refused otherwise", () => {
+    const away = (absence_seconds: unknown) => admitClientMessage({ ...message(), absence_seconds });
+    expect([away(0), away(0.5), away(30)].map((admitted) => "absence_seconds" in admitted ? admitted.absence_seconds : "none")).toEqual([0, 0.5, 30]);
+    expect([away(null), away(undefined)].map((admitted) => "absence_seconds" in admitted)).toEqual([false, false]);
+    for (const refused of [-1, -0.5, Infinity, Number.NaN, "30", true]) {
+      expect(() => away(refused)).toThrow('Request field "absence_seconds" is not a non-negative finite number');
+    }
+  });
+
+  test("a request id is kept only when it is plain ASCII without a NUL", () => {
+    expect([sanitiseRid("r-1"), sanitiseRid("\u0001"), sanitiseRid("del\u007F")]).toEqual(["r-1", "\u0001", "del\u007F"]);
+    expect([sanitiseRid("a\u0000b"), sanitiseRid("\u0080"), sanitiseRid("é"), sanitiseRid("🙂"), sanitiseRid(null), sanitiseRid(undefined)]).toEqual([null, null, null, null, null, null]);
   });
 
   test("a message type the daemon does not know is refused", () => {
@@ -186,27 +207,26 @@ describe("client request admission", () => {
 
   test("caps attachment and capability counts", () => {
     expect(() =>
-      admitClientMessage(message(Array.from({ length: MAX_ATTACHMENTS }, (_, i) => upload(`${String(i)}.png`, "")))),
+      admitClientMessage(message(Array.from({ length: 16 }, (_, i) => upload(`${String(i)}.png`, "")))),
     ).not.toThrow();
     expect(() =>
       admitClientMessage(
-        message(Array.from({ length: MAX_ATTACHMENTS + 1 }, (_, i) => upload(`${String(i)}.png`, ""))),
+        message(Array.from({ length: 17 }, (_, i) => upload(`${String(i)}.png`, ""))),
       ),
-    ).toThrow(/maximum/);
-    expect(() =>
-      admitCapabilities(Array.from({ length: MAX_CAPABILITIES + 1 }, () => "streaming")),
-    ).toThrow(/maximum/);
-    expect(() => admitClientMessage({ type: "regen", stream: true, tags: Array.from({ length: MAX_MARK_TAGS }, (_, i) => String(i)) })).not.toThrow();
-    expect(() => admitClientMessage({ type: "regen", stream: true, tags: Array.from({ length: MAX_MARK_TAGS + 1 }, (_, i) => String(i)) })).toThrow(/maximum/);
+    ).toThrow("Request has 17 attachments; the maximum is 16");
+    expect(() => admitCapabilities(Array.from({ length: 32 }, () => "streaming"))).not.toThrow();
+    expect(() => admitCapabilities(Array.from({ length: 33 }, () => "streaming"))).toThrow('Request field "capabilities" has 33 elements; the maximum is 32');
+    expect(() => admitClientMessage({ type: "regen", stream: true, tags: Array.from({ length: 32 }, (_, i) => String(i)) })).not.toThrow();
+    expect(() => admitClientMessage({ type: "regen", stream: true, tags: Array.from({ length: 33 }, (_, i) => String(i)) })).toThrow('Request field "tags" has 33 elements; the maximum is 32');
   });
 
   test("caps each decoded attachment rather than trusting base64 length vaguely", () => {
-    const exact = Buffer.alloc(MAX_ATTACHMENT_BYTES).toString("base64");
-    const over = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1).toString("base64");
+    const exact = Buffer.alloc(5 * 1024 * 1024).toString("base64");
+    const over = Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64");
 
     expect(() => admitClientMessage(message([upload("exact.png", exact)]))).not.toThrow();
     expect(() => admitClientMessage(message([upload("over.png", over)]))).toThrow(
-      new RegExp(`maximum is ${String(MAX_ATTACHMENT_BYTES)}`),
+      "maximum is 5242880",
     );
   });
 
@@ -268,6 +288,7 @@ describe("wire array decoding", () => {
 
   test("a message keeps its fields and fills its defaults, and fields the daemon doesn't know are ignored", () => {
     expect(decode({ type: "message", rid: "r1", text: "hi", stream: true })).toEqual({ type: "message", rid: "r1", text: "hi", stream: true, images: [], image_data: [] });
+    expect(decode({ type: "message", text: "hi", stream: true, absence_seconds: 30 })).toMatchObject({ absence_seconds: 30 });
     expect(decode({ type: "cancel", extra: 1 })).toEqual({ type: "cancel" });
     expect(decode({ type: "command", rid: "r2", name: "status" })).toEqual({ type: "command", rid: "r2", name: "status", args: null });
   });
@@ -284,5 +305,61 @@ describe("wire array decoding", () => {
   test("text around a frame is trimmed the way the Rust client trims it", () => {
     expect(rustTrim("\u00A0 {\"type\":\"cancel\"}\r\n")).toBe('{"type":"cancel"}');
     expect(rustTrim("a b")).toBe("a b");
+  });
+});
+
+describe("which character a session starts on", () => {
+  test("the one asked for when it exists, else none; with none asked for, the only character there is, else none", () => {
+    const two = [{ name: "ada" }, { name: "bo" }];
+    expect(resolveHandshakeCharacter("bo", two)).toBe("bo");
+    expect(resolveHandshakeCharacter("zed", [{ name: "ada" }])).toBeNull();
+    expect(resolveHandshakeCharacter(null, [{ name: "ada" }])).toBe("ada");
+    expect(resolveHandshakeCharacter(null, two)).toBeNull();
+    expect(resolveHandshakeCharacter(null, [])).toBeNull();
+  });
+});
+
+describe("routing what a client sends", () => {
+  const client: ClientInfo = { id: 4, clientType: "web", clientName: "tab", capabilities: [], character: "ada", thread: "garden" };
+  const onBo = { ...sessionMetaOf(client), selectedCharacter: "bo", selectedThread: null };
+
+  test("a message, a regeneration, a command and a cancel go on with the session moved to the character it is on, and a second hello is answered at once", () => {
+    const sent: ClientMessage = { type: "message", rid: "r1", text: "hi", stream: true, images: [] };
+    expect(routeClientMessage(sent, sessionMetaOf(client), "bo")).toEqual({ action: "route", routed: { kind: "engine", msg: sent, meta: { session: onBo, rid: "r1", kind: "message" } } });
+    const regen: ClientMessage = { type: "regen", stream: true };
+    expect(routeClientMessage(regen, sessionMetaOf(client), "bo")).toEqual({ action: "route", routed: { kind: "engine", msg: regen, meta: { session: onBo, rid: null, kind: "regen" } } });
+    const command: ClientMessage = { type: "command", rid: "r3", name: "status", args: null };
+    expect(routeClientMessage(command, sessionMetaOf(client), "ada")).toEqual({ action: "route", routed: { kind: "command", cmd: command, meta: { session: sessionMetaOf(client), rid: "r3", kind: "command" } } });
+    expect(routeClientMessage({ type: "cancel" }, sessionMetaOf(client), "ada")).toMatchObject({ routed: { kind: "engine", meta: { rid: null, kind: "cancel" } } });
+    expect(routeClientMessage({ type: "hello", client_type: "web", client_name: "tab", capabilities: [] }, sessionMetaOf(client), "ada"))
+      .toEqual({ action: "reply", reply: { type: "error", code: "protocol_error", message: "Duplicate hello" } });
+  });
+});
+
+describe("the session router", () => {
+  const client = (id: number, capabilities: string[] = []): ClientInfo => ({ id, clientType: "web", clientName: "tab", capabilities, character: "ada", thread: "main" });
+
+  test("a session hears every character only when it asked to, and a session it doesn't know hears none", () => {
+    const router = new SessionRouter();
+    router.registerSession(client(1, ["all_characters"]), async () => {});
+    router.registerSession(client(2), async () => {});
+    expect([router.receivesAllCharacters(1), router.receivesAllCharacters(2), router.receivesAllCharacters(3)]).toEqual([true, false, false]);
+  });
+
+  test("an observer of requests hears them until it stops observing", () => {
+    const router = new SessionRouter();
+    const seen: number[] = [];
+    const stop = router.observeRequests((sessionId) => { seen.push(sessionId); });
+    router.reportRequest(1, { type: "ping" });
+    stop();
+    router.reportRequest(2, { type: "ping" });
+    expect(seen).toEqual([1]);
+  });
+
+  test("selecting for a session that has gone changes nothing", () => {
+    const router = new SessionRouter();
+    router.setSelectedCharacter(9, "bo");
+    router.setSelectedThread(9, "garden");
+    expect([router.characterFor(9), router.threadFor(9), router.sessions()]).toEqual([null, null, []]);
   });
 });

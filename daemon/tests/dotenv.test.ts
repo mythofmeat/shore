@@ -1,10 +1,14 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { applyDotenv, DotenvError, parseDotenv } from "../src/config/dotenv.ts";
-import { loadRawConfigTable } from "../src/config/loader.ts";
+import { DotenvError, parseDotenv, prepareDotenv } from "../src/config/dotenv.ts";
+import { loadConfig, loadRawConfigTable } from "../src/config/loader.ts";
+import { shoreLog } from "../src/log.ts";
+import { restoreTestEnv, unsetTestEnv } from "./support/env.ts";
+
+afterEach(() => { restoreTestEnv(); });
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), "shore-dotenv-"));
@@ -99,6 +103,19 @@ describe("parseDotenv", () => {
     expect(parse('A="one\ntwo"\n')).toEqual([["A", "one\ntwo"]]);
   });
 
+  test("a quoted value that ends in a newline still lets the next line read", () => {
+    expect(parse("A='one\n'\nB=2")).toEqual([["A", "one\n"], ["B", "2"]]);
+    expect(parse('A="one\n"\nB=2')).toEqual([["A", "one\n"], ["B", "2"]]);
+  });
+
+  test("double quotes take the escapes for a carriage return, a form feed and a backspace, and substitute", () => {
+    expect(parse('A="\\r\\f\\b"\nB="x${C}y$C-"', { C: "c" })).toEqual([["A", "\r\f\b"], ["B", "xcyc-"]]);
+  });
+
+  test("an unquoted value keeps the spaces inside it, once each, and a backslash at the very end is dropped", () => {
+    expect(parse("A=two  words here \nB=x\\")).toEqual([["A", "two  words here"], ["B", "x"]]);
+  });
+
   test("anything after a closing quote is a comment", () => {
     expect(parse('A="v" # trailing\nB=2\n')).toEqual([
       ["A", "v"],
@@ -118,6 +135,14 @@ describe("parseDotenv", () => {
     expect(parse("A=[$NOPE]\n")).toEqual([["A", "[]"]]);
   });
 
+  test("a name is letters, digits and underscores not starting with a digit, and may end the file", () => {
+    expect(parse("A=$za9Z0_\nB=$1x\nC=$za9Z0_", { za9Z0_: "set" })).toEqual([["A", "set"], ["B", "$1x"], ["C", "set"]]);
+  });
+
+  test("braces name nothing when empty, and a brace left open is literal", () => {
+    expect(parse("A=${}\nB=${open\nC=1", { open: "x" })).toEqual([["A", ""], ["B", "${open"], ["C", "1"]]);
+  });
+
   test("an escaped `$` is literal, and so is one that names nothing", () => {
     expect(parse("A=\\$NOPE\nB=pa$$word\nC=100$\n", { NOPE: "x" })).toEqual([
       ["A", "$NOPE"],
@@ -133,6 +158,9 @@ describe("parseDotenv", () => {
 
   test("a line with no `=` is an error", () => {
     expect(() => parse("JUST_A_NAME\n")).toThrow(DotenvError);
+    let refusal = "";
+    try { parse("JUST_A_NAME\n"); } catch (error) { refusal = String(error); }
+    expect(refusal).toBe("DotenvError: line has no '=': JUST_A_NAME");
   });
 
   test("an unterminated quote is an error", () => {
@@ -156,14 +184,16 @@ describe("parseDotenv", () => {
   });
 });
 
-describe("applyDotenv", () => {
-  test("the file overrides what is already set — `from_path_override`", () => {
+describe("prepareDotenv", () => {
+  test("the file overrides what is already set once adopted, and not before", () => {
     const root = tempDir();
     const path = join(root, ".env");
     writeFileSync(path, "A=from_file\nB=new\n");
 
     const target: Record<string, string | undefined> = { A: "from_process" };
-    expect(applyDotenv(path, target)).toEqual(["A", "B"]);
+    const candidate = prepareDotenv(path, target);
+    expect([candidate.keys, { ...target }]).toEqual([["A", "B"], { A: "from_process" }]);
+    candidate.adopt();
     expect(target).toEqual({ A: "from_file", B: "new" });
   });
 
@@ -173,7 +203,7 @@ describe("applyDotenv", () => {
     writeFileSync(path, "DERIVED=$BASE/x\n");
 
     const target: Record<string, string | undefined> = { BASE: "/root" };
-    applyDotenv(path, target);
+    prepareDotenv(path, target).adopt();
     expect(target.DERIVED).toBe("/root/x");
   });
 
@@ -183,8 +213,43 @@ describe("applyDotenv", () => {
     writeFileSync(path, "GOOD=1\nBROKEN\n");
 
     const target: Record<string, string | undefined> = {};
-    expect(() => applyDotenv(path, target)).toThrow(DotenvError);
+    expect(() => prepareDotenv(path, target)).toThrow(DotenvError);
     expect(target.GOOD).toBeUndefined();
+  });
+
+  test("a missing file sets nothing, and one that can't be read is refused saying why", () => {
+    const root = tempDir();
+    mkdirSync(join(root, "folder.env"));
+    expect(prepareDotenv(join(root, "missing.env"), {}).keys).toEqual([]);
+    let refusal: unknown;
+    try { prepareDotenv(join(root, "folder.env"), {}); } catch (error) { refusal = error; }
+    expect([refusal instanceof DotenvError, (refusal as Error).message.startsWith("EISDIR")]).toEqual([true, true]);
+  });
+
+  test("adopting a second time changes nothing", () => {
+    const root = tempDir();
+    const path = join(root, ".env");
+    writeFileSync(path, "A=from_file\n");
+
+    const target: Record<string, string | undefined> = {};
+    const candidate = prepareDotenv(path, target);
+    candidate.adopt();
+    target.A = "changed";
+    candidate.adopt();
+    expect(target).toEqual({ A: "changed" });
+  });
+
+  test("a file read again gives back what a key it no longer sets held before it, unless something else has changed that key since", () => {
+    const root = tempDir();
+    const path = join(root, ".env");
+    writeFileSync(path, "KEPT=1\nGONE=2\nMOVED=3\nNEW=4\n");
+    const target: Record<string, string | undefined> = { KEPT: "kept before", GONE: "gone before", MOVED: "moved before" };
+    prepareDotenv(path, target).adopt();
+    target.MOVED = "changed";
+
+    writeFileSync(path, "KEPT=10\nSEEN=$GONE\n");
+    prepareDotenv(path, target).adopt();
+    expect(target).toStrictEqual({ KEPT: "10", GONE: "gone before", MOVED: "changed", SEEN: "gone before" });
   });
 });
 
@@ -240,6 +305,47 @@ describe("loadRawConfigTable", () => {
     const target: Record<string, string | undefined> = {};
     expect(load(root, target)).toEqual(["Failed to load .env file"]);
     expect(target).toEqual({});
+  });
+
+  test("the warning for a `.env` that won't load names the file and what is wrong with it", () => {
+    const root = tempDir();
+    writeFileSync(join(root, "config.toml"), "");
+    writeFileSync(join(root, ".env"), "NOT_AN_ASSIGNMENT\n");
+    const fields: (readonly (readonly [string, string])[])[] = [];
+    loadRawConfigTable(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, envTarget: {}, onWarn: (_message, given) => fields.push(given) });
+    expect(fields).toEqual([[["path", join(root, ".env")], ["error", "line has no '=': NOT_AN_ASSIGNMENT"]]]);
+  });
+
+  test("a `.env` that sets anything is logged with how many variables it set, and one that sets nothing is not", () => {
+    const logged = spyOn(shoreLog, "info").mockImplementation(() => {});
+    try {
+      const counts = [0, 1, 2].map((count) => {
+        const root = tempDir();
+        writeFileSync(join(root, "config.toml"), "");
+        writeFileSync(join(root, ".env"), Array.from({ length: count }, (_, at) => `V${String(at)}=x\n`).join(""));
+        logged.mockClear();
+        load(root, {});
+        return logged.mock.calls.map((call) => String(call[0]).replace(root, "<root>"));
+      });
+      expect(counts).toEqual([[], ["shore: loaded 1 variables from <root>/.env"], ["shore: loaded 2 variables from <root>/.env"]]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("loading the whole config puts the `.env` into the environment at once unless asked to wait", () => {
+    const name = "SHORE_TEST_DOTENV_ADOPTED";
+    unsetTestEnv(name);
+    const root = tempDir();
+    writeFileSync(join(root, "config.toml"), "");
+    writeFileSync(join(root, ".env"), `${name}=now\n`);
+    const waiting = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {}, deferEnvironment: true });
+    const before = process.env[name];
+    waiting.adoptEnvironment?.();
+    const adopted = process.env[name];
+    unsetTestEnv(name);
+    loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} });
+    expect([before, adopted, process.env[name]]).toEqual([undefined, "now", "now"]);
   });
 
   test("the config table still loads with a `.env` present", () => {

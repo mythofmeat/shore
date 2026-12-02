@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { isAbortError } from "../src/llm/abort.ts";
+import { AbortError, isAbortError, isTimeoutError } from "../src/llm/abort.ts";
 import type { LlmError } from "../src/llm/errors.ts";
 import { describeLlmError, isLlmError } from "../src/llm/errors.ts";
 import { streamWithRetry } from "../src/llm/fallback.ts";
@@ -36,6 +36,18 @@ describe("isAbortError", () => {
   test("does not claim an ordinary failure", () => {
     expect(isAbortError(new Error("overloaded_error"))).toBe(false);
     expect(isAbortError("Request was aborted.")).toBe(false);
+  });
+
+  test("does not claim a missing error", () => {
+    expect([isAbortError(null), isAbortError(undefined), isTimeoutError(null)]).toEqual([false, false, false]);
+  });
+
+  test("Shore's own abort names itself when it is shown", () => {
+    expect([String(new AbortError()), String(new AbortError("stopped by the user"))]).toEqual([
+      "AbortError: The operation was aborted.",
+      "AbortError: stopped by the user",
+    ]);
+    expect(isAbortError(new AbortError())).toBe(true);
   });
 });
 

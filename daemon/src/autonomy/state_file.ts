@@ -101,23 +101,19 @@ function keepaliveField(o: Record<string, unknown>): PersistedKeepalive | undefi
 }
 
 export async function loadState(path: string): Promise<AutonomyStateFile | undefined> {
-  let raw: string;
   try {
-    const stored = readCharacterState(dirname(path), basename(path));
-    if (stored === undefined) return undefined;
-    raw = stored;
+    return decodeState(readCharacterState(dirname(path), basename(path)) ?? "");
   } catch {
     return undefined;
   }
-  return decodeState(raw);
 }
 
 export async function saveState(path: string, state: AutonomyStateFile): Promise<boolean> {
   try {
     writeCharacterState(dirname(path), basename(path), encodeState(state));
-    return true;
   } catch (err) {
     shoreLog.error(`shore: failed to save autonomy state at ${path}: ${String(err)}`);
     return false;
   }
+  return true;
 }

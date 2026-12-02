@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { embedName, embedsIn, pictureText, splitText } from "../src/engine/embeds.ts";
+import { embedName, embedsIn, imageEmbed, pictureText, splitText } from "../src/engine/embeds.ts";
 import { unsentNotice } from "../src/engine/prompt.ts";
 import { Texts } from "../src/texts/texts.ts";
 
@@ -103,4 +103,10 @@ test("each picture is named where it sits: shown when named without a problem, o
 
 test("a shown text whose links don't line up with its source is kept whole", () => {
   expect(splitText("see ![[a]]", "see ![[a]] and ![[b]]")).toEqual(["see ![[a]]"]);
+});
+
+test("a Markdown picture with no words for it has no label, whether its alt is empty or missing", () => {
+  expect(embedsIn("see ![](lamp.png)").map((embed) => embed.label)).toStrictEqual([undefined]);
+  expect(imageEmbed("![](lamp.png)", { url: "lamp.png", alt: null, position: { start: { offset: 0 }, end: { offset: 13 } } })?.label).toBeUndefined();
+  expect(imageEmbed("![](https://example.com/x.png)", { url: "https://example.com/x.png", alt: "far", position: { start: { offset: 0 }, end: { offset: 31 } } })).toBeUndefined();
 });

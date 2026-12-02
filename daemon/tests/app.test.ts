@@ -1,6 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
-import { anyToolEnabled, defaultAppConfig, parseAppConfig } from "../src/config/app.ts";
+import {
+  anyToolEnabled,
+  defaultAppConfig,
+  defaultCompactionConfig,
+  mcpBearerToken,
+  newUsageBudget,
+  parseAppConfig,
+  parseDayWindow,
+  timeoutFor,
+  toolPatternMatches,
+  validateAppConfigLayer,
+  validateCompaction,
+  validateImages,
+  type ImagesConfig,
+} from "../src/config/app.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
 
 function parseToml(src: string): unknown {
@@ -60,6 +74,46 @@ describe("a config.toml that cannot be honoured is refused, and says what is wro
     expect(rejected("[triggers]\nenabled = true\nbogus_key = 42\n")).toContain("bogus_key");
   });
 
+  test("a key or a choice it doesn't know names the one, the two or the list the setting has", () => {
+    expect(rejected("[usage]\nzone = 1\n")).toBe("unknown field `zone`, expected `timezone`");
+    expect(rejected("[marks]\nlike = []\n")).toBe("unknown field `like`, expected `like_tags` or `dislike_tags`");
+    expect(rejected('[chat]\nreasoning_replay = "some"\n')).toBe("unknown variant `some`, expected `all` or `none`");
+    expect(rejected('[chat]\nuser_timestamps = "sometimes"\n')).toBe("unknown variant `sometimes`, expected one of `auto`, `always`, `never`");
+    expect(rejected("[chat]\nreasoning_replay = 5\n")).toBe("invalid type: integer `5`, expected all | none");
+    expect((parsed('[chat]\nreasoning_replay = "none"\n') as { chat: Record<string, unknown> }).chat["reasoning_replay"]).toBe("none");
+  });
+
+  test("image settings out of range are refused naming the section and the range, and each end of a range is allowed", () => {
+    const problem = (change: Partial<ImagesConfig>): string | undefined => validateImages({ ...defaultAppConfig().images, ...change });
+    expect([
+      problem({ max_edge: 1 }), problem({ max_edge: 8000 }), problem({ quality: 1 }), problem({ quality: 100 }),
+      problem({ png_compression: 0 }), problem({ png_compression: 9 }), problem({ max_bytes: 1 }), problem({ max_bytes: 3_750_000 }),
+    ]).toEqual(Array.from({ length: 8 }, () => undefined));
+    expect([
+      problem({ max_edge: 0 }), problem({ max_edge: 8001 }), problem({ quality: 0 }), problem({ quality: 101 }),
+      problem({ png_compression: -1 }), problem({ png_compression: 10 }), problem({ max_bytes: 0 }), problem({ max_bytes: 3_750_001 }),
+    ]).toEqual([
+      "images.max_edge is 0; it must be from 1 to 8000 pixels, the most the API accepts",
+      "images.max_edge is 8001; it must be from 1 to 8000 pixels, the most the API accepts",
+      "images.quality is 0; it must be from 1 to 100",
+      "images.quality is 101; it must be from 1 to 100",
+      "images.png_compression is -1; it must be a zlib level from 0 to 9",
+      "images.png_compression is 10; it must be a zlib level from 0 to 9",
+      "images.max_bytes is 0; it must be from 1 to 3750000, which keeps each image under the 5 MB base64 limit on every platform",
+      "images.max_bytes is 3750001; it must be from 1 to 3750000, which keeps each image under the 5 MB base64 limit on every platform",
+    ]);
+    expect(problem({ upload: { ...defaultAppConfig().images.upload, quality: 0 } })).toBe("images.upload.quality is 0; it must be from 1 to 100");
+  });
+
+  test("compaction must keep fewer turns than it waits for, and may wait for the same number at least and at most", () => {
+    const problem = (change: Partial<ReturnType<typeof defaultCompactionConfig>>): string | undefined => validateCompaction({ ...defaultCompactionConfig(), ...change });
+    expect(problem({ min_turns: 10, max_turns: 5, keep_recent_turns: 5 })).toBe(
+      "compaction.min_turns (10) and max_turns (5) must both be greater than keep_recent_turns (5); raise the turn thresholds or lower keep_recent_turns",
+    );
+    expect(problem({ min_turns: 12, max_turns: 10, keep_recent_turns: 2 })).toBe("compaction.max_turns (10) must be >= min_turns (12)");
+    expect(problem({ min_turns: 12, max_turns: 12, keep_recent_turns: 2 })).toBeUndefined();
+  });
+
 });
 
 describe("a section that holds named tables beside its settings", () => {
@@ -89,6 +143,59 @@ describe("a section that holds named tables beside its settings", () => {
       return anyToolEnabled(result.ok);
     };
     expect([on('[tools]\nenabled = ["bash"]\n'), on('[tools]\nmcp = ["search"]\n'), on('[subagents]\nenabled = ["scout"]\n'), on('[tools]\ntimeout = "1m"\n')]).toEqual([true, true, true, false]);
+  });
+});
+
+describe("settings read by the rest of the daemon", () => {
+  test("a tool pattern ending in a star takes every tool whose name starts with what comes before it, and any other takes only its own name", () => {
+    const cases: [string, string, boolean][] = [
+      ["mcp__search__*", "mcp__search__find", true],
+      ["ab*", "ab", true],
+      ["ab*", "ax", false],
+      ["bash", "bash", true],
+      ["bash", "bash2", false],
+    ];
+    expect(cases.map(([pattern, name]) => toolPatternMatches(pattern, name))).toEqual(cases.map(([, , matches]) => matches));
+  });
+
+  test("a tool's time limit is its own or the one for all tools, and a limit of nothing is no limit", () => {
+    const result = parseAppConfig(parseToml('[tools]\ntimeout = "0s"\n[tools.bash]\ntimeout = "1m"\n'));
+    if ("err" in result) throw new Error(result.err);
+    expect([timeoutFor(result.ok.tools, "bash")?.toString(), timeoutFor(result.ok.tools, "read")]).toEqual(["1m", undefined]);
+  });
+
+  test("a daily window is read as minutes from midnight, and one that doesn't parse or starts where it ends is none", () => {
+    expect([parseDayWindow("09:30-17:45"), parseDayWindow(" 22:00-06:15 ")]).toEqual([
+      { startMinute: 570, endMinute: 1065 },
+      { startMinute: 1320, endMinute: 375 },
+    ]);
+    expect([parseDayWindow("10:00-10:00"), parseDayWindow("25:00-01:00"), parseDayWindow("9-5")]).toEqual([undefined, undefined, undefined]);
+  });
+
+  test("an MCP server's bearer token is the variable it names, and an empty or missing one is no token", () => {
+    const server = { bearer_token_env: "SEARCH_TOKEN" };
+    expect([
+      mcpBearerToken(server, { SEARCH_TOKEN: "abc" }),
+      mcpBearerToken(server, { SEARCH_TOKEN: "" }),
+      mcpBearerToken(server, {}),
+      mcpBearerToken({ bearer_token_env: undefined }, { SEARCH_TOKEN: "abc" }),
+    ]).toEqual(["abc", undefined, undefined, undefined]);
+  });
+
+  test("a budget made from nothing has no cost, counts a day's spend of every kind for everyone, and only warns", () => {
+    expect(newUsageBudget()).toEqual({
+      name: "", period: "day", cost_usd: 0, warn_fractions: [0.8, 1.0], limit_action: "warn",
+      character: undefined, provider: undefined, api_key: undefined, model: undefined, call_type: undefined,
+      usage_kinds: [], allow_compaction: false, reset_hour: undefined, reset_day_of_week: undefined, reset_day_of_month: undefined,
+      pace_period: undefined, pace_action: undefined, pace_warn_fractions: undefined, warn_action: undefined, pace_warn_action: undefined,
+    });
+  });
+
+  test("one layer of the config may give only part of a sub-agent, its description and prompt left to another layer", () => {
+    const layer = validateAppConfigLayer({ subagents: { scout: { model: "fixture" } } });
+    if ("err" in layer) throw new Error(layer.err);
+    expect(layer.ok.subagents.agents.get("scout")).toMatchObject({ description: "", prompt: "", model: "fixture" });
+    expect(rejected('[subagents.scout]\nmodel = "fixture"\n')).toBe("missing field `description`");
   });
 });
 

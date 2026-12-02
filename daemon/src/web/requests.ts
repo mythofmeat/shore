@@ -34,7 +34,6 @@ export class RequestHistory {
       const info = saved.info.phase === "running" ? { ...saved.info, phase: "uncertain" as const } : saved.info;
       this.#save(saved.owner, info);
     }
-    this.#prune();
   }
 
   #save(owner: string, info: WebRequestInfo): void {
@@ -56,7 +55,7 @@ export class RequestHistory {
   }
 
   #authorize(session: WebSession): void {
-    if (session.signal.aborted || session.expiresAt <= Date.now() || this.#sessions?.get(session.id) !== session) throw new RequestHistoryError(401, "Sign in again");
+    if (this.#sessions?.get(session.id) !== session) throw new RequestHistoryError(401, "Sign in again");
   }
 
   list(session: WebSession): WebRequestList {
@@ -107,8 +106,7 @@ export class RequestHistory {
   }
 
   settle(sessionId: number, message: ServerMessage): SettledRequest | undefined {
-    if ((message.type !== "command_output" && message.type !== "request_accepted" && message.type !== "request_finished") || typeof message.rid !== "string") return undefined;
-    const key = JSON.stringify([sessionId, message.rid]);
+    const key = JSON.stringify([sessionId, "rid" in message ? message.rid : null]);
     const id = this.#live.get(key);
     const record = id === undefined ? undefined : this.#records.get(id);
     if (record === undefined) return undefined;
@@ -121,8 +119,8 @@ export class RequestHistory {
   #apply(record: SavedRequest, message: ServerMessage): void {
     if (record.info.expires_at <= Date.now()) return;
     const info = record.info;
-    if (message.type === "request_accepted" && message.rid === info.rid && info.accepted !== true) this.#store(record.owner, { ...info, accepted: true });
-    if (message.type === "command_output" && message.rid === info.rid) {
+    if (message.type === "request_accepted") this.#store(record.owner, { ...info, accepted: true });
+    if (message.type === "command_output") {
       const result = { name: message.name, data: message.data };
       const candidate = { ...info, result };
       if (info.result !== undefined || info.result_omitted || message.name !== info.operation || Buffer.byteLength(JSON.stringify(result)) > REQUEST_HISTORY_LIMITS.resultBytes || !validWebRequestInfo(candidate)) {
@@ -130,7 +128,7 @@ export class RequestHistory {
         this.#store(record.owner, { ...withoutResult, result_omitted: true });
       } else this.#store(record.owner, candidate);
     }
-    if (message.type === "request_finished" && message.rid === info.rid) {
+    if (message.type === "request_finished") {
       const error = message.error === undefined || message.error === null ? undefined : { ...message.error, message: message.error.message.slice(0, 4096) };
       this.#store(record.owner, { ...info, phase: message.outcome, ...(error === undefined ? {} : { error }) });
     }

@@ -43,7 +43,7 @@ export function mayBeTransparent(bytes: Buffer): boolean {
   if (ascii(bytes, 0, 4) !== "RIFF" || ascii(bytes, 8, 4) !== "WEBP") return false;
   switch (ascii(bytes, 12, 4)) {
     case "VP8X":
-      return bytes.length > 20 && ((bytes[20] as number) & 0x10) !== 0;
+      return bytes.length >= 21 && ((bytes[20] as number) & 0x10) !== 0;
     case "VP8L":
       return bytes.length >= 25 && ((bytes.readUInt32LE(21) >>> 28) & 1) === 1;
     default:
@@ -53,11 +53,10 @@ export function mayBeTransparent(bytes: Buffer): boolean {
 
 function pngMayBeTransparent(bytes: Buffer): boolean {
   if (bytes.length < 26 || [4, 6].includes(bytes[25] as number)) return true;
-  for (let offset = 8; offset + 8 <= bytes.length;) {
+  for (let offset = 8; offset + 8 <= bytes.length; offset += 12 + bytes.readUInt32BE(offset)) {
     const type = ascii(bytes, offset + 4, 4);
     if (type === "tRNS") return true;
     if (type === "IDAT" || type === "IEND") return false;
-    offset += 12 + bytes.readUInt32BE(offset);
   }
   return false;
 }

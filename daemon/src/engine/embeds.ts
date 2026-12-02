@@ -1,6 +1,8 @@
 import type { Nodes, Root, Text } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
+import { required } from "../util/required.ts";
+
 const WITHOUT_HTML_BLOCKS = { extensions: [{ disable: { null: ["htmlFlow"] } }] };
 
 export function parseMessage(text: string): Root {
@@ -66,18 +68,15 @@ export function splitText(value: string, source: string): (string | Embed)[] {
 }
 
 function textEmbeds(source: string, node: Text): Embed[] {
-  const start = node.position?.start.offset;
-  const end = node.position?.end.offset;
-  if (start === undefined || end === undefined) return [];
-  return splitText(node.value, source.slice(start, end)).flatMap((part) => typeof part === "string" ? [] : [{ ...part, at: part.at + start }]);
+  const start = required(node.position?.start.offset);
+  return splitText(node.value, source.slice(start, required(node.position?.end.offset))).flatMap((part) => typeof part === "string" ? [] : [{ ...part, at: part.at + start }]);
 }
 
 export function imageEmbed(source: string, node: { url: string; alt?: string | null | undefined; position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } | undefined }): Embed | undefined {
   const target = localTarget(node.url);
-  const start = node.position?.start.offset;
-  const end = node.position?.end.offset;
-  if (target === undefined || start === undefined || end === undefined) return undefined;
-  return { source: source.slice(start, end), target, label: node.alt === null || node.alt === undefined || node.alt === "" ? undefined : node.alt, wikilink: false, at: start };
+  if (target === undefined) return undefined;
+  const start = required(node.position?.start.offset);
+  return { source: source.slice(start, required(node.position?.end.offset)), target, label: node.alt === null || node.alt === undefined || node.alt === "" ? undefined : node.alt, wikilink: false, at: start };
 }
 
 export function embedsIn(text: string): Embed[] {

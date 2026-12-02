@@ -162,3 +162,28 @@ fn the_error_log_lists_errors_and_key_fallbacks_with_how_many_there_were_of_each
         [(Some("error_log"), Some(&json!({ "count": 5 })))]
     );
 }
+
+#[test]
+fn the_call_log_lists_each_call_with_its_tokens_time_and_size() {
+    let (shown, frames) = asked(
+        json!({ "enabled": true, "entries": [{
+            "id": 7, "call_id": "c_7", "ts": "2026-11-20T09:00:00Z", "call_type": "message", "character": "ada",
+            "model": "claude-opus-4-20250514", "provider": "anthropic", "finish_reason": "end_turn",
+            "usage": { "input_tokens": 10, "output_tokens": 4, "cache_read_tokens": 7, "cache_write_tokens": 1 },
+            "duration_ms": 1200, "error": "overloaded", "request_bytes": 1000, "response_bytes": 24,
+        }] }),
+        &["trace", "calls"],
+    );
+    assert_eq!(
+        under("call log (1 call)", &lines(&shown)),
+        [
+            "#7 message anthropic/claude-opus-4",
+            "in=10 out=4 cache=7/1 1200ms 1024B ERROR: overloaded",
+            "(shore trace calls <id> to dump one call; --json for raw)",
+        ]
+    );
+    assert_eq!(
+        sent(&frames),
+        [(Some("call_log"), Some(&json!({ "count": 20 })))]
+    );
+}

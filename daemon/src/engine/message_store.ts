@@ -273,7 +273,8 @@ function stampAlternativeVersion(message: Message, index: number): void {
 }
 
 function messageFromAlternative(template: Message, index: number): Message | undefined {
-  const alt = template.alternatives?.[index];
+  const alternatives = template.alternatives ?? [];
+  const alt = alternatives[index];
   if (alt === undefined) return undefined;
   const provider = alt.provider_key ?? template.provider_key;
   const model = alt.model ?? template.model;
@@ -286,8 +287,8 @@ function messageFromAlternative(template: Message, index: number): Message | und
     images: alt.images,
     content_blocks: alt.content_blocks,
     alt_index: index,
-    alt_count: template.alternatives?.length ?? 0,
-    alternatives: template.alternatives ?? [],
+    alt_count: alternatives.length,
+    alternatives,
     ...(provider !== undefined ? { provider_key: provider } : {}),
     ...(model !== undefined ? { model } : {}),
     ...(template.origin !== undefined ? { origin: template.origin } : {}),
@@ -298,7 +299,6 @@ function messageFromAlternative(template: Message, index: number): Message | und
 
 export class MessageStore {
   #messages: Message[];
-  readonly #path: string;
   readonly #file: DurableFile;
   #mutationTail: Promise<void> = Promise.resolve();
   #quarantined = 0;
@@ -306,7 +306,6 @@ export class MessageStore {
   #altDefects: readonly AlternativeDefect[] = [];
 
   private constructor(path: DurableFile, messages: Message[]) {
-    this.#path = durablePath(path);
     this.#file = path;
     this.#messages = messages;
   }
@@ -366,10 +365,6 @@ export class MessageStore {
     store.#repairRows = (raw.match(/[^\n]*\n|[^\n]+$/g) ?? []).length !== messages.length;
     store.#altDefects = defects;
     return { store, raw };
-  }
-
-  get path(): string {
-    return this.#path;
   }
 
   get quarantinedLines(): number {
@@ -533,25 +528,14 @@ export class MessageStore {
     return { alternatives };
   }
 
-  static attachGeneratedAlt(
-    messages: Message[],
-    prior: MessageAlternative[],
-  ): [number, number] | undefined {
-    const merged = mergeToolLoopMessages(messages);
-    const active = [...merged].reverse().find((m) => m.role === "assistant");
-    if (active === undefined) return undefined;
-
+  static attachGeneratedAlt(messages: Message[], prior: MessageAlternative[]): void {
+    const target = messages.findLast((m) => m.role === "assistant");
+    if (target === undefined) return;
+    const active = required(mergeToolLoopMessages(messages).findLast((m) => m.role === "assistant"));
     const all = [...prior, alternativeFromMessage(active)];
-    const altIndex = all.length - 1;
-
-    const target = [...messages]
-      .reverse()
-      .find((m) => m.role === "assistant" && m.msg_id === active.msg_id);
-    if (target === undefined) return undefined;
-    target.alt_index = altIndex;
+    target.alt_index = all.length - 1;
     target.alt_count = all.length;
     target.alternatives = all;
-    return [altIndex, all.length];
   }
 
   async stampAttempt(msgId: string, at: number, attempt: string): Promise<string> {
@@ -615,9 +599,7 @@ export class MessageStore {
         messages.length = keep;
         messages.push(selected);
       } else {
-        const idx = messages.findIndex((m) => m.msg_id === msgId);
-        if (idx === -1) throw new MessageNotFound(msgId);
-        messages[idx] = selected;
+        messages[messages.findIndex((m) => m.msg_id === msgId)] = selected;
       }
 
       return changed({
