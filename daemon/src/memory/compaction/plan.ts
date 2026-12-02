@@ -107,7 +107,7 @@ export function archivedRangeIsCurrent(
 function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, field: unknown) =>
     field !== null && typeof field === "object" && !Array.isArray(field)
-      ? Object.fromEntries(Object.entries(field as Record<string, unknown>).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      ? Object.fromEntries(Object.keys(field).toSorted().map((key) => [key, (field as Record<string, unknown>)[key]]))
       : field);
 }
 
