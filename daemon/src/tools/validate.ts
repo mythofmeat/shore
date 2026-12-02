@@ -118,7 +118,8 @@ function describeValidationError(texts: Texts, error: ErrorObject): string {
 
   const argument = quotePath(error.instancePath);
   if (error.keyword === "type") {
-    const type = stringParam(error, "type");
+    const types = errorParam(error, "type");
+    const type = (Array.isArray(types) ? types : [types]).filter((each) => typeof each === "string").join(" or ");
     return texts.always("tool_arg_type", { argument, an: /^[aeiou]/i.test(type) ? "yes" : undefined, type });
   }
   if (error.keyword === "enum") {
