@@ -34,12 +34,10 @@ export function isSentVideo(path: string): boolean {
 }
 
 function isAnimatedPng(bytes: Buffer): boolean {
-  let at = 8;
-  while (at + 8 <= bytes.length) {
+  for (let at = 8; at + 8 <= bytes.length; at += 12 + bytes.readUInt32BE(at)) {
     const chunk = bytes.toString("latin1", at + 4, at + 8);
     if (chunk === "acTL") return true;
     if (chunk === "IDAT") return false;
-    at += 12 + bytes.readUInt32BE(at);
   }
   return false;
 }
@@ -55,7 +53,7 @@ function isMoving(bytes: Buffer, mime: string): boolean {
 async function writeDisplayCopy(target: string, bytes: Buffer): Promise<void> {
   const { width, height } = await new Bun.Image(bytes).metadata();
   const size = fitLongEdge({ width, height }, DISPLAY_EDGE);
-  const image = size.width === width && size.height === height ? new Bun.Image(bytes) : new Bun.Image(bytes).resize(size.width, size.height, { fit: "fill" });
+  const image = new Bun.Image(bytes).resize(size.width, size.height, { fit: "fill" });
   await atomicWrite(target, Buffer.from(await image.webp({ quality: DISPLAY_QUALITY }).bytes()));
 }
 
