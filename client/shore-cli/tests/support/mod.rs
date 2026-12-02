@@ -481,3 +481,11 @@ impl Terminal {
         (status, self.shown())
     }
 }
+
+#[cfg(target_os = "linux")]
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        _ = self.child.kill();
+        _ = self.child.wait();
+    }
+}
