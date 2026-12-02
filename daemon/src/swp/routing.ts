@@ -4,19 +4,8 @@ import type { ServerMessage } from "../protocol/ServerMessage";
 import type { RequestKind, RequestMeta, RoutedMessage, SessionMeta, SessionRouter } from "./session";
 import { withSelectedCharacter } from "./session";
 
-export function msgTypeName(msg: ClientMessage): string {
-  return msg.type;
-}
-
-export function resolveHandshakeCharacter(
-  requested: string | null,
-  characters: readonly CharacterInfo[],
-  held: string | null = null,
-): string | null {
-  const known = (name: string): boolean => characters.some((c) => c.name === name);
-  if (requested !== null && known(requested)) return requested;
-  if (held !== null && known(held)) return held;
-  if (requested !== null) return null;
+export function resolveHandshakeCharacter(requested: string | null, characters: readonly CharacterInfo[]): string | null {
+  if (requested !== null) return characters.some((c) => c.name === requested) ? requested : null;
   return characters.length === 1 ? (characters[0]?.name ?? null) : null;
 }
 

@@ -1,5 +1,5 @@
-import { describe, expect, spyOn, test } from "bun:test";
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
+import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -7,7 +7,9 @@ import { historyIndexSection } from "../src/commands/history_index.ts";
 import { archiveKey, threadDataDir } from "../src/config/dirs.ts";
 import { HISTORY_DB_FILE, HistoryStore, type SegmentEntry } from "../src/engine/history_store.ts";
 import type { Message } from "../src/engine/types.ts";
-import { HistoryIndex, refreshHistoryIndex, refreshLiveRows, type LiveThread } from "../src/memory/history_index.ts";
+import { HistoryIndex, refreshHistoryIndex, refreshLiveRows, withHistoryIndexLock, type LiveThread } from "../src/memory/history_index.ts";
+import { HistoryIndexService, type HistoryIndexRegistration } from "../src/memory/history_index_service.ts";
+import { shoreLog } from "../src/log.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { required } from "../src/util/required.ts";
@@ -274,6 +276,46 @@ describe("what the chat log index holds", () => {
       index.close();
     }
   });
+  test("puts the closest matches first when asked for the best, and the newest first when asked for the newest", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "lantern lantern lantern", 0), message("a1", "a lantern somewhere among a great many other words about the harbour and the sea", 5)]);
+    const index = await w.index();
+    try {
+      expect(ids(index.search("words", "lantern", {}, "best", 10, 0))).toEqual(["u1", "a1"]);
+      expect(ids(index.search("words", "lantern", {}, "newest", 10, 0))).toEqual(["a1", "u1"]);
+    } finally {
+      index.close();
+    }
+  });
+
+  test("opening an index that isn't there fails without making one", async () => {
+    const w = await archive();
+    expect(() => HistoryIndex.open(w.indexPath)).toThrow("unable to open database file");
+    expect(existsSync(w.indexPath)).toBe(false);
+  });
+});
+
+describe("work on one chat log index", () => {
+  test("waits for the work already holding the index, and starts at once when nothing holds it, also once earlier work is done", async () => {
+    const path = join(testTmp(`history-index-lock-${crypto.randomUUID()}`), "chat_logs.db");
+    const events: string[] = [];
+    await withHistoryIndexLock(path, async () => { events.push("alone"); });
+    let release = (): void => {};
+    const first = withHistoryIndexLock(path, async () => {
+      events.push("first starts");
+      await new Promise<void>((resolve) => { release = resolve; });
+      events.push("first ends");
+    });
+    expect(events).toEqual(["alone", "first starts"]);
+    const second = withHistoryIndexLock(path, async () => { events.push("second starts"); });
+    expect(events).toEqual(["alone", "first starts"]);
+    release();
+    await Promise.all([first, second]);
+    expect(events).toEqual(["alone", "first starts", "first ends", "second starts"]);
+    const third = withHistoryIndexLock(path, async () => { events.push("third starts"); });
+    expect(events.at(-1)).toBe("third starts");
+    await third;
+  });
 });
 
 describe("rows from conversations still being held", () => {
@@ -364,5 +406,222 @@ describe("rows from conversations still being held", () => {
     } finally {
       index.close();
     }
+  });
+});
+
+describe("keeping each character's chat log index up to date", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    setSystemTime();
+    mock.restore();
+  });
+
+  const registration = (w: Archive, indexPath = w.indexPath): HistoryIndexRegistration => ({ character: "frank", conversationDir: w.ref.mainConversationDir, dbPath: w.ref.dbPath, indexPath });
+
+  const messagesIn = (path: string): number | undefined => {
+    if (!existsSync(path)) return undefined;
+    const index = HistoryIndex.open(path);
+    try {
+      return Number(index.metadata("messages"));
+    } finally {
+      index.close();
+    }
+  };
+
+  const blockedIndex = (w: Archive): string => {
+    const blocker = join(w.root, "blocked");
+    writeFileSync(blocker, "");
+    return join(blocker, "chat_logs.db");
+  };
+
+  test("a character registered for the first time starts with a clean record and is indexed by the next pass, and one never registered has no record", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const service = new HistoryIndexService();
+    service.register(registration(w));
+    expect(service.progress("frank")).toStrictEqual({ ...registration(w), failures: 0, retryAt: 0, lastError: undefined });
+    expect(service.progress("ada")).toBeUndefined();
+    await service.runOnce();
+    expect(messagesIn(w.indexPath)).toBe(1);
+  });
+
+  test("a pass leaves an index alone until a change to its character is noted", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const service = new HistoryIndexService();
+    service.register(registration(w));
+    await service.runOnce();
+    w.put("main", 1, [message("u2", "the harbour", 2)]);
+    await service.runOnce();
+    expect(messagesIn(w.indexPath)).toBe(1);
+    service.noteMutation("frank");
+    await service.runOnce();
+    expect(messagesIn(w.indexPath)).toBe(2);
+  });
+
+  test("a rebuild that fails is tried again after a wait that doubles with each failure up to a minute, and one that then works clears the record", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const blocked = blockedIndex(w);
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    const start = Date.parse("2026-11-01T09:00:00Z");
+    setSystemTime(start);
+    const service = new HistoryIndexService();
+    service.register(registration(w, blocked));
+    await service.runOnce();
+    expect(service.progress("frank")).toMatchObject({ failures: 1, retryAt: start + 1_000, lastError: `EEXIST: file already exists, mkdir '${join(w.root, "blocked")}'` });
+    expect(warned.mock.calls).toEqual([[`shore: chat log index rebuild failed for frank; retrying later: EEXIST: file already exists, mkdir '${join(w.root, "blocked")}'`]]);
+    setSystemTime(start + 999);
+    await service.runOnce();
+    expect(service.progress("frank")?.failures).toBe(1);
+    const waits: number[] = [];
+    for (let failures = 1; failures < 8; failures += 1) {
+      const now = service.progress("frank")?.retryAt ?? 0;
+      setSystemTime(now);
+      await service.runOnce();
+      waits.push((service.progress("frank")?.retryAt ?? 0) - now);
+    }
+    expect(waits).toEqual([2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+    expect(service.progress("frank")?.failures).toBe(8);
+    rmSync(join(w.root, "blocked"));
+    setSystemTime(service.progress("frank")?.retryAt ?? 0);
+    await service.runOnce();
+    expect(service.progress("frank")).toMatchObject({ failures: 0, retryAt: 0, lastError: undefined });
+    expect(messagesIn(blocked)).toBe(1);
+  });
+
+  test("registering a character again in the same places keeps its record, and moving any one of them starts it afresh", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const blocked = blockedIndex(w);
+    spyOn(shoreLog, "warn").mockImplementation(() => {});
+    const service = new HistoryIndexService();
+    const failing = registration(w, blocked);
+    service.register(failing);
+    await service.runOnce();
+    const failed = service.progress("frank");
+    expect(failed?.failures).toBe(1);
+    service.register({ ...failing });
+    expect(service.progress("frank")).toStrictEqual(failed);
+    for (const moved of [{ conversationDir: join(w.root, "elsewhere") }, { dbPath: join(w.root, "elsewhere.db") }]) {
+      service.register(failing);
+      await service.runOnce();
+      service.register({ ...failing, ...moved });
+      expect(service.progress("frank")).toStrictEqual({ ...failing, ...moved, failures: 0, retryAt: 0, lastError: undefined });
+    }
+    service.register(failing);
+    await service.runOnce();
+    service.register(registration(w));
+    expect(service.progress("frank")).toMatchObject({ indexPath: w.indexPath, failures: 0, retryAt: 0, lastError: undefined });
+    await service.runOnce();
+    expect(messagesIn(w.indexPath)).toBe(1);
+  });
+
+  test("no pass runs while a reply is in the foreground, and ending the same reply twice counts once", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const service = new HistoryIndexService();
+    service.register(registration(w));
+    const endFirst = service.beginForeground();
+    const endSecond = service.beginForeground();
+    await service.runOnce();
+    expect(messagesIn(w.indexPath)).toBeUndefined();
+    endFirst();
+    endFirst();
+    await service.runOnce();
+    expect(messagesIn(w.indexPath)).toBeUndefined();
+    endSecond();
+    await service.runOnce();
+    expect(messagesIn(w.indexPath)).toBe(1);
+  });
+
+  test("starting indexes every registered character at once, and starting again, or after shutting down, does nothing", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const service = new HistoryIndexService();
+    service.register(registration(w));
+    await service.start();
+    expect(messagesIn(w.indexPath)).toBe(1);
+    w.put("main", 1, [message("u2", "the harbour", 2)]);
+    await service.start();
+    await service.shutdown();
+    expect(messagesIn(w.indexPath)).toBe(1);
+    const closed = new HistoryIndexService();
+    closed.register(registration(w));
+    await closed.shutdown();
+    await closed.start();
+    expect(messagesIn(w.indexPath)).toBe(1);
+  });
+
+  test("once started, the service looks for noted changes every second without keeping the process alive, and shutting down stops it", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const intervals = spyOn(globalThis, "setInterval");
+    const awake = new HistoryIndexService();
+    try {
+      await awake.start();
+      expect(intervals.mock.results.map((result) => (result.value as Timer).hasRef())).toEqual([false]);
+    } finally {
+      intervals.mockRestore();
+      await awake.shutdown();
+    }
+    jest.useFakeTimers();
+    const service = new HistoryIndexService();
+    service.register(registration(w));
+    await service.start();
+    w.put("main", 1, [message("u2", "the harbour", 2)]);
+    service.noteMutation("frank");
+    jest.advanceTimersByTime(1_000);
+    await service.shutdown();
+    expect(messagesIn(w.indexPath)).toBe(2);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("a character no longer registered has no record and is left out of passes", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const service = new HistoryIndexService();
+    service.register({ ...registration(w), character: "ada", indexPath: join(w.cache, "ada.db") });
+    service.register(registration(w));
+    service.unregister("frank");
+    expect(service.registeredCharacters()).toEqual(["ada"]);
+    expect(service.progress("frank")).toBeUndefined();
+    await service.runOnce();
+    expect([messagesIn(join(w.cache, "ada.db")), messagesIn(w.indexPath)]).toEqual([0, undefined]);
+  });
+
+  test("a pass asked for while another runs waits for that one, and one asked for after shutting down does nothing", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const service = new HistoryIndexService();
+    service.register(registration(w));
+    let release = (): void => {};
+    const held = withHistoryIndexLock(w.indexPath, () => new Promise<void>((resolve) => { release = resolve; }));
+    const first = service.runOnce();
+    const second = service.runOnce();
+    release();
+    await second;
+    expect(messagesIn(w.indexPath)).toBe(1);
+    await Promise.all([first, held]);
+    w.put("main", 1, [message("u2", "the harbour", 2)]);
+    service.noteMutation("frank");
+    await service.shutdown();
+    await service.runOnce();
+    expect(messagesIn(w.indexPath)).toBe(1);
+  });
+
+  test("shutting down waits for a pass already under way", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const service = new HistoryIndexService();
+    service.register(registration(w));
+    let release = (): void => {};
+    const held = withHistoryIndexLock(w.indexPath, () => new Promise<void>((resolve) => { release = resolve; }));
+    const pass = service.runOnce();
+    const closing = service.shutdown();
+    release();
+    await closing;
+    expect(messagesIn(w.indexPath)).toBe(1);
+    await Promise.all([pass, held]);
   });
 });

@@ -2,18 +2,22 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { activeJsonlIn, threadDirIn } from "../src/config/dirs.ts";
 import {
+  applyDeferredEdits,
   changedPromptFiles,
   ensureActivePromptSnapshot,
   forkPromptState,
   loadActivePromptFile,
   pendingDeferredEditPaths,
   queueDeferredEdit,
+  resetActivePromptSnapshotIfEmpty,
 } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
+import { writeDurable } from "../src/storage/files.ts";
 import { readCharacterState, writeCharacterState } from "../src/storage/store.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
-import { outcomeOf } from "./support/outcome.ts";
+import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 async function character(): Promise<{ dir: string; workspace: string }> {
@@ -91,5 +95,47 @@ describe("a forked thread's prompt state", () => {
     expect(await loadActivePromptFile(dir, "old.md", "spin")).toBeUndefined();
     expect(readCharacterState(dir, "threads/spin/active_prompt/.snapshot")).toBeUndefined();
     expect(await pendingDeferredEditPaths(dir, "spin")).toEqual([]);
+  });
+});
+
+describe("a conversation's prompt snapshot", () => {
+  test("is dropped with its queue when the conversation has nothing in it, kept when it has, and kept when the conversation can't be read", async () => {
+    const { dir, workspace } = await character();
+    const listed = new CharacterWorkspace(workspace, undefined, ["SOUL.md"]);
+    await writeFile(join(workspace, "SOUL.md"), "Ada.");
+    const conversation = threadDirIn(dir, "main");
+    await ensureActivePromptSnapshot(dir, listed);
+    await queueDeferredEdit(dir, "SOUL.md");
+    writeDurable(activeJsonlIn(conversation), "{}\n");
+    expect(await resetActivePromptSnapshotIfEmpty(dir, conversation)).toBe(false);
+    expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual(["Ada.", ["SOUL.md"]]);
+    writeDurable(activeJsonlIn(conversation), " \n");
+    expect(await resetActivePromptSnapshotIfEmpty(dir, conversation)).toBe(true);
+    expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual([undefined, []]);
+
+    const broken = testTmp(`deferred-edits-${crypto.randomUUID()}`);
+    await mkdir(join(broken, "ada"), { recursive: true });
+    await writeFile(join(broken, "shore.db"), "not a database at all, just words that go on long enough to fill a header");
+    expect(await resetActivePromptSnapshotIfEmpty(join(broken, "ada"), threadDirIn(join(broken, "ada"), "main"))).toBe(false);
+  });
+
+  test("applying the queued edits to a conversation with nothing in it leaves no snapshot, and to one with messages takes the files as they now are", async () => {
+    const { dir, workspace } = await character();
+    const listed = new CharacterWorkspace(workspace, undefined, ["SOUL.md"]);
+    await writeFile(join(workspace, "SOUL.md"), "Ada.");
+    await queueDeferredEdit(dir, "SOUL.md", "main");
+    await applyDeferredEdits(dir, listed, "main");
+    expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual([undefined, []]);
+    writeDurable(activeJsonlIn(threadDirIn(dir, "main")), "{}\n");
+    await queueDeferredEdit(dir, "SOUL.md", "main");
+    await applyDeferredEdits(dir, listed, "main");
+    expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual(["Ada.", []]);
+  });
+
+  test("can't be taken while a prompt file can't be read, and says why", async () => {
+    const { dir, workspace } = await character();
+    await mkdir(join(workspace, "SOUL.md"));
+    const refused = await rejectionOf(ensureActivePromptSnapshot(dir, new CharacterWorkspace(workspace, undefined, ["SOUL.md"])));
+    expect(refused).toMatchObject({ code: "EISDIR", message: "EISDIR: illegal operation on a directory, read" });
   });
 });

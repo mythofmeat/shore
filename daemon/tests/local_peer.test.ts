@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { getEventListeners } from "node:events";
 
 import type { ClientMessage } from "../src/protocol/ClientMessage.ts";
 import type { HistoryDelta } from "../src/protocol/HistoryDelta.ts";
@@ -95,6 +96,7 @@ describe("a local peer attaching", () => {
     const kept = await w.attach({ owner: "laptop", archiveLimits });
     const plain = await w.attach({ character: "bo" });
     expect(kept.session).toMatchObject({ owner: "laptop", archiveLimits, selectedCharacter: "ada", selectedThread: "main" });
+    expect([kept.session.sessionId, plain.session.sessionId]).toEqual([1, 2]);
     expect("owner" in plain.session).toBe(false);
     expect("archiveLimits" in plain.session).toBe(false);
     expect(await take(kept, 1)).toEqual([{ type: "history", messages: [], config: "fresh", selected_thread: "main", selected_character: "ada", revision: 0 }]);
@@ -134,6 +136,7 @@ describe("a local peer attaching", () => {
     const stopped = await world();
     stopped.server.stop();
     expect(await rejectionOf(stopped.attach())).toMatchObject({ name: "AbortError" });
+    expect(stopped.fetched).toEqual([]);
     for (let ticks = 0; ticks < 16; ticks += 1) {
       const controller = new AbortController();
       const w = await world(async (character, thread) => {
@@ -145,6 +148,38 @@ describe("a local peer attaching", () => {
       const attached = await w.attach({ signal: controller.signal }).catch(() => undefined);
       await until(() => w.server.sessionRouter.sessions().length === 0, `the peer called off after ${String(ticks)} ticks to be gone`, 1000);
       if (attached !== undefined) await until(() => w.kinds(attached.session.sessionId).at(-1) === "session_disconnected", "the peer to be announced gone");
+    }
+  });
+
+  test("called off while it waits for its history, fails with the reason it was called off for, and one whose hello fails fails with that", async () => {
+    const w = await world();
+    const release = w.hold();
+    const controller = new AbortController();
+    const attaching = w.attach({ signal: controller.signal });
+    await until(() => w.fetched.length === 1, "the history to be asked for");
+    controller.abort(new Error("the tab closed"));
+    expect(await rejectionOf(attaching)).toMatchObject({ message: "the tab closed" });
+    release();
+    const failing = new Server({ handshake: { ...DEFAULT_HANDSHAKE, hello: () => Promise.reject(new Error("no characters today")) } });
+    cleanups.push(async () => { failing.stop(); });
+    expect(await rejectionOf(failing.attachLocal({ clientType: "web", clientName: "tab" }))).toMatchObject({ message: "no characters today" });
+  });
+
+  test("leaves only its own listener on the signal that ends it, however many waits it has been through", async () => {
+    const any = spyOn(AbortSignal, "any");
+    try {
+      const w = await world();
+      const peer = await w.attach({ capabilities: ["multimodal-tool-results"] });
+      const ends = any.mock.results.at(-1)?.value as AbortSignal;
+      await take(peer, 1);
+      for (let revision = 2; revision < 5; revision += 1) {
+        w.server.broadcast(pictures(revision, [], { base_revision: revision - 1, after: null }));
+        await take(peer, 1);
+      }
+      expect(w.fetched).toHaveLength(4);
+      expect(getEventListeners(ends, "abort")).toHaveLength(1);
+    } finally {
+      any.mockRestore();
     }
   });
 
@@ -294,6 +329,16 @@ describe("a local peer leaving", () => {
     expect(await rejectionOf(peer.send({ type: "cancel" }))).toMatchObject({ message: "Local peer is detached" });
   });
 
+  test("stops waiting for its next message when it detaches", async () => {
+    const w = await world();
+    const peer = await w.attach();
+    const events = peer.events();
+    await events.next();
+    const next = events.next();
+    await peer.detach();
+    expect(await Promise.race([next, new Promise<"still waiting">((resolve) => { setImmediate(() => { resolve("still waiting"); }); })])).toEqual({ done: true, value: undefined });
+  });
+
   test("hears nothing more once it has gone, however much is broadcast", async () => {
     const w = await world();
     const lags: number[] = [];
@@ -354,6 +399,11 @@ test("a server stops once, however often it is told, and says so once", async ()
   server.stop();
   await stopped;
   expect(said.filter((line) => line === "Server shutting down")).toEqual(["Server shutting down"]);
+});
+
+test("the characters a server offers are its handshake's, or the default one without a handshake", async () => {
+  expect(await (await world()).server.characters()).toEqual([{ name: "ada" }, { name: "bo" }]);
+  expect(await new Server().characters()).toEqual([{ name: "default" }]);
 });
 
 test("the default handshake has no history and no thread", async () => {

@@ -41,16 +41,12 @@ class RouteQueue {
 
   push(msg: RoutedMessage): void {
     this.#items.push(msg);
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
+    this.#wake?.();
   }
 
   close(): void {
     this.#closed = true;
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
+    this.#wake?.();
   }
 
   async *drain(): AsyncGenerator<RoutedMessage> {
@@ -124,14 +120,10 @@ class Inbox {
     return true;
   }
 
-  close(discard = false): void {
+  close(): void {
     this.#closed = true;
-    if (discard) {
-      this.#queue.clear();
-    }
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
+    this.#queue.clear();
+    this.#wake?.();
   }
 
   async *drain(): AsyncGenerator<ServerMessage, void> {
@@ -223,13 +215,13 @@ export class Server {
 
     const inbox = new Inbox(limits);
     const media = new HistoryMediaDelivery();
-    const subscription = options.broadcasts === false ? undefined : this.#events.subscribe(limits, this.#queuedFor(clientId));
+    const subscription = options.broadcasts === false ? undefined : this.#events.subscribe(limits, (msg) => sessionReceives(this.#router, clientId, msg));
     let detached = false;
     let detachment: Promise<void> | undefined;
     const detach = (): Promise<void> => {
       if (detachment !== undefined) return detachment;
       detached = true;
-      inbox.close(true);
+      inbox.close();
       subscription?.unsubscribe();
       this.#router.unregisterSession(clientId);
       this.#config.log?.info?.("Local client detached", { client_id: clientId });
@@ -323,10 +315,6 @@ export class Server {
     this.#config.log?.info?.("Server shutting down");
     this.#stopController.abort();
     this.#routes.close();
-  }
-
-  #queuedFor(clientId: number): (msg: ServerMessage) => boolean {
-    return (msg) => !this.#router.has(clientId) || sessionReceives(this.#router, clientId, msg);
   }
 
   async #route(msg: RoutedMessage): Promise<void> {

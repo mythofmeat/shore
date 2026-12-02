@@ -5,8 +5,8 @@ import { shoreLog } from "../../log.ts";
 import { characterDataDir, threadDataDir } from "../../config/dirs.ts";
 import { outsideConversation } from "../../engine/lifecycle.ts";
 
-import { MessageStore, isToolResultOnly } from "../../engine/message_store";
-import type { Message } from "../../engine/types";
+import { MessageStore } from "../../engine/message_store";
+import { conversationView } from "./plan.ts";
 import type { CompactionOutcome, ConversationMessage } from "./types";
 
 
@@ -15,17 +15,6 @@ export interface LoadedConversation {
   conversationDir: string;
   rawContent: string;
   messages: ConversationMessage[];
-}
-
-function toConversationMessage(msg: Message): ConversationMessage {
-  return {
-    role: msg.role,
-    content: msg.content,
-    timestamp: msg.timestamp,
-    isToolResultOnly: isToolResultOnly(msg),
-    isAutonomous: msg.origin === "autonomous",
-    ...(msg.version === undefined ? {} : { version: msg.version }),
-  };
 }
 
 export async function loadMessagesForCompaction(
@@ -39,7 +28,7 @@ export async function loadMessagesForCompaction(
     store,
     conversationDir,
     rawContent: raw,
-    messages: store.messages().map(toConversationMessage),
+    messages: conversationView(store.messages()),
   };
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -19,13 +19,15 @@ import type { Message } from "../src/engine/types.ts";
 import type { LastRequestCache } from "../src/cache/last_request.ts";
 import type { RebuildDeps } from "../src/cache/rebuild.ts";
 import { shoreLog } from "../src/log.ts";
+import { priorContext } from "../src/memory/compaction/archive.ts";
 import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
 import * as plan from "../src/memory/compaction/plan.ts";
-import { compactionRunner, runCompaction, runCompactionPass } from "../src/memory/compaction/run.ts";
+import { compactionRunner, effectiveConfig, runCompaction, runCompactionPass } from "../src/memory/compaction/run.ts";
 import { CompactionError } from "../src/memory/compaction/types.ts";
 import { ensureActivePromptSnapshot, loadActivePromptFile, pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { ensureWakesThread } from "../src/engine/threads.ts";
+import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import * as files from "../src/storage/files.ts";
 import { threadFile, writeDurable } from "../src/storage/files.ts";
@@ -246,5 +248,26 @@ describe("an archive after a turn", () => {
     } finally {
       warned.mockRestore();
     }
+  });
+});
+
+describe("what a compaction starts from", () => {
+  test("the character's own config, or the global one when the character's can't be loaded, which the log says", async () => {
+    const w = await world();
+    expect(effectiveConfig("ada", w.config)).toBe(w.config);
+    writeFileSync(join(w.config.dirs.config, "characters", "ada", "config.toml"), "not = [toml");
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      expect(effectiveConfig("ada", w.config)).toBe(w.config);
+      expect(String(warned.mock.calls[0]?.[0])).toStartWith("shore: character config failed to load for ada; compacting under the global config: ");
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  test("a data folder with nothing stored has no prior context, and looking for one stores nothing", async () => {
+    const data = await mkdtemp(testTmp("shore-compact-command-"));
+    expect(priorContext(data, "ada", "main")).toEqual(NO_PRIOR_CONTEXT);
+    expect(existsSync(join(data, HISTORY_DB_FILE))).toBe(false);
   });
 });

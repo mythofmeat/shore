@@ -23,8 +23,7 @@ const THREAD_PINS_DIR = "thread_pins";
 const stateFile = (thread: string, file: string): string => thread === MAIN_THREAD ? file : `threads/${thread}/${file}`;
 
 async function workspaceBytes(workspace: CharacterWorkspace, name: string): Promise<Buffer | undefined> {
-  const [read] = await workspace.call("readFiles", { paths: [join(workspace.dir, name)] });
-  if (read === undefined) return undefined;
+  const read = required((await workspace.call("readFiles", { paths: [join(workspace.dir, name)] }))[0]);
   if ("data" in read) return Buffer.from(read.data, "base64");
   if (["ENOENT", "ENOTDIR", "EACCES", "ELOOP"].includes(read.error.code ?? "")) return undefined;
   throw Object.assign(new Error(read.error.message), read.error.code === undefined ? {} : { code: read.error.code });

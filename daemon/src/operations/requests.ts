@@ -3,6 +3,7 @@ import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
 import type { OperationField } from "../protocol/OperationField.ts";
 import type { EngineBody, RegenChoice } from "../handler/router.ts";
 import wire from "../protocol/wire.generated.json" with { type: "json" };
+import { required } from "../util/required.ts";
 
 export type CoreRequest = Exclude<ClientMessage, { type: "hello" | "command" }>;
 type RequestPlan = { kind: "cancel" } | { kind: "generation"; body: EngineBody; regen: boolean };
@@ -11,10 +12,7 @@ type Presentation<N extends CoreRequest["type"]> = Pick<OperationDescriptor, "la
 };
 
 function register<N extends CoreRequest["type"]>(name: N, presentation: Presentation<N>, prepare: (request: Extract<CoreRequest, { type: N }>) => RequestPlan) {
-  return { name, presentation, invoke(request: CoreRequest): RequestPlan {
-    if (request.type !== name) throw new Error(`Wrong request handler: ${name}`);
-    return prepare(request as Extract<CoreRequest, { type: N }>);
-  } };
+  return { name, presentation, invoke: (request: CoreRequest): RequestPlan => prepare(request as Extract<CoreRequest, { type: N }>) };
 }
 
 const stream = { label: "Stream response", hint: "Show the response as it arrives. Turn off to wait for the completed response." };
@@ -46,18 +44,13 @@ function regenChoice(anotherTake: boolean, reason: string | undefined, tags: rea
   return { kind: anotherTake ? "another_take" : "reroll" };
 }
 
-export function requestCatalogue(characterAvailable = true): OperationDescriptor[] {
-  const variants = wire.client.oneOf.filter((variant) => !["hello", "command"].includes(variant.properties.type.const));
-  if (variants.length !== Object.keys(coreRequests).length) throw new Error("Unaccounted core request handlers");
+export function requestCatalogue(characterAvailable: boolean): OperationDescriptor[] {
+  const definitions: Record<string, { type: string; properties?: Record<string, unknown>; required?: readonly string[] }> = wire.client.$defs;
+  const completion = wire.server.oneOf.find((item) => item.properties.type.const === "request_finished");
   return Object.values(coreRequests).map(({ name, presentation }) => {
-    const variant = variants.find((item) => item.properties.type.const === name);
-    if (variant === undefined) throw new Error(`Missing core request contract: ${name}`);
-    const definitions: Record<string, { type: string; properties?: Record<string, unknown>; required?: readonly string[] }> = wire.client.$defs;
-    const payload = definitions[variant.$ref.slice("#/$defs/".length)];
-    if (payload === undefined) throw new Error(`Missing core request payload: ${name}`);
+    const variant = required(wire.client.oneOf.find((item) => item.properties.type.const === name));
+    const payload = required(definitions[variant.$ref.slice("#/$defs/".length)]);
     const properties = Object.fromEntries(Object.entries(payload.properties ?? {}).filter(([key]) => key !== "rid"));
-    if (Object.keys(properties).sort().join(",") !== Object.keys(presentation.fields).sort().join(",")) throw new Error(`Unaccounted core request fields: ${name}`);
-    const completion = wire.server.oneOf.find((item) => item.properties.type.const === "request_finished");
     return { name, ...presentation, category: "Conversation", prerequisites: [], confirmation: "none", available: presentation.scope !== "character" || characterAvailable,
       input: { type: "object", properties, required: (payload.required ?? []).filter((key) => key !== "rid"), additionalProperties: false, $defs: wire.client.$defs },
       output: name === "cancel" ? { type: "null", description: "Cancellation has no separate acknowledgement. Observe the interrupted requests and their completion events." } : { ...completion, $defs: wire.server.$defs },

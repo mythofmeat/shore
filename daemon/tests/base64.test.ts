@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { base64Rejection } from "../src/util/base64.ts";
+import { base64Bytes, base64Rejection } from "../src/util/base64.ts";
 
 test("base64 made of the alphabet, in whole groups of four, with padding only at its end, is taken", () => {
   for (const good of ["", "QUJD", "QUI=", "QQ==", "ab+/09Zz", "QUJDRA=="]) expect(base64Rejection(good)).toBeUndefined();
@@ -20,4 +20,9 @@ test("base64 that doesn't end on a whole group of four is refused: one character
   expect(base64Rejection("QUJDQU")).toBe("Invalid padding");
   expect(base64Rejection("QUJDQUI")).toBe("Invalid padding");
   expect(base64Rejection("QUJDQU=")).toBe("Invalid padding");
+});
+
+test("the decoded size of base64 leaves out whitespace and padding, and is never below zero", () => {
+  expect([base64Bytes("QUJD"), base64Bytes("QUI="), base64Bytes("QQ=="), base64Bytes("QUJD QUJD\nQUJD")]).toEqual([3, 2, 1, 9]);
+  expect([base64Bytes(""), base64Bytes("=")]).toEqual([0, 0]);
 });

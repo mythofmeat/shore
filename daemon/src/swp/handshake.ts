@@ -121,8 +121,7 @@ export function helloSnapshot(registry: HandshakeRegistry): HelloSnapshot {
 export async function buildSessionHistorySnapshot(
   registry: HandshakeRegistry,
   selectedCharacter: string | null,
-  selectedThread: string | null = null,
-  activeModel?: string,
+  selectedThread: string | null,
 ): Promise<HistorySnapshot> {
   const config =
     selectedCharacter === null
@@ -136,14 +135,11 @@ export async function buildSessionHistorySnapshot(
           selectedCharacter,
           liveThread(registry, selectedCharacter, selectedThread),
         );
-  if (engine === undefined) {
+  if (selectedCharacter === null || engine === undefined) {
     return {
       messages: [],
       previousSegment: null,
-      config: historyConfigSnapshot(
-        config,
-        snapshotActiveModel(config, selectedCharacter, activeModel, undefined),
-      ),
+      config: historyConfigSnapshot(config, selectedCharacter === null ? undefined : chatModelFor(config, selectedCharacter, undefined)),
       selectedCharacter: null,
       selectedThread: null,
       revision: 0,
@@ -155,17 +151,7 @@ export async function buildSessionHistorySnapshot(
   return {
     messages: history.messages,
     previousSegment: history.previous_segment ?? null,
-    config: historyConfigSnapshot(
-      config,
-      snapshotActiveModel(
-        config,
-        selectedCharacter,
-        activeModel,
-        selectedCharacter === null
-          ? undefined
-          : threadModelOf(registry.listThreads(selectedCharacter), thread),
-      ),
-    ),
+    config: historyConfigSnapshot(config, chatModelFor(config, selectedCharacter, threadModelOf(registry.listThreads(selectedCharacter), thread))),
     selectedCharacter: history.selected_character ?? selectedCharacter,
     selectedThread: thread,
     revision: history.revision,
@@ -177,8 +163,7 @@ function liveThread(
   character: string,
   selected: string | null,
 ): string | undefined {
-  if (selected === null) return undefined;
-  return registry.listThreads(character).some((t) => t.id === selected) ? selected : undefined;
+  return registry.listThreads(character).find((t) => t.id === selected)?.id;
 }
 
 async function engineIfCharacterExists(
@@ -201,18 +186,6 @@ function historyConfigSnapshot(config: LoadedConfig, activeModel: string | undef
   };
 }
 
-function snapshotActiveModel(
-  config: LoadedConfig,
-  selectedCharacter: string | null,
-  activeModel: string | undefined,
-  threadModel: string | undefined,
-): string | undefined {
-  if (activeModel !== undefined) return activeModel;
-  if (selectedCharacter === null) return undefined;
-  return resolveChatModelForCharacter(
-    configView(config),
-    selectedCharacter,
-    findEffectiveModel,
-    threadModel,
-  )?.qualifiedName;
+function chatModelFor(config: LoadedConfig, character: string, threadModel: string | undefined): string | undefined {
+  return resolveChatModelForCharacter(configView(config), character, findEffectiveModel, threadModel)?.qualifiedName;
 }
