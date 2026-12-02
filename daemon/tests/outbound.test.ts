@@ -138,3 +138,9 @@ test("clearing a queue empties it and frees its whole budget", () => {
   expect(queue.shift()).toBeUndefined();
   expect([queue.push(history("y".repeat(500))), queue.push(sized(200)), queue.push(ping)]).toEqual([true, true, false]);
 });
+
+test("a message is encoded once, however many clients it goes to", () => {
+  const message = chunk("shared");
+  expect(encodeServerMessage(message)).toBe(encodeServerMessage(message));
+  expect(encodeServerMessage(message)).toEqual({ text: JSON.stringify(message), bytes: Buffer.byteLength(JSON.stringify(message)) });
+});

@@ -1,7 +1,7 @@
 import { OutboundQueue, type QueueLimits } from "./outbound.ts";
 import type { ServerMessage } from "../protocol/ServerMessage";
 
-export const BROADCAST_CAPACITY = 256;
+const BROADCAST_CAPACITY = 256;
 
 export type RecvResult =
   | { readonly kind: "message"; readonly msg: ServerMessage }
@@ -10,36 +10,25 @@ export type RecvResult =
 
 export class Subscription {
   readonly #queue: OutboundQueue;
-  readonly #matches: ((msg: ServerMessage) => boolean) | undefined;
+  readonly #matches: (msg: ServerMessage) => boolean;
+  readonly #detach: () => void;
   #skipped = 0;
   #closed = false;
-  #wake: (() => void) | null = null;
-  #detach: (() => void) | null = null;
+  #wake: (() => void) | undefined;
 
-  constructor(capacity: number, detach: () => void, byteLimit?: number, matches?: (msg: ServerMessage) => boolean, options?: QueueLimits) {
-    this.#queue = new OutboundQueue({ ...options, messages: capacity, bytes: byteLimit ?? Infinity });
-    this.#detach = detach;
+  constructor(limits: QueueLimits | undefined, matches: (msg: ServerMessage) => boolean, detach: () => void) {
+    this.#queue = new OutboundQueue({ ...limits, messages: Math.min(BROADCAST_CAPACITY, limits?.messages ?? BROADCAST_CAPACITY), bytes: limits?.bytes ?? Infinity });
     this.#matches = matches;
+    this.#detach = detach;
   }
 
   push(msg: ServerMessage): void {
-    if (this.#closed || this.#matches?.(msg) === false) return;
+    if (this.#closed || !this.#matches(msg)) return;
     while (!this.#queue.push(msg)) {
       this.#skipped += 1;
       if (this.#queue.shift() === undefined) break;
     }
-    this.#signal();
-  }
-
-  close(): void {
-    this.#closed = true;
-    this.#signal();
-  }
-
-  #signal(): void {
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
+    this.#wake?.();
   }
 
   async recv(): Promise<RecvResult> {
@@ -61,29 +50,22 @@ export class Subscription {
   }
 
   unsubscribe(): void {
-    this.#detach?.();
-    this.#detach = null;
+    this.#detach();
     this.#queue.clear();
     this.#skipped = 0;
-    this.close();
+    this.#closed = true;
+    this.#wake?.();
   }
 }
 
 export class Broadcast {
   readonly #subscribers = new Set<Subscription>();
-  readonly #capacity: number;
-  #closed = false;
 
-  constructor(capacity: number = BROADCAST_CAPACITY) {
-    this.#capacity = capacity;
-  }
-
-  subscribe(limits?: QueueLimits, matches?: (msg: ServerMessage) => boolean): Subscription {
-    const sub: Subscription = new Subscription(Math.min(this.#capacity, limits?.messages ?? this.#capacity), () => {
+  subscribe(limits: QueueLimits | undefined, matches: (msg: ServerMessage) => boolean): Subscription {
+    const sub: Subscription = new Subscription(limits, matches, () => {
       this.#subscribers.delete(sub);
-    }, limits?.bytes, matches, limits);
+    });
     this.#subscribers.add(sub);
-    if (this.#closed) sub.close();
     return sub;
   }
 
@@ -93,10 +75,5 @@ export class Broadcast {
 
   get subscriberCount(): number {
     return this.#subscribers.size;
-  }
-
-  close(): void {
-    this.#closed = true;
-    for (const sub of this.#subscribers) sub.close();
   }
 }

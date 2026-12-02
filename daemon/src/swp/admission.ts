@@ -12,7 +12,7 @@ export class AdmissionError extends Error {
 export function sanitiseRid(rid: string | null | undefined): string | null {
   if (rid === undefined || rid === null) return null;
   for (const ch of rid) {
-    const code = ch.codePointAt(0) ?? 0;
+    const code = ch.charCodeAt(0);
     if (code > 0x7f || code === 0) return null;
   }
   return rid;

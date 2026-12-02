@@ -149,9 +149,9 @@ test("[daemon] holds the web listener, on by default, and the cache forensics sw
   expect(restartRequiredChanges(plain, await loaded('[marks]\nlike_tags = ["funny"]\n'))).toEqual([]);
 });
 
-test("a client that connects with no character open is told the model in use: the one it asked for, else chat.model, else the first model configured, else none", async () => {
+test("a client that connects with no character open is told the model in use: chat.model, else the first model configured, else none", async () => {
   const root = await mkdtemp(testTmp("shore-config-sections-"));
-  const told = async (toml: string, asked?: string): Promise<unknown> => {
+  const told = async (toml: string): Promise<unknown> => {
     await writeFile(join(root, "config.toml"), toml);
     const loaded = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root, K: "k" }, onWarn: () => {} });
     const registry: HandshakeRegistry = {
@@ -161,10 +161,9 @@ test("a client that connects with no character open is told the model in use: th
       getOrCreate: () => Promise.reject(new Error("no character is open")),
       listThreads: () => [],
     };
-    return (await buildSessionHistorySnapshot(registry, null, null, asked)).config;
+    return (await buildSessionHistorySnapshot(registry, null, null)).config;
   };
   const profile = '[chat."anthropic:claude-y"]\nmax_output_tokens = 1000\n[providers.anthropic]\napi_key_env = "K"\n';
-  expect(await told(`[chat]\nmodel = "anthropic:claude-x"\n${profile}`, "anthropic:claude-z")).toEqual({ active_model: "anthropic:claude-z" });
   expect(await told(`[chat]\nmodel = "anthropic:claude-x"\n${profile}`)).toEqual({ active_model: "anthropic:claude-x" });
   expect(await told(profile)).toEqual({ active_model: "anthropic:claude-y" });
   expect(await told('[chat]\ndisplay_name = "eve"\n')).toEqual({ active_model: null });

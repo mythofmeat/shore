@@ -3,12 +3,6 @@ import type { Command } from "../protocol/Command";
 import type { ServerMessage } from "../protocol/ServerMessage";
 import type { ArchiveLimits } from "../commands/archive.ts";
 
-export function isLoopbackAddress(address: string | undefined): boolean {
-  if (address === undefined || address === "") return false;
-  const bare = address.replace(/^\[|\]$/g, "").replace(/^::ffff:/i, "");
-  return bare === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(bare);
-}
-
 export type RequestKind = "message" | "regen" | "command" | "cancel";
 
 const ALL_CHARACTERS_CAPABILITY = "all_characters";
@@ -122,10 +116,9 @@ export class SessionRouter {
     this.#senders.set(client.id, send);
   }
 
-  unregisterSession(sessionId: number): { readonly allGone: boolean } {
+  unregisterSession(sessionId: number): void {
     this.#clients.delete(sessionId);
     this.#senders.delete(sessionId);
-    return { allGone: this.#clients.size === 0 };
   }
 
   has(sessionId: number): boolean {
@@ -156,19 +149,16 @@ export class SessionRouter {
     await this.#senders.get(sessionId)?.(msg);
   }
 
-  setSelectedCharacter(sessionId: number, selectedCharacter: string | null): boolean {
+  setSelectedCharacter(sessionId: number, selectedCharacter: string | null): void {
     const client = this.#clients.get(sessionId);
-    if (client === undefined) return false;
+    if (client === undefined) return;
     if (client.character !== selectedCharacter) client.thread = null;
     client.character = selectedCharacter;
-    return true;
   }
 
-  setSelectedThread(sessionId: number, selectedThread: string | null): boolean {
+  setSelectedThread(sessionId: number, selectedThread: string | null): void {
     const client = this.#clients.get(sessionId);
-    if (client === undefined) return false;
-    client.thread = selectedThread;
-    return true;
+    if (client !== undefined) client.thread = selectedThread;
   }
 
   sessions(): Array<readonly [number, string | null]> {
