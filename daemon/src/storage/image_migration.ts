@@ -99,9 +99,8 @@ export function activeImagePaths(db: Database, character: string): string[] {
   return [...paths].sort();
 }
 
-export function repointActiveImages(db: Database, character: string, moves: ReadonlyMap<string, string>): number {
-  if (moves.size === 0) return 0;
-  let changed = 0;
+export function repointActiveImages(db: Database, character: string, moves: ReadonlyMap<string, string>): void {
+  if (moves.size === 0) return;
   for (const window of activeWindowPaths(db, character)) {
     for (const line of windowLines(db, window)) {
       let text = line.text;
@@ -109,12 +108,9 @@ export function repointActiveImages(db: Database, character: string, moves: Read
         const to = moves.get(image);
         if (to !== undefined) text = text.replaceAll(JSON.stringify(image), JSON.stringify(to));
       }
-      if (text === line.text) continue;
-      line.write(text);
-      changed += 1;
+      if (text !== line.text) line.write(text);
     }
   }
-  return changed;
 }
 
 export function copyAttachment(from: string, to: string): boolean {
@@ -168,7 +164,6 @@ function windowLines(db: Database, path: string): WindowLine[] {
 }
 
 function imagesOf(line: string): ImageRef[] {
-  if (line.trim() === "") return [];
   let message: Partial<Message>;
   try {
     message = JSON.parse(line) as Partial<Message>;
