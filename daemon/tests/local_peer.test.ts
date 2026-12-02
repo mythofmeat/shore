@@ -341,15 +341,11 @@ describe("a local peer leaving", () => {
   });
 
   test("gives up its place among the broadcast's listeners", async () => {
-    const subscribe = Broadcast.prototype.subscribe;
-    let broadcast: Broadcast | undefined;
-    const subscribing = spyOn(Broadcast.prototype, "subscribe").mockImplementation(function (this: Broadcast, ...args: Parameters<Broadcast["subscribe"]>) {
-      broadcast = this;
-      return subscribe.apply(this, args);
-    });
+    const subscribing = spyOn(Broadcast.prototype, "subscribe");
     try {
       const w = await world();
       const peer = await w.attach();
+      const broadcast = subscribing.mock.contexts[0] as Broadcast | undefined;
       const listening = broadcast?.subscriberCount;
       await peer.detach();
       expect([listening, broadcast?.subscriberCount]).toEqual([1, 0]);
