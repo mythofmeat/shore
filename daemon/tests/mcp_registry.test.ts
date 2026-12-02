@@ -501,6 +501,18 @@ describe("shutting down", () => {
   });
 });
 
+test("a retry on the real timer waits out its delay, and stopping the registry ends the wait without another try", async () => {
+  const world = servers();
+  world.plan("files", "refuse");
+  const registry = await McpRegistry.fromConfig({ files: STDIO }, PLUGINS, world.connect, () => Promise.resolve(), { random: () => 0, now: () => 50_000 });
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+  expect([world.connects("files"), statusOf(registry, "files").state, statusOf(registry, "files").next_retry_at]).toEqual([1, "unavailable", 50_800]);
+  await registry.shutdown();
+  expect([world.connects("files"), statusOf(registry, "files").state, statusOf(registry, "files").next_retry_at]).toEqual([1, "unavailable", null]);
+});
+
 test("a registry nobody shut down does not keep the process alive while it waits to retry a server", async () => {
   const script = join(testTmp(`mcp-unref-${crypto.randomUUID()}`), "left.ts");
   await mkdir(dirname(script), { recursive: true });
