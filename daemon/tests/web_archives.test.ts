@@ -80,7 +80,7 @@ async function chunks(response: Response, gapMs: number): Promise<number[]> {
   return sizes;
 }
 
-async function settle(holds: () => boolean, turns = 2_000): Promise<void> {
+async function settle(holds: () => boolean, turns = 1_000_000): Promise<void> {
   for (let turn = 0; turn < turns && !holds(); turn += 1) await new Promise<void>((resolve) => { setImmediate(resolve); });
 }
 
@@ -392,6 +392,7 @@ test("unless told otherwise, an upload that stops sending is cut off a minute af
     let outcome: unknown = "sending";
     const ended = refusal(f.transfers.upload(a, upload(body))).then((reason) => { outcome = reason; return reason; });
     await settle(() => pulls > 1);
+    expect(pulls).toBe(2);
     await settle(() => false, 50);
     jest.advanceTimersByTime(59_999);
     await settle(() => false, 50);
@@ -408,11 +409,12 @@ test("unless told otherwise, an export the daemon never finishes is given up aft
     const info = f.transfers.export(a, "ada");
     const phase = () => f.transfers.get(a, info.id).phase;
     await settle(() => f.count() > 0);
+    expect(f.count()).toBe(1);
     jest.advanceTimersByTime(5 * 60_000 - 1);
     await settle(() => false, 50);
     const before = phase();
     jest.advanceTimersByTime(1);
-    await settle(() => phase() !== "exporting", 1_000_000);
+    await settle(() => phase() !== "exporting");
     const { phase: after, error } = f.transfers.get(a, info.id);
     expect([before, after, error]).toEqual(["exporting", "failed", "The operation timed out."]);
   } finally { jest.useRealTimers(); }
