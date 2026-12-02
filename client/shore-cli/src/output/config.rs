@@ -371,9 +371,7 @@ pub(crate) fn write_check<W: Write>(out: &mut W, data: &Value) {
         "none".to_owned()
     };
     rows.add("models", &source);
-    if !rows.is_empty() {
-        rows.write(out);
-    }
+    rows.write(out);
 
     let warnings: Vec<&str> = data
         .get("warnings")
@@ -586,5 +584,177 @@ mod tests {
             "a token must not be echoed: {out}"
         );
         assert!(out.contains("(set, hidden)"), "{out}");
+    }
+
+    fn tidy(out: &str) -> Vec<String> {
+        out.lines()
+            .map(|line| {
+                line.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .trim_end_matches('\u{2500}')
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn everything_in_the_config_is_shown_with_long_text_summed_up_and_tables_nested() {
+        let data = json!({
+            "config": {
+                "name": "",
+                "prompt": "one\ntwo\nthree",
+                "pair": "a\nb",
+                "edge": "e".repeat(160),
+                "over": "o".repeat(161),
+                "tags": ["a", "b"],
+                "nothing": [],
+                "servers": [{ "url": "http://mcp:3000" }],
+            },
+            "defaults": {},
+        });
+        assert_eq!(
+            tidy(&render(&data, true)),
+            [
+                "\u{2500}\u{2500} config".to_owned(),
+                "name (empty)".to_owned(),
+                "prompt (3 lines)".to_owned(),
+                "pair a".to_owned(),
+                "b".to_owned(),
+                format!("edge {}", "e".repeat(160)),
+                "over (161 chars)".to_owned(),
+                "tags a, b".to_owned(),
+                "nothing (none)".to_owned(),
+                "servers:".to_owned(),
+                "[0]:".to_owned(),
+                "url http://mcp:3000".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn without_all_only_what_differs_from_the_defaults_is_shown() {
+        let data = json!({
+            "config": { "name": "ada", "retries": 3, "chat": { "model": "opus", "max_tokens": 4096 }, "web": { "port": 8080 } },
+            "defaults": { "retries": 3, "chat": { "max_tokens": 4096, "model": "haiku" }, "web": { "port": 8080 } },
+        });
+        assert_eq!(
+            tidy(&render(&data, false)),
+            [
+                "\u{2500}\u{2500} config",
+                "name ada",
+                "chat:",
+                "model opus",
+                "showing what differs from defaults \u{00b7} -a for everything",
+            ]
+        );
+        let scoped = json!({ "key": "chat", "config": { "model": "opus" }, "defaults": { "model": "haiku" } });
+        assert_eq!(
+            tidy(&render(&scoped, false)),
+            ["\u{2500}\u{2500} config \u{00b7} chat", "model opus"]
+        );
+        assert_eq!(
+            tidy(&render(&data, true)),
+            [
+                "\u{2500}\u{2500} config",
+                "name ada",
+                "retries 3",
+                "chat:",
+                "model opus",
+                "max_tokens 4096",
+                "web:",
+                "port 8080",
+            ]
+        );
+    }
+
+    fn schema(filter: Option<&str>) -> Vec<String> {
+        set_color_enabled(false);
+        let mut buf = Vec::new();
+        write_schema(
+            &mut buf,
+            &json!({ "schema": [
+                { "key": "chat.model", "settable": true, "type": "string" },
+                { "key": "web.port", "settable": true, "type": "integer", "restart_required": true },
+                { "key": "internal.state", "settable": false, "type": "string" },
+                { "key": "chat.temperature", "settable": true },
+            ] }),
+            filter,
+        );
+        tidy(&String::from_utf8(buf).unwrap_or_default())
+    }
+
+    #[test]
+    fn config_keys_lists_the_keys_that_can_be_set_and_which_need_a_restart() {
+        let note = "read one with `shore config get <key>` \u{00b7} write it with `shore config set <key> <value>`";
+        assert_eq!(
+            schema(None),
+            [
+                "\u{2500}\u{2500} config keys",
+                "chat.model string",
+                "web.port integer needs restart",
+                "chat.temperature value",
+                "",
+                note,
+            ]
+        );
+        assert_eq!(
+            schema(Some("chat")),
+            [
+                "\u{2500}\u{2500} config keys \u{00b7} chat",
+                "chat.model string",
+                "chat.temperature value",
+                "",
+                note,
+            ]
+        );
+        assert_eq!(
+            schema(Some("nowhere")),
+            [
+                "\u{2500}\u{2500} config keys \u{00b7} nowhere",
+                "(matching keys)"
+            ]
+        );
+    }
+
+    fn check(chat_models: u64, providers: u64, warnings: &[&str]) -> Vec<String> {
+        set_color_enabled(false);
+        let mut buf = Vec::new();
+        write_check(
+            &mut buf,
+            &json!({ "config_dir": "/cfg", "data_dir": "/data", "chat_models": chat_models, "providers": providers, "warnings": warnings }),
+        );
+        tidy(&String::from_utf8(buf).unwrap_or_default())
+    }
+
+    #[test]
+    fn config_check_says_where_models_come_from_and_lists_any_problems() {
+        assert_eq!(
+            check(2, 3, &[]),
+            [
+                "\u{2500}\u{2500} config check",
+                "config dir /cfg",
+                "data dir /data",
+                "models 2 configured",
+                "",
+                "no problems found",
+            ]
+        );
+        assert_eq!(
+            check(0, 3, &["no chat model", "web.port is taken"]).get(3..),
+            Some(
+                &[
+                    "models from 3 provider(s) by discovery".to_owned(),
+                    String::new(),
+                    "! no chat model".to_owned(),
+                    "! web.port is taken".to_owned(),
+                ][..]
+            )
+        );
+        assert_eq!(
+            check(0, 0, &[]).get(3).map(String::as_str),
+            Some("models none")
+        );
     }
 }

@@ -73,11 +73,11 @@ fn spend_label(row: &Value, view: View) -> String {
     clippy::float_arithmetic,
     reason = "the total is the sum of the per-row costs the ledger reported"
 )]
-fn write_spend_table<W: Write>(out: &mut W, data: &Value, view: View, label: &str) -> bool {
+fn write_spend_table<W: Write>(out: &mut W, data: &Value, view: View, label: &str) {
     let summary = rows_of(data, "summary");
     if summary.is_empty() {
         empty(out, "nothing recorded in this period");
-        return false;
+        return;
     }
     let mut table = Table::new(
         &[label, "calls", "in", "out", "cache r", "cache w", "cost"],
@@ -130,7 +130,6 @@ fn write_spend_table<W: Write>(out: &mut W, data: &Value, view: View, label: &st
         money(total),
     ]);
     table.write(out);
-    true
 }
 
 fn add_cache_rows(rows: &mut Rows, data: &Value) {
@@ -156,7 +155,7 @@ fn add_cache_rows(rows: &mut Rows, data: &Value) {
 
 pub(crate) fn write_summary<W: Write>(out: &mut W, data: &Value) {
     section(out, View::Summary.title(), period_of(data).as_deref());
-    let _spent = write_spend_table(out, data, View::Summary, "model");
+    write_spend_table(out, data, View::Summary, "model");
     let budgets = rows_of(data, "budgets");
     if !budgets.is_empty() {
         blank(out);
@@ -399,7 +398,7 @@ pub(crate) fn write_breakdown<W: Write>(out: &mut W, data: &Value) {
         &format!("usage by {}", dimension_of(data)),
         period_of(data).as_deref(),
     );
-    let _ignored = write_spend_table(out, data, View::By, &dimension_of(data));
+    write_spend_table(out, data, View::By, &dimension_of(data));
 }
 
 fn acting_now(scope: &Value) -> &str {
@@ -789,5 +788,382 @@ mod tests {
         let printed = summary_with_state("inactive");
         assert!(!printed.contains("NanoGPT"), "{printed}");
         assert!(!printed.contains("weekly input"), "{printed}");
+    }
+
+    fn shown<F: FnOnce(&mut Vec<u8>)>(write: F) -> Vec<String> {
+        set_color_enabled(false);
+        let mut out = Vec::new();
+        write(&mut out);
+        String::from_utf8(out)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| {
+                line.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .trim_end_matches('\u{2500}')
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    fn coloured<F: FnOnce(&mut Vec<u8>)>(write: F) -> String {
+        set_color_enabled(true);
+        let mut out = Vec::new();
+        write(&mut out);
+        String::from_utf8(out).unwrap_or_default()
+    }
+
+    fn painted(tone: Tone, text: &str) -> String {
+        set_color_enabled(true);
+        let mut out = Vec::new();
+        crate::output::vocab::paint(&mut out, tone, text);
+        String::from_utf8(out).unwrap_or_default()
+    }
+
+    fn spend(provider: &str, model: &str, calls: u64, cost: f64) -> Value {
+        json!({
+            "provider": provider, "model": model, "group": format!("{provider}/{model}"), "call_count": calls,
+            "total_input": 1500, "total_output": 300, "total_cache_read": 0, "total_cache_write": 1_000_000, "total_cost": cost,
+        })
+    }
+
+    #[test]
+    fn the_summary_totals_the_spend_and_says_how_the_cache_is_doing() {
+        let data = json!({
+            "period": "7d",
+            "summary": [spend("anthropic", "opus", 12, 1.25), spend("openrouter", "llama", 3, 0.5)],
+            "budgets": [], "nanogpt_subscription": null, "claude_plan_limits": null,
+            "cache_health": [{ "character": "ada", "state": "warm" }, { "character": "bo", "state": "cold" }],
+            "anomaly_count_7d": 3,
+        });
+        assert_eq!(
+            shown(|out| write_summary(out, &data)),
+            [
+                "\u{2500}\u{2500} usage \u{00b7} 7d",
+                "MODEL CALLS IN OUT CACHE R CACHE W COST",
+                "anthropic opus 12 1.5K 300 \u{2014} 1.0M $1.25",
+                "openrouter llama 3 1.5K 300 \u{2014} 1.0M $0.50",
+                "total 15 3.0K 600 \u{2014} 2.0M $1.75",
+                "",
+                "cache ada warm \u{00b7} bo cold",
+                "anomalies 3 in the last 7d",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_summary_since_a_budget_began_says_nothing_was_recorded_and_nothing_more() {
+        let data = json!({
+            "period": "budget", "period_since": "last monday", "summary": [], "budgets": [],
+            "cache_health": [], "anomaly_count_7d": 0,
+        });
+        assert_eq!(
+            shown(|out| write_summary(out, &data)),
+            [
+                "\u{2500}\u{2500} usage \u{00b7} since last monday",
+                "(nothing recorded in this period)",
+            ]
+        );
+        assert_eq!(
+            shown(|out| write_summary(out, &json!({ "period": "budget", "summary": [] }))),
+            [
+                "\u{2500}\u{2500} usage",
+                "(nothing recorded in this period)"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_cache_line_is_a_warning_only_when_a_character_has_gone_cold() {
+        let warm = coloured(|out| {
+            write_summary(
+                out,
+                &json!({ "summary": [], "cache_health": [{ "character": "ada", "state": "warm" }] }),
+            );
+        });
+        assert!(warm.contains(&painted(Tone::Good, "ada warm")), "{warm:?}");
+        let cold = coloured(|out| {
+            write_summary(
+                out,
+                &json!({ "summary": [], "cache_health": [{ "character": "ada", "state": "cold" }] }),
+            );
+        });
+        assert!(cold.contains(&painted(Tone::Warn, "ada cold")), "{cold:?}");
+    }
+
+    #[test]
+    fn a_subscription_in_grace_is_a_warning() {
+        let state = |state: &str| {
+            coloured(|out| {
+                write_summary(
+                    out,
+                    &json!({ "summary": [], "nanogpt_subscription": { "state": state } }),
+                );
+            })
+        };
+        assert!(
+            state("active").contains(&painted(Tone::Good, "active")),
+            "{:?}",
+            state("active")
+        );
+        assert!(
+            state("grace").contains(&painted(Tone::Warn, "grace")),
+            "{:?}",
+            state("grace")
+        );
+    }
+
+    #[test]
+    fn usage_by_a_dimension_heads_the_table_with_it() {
+        let data = json!({
+            "dimension": "api_key", "period": "30d",
+            "summary": [spend("anthropic", "work", 2, 0.25)],
+        });
+        assert_eq!(
+            shown(|out| write_breakdown(out, &data)),
+            [
+                "\u{2500}\u{2500} usage by api key \u{00b7} 30d",
+                "API KEY CALLS IN OUT CACHE R CACHE W COST",
+                "anthropic/work 2 1.5K 300 \u{2014} 1.0M $0.25",
+                "total 2 1.5K 300 \u{2014} 1.0M $0.25",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_budget_shows_how_much_of_its_limit_and_its_pace_is_spent() {
+        let budget = json!({
+            "name": "beats", "period": "month", "current_cost": 1.0, "cost_limit": 4.0, "action": "warn", "reset_at": "the 1st",
+            "pace": { "period": "week", "current_cost": 0.5, "allowance": 1.0, "base_allowance": 0.8, "rollover": 0.3, "debt_adjustment": -0.1 },
+        });
+        assert_eq!(
+            budgets_shown(&json!({ "budgets": [budget] })).get(1..),
+            Some(
+                &[
+                    "beats warns at limit \u{00b7} resets the 1st".to_owned(),
+                    format!(
+                        "month {}{} $1.00 / $4.00 25%",
+                        "\u{2588}".repeat(5),
+                        "\u{2591}".repeat(15)
+                    ),
+                    format!(
+                        "week {}{} $0.50 / $1.00 50%",
+                        "\u{2588}".repeat(10),
+                        "\u{2591}".repeat(10)
+                    ),
+                    "allowance $0.80 + $0.30 rollover - $0.10 debt".to_owned(),
+                ][..]
+            )
+        );
+    }
+
+    fn account(name: &str, state: &str, more: &Value) -> Value {
+        let mut base = json!({
+            "name": name, "in_use": false, "state": state, "detail": "", "email": null, "subscription_type": null,
+            "windows": [], "login_command": "",
+        });
+        if let (Some(fields), Some(extra)) = (base.as_object_mut(), more.as_object()) {
+            for (key, value) in extra {
+                let _set = fields.insert(key.clone(), value.clone());
+            }
+        }
+        base
+    }
+
+    fn accounts() -> Value {
+        json!({ "summary": [], "claude_plan_limits": {
+            "account": "max",
+            "accounts": [
+                account("max", "ok", &json!({
+                    "in_use": true, "email": "ada@example.com", "subscription_type": "max",
+                    "windows": [{ "window": "five_hour", "percent_used": 0.5, "resets_at": "soon" }],
+                })),
+                account("pro", "limited", &json!({ "detail": "weekly window", "subscription_type": "pro", "login_command": "claude login --pro" })),
+                account("old", "out", &json!({ "detail": "signed out" })),
+                account("new", "unknown", &json!({ "detail": "not checked" })),
+            ],
+            "windows": [{ "window": "seven_day", "over_limit": true, "limit_at": 0.9, "action": "block" }],
+        } })
+    }
+
+    #[test]
+    fn each_claude_account_says_whether_it_has_room_with_its_windows_and_how_to_sign_in() {
+        assert_eq!(
+            shown(|out| write_summary(out, &accounts())).get(2..),
+            Some(
+                &[
+                    String::new(),
+                    "Claude accounts using max".to_owned(),
+                    "* max has room ada@example.com".to_owned(),
+                    format!(
+                        "5-hour {}{} resets soon 50%",
+                        "\u{2588}".repeat(10),
+                        "\u{2591}".repeat(10)
+                    ),
+                    "pro at a limit: weekly window".to_owned(),
+                    "sign in with: claude login --pro".to_owned(),
+                    "old signed out".to_owned(),
+                    "new not checked".to_owned(),
+                    "weekly is past its 90% limit and blocks Claude calls".to_owned(),
+                ][..]
+            )
+        );
+    }
+
+    #[test]
+    fn a_claude_account_is_coloured_by_whether_it_has_room() {
+        let shown = coloured(|out| write_summary(out, &accounts()));
+        for (tone, standing) in [
+            (Tone::Good, "has room"),
+            (Tone::Warn, "at a limit: weekly window"),
+            (Tone::Bad, "signed out"),
+            (Tone::Muted, "not checked"),
+        ] {
+            assert!(
+                shown.contains(&painted(tone, standing)),
+                "{standing} in {shown:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_claude_plan_without_accounts_shows_its_windows() {
+        let data = json!({ "summary": [], "claude_plan_limits": {
+            "subscription_type": "",
+            "windows": [
+                { "window": "five_hour", "percent_used": 0.25, "resets_at": null, "over_limit": false },
+                { "window": "seven_day", "percent_used": 0.75, "resets_at": "friday", "over_limit": false },
+            ],
+        } });
+        assert_eq!(
+            shown(|out| write_summary(out, &data)).get(2..),
+            Some(
+                &[
+                    String::new(),
+                    "Claude plan subscription".to_owned(),
+                    format!(
+                        "5-hour {}{} 25%",
+                        "\u{2588}".repeat(5),
+                        "\u{2591}".repeat(15)
+                    ),
+                    format!(
+                        "weekly {}{} resets friday 75%",
+                        "\u{2588}".repeat(15),
+                        "\u{2591}".repeat(5)
+                    ),
+                ][..]
+            )
+        );
+    }
+
+    #[test]
+    fn a_login_s_windows_say_when_they_reset_and_what_limit_was_set_on_them() {
+        let windows = [
+            json!({ "label": "5-hour", "percent_used": 0.85, "resets_at": "soon", "limit": 0.8, "limit_set": true, "at_limit": true }),
+            json!({ "label": "weekly", "percent_used": 0.2, "resets_at": null, "limit": 0.0, "limit_set": false, "at_limit": false }),
+        ];
+        assert_eq!(
+            shown(|out| write_login_windows(out, &windows)),
+            [
+                format!(
+                    "5-hour {}{} resets soon \u{00b7} limit 80%, reached 85%",
+                    "\u{2588}".repeat(17),
+                    "\u{2591}".repeat(3)
+                ),
+                format!(
+                    "weekly {}{} 20%",
+                    "\u{2588}".repeat(4),
+                    "\u{2591}".repeat(16)
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_cache_view_shows_coverage_each_character_s_keepalive_and_the_anomalies() {
+        let data = json!({
+            "period": "7d",
+            "cache_coverage": [{ "state": "hit", "reason": "warm_cache", "calls": 4, "cache_read_tokens": 12_000, "cache_write_tokens": 0 }],
+            "cache_health": [{ "character": "ada", "state": "warm", "streak": 3 }, { "character": "bo", "state": "cold", "streak": 0 }],
+            "anomaly_count_7d": 2,
+        });
+        assert_eq!(
+            shown(|out| write_cache(out, &data)),
+            [
+                "\u{2500}\u{2500} cache \u{00b7} 7d",
+                "SERVED WHY CALLS READ WRITE",
+                "hit warm cache 4 12.0K \u{2014}",
+                "",
+                "keepalive, per character",
+                "ada warm \u{00b7} 3 in a row",
+                "bo cold",
+                "",
+                "2 anomalies in the last 7d",
+            ]
+        );
+        assert_eq!(
+            shown(|out| write_cache(
+                out,
+                &json!({ "cache_coverage": [], "cache_health": [], "anomaly_count_7d": 0 })
+            )),
+            ["\u{2500}\u{2500} cache", "(no calls in this period)"]
+        );
+        let tones = coloured(|out| write_cache(out, &data));
+        assert!(
+            tones.contains(&painted(Tone::Good, "warm \u{00b7} 3 in a row"))
+                && tones.contains(&painted(Tone::Warn, "cold")),
+            "{tones:?}"
+        );
+    }
+
+    #[test]
+    fn the_anomalies_view_lists_each_one_or_says_there_are_none() {
+        let data = json!({ "period": "7d", "anomalies": [{
+            "ts": "yesterday", "character": "ada", "model": "opus", "anomaly": "cache_miss", "cache_read_tokens": 0, "cache_write_tokens": 9000,
+        }] });
+        assert_eq!(
+            shown(|out| write_anomalies(out, &data)),
+            [
+                "\u{2500}\u{2500} cache anomalies \u{00b7} 7d",
+                "WHEN CHARACTER MODEL ANOMALY READ WRITE",
+                "yesterday ada opus cache miss \u{2014} 9.0K",
+            ]
+        );
+        assert_eq!(
+            shown(|out| write_anomalies(out, &json!({ "anomalies": [] }))),
+            [
+                "\u{2500}\u{2500} cache anomalies",
+                "(no anomalies in this period)"
+            ]
+        );
+    }
+
+    #[test]
+    fn provider_limits_show_what_is_left_of_each_limit_the_provider_reported() {
+        let data = json!({ "rate_limits": [{
+            "host": "api.anthropic.com", "resets_at": "soon",
+            "requests_remaining": 40, "requests_limit": 50,
+            "input_tokens_remaining": 0, "input_tokens_limit": 0,
+            "output_tokens_remaining": 1000, "output_tokens_limit": 8000,
+        }] });
+        assert_eq!(
+            shown(|out| write_limits(out, &data)),
+            [
+                "\u{2500}\u{2500} provider limits",
+                "api.anthropic.com resets soon",
+                "requests 40 left of 50",
+                "output 1.0K left of 8.0K",
+                "",
+            ]
+        );
+        assert_eq!(
+            shown(|out| write_limits(out, &json!({ "rate_limits": [] }))),
+            [
+                "\u{2500}\u{2500} provider limits",
+                "(no provider has reported a rate limit yet)"
+            ]
+        );
     }
 }

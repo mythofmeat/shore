@@ -301,3 +301,99 @@ fn model_setting_names_each_role_the_flag_that_targets_it_and_what_it_was_tuned_
         [(Some("model_settings"), Some(&json!({ "overview": true })))]
     );
 }
+
+fn words(output: &std::process::Output) -> Vec<String> {
+    assert!(output.status.success(), "{output:?}");
+    printed(output)
+        .lines()
+        .map(|line| {
+            line.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .trim_end_matches('\u{2500}')
+                .trim_end()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn config_shows_what_differs_from_the_defaults() {
+    let (output, frames) = asked(
+        json!({ "config": { "name": "ada", "retries": 3 }, "defaults": { "retries": 3 } }),
+        &["config"],
+    );
+    assert_eq!(
+        words(&output),
+        [
+            "\u{2500}\u{2500} config",
+            "name ada",
+            "showing what differs from defaults \u{00b7} -a for everything",
+        ]
+    );
+    assert_eq!(sent(&frames), [(Some("config"), Some(&json!({})))]);
+}
+
+#[test]
+fn config_check_says_where_the_models_come_from() {
+    let (output, frames) = asked(
+        json!({
+            "valid": true, "warnings": [], "info": [], "config_dir": "/cfg", "data_dir": "/data", "cache_dir": "/cache",
+            "chat_models": 0, "providers": 2,
+        }),
+        &["config", "--check"],
+    );
+    assert_eq!(
+        words(&output),
+        [
+            "\u{2500}\u{2500} config check",
+            "config dir /cfg",
+            "data dir /data",
+            "models from 2 provider(s) by discovery",
+            "",
+            "no problems found",
+        ]
+    );
+    assert_eq!(sent(&frames), [(Some("config_check"), Some(&json!({})))]);
+}
+
+#[test]
+fn config_keys_lists_the_settable_keys_matching_the_filter() {
+    let entry = |key: &str| json!({ "key": key, "kind": "string", "type": "string", "settable": true, "optional": true, "restart_required": false, "secret": false, "values": [] });
+    let (output, frames) = asked(
+        json!({
+            "schema": [entry("chat.model"), entry("web.host")],
+            "sources": { "chat_models": [], "tools": [], "subagents": [], "characters": [], "providers": [] },
+        }),
+        &["config", "keys", "chat"],
+    );
+    assert_eq!(
+        words(&output).get(..2),
+        Some(
+            &[
+                "\u{2500}\u{2500} config keys \u{00b7} chat".to_owned(),
+                "chat.model string".to_owned(),
+            ][..]
+        )
+    );
+    assert_eq!(sent(&frames), [(Some("config_schema"), Some(&json!({})))]);
+}
+
+#[test]
+fn config_reload_names_the_changes_that_wait_for_a_daemon_restart() {
+    let reload = |restart: &serde_json::Value| {
+        asked(
+            json!({ "applied": true, "config_path": "/config/config.toml", "character": "ada", "changed_prompt_files": [], "restart_required": restart }),
+            &["config", "reload"],
+        )
+        .0
+    };
+    assert_eq!(
+        printed(&reload(&json!(["web.port", "web.host"]))),
+        "Configuration reloaded from /config/config.toml\nRestart shore-daemon to apply startup-owned changes: web.port, web.host"
+    );
+    assert_eq!(
+        printed(&reload(&json!([]))),
+        "Configuration reloaded from /config/config.toml"
+    );
+}

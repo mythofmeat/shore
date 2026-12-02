@@ -280,3 +280,84 @@ fn a_thread_given_its_own_model_says_so_and_a_character_switch_under_it_says_the
         "{said:?}"
     );
 }
+
+#[test]
+fn a_keepalive_ping_says_whether_it_read_the_cache_and_where_it_was_sent_from() {
+    let (output, frames) = asked(
+        json!({
+            "status": "warm", "character": "ada", "source": "cached_last_request", "input_tokens": 12,
+            "cache_read_tokens": 5000, "cache_creation_tokens": 0, "note": "the next ping is in 4m",
+        }),
+        &["debug", "keepalive-ping"],
+    );
+    assert_eq!(
+        lines(&output),
+        [
+            "Ping for ada: warm \u{2014} read 5000 cached tokens.",
+            "Sent from: cached_last_request",
+            "the next ping is in 4m",
+        ]
+    );
+    assert_eq!(
+        sent(&frames),
+        [(Some("keepalive_ping_now"), Some(&json!({})))]
+    );
+}
+
+#[test]
+fn a_tool_run_by_hand_shows_how_it_went_and_what_it_returned() {
+    let (output, frames) = asked(
+        json!({
+            "tool": "read", "character": "ada", "kind": "builtin", "enabled": true, "input": { "path": "notes.md" },
+            "ok": true, "rejected": false, "duration_ms": 3, "output": "the lamp", "truncated": false,
+            "result_chars": 8, "raw": null, "calls": [],
+        }),
+        &["debug", "tool", "read", "path=notes.md"],
+    );
+    let shown = lines(&output);
+    assert!(
+        shown
+            .first()
+            .is_some_and(|line| line.starts_with("\u{2500}\u{2500} read \u{2500}")),
+        "{shown:?}"
+    );
+    assert_eq!(
+        shown.get(1..),
+        Some(
+            &[
+                "ok in 3ms \u{2022} 8 chars".to_owned(),
+                "the lamp".to_owned()
+            ][..]
+        )
+    );
+    assert_eq!(
+        sent(&frames),
+        [(
+            Some("run_tool"),
+            Some(
+                &json!({ "tool": "read", "input": {}, "pairs": { "path": "notes.md" }, "raw": false, "describe": false })
+            )
+        )]
+    );
+    let (described, _described_frames) = asked(
+        json!({
+            "mode": "tool_definition", "tool": "read", "kind": "builtin", "enabled": true,
+            "description": "Read a file.", "input_schema": { "type": "object" },
+        }),
+        &["debug", "tool", "read", "--describe"],
+    );
+    let definition = lines(&described);
+    let [heading, description, schema, open, field, close] = definition.as_slice() else {
+        panic!("{definition:?}")
+    };
+    assert!(
+        heading.starts_with("\u{2500}\u{2500} read (builtin) \u{2500}"),
+        "{heading}"
+    );
+    assert_eq!(description, "Read a file.");
+    assert!(
+        schema.starts_with("\u{2500}\u{2500} input schema \u{2500}"),
+        "{schema}"
+    );
+    assert_eq!([open, field, close], ["{", "\"type\": \"object\"", "}"]);
+}

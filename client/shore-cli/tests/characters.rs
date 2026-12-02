@@ -68,3 +68,19 @@ fn deleting_a_character_without_a_terminal_to_confirm_on_asks_for_yes_and_delete
     assert!(printed(&output).is_empty(), "{output:?}");
     assert_eq!(sent(&frames), []);
 }
+
+#[test]
+fn the_character_list_names_every_character() {
+    let (output, frames) = asked(
+        json!({ "characters": [{ "name": "ada" }, { "name": "bo" }] }),
+        &["character"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let shown: Vec<String> = printed(&output)
+        .lines()
+        .skip(1)
+        .map(|line| line.trim().to_owned())
+        .collect();
+    assert_eq!(shown, ["ada", "bo"]);
+    assert_eq!(sent(&frames), [(Some("list_characters"), Some(&json!({})))]);
+}
