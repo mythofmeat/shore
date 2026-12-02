@@ -28,11 +28,17 @@ function provider(): SidecarProvider {
 
 type Dispatch = (name: string, args?: unknown, session?: Partial<SessionMeta>) => Promise<ServerMessage>;
 
+function daemonEnv(runtime: ShoreRuntime): Record<string, string> {
+  const { config, data, cache, runtime: running } = runtime.config.dirs;
+  return { [KEY_ENV]: "fixture-key", SHORE_CONFIG_DIR: config, SHORE_DATA_DIR: data, SHORE_CACHE_DIR: cache, SHORE_RUNTIME_DIR: running };
+}
+
 async function world(run: (dispatch: Dispatch, runtime: ShoreRuntime) => Promise<void>, commands: Partial<CommandDeps> = {}, wiring: { router?: SessionRouter; handshake?: HandshakeProvider } = {}): Promise<void> {
   await afterFirstChat({ name: "command-paths", keyEnv: KEY_ENV, provider: provider(), tools: ["read"] }, async ({ runtime }) => {
     const built = buildCommandPathDeps({
       runtime, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), router: wiring.router ?? new SessionRouter(),
-      handshake: wiring.handshake ?? DEFAULT_HANDSHAKE, providers: runtime.providers, env: { [KEY_ENV]: "fixture-key" },
+      handshake: wiring.handshake ?? DEFAULT_HANDSHAKE, providers: runtime.providers,
+      env: daemonEnv(runtime),
     });
     const deps = { ...built, commands: { ...built.commands, ...commands } };
     const dispatch: Dispatch = async (name, args = {}, session = {}) => await dispatchCommand(deps, { name, args }, {
@@ -127,7 +133,7 @@ test("a result that breaks its operation's contract is refused, with a character
 });
 
 test("an archive command is handed its device as owner and the session's archive limits, and a command without a character the daemon's environment", async () => {
-  await world(async (dispatch) => {
+  await world(async (dispatch, runtime) => {
     const handed: CommandOperationContext[] = [];
     const running = spyOn(registry, "runRegisteredOperation").mockImplementation((_name, context) => { handed.push(context); throw new Error("stop here"); });
     try {
@@ -136,7 +142,7 @@ test("an archive command is handed its device as owner and the session's archive
       await dispatch("list_providers", {}, { selectedCharacter: null });
     } finally { running.mockRestore(); }
     expect(handed.slice(0, 2).map((context) => [context.deps.archive?.owner, context.deps.archive?.limits])).toEqual([["device-1", { bytes: 5, entries: 2 }], ["session-1", undefined]]);
-    expect(handed.at(-1)?.session.env).toEqual({ [KEY_ENV]: "fixture-key" });
+    expect(handed.at(-1)?.session.env).toEqual(daemonEnv(runtime));
   });
 });
 
