@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { CallStore, ZERO_USAGE } from "../src/call_store.ts";
@@ -277,6 +277,97 @@ describe("one character's slice of the database", () => {
     expect(rows(databasePath(target.data), "SELECT character, call_type FROM call_attempts ORDER BY character")).toEqual([["ada", "wake"], ["bea", "chat"]]);
     expect(rows(databasePath(target.data), "SELECT character, kind FROM events ORDER BY character")).toEqual([["ada", "wake"], ["bea", "test"]]);
     expect(rows(databasePath(target.data), "SELECT character, source, call_type FROM capture_transcripts")).toEqual([["ada", "wake", "wake"]]);
+  });
+
+  function edited(archive: string, name: string, sql: string, ...values: (string | number | Uint8Array)[]): string {
+    const copy = join(dirname(archive), `${name}.db`);
+    copyFileSync(archive, copy);
+    const db = new Database(copy);
+    try {
+      db.query(sql).run(...values);
+    } finally {
+      db.close();
+    }
+    return copy;
+  }
+
+  function importer(): ReturnType<typeof dirs> {
+    const target = dirs();
+    initializeDatabase(target.data);
+    seed(target.data, "bea");
+    return target;
+  }
+
+  test("an import points each attempt at its own call and each HTTP exchange at its own payloads, though the destination numbers them differently", () => {
+    const source = seeded();
+    const captures = CallStore.open(databasePath(source.data));
+    captures.recordHttpCall({ call_id: "ada-call", seq: 0, ts: new Date(NOW), character: "ada", method: "POST", url: "https://api.example/v1/messages", request_headers: [], request_body: new TextEncoder().encode("ada asked"), response_headers: [], response_body: new TextEncoder().encode("ada was answered") });
+    captures.close();
+    const archive = join(source.root, "linked.db");
+    exportUnifiedDatabase(databasePath(source.data), "ada", archive);
+    const linked = edited(archive, "linked-attempt", "INSERT INTO call_attempts (id, started_at, status, character, provider, model, call_type, call_id) SELECT 'attempt-done', ?1, 'done', 'ada', 'openai', 'gpt-test', 'chat', id FROM calls", NOW);
+    const target = importer();
+    const busier = CallStore.open(databasePath(target.data));
+    busier.recordCall({ call_id: "bea-again", ts: new Date(NOW), character: "bea", usage: ZERO_USAGE, request_body: JSON.stringify({ content: "bea asks again" }) });
+    busier.close();
+
+    importUnifiedDatabase(databasePath(target.data), linked, "ada");
+
+    expect(rows(databasePath(target.data), "SELECT a.id, c.character FROM call_attempts a JOIN calls c ON c.id = a.call_id")).toEqual([["attempt-done", "ada"]]);
+    const imported = CallStore.open(databasePath(target.data));
+    try {
+      expect(imported.httpCallsFor("ada-call").map((exchange) => [exchange.request_body, exchange.response_body])).toEqual([["ada asked", "ada was answered"]]);
+    } finally {
+      imported.close();
+    }
+  });
+
+  test("an import keeps the archive's history revision, or the destination's when it already counts a higher one for the character", () => {
+    const { archive } = exported("revision");
+    const counted = edited(archive, "counted", "INSERT OR REPLACE INTO history_archive_revision (character, revision) VALUES ('ada', 100)");
+    const fresh = importer();
+    importUnifiedDatabase(databasePath(fresh.data), counted, "ada");
+    expect(rows(databasePath(fresh.data), "SELECT revision FROM history_archive_revision WHERE character = 'ada'")).toEqual([100]);
+
+    const ahead = importer();
+    withStorage(ahead.data, (db) => db.run("INSERT INTO history_archive_revision (character, revision) VALUES ('ada', 1000)"));
+    importUnifiedDatabase(databasePath(ahead.data), counted, "ada");
+    expect(Number(rows(databasePath(ahead.data), "SELECT revision FROM history_archive_revision WHERE character = 'ada'")[0])).toBeGreaterThanOrEqual(1000);
+  });
+
+  test("an import passes over a reply attempt the destination already holds the same, and refuses one it holds differently", () => {
+    const { archive } = exported("attempts");
+    const attempted = edited(archive, "attempted", "INSERT INTO reply_attempts (character, thread, attempt, asked, replaces, created_at) VALUES ('ada', 'main', 'a1', 'first', NULL, ?1)", NOW);
+    const holding = (asked: string) => {
+      const target = importer();
+      withStorage(target.data, (db) => db.query("INSERT INTO reply_attempts (character, thread, attempt, asked, replaces, created_at) VALUES ('ada', 'main', 'a1', ?1, NULL, ?2)").run(asked, NOW));
+      return databasePath(target.data);
+    };
+
+    const same = holding("first");
+    importUnifiedDatabase(same, attempted, "ada");
+    expect(rows(same, "SELECT asked FROM reply_attempts")).toEqual(["first"]);
+    expect(() => importUnifiedDatabase(holding("reroll"), attempted, "ada")).toThrow("Conflicting archive row in reply_attempts");
+  });
+
+  test("an import refuses rows that point at nothing, naming the history one before the ledger one", () => {
+    const { archive } = exported("orphaned");
+    const orphanedCall = edited(archive, "orphaned-call", "INSERT INTO call_attempts (id, started_at, status, character, provider, model, call_type, call_id) VALUES ('lost', ?1, 'done', 'ada', 'openai', 'gpt-test', 'chat', 999)", NOW);
+    expect(() => importUnifiedDatabase(databasePath(importer().data), orphanedCall, "ada")).toThrow("Orphaned archive reference: call_attempts.call_id");
+
+    const orphanedBoth = edited(orphanedCall, "orphaned-both", "UPDATE history_alternatives SET message_id = 999");
+    expect(() => importUnifiedDatabase(databasePath(importer().data), orphanedBoth, "ada")).toThrow("Orphaned archive reference: history_alternatives.message_id");
+  });
+
+  test("an import moves media paths in a character's lines between the two folders, leaving lines without them alone", () => {
+    const { source, archive } = exported("lines");
+    const pointing = edited(archive, "pointing-lines", "UPDATE state_lines SET content = ?1 WHERE path LIKE '%log.jsonl'", pack(JSON.stringify({ picture: `${source.data}/media/ada/a.png` })));
+    const target = importer();
+
+    importUnifiedDatabase(databasePath(target.data), pointing, "ada", source.data, target.data);
+
+    expect(readDurable(join(target.data, "ada", "log.jsonl"))).toBe(JSON.stringify({ picture: `${target.data}/media/ada/a.png` }));
+    expect(readDurable(join(target.data, "ada", "notes.json"))).toBe('{"for":"ada"}');
   });
 
   test("removing a character takes its rows, alternatives, blobs and attempts, keeps the others', leaves nothing open, and works on a database the history store made alone", () => {
