@@ -257,4 +257,13 @@ describe("after choosing a thread's model", () => {
     expect(await afterCommand("thread_model", { name: "side" }, data, ctx)).toEqual({ ...data, invalidated: { cached_request: true } });
     expect(refreshed).toEqual([["ada", "model_change", "side"]]);
   });
+
+  test("an effort for the thread being talked in rebuilds the cached request as a setting change, and for another thread leaves it alone", async () => {
+    const { ctx, router, refreshed } = world();
+    router.setSelectedThread(1, "side");
+    const data = { character: "ada" };
+    expect(await afterCommand("thread_effort", { name: "main", effort: "high" }, data, ctx)).toBe(data);
+    expect(await afterCommand("thread_effort", { name: "side", effort: "high" }, data, ctx)).toEqual({ ...data, invalidated: { cached_request: true } });
+    expect(refreshed).toEqual([["ada", "model_setting_change", "side"]]);
+  });
 });

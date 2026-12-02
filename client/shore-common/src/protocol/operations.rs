@@ -2726,6 +2726,13 @@ wire_types! {
     }
 
     #[serde(deny_unknown_fields)]
+    pub struct ThreadEffortArgs {
+        pub name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub effort: Option<String>,
+    }
+
+    #[serde(deny_unknown_fields)]
     pub struct MarkThreadReadArgs {
         pub name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2820,6 +2827,9 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         pub chat_model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub reasoning_effort: Option<String>,
         pub compaction: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -3084,6 +3094,7 @@ operations! {
     MoveThreadFolder: "thread_folder_move" (ThreadFolderMoveArgs) => ThreadListing,
     SortThreadFolder: "thread_folder_sort" (ThreadFolderSortArgs) => ThreadListing,
     PinThreadModel: "thread_model" (ThreadModelArgs) => ThreadListing,
+    SetThreadEffort: "thread_effort" (ThreadEffortArgs) => ThreadListing,
     MarkThreadRead: "mark_thread_read" (MarkThreadReadArgs) => ThreadUnread,
 }
 

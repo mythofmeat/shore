@@ -17,6 +17,7 @@ import {
   loadPreferences,
   pinnedModel,
   removeFavorite,
+  resolveActiveModelAndOverlay,
   resolveBackgroundSampler,
   resolveBackgroundScopes,
   resolveChatModelForCharacter,
@@ -29,9 +30,11 @@ import {
   savedModelForCharacter,
   savePreferences,
   serializePreferences,
+  threadSampler,
   type FindEffectiveModel,
   type LoadedConfigView,
   type ModelPreferences,
+  type ThreadChoice,
 } from "../src/config/preferences.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { shoreLog } from "../src/log.ts";
@@ -277,6 +280,28 @@ describe("the settings a model runs with", () => {
     ]);
   });
 
+  test("for a thread put the thread's own effort over the character's, say so, leave it out quietly when the model doesn't offer it, and give way to a wake's own", async () => {
+    const agent = model("claude_agent:claude-opus-4-6");
+    const none = emptyPreferences();
+    const character = await preferences('[models."claude_agent:claude-opus-4-6"]\nreasoning_effort = "low"\n');
+    const waking = await preferences('[models."claude_agent:claude-opus-4-6"]\nreasoning_effort = "low"\n\n[background.wake]\nreasoning_effort = "medium"\n');
+    const high = threadSampler({ model: "claude_agent:claude-opus-4-6", effort: "high" }, agent);
+    const run = (thread?: Parameters<typeof resolveSamplerSettings>[5]) => [
+      resolveSamplerSettings(none, character, "claude_agent", "claude-opus-4-6", agent, thread).reasoningEffort,
+      resolveSamplerScopes(none, character, "claude_agent", "claude-opus-4-6", agent, thread).reasoningEffort,
+    ];
+    expect(quietly(() => [
+      [high, threadSampler({ effort: "turbo" }, agent), threadSampler({ model: "claude_agent:claude-opus-4-6" }, agent), threadSampler(undefined, agent)],
+      run(high), run(threadSampler({ effort: "turbo" }, agent)), run(),
+      resolveBackgroundSampler(none, character, "wake", "claude_agent", "claude-opus-4-6", agent, high).reasoningEffort,
+      resolveBackgroundSampler(none, waking, "wake", "claude_agent", "claude-opus-4-6", agent, high).reasoningEffort,
+      resolveBackgroundSampler(none, character, "wake", "claude_agent", "claude-opus-4-6", agent).reasoningEffort,
+    ])).toEqual([
+      [[{ reasoningEffort: "high" }, {}, {}, {}], ["high", "thread"], ["low", "character_model"], ["low", "character_model"], "high", "medium", "low"],
+      [],
+    ]);
+  });
+
   test("laid over a model may change its sdk to one that exists, and can't move a NanoGPT model onto the native Gemini API", () => {
     const gpt = model("openai:gpt-x");
     expect(quietly(() => [applySamplerOverlay(gpt, { sdk: "anthropic" }).sdk, applySamplerOverlay(gpt, { sdk: "pigeon" }).sdk, applySamplerOverlay(gpt, { temperature: 0.2 }).sdk])).toEqual([
@@ -293,6 +318,8 @@ describe("the settings a model runs with", () => {
     const gpt = model("openai:gpt-x");
     await prefer(view, "global", "[background.wake]\ntemperature = 0.9\n\n[subagents.scout]\ntemperature = 0.7\n");
     expect([applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt).temperature, resolveSubagentModelSettings(view.dirs.data, CHARACTER, "scout", gpt).temperature]).toEqual([0.9, 0.7]);
+    await prefer(view, "character", '[models."openai:gpt-x"]\nreasoning_effort = "low"\n');
+    expect([applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt).reasoningEffort, applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt, { reasoningEffort: "high" }).reasoningEffort]).toEqual(["low", "high"]);
     await prefer(view, "character", "x = [\n");
     const [kept, said] = quietly(() => [applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt), resolveSubagentModelSettings(view.dirs.data, CHARACTER, "scout", gpt)]);
     expect([kept[0] === gpt, kept[1] === gpt]).toEqual([true, true]);
@@ -323,6 +350,23 @@ describe("the model a character runs", () => {
     const hidden = await configured([...HIDDEN, "[chat]", 'model = "relay:m"']);
     const first = await configured(HIDDEN);
     expect([resolveChatModelForCharacter(hidden, CHARACTER, find)?.qualifiedName, resolveChatModelForCharacter(first, CHARACTER, find)?.qualifiedName]).toEqual(["relay:m", "anthropic:claude-x"]);
+  });
+
+  test("in a thread is the thread's own model, with the thread's own effort over the character's", async () => {
+    const view = await configured([...HIDDEN, "[chat]", 'model = "anthropic:claude-x"']);
+    await prefer(view, "character", '[models."anthropic:claude-x"]\nreasoning_effort = "low"\n\n[models."relay:m"]\nreasoning_effort = "medium"\n');
+    const chat = (thread?: ThreadChoice) => {
+      const resolved = resolveChatModelForCharacter(view, CHARACTER, find, thread);
+      return [resolved?.qualifiedName, resolved?.reasoningEffort];
+    };
+    const active = (thread?: ThreadChoice) => {
+      const { model: resolved, overlay } = resolveActiveModelAndOverlay(view, CHARACTER, find, thread);
+      return [resolved?.qualifiedName, overlay.reasoningEffort];
+    };
+    expect([chat(), chat({ effort: "high" }), chat({ model: "relay:m" }), chat({ model: "relay:m", effort: "max" }), active(), active({ effort: "high" }), active({ model: "relay:m", effort: "max" })]).toEqual([
+      ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "medium"], ["relay:m", "max"],
+      ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "max"],
+    ]);
   });
 
   test("for a sub-agent is the one asked for, even when ignore_models hides it, and none for no character when none is asked for", async () => {

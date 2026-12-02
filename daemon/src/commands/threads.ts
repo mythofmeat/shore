@@ -67,6 +67,12 @@ export interface ThreadRegistry {
     model: string | undefined,
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
+  setThreadEffort(
+    character: string,
+    id: string,
+    effort: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<ThreadsIndex>;
   setThreadPurpose(
     character: string,
     id: string,
@@ -376,6 +382,16 @@ export async function threadFolderSort(ctx: ThreadContext, args: Args): Promise<
   const name = requiredId(args);
   const byActivity = requiredFlag(args, "by_activity");
   return await changeLayout(ctx, (index) => setFolderSort(index, ctx.character, name, byActivity));
+}
+
+export async function threadEffort(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
+  const id = requiredId(args);
+  const effort = optionalText(args["effort"], "effort");
+  try {
+    return listing(ctx, await ctx.registry.setThreadEffort(ctx.character, id, effort, ctx.signal));
+  } catch (e) {
+    throw threadCommandError(e);
+  }
 }
 
 export async function threadModel(ctx: ThreadContext, args: Args): Promise<ThreadListing> {

@@ -38,6 +38,7 @@ import {
   setThreadCompaction,
   setThreadLocked,
   setThreadModel,
+  setThreadEffort,
   setThreadLater,
   setThreadOnHold,
   unarchiveThread,
@@ -447,6 +448,23 @@ export class CharacterRegistry {
         this.#remember(
           name,
           await setThreadModel(this.#dataDir, name, id, model, new Date().toISOString()),
+        ),
+      signal,
+    );
+  }
+
+  async setThreadEffort(
+    name: string,
+    id: string,
+    effort: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(
+      name,
+      async () =>
+        this.#remember(
+          name,
+          await setThreadEffort(this.#dataDir, name, id, effort, new Date().toISOString()),
         ),
       signal,
     );

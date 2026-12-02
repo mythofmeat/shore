@@ -69,7 +69,7 @@ describe("forking a thread", () => {
     }
     const one = await forkThread(root, "ada", "main", "spin", { now: () => NOW, turns: 1 });
     expect(one.fork.turn_count).toBe(1);
-    expect(Object.hasOwn(one.child, "chat_model")).toBe(false);
+    expect([Object.hasOwn(one.child, "chat_model"), Object.hasOwn(one.child, "reasoning_effort")]).toEqual([false, false]);
   });
 
   test("a fork needs the character's threads and its source, and a name no thread has", async () => {
@@ -104,12 +104,12 @@ describe("forking a thread", () => {
     expect(await threadIds(root)).toEqual(["main", "side"]);
   });
 
-  test("the child takes the source's prompt snapshot, chat model and compaction setting, and records where it came from", async () => {
+  test("the child takes the source's prompt snapshot, chat model, reasoning effort and compaction setting, and records where it came from", async () => {
     const root = await character({ main: ["q", "a"] });
     snapshot(root, "the soul the source saw");
     const index = await readThreadsIndex(root, "ada");
     if (index === undefined) throw new Error("no threads");
-    await writeThreadsIndex(root, "ada", { ...index, threads: index.threads.map((thread) => ({ ...thread, chat_model: "anthropic:claude-x" })) });
+    await writeThreadsIndex(root, "ada", { ...index, threads: index.threads.map((thread) => ({ ...thread, chat_model: "anthropic:claude-x", reasoning_effort: "high" })) });
     const result = await forkThread(root, "ada", "main", "spin", { now: () => NOW, newForkId: () => "fk_test" });
     expect(await loadActivePromptFile(characterDataDir(root, "ada"), "SOUL.md", "spin")).toBe("the soul the source saw");
     expect(result.child).toStrictEqual({
@@ -117,6 +117,7 @@ describe("forking a thread", () => {
       created_at: NOW,
       compaction: true,
       chat_model: "anthropic:claude-x",
+      reasoning_effort: "high",
       forked_from: { fork_id: "fk_test", source: "main", created_at: NOW, turns: 1 },
     });
     expect(forksOf(root)).toEqual(["spin"]);

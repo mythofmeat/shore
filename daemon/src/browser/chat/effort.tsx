@@ -37,6 +37,7 @@ export function EffortChip({ state }: { state: ChromeSnapshot }) {
     else toasts.show(settings.error, "error");
   }, [requested, available, settled, settings.error]);
   if (!available) return null;
+  const own = state.threads.find((item) => item.id === state.thread)?.reasoning_effort;
   const effective = detail.effective_sampler[EFFORT];
   const saved = typeof effective === "string" ? effective : undefined;
   const current = pending === null ? saved : pending.value ?? undefined;
@@ -45,16 +46,15 @@ export function EffortChip({ state }: { state: ChromeSnapshot }) {
     setPending({ value });
     void (async () => {
       try {
-        const result = await workspace.actions.run("set_model_setting", { key: EFFORT, scope: "character", value, name: detail.model });
-        if (result.warning !== undefined) toasts.show(result.warning, "error");
-        if (attempt === latest.current) await settings.reload();
+        await workspace.actions.run("thread_effort", { name: state.thread ?? "", effort: value });
+        if (attempt === latest.current) await Promise.all([workspace.refreshThreads(), settings.reload()]);
       } catch (error) { toasts.show(errorText(error), "error"); }
       finally { if (attempt === latest.current) setPending(null); }
     })();
   };
   const items: MenuItem[] = [
     ...entry.suggestions.map((level) => ({ label: level, ...(level === current ? { detail: "Current" } : {}), onSelect: () => choose(level) })),
-    ...(detail.saved_character?.[EFFORT] === undefined ? [] : ["separator" as const, { label: "Reset to default", onSelect: () => choose(null) }]),
+    ...(own === undefined ? [] : ["separator" as const, { label: "Reset to default", onSelect: () => choose(null) }]),
   ];
   return <Menu label="Reasoning effort" items={items} align="start" placement="above" openEvent={EFFORT_MENU_EVENT} defaultOpen={requested} triggerClassName={`effort-chip ${pending === null ? "" : "pending"}`}
     triggerLabel={`Reasoning effort: ${current ?? "model default"}${pending === null ? "" : ", saving"}. Change reasoning effort`}

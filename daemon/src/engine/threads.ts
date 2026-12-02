@@ -20,6 +20,7 @@ import { forgetThreadSessions } from "../llm/providers/agent_sessions.ts";
 import { archiveAndRetain } from "../memory/compaction/archive.ts";
 import { normalizeWorkspacePath, pathComponents, WORKSPACE_LINK } from "../tools/workspace_path.ts";
 import { Texts, type TextValues } from "../texts/texts.ts";
+import type { ThreadChoice } from "../config/preferences.ts";
 
 export const MAX_THREAD_ID_LENGTH = 64;
 
@@ -82,6 +83,7 @@ export interface ThreadRecord {
   created_at: string;
   created_by?: "character";
   chat_model?: string;
+  reasoning_effort?: string;
   compaction: boolean;
   locked?: true;
   on_hold?: true;
@@ -141,6 +143,20 @@ export function threadModelOf(
   thread: string,
 ): string | undefined {
   return records.find((t) => t.id === thread)?.chat_model;
+}
+
+export function threadChoiceOf(
+  records: readonly ThreadRecord[],
+  thread: string,
+): ThreadChoice {
+  return threadChoice(records.find((t) => t.id === thread));
+}
+
+export function threadChoice(record: ThreadRecord | undefined): ThreadChoice {
+  return {
+    ...(record?.chat_model === undefined ? {} : { model: record.chat_model }),
+    ...(record?.reasoning_effort === undefined ? {} : { effort: record.reasoning_effort }),
+  };
 }
 
 function isUserTurnLine(raw: unknown): boolean {
@@ -641,7 +657,7 @@ export async function setHomeThread(
   return next;
 }
 
-type ThreadSetting = "label" | "purpose" | "pins" | "chat_model" | "locked" | "on_hold" | "archived";
+type ThreadSetting = "label" | "purpose" | "pins" | "chat_model" | "reasoning_effort" | "locked" | "on_hold" | "archived";
 
 function requireNotArchived(record: ThreadRecord, character: string, doing: string): void {
   if (record.archived !== undefined) throw new ThreadError("archived", `thread ${JSON.stringify(record.id)} for ${character} is archived, so it can't ${doing}; unarchive it first`);
@@ -708,6 +724,16 @@ export async function setThreadModel(
   now: string,
 ): Promise<ThreadsIndex> {
   return await setThreadField(data, character, id, "chat_model", model, now);
+}
+
+export async function setThreadEffort(
+  data: string,
+  character: string,
+  id: string,
+  effort: string | undefined,
+  now: string,
+): Promise<ThreadsIndex> {
+  return await setThreadField(data, character, id, "reasoning_effort", effort, now);
 }
 
 export async function setThreadLocked(
@@ -798,9 +824,17 @@ export async function threadChatModel(
   character: string,
   thread?: string,
 ): Promise<string | undefined> {
+  return (await threadChatChoice(data, character, thread)).model;
+}
+
+export async function threadChatChoice(
+  data: string,
+  character: string,
+  thread?: string,
+): Promise<ThreadChoice> {
   const index = await readThreadsIndex(data, character);
-  if (index === undefined) return undefined;
-  return threadRecord(index, thread ?? homeThread(index))?.chat_model;
+  if (index === undefined) return {};
+  return threadChoice(threadRecord(index, thread ?? homeThread(index)));
 }
 
 function withoutThread(index: ThreadsIndex, id: string): ThreadsIndex {

@@ -203,6 +203,7 @@ async function forkThreadLocked(
     ...(sourceRecord.purpose === undefined || fromHome ? {} : { purpose: sourceRecord.purpose }),
     ...(sourceRecord.pins === undefined ? {} : { pins: sourceRecord.pins }),
     ...(sourceRecord.chat_model === undefined ? {} : { chat_model: sourceRecord.chat_model }),
+    ...(sourceRecord.reasoning_effort === undefined ? {} : { reasoning_effort: sourceRecord.reasoning_effort }),
     forked_from: {
       fork_id: marker.fork_id,
       source,

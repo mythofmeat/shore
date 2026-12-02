@@ -6,7 +6,7 @@ import { runDeepIdleArchive } from "./deep_archive.ts";
 import type { LastRequestCache } from "../cache/last_request.ts";
 import type { AutonomyActionResult, AutonomyExecutor, OpenedSeal, WakeHooks, WakeResult, WakeRun } from "./runner.ts";
 import { runWake } from "./wake.ts";
-import { threadAway } from "../engine/threads.ts";
+import { threadAway, threadChoiceOf } from "../engine/threads.ts";
 import { sealedFilesDir } from "../handler/sealed_thread.ts";
 import type { ToolContext } from "../tools/dispatch.ts";
 import type { CompactionReason } from "./tick.ts";
@@ -104,7 +104,7 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
           const label = this.#deps.registry.listThreads(name).find((record) => record.id === thread)?.label ?? thread;
           return { engine: await this.#deps.registry.getOrCreate(name, thread), label };
         },
-        threadModel: (name, thread) => this.#deps.registry.listThreads(name).find((record) => record.id === thread)?.chat_model,
+        threadChoice: (name, thread) => threadChoiceOf(this.#deps.registry.listThreads(name), thread),
         ...(this.#deps.emit === undefined ? {} : { emit: this.#deps.emit }),
         ...(this.#deps.notifyAutonomousMessage === undefined ? {} : { notify: this.#deps.notifyAutonomousMessage }),
       });

@@ -101,6 +101,19 @@ function samplerFromResolvedModel(model: ResolvedModel): SamplerSettings {
   return out;
 }
 
+export interface ThreadChoice {
+  model?: string;
+  effort?: string;
+}
+
+export function threadSampler(thread: ThreadChoice | undefined, model: ResolvedModel): SamplerSettings {
+  const effort = thread?.effort;
+  if (effort === undefined) return {};
+  return validateSetting(model.sdk, "reasoning_effort", effort, model.support, model.modelId) === undefined
+    ? { reasoningEffort: effort }
+    : {};
+}
+
 export interface SelectedModel {
   provider?: string;
   modelId?: string;
@@ -319,10 +332,11 @@ export function resolveSamplerSettings(
   provider: string,
   modelId: string,
   staticDefault: ResolvedModel | undefined,
+  thread: SamplerSettings = {},
 ): SamplerSettings {
   return settingsFromLayers(
     staticDefault,
-    preferenceLayers(global, character, provider, modelId),
+    preferenceLayers(global, character, provider, modelId, thread),
   );
 }
 
@@ -347,10 +361,11 @@ export function resolveBackgroundSampler(
   provider: string,
   modelId: string,
   staticDefault: ResolvedModel | undefined,
+  thread: SamplerSettings = {},
 ): SamplerSettings {
   return settingsFromLayers(
     staticDefault,
-    backgroundLayers(global, character, task, provider, modelId),
+    backgroundLayers(global, character, task, provider, modelId, thread),
   );
 }
 
@@ -364,6 +379,7 @@ function preferenceLayers(
   character: ModelPreferences | undefined,
   provider: string,
   modelId: string,
+  thread: SamplerSettings,
 ): PreferenceLayer[] {
   const layers: PreferenceLayer[] = [
     { sampler: global.defaults.sampler, scope: "global_default" },
@@ -381,6 +397,7 @@ function preferenceLayers(
       layers.push({ sampler: charModel.sampler, scope: "character_model" });
     }
   }
+  layers.push({ sampler: thread, scope: "thread" });
   return layers;
 }
 
@@ -418,8 +435,9 @@ function backgroundLayers(
   task: BackgroundTask,
   provider: string,
   modelId: string,
+  thread: SamplerSettings,
 ): PreferenceLayer[] {
-  const layers = preferenceLayers(global, character, provider, modelId);
+  const layers = preferenceLayers(global, character, provider, modelId, thread);
   const own = (prefs: ModelPreferences | undefined, scope: PreferenceScope): void => {
     const entry = prefs === undefined ? undefined : backgroundPreference(prefs, task);
     if (entry !== undefined) layers.push({ sampler: entry.sampler, scope });
@@ -447,6 +465,7 @@ type PreferenceScope =
   | "character_default"
   | "global_model"
   | "character_model"
+  | "thread"
   | "global_subagent_model"
   | "character_subagent_model"
   | "global_subagent"
@@ -489,8 +508,9 @@ export function resolveSamplerScopes(
   provider: string,
   modelId: string,
   staticDefault: ResolvedModel | undefined,
+  thread: SamplerSettings = {},
 ): SamplerScopes {
-  return scopesFromLayers(staticDefault, preferenceLayers(global, character, provider, modelId));
+  return scopesFromLayers(staticDefault, preferenceLayers(global, character, provider, modelId, thread));
 }
 
 export function resolveBackgroundScopes(
@@ -503,7 +523,7 @@ export function resolveBackgroundScopes(
 ): SamplerScopes {
   return scopesFromLayers(
     staticDefault,
-    backgroundLayers(global, character, task, provider, modelId),
+    backgroundLayers(global, character, task, provider, modelId, {}),
   );
 }
 
@@ -698,6 +718,7 @@ export function applyBackgroundSettings(
   character: string,
   task: BackgroundTask,
   base: ResolvedModel,
+  thread: SamplerSettings = {},
 ): ResolvedModel {
   let global: ModelPreferences;
   let charPrefs: ModelPreferences;
@@ -717,6 +738,7 @@ export function applyBackgroundSettings(
     base.providerKey,
     base.modelId,
     base,
+    thread,
   );
   return applySamplerOverlay(base, overlay);
 }
@@ -806,7 +828,7 @@ export function resolveChatModelForCharacter(
   config: LoadedConfigView,
   character: string,
   findEffective: FindEffectiveModel,
-  threadModel?: string,
+  thread: ThreadChoice = {},
   preferences?: readonly [ModelPreferences, ModelPreferences],
 ): ResolvedModel | undefined {
   const { global, charPrefs, resolved } = activeSelection(
@@ -814,7 +836,7 @@ export function resolveChatModelForCharacter(
     character,
     findEffective,
     "resolve_chat_model",
-    threadModel,
+    thread.model,
     preferences,
   );
   if (resolved === undefined) return undefined;
@@ -825,6 +847,7 @@ export function resolveChatModelForCharacter(
     resolved.providerKey,
     resolved.modelId,
     resolved,
+    threadSampler(thread, resolved),
   );
   return applySamplerOverlay(resolved, overlay);
 }
@@ -833,14 +856,14 @@ export function resolveActiveModelAndOverlay(
   config: LoadedConfigView,
   character: string,
   findEffective: FindEffectiveModel,
-  threadModel?: string,
+  thread: ThreadChoice = {},
 ): { model: ResolvedModel | undefined; overlay: SamplerSettings } {
   const { global, charPrefs, resolved } = activeSelection(
     config,
     character,
     findEffective,
     "resolve_active_model",
-    threadModel,
+    thread.model,
   );
   if (resolved === undefined) return { model: undefined, overlay: {} };
 
@@ -852,6 +875,7 @@ export function resolveActiveModelAndOverlay(
       resolved.providerKey,
       resolved.modelId,
       undefined,
+      threadSampler(thread, resolved),
     ),
   };
 }
@@ -861,7 +885,7 @@ function activeSelection(
   character: string,
   findEffective: FindEffectiveModel,
   op: string,
-  threadModel?: string,
+  threadModel: string | undefined,
   preferences?: readonly [ModelPreferences, ModelPreferences],
 ): { global: ModelPreferences; charPrefs: ModelPreferences; resolved: ResolvedModel | undefined } {
   let global = emptyPreferences();

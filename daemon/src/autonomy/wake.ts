@@ -3,7 +3,7 @@ import { resolveDisplayName, toolEnabled, toolGrants } from "../config/app.ts";
 import { characterDataDir, threadDataDir } from "../config/dirs.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
 import type { LoadedConfig } from "../config/loader.ts";
-import { applyBackgroundSettings, configView, resolveChatModelForCharacter } from "../config/preferences.ts";
+import { applyBackgroundSettings, configView, resolveChatModelForCharacter, threadSampler, type ThreadChoice } from "../config/preferences.ts";
 import { withConversation } from "../engine/lifecycle.ts";
 import { deriveContentFromBlocks, isToolResultOnly } from "../engine/message_store.ts";
 import { estimateHistoryTokens, formatWallClock, lengthPhrase, nearMessageBudget, statusesText } from "../engine/prompt.ts";
@@ -79,7 +79,7 @@ export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript" | 
   generate: (...args: Parameters<BackgroundLoopDeps["generate"]>) => Promise<GenerateResponse>;
   dispatch: (...args: [...Parameters<BackgroundLoopDeps["dispatch"]>, ToolConversation]) => ReturnType<BackgroundLoopDeps["dispatch"]>;
   engine(character: string, thread: string): Promise<WakeEngine | undefined>;
-  threadModel(character: string, thread: string): string | undefined;
+  threadChoice(character: string, thread: string): ThreadChoice;
   interrupted?: () => boolean;
   sealed?: (character: string, thread: string) => Promise<SealedWake | undefined>;
   workingLog?: (character: string) => Promise<WorkingLog | undefined>;
@@ -224,11 +224,12 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       note("call_failed", `Wake skipped: "${thread}" is ${unseen}`);
       return { events };
     }
+    const choice = deps.threadChoice(character, thread);
     const chat = resolveChatModelForCharacter(
       configView(config),
       character,
       (view, cacheDir, name, includeHidden) => findEffectiveModel(view, cacheDir, name, includeHidden),
-      deps.threadModel(character, thread),
+      choice,
     );
     if (chat === undefined) {
       note("call_failed", "Wake skipped: no chat model resolves");
@@ -241,7 +242,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       note("call_failed", `Wake skipped: ${(error as Error).message}`);
       return { events };
     }
-    const resolved = applyBackgroundSettings(config.dirs.data, character, "wake", chat);
+    const resolved = applyBackgroundSettings(config.dirs.data, character, "wake", chat, threadSampler(choice, chat));
     const configured = backgroundTaskModel(config, character);
     const maxToolRounds = (configured ?? resolved).maxToolRounds;
     const nowMs = deps.now?.() ?? Date.now();
