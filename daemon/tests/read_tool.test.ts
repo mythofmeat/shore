@@ -184,7 +184,7 @@ describe("listing a folder", () => {
     const listed = (await read(many, { file_path: "./" }, shipped, 0)).split("\n");
     expect([listed.length, listed.at(-2), listed.at(-1)]).toEqual([2002, "├── f1999", "[Listing cut off after 2000 entries; read a subfolder to see the rest.]"]);
     const nested = await workspace({ [`a/${"n".repeat(80)}.txt`]: "x", "b.txt": "x" });
-    expect((await read(nested, { file_path: "./" }, shipped, 600)).split("\n").slice(1)).toEqual(["├── a/", "[Listing cut off after 1 entries; read a subfolder to see the rest.]"]);
+    expect((await read(nested, { file_path: "./" }, shipped, 600)).split("\n").slice(1)).toEqual(["├── a/", "[Listing cut off after 1 entry; read a subfolder to see the rest.]"]);
   });
 
   test("a listing stopped before it starts passes on the stop", async () => {

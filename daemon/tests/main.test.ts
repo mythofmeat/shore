@@ -85,5 +85,5 @@ test("the daemon program serves the workspace helper on its standard streams whe
     console.info = info;
   }
   expect(quieted).toBe(true);
-  expect(written.map((line) => JSON.parse(line) as unknown)).toEqual([{ id: 1, error: { name: "NotImplemented", message: "no_such_op: not yet implemented" } }]);
+  expect(written.map((line) => JSON.parse(line) as unknown)).toEqual([{ id: 1, error: { name: "NotImplemented", message: "no_such_op: not yet implemented", tool: "no_such_op" } }]);
 });

@@ -183,11 +183,11 @@ test("a wake's calls count as background, so a budget that pauses background cal
 test("a segment label is on the ledger as the character's label call, thinking only when its options turn thinking on", async () => {
   await withWorld(async ({ runtime, config, ledger }) => {
     const label = compactionGenerate({ providers: runtime.providers, config, env: { [KEY_ENV]: "fixture-key" } });
-    const request = (thinking: boolean | undefined): SidecarRequest => ({
+    const request = (options: SidecarRequest["provider_options"]): SidecarRequest => ({
       sdk: "anthropic", model: "claude-sonnet-4-5", api_key: "", messages: [{ role: "user", content: [{ type: "text", text: "label this" }] }], max_tokens: 64,
-      ...(thinking === undefined ? {} : { provider_options: { thinking_enabled: thinking } }),
+      ...(options === undefined ? {} : { provider_options: options }),
     }) as SidecarRequest;
-    for (const thinking of [true, undefined, false]) await label(request(thinking), { provider_key: "anthropic", api_key_env: KEY_ENV }, "ada");
+    for (const options of [{ reasoning_effort: "high" }, undefined, { thinking_enabled: false, reasoning_effort: "high" }] as const) await label(request(options), { provider_key: "anthropic", api_key_env: KEY_ENV }, "ada");
     expect(ledger()).toEqual([
       { character: "ada", call_type: "label", cache_ttl: null, thinking_enabled: 1 },
       { character: "ada", call_type: "label", cache_ttl: null, thinking_enabled: 0 },

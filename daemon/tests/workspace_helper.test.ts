@@ -110,7 +110,7 @@ describe("a workspace helper", () => {
 
   test("an operation that fails comes back as the error the helper sent, with its type, name and code", async () => {
     const helper = standIn();
-    const io = await refused(helper.call("fail", { error: { name: "ToolIoError", message: "io: disk on fire", code: "EIO" } }));
+    const io = await refused(helper.call("fail", { error: { name: "ToolIoError", message: "io: disk on fire", code: "EIO", reason: "disk on fire" } }));
     expect(io).toBeInstanceOf(ToolIoError);
     expect(io).toMatchObject({ name: "ToolIoError", message: "io: disk on fire", code: "EIO" });
     const odd = await refused(helper.call("fail", { error: { name: "OddError", message: "odd" } }));
@@ -327,7 +327,7 @@ describe("the workspace helper's server", () => {
     await server.end();
     expect(server.replies).toEqual([
       { id: 1, result: [true, false] },
-      { id: 2, error: { name: "NotImplemented", message: "format: not yet implemented" } },
+      { id: 2, error: { name: "NotImplemented", message: "format: not yet implemented", tool: "format" } },
     ]);
   });
 
@@ -380,7 +380,7 @@ describe("errors crossing to and from the helper", () => {
   test("keep an error's name, message and code, and say what anything else thrown was", () => {
     const denied = Object.assign(new Error("permission denied"), { code: "EACCES" });
     expect(encodeError(denied)).toStrictEqual({ name: "Error", message: "permission denied", code: "EACCES" });
-    expect(encodeError(new ToolIoError("disk on fire"))).toStrictEqual({ name: "ToolIoError", message: "io: disk on fire" });
+    expect(encodeError(new ToolIoError("disk on fire"))).toStrictEqual({ name: "ToolIoError", message: "io: disk on fire", reason: "disk on fire" });
     expect(encodeError(Object.assign(new Error("odd"), { code: 5 }))).toStrictEqual({ name: "Error", message: "odd" });
     expect(encodeError("boom")).toStrictEqual({ name: "Error", message: "boom" });
   });
