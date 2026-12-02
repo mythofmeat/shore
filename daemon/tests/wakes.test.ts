@@ -3845,6 +3845,25 @@ test("the ledger records which triggers set off each of a wake's calls, a wake s
   });
 });
 
+test("a wake on a model that thinks through its reasoning effort is booked as thinking in each of its rounds, as a reply is, and as a call in the background", async () => {
+  await withCharacter(async ({ runtime, script, data, say, wakeNow }) => {
+    required(runtime.config.models.chat.get("chat.fixture")).reasoningEffort = "high";
+    await say("hello");
+    at(20);
+    await wakeNow();
+
+    const ledger = new Database(join(data, "shore.db"), { readonly: true });
+    try {
+      expect(ledger.query("SELECT call_type, thinking_enabled FROM calls ORDER BY id").values()).toEqual([
+        ["message", 1], ["wake", 1], ["wake_tool_loop", 1],
+      ]);
+    } finally {
+      ledger.close();
+    }
+    expect(script.wakes.map((request) => request.context?.foreground)).toEqual([false, false]);
+  });
+});
+
 test("each round of a wake is kept for the trace of what wakes thought and did", async () => {
   await withCharacter(async ({ runtime, say, wakeNow }) => {
     await say("hello");

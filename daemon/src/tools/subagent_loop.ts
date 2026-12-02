@@ -16,7 +16,7 @@ import type { CallRecorder } from "../llm/capture.ts";
 import { usageConfigView } from "../ledger/budget.ts";
 import { BudgetBlocked, runGeneration } from "../llm/generate.ts";
 import { describeError } from "../llm/errors.ts";
-import { buildRequestWithProviderKeys } from "../llm/request.ts";
+import { buildRequestWithProviderKeys, thinkingEnabled } from "../llm/request.ts";
 import type {
   SidecarProvider,
   SidecarRequest,
@@ -165,7 +165,7 @@ export async function runSubagent(
       character: charName,
       thread: deps.ctx.thread ?? MAIN_THREAD,
       call_type: "subagent",
-      thinking_enabled: built.request.provider_options?.thinking_enabled === true,
+      thinking_enabled: thinkingEnabled(built.request.provider_options),
       usage: usageConfigView(config.app),
       ...(deps.rid === undefined ? {} : { rid: deps.rid }),
     },

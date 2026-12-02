@@ -660,7 +660,7 @@ function dayOverview(index: HistoryIndex, view: View, date: string): string {
   const rangeWidth = Math.max(...rows.map((row) => row.range.length));
   const sizeWidth = Math.max(...rows.map((row) => row.size.length));
   return [
-    texts.render("logs_day_header", { date, weekday, count: String(conversations.length), one: conversations.length === 1 ? "yes" : undefined, messages: count(onDay), zone: view.zone }) ?? "",
+    texts.render("logs_day_header", { date, weekday, count: String(conversations.length), one: conversations.length === 1 ? "yes" : undefined, messages: count(onDay), one_message: onDay === 1 ? "yes" : undefined, zone: view.zone }) ?? "",
     "",
     ...rows.map((row) => `${row.range.padEnd(rangeWidth)}  ${row.size.padStart(sizeWidth)}  ${row.rest}`),
   ].join("\n");

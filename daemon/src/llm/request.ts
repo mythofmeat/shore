@@ -118,6 +118,13 @@ export function providerOptionsFor(model: ResolvedModel): ProviderOptions | unde
   return Object.keys(options).length === 0 ? undefined : options;
 }
 
+export function thinkingEnabled(opts: ProviderOptions | undefined): boolean {
+  if (opts === undefined) return false;
+  if (opts.thinking_enabled === false) return false;
+  return (opts.reasoning_budget_tokens !== undefined && opts.reasoning_budget_tokens > 0) ||
+    opts.reasoning_effort !== undefined;
+}
+
 export interface BuildInputs {
   texts: Texts;
   messages: WireMessage[];

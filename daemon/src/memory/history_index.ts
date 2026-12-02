@@ -301,6 +301,7 @@ async function writeIndex(path: string, items: Item[], fingerprint: string): Pro
       db.close();
     }
     chmodSync(temp, 0o600);
+    for (const suffix of ["-journal", "-wal", "-shm"]) rmSync(`${path}${suffix}`, { force: true });
     renameSync(temp, path);
   } catch (error) {
     rmSync(temp, { force: true });

@@ -11,7 +11,7 @@ import type { LoadedConfig } from "../src/config/loader.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import { openLedger, rowsIn } from "./support/ledger_fixture.ts";
-import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
+import type { GenerateResponse, ProviderOptions, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { budgetStopIn, type LlmError } from "../src/llm/errors.ts";
 import type { FallbackEvent } from "../src/llm/fallback.ts";
 import { GeminiProvider } from "../src/llm/providers/gemini.ts";
@@ -213,11 +213,18 @@ describe("shared generation contract", () => {
     expect(keys).toEqual([]);
   });
 
-  test("a call that comes without a context is booked as a message from no known character, thinking as its options say", async () => {
-    for (const thinking of [true, false, undefined]) {
-      const sent = request({ provider_options: thinking === undefined ? {} : { thinking_enabled: thinking } });
+  test("a call that comes without a context is booked as a message from no known character, thinking when its options give it an effort or a budget", async () => {
+    const cases: [ProviderOptions | undefined, boolean][] = [
+      [undefined, false],
+      [{}, false],
+      [{ reasoning_effort: "high" }, true],
+      [{ reasoning_budget_tokens: 2048 }, true],
+      [{ reasoning_effort: "high", thinking_enabled: false }, false],
+    ];
+    for (const [options, thinking] of cases) {
+      const sent = request(options === undefined ? {} : { provider_options: options });
       await runGeneration(sent, { providerKey: "anthropic" }, deps(recordingProvider([])));
-      expect(sent.context, `thinking ${String(thinking)}`).toMatchObject({ character: "unknown", call_type: "message", thinking_enabled: thinking === true });
+      expect(sent.context, JSON.stringify(options)).toMatchObject({ character: "unknown", call_type: "message", thinking_enabled: thinking });
     }
   });
 });

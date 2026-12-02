@@ -167,6 +167,8 @@ describe("listing a folder", () => {
     expect(listed.at(-1)).toBe(`[Listing cut off after ${String(listed.length - 2)} entries; read a subfolder to see the rest.]`);
     expect(listed.length - 2).toBe(9);
     expect((await read(dir, { file_path: "./" }, marked(), 900)).split("\n").at(-1)).toBe("⟦read_folder_cut|entries=9⟧");
+    expect((await read(dir, { file_path: "./" }, shipped, 575)).split("\n").slice(1)).toEqual([`├── f00-${"n".repeat(30)}.txt`, "[Listing cut off after 1 entry; read a subfolder to see the rest.]"]);
+    expect((await read(dir, { file_path: "./" }, marked(), 575)).split("\n").at(-1)).toBe("⟦read_folder_cut|entries=1|one=yes⟧");
   });
 
   test("a listing in the user's wording, and without a heading or count when those are switched off", async () => {
