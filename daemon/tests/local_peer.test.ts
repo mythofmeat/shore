@@ -6,6 +6,7 @@ import type { HistoryDelta } from "../src/protocol/HistoryDelta.ts";
 import type { ImageRef } from "../src/protocol/ImageRef.ts";
 import type { Message } from "../src/protocol/Message.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import { Broadcast } from "../src/swp/broadcast.ts";
 import { DEFAULT_HANDSHAKE, type HistorySnapshot } from "../src/swp/handshake.ts";
 import { Server, type LocalClientOptions, type LocalPeer } from "../src/swp/server.ts";
 import type { RoutedMessage } from "../src/swp/session.ts";
@@ -337,6 +338,24 @@ describe("a local peer leaving", () => {
     const next = events.next();
     await peer.detach();
     expect(await Promise.race([next, new Promise<"still waiting">((resolve) => { setImmediate(() => { resolve("still waiting"); }); })])).toEqual({ done: true, value: undefined });
+  });
+
+  test("gives up its place among the broadcast's listeners", async () => {
+    const subscribe = Broadcast.prototype.subscribe;
+    let broadcast: Broadcast | undefined;
+    const subscribing = spyOn(Broadcast.prototype, "subscribe").mockImplementation(function (this: Broadcast, ...args: Parameters<Broadcast["subscribe"]>) {
+      broadcast = this;
+      return subscribe.apply(this, args);
+    });
+    try {
+      const w = await world();
+      const peer = await w.attach();
+      const listening = broadcast?.subscriberCount;
+      await peer.detach();
+      expect([listening, broadcast?.subscriberCount]).toEqual([1, 0]);
+    } finally {
+      subscribing.mockRestore();
+    }
   });
 
   test("hears nothing more once it has gone, however much is broadcast", async () => {
