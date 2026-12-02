@@ -748,6 +748,6 @@ function sideThreadAutonomy(config: LoadedConfig, home: GenerationDeps["autonomy
     onCompactionFailed: () => {},
     notifyAssistantMessage: () => {},
     notifyLastRequest: () => {},
-    shouldCompactNow: (_character, turns, tokens, crowded) => threadShouldCompact(config, turns, tokens, crowded === true),
+    shouldCompactNow: (_character, turns, tokens, crowded) => threadShouldCompact(config, turns, tokens, crowded),
   };
 }

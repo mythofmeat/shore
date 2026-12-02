@@ -149,7 +149,7 @@ export class TurnAutonomyBridge {
     });
   }
 
-  shouldCompactNow(character: string, turnCount: number, contextTokens: number, crowded = false): boolean {
+  shouldCompactNow(character: string, turnCount: number, contextTokens: number, crowded: boolean): boolean {
     return this.#service.shouldCompactNow(character, turnCount, contextTokens, crowded) ?? false;
   }
 

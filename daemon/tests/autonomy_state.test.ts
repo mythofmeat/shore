@@ -62,3 +62,16 @@ test("a state file that doesn't say how many wakes went unanswered isn't taken f
   expect(decodeState(file({ ticks_without_user: "3" }))).toBeUndefined();
   expect(decodeState(file({ ticks_without_user: 3 }))?.wakesWithoutUser).toBe(3);
 });
+
+test("a saved keepalive schedule is read back only when its model, interval and both times are all there", () => {
+  const whole = {
+    keepalive_model: "claude-fixture",
+    keepalive_interval_ms: 240_000,
+    keepalive_last_warm_at: "2026-10-30T11:00:00+00:00",
+    keepalive_last_active_at: "2026-10-30T10:59:00+00:00",
+  };
+  expect(decodeState(file(whole))?.keepalive).toEqual({ model: "claude-fixture", intervalMs: 240_000, lastWarmAt: T0 - HOUR, lastActiveAt: T0 - HOUR - 60_000 });
+  for (const missing of Object.keys(whole)) {
+    expect(decodeState(file(Object.fromEntries(Object.entries(whole).filter(([key]) => key !== missing))))?.keepalive, missing).toBeUndefined();
+  }
+});

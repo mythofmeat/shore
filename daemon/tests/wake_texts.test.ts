@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
-import { spanPhrase, triggerFiredNote } from "../src/autonomy/wake_shape.ts";
+import { appendWrapUpNudge, spanPhrase, triggerFiredNote, type WireMessageLike } from "../src/autonomy/wake_shape.ts";
 import { firedBy } from "../src/autonomy/runner.ts";
 import { wakeStoppedNote, wakeWrapUpText, wrapUpMsFor } from "../src/autonomy/wake.ts";
 import { dispatchTool, type ToolContext } from "../src/tools/dispatch.ts";
@@ -277,4 +277,19 @@ test("a dry run doesn't hand a wake over, start a thread or call an outside tool
     'Shore will wake you in "ring" for up to 30 minutes, once this turn is over and eve has been quiet there for 10 minutes.',
   );
   expect(asked).toEqual([{ thread: "ring", reason: "r", limitMs: undefined, overwrite: false }]);
+});
+
+test("a note for a wake joins the user's last message, or comes as a user message of its own when the model spoke last or nothing has been said", () => {
+  const text = (said: string) => ({ type: "text", text: said });
+  const asked: WireMessageLike[] = [{ role: "user", content: [text("is the lamp lit?")] }];
+  appendWrapUpNudge(asked, "Wrap up.");
+  expect(asked).toEqual([{ role: "user", content: [text("is the lamp lit?"), text("Wrap up.")] }]);
+
+  const answered: WireMessageLike[] = [{ role: "assistant", content: [text("It is.")] }];
+  appendWrapUpNudge(answered, "Wrap up.");
+  expect(answered).toEqual([{ role: "assistant", content: [text("It is.")] }, { role: "user", content: [text("Wrap up.")] }]);
+
+  const none: WireMessageLike[] = [];
+  appendWrapUpNudge(none, "Wrap up.");
+  expect(none).toEqual([{ role: "user", content: [text("Wrap up.")] }]);
 });

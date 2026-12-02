@@ -9,14 +9,9 @@ import { characterWorkspace } from "../tools/character_workspace.ts";
 import type { InvalidationReason, LastRequestCache } from "../cache/last_request.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
 
-export interface PostArchiveEngine {
-  reload(character: string): Promise<void>;
-}
-
 export interface PostArchiveDeps {
   config: LoadedConfig;
   cache: LastRequestCache;
-  engine?: PostArchiveEngine;
   rebuild: RebuildDeps;
 }
 
@@ -27,24 +22,14 @@ export async function reloadAndApplyDeferred(
 ): Promise<void> {
   const guard = await beginCompaction(deps.config.dirs.data, character);
   try {
-    if (deps.engine !== undefined) {
-      try {
-        await deps.engine.reload(character);
-      } catch (e) {
-        shoreLog.warn(`shore: ${context}: engine reload failed for ${character}: ${String(e)}`);
-      }
-    }
-
-    try {
-      await applyDeferredEdits(
-        join(deps.config.dirs.data, character),
-        characterWorkspace(deps.config, character),
-      );
-    } catch (e) {
-      shoreLog.warn(
-        `shore: ${context}: failed to apply deferred edits for ${character}: ${String(e)}`,
-      );
-    }
+    await applyDeferredEdits(
+      join(deps.config.dirs.data, character),
+      characterWorkspace(deps.config, character),
+    );
+  } catch (e) {
+    shoreLog.warn(
+      `shore: ${context}: failed to apply deferred edits for ${character}: ${String(e)}`,
+    );
   } finally {
     guard.release();
   }
