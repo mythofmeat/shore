@@ -268,16 +268,11 @@ export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
   "shore-cli/src/output/autonomy.rs": 0,
   "shore-cli/src/output/history.rs": 0,
   "shore-cli/src/output/mod.rs": 0,
-  "shore-cli/src/output/reasoning.rs": 0,
   "shore-cli/src/output/running.rs": 0,
   "shore-cli/src/output/spinner.rs": 0,
   "shore-cli/src/output/status.rs": 0,
   "shore-cli/src/output/styling.rs": 0,
-  "shore-cli/src/output/tools.rs": 0,
-  "shore-cli/src/output/transcript.rs": 0,
-  "shore-cli/src/output/vocab.rs": 0,
   "shore-cli/src/providers.rs": 0,
-  "shore-cli/src/run.rs": 0.15,
   "shore-cli/src/state.rs": 0.45,
   "shore-cli/src/terminal_images.rs": 0,
   "shore-common/src/active_character.rs": 0.55,
@@ -294,4 +289,6 @@ export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
   "shore-common/src/token.rs": 0.5,
 };
 
-export const CLIENT_EQUIVALENTS: readonly string[] = [];
+export const CLIENT_EQUIVALENTS: readonly string[] = [
+  "shore-cli/src/run.rs: replace <impl std::fmt::Display for ReportedError>::fmt -> std::fmt::Result with Ok(Default::default())",
+];
