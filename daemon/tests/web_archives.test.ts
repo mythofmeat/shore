@@ -390,15 +390,14 @@ test("unless told otherwise, an upload that stops sending is cut off a minute af
     let pulls = 0;
     const body = new ReadableStream<Uint8Array>({ async pull(controller) { pulls += 1; if (pulls === 1) controller.enqueue(bytes(1)); else await new Promise<void>(() => {}); } }, { highWaterMark: 0 });
     let outcome: unknown = "sending";
-    void refusal(f.transfers.upload(a, upload(body))).then((reason) => { outcome = reason; });
+    const ended = refusal(f.transfers.upload(a, upload(body))).then((reason) => { outcome = reason; return reason; });
     await settle(() => pulls > 1);
     await settle(() => false, 50);
     jest.advanceTimersByTime(59_999);
     await settle(() => false, 50);
     const before = outcome;
     jest.advanceTimersByTime(1);
-    await settle(() => outcome !== "sending");
-    expect([before, outcome]).toEqual(["sending", "The transfer stalled"]);
+    expect([before, await ended]).toEqual(["sending", "The transfer stalled"]);
   } finally { jest.useRealTimers(); }
 });
 
