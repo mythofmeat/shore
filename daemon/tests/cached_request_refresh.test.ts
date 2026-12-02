@@ -464,3 +464,66 @@ describe("a refresher on its own clock", () => {
     }
   });
 });
+
+describe("the last request cache", () => {
+  const NOW = Date.UTC(2026, 11, 2, 9, 0, 0);
+
+  function caching(read = 2000) {
+    const sent: SidecarRequest[] = [];
+    let now = NOW;
+    const keepalive = new KeepaliveService(async (request) => {
+      sent.push(request);
+      return { model: request.model, content: "", content_blocks: [], finish_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: read, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+    }, () => now);
+    return { cache: new LastRequestCache(keepalive), keepalive, sent, advance: (ms: number) => { now += ms; } };
+  }
+
+  test("arms a request it is given warm unless told otherwise, so the first ping is due an interval on", () => {
+    const { cache, keepalive } = caching();
+    cache.set("ada", turnRequest(), { intervalMs: 60_000, pings: 3 });
+    expect(keepalive.nextPingAt("ada")).toBe(NOW + 60_000);
+  });
+
+  test("pings a request with no context of its own as a keepalive of the character's thread, without thinking", async () => {
+    const { cache, keepalive, sent } = caching();
+    const { context: _context, ...bare } = turnRequest();
+    cache.set("ada", bare, { intervalMs: 60_000, pings: 3 }, true, "side");
+    await keepalive.pingNow("ada");
+    expect(sent[0]?.context).toMatchObject({ character: "ada", call_type: "keepalive", thinking_enabled: false, thread: "side" });
+  });
+
+  test("lets a wake that read as much as the request cached refresh it", () => {
+    const { cache, keepalive, advance } = caching();
+    cache.set("ada", turnRequest(), { intervalMs: 60_000, pings: 3, cachedTokens: 1000 });
+    advance(30_000);
+    keepalive.observe("ada", "claude-fixture", "wake", undefined, { cache_read_tokens: 1000 }, { sdk: "anthropic", model: "claude-fixture", context: { character: "ada", call_type: "wake", thinking_enabled: false, thread: "main" } });
+    expect(keepalive.nextPingAt("ada")).toBe(NOW + 90_000);
+  });
+
+  test("counts invalidating a request as a change, and forgives the keepalive's last miss", async () => {
+    const { cache, keepalive, advance } = caching(0);
+    const before = cache.changesTo("ada");
+    cache.invalidate("ada", "model_change");
+    expect(cache.changesTo("ada")).not.toBe(before);
+    for (let miss = 0; miss < 2; miss += 1) {
+      cache.set("ada", turnRequest(), { intervalMs: 1000, pings: 3 });
+      advance(10_000);
+      await keepalive.tick();
+      cache.invalidate("ada", "model_change");
+    }
+    expect(keepalive.halted).toBeUndefined();
+  });
+
+  test("a rebuild that finds the conversation mid-turn caches nothing and disarms the keepalive", async () => {
+    await withAda(async (config, env) => {
+      const store = await MessageStore.load(join(config.dirs.data, "ada", "threads", "main", "active.jsonl"));
+      await store.append(message("m_1", "user", "hello"));
+      const { cache, keepalive } = caching();
+      cache.set("ada", turnRequest(), { intervalMs: 60_000, pings: 3 }, true, "main");
+      expect(keepalive.warmThread("ada")).toBe("main");
+      const decision = await cache.reprimeFromDisk("ada", config.dirs.data, config, { env, thread: "main", mcpRegistry: { toolDefsFiltered: () => [] } });
+      expect(decision.kind).toBe("disarm");
+      expect(keepalive.warmThread("ada")).toBeUndefined();
+    });
+  });
+});
