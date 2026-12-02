@@ -1,10 +1,13 @@
 import { writeDurable } from "../src/storage/files.ts";
 import { expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { CharacterConfigError, CharacterRegistry, EngineCharacterNotFound } from "../src/characters.ts";
+import { CharacterConfigError, CharacterError, CharacterRegistry, EngineCharacterNotFound } from "../src/characters.ts";
+import { ForkBusy } from "../src/engine/fork.ts";
+import { ensureThreads } from "../src/engine/threads.ts";
+import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { discoverCharacters } from "../src/config/dirs.ts";
@@ -61,6 +64,7 @@ test("opening a character that isn't there, or a thread it doesn't have, is refu
   writeCharacter(configDir, "Alice", true);
   mkdirSync(join(dataDir, "Alice", "threads", "main"), { recursive: true });
   const registry = await CharacterRegistry.create(configDir, dataDir, loadFrom(join(configDir, "config.toml")));
+  expect(await rejectionOf(registry.getOrCreate("Bob"))).toMatchObject({ name: "EngineCharacterNotFound", message: "character not found: Bob" });
   expect(await rejectionOf(registry.getOrCreate("Bob"))).toBeInstanceOf(EngineCharacterNotFound);
   expect(String(await rejectionOf(registry.getOrCreate("Alice", "nowhere")))).toBe('ThreadError: no thread "nowhere" for Alice');
   const broken = new Error("the disk hiccuped");
@@ -142,6 +146,7 @@ test("an invalid character overlay fails closed with the rejected field", async 
   );
 
   expect(() => registry.effectiveConfig("Alice")).toThrow(CharacterConfigError);
+  expect(() => registry.effectiveConfig("Alice")).toThrow(expect.objectContaining({ name: "CharacterConfigError" }));
   expect(() => registry.effectiveConfig("Alice")).toThrow(
     `${join(configDir, "characters", "Alice", "config.toml")}: unknown field \`triggers.invalid_setting\``,
   );
@@ -200,6 +205,8 @@ test("picking a character takes the one asked for and holds it, or the only one,
   const pair = await CharacterRegistry.create(configDir, join(root, "data"), config);
 
   expect(() => pair.resolveCharacter("cy")).toThrow('character "cy" not found (available: ["ada", "bo"])');
+  expect(() => pair.resolveCharacter("cy")).toThrow(expect.objectContaining({ name: "CharacterError", kind: "not_found" }));
+  expect(() => pair.resolveCharacter("cy")).toThrow(CharacterError);
   expect(() => pair.resolveCharacter(undefined)).toThrow('multiple characters available (["ada", "bo"]) — specify one with --character or SHORE_CHARACTER');
   expect(pair.resolveCharacter("bo")).toBe("bo");
   expect(pair.selectedCharacter()).toBe("bo");
@@ -230,4 +237,59 @@ test("starting drops a prompt snapshot left by a home conversation with nothing 
   expect(existsSync(join(configDir, "characters", "ada", "workspace"))).toBe(false);
   expect(readCharacterState(join(dataDir, "ada"), "active_prompt/.snapshot")).toBeUndefined();
   expect(readCharacterState(join(dataDir, "ada"), "active_prompt/SOUL.md")).toBeUndefined();
+});
+
+test("a character that is gone after a reload is no longer the one picked, and the reload says the characters changed", async () => {
+  const root = makeRoot();
+  const configDir = join(root, "config");
+  mkdirSync(join(configDir, "characters", "ada"), { recursive: true });
+  writeFileSync(join(configDir, "config.toml"), "\n");
+  const config = loadFrom(join(configDir, "config.toml"));
+  const registry = await CharacterRegistry.create(configDir, join(root, "data"), config);
+  expect(registry.resolveCharacter(undefined)).toBe("ada");
+  mkdirSync(join(configDir, "characters", "bo"), { recursive: true });
+  expect((await registry.reloadRuntimeState(config)).characterDiscoveryChanged).toBe(true);
+  expect((await registry.reloadRuntimeState(config)).characterDiscoveryChanged).toBe(false);
+  rmSync(join(configDir, "characters", "ada"), { recursive: true });
+  await registry.reloadRuntimeState(config);
+  expect(registry.selectedCharacter()).toBeUndefined();
+});
+
+test("a new global config is what every character's config is built on from then on", async () => {
+  const root = makeRoot();
+  const configDir = join(root, "config");
+  mkdirSync(join(configDir, "characters", "ada"), { recursive: true });
+  writeFileSync(join(configDir, "characters", "ada", "config.toml"), "\n");
+  writeFileSync(join(configDir, "config.toml"), '[chat]\ndisplay_name = "Before"\n');
+  const registry = await CharacterRegistry.create(configDir, join(root, "data"), loadFrom(join(configDir, "config.toml")));
+  expect(registry.effectiveConfig("ada").app.chat.display_name).toBe("Before");
+  writeFileSync(join(configDir, "config.toml"), '[chat]\ndisplay_name = "After"\n');
+  registry.setGlobalConfig(loadFrom(join(configDir, "config.toml")));
+  expect(registry.effectiveConfig("ada").app.chat.display_name).toBe("After");
+});
+
+test("forking a thread makes the new thread known at once and lets the next fork go ahead, but waits out a compaction", async () => {
+  const root = makeRoot();
+  const configDir = join(root, "config");
+  const dataDir = join(root, "data");
+  mkdirSync(join(configDir, "characters", "ada"), { recursive: true });
+  writeFileSync(join(configDir, "config.toml"), "\n");
+  const at = "2026-12-02T09:00:00.000Z";
+  await ensureThreads(dataDir, "ada", at);
+  const registry = await CharacterRegistry.create(configDir, dataDir, loadFrom(join(configDir, "config.toml")));
+  const engine = await registry.getOrCreate("ada");
+  await engine.appendMessage({ msg_id: "m1", role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: at });
+  await engine.appendMessage({ msg_id: "m2", role: "assistant", content: "hello", images: [], content_blocks: [{ type: "text", text: "hello" }], timestamp: at });
+  const forked = await registry.forkThread("ada", "main", "spin");
+  expect(forked.index.threads.map((thread) => thread.id)).toContain("spin");
+  expect(registry.threads("ada")?.threads.map((thread) => thread.id)).toContain("spin");
+  await registry.forkThread("ada", "main", "again");
+  const compaction = tryBeginCompaction(dataDir, "ada");
+  try {
+    expect(await rejectionOf(registry.forkThread("ada", "main", "busy"))).toBeInstanceOf(ForkBusy);
+  } finally {
+    compaction?.release();
+  }
+  const changed = await registry.changeThreadLayout("ada", (index) => index);
+  expect(changed.threads.map((thread) => thread.id)).toEqual(registry.threads("ada")?.threads.map((thread) => thread.id) ?? []);
 });
