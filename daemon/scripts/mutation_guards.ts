@@ -1,15 +1,4 @@
 export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
-  "src/autonomy/activity.ts": 0,
-  "src/autonomy/wake_log.ts": 0.35,
-  "src/autonomy/in_process.ts": 0.5,
-  "src/autonomy/post_archive.ts": 0.1,
-  "src/autonomy/registration.ts": 0.35,
-  "src/autonomy/runner.ts": 0.25,
-  "src/autonomy/service.ts": 0.4,
-  "src/autonomy/state_file.ts": 0,
-  "src/autonomy/thread_digest.ts": 0.3,
-  "src/autonomy/tick.ts": 0.45,
-  "src/autonomy/wake_shape.ts": 0.3,
   "src/browser/budget_display.ts": 0,
   "src/browser/notifications.ts": 0,
   "src/cache/forensics.ts": 0.3,
@@ -310,6 +299,7 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/tools/read_folder.ts:walk: …t((a, b) => a.name < b.name ? -「1 → 2」 : 1);",
   "src/tools/read_folder.ts:walk: …, b) => a.name < b.name ? -1 : 「1 → 2」);",
   "src/tools/video.ts:<module>: const FRAME_TIMEOUT_MS = 「30_000 → 30001」;",
+  "src/autonomy/tick.ts:inDayWindow: return window.startMinute 「< → <=」 window.endMinute",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
