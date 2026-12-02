@@ -3,16 +3,14 @@ export class KeyedMutex {
 
   async withKey<T>(key: string, run: () => Promise<T>): Promise<T> {
     const previous = this.#tails.get(key);
-    const started = previous === undefined ? run() : previous.then(run);
-    const settled = started.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.#tails.set(key, settled);
+    const turn = Promise.withResolvers<void>();
+    this.#tails.set(key, turn.promise);
     try {
-      return await started;
+      if (previous !== undefined) await previous;
+      return await run();
     } finally {
-      if (this.#tails.get(key) === settled) this.#tails.delete(key);
+      turn.resolve();
+      if (this.#tails.get(key) === turn.promise) this.#tails.delete(key);
     }
   }
 }

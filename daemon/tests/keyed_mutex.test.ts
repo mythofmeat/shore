@@ -49,3 +49,17 @@ test("work under another key doesn't wait, and work that fails lets the next one
   expect(await after).toBe(7);
   expect(events).toEqual(["bea runs", "ada runs"]);
 });
+
+test("work asked for from inside the work holding the key waits for it, and runs as soon as that work is done", async () => {
+  const mutex = new KeyedMutex();
+  const events: string[] = [];
+  let inner: Promise<void> | undefined;
+  await mutex.withKey("ada", async () => {
+    inner = mutex.withKey("ada", async () => { events.push("inner"); });
+    await Promise.resolve();
+    events.push("outer");
+  });
+  for (let turn = 0; turn < 20 && events.length < 2; turn += 1) await Promise.resolve();
+  expect(events).toEqual(["outer", "inner"]);
+  await inner;
+});
