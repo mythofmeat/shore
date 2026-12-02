@@ -10,6 +10,7 @@ import { isAutonomousNote } from "../engine/threads.ts";
 import { pictureText } from "../engine/embeds.ts";
 import type { Message } from "../engine/types.ts";
 import { characterTexts, type Texts } from "../texts/texts.ts";
+import { KeyedMutex } from "../util/keyed_mutex.ts";
 import { letOthersRun } from "../util/let_others_run.ts";
 import { versionOf } from "../engine/versions.ts";
 
@@ -91,21 +92,10 @@ export function historyIndexPath(cacheDir: string, character: string): string {
   return join(characterCacheDir(cacheDir, character), HISTORY_INDEX_FILE);
 }
 
-const indexLocks = new Map<string, Promise<void>>();
+const indexLocks = new KeyedMutex();
 
 export async function withHistoryIndexLock<T>(path: string, run: () => Promise<T>): Promise<T> {
-  const prior = indexLocks.get(path);
-  const started = prior === undefined ? run() : prior.then(run);
-  const settled = started.then(
-    () => undefined,
-    () => undefined,
-  );
-  indexLocks.set(path, settled);
-  try {
-    return await started;
-  } finally {
-    if (indexLocks.get(path) === settled) indexLocks.delete(path);
-  }
+  return await indexLocks.withKey(path, run);
 }
 
 interface Item {
