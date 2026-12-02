@@ -134,6 +134,10 @@ export class CharacterWorkspace {
     const launch = await this.#launch(program, args, options);
     const child = spawn(launch.command, launch.args, { cwd: launch.cwd, env: launch.env, stdio: "ignore", detached: true });
     child.unref();
+    await new Promise((resolve, reject) => {
+      child.once("spawn", resolve);
+      child.once("error", reject);
+    });
     return child;
   }
 

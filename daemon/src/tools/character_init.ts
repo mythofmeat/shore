@@ -34,8 +34,7 @@ async function startInit(config: LoadedConfig, character: string, log: Logger | 
     env: { BASH_ENV: undefined, PWD: user.home, SHORE_WORKSPACE_DIR: workspace.dir },
   });
   const fields = { user: user.spec, script, output };
-  child.once("spawn", () => log?.info?.("Started a character's init script", fields));
-  child.once("error", (error) => log?.warn?.("Could not start a character's init script", { ...fields, error: String(error) }));
+  log?.info?.("Started a character's init script", fields);
   child.once("exit", (code, signal) => {
     if (code !== 0) log?.warn?.("A character's init script failed", { ...fields, ...(signal === null ? { exit_code: code } : { signal }) });
   });
