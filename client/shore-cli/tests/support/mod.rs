@@ -332,6 +332,19 @@ pub(crate) fn asked_of(
     data: Value,
     args: &[&str],
 ) -> (Output, Vec<Value>) {
+    asked_from(version, &[], data, args)
+}
+
+pub(crate) fn asked_in(env: &[(&str, &str)], data: Value, args: &[&str]) -> (Output, Vec<Value>) {
+    asked_from(None, env, data, args)
+}
+
+fn asked_from(
+    version: Option<&'static str>,
+    env: &[(&str, &str)],
+    data: Value,
+    args: &[&str],
+) -> (Output, Vec<Value>) {
     let daemon = StandIn::start(&["ada"], version, move |_, frame| {
         if frame["type"] == "hello" {
             return vec![
@@ -344,6 +357,7 @@ pub(crate) fn asked_of(
     });
     let home = tempfile::tempdir().unwrap();
     let output = shore_in(home.path(), &daemon.addr)
+        .envs(env.iter().copied())
         .args(args)
         .output()
         .unwrap();
