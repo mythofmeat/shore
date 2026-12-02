@@ -15,16 +15,14 @@ export const atPath = (file: DurableFile, path: string): StateFile => {
   return { ...scope, key: relative(scope.data, path) };
 };
 
+const THREAD_FILES = ["active.jsonl", "compaction-checkpoint.json", "backups", "active_prompt", "deferred_edits.jsonl", ".listing"];
+
 export function fileScope(path: DurableFile): StateFile {
   if (typeof path !== "string") return path;
   const at = Math.max(...["threads", "active_prompt", "backups"].map((name) => path.lastIndexOf(`${sep}${name}${sep}`)));
-  let threadsAt = path.lastIndexOf(`${sep}threads${sep}`);
-  while (threadsAt !== -1) {
-    const tail = path.slice(threadsAt + `${sep}threads${sep}`.length).split(sep);
-    if (tail.length >= 2 && ["active.jsonl", "compaction-checkpoint.json", "backups", "active_prompt", "deferred_edits.jsonl", ".listing"].includes(tail[1] ?? "")) break;
-    threadsAt = threadsAt === 0 ? -1 : path.lastIndexOf(`${sep}threads${sep}`, threadsAt - 1);
-  }
-  const rootAt = threadsAt === -1 ? at : threadsAt;
+  const parts = path.split(sep);
+  const threads = parts.findLastIndex((part, index) => index > 0 && part === "threads" && THREAD_FILES.includes(parts[index + 2] ?? ""));
+  const rootAt = threads === -1 ? at : parts.slice(0, threads).join(sep).length;
   const characterDir = rootAt === -1 ? dirname(path) : path.slice(0, rootAt);
   const data = dirname(characterDir);
   return { data, key: relative(data, path), character: basename(characterDir) };

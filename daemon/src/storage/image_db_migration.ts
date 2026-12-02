@@ -5,25 +5,26 @@ import { CallStore } from "../call_store.ts";
 import { HistoryStore } from "../engine/history_store.ts";
 import { shoreLog } from "../log.ts";
 import { imageBlobs, withImageReferences, type ImageBlobs } from "./image_blobs.ts";
+import { megabytes, secondsSince } from "./log_units.ts";
 import { databasePath, pack, unpack, withStorage } from "./store.ts";
 
 const DONE = "shore/images-out-of-database";
 
-export interface DatabaseImageMove {
+interface DatabaseImageMove {
   transcripts: number;
   captures: number;
   history: number;
 }
 
-export function moveImagesOutOfDatabase(data: string, cache: string): DatabaseImageMove | undefined {
+export function moveImagesOutOfDatabase(data: string, cache: string): void {
   const path = databasePath(data);
-  if (withStorage(data, (db) => db.query("SELECT 1 FROM state_files WHERE path = ?1").get(DONE)) !== null) return undefined;
+  if (withStorage(data, (db) => db.query("SELECT 1 FROM state_files WHERE path = ?1").get(DONE)) !== null) return;
   try {
     mkdirSync(cache, { recursive: true });
     accessSync(cache, constants.W_OK);
   } catch (error) {
     shoreLog.warn(`shore: the image cache at ${cache} cannot be written, so image data stays in ${path} until a later start: ${String(error)}`);
-    return undefined;
+    return;
   }
   const before = statSync(path).size;
   shoreLog.info(`shore: moving image data out of ${path} into the image cache; this happens once`);
@@ -37,19 +38,17 @@ export function moveImagesOutOfDatabase(data: string, cache: string): DatabaseIm
     };
   } catch (error) {
     shoreLog.warn(`shore: could not finish moving image data out of ${path}; what was moved stays moved and a later start does the rest: ${String(error)}`);
-    return undefined;
+    return;
   }
   withStorage(data, (db) => {
     db.query("INSERT INTO state_files(path, character, content) VALUES (?1, '', ?2) ON CONFLICT(path) DO NOTHING").run(DONE, pack("done"));
     db.run("PRAGMA incremental_vacuum;");
     db.run("PRAGMA wal_checkpoint(TRUNCATE);");
   });
-  const seconds = ((performance.now() - started) / 1000).toFixed(1);
   shoreLog.info(
     `shore: moved image data out of ${String(moved.transcripts)} SDK transcript entries, ${String(moved.captures)} captures ` +
-      `and ${String(moved.history)} archived message bodies in ${seconds} s: ${megabytes(before)} MB -> ${megabytes(statSync(path).size)} MB`,
+      `and ${String(moved.history)} archived message bodies in ${secondsSince(started)} s: ${megabytes(before)} MB -> ${megabytes(statSync(path).size)} MB`,
   );
-  return moved;
 }
 
 function referenceTranscriptImages(data: string, cache: string): number {
@@ -68,9 +67,7 @@ function referenceTranscript(db: Database, path: string, blobs: ImageBlobs): num
     let entry: unknown;
     try {
       entry = JSON.parse(unpack(line.content));
-    } catch {
-      continue;
-    }
+    } catch {}
     const referenced = withImageReferences(entry, blobs);
     if (referenced === entry) continue;
     update.run(pack(JSON.stringify(referenced)), path, line.seq);
@@ -95,8 +92,4 @@ function referenceHistoryImages(path: string, cache: string): number {
   } finally {
     store.close();
   }
-}
-
-function megabytes(bytes: number): string {
-  return (bytes / 1_048_576).toFixed(1);
 }

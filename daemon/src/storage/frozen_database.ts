@@ -9,13 +9,15 @@ export interface FrozenDatabase {
   release(): void;
 }
 
-export async function freezeDatabase(path: string, attempts = 20): Promise<FrozenDatabase> {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
+const ATTEMPTS = 20;
+
+export async function freezeDatabase(path: string): Promise<FrozenDatabase> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const checkpoint = new Database(path);
     let busy: number;
     try {
       checkpoint.run("PRAGMA busy_timeout = 2000");
-      busy = Number(checkpoint.query("PRAGMA wal_checkpoint(TRUNCATE)").values()[0]?.[0] ?? 1);
+      busy = Number(checkpoint.query("PRAGMA wal_checkpoint(TRUNCATE)").values()[0]?.[0]);
     } finally {
       checkpoint.close();
     }
@@ -24,7 +26,6 @@ export async function freezeDatabase(path: string, attempts = 20): Promise<Froze
     reader.run("BEGIN");
     reader.query("SELECT count(*) FROM sqlite_schema").get();
     if (busy === 0 && await logBytes(path) === 0) return frozen(path, reader, (await stat(path)).size);
-    reader.run("ROLLBACK");
     reader.close();
     await Bun.sleep(100);
   }
@@ -41,7 +42,6 @@ async function logBytes(path: string): Promise<number> {
 }
 
 function frozen(path: string, reader: Database, bytes: number): FrozenDatabase {
-  let released = false;
   return {
     bytes,
     async *blocks(size) {
@@ -76,9 +76,6 @@ function frozen(path: string, reader: Database, bytes: number): FrozenDatabase {
       if (total !== bytes) throw new Error(`The database snapshot changed size while it was read (${String(total)} of ${String(bytes)} bytes)`);
     },
     release() {
-      if (released) return;
-      released = true;
-      reader.run("ROLLBACK");
       reader.close();
     },
   };
