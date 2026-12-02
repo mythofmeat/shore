@@ -398,8 +398,7 @@ function openCallStore(config: LoadedConfig): CallStore {
   return store;
 }
 
-function installCallStoreWireCapture(store: CallStore | undefined): () => void {
-  if (store === undefined) return () => {};
+function installCallStoreWireCapture(store: CallStore): () => void {
   return installWireCapture((exchange) => {
     store.recordHttpCall(exchange);
   });
