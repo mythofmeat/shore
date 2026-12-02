@@ -707,6 +707,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_daemon_line_of_a_few_megabytes_is_read_whole() {
+        let line = format!("{}\n", "x".repeat(2_000_000));
+        let mut frames = FrameStream::new(reqwest::Response::from(http::Response::new(
+            reqwest::Body::from(line.clone()),
+        )));
+        assert_eq!(frames.next_line().await.unwrap(), Some(line));
+    }
+
+    #[tokio::test]
     async fn a_line_exactly_at_the_size_limit_is_read_and_one_byte_more_is_refused() {
         let mut fits = FrameStream::bounded(response(200, vec!["12345\n"]), 6);
         assert_eq!(
