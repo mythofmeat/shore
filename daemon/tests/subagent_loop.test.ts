@@ -269,13 +269,15 @@ describe("asking a sub-agent", () => {
     expect([trace?.subagent, trace?.parent_tool_use_id, trace?.rid, trace?.result, trace?.error]).toEqual(["scout", "toolu_parent", "r1", "found it", undefined]);
   });
 
-  test("names the provider's key it used, works with no entry for its provider, and says thinking is off on a model whose reasoning is off", async () => {
+  test("names the provider's key it used, works with no entry for its provider, and says thinking is on for a model with a reasoning effort and off once its reasoning is off", async () => {
     const { config, root } = await configWith({ scout: spec() });
     const seen: SidecarRequest[] = [];
     await run({ ...config, providers: ProviderRegistry.fromSection({ openrouter: { keys: [{ name: "work", api_key_env: KEY_ENV }] } }) }, root, "scout", scriptedProvider("named", seen));
+    required(config.models.chat.get("cheap")).reasoningEffort = "high";
+    await run(config, root, "scout", scriptedProvider("thinking", seen));
     required(config.models.chat.get("cheap")).reasoningEffort = "off";
     expect(await run({ ...config, providers: ProviderRegistry.empty() }, root, "scout", scriptedProvider("bare", seen))).toBe("bare");
-    expect(seen.map((request) => [request.context?.api_key_name, request.context?.thinking_enabled])).toEqual([["work", false], ["default", false]]);
+    expect(seen.map((request) => [request.context?.api_key_name, request.context?.thinking_enabled])).toEqual([["work", false], ["default", true], ["default", false]]);
   });
 
   test("a failure is kept for the trace and refused as bad arguments, a budget's block is passed on as it is, and an aborted run stops", async () => {

@@ -11,6 +11,8 @@ const schema = {
     count: { type: "integer", minimum: 1 },
     tags: { type: "array" },
     name: { type: "string" },
+    note: { type: ["string", "null"] },
+    size: { type: ["integer", "array"] },
   },
   additionalProperties: false,
 };
@@ -30,6 +32,8 @@ test("an argument outside the schema is refused saying what it must be", () => {
   expect(schemaViolation(texts, schema, { count: 0 })).toBe("argument `count` must be >= 1");
   expect(schemaViolation(texts, schema, { tags: "one" })).toBe("argument `tags` must be an array");
   expect(schemaViolation(texts, schema, { name: 3 })).toBe("argument `name` must be a string");
+  expect(schemaViolation(texts, schema, { note: 3 })).toBe("argument `note` must be a string or null");
+  expect(schemaViolation(texts, schema, { size: "big" })).toBe("argument `size` must be an integer or array");
 });
 
 test("each kind of refusal is worded in the character's texts", () => {

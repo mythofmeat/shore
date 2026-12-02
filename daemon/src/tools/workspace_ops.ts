@@ -130,25 +130,33 @@ export interface EncodedError {
   name: string;
   message: string;
   code?: string;
+  reason?: string;
+  tool?: string;
 }
 
 export function encodeError(error: unknown): EncodedError {
   if (!(error instanceof Error)) return { name: "Error", message: String(error) };
   const code = (error as NodeJS.ErrnoException).code;
-  return { name: error.name, message: error.message, ...(typeof code === "string" ? { code } : {}) };
+  return {
+    name: error.name,
+    message: error.message,
+    ...(typeof code === "string" ? { code } : {}),
+    ...(error instanceof InvalidArgs || error instanceof ToolIoError ? { reason: error.reason } : {}),
+    ...(error instanceof NotImplemented ? { tool: error.tool } : {}),
+  };
 }
 
-const ERROR_TYPES: Record<string, { prototype: Error }> = {
-  InvalidArgs,
-  ToolIoError,
-  NotImplemented,
-};
+function rebuiltError(encoded: EncodedError): Error {
+  if (encoded.name === "InvalidArgs" && encoded.reason !== undefined) return new InvalidArgs(encoded.reason);
+  if (encoded.name === "ToolIoError" && encoded.reason !== undefined) return new ToolIoError(encoded.reason);
+  if (encoded.name === "NotImplemented" && encoded.tool !== undefined) return new NotImplemented(encoded.tool);
+  const error = new Error(encoded.message);
+  error.name = encoded.name;
+  return error;
+}
 
 export function decodeError(encoded: EncodedError): Error {
-  const error = new Error(encoded.message);
-  const type = ERROR_TYPES[encoded.name];
-  if (type !== undefined) Object.setPrototypeOf(error, type.prototype);
-  error.name = encoded.name;
+  const error = rebuiltError(encoded);
   if (encoded.code !== undefined) (error as NodeJS.ErrnoException).code = encoded.code;
   return error;
 }

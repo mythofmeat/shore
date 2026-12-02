@@ -9,22 +9,28 @@ export interface FrozenDatabase {
   release(): void;
 }
 
-export async function freezeDatabase(path: string, attempts = 20): Promise<FrozenDatabase> {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
+const ATTEMPTS = 20;
+
+export async function freezeDatabase(path: string): Promise<FrozenDatabase> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const checkpoint = new Database(path);
     let busy: number;
     try {
       checkpoint.run("PRAGMA busy_timeout = 2000");
-      busy = Number(checkpoint.query("PRAGMA wal_checkpoint(TRUNCATE)").values()[0]?.[0] ?? 1);
+      busy = Number(checkpoint.query("PRAGMA wal_checkpoint(TRUNCATE)").values()[0]?.[0]);
     } finally {
       checkpoint.close();
     }
     const reader = new Database(path);
-    reader.run("PRAGMA busy_timeout = 5000");
-    reader.run("BEGIN");
-    reader.query("SELECT count(*) FROM sqlite_schema").get();
-    if (busy === 0 && await logBytes(path) === 0) return frozen(path, reader, (await stat(path)).size);
-    reader.run("ROLLBACK");
+    try {
+      reader.run("PRAGMA busy_timeout = 5000");
+      reader.run("BEGIN");
+      reader.query("SELECT count(*) FROM sqlite_schema").get();
+      if (busy === 0 && await logBytes(path) === 0) return frozen(path, reader, (await stat(path)).size);
+    } catch (error) {
+      reader.close();
+      throw error;
+    }
     reader.close();
     await Bun.sleep(100);
   }

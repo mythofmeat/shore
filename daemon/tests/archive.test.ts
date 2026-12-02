@@ -379,6 +379,25 @@ describe("character archives", () => {
     }
   });
 
+  test("a database snapshot that fails while it is being taken lets go of the database", async () => {
+    const dirs = await root("frozen-fails");
+    const path = join(dirs.data, "frozen.db");
+    const setup = new Database(path);
+    setup.run("CREATE TABLE rows (data BLOB)");
+    setup.close();
+    await symlink(`${path}-wal`, `${path}-wal`);
+    expect(await outcomeOf(freezeDatabase(path))).toThrow("ELOOP");
+    const writer = new Database(path);
+    try {
+      writer.run("BEGIN EXCLUSIVE");
+      writer.run("INSERT INTO rows VALUES (x'00')");
+      writer.run("COMMIT");
+      expect(writer.query("SELECT count(*) FROM rows").values()).toEqual([[1]]);
+    } finally {
+      writer.close();
+    }
+  });
+
   test("a gzipped backup holding gzipped character archives still restores, with its data files and a config from when Shore had heartbeats brought up to date", async () => {
     const source = await root("gzip-backup-source"); await seedCharacter(source, "ada", "ada from a gzipped backup");
     const stage = join(source.runtime, "backup"); await mkdir(join(stage, "characters"), { recursive: true }); await mkdir(join(stage, "config")); await mkdir(join(stage, "data", "preferences"), { recursive: true });

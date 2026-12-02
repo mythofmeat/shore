@@ -1,5 +1,6 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, spyOn, test } from "bun:test";
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -201,6 +202,41 @@ describe("rebuilding the chat log index", () => {
     for (const name of ["history_search.db", "history_search.db-wal", "history_search.db-shm"]) writeFileSync(join(w.cache, name), "");
     await refreshHistoryIndex(w.ref, w.indexPath);
     expect(readdirSync(w.cache)).toEqual(["chat_logs.db"]);
+  });
+
+  test("clears what a crash left beside the old index before putting the new one in place, so the next write can't roll the old index back into it", async () => {
+    const w = await archive();
+    w.put("main", 0, Array.from({ length: 200 }, (_, i) => message(`u${String(i)}`, `the old lighthouse log, entry ${String(i)} ${"x".repeat(200)}`, i)));
+    await refreshHistoryIndex(w.ref, w.indexPath);
+    const journal = `${w.indexPath}-journal`;
+    const crashed = join(w.root, "crashed-journal");
+    const writer = new Database(w.indexPath, { readwrite: true });
+    writer.run("PRAGMA cache_size = 1");
+    writer.run("BEGIN");
+    writer.run("DELETE FROM messages");
+    copyFileSync(journal, crashed);
+    writer.run("ROLLBACK");
+    writer.close();
+    copyFileSync(crashed, journal);
+    for (const name of ["-wal", "-shm"]) writeFileSync(`${w.indexPath}${name}`, "");
+
+    w.put("main", 1, Array.from({ length: 400 }, (_, i) => message(`n${String(i)}`, `the new harbour log, entry ${String(i)} ${"y".repeat(200)}`, 300 + i)));
+    await refreshHistoryIndex(w.ref, w.indexPath, true);
+    expect(readdirSync(w.cache)).toEqual(["chat_logs.db"]);
+    refreshLiveRows(w.indexPath, "main", [], new Texts());
+    const check = new Database(w.indexPath, { readonly: true });
+    try {
+      expect(check.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
+    } finally {
+      check.close();
+    }
+    const index = HistoryIndex.open(w.indexPath);
+    try {
+      expect(index.range("main", 0, Number.MAX_SAFE_INTEGER, 0, 1000)).toHaveLength(600);
+      expect(required(index.find("n399")).text).toContain("the new harbour log, entry 399");
+    } finally {
+      index.close();
+    }
   });
 });
 

@@ -47,7 +47,7 @@ export async function readFolder(texts: Texts, path: string, budget: number, sig
   await walk(path, "", listing, budget, signal);
   const header = texts.render("read_folder", { path: path.endsWith("/") ? path : `${path}/` });
   const footer = listing.cut
-    ? texts.render("read_folder_cut", { entries: String(listing.lines.length) })
+    ? texts.render("read_folder_cut", { entries: String(listing.lines.length), one: listing.lines.length === 1 ? "yes" : undefined })
     : texts.render("read_folder_counts", { folders: counted(listing.folders, "folder"), files: counted(listing.files, "file"), hidden: listing.hidden > 0 ? String(listing.hidden) : undefined });
   return { text: [header, ...listing.lines, footer].filter((line) => line !== undefined).join("\n"), cut: listing.cut };
 }

@@ -18,6 +18,7 @@ import type { LoadedConfig } from "../config/loader.ts";
 import { usageConfigView } from "../ledger/budget.ts";
 import type { Message } from "../engine/types.ts";
 import { generate, generateViaStream } from "../llm/generate.ts";
+import { thinkingEnabled } from "../llm/request.ts";
 import type { GenerateDeps } from "../llm/generate.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, ToolDefinition } from "../llm/types.ts";
 import type { ToolContextDeps } from "../handler/tool_context.ts";
@@ -296,7 +297,7 @@ function labelAccountedCall(
     character,
     call_type: callType,
     foreground,
-    thinking_enabled: options?.thinking_enabled === true,
+    thinking_enabled: thinkingEnabled(options),
     ...(options?.cache_ttl === undefined ? {} : { cache_ttl: options.cache_ttl }),
     ...(options?.reasoning_effort === undefined
       ? {}

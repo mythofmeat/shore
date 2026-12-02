@@ -236,6 +236,7 @@ describe("a day's overview of the chat logs", () => {
       message("a2", "the next day", "2026-11-02T00:00:00Z"),
     ]);
     expect((await w.read({ overview: "2026-11-01" })).split("\n")[0]).toBe("2026-11-01 Sun: 2 conversations, 2 messages that day (split at gaps of 90+ min, UTC)");
+    expect((await w.read({ overview: "2026-10-31" })).split("\n")[0]).toBe("2026-10-31 Sat: 1 conversation, 1 message that day (split at gaps of 90+ min, UTC)");
   });
 
   test("says when the day has nothing, and refuses a day that isn't one", async () => {
