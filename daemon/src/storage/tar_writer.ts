@@ -44,7 +44,7 @@ export class TarWriter {
     }
     if (written !== entry.size) throw new Error(`${entry.path} shrank while it was being backed up`);
     const padding = (BLOCK - (entry.size % BLOCK)) % BLOCK;
-    if (padding > 0) await this.#write(new Uint8Array(padding));
+    await this.#write(new Uint8Array(padding));
   }
 
   async directory(path: string, mode: number): Promise<void> {
@@ -56,13 +56,12 @@ export class TarWriter {
   }
 
   async #header(fields: EntryHeader): Promise<void> {
-    const header = new Header(fields);
-    if (header.encode()) {
+    const block = Buffer.alloc(BLOCK);
+    if (new Header(fields).encode(block)) {
       const { path, size, mtime, linkpath } = fields;
       await this.#write(new Pax({ path, size, ...(mtime === undefined ? {} : { mtime }), ...(linkpath === undefined ? {} : { linkpath }) }).encode());
     }
-    if (header.block === undefined) throw new Error(`Could not encode a tar header for ${fields.path}`);
-    await this.#write(header.block);
+    await this.#write(block);
   }
 
   async close(): Promise<number> {
@@ -87,7 +86,6 @@ export class TarWriter {
   }
 
   async #flush(): Promise<void> {
-    if (this.#pendingBytes === 0) return;
     const data = this.#pending.length === 1 ? this.#pending[0] as Uint8Array : Buffer.concat(this.#pending);
     this.#pending.length = 0;
     this.#pendingBytes = 0;
