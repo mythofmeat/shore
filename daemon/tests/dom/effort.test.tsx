@@ -13,7 +13,8 @@ const detail = (over: Record<string, unknown> = {}) => ({
   model: "anthropic:opus", provider: "anthropic", model_id: "opus", effective_sampler: { reasoning_effort: "high" }, saved_global: null, saved_character: null,
   setting_schema: [setting("temperature", "honored", []), setting("reasoning_effort", "honored", LEVELS)], scopes: {}, ...over,
 });
-const saved = (value: string | null, over: Record<string, unknown> = {}) => ({ changed: true, scope: "character", model: "anthropic:opus", provider: "anthropic", model_id: "opus", key: "reasoning_effort", value, ...over });
+const thread = (id: string, effort?: string) => ({ id, created_at: "2026-12-01T00:00:00Z", compaction: true, home: id === "main", current: id === "story", ...(effort === undefined ? {} : { reasoning_effort: effort }) });
+const listing = (effort: string | undefined) => ({ character: "ada", threads: [thread("main"), thread("story", effort)], home: "main", current: "story" });
 
 const held: Record<string, unknown>[] = [];
 afterEach(() => { held.length = 0; });
@@ -109,52 +110,68 @@ test("the effort chip shows the last effort it knew for the same character while
   expect(failed.shown()).toBeNull();
 });
 
-test("an effort chosen shows as saving, is saved for the character's model with any warning said, and the chip then shows what the model uses", async () => {
+test("an effort chosen shows as saving, is saved for the thread, and the chip then shows what the thread runs with, offering the character's again once the thread has its own", async () => {
   const toasts = await toastSpy();
   let current = detail();
-  serve({ model_settings: () => current, set_model_setting: () => HOLD });
+  serve({ model_settings: () => current, thread_effort: () => HOLD });
   const view = await chip(await chrome());
   await click(view.trigger());
   expect(view.menu()).toEqual([["low", null], ["medium", null], ["high", "Current"]]);
   const since = app.socket().sent.length;
   await click(button(view.host, "low"));
   expect(view.shown()).toEqual(["effort-chip pending", "Reasoning effort: low, saving. Change reasoning effort", "Effortlow", null, true]);
-  expect(asked(since, "set_model_setting")).toEqual([{ key: "reasoning_effort", scope: "character", value: "low", name: "anthropic:opus" }]);
-  current = detail({ effective_sampler: { reasoning_effort: "low" }, saved_character: { reasoning_effort: "low" } });
-  await reply("set_model_setting", saved("low", { warning: "Opus thinks less at low effort" }));
+  expect(asked(since, "thread_effort")).toEqual([{ name: "story", effort: "low" }]);
+  current = detail({ effective_sampler: { reasoning_effort: "low" }, scopes: { reasoning_effort: "thread" } });
+  await reply("thread_effort", listing("low"));
   await settle();
-  expect([view.shown(), toasts()]).toEqual([["effort-chip ", "Reasoning effort: low. Change reasoning effort", "Effortlow", "14", false], [["Opus thinks less at low effort", "error"]]]);
+  expect([view.shown(), toasts(), asked(since, "list_threads").length, asked(since, "model_settings")]).toEqual([
+    ["effort-chip ", "Reasoning effort: low. Change reasoning effort", "Effortlow", "14", false], [], 1, [{}],
+  ]);
 
+  await view.rerender(await chrome({ threads: [thread("side", "max"), thread("story")] }));
+  await click(view.trigger());
+  expect(view.menu(), "another thread's effort is not this one's").toEqual([["low", "Current"], ["medium", null], ["high", null]]);
+  await click(view.trigger());
+  await view.rerender(await chrome({ threads: [thread("story", "low")] }));
   await click(view.trigger());
   expect(view.menu()).toEqual([["low", "Current"], ["medium", null], ["high", null], "separator", ["Reset to default", null]]);
   current = detail({ effective_sampler: {} });
   await click(button(view.host, "Reset to default"));
   expect(view.shown()?.slice(0, 3)).toEqual(["effort-chip pending", "Reasoning effort: model default, saving. Change reasoning effort", "Effortdefault"]);
-  await reply("set_model_setting", saved(null));
+  await reply("thread_effort", listing(undefined));
   await settle();
-  expect([view.shown()?.slice(0, 3), toasts().length, asked(since, "set_model_setting").at(-1)]).toEqual([
-    ["effort-chip ", "Reasoning effort: model default. Change reasoning effort", "Effortdefault"], 1, { key: "reasoning_effort", scope: "character", value: null, name: "anthropic:opus" },
+  expect([view.shown()?.slice(0, 3), toasts().length, asked(since, "thread_effort").at(-1)]).toEqual([
+    ["effort-chip ", "Reasoning effort: model default. Change reasoning effort", "Effortdefault"], 0, { name: "story", effort: null },
   ]);
 });
 
-test("of two quick choices only the newest fetches the settings again and ends the saving, and a choice that fails says why", async () => {
+test("of two quick choices only the newest fetches the settings again and ends the saving, a choice that fails says why, and with no thread chosen it names none", async () => {
   const toasts = await toastSpy();
-  serve({ model_settings: () => detail(), set_model_setting: () => HOLD });
+  serve({ model_settings: () => detail(), thread_effort: () => HOLD });
   const view = await chip(await chrome());
   const choose = async (level: string) => { await click(view.trigger()); await click(button(view.host, level)); };
   await choose("low");
   await choose("medium");
   const since = app.socket().sent.length;
-  await reply("set_model_setting", saved("low"));
-  expect([view.shown()?.slice(0, 3), asked(since, "model_settings")]).toEqual([["effort-chip pending", "Reasoning effort: medium, saving. Change reasoning effort", "Effortmedium"], []]);
-  await reply("set_model_setting", saved("medium"));
+  await reply("thread_effort", listing("low"));
+  expect([view.shown()?.slice(0, 3), asked(since, "model_settings"), asked(since, "list_threads")]).toEqual([["effort-chip pending", "Reasoning effort: medium, saving. Change reasoning effort", "Effortmedium"], [], []]);
+  await reply("thread_effort", listing("medium"));
   await settle();
-  expect([view.shown()?.[0], asked(since, "model_settings")]).toEqual(["effort-chip ", [{}]]);
+  expect([view.shown()?.[0], asked(since, "model_settings"), asked(since, "list_threads").length]).toEqual(["effort-chip ", [{}], 1]);
 
-  serve({ model_settings: () => detail(), set_model_setting: () => { throw new Error("the model is locked"); } });
+  serve({ model_settings: () => detail(), thread_effort: () => { throw new Error("the model is locked"); } });
   await choose("low");
   await settle();
   expect([view.shown()?.slice(0, 3), toasts()]).toEqual([["effort-chip ", "Reasoning effort: high. Change reasoning effort", "Efforthigh"], [["the model is locked", "error"]]]);
+  await view.unmount();
+
+  serve({ model_settings: () => detail(), thread_effort: () => listing("low") });
+  const unthreaded = await chip(await chrome({ thread: null }));
+  const before = app.socket().sent.length;
+  await click(unthreaded.trigger());
+  await click(button(unthreaded.host, "low"));
+  await settle();
+  expect(asked(before, "thread_effort")).toEqual([{ name: "", effort: "low" }]);
 });
 
 test("asking for the effort menu opens it, or waits for the daemon and the model's settings, and says when the model has no effort setting or its settings couldn't be loaded", async () => {

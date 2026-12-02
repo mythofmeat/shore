@@ -13,7 +13,7 @@ import { subagentTrace } from "./subagent_trace.ts";
 import { keepalivePingNowCommand } from "./keepalive.ts";
 import { sessionActivateCommand } from "./activate.ts";
 import type { OperationPrerequisite } from "../protocol/OperationPrerequisite.ts";
-import { effectiveChatModel, listModels, favoriteModel, modelInfo, modelSettings, qualifiedModelName, resetModel, setModelSetting, switchModel } from "./models.ts";
+import { effectiveChatModel, listModels, favoriteModel, modelInfo, modelSettings, qualifiedModelName, resetModel, sessionThread, setModelSetting, switchModel, threadEffortValue } from "./models.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { OperationInput, OperationName, OperationResult } from "../operations/contracts.ts";
 import { defineOperation, discoverOperations, type OperationPresentation, type OperationRegistry } from "../operations/registry.ts";
@@ -22,7 +22,7 @@ import { internalError, invalidRequest } from "./errors.ts";
 import { characterInfo, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
-import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, threadCompaction, threadFolderCreate, threadFolderDelete, threadFolderMove, threadFolderRename, threadFolderSort, threadHold, threadHome, threadLater, unarchiveThread, threadLabel, threadLock, threadModel, threadMove, threadPins, threadPurpose, threadSort } from "./threads.ts";
+import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, threadCompaction, threadFolderCreate, threadFolderDelete, threadFolderMove, threadFolderRename, threadFolderSort, threadHold, threadHome, threadLater, unarchiveThread, threadLabel, threadLock, threadModel, threadEffort, threadMove, threadPins, threadPurpose, threadSort } from "./threads.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
@@ -175,7 +175,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     anomalies: { label: "Cache anomalies", hint: "today uses a seven-day lookback; exports and grouping take precedence" },
     export_csv: { label: "Export CSV", hint: "Full filtered ledger; takes precedence over grouping and anomalies" }, export_tsv: { label: "Export TSV", hint: "Full filtered ledger; takes precedence over CSV" },
   } }, ({ session, deps }, args) => {
-    const chatModel = args.budget === true ? effectiveChatModel(session.config, session.characterName, session.threadModel) : undefined;
+    const chatModel = args.budget === true ? effectiveChatModel(session.config, session.characterName, sessionThread(session)) : undefined;
     return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent" }, args);
   }),
   run_tool: register("run_tool", { category: "Tools", scope: "character", prerequisites: ["tool_execution"], effects: ["workspace_write", "history_write", "config_write", "provider_call"], confirmation: "execute", label: "Run tool", fields: {
@@ -536,6 +536,16 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     const model = typeof args.model === "string" && args.model !== "" ? qualifiedModelName(context.session, args.model) : args.model;
     return threadModel(await threadListingContext(context.deps, engineOf(context), context.session), { ...args, model });
   }),
+  thread_effort: register("thread_effort", {
+    ...threadPresentation, label: "Set thread reasoning effort", effects: ["model_selection"],
+    fields: { name: threadName, effort: { label: "Reasoning effort", hint: "One of the levels the thread's model offers; leave empty to use the character's setting for that model" } },
+  }, async (context, args) => {
+    const listing = await threadListingContext(context.deps, engineOf(context), context.session);
+    const own = listing.registry.listThreads(listing.character).find((record) => record.id === args.name)?.chat_model;
+    const asked = args.effort?.trim() ?? "";
+    const effort = asked === "" ? undefined : threadEffortValue(context.session, own, asked);
+    return threadEffort(listing, { name: args.name, ...(effort === undefined ? {} : { effort }) });
+  }),
   thread_later: register("thread_later", {
     ...threadPresentation, label: "Mark a thread for later", effects: ["runtime_write"],
     fields: { name: threadName, later: { label: "Later", hint: "A reminder for you alone: the character never sees it, and writing in the thread clears it" } },
@@ -583,7 +593,7 @@ export function runRegisteredOperation<N extends OperationName>(
 }
 
 const THREAD_CHANGES: ReadonlySet<string> = new Set([
-  "create_thread", "unarchive_thread", "fork_thread", "thread_home", "thread_label", "thread_purpose", "thread_pins", "thread_prompt", "thread_prompt_refresh", "thread_lock", "thread_hold", "thread_later", "thread_compaction", "thread_model",
+  "create_thread", "unarchive_thread", "fork_thread", "thread_home", "thread_label", "thread_purpose", "thread_pins", "thread_prompt", "thread_prompt_refresh", "thread_lock", "thread_hold", "thread_later", "thread_compaction", "thread_model", "thread_effort",
   "thread_move", "thread_sort", "thread_folder_create", "thread_folder_rename", "thread_folder_delete", "thread_folder_move", "thread_folder_sort",
 ]);
 

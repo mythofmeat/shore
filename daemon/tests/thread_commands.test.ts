@@ -10,6 +10,7 @@ import {
   newThread,
   switchThread,
   threadCompaction,
+  threadEffort,
   threadFolderCreate,
   threadFolderDelete,
   threadFolderMove,
@@ -112,6 +113,17 @@ describe("changing a thread's settings", () => {
   test("a model set on a thread that isn't there is refused as not found", async () => {
     const { user } = await ada();
     expect(await refusal(() => threadModel(user, { name: "nowhere", model: "chat.fixture" }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
+  });
+
+  test("an effort is kept trimmed and cleared when empty, must be text, and set on a thread that isn't there is refused as not found", async () => {
+    const { user } = await ada();
+    const effort = (listing: { threads: readonly { id: string; reasoning_effort?: string }[] }) => listing.threads.find((thread) => thread.id === "main")?.reasoning_effort;
+    expect(effort(await threadEffort(user, { name: "main", effort: " high " }))).toBe("high");
+    expect(effort(await threadEffort(user, { name: "main", effort: "  " }))).toBeUndefined();
+    await threadEffort(user, { name: "main", effort: "low" });
+    expect(effort(await threadEffort(user, { name: "main" }))).toBeUndefined();
+    expect(await refusal(() => threadEffort(user, { name: "main", effort: 3 }))).toEqual(["invalid_request", "effort must be a string"]);
+    expect(await refusal(() => threadEffort(user, { name: "nowhere", effort: "high" }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
   });
 
   test("a change that is cancelled fails with the cancellation itself", async () => {

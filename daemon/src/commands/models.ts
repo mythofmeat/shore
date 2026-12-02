@@ -28,6 +28,7 @@ import {
   resolveChatModelForCharacter,
   resolveSamplerSettings,
   resolveSamplerScopes,
+  threadSampler,
   resolveSubagentBaseModel,
   resolveSubagentSampler,
   resolveSubagentScopes,
@@ -44,6 +45,7 @@ import {
   type ModelPreferences,
   type SamplerScopes,
   type SamplerSettings,
+  type ThreadChoice,
 } from "../config/preferences.ts";
 import { resolveBackgroundModelName, type SubagentConfig } from "../config/app.ts";
 import { SETTING_STORAGE_FIELDS, applySamplerValue, parsedSettingValue, samplerToWire, settingSchema } from "../llm/settings.ts";
@@ -76,6 +78,7 @@ export interface ModelsContext {
   activeModel: string | undefined;
   thread?: string;
   threadModel?: string;
+  threadEffort?: string;
   homeThreadModel?: string;
   configPath?: string;
   runtime?: ConfigRuntime;
@@ -118,15 +121,38 @@ function requireCharacter(ctx: ModelsContext): string {
 export function effectiveChatModel(
   config: LoadedConfig,
   character: string | undefined,
-  threadModel?: string,
+  thread: ThreadChoice = {},
   preferences?: readonly [ModelPreferences, ModelPreferences],
 ): ResolvedModel | undefined {
   if (character === undefined) return undefined;
-  return resolveChatModelForCharacter(configView(config), character, findEffective, threadModel, preferences);
+  return resolveChatModelForCharacter(configView(config), character, findEffective, thread, preferences);
 }
 
+export function sessionThread(ctx: Pick<ModelsContext, "threadModel" | "threadEffort">): ThreadChoice {
+  return {
+    ...modelChoice(ctx.threadModel),
+    ...(ctx.threadEffort === undefined ? {} : { effort: ctx.threadEffort }),
+  };
+}
+
+function modelChoice(model: string | undefined): ThreadChoice {
+  return model === undefined ? {} : { model };
+}
+
+export function threadEffortValue(ctx: ModelsContext, threadModel: string | undefined, effort: string): string {
+  const model = effectiveChatModel(ctx.config, requireCharacter(ctx), modelChoice(threadModel), ctx.preferences);
+  if (model === undefined) throw invalidRequest("no chat model resolves for this thread, so there is no reasoning effort to set");
+  const failure = capabilityCheck(model.sdk, EFFORT_KEY, effort, model.support, model.modelId);
+  if (failure !== undefined) throw failure;
+  const sampler: SamplerSettings = {};
+  applySamplerValue(sampler, EFFORT_KEY, effort);
+  return required(sampler.reasoningEffort);
+}
+
+const EFFORT_KEY = "reasoning_effort";
+
 function resolveActiveModel(ctx: ModelsContext): ResolvedModel {
-  const resolved = effectiveChatModel(ctx.config, ctx.characterName, ctx.threadModel, ctx.preferences);
+  const resolved = effectiveChatModel(ctx.config, ctx.characterName, sessionThread(ctx), ctx.preferences);
   if (resolved !== undefined) return resolved;
 
   const fallback = ctx.config.app.chat.model;
@@ -150,7 +176,7 @@ function backgroundTargetModel(ctx: ModelsContext, task: BackgroundTask): Resolv
     ? resolveActiveModel(ctx)
     : resolveChatModelForCharacter(
       configView(ctx.config), ctx.characterName, findEffective,
-      ctx.homeThreadModel, ctx.preferences,
+      modelChoice(ctx.homeThreadModel), ctx.preferences,
     );
   if (inherited === undefined) {
     throw notFound(
@@ -166,7 +192,7 @@ function backgroundSettingTarget(ctx: ModelsContext, selector: string): SettingT
 }
 
 type SettingTarget =
-  | { kind: "model"; model: ResolvedModel }
+  | { kind: "model"; model: ResolvedModel; thread?: SamplerSettings }
   | { kind: "background"; task: BackgroundTask; model: ResolvedModel }
   | { kind: "subagent"; subagent: string; model: ResolvedModel }
   | { kind: "subagent_model"; model: ResolvedModel };
@@ -247,7 +273,12 @@ function settingTarget(ctx: ModelsContext, args: Args): SettingTarget {
   const name = asName(args["name"]);
   if (name !== undefined) return { kind: "model", model: resolve(ctx, name, true) };
 
-  return { kind: "model", model: resolveActiveModel(ctx) };
+  return chatTarget(ctx);
+}
+
+function chatTarget(ctx: ModelsContext): SettingTarget {
+  const model = resolveActiveModel(ctx);
+  return { kind: "model", model, thread: threadSampler(sessionThread(ctx), model) };
 }
 
 function qualify(ctx: ModelsContext, name: string): string {
@@ -260,7 +291,7 @@ function qualify(ctx: ModelsContext, name: string): string {
 }
 
 function chatRole(ctx: ModelsContext): ModelRole {
-  const resolved = effectiveChatModel(ctx.config, ctx.characterName, ctx.threadModel, ctx.preferences);
+  const resolved = effectiveChatModel(ctx.config, ctx.characterName, sessionThread(ctx), ctx.preferences);
   if (resolved !== undefined) {
     return {
       role: "chat",
@@ -363,7 +394,7 @@ function favoriteNames(ctx: ModelsContext): Set<string> {
 }
 
 function activeName(ctx: ModelsContext): string | undefined {
-  const resolved = effectiveChatModel(ctx.config, ctx.characterName, ctx.threadModel, ctx.preferences);
+  const resolved = effectiveChatModel(ctx.config, ctx.characterName, sessionThread(ctx), ctx.preferences);
   if (resolved !== undefined) return resolved.qualifiedName;
 
   const fallback = ctx.config.app.chat.model;
@@ -647,7 +678,7 @@ export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_mod
     return {
       target: "current",
       active:
-        effectiveChatModel(ctx.config, ctx.characterName, ctx.threadModel, ctx.preferences)?.qualifiedName ?? null,
+        effectiveChatModel(ctx.config, ctx.characterName, sessionThread(ctx), ctx.preferences)?.qualifiedName ?? null,
     };
   }
 
@@ -863,7 +894,7 @@ function targetSampler(
     case "background":
       return resolveBackgroundSampler(global, charPrefs, target.task, model.providerKey, model.modelId, model);
     case "model":
-      return resolveSamplerSettings(global, charPrefs, model.providerKey, model.modelId, model);
+      return resolveSamplerSettings(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
     case "subagent":
     case "subagent_model":
       return resolveSubagentSampler(global, charPrefs, target.kind === "subagent" ? target.subagent : undefined,
@@ -881,7 +912,7 @@ function targetScopes(
     case "background":
       return resolveBackgroundScopes(global, charPrefs, target.task, model.providerKey, model.modelId, model);
     case "model":
-      return resolveSamplerScopes(global, charPrefs, model.providerKey, model.modelId, model);
+      return resolveSamplerScopes(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
     case "subagent":
     case "subagent_model":
       return resolveSubagentScopes(global, charPrefs, target.kind === "subagent" ? target.subagent : undefined,
@@ -919,7 +950,7 @@ function overviewSlots(ctx: ModelsContext): OverviewSlot[] {
       role: "chat",
       flag: "--chat",
       source: chat.source,
-      resolve: () => ({ kind: "model", model: resolveActiveModel(ctx) }),
+      resolve: () => chatTarget(ctx),
     },
   ];
 

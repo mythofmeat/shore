@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createFolder, deleteFolder, moveFolder, moveThread, placedThreads, renameFolder, setFolderSort, setThreadsSort } from "../src/engine/thread_layout.ts";
-import { MAX_THREAD_ID_LENGTH, clearThreadLater, noteContextTokens, setThreadLater, threadContextTokens, threadLaterMark, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, ensureWakesThread, wakesThread, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, threadActivityNow, threadModelOf, threadPins, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
+import { MAX_THREAD_ID_LENGTH, clearThreadLater, noteContextTokens, setThreadLater, threadContextTokens, threadLaterMark, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, ensureWakesThread, wakesThread, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, setThreadEffort, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, threadPins, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
 import { readFileSync, readFile } from "./support/stored_files.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -735,6 +735,34 @@ describe("reading a character's thread index", () => {
   test("gives a thread's chosen model, not another thread's", () => {
     const records: ThreadRecord[] = [{ id: "main", created_at: NOW, compaction: true, chat_model: "anthropic:one" }, { id: "side", created_at: NOW, compaction: false, chat_model: "anthropic:two" }];
     expect([threadModelOf(records, "side"), threadModelOf(records, "gone")]).toEqual(["anthropic:two", undefined]);
+  });
+
+  test("gives a thread's own model and effort, each only when it has one, and neither for a thread that isn't there", () => {
+    const records: ThreadRecord[] = [
+      { id: "main", created_at: NOW, compaction: true, chat_model: "anthropic:one" },
+      { id: "side", created_at: NOW, compaction: false, reasoning_effort: "high" },
+      { id: "both", created_at: NOW, compaction: false, chat_model: "anthropic:two", reasoning_effort: "low" },
+      { id: "bare", created_at: NOW, compaction: false },
+    ];
+    expect(["main", "side", "both", "bare", "gone"].map((id) => threadChoiceOf(records, id))).toStrictEqual([
+      { model: "anthropic:one" }, { effort: "high" }, { model: "anthropic:two", effort: "low" }, {}, {},
+    ]);
+  });
+});
+
+describe("thread reasoning effort", () => {
+  test("is kept until it is cleared and read back with the thread's model, the home thread's when no thread is named, and none for a character with no threads", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-effort-")), "data");
+    await createThread(data, "ada", "side", NOW, { chat_model: "anthropic:one" });
+    const set = await setThreadEffort(data, "ada", "side", "high", NOW);
+    expect(set.threads.find((thread) => thread.id === "side")).toStrictEqual({ id: "side", created_at: NOW, compaction: false, chat_model: "anthropic:one", reasoning_effort: "high" });
+    await setThreadEffort(data, "ada", "main", "low", NOW);
+    expect([await threadChatChoice(data, "ada", "side"), await threadChatChoice(data, "ada"), await threadChatModel(data, "ada", "side"), await threadChatModel(data, "ada")]).toStrictEqual([
+      { model: "anthropic:one", effort: "high" }, { effort: "low" }, "anthropic:one", undefined,
+    ]);
+    await setThreadEffort(data, "ada", "side", undefined, NOW);
+    expect([await threadChatChoice(data, "ada", "side"), await threadChatChoice(data, "bo"), await threadChatModel(data, "bo")]).toStrictEqual([{ model: "anthropic:one" }, {}, undefined]);
+    expect(Object.hasOwn((await readThreadsIndex(data, "ada"))?.threads.find((thread) => thread.id === "side") ?? {}, "reasoning_effort")).toBe(false);
   });
 });
 

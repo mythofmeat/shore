@@ -33,11 +33,12 @@ async function withAda(check: (runtime: ShoreRuntime, run: Run) => Promise<void>
   const app = defaultAppConfig();
   app.chat.model = "fixture";
   const models = emptyCatalog();
-  for (const name of ["fixture", "pinned"]) {
+  for (const name of ["fixture", "pinned", "measured"]) {
     models.chat.set(`chat.${name}`, {
       name, qualifiedName: `chat.${name}`, category: "chat", providerKey: "anthropic",
       sdk: "anthropic", modelId: `claude-${name}`, apiKeyEnv: KEY_ENV,
       maxContextTokens: 200_000, maxOutputTokens: 4096,
+      ...(name === "measured" ? { support: { effort: { supported: true, levels: ["low", "high"] } } } : {}),
     });
   }
   const config: LoadedConfig = {
@@ -119,6 +120,40 @@ test("from a thread with its own model, that model is the thread's chat model an
       ["chat", "chat.pinned", "thread side"],
       ["wake", "chat.pinned", "inherits chat"],
     ]);
+  });
+});
+
+test("a thread's reasoning effort is its own: the thread runs with it over the character's, a level its model doesn't offer is refused, and clearing it gives the character's back", async () => {
+  await withAda(async (runtime, run) => {
+    await runtime.registry.createThread("ada", "side");
+    await runtime.registry.setThreadModel("ada", "side", "chat.measured");
+    const efforts = () => Object.fromEntries(runtime.registry.listThreads("ada").map((thread) => [thread.id, thread.reasoning_effort]));
+    const outcome = (message: ServerMessage) => message.type === "error" ? [message.code, message.message] : [message.type];
+    const effort = async (thread: string, args: Record<string, unknown> = {}) => {
+      const answered = await run("model_settings", args, thread);
+      const detail = answered.type === "command_output" ? answered.data as { model: string; effective_sampler: Record<string, unknown>; scopes: Record<string, unknown> } : undefined;
+      return [detail?.model, detail?.effective_sampler["reasoning_effort"], detail?.scopes["reasoning_effort"]];
+    };
+
+    expect(outcome(await run("set_model_setting", { key: "reasoning_effort", value: "low", name: "measured" }, "main"))).toEqual(["command_output"]);
+    expect(outcome(await run("thread_effort", { name: "side", effort: " high " }, "main"))).toEqual(["command_output"]);
+    expect(outcome(await run("thread_effort", { name: "main", effort: "none" }, "main"))).toEqual(["command_output"]);
+    expect(efforts()).toEqual({ main: "off", side: "high" });
+    expect([await effort("side"), await effort("side", { name: "measured" }), await effort("main")]).toEqual([
+      ["chat.measured", "high", "thread"], ["chat.measured", "low", "character_model"], ["chat.fixture", "off", "thread"],
+    ]);
+
+    expect(outcome(await run("thread_effort", { name: "side", effort: "max" }, "main"))).toEqual(["invalid_request", '`reasoning_effort` value "max" is out of domain; allowed: low, high, off']);
+    expect(outcome(await run("thread_effort", { name: "main", effort: "max" }, "side"))).toEqual(["command_output"]);
+    expect(outcome(await run("thread_effort", { name: "nowhere", effort: "high" }, "main"))).toEqual(["not_found", 'no thread "nowhere" for ada']);
+    expect(efforts()).toEqual({ main: "max", side: "high" });
+
+    await runtime.registry.setThreadModel("ada", "main", "chat.measured");
+    expect(await effort("main")).toEqual(["chat.measured", "low", "character_model"]);
+    expect(outcome(await run("thread_effort", { name: "side", effort: null }, "main"))).toEqual(["command_output"]);
+    expect(outcome(await run("thread_effort", { name: "main", effort: "  " }, "main"))).toEqual(["command_output"]);
+    expect(efforts()).toEqual({ main: undefined, side: undefined });
+    expect([await effort("side"), await effort("main")]).toEqual([["chat.measured", "low", "character_model"], ["chat.measured", "low", "character_model"]]);
   });
 });
 

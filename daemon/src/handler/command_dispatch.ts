@@ -88,7 +88,9 @@ async function annotations(
     case "switch_thread":
       return await afterSwitchThread(args, data, ctx);
     case "thread_model":
-      return afterThreadModelChange(args, data, ctx);
+      return afterThreadModelChange(args, data, ctx, "model_change");
+    case "thread_effort":
+      return afterThreadModelChange(args, data, ctx, "model_setting_change");
     case "archive_thread":
       await afterArchiveThread(args, ctx);
       return undefined;
@@ -264,13 +266,14 @@ function afterThreadModelChange(
   args: unknown,
   data: unknown,
   ctx: DispatchContext,
+  reason: "model_change" | "model_setting_change",
 ): Record<string, unknown> | undefined {
   const pinned = isRecord(args) ? args["name"] : undefined;
   const live =
     ctx.router.threadFor(ctx.sessionId) ?? ctx.runtime.homeThread(ctx.character);
   if (pinned !== live) return undefined;
 
-  ctx.runtime.refreshCachedRequest(ctx.character, "model_change", live);
+  ctx.runtime.refreshCachedRequest(ctx.character, reason, live);
   return invalidated(data, { cached_request: true });
 }
 

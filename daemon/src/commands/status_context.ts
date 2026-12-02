@@ -1,7 +1,7 @@
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { CommandSession, CommandDeps } from "./dispatch.ts";
 import type { StatusContext } from "./status.ts";
-import { effectiveChatModel } from "./models.ts";
+import { effectiveChatModel, sessionThread } from "./models.ts";
 import { conversationTokens } from "../ledger/conversation_spend.ts";
 import { estimateHistoryTokens } from "../engine/prompt.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
@@ -14,7 +14,7 @@ export function statusContext(
   session: CommandSession,
   deps: CommandDeps,
 ): StatusContext {
-  const model = effectiveChatModel(session.config, engine.characterName, session.threadModel);
+  const model = effectiveChatModel(session.config, engine.characterName, sessionThread(session));
   return {
     thread: engine.thread,
     characterName: engine.characterName,

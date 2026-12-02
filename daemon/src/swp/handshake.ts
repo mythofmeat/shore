@@ -187,5 +187,5 @@ function historyConfigSnapshot(config: LoadedConfig, activeModel: string | undef
 }
 
 function chatModelFor(config: LoadedConfig, character: string, threadModel: string | undefined): string | undefined {
-  return resolveChatModelForCharacter(configView(config), character, findEffectiveModel, threadModel)?.qualifiedName;
+  return resolveChatModelForCharacter(configView(config), character, findEffectiveModel, threadModel === undefined ? {} : { model: threadModel })?.qualifiedName;
 }

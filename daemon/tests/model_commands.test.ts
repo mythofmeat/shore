@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 import { CommandError } from "../src/commands/errors.ts";
 import {
-  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, resetModel, setModelSetting, switchModel, type ModelsContext,
+  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, resetModel, setModelSetting, switchModel, threadEffortValue, type ModelsContext,
 } from "../src/commands/models.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { addFavorite, characterPreferencesPath, emptyPreferences, globalPreferencesPath, loadPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
@@ -64,6 +64,30 @@ function refusal(run: () => unknown): { code: string; message: string } {
 const detail = (ctx: ModelsContext, args: Parameters<typeof modelSettings>[1] = {}): ModelSettingsDetail => modelSettings(ctx, args) as ModelSettingsDetail;
 const overview = (ctx: ModelsContext): ModelSettingsOverview => modelSettings(ctx, { overview: true }) as ModelSettingsOverview;
 const written = (path: string): Record<string, unknown> => Bun.TOML.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+
+describe("a thread's reasoning effort", () => {
+  test("is checked against the model the thread runs and kept as the setting would be, and refused with no character or no chat model to check it against", async () => {
+    const ada = await world({ character: "ada" });
+    expect([threadEffortValue(ada, undefined, " high "), threadEffortValue(ada, "anthropic:claude-y", "disabled")]).toEqual(["high", "off"]);
+    expect(refusal(() => threadEffortValue({ ...ada, characterName: undefined }, undefined, "high"))).toEqual({ code: "invalid_request", message: "this command requires an attached character" });
+    const empty = await world({ character: "ada", providers: ["[providers.anthropic]", 'api_key_env = "K"'] });
+    expect(refusal(() => threadEffortValue(empty, undefined, "high"))).toEqual({ code: "invalid_request", message: "no chat model resolves for this thread, so there is no reasoning effort to set" });
+  });
+
+  test("is what the session's thread runs with, said to come from the thread, and not what a model named outright runs with", async () => {
+    const ada = await world({ character: "ada" });
+    setModelSetting(ada, { key: "reasoning_effort", value: "low" });
+    const effort = (ctx: ModelsContext, args: Parameters<typeof modelSettings>[1] = {}) => {
+      const shown = detail(ctx, args);
+      return [shown.model, shown.effective_sampler["reasoning_effort"], shown.scopes["reasoning_effort"]];
+    };
+    const side = { ...ada, thread: "side", threadEffort: "high" };
+    expect([effort(ada), effort(side), effort(side, { name: "anthropic:claude-x" }), effort({ ...side, threadModel: "anthropic:claude-y" })]).toEqual([
+      ["anthropic:claude-x", "low", "character_model"], ["anthropic:claude-x", "high", "thread"], ["anthropic:claude-x", "low", "character_model"], ["anthropic:claude-y", "high", "thread"],
+    ]);
+    expect(modelInfo(side, {})["reasoning_effort"]).toBe("high");
+  });
+});
 
 describe("which model a command means", () => {
   test("with no model named, it is the character's pick, then chat.model, then the first in the catalog", async () => {

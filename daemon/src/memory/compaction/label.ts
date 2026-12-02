@@ -105,7 +105,8 @@ export async function prepareLabelCall(
   const view = configView(effective);
   const find: FindEffectiveModel = (v, c, n, h) => findEffectiveModel(v, c, n, h);
   if (options.model !== undefined && pinnedModel(view, options.model, find) === undefined) throw new Error(`no model named ${JSON.stringify(options.model)}`);
-  const resolved = required(resolveChatModelForCharacter(view, character, find, options.model ?? await threadChatModel(effective.dirs.data, character, thread)));
+  const pinned = options.model ?? await threadChatModel(effective.dirs.data, character, thread);
+  const resolved = required(resolveChatModelForCharacter(view, character, find, pinned === undefined ? {} : { model: pinned }));
   const model = toRequestModel(resolved);
   const entry = effective.providers.get(resolved.providerKey);
   const texts = Texts.of(effective);

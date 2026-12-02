@@ -17,7 +17,7 @@ import type { Message } from "../engine/types.ts";
 import { buildChatShapeRequestFromDisk } from "../handler/context.ts";
 import type { BuiltRequest } from "../llm/request.ts";
 import { priorContext } from "../memory/compaction/archive.ts";
-import { homeThreadOf, threadChatModel } from "../engine/threads.ts";
+import { homeThreadOf, threadChatChoice } from "../engine/threads.ts";
 import type { McpRegistry } from "../tools/mcp_registry.ts";
 import type { ToolConversation } from "../handler/tool_context.ts";
 import { Texts } from "../texts/texts.ts";
@@ -115,7 +115,7 @@ export async function rebuildRequestFromDisk(
     configView(config),
     character,
     (v, c, n, h) => findEffectiveModel(v, c, n, h),
-    await threadChatModel(dataDir, character, thread),
+    await threadChatChoice(dataDir, character, thread),
   );
   if (resolved === undefined) return undefined;
 

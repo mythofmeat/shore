@@ -24,7 +24,7 @@ export const SURFACES: Readonly<Record<string, Tier>> = {
     "thread_move", "thread_move.name", "thread_move.folder", "thread_move.before", "thread_sort", "thread_sort.by_activity",
     "thread_folder_create", "thread_folder_create.name", "thread_folder_rename", "thread_folder_rename.name", "thread_folder_rename.to",
     "thread_folder_delete", "thread_folder_delete.name", "thread_folder_move", "thread_folder_move.name", "thread_folder_move.before", "thread_folder_sort", "thread_folder_sort.name", "thread_folder_sort.by_activity",
-    "thread_model", "thread_model.name", "thread_model.model",
+    "thread_model", "thread_model.name", "thread_model.model", "thread_effort", "thread_effort.name", "thread_effort.effort",
     "thread_home", "thread_home.name", "archive_thread", "archive_thread.name",
     "fork_thread", "fork_thread.name", "fork_thread.from", "fork_thread.turns",
     "switch_model", "switch_model.name", "@chat_role", "list_models", "list_models.include_hidden", "list_models.favorites_only", "favorite_model", "favorite_model.name",
