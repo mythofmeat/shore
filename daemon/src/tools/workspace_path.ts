@@ -29,7 +29,6 @@ export function resolveRoots(workspaceDir: string, relativeRaw: string): [string
 }
 
 function rustJoin(base: string, child: string): string {
-  if (base === "") return child;
   return base.endsWith(sep) ? base + child : `${base}${sep}${child}`;
 }
 

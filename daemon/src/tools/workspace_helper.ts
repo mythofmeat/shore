@@ -50,6 +50,7 @@ export class WorkspaceHelper {
     signal?.throwIfAborted();
     const child = await this.#ensure();
     signal?.throwIfAborted();
+    if (!child.stdin.writable) throw new Error(`the workspace helper for ${this.#label} stopped before it could ${op}`);
     const id = this.#next++;
     let killer: ReturnType<typeof setTimeout> | undefined;
     const cancel = (): void => {
@@ -62,12 +63,8 @@ export class WorkspaceHelper {
     };
     try {
       return await new Promise<unknown>((resolve, reject) => {
-        if (this.#child !== child || !child.stdin.writable) {
-          reject(new Error(`the workspace helper for ${this.#label} stopped before it could ${op}`));
-          return;
-        }
         this.#pending.set(id, { resolve, reject });
-        signal?.addEventListener("abort", cancel, { once: true });
+        signal?.addEventListener("abort", cancel);
         this.#write(child, { id, op, args });
       });
     } catch (error) {
@@ -109,12 +106,10 @@ export class WorkspaceHelper {
       shoreLog.warn(`shore: workspace helper for ${this.#label}: ${line}`);
     });
     const stopped = (reason: string): void => {
-      if (this.#child !== child) return;
       this.#child = undefined;
       const detail = this.#stderr.length > 0 ? `: ${this.#stderr.join("\n")}` : "";
       const error = new Error(`the workspace helper for ${this.#label} stopped (${reason})${detail}`);
       for (const pending of this.#pending.values()) pending.reject(error);
-      this.#pending.clear();
     };
     child.on("error", (error) => stopped(error.message));
     child.on("exit", (code, signal) => stopped(signal ?? `exit code ${String(code)}`));
@@ -137,7 +132,6 @@ export class WorkspaceHelper {
   }
 
   #write(child: ChildProcessWithoutNullStreams, request: HelperRequest): void {
-    if (!child.stdin.writable) return;
     child.stdin.write(`${JSON.stringify(request)}\n`);
   }
 
