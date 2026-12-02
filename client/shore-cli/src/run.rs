@@ -1666,7 +1666,7 @@ pub(crate) async fn print_version(
     cli_out!("shore {}", env!("CARGO_PKG_VERSION"));
     let addr = match requested_addr {
         Some(addr) => ServerAddr(addr),
-        None => match shore_common::swp_client::discover_or_default(None) {
+        None => match shore_common::swp_client::discover_or_default() {
             Ok(addr) => addr,
             Err(e) => {
                 cli_out!("daemon: not found ({e})");
@@ -1698,7 +1698,7 @@ fn resolve_addr(cli: &Cli) -> Result<ServerAddr, shore_common::swp_client::Clien
     if let Some(addr) = &cli.addr {
         return Ok(ServerAddr(addr.clone()));
     }
-    shore_common::swp_client::discover_or_default(None)
+    shore_common::swp_client::discover_or_default()
 }
 
 async fn recv_streaming_response(

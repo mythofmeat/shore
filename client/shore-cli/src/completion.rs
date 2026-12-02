@@ -1023,7 +1023,7 @@ impl Daemon {
         let (given_addr, character, thread) = line.connection_target();
         let found_addr = match given_addr {
             Some(given) => Some(ServerAddr(given)),
-            None => shore_common::swp_client::discover_or_default(None).ok(),
+            None => shore_common::swp_client::discover_or_default().ok(),
         };
         let Some(addr) = found_addr else {
             return;
