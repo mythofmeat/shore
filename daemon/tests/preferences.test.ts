@@ -296,7 +296,7 @@ describe("the settings a model runs with", () => {
       resolveBackgroundSampler(none, character, "wake", "claude_agent", "claude-opus-4-6", agent, high).reasoningEffort,
       resolveBackgroundSampler(none, waking, "wake", "claude_agent", "claude-opus-4-6", agent, high).reasoningEffort,
       resolveBackgroundSampler(none, character, "wake", "claude_agent", "claude-opus-4-6", agent).reasoningEffort,
-    ])).toEqual([
+    ])).toStrictEqual([
       [[{ reasoningEffort: "high" }, {}, {}, {}], ["high", "thread"], ["low", "character_model"], ["low", "character_model"], "high", "medium", "low"],
       [],
     ]);
