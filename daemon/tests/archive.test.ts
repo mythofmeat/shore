@@ -17,7 +17,7 @@ import { Ledger } from "../src/ledger/store.ts";
 import { freezeDatabase } from "../src/storage/frozen_database.ts";
 import { imageBlobDir } from "../src/storage/image_blobs.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
-import { outcomeOf } from "./support/outcome.ts";
+import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { StandInWorkspace } from "./support/stand_in_workspace.ts";
 
 describe("character archives", () => {
@@ -375,6 +375,25 @@ describe("character archives", () => {
       } finally { snapshot.close(); }
     } finally {
       frozen.release();
+      writer.close();
+    }
+  });
+
+  test("a database snapshot that fails while it is being taken lets go of the database", async () => {
+    const dirs = await root("frozen-fails");
+    const path = join(dirs.data, "frozen.db");
+    const setup = new Database(path);
+    setup.run("CREATE TABLE rows (data BLOB)");
+    setup.close();
+    await symlink(`${path}-wal`, `${path}-wal`);
+    expect(await rejectionOf(freezeDatabase(path, 1))).toMatchObject({ code: "ELOOP" });
+    const writer = new Database(path);
+    try {
+      writer.run("BEGIN EXCLUSIVE");
+      writer.run("INSERT INTO rows VALUES (x'00')");
+      writer.run("COMMIT");
+      expect(writer.query("SELECT count(*) FROM rows").values()).toEqual([[1]]);
+    } finally {
       writer.close();
     }
   });
