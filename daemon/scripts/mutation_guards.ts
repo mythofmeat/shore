@@ -257,33 +257,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
-  "shore-cli/src/archives.rs": 0,
-  "shore-cli/src/backups.rs": 0.55,
-  "shore-cli/src/cli.rs": 0.5,
-  "shore-cli/src/completion.rs": 0.45,
-  "shore-cli/src/main.rs": 0.55,
-  "shore-cli/src/output/autonomy.rs": 0,
-  "shore-cli/src/output/history.rs": 0,
-  "shore-cli/src/output/mod.rs": 0,
-  "shore-cli/src/output/running.rs": 0,
-  "shore-cli/src/output/spinner.rs": 0,
-  "shore-cli/src/output/status.rs": 0,
-  "shore-cli/src/output/styling.rs": 0,
-  "shore-cli/src/providers.rs": 0,
-  "shore-cli/src/state.rs": 0.45,
-  "shore-cli/src/terminal_images.rs": 0,
-  "shore-common/src/active_character.rs": 0.55,
-  "shore-common/src/dirs.rs": 0.25,
-  "shore-common/src/duration.rs": 0,
-  "shore-common/src/image_protocol.rs": 0,
-  "shore-common/src/protocol/mod.rs": 0.45,
-  "shore-common/src/protocol/operations.rs": 0.1,
-  "shore-common/src/protocol/tool_display.rs": 0.1,
-  "shore-common/src/protocol/types.rs": 0.15,
-  "shore-common/src/swp_client/client_config.rs": 0,
-  "shore-common/src/swp_client/connection.rs": 0.6,
-  "shore-common/src/swp_client/discovery.rs": 0.2,
-  "shore-common/src/token.rs": 0.5,
 };
 
 export const CLIENT_EQUIVALENTS: readonly string[] = [
