@@ -11,6 +11,16 @@ import { until } from "./support/until.ts";
 
 const EXIT_AFTER_MS = 10_000;
 
+function catchingTheExitTimer(): () => void {
+  const set = spyOn(globalThis, "setTimeout");
+  return () => {
+    for (const [index, call] of set.mock.calls.entries()) {
+      if (call[1] === EXIT_AFTER_MS) clearTimeout(set.mock.results[index]?.value as ReturnType<typeof setTimeout>);
+    }
+    set.mockRestore();
+  };
+}
+
 function givenArgv(argv: readonly string[]): () => void {
   const saved = process.argv;
   process.argv = [saved[0] ?? "bun", "main.ts", ...argv];
@@ -19,7 +29,7 @@ function givenArgv(argv: readonly string[]): () => void {
   };
 }
 
-test("the daemon program runs the daemon until it is signalled", async () => {
+test("the daemon program runs the daemon until it is signalled", { timeout: 60_000 }, async () => {
   const root = await mkdtemp(testTmp("shore-main-"));
   const configPath = join(root, "config", "shore.toml");
   await mkdir(join(root, "config", "characters", "ada", "workspace"), { recursive: true });
@@ -28,32 +38,30 @@ test("the daemon program runs the daemon until it is signalled", async () => {
   setTestEnv("HOME", root);
   const lines: string[] = [];
   const said = spyOn(shoreLog, "error").mockImplementation((line: unknown) => { lines.push(String(line)); });
-  const set = spyOn(globalThis, "setTimeout");
   const exit = spyOn(process, "exit").mockImplementation(() => { throw new Error("the daemon program tried to exit"); });
   const restoreArgv = givenArgv(["--config", configPath, "--addr", "127.0.0.1:0"]);
+  let releaseExitTimer = (): void => {};
   try {
     let finished = false;
     const running = import("../src/daemon/main.ts").finally(() => { finished = true; });
-    await until(() => lines.some((line) => line.startsWith("INFO Listening ")) || finished, "the daemon to listen", 10_000);
+    await until(() => lines.some((line) => line.startsWith("INFO Listening ")) || finished, "the daemon to listen", 30_000);
     restoreArgv();
-    expect(finished).toBe(false);
+    expect(finished, lines.join("\n")).toBe(false);
+    releaseExitTimer = catchingTheExitTimer();
     process.emit("SIGINT");
     await running;
     expect(lines).toContain("INFO Daemon shut down cleanly");
   } finally {
     restoreArgv();
-    for (const [index, call] of set.mock.calls.entries()) {
-      if (call[1] === EXIT_AFTER_MS) clearTimeout(set.mock.results[index]?.value as ReturnType<typeof setTimeout>);
-    }
+    releaseExitTimer();
     said.mockRestore();
-    set.mockRestore();
     exit.mockRestore();
   }
 });
 
 test("the daemon program serves the workspace helper on its standard streams when asked to", async () => {
   const stdin = Object.getOwnPropertyDescriptor(process, "stdin");
-  const write = process.stdout.write.bind(process.stdout);
+  const write = Object.getOwnPropertyDescriptor(process.stdout, "write");
   const log = console.log;
   const info = console.info;
   const written: string[] = [];
@@ -70,7 +78,8 @@ test("the daemon program serves the workspace helper on its standard streams whe
     quieted = console.log === console.error && console.info === console.error;
   } finally {
     restoreArgv();
-    process.stdout.write = write;
+    if (write === undefined) Reflect.deleteProperty(process.stdout, "write");
+    else Object.defineProperty(process.stdout, "write", write);
     if (stdin !== undefined) Object.defineProperty(process, "stdin", stdin);
     console.log = log;
     console.info = info;

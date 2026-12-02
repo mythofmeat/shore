@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test, type Mock } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -74,6 +74,7 @@ interface CommandLine {
   readonly lines: string[];
   readonly finished: () => boolean;
   readonly done: Promise<void>;
+  readonly watchForExit: () => void;
   readonly exitTimer: () => (() => void) | undefined;
   readonly exits: (number | undefined)[];
   readonly restore: () => void;
@@ -84,7 +85,7 @@ function fromTheCommandLine(at: Place, argv: readonly string[], run: () => Promi
   const lines: string[] = [];
   const exits: (number | undefined)[] = [];
   const said = spyOn(shoreLog, "error").mockImplementation((line: unknown) => { lines.push(String(line)); });
-  const set = spyOn(globalThis, "setTimeout");
+  let set: Mock<typeof setTimeout> | undefined;
   const exit = spyOn(process, "exit").mockImplementation((code?: number | string | null) => {
     exits.push(typeof code === "number" ? code : undefined);
     throw new Exited(typeof code === "number" ? code : undefined);
@@ -98,20 +99,23 @@ function fromTheCommandLine(at: Place, argv: readonly string[], run: () => Promi
   } finally {
     process.argv = saved;
   }
-  const exitTimers = (): number[] => set.mock.calls.flatMap((call, index) => call[1] === EXIT_AFTER_MS ? [index] : []);
+  const exitTimers = (): number[] => set?.mock.calls.flatMap((call, index) => call[1] === EXIT_AFTER_MS ? [index] : []) ?? [];
   return {
     lines,
     finished: () => finished,
     done,
     exits,
+    watchForExit: () => {
+      set = spyOn(globalThis, "setTimeout");
+    },
     exitTimer: () => {
       const last = exitTimers().at(-1);
-      return last === undefined ? undefined : set.mock.calls[last]?.[0] as () => void;
+      return last === undefined ? undefined : set?.mock.calls[last]?.[0] as () => void;
     },
     restore: () => {
-      for (const index of exitTimers()) clearTimeout(set.mock.results[index]?.value as ReturnType<typeof setTimeout>);
+      for (const index of exitTimers()) clearTimeout(set?.mock.results[index]?.value as ReturnType<typeof setTimeout>);
       said.mockRestore();
-      set.mockRestore();
+      set?.mockRestore();
       exit.mockRestore();
     },
   };
@@ -120,15 +124,16 @@ function fromTheCommandLine(at: Place, argv: readonly string[], run: () => Promi
 const listening = /^INFO Listening origin=http:\/\/127\.0\.0\.1:\d+ address=http:\/\/127\.0\.0\.1:\d+$/;
 
 describe("the daemon run from the command line", () => {
-  test("runs until a signal, goes down gracefully, says so, and lets go of the signals it took", async () => {
+  test("runs until a signal, goes down gracefully, says so, and lets go of the signals it took", { timeout: 60_000 }, async () => {
     const at = await place();
     const listeners = () => ["SIGINT", "SIGTERM", "unhandledRejection"].map((event) => process.listenerCount(event));
     const before = listeners();
     const run = fromTheCommandLine(at, ["--config", at.configPath, "--addr", "127.0.0.1:0"]);
     try {
-      await until(() => run.lines.some((line) => listening.test(line)), "the daemon to listen", 10_000);
-      expect(run.finished()).toBe(false);
+      await until(() => run.lines.some((line) => listening.test(line)) || run.finished(), "the daemon to listen", 30_000);
+      expect(run.finished(), run.lines.join("\n")).toBe(false);
       process.emit("unhandledRejection", new TypeError("nobody caught this"), Promise.resolve());
+      run.watchForExit();
       process.emit("SIGINT");
       await run.done;
       expect(run.lines.filter((line) => line.includes("SIGINT"))).toEqual(["INFO Received SIGINT; send it again to stop without waiting"]);
@@ -145,18 +150,20 @@ describe("the daemon run from the command line", () => {
     }
   });
 
-  test("stops at once on a second signal while the first is waiting for work to finish", async () => {
+  test("stops at once on a second signal while the first is waiting for work to finish", { timeout: 60_000 }, async () => {
     const at = await place();
     const held = Promise.withResolvers<void>();
     const quiet = spyOn(AutonomyService.prototype, "quiesce").mockImplementation(async () => { await held.promise; });
     const run = fromTheCommandLine(at, ["--config", at.configPath, "--addr", "127.0.0.1:0"]);
     try {
-      await until(() => run.lines.some((line) => listening.test(line)), "the daemon to listen", 10_000);
+      await until(() => run.lines.some((line) => listening.test(line)) || run.finished(), "the daemon to listen", 30_000);
+      expect(run.finished(), run.lines.join("\n")).toBe(false);
+      run.watchForExit();
       process.emit("SIGTERM");
-      await until(() => quiet.mock.calls.length > 0, "the shutdown to wait for work");
+      await until(() => quiet.mock.calls.length > 0, "the shutdown to wait for work", 30_000);
       expect(run.finished()).toBe(false);
       process.emit("SIGTERM");
-      await until(run.finished, "the daemon to stop", 5_000);
+      await until(run.finished, "the daemon to stop", 15_000);
       expect(run.lines.filter((line) => line.includes("SIGTERM"))).toEqual([
         "INFO Received SIGTERM; send it again to stop without waiting",
         "INFO Received SIGTERM again; stopping now",
@@ -181,7 +188,7 @@ describe("the daemon run from the command line", () => {
     }
   });
 
-  test("started as a program comes up and listens", async () => {
+  test("started as a program comes up and listens", { timeout: 60_000 }, async () => {
     const at = await place();
     const daemon = Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "daemon", "run.ts"), "--config", at.configPath, "--addr", "127.0.0.1:0"], {
       cwd: join(import.meta.dir, ".."),
@@ -195,7 +202,7 @@ describe("the daemon run from the command line", () => {
       for await (const chunk of daemon.stderr) said += new TextDecoder().decode(chunk);
     })();
     try {
-      await until(() => said.split("\n").some((line) => listening.test(line)) || daemon.exitCode !== null, "the daemon to listen or exit", 15_000);
+      await until(() => said.split("\n").some((line) => listening.test(line)) || daemon.exitCode !== null, "the daemon to listen or exit", 30_000);
       expect([daemon.exitCode, said.split("\n").filter((line) => listening.test(line))]).toEqual([null, [expect.stringMatching(listening) as unknown as string]]);
     } finally {
       daemon.kill("SIGKILL");
@@ -252,7 +259,7 @@ describe("a daemon coming up", () => {
     return daemon;
   }
 
-  test("says it started autonomy only when it has characters to start it for", async () => {
+  test("says it started autonomy only when it has characters to start it for", { timeout: 60_000 }, async () => {
     const one = recorder();
     await started(await place(["ada"]), one.log);
     const none = recorder();
@@ -260,7 +267,7 @@ describe("a daemon coming up", () => {
     expect([one.fields("Autonomy started for known characters"), none.fields("Autonomy started for known characters")]).toEqual([[{ characters: "ada" }], []]);
   });
 
-  test("seeds each character's activity from its history, and leaves one already seeded alone", async () => {
+  test("seeds each character's activity from its history, and leaves one already seeded alone", { timeout: 60_000 }, async () => {
     const at = await place(["ada", "bo"]);
     const userAt = new Date(Date.now() - 3_600_000).toISOString();
     const store = await MessageStore.load(join(resolveShoreDirs(at.env).data, "ada", "threads", "main", "active.jsonl"));

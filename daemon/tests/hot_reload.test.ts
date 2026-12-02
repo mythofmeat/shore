@@ -334,9 +334,10 @@ describe("the config watcher on the real clock and filesystem", () => {
     }
   });
 
-  test("a change the system can't name is ignored, and an error the system reports is logged", async () => {
+  test("a change the system can't name is ignored, an error the system reports is logged, and stopping closes the system's watch", async () => {
     const watched = new EventEmitter() as EventEmitter & { close: () => void };
-    watched.close = () => {};
+    let closed = false;
+    watched.close = () => { closed = true; };
     let report: (event: string, name: string | null) => void = () => {};
     const watch = spyOn(fs, "watch").mockImplementation(((_dir: string, _options: unknown, listener: (event: string, name: string | null) => void) => {
       report = listener;
@@ -352,6 +353,6 @@ describe("the config watcher on the real clock and filesystem", () => {
     } finally {
       watch.mockRestore();
     }
-    expect([reloads, logs]).toEqual([[], ['Config hot reload watcher error {"error":"Error: too many files"}']]);
+    expect([reloads, logs, closed]).toEqual([[], ['Config hot reload watcher error {"error":"Error: too many files"}'], true]);
   });
 });
