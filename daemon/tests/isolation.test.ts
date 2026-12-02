@@ -34,7 +34,7 @@ import {
 import { dispatchTool, dispatchWithinDeadline, type ToolContext } from "../src/tools/dispatch.ts";
 import { sharePictureFolders } from "../src/tools/picture_access.ts";
 import { ensureWorkspaceGitRepo, gitCommitAll, gitHead } from "../src/tools/workspace.ts";
-import { redoTurns, restorePaths, undoTurns, WorkspaceRecorder, workspaceChanges, workspaceTree, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
+import { redoTurns, undoTurns, WorkspaceRecorder, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
 import { setTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -331,19 +331,6 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
     expect(statSync(join(workspace.dir, "made", "by-turn.txt")).uid).toBe(user.uid);
     expect(await ownerOf(workspace, join(user.home ?? "", ".cache", "shore", "workspace-turns", `${basename(workspace.dir)}.git`))).toBe(user.uid);
     expect(existsSync(turns.repo)).toBe(false);
-  });
-
-  test("restores compaction snapshots as the character", async () => {
-    const user = await ownUser();
-    const workspace = await freshWorkspace();
-    const turns: WorkspaceTurns = { workspace: workspace.dir, repo: join(await privateDir("isolation-compaction"), "unused.git"), character: workspace, name: basename(workspace.dir) };
-    await bash(workspace, "printf before > kept.md");
-    const before = await workspaceTree(turns);
-    await bash(workspace, "rm kept.md");
-    expect((await workspaceChanges(turns, before)).changes).toEqual([{ path: "kept.md", deleted: true }]);
-    await restorePaths(turns, before, ["kept.md"]);
-    expect(readFileSync(join(workspace.dir, "kept.md"), "utf8")).toBe("before");
-    expect(statSync(join(workspace.dir, "kept.md")).uid).toBe(user.uid);
   });
 
   test("a stdio MCP server can run as a user of its own", async () => {

@@ -23,7 +23,7 @@ export function daemonCapabilities(sets: users.CapabilitySets | undefined): void
   spyOn(users, "capabilitySets").mockReturnValue(sets);
 }
 
-export function ownUserAs(spec: string, home: string): CharacterUser {
+export function ownUserAs(spec: string, home: string | undefined): CharacterUser {
   const user: CharacterUser = { spec, uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0, name: userInfo().username, home, shell: undefined };
   spyOn(users, "characterUser").mockImplementation((asked) => asked === spec ? Promise.resolve(user) : Promise.reject(new users.CharacterUserError(`no user ${asked}`)));
   return user;
@@ -32,6 +32,7 @@ export function ownUserAs(spec: string, home: string): CharacterUser {
 export interface Setpriv {
   path: string;
   runs: () => { pid: number; args: string[] }[];
+  breaks: () => void;
 }
 
 export function standInSetpriv(dir: string): Setpriv {
@@ -51,6 +52,9 @@ export function standInSetpriv(dir: string): Setpriv {
   setTestEnv("PATH", `${dir}:${process.env["PATH"] ?? ""}`);
   return {
     path,
+    breaks: () => {
+      writeFileSync(path, "#!/nonexistent/sh\n");
+    },
     runs: () => existsSync(log)
       ? readFileSync(log, "utf8").split("\u0001").filter((run) => run !== "").map((run) => {
         const [pid = "", ...args] = run.split("\0").slice(0, -1);

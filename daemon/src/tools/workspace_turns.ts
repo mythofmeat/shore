@@ -22,8 +22,8 @@ export interface WorkspaceRewind {
 
 interface Snapshot {
   id: string;
-  head?: string;
-  branch?: string;
+  head: string | undefined;
+  branch: string | undefined;
 }
 
 interface Segment {
@@ -54,13 +54,16 @@ interface Taken {
   label: string;
 }
 
-interface WriteWindow {
-  readonly owner: object;
+interface Written {
   paths: ReadonlySet<string>;
   head: boolean;
+}
+
+interface WriteWindow {
+  readonly owner: object;
   readonly overlaps: Set<WriteWindow>;
-  readonly closed: Promise<void>;
-  readonly close: () => void;
+  readonly closed: Promise<Written>;
+  readonly close: (written: Written) => void;
 }
 
 type Direction = "undo" | "redo";
@@ -70,11 +73,6 @@ interface Change {
   fromMode: string;
   toMode: string;
   toSha: string;
-}
-
-export interface WorkspaceChange {
-  path: string;
-  deleted: boolean;
 }
 
 const REPO_DIR = "workspace-turns.git";
@@ -142,8 +140,8 @@ function liveVersions(messages: readonly Message[]): Set<string> {
 const openWindows = new Map<string, Set<WriteWindow>>();
 
 function openWindow(turns: WorkspaceTurns, owner: object): WriteWindow {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const window: WriteWindow = { owner, paths: new Set(), head: false, overlaps: new Set(), closed: promise, close: resolve };
+  const { promise, resolve } = Promise.withResolvers<Written>();
+  const window: WriteWindow = { owner, overlaps: new Set(), closed: promise, close: resolve };
   const live = openWindows.get(turns.workspace) ?? new Set<WriteWindow>();
   for (const other of live) {
     other.overlaps.add(window);
@@ -155,25 +153,21 @@ function openWindow(turns: WorkspaceTurns, owner: object): WriteWindow {
 }
 
 function closeWindow(turns: WorkspaceTurns, window: WriteWindow, paths: Iterable<string>, head: boolean): void {
-  window.paths = new Set(paths);
-  window.head = head;
-  const live = openWindows.get(turns.workspace);
-  live?.delete(window);
-  if (live?.size === 0) openWindows.delete(turns.workspace);
-  window.close();
+  openWindows.get(turns.workspace)?.delete(window);
+  window.close({ paths: new Set(paths), head });
 }
 
 async function foreignTo(window: WriteWindow): Promise<{ paths: Set<string>; head: boolean }> {
   const others = [...window.overlaps].filter((other) => other.owner !== window.owner);
   window.overlaps.clear();
-  await Promise.all(others.map((other) => other.closed));
-  return { paths: new Set(others.flatMap((other) => [...other.paths])), head: others.some((other) => other.head) };
+  const written = await Promise.all(others.map((other) => other.closed));
+  return { paths: new Set(written.flatMap((other) => [...other.paths])), head: written.some((other) => other.head) };
 }
 
 export async function withWriteWindow<T>(
   turns: WorkspaceTurns,
   owner: object,
-  run: () => Promise<{ value: T; paths: Iterable<string>; head?: boolean }>,
+  run: () => Promise<{ value: T; paths: Iterable<string>; head: boolean }>,
 ): Promise<{ value: T; foreign: () => Promise<{ paths: Set<string>; head: boolean }> }> {
   const window = openWindow(turns, owner);
   let paths: Iterable<string> = [];
@@ -181,7 +175,7 @@ export async function withWriteWindow<T>(
   try {
     const done = await run();
     paths = done.paths;
-    head = done.head ?? false;
+    head = done.head;
     return { value: done.value, foreign: async () => await foreignTo(window) };
   } finally {
     closeWindow(turns, window, paths, head);
@@ -290,29 +284,6 @@ async function ownSnapshot(turns: WorkspaceTurns, before: Taken, own: readonly C
     await accessOf(turns).call("remove", { root: repo, path: "index.own" });
   }
   return label === "" ? tree : (await git(turns, ["commit-tree", tree, "-m", label], { env: SNAPSHOT_IDENTITY })).trim();
-}
-
-export async function workspaceTree(turns: WorkspaceTurns): Promise<string> {
-  return await serialized(turns, async () => await snapshot(turns));
-}
-
-export async function workspaceChanges(turns: WorkspaceTurns, since: string): Promise<{ tree: string; changes: WorkspaceChange[] }> {
-  return await serialized(turns, async () => {
-    const tree = await snapshot(turns);
-    const changes = (await diff(turns, since, tree)).filter((change) => !isGitlink(change));
-    return { tree, changes: changes.map((change) => ({ path: change.path, deleted: change.toMode === ABSENT })) };
-  });
-}
-
-export async function restorePaths(turns: WorkspaceTurns, tree: string, paths: readonly string[]): Promise<void> {
-  const wanted = new Set(paths);
-  await withWriteWindow(turns, {}, async () => {
-    const restored = await serialized(turns, async () => {
-      const changes = await diff(turns, await snapshot(turns), tree);
-      return await checkOut(turns, tree, changes.filter((change) => wanted.has(change.path) && !isGitlink(change)));
-    });
-    return { value: undefined, paths: restored, head: false };
-  });
 }
 
 export async function undoTurns(turns: WorkspaceTurns, thread: string, versions: readonly string[]): Promise<WorkspaceRewind> {
@@ -459,16 +430,8 @@ async function diff(turns: WorkspaceTurns, from: string, to: string): Promise<Ch
 }
 
 function parseRaw(output: string): Change[] {
-  const fields = output.split("\0");
-  const changes: Change[] = [];
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    const meta = fields[i] ?? "";
-    const path = fields[i + 1] ?? "";
-    if (!meta.startsWith(":") || path === "") continue;
-    const [fromMode = ABSENT, toMode = ABSENT, , toSha = ""] = meta.slice(1).split(" ");
-    changes.push({ path, fromMode, toMode, toSha });
-  }
-  return changes;
+  return [...output.matchAll(/:(\d+) (\d+) [0-9a-f]+ ([0-9a-f]+) [A-Z]+\0([^\0]+)\0/g)]
+    .map(([, fromMode = ABSENT, toMode = ABSENT, toSha = "", path = ""]) => ({ path, fromMode, toMode, toSha }));
 }
 
 async function readRecords(turns: WorkspaceTurns, thread: string): Promise<Map<string, TurnRecord>> {
@@ -476,19 +439,13 @@ async function readRecords(turns: WorkspaceTurns, thread: string): Promise<Map<s
   if (!(await exists(turns, join(await repoOf(turns), "HEAD")))) return records;
   const base = refBase(thread);
   const output = await git(turns, ["for-each-ref", "--format=%(refname) %(objectname) %(contents:subject)", base]);
-  for (const line of output.split("\n")) {
-    const [ref, sha, head, branch] = line.split(" ");
-    if (ref === undefined || sha === undefined || !ref.startsWith(`${base}/`)) continue;
-    const parts = ref.slice(base.length + 1).split("/");
-    const [version] = parts;
-    const side = parts.at(-1);
-    const key = parts.length === 3 ? parts[1] : parts.length === 2 ? "" : undefined;
-    if (version === undefined || key === undefined || (side !== "before" && side !== "after" && side !== "seen")) continue;
+  const line = new RegExp(`^(${base}/([^/\\s]+)(?:/([^/\\s]+))?/(before|after|seen)) (\\S+) (\\S*)(?: (\\S+))?$`, "gm");
+  for (const [, ref = "", version = "", key = "", side, sha = "", head, branch] of output.matchAll(line)) {
     const record = records.get(version) ?? { refs: [], segments: new Map<string, Segment>() };
     record.refs.push(ref);
     const segment = record.segments.get(key) ?? {};
     if (side === "seen") segment.seen = sha;
-    else segment[side] = { id: sha, ...(head === undefined || head === "" ? {} : { head }), ...(branch === undefined || branch === "" ? {} : { branch }) };
+    else segment[side as "before" | "after"] = { id: sha, head: head === "" ? undefined : head, branch };
     record.segments.set(key, segment);
     records.set(version, record);
   }
@@ -508,9 +465,9 @@ async function snapshot(turns: WorkspaceTurns): Promise<string> {
 async function turnSnapshot(turns: WorkspaceTurns): Promise<Taken> {
   const tree = await snapshot(turns);
   const position = await workspaceGit(turns, ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]);
-  const [head, branch] = position?.split("\n") ?? [];
-  if (head === undefined || head === "") return { id: tree, label: "" };
-  const label = branch === undefined || branch === "HEAD" ? head : `${head} ${branch}`;
+  const [head, branch = "HEAD"] = position?.split("\n") ?? [];
+  if (head === undefined) return { id: tree, label: "" };
+  const label = branch === "HEAD" ? head : `${head} ${branch}`;
   return { id: (await git(turns, ["commit-tree", tree, "-m", label], { env: SNAPSHOT_IDENTITY })).trim(), label };
 }
 
@@ -530,7 +487,7 @@ async function moveHead(turns: WorkspaceTurns, record: CompleteSegment, from: Sn
   if (from.branch !== to.branch) return leave("the reply switched branches");
   const position = await workspaceGit(turns, ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]);
   const [current, branch] = position?.split("\n") ?? [];
-  if (current === undefined || current === "") return leave("HEAD can't be read");
+  if (current === undefined) return leave("HEAD can't be read");
   if ((branch === "HEAD" ? undefined : branch) !== to.branch) return leave("a different branch is checked out now");
   const trees = await workspaceGit(turns, ["rev-parse", `${current}^{tree}`, `${from.head}^{tree}`, `${to.head}^{tree}`]);
   const [currentTree, fromTree, toTree] = trees?.split("\n") ?? [];
@@ -564,9 +521,7 @@ async function workspaceGit(turns: WorkspaceTurns, args: string[]): Promise<stri
 async function ensureRepo(turns: WorkspaceTurns): Promise<void> {
   const repo = await repoOf(turns);
   if (await exists(turns, join(repo, "HEAD"))) return;
-  const access = accessOf(turns);
-  await access.call("mkdir", { path: repo });
-  const init = await access.run("git", [...GIT_SAFETY_FLAGS, "init", "--quiet", "--bare", repo]);
+  const init = await accessOf(turns).run("git", [...GIT_SAFETY_FLAGS, "init", "--quiet", "--bare", repo]);
   if (init.code !== 0) throw new Error(`git init failed: ${init.stderr.trim()}`);
 }
 
@@ -591,13 +546,8 @@ async function git(turns: WorkspaceTurns, args: string[], options: { stdin?: str
 const queues = new Map<string, Promise<void>>();
 
 async function serialized<T>(turns: WorkspaceTurns, run: () => Promise<T>): Promise<T> {
-  const prior = queues.get(turns.repo) ?? Promise.resolve();
-  const next = prior.then(run);
-  const settled = next.then(() => undefined, () => undefined);
-  queues.set(turns.repo, settled);
-  void settled.then(() => {
-    if (queues.get(turns.repo) === settled) queues.delete(turns.repo);
-  });
+  const next = (queues.get(turns.repo) ?? Promise.resolve()).then(run);
+  queues.set(turns.repo, next.then(() => undefined, () => undefined));
   return await next;
 }
 
@@ -614,6 +564,5 @@ async function bestEffort<T>(turns: WorkspaceTurns, fallback: T, run: () => Prom
 }
 
 async function exists(turns: WorkspaceTurns, path: string): Promise<boolean> {
-  const [found = false] = await accessOf(turns).call("exists", { paths: [path] });
-  return found;
+  return (await accessOf(turns).call("exists", { paths: [path] })).includes(true);
 }
