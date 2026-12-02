@@ -19,7 +19,7 @@ export const WITH_AMBIENT = { effective: 0n, ambient: CAP_KILL };
 
 export const NO_CAPABILITIES = { effective: 0n, ambient: 0n };
 
-export function daemonCapabilities(sets: users.CapabilitySets | undefined): void {
+export function daemonCapabilities(sets: users.CapabilitySets | null): void {
   spyOn(users, "capabilitySets").mockReturnValue(sets);
 }
 
