@@ -62,7 +62,7 @@ fn run(daemon: &StandIn, home: &std::path::Path, args: &[&str]) -> Output {
 }
 
 #[test]
-fn an_exported_character_is_downloaded_whole_into_the_file_named() {
+fn a_saved_character_is_downloaded_whole_into_the_file_named() {
     let stand_in = daemon(ARCHIVE, ARCHIVE.len());
     let home = tempfile::tempdir().unwrap();
     let target = home.path().join("ada.shore.tar");
@@ -189,4 +189,236 @@ fn a_backup_whose_download_is_damaged_is_refused_before_the_folder_changes() {
         })
         .unwrap_or_default();
     assert!(left.is_empty(), "the folder gained nothing: {left:?}");
+}
+
+const DATABASE: &str = "the database, small enough to be one block";
+
+fn block_hash(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn listed(files: &[(&str, &str, &str)], secrets_left_out: bool) -> Value {
+    let entries: Vec<Value> = files
+        .iter()
+        .map(|(path, text, mtime)| json!({ "path": path, "kind": "file", "mode": 420, "size": text.len(), "mtime": mtime }))
+        .collect();
+    let mut manifest = json!({
+        "format": "shore-backup", "version": 2, "created_at": "2026-10-21T00:00:00Z", "characters": ["ada"],
+        "source": { "data": "/srv/data", "cache": "/srv/cache" }, "entries": entries,
+        "database": { "bytes": DATABASE.len(), "block_bytes": 4096, "blocks": [block_hash(DATABASE.as_bytes())] },
+    });
+    if secrets_left_out && let Some(fields) = manifest.as_object_mut() {
+        let _flag = fields.insert("secrets_left_out".to_owned(), json!(true));
+    }
+    manifest
+}
+
+fn packed(parts: &[(&str, &str)]) -> String {
+    let mut builder = tar::Builder::new(Vec::new());
+    for (name, text) in parts {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_size(u64::try_from(text.len()).unwrap());
+        header.set_mode(0o644);
+        builder
+            .append_data(&mut header, name, text.as_bytes())
+            .unwrap();
+    }
+    String::from_utf8(builder.into_inner().unwrap()).unwrap()
+}
+
+fn backing_up(packed_delta: String, answer: Value) -> StandIn {
+    let delta: &'static str = Box::leak(packed_delta.into_boxed_str());
+    StandIn::start(&["ada"], None, move |_, frame| {
+        if frame["type"] == "hello" {
+            return vec![hello()];
+        }
+        let name = frame.get("name").and_then(Value::as_str);
+        let path = frame.get("path").and_then(Value::as_str);
+        match (name, path) {
+            (Some("export_backup"), _) => {
+                let mut data = answer.clone();
+                if let Some(fields) = data.as_object_mut() {
+                    let _sized = fields.insert("bytes".to_owned(), json!(delta.len()));
+                }
+                output(frame, data)
+            }
+            (Some("import_archive"), _) => output(
+                frame,
+                json!({ "characters": ["ada"], "skipped": [], "restored": [], "kept": [] }),
+            ),
+            (_, Some("/api/transfers/t-down")) => {
+                vec![json!({ "type": "http", "status": 200, "raw": delta })]
+            }
+            (_, Some("/api/transfers")) => vec![json!({
+                "type": "http", "status": 200,
+                "body": { "transfer": "t-up", "bytes": frame["content"].as_str().map_or(0, str::len) },
+            })],
+            _ => Vec::new(),
+        }
+    })
+}
+
+#[test]
+fn a_backup_downloads_everything_once_then_only_what_changed_and_the_folder_imports_whole() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("backup");
+    let target = folder.to_str().unwrap();
+    let first_files = [
+        (
+            "workspace/ada/SOUL.md",
+            "You are ada.\n",
+            "1700000000000000000",
+        ),
+        ("workspace/ada/notes.md", "one\n", "1700000000000000001"),
+    ];
+    let first_manifest = listed(&first_files, true).to_string();
+    let first = backing_up(
+        packed(&[
+            ("workspace/ada/SOUL.md", "You are ada.\n"),
+            ("workspace/ada/notes.md", "one\n"),
+            ("data/shore.db", DATABASE),
+            ("manifest.json", &first_manifest),
+        ]),
+        json!({ "characters": ["ada"], "archive": "/spool/backup.tar", "transfer": "t-down", "files": 2, "files_sent": 2, "blocks": 1, "blocks_sent": 1, "secrets_left_out": true }),
+    );
+    let fresh = run(
+        &first,
+        home.path(),
+        &["export", "--all", "--output", target],
+    );
+    assert!(fresh.status.success(), "{fresh:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&fresh.stdout),
+        format!(
+            "Backed up ada and the global configuration to {target}.\n\
+             Downloaded everything (0 MB); exporting to this folder again only sends what changed.\n\
+             The provider keys stored on the daemon were left out; --include-secrets backs them up too, in plain text.\n"
+        )
+    );
+    assert_eq!(String::from_utf8_lossy(&fresh.stderr), "");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("workspace/ada/notes.md")).unwrap(),
+        "one\n"
+    );
+
+    let later_files = [
+        (
+            "workspace/ada/SOUL.md",
+            "You are ada.\n",
+            "1700000000000000000",
+        ),
+        (
+            "workspace/ada/notes.md",
+            "two, longer\n",
+            "1700000000000000005",
+        ),
+    ];
+    let later_manifest = listed(&later_files, false).to_string();
+    let later = backing_up(
+        packed(&[
+            ("workspace/ada/notes.md", "two, longer\n"),
+            ("manifest.json", &later_manifest),
+        ]),
+        json!({ "characters": ["ada"], "archive": "/spool/backup.tar", "transfer": "t-down", "files": 2, "files_sent": 1, "blocks": 1, "blocks_sent": 0 }),
+    );
+    let again = run(
+        &later,
+        home.path(),
+        &["export", "--all", "--output", target],
+    );
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&again.stdout),
+        format!(
+            "Backed up ada and the global configuration to {target}.\n\
+             Changed since the last export: 1 of 2 files and 0 of 1 database blocks (0 MB downloaded).\n"
+        )
+    );
+    assert_eq!(
+        at(nth(&later.commands("export_backup"), 0), &["args"]),
+        &json!({ "base": "t-up" }),
+        "the folder's own listing goes up first"
+    );
+    let base: Value = serde_json::from_str(
+        at(nth(&later.frames(), 1), &["content"])
+            .as_str()
+            .unwrap_or_default(),
+    )
+    .unwrap();
+    assert_eq!(
+        (at(&base, &["entries"]), at(&base, &["database"])),
+        (
+            at(&listed(&first_files, false), &["entries"]),
+            at(&listed(&first_files, false), &["database"])
+        ),
+        "{base}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("workspace/ada/notes.md")).unwrap(),
+        "two, longer\n"
+    );
+
+    let imported = run(&later, home.path(), &["import", target]);
+    assert!(imported.status.success(), "{imported:?}");
+    assert_eq!(
+        at(nth(&later.commands("import_archive"), 0), &["args"]),
+        &json!({ "transfer": "t-up" })
+    );
+    let uploads: Vec<Value> = later
+        .frames()
+        .into_iter()
+        .filter(|frame| frame["path"] == "/api/transfers")
+        .collect();
+    let restored = at(nth(&uploads, 1), &["content"])
+        .as_str()
+        .unwrap_or_default();
+    let mut names: Vec<String> = tar::Archive::new(restored.as_bytes())
+        .entries()
+        .unwrap()
+        .map(|entry| entry.unwrap().path().unwrap().display().to_string())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "data/shore.db",
+            "manifest.json",
+            "workspace/ada/SOUL.md",
+            "workspace/ada/notes.md"
+        ]
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn on_a_terminal_a_transfer_says_what_it_is_doing_and_how_far_it_has_got() {
+    let stand_in = daemon(ARCHIVE, ARCHIVE.len());
+    let home = tempfile::tempdir().unwrap();
+    let target = home.path().join("ada.shore.tar");
+    let mut down = shore_in(home.path(), &stand_in.addr);
+    let _down = down.args(["export", "ada", "--output", target.to_str().unwrap()]);
+    let (saved, shown) = support::Terminal::run(down).finish();
+    assert!(saved.success(), "{shown:?}");
+    assert!(
+        shown.starts_with(
+            "Packing ada on the daemon...\r\n\rDownloading 0 of 0 MB (100%)\r\nExported ada to "
+        ),
+        "{shown:?}"
+    );
+    let archive = home.path().join("up.tar");
+    std::fs::write(&archive, ARCHIVE).unwrap();
+    let mut up = shore_in(home.path(), &stand_in.addr);
+    let _up = up.args(["import", archive.to_str().unwrap()]);
+    let (imported, sent) = support::Terminal::run(up).finish();
+    assert!(imported.success(), "{sent:?}");
+    assert_eq!(
+        sent,
+        "\rUploading 0 of 0 MB (100%)\r\nImported character ada.\r\nLeft alone, already here: bo.\r\n"
+    );
 }
