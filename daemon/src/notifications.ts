@@ -5,14 +5,11 @@ import type { NotificationEvent, NotificationVia, NotificationsConfig } from "./
 export type { NotificationEvent };
 
 const ENCODER = new TextEncoder();
-const DECODER = new TextDecoder();
 
 export function truncateSummary(s: string, max: number): string {
   const bytes = ENCODER.encode(s);
   if (bytes.length <= max) return s;
-  let end = max;
-  while (end > 0 && ((bytes[end] as number) & 0xc0) === 0x80) end -= 1;
-  return `${DECODER.decode(bytes.subarray(0, end))}…`;
+  return `${new TextDecoder().decode(bytes.subarray(0, max), { stream: true })}…`;
 }
 
 const PLACEHOLDER = /\{(title|body)\}/g;
