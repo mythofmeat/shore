@@ -67,7 +67,7 @@ test("a row ends with how long ago its last message was, or says it is empty", a
 
 test("a row shows unread messages, a lock, an unsent message, and a reply or an opening under way", async () => {
   const quiet = await row();
-  expect([quiet.item()?.classList.contains("unread"), present(quiet.item()?.querySelector(".sidebar-unread")), present(quiet.item()?.querySelector(".sidebar-locked")), present(quiet.item()?.querySelector(".sidebar-draft")), present(quiet.item()?.querySelector(".sidebar-replying")), quiet.item()?.getAttribute("aria-busy")]).toEqual([false, false, false, false, false, "false"]);
+  expect([quiet.item()?.classList.contains("unread"), present(quiet.item()?.querySelector(".sidebar-unread")), present(quiet.item()?.querySelector(":scope > .sr-only")), present(quiet.item()?.querySelector(".sidebar-locked")), present(quiet.item()?.querySelector(".sidebar-draft")), present(quiet.item()?.querySelector(".sidebar-replying")), quiet.item()?.getAttribute("aria-busy")]).toEqual([false, false, false, false, false, false, "false"]);
   await quiet.unmount();
   const one = await row({ unread: 1, drafted: true, thread: { ...SIDE, locked: true } });
   expect([one.item()?.classList.contains("unread"), present(one.item()?.querySelector(".sidebar-unread")), one.item()?.querySelector(":scope > .sr-only")?.textContent]).toEqual([true, false, "(1 unread message)"]);
