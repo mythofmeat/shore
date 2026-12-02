@@ -472,6 +472,103 @@ describe("data-directory ownership edges", () => {
     });
   });
 
+  test("a refusal names itself", async () => {
+    await inData("named", (data) => {
+      const lease = take(data, "holder");
+      expect((failureOf(() => take(data, "refused")) as Error).name).toBe("DataDirectoryOwned");
+      lease.release();
+    });
+  });
+
+  test("releasing again after another daemon took over leaves its record alone and still reports the first release", async () => {
+    await inData("release-again", (data) => {
+      const first = take(data, "first");
+      expect(first.release()).toBe(true);
+      const second = take(data, "second");
+      expect(first.release()).toBe(true);
+      expect(JSON.parse(readFileSync(second.path, "utf8"))).toStrictEqual(second.owner);
+      expect(second.release()).toBe(true);
+    });
+  });
+
+  test("a release whose record already vanished counts as released, and frees the data directory", async () => {
+    await inData("vanished-before", (data) => {
+      const lease = take(data, "mine");
+      unlinkSync(lease.path);
+      expect(lease.release()).toBe(true);
+      take(data, "after").release();
+    });
+  });
+
+  describe("a process's start", () => {
+    const FALLBACK = `runtime:${String(process.pid)}:${String(performance.timeOrigin)}`;
+    const TICKS = ["S", ...Array.from({ length: 18 }, (_, i) => String(100 + i)), "777", "888", "999"];
+    const statOf = (after: string, ticks: readonly string[] = TICKS): string => `${String(process.pid)} (sh x) y)${after}${ticks.join(" ")}\n`;
+
+    function withProc<T>(files: { readonly bootId?: string; readonly stat?: string }, body: () => T): T {
+      const realRead = fs.readFileSync;
+      const absent = (path: string) => Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+      const read = spyOn(fs, "readFileSync").mockImplementation(((path: fs.PathOrFileDescriptor, options: BufferEncoding) => {
+        if (path === "/proc/sys/kernel/random/boot_id") {
+          if (files.bootId === undefined) throw absent(path);
+          return files.bootId;
+        }
+        if (path === `/proc/${String(process.pid)}/stat`) {
+          if (files.stat === undefined) throw absent(path);
+          return files.stat;
+        }
+        return realRead(path, options);
+      }) as typeof fs.readFileSync);
+      try {
+        return body();
+      } finally {
+        read.mockRestore();
+      }
+    }
+
+    test("is the kernel's boot id and the process's start ticks, however the command is spaced", async () => {
+      await inData("start-id", (data) => {
+        const startOf = (files: { readonly bootId?: string; readonly stat?: string }): string | undefined => withProc(files, () => {
+          const lease = take(data, "probe");
+          lease.release();
+          return lease.owner.process_start_id;
+        });
+        expect(startOf({ bootId: "boot-a\n", stat: statOf(" ") })).toBe("linux:boot-a:777");
+        expect(startOf({ bootId: "boot-a\n", stat: statOf("") })).toBe("linux:boot-a:777");
+        expect(startOf({ bootId: "boot-a\n", stat: `) ${TICKS.join(" ")}` })).toBe("linux:boot-a:777");
+      });
+    });
+
+    test("falls back to this run when the kernel's account can't be read or makes no sense", async () => {
+      await inData("start-fallback", (data) => {
+        const startOf = (files: { readonly bootId?: string; readonly stat?: string }): string | undefined => withProc(files, () => {
+          const lease = take(data, "probe");
+          lease.release();
+          return lease.owner.process_start_id;
+        });
+        const cases: { readonly bootId?: string; readonly stat?: string }[] = [
+          {},
+          { bootId: "\n", stat: statOf(" ") },
+          { bootId: "boot-a", stat: TICKS.join(" ") },
+          { bootId: "boot-a", stat: statOf(" ", TICKS.slice(0, 19)) },
+          { bootId: "boot-a", stat: statOf(" ", [...TICKS.slice(0, 19), "77x"]) },
+        ];
+        expect(cases.map(startOf)).toEqual(cases.map(() => FALLBACK));
+      });
+    });
+
+    test("with no kernel account, a legacy record of this pid is judged by this run's start, and one of another live pid stays owned", async () => {
+      await inData("start-legacy", (data, leasePath) => {
+        withProc({}, () => {
+          writeFileSync(leasePath, JSON.stringify(owner({ pid: process.pid, process_start_id: "runtime:an-earlier-run" })));
+          take(data, "after-restart").release();
+          writeFileSync(leasePath, JSON.stringify(owner({ pid: process.ppid, process_start_id: "linux:boot-a:1" })));
+          expect(failureOf(() => take(data, "blocked"))).toBeInstanceOf(DataDirectoryOwned);
+        });
+      });
+    });
+  });
+
   describe("a release racing another daemon", () => {
     function racing(lease: DataDirectoryLease, before: () => void): { restore: () => void } {
       const realStat = fs.statSync;

@@ -164,7 +164,6 @@ function processStartId(pid: number): string | undefined {
 }
 
 function linuxProcessStartId(pid: number): string | undefined {
-  if (process.platform !== "linux") return undefined;
   try {
     const bootId = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");

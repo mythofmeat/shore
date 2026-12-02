@@ -11,19 +11,22 @@ import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { ImageRef, Message } from "../src/engine/types.ts";
-import { claudeLoginSettings } from "../src/ledger/plan_limits.ts";
+import type { PlanLimitsConfig } from "../src/config/app.ts";
+import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
+import { claudeLoginSettings, claudePlanBlockFor, configureClaudePlanLimits, refreshClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { prepareCallAccounting } from "../src/ledger/record.ts";
-import { Ledger } from "../src/ledger/store.ts";
+import { isSubscriptionCall, Ledger } from "../src/ledger/store.ts";
 import type { SignInFlow } from "../src/llm/claude_sign_in.ts";
 import { credentialStanding } from "../src/llm/credential_standing.ts";
-import { nanoGptSubscriptionPath } from "../src/llm/nanogpt_subscription.ts";
+import { nanoGptSubscriptionPath, writeNanoGptSubscription } from "../src/llm/nanogpt_subscription.ts";
 import { secretStoreFor, storedSecret } from "../src/llm/secret_store.ts";
 import { newWireScope, withWireScope } from "../src/llm/wire_capture.ts";
 import { beginSignIn, pendingSignIn } from "../src/llm/sign_in.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import type { McpClient, McpServerSpec } from "../src/mcp/client.ts";
 import type { McpRegistry } from "../src/tools/mcp_registry.ts";
-import { createRuntime, type RuntimeOptions, type ShoreRuntime } from "../src/runtime.ts";
+import { shoreLog } from "../src/log.ts";
+import { createRuntime, mcpConfigView, startRuntimeClocks, type RuntimeOptions, type ShoreRuntime } from "../src/runtime.ts";
 import { characterTexts } from "../src/texts/texts.ts";
 import * as characterWorkspaceModule from "../src/tools/character_workspace.ts";
 import { imageBlobDir } from "../src/storage/image_blobs.ts";
@@ -413,5 +416,103 @@ describe("a runtime shutting down", () => {
     }) as unknown as typeof fetch;
     await prepareCallAccounting({ ...cachedPrefix("ada", "openai"), provider_key: "nanogpt" }, fetchImpl);
     expect([fetched, existsSync(nanoGptSubscriptionPath(config.dirs.cache))]).toEqual([0, false]);
+  });
+});
+
+describe("a runtime's MCP server settings", () => {
+  test("carry each server's headers, and a bearer token only when the variable it names is set", async () => {
+    const config = await install('[mcp.open]\nurl = "http://open.test"\nheaders = { X-Team = "shore" }\n[mcp.keyed]\nurl = "http://keyed.test"\nheaders = { X-Team = "shore" }\nbearer_token_env = "SHORE_MCP_TOKEN"\n');
+    const said = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      const withToken = mcpConfigView(config, { SHORE_MCP_TOKEN: "tk-1" });
+      expect([withToken["open"]?.headers, withToken["keyed"]?.headers]).toEqual([{ "X-Team": "shore" }, { "X-Team": "shore", Authorization: "Bearer tk-1" }]);
+      expect(said).not.toHaveBeenCalled();
+      expect(mcpConfigView(config, {})["keyed"]?.headers).toEqual({ "X-Team": "shore" });
+      expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: mcp.keyed.bearer_token_env names $SHORE_MCP_TOKEN, which is not set; connecting without credentials"]);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  test("whose tools can't be listed drop the requests cached with them", async () => {
+    const runtime = await start(await install('[chat]\nmodel = "anthropic:claude-x"\n[providers.anthropic]\napi_key_env = "SHORE_RUNTIME_KEY"\n[tools]\nenabled = ["notes__*"]\n' + PROMPT_LIST_TOML), { env: { SHORE_RUNTIME_KEY: "sk-from-env" } });
+    runtime.cache.set("ada", cachedPrefix("ada", "anthropic"));
+    const said = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      await runtime.refreshMcpCaches({ toolDefsFiltered: () => { throw new Error("the notes server is down"); } } as unknown as McpRegistry);
+    } finally {
+      said.mockRestore();
+    }
+    expect(runtime.cache.get("ada")).toBeUndefined();
+  });
+});
+
+describe("a runtime's clocks", () => {
+  test("price ledger rows every six hours unless told otherwise, without holding the process open", async () => {
+    const runtime = await start(await install());
+    const set = spyOn(globalThis, "setInterval");
+    try {
+      const clocks = startRuntimeClocks(runtime);
+      const sweeps = set.mock.results.filter((_, at) => set.mock.calls[at]?.[1] === 6 * 3_600_000).map((result) => (result.value as ReturnType<typeof setInterval>).hasRef());
+      await clocks.stop();
+      expect(sweeps).toEqual([false]);
+    } finally {
+      set.mockRestore();
+    }
+  });
+});
+
+describe("a runtime's Claude plan", () => {
+  test("is read through the Claude provider's plan check, and not at all without one", async () => {
+    const BLOCKING: PlanLimitsConfig = {
+      five_hour: { warn_fractions: [], limit_fraction: 0.9, limit_action: "block" },
+      seven_day: { warn_fractions: [], limit_fraction: 1, limit_action: "block" },
+    };
+    const call: SidecarRequest = { ...cachedPrefix("ada", "claude_agent"), context: { character: "ada", call_type: "message", thinking_enabled: false, usage: { timezone: "utc", plan_limits: BLOCKING } } };
+    const planned: SidecarProvider = {
+      ...recording([]),
+      planLimits: () => Promise.resolve({ status: "ok", poll: { subscription_type: "pro", five_hour: { percent_used: 0.95, resets_at: null }, seven_day: null } }),
+    };
+    try {
+      await stopped(await start(await install(), { providers: { claude_agent: planned } }));
+      await refreshClaudePlanLimits(0);
+      const withCheck = claudePlanBlockFor(call)?.budget_name;
+      await stopped(await start(await install()));
+      await refreshClaudePlanLimits(0);
+      expect([withCheck, claudePlanBlockFor(call)?.budget_name]).toEqual(["Claude 5-hour limit", undefined]);
+    } finally {
+      configureClaudePlanLimits();
+    }
+  });
+});
+
+describe("a runtime's subscriptions", () => {
+  test("bill the providers its config marks as a subscription, and the NanoGPT models its cached subscription covers", async () => {
+    const config = await install("[providers.anthropic]\nsubscription = true\n");
+    const fetchedAt = new Date().toISOString();
+    const model = (id: string, included: boolean) => ({ provider_key: "nanogpt", model_id: id, sdk: "openai", subscription_included: included, discovered_at: fetchedAt });
+    await writeCache(cachePath(config.dirs.cache, "nanogpt"), { version: CACHE_VERSION, provider_key: "nanogpt", fetched_at: fetchedAt, models: [model("covered", true), model("extra", false)] });
+    await writeNanoGptSubscription(nanoGptSubscriptionPath(config.dirs.cache), {
+      version: 1, fetched_at: fetchedAt, active: true, state: "active",
+      weeklyInputTokens: { used: 0, remaining: 60_000_000, limit: 60_000_000, resetAt: "2026-11-09T00:00:00+00:00" },
+    });
+    await start(config);
+    expect([isSubscriptionCall("anthropic", "claude-x"), isSubscriptionCall("nanogpt", "covered"), isSubscriptionCall("nanogpt", "extra")]).toEqual([true, true, false]);
+  });
+
+  test("keep NanoGPT's subscription in the cache while it runs", async () => {
+    await start(await install());
+    let fetched = 0;
+    const fetchImpl = (() => {
+      fetched += 1;
+      return Promise.resolve(new Response("{}"));
+    }) as unknown as typeof fetch;
+    const said = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      await prepareCallAccounting({ ...cachedPrefix("ada", "openai"), provider_key: "nanogpt" }, fetchImpl);
+    } finally {
+      said.mockRestore();
+    }
+    expect(fetched).toBe(1);
   });
 });

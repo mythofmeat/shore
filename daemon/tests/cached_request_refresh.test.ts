@@ -1,4 +1,4 @@
-import { afterAll, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -294,5 +294,236 @@ test("a message sent right after a model change uses the new model, with the reb
       await runtime.autonomy.shutdown();
       await runtime.shutdown();
     }
+  });
+});
+
+describe("a refresher on its own clock", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  }
+
+  function clocked(results: (() => KeepaliveReprime)[] = [], timing: { delayMs?: number; retryMs?: number } = {}) {
+    const rebuilds: (string | undefined)[] = [];
+    const changes = { count: 0 };
+    let gate = Promise.withResolvers<void>();
+    const refresher = new CachedRequestRefresher({
+      disarm: () => {},
+      invalidate: () => { changes.count += 1; },
+      changesTo: () => changes.count,
+      rebuild: async (_character, thread) => {
+        rebuilds.push(thread);
+        await gate.promise;
+        return results.shift()?.() ?? { kind: "superseded" };
+      },
+      ...timing,
+    });
+    const open = (): void => {
+      gate.resolve();
+      gate = Promise.withResolvers<void>();
+    };
+    const release = async (): Promise<void> => {
+      open();
+      await settle();
+    };
+    return { refresher, rebuilds, open, release };
+  }
+
+  test("waits 300 ms after a change before rebuilding", async () => {
+    jest.useFakeTimers();
+    const { refresher, rebuilds, release } = clocked();
+    refresher.refresh("ada", "model_change", "main");
+    jest.advanceTimersByTime(299);
+    expect(rebuilds).toEqual([]);
+    jest.advanceTimersByTime(1);
+    expect(rebuilds).toEqual(["main"]);
+    await release();
+    expect(refresher.targetThread("ada")).toBeUndefined();
+    expect(jest.getTimerCount()).toBe(0);
+    await refresher.stop();
+  });
+
+  test("retries a failed rebuild after 30 s, then 60 s, then 120 s, and then gives up", async () => {
+    jest.useFakeTimers();
+    const disarm = (): KeepaliveReprime => ({ kind: "disarm" });
+    const { refresher, rebuilds, release } = clocked([disarm, disarm, disarm, disarm]);
+    refresher.refresh("ada", "model_change", "main");
+    jest.advanceTimersByTime(300);
+    await release();
+    const seen: number[] = [];
+    for (const wait of [30_000, 60_000, 120_000]) {
+      jest.advanceTimersByTime(wait - 1);
+      seen.push(rebuilds.length);
+      jest.advanceTimersByTime(1);
+      jest.advanceTimersByTime(0);
+      seen.push(rebuilds.length);
+      await release();
+    }
+    expect(seen).toEqual([1, 2, 2, 3, 3, 4]);
+    expect(jest.getTimerCount()).toBe(0);
+    await refresher.stop();
+  });
+
+  test("a change while a rebuild runs waits for it, then rebuilds at once", async () => {
+    jest.useFakeTimers();
+    const { refresher, rebuilds, release } = clocked();
+    refresher.refresh("ada", "model_change", "first");
+    refresher.refresh("ada", "model_change", "first");
+    jest.advanceTimersByTime(300);
+    await settle();
+    refresher.refresh("ada", "thread_change", "second");
+    jest.advanceTimersByTime(300);
+    await settle();
+    expect(rebuilds).toEqual(["first"]);
+    await release();
+    jest.advanceTimersByTime(0);
+    expect(rebuilds).toEqual(["first", "second"]);
+    await release();
+    await refresher.stop();
+  });
+
+  test("a change at any moment as a rebuild finishes is rebuilt in turn", async () => {
+    jest.useFakeTimers();
+    const missed: number[] = [];
+    for (let ticks = 0; ticks < 12; ticks += 1) {
+      const { refresher, rebuilds, open, release } = clocked();
+      refresher.refresh("ada", "model_change", "first");
+      jest.advanceTimersByTime(300);
+      open();
+      for (let i = 0; i < ticks; i += 1) await Promise.resolve();
+      refresher.refresh("ada", "thread_change", "second");
+      await settle();
+      jest.advanceTimersByTime(300);
+      await settle();
+      if (!rebuilds.includes("second")) missed.push(ticks);
+      await release();
+      await refresher.stop();
+    }
+    expect(missed).toEqual([]);
+  });
+
+  test("stopping waits for the rebuild under way, rebuilds nothing more, and cancels every waiting rebuild and retry", async () => {
+    jest.useFakeTimers();
+    const { refresher, rebuilds, release } = clocked([() => ({ kind: "disarm" }), () => ({ kind: "disarm" })]);
+    refresher.refresh("ada", "model_change", "main");
+    refresher.refresh("bo", "model_change", "main");
+    jest.advanceTimersByTime(300);
+    await release();
+    await release();
+    expect(rebuilds).toEqual(["main", "main"]);
+    refresher.refresh("cy", "model_change", "side");
+    refresher.refresh("dee", "model_change", "side");
+    expect(jest.getTimerCount()).toBe(3);
+    jest.advanceTimersByTime(300);
+    expect(rebuilds).toEqual(["main", "main", "side"]);
+    let stopped = false;
+    const stopping = refresher.stop().then(() => { stopped = true; });
+    await settle();
+    expect(stopped).toBe(false);
+    expect(refresher.targetThread("dee")).toBeUndefined();
+    await release();
+    await stopping;
+    expect(rebuilds).toEqual(["main", "main", "side"]);
+    expect(jest.getTimerCount()).toBe(0);
+    refresher.refresh("ada", "model_change", "late");
+    expect(refresher.targetThread("ada")).toBeUndefined();
+    jest.advanceTimersByTime(300_000);
+    expect(rebuilds).toEqual(["main", "main", "side"]);
+  });
+
+  test("stopping during the wait leaves no timer behind", async () => {
+    jest.useFakeTimers();
+    const { refresher, rebuilds } = clocked();
+    refresher.refresh("ada", "model_change", "main");
+    await refresher.stop();
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(300);
+    expect(rebuilds).toEqual([]);
+  });
+
+  test("neither its wait nor its retries keep the daemon alive", async () => {
+    const set = spyOn(globalThis, "setTimeout");
+    try {
+      const refs = (ms: number) => set.mock.results.filter((_, at) => set.mock.calls[at]?.[1] === ms).map((result) => (result.value as ReturnType<typeof setTimeout>).hasRef());
+      const waiting = clocked();
+      waiting.refresher.refresh("ada", "model_change", "main");
+      expect(refs(300)).toEqual([false]);
+      await waiting.refresher.stop();
+      const retrying = clocked([() => ({ kind: "disarm" })], { delayMs: 0, retryMs: 50_000 });
+      retrying.refresher.refresh("ada", "model_change", "main");
+      await until(() => retrying.rebuilds.length === 1, "the rebuild");
+      retrying.open();
+      await until(() => refs(50_000).length === 1, "the retry to be set");
+      expect(refs(50_000)).toEqual([false]);
+      await retrying.refresher.stop();
+    } finally {
+      set.mockRestore();
+    }
+  });
+});
+
+describe("the last request cache", () => {
+  const NOW = Date.UTC(2026, 11, 2, 9, 0, 0);
+
+  function caching(read = 2000) {
+    const sent: SidecarRequest[] = [];
+    let now = NOW;
+    const keepalive = new KeepaliveService(async (request) => {
+      sent.push(request);
+      return { model: request.model, content: "", content_blocks: [], finish_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: read, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+    }, () => now);
+    return { cache: new LastRequestCache(keepalive), keepalive, sent, advance: (ms: number) => { now += ms; } };
+  }
+
+  test("arms a request it is given warm unless told otherwise, so the first ping is due an interval on", () => {
+    const { cache, keepalive } = caching();
+    cache.set("ada", turnRequest(), { intervalMs: 60_000, pings: 3 });
+    expect(keepalive.nextPingAt("ada")).toBe(NOW + 60_000);
+  });
+
+  test("pings a request with no context of its own as a keepalive of the character's thread, without thinking", async () => {
+    const { cache, keepalive, sent } = caching();
+    const { context: _context, ...bare } = turnRequest();
+    cache.set("ada", bare, { intervalMs: 60_000, pings: 3 }, true, "side");
+    await keepalive.pingNow("ada");
+    expect(sent[0]?.context).toMatchObject({ character: "ada", call_type: "keepalive", thinking_enabled: false, thread: "side" });
+  });
+
+  test("lets a wake that read as much as the request cached refresh it", () => {
+    const { cache, keepalive, advance } = caching();
+    cache.set("ada", turnRequest(), { intervalMs: 60_000, pings: 3, cachedTokens: 1000 });
+    advance(30_000);
+    keepalive.observe("ada", "claude-fixture", "wake", undefined, { cache_read_tokens: 1000 }, { sdk: "anthropic", model: "claude-fixture", context: { character: "ada", call_type: "wake", thinking_enabled: false, thread: "main" } });
+    expect(keepalive.nextPingAt("ada")).toBe(NOW + 90_000);
+  });
+
+  test("counts invalidating a request as a change, and forgives the keepalive's last miss", async () => {
+    const { cache, keepalive, advance } = caching(0);
+    const before = cache.changesTo("ada");
+    cache.invalidate("ada", "model_change");
+    expect(cache.changesTo("ada")).not.toBe(before);
+    for (let miss = 0; miss < 2; miss += 1) {
+      cache.set("ada", turnRequest(), { intervalMs: 1000, pings: 3 });
+      advance(10_000);
+      await keepalive.tick();
+      cache.invalidate("ada", "model_change");
+    }
+    expect(keepalive.halted).toBeUndefined();
+  });
+
+  test("a rebuild that finds the conversation mid-turn caches nothing and disarms the keepalive", async () => {
+    await withAda(async (config, env) => {
+      const store = await MessageStore.load(join(config.dirs.data, "ada", "threads", "main", "active.jsonl"));
+      await store.append(message("m_1", "user", "hello"));
+      const { cache, keepalive } = caching();
+      cache.set("ada", turnRequest(), { intervalMs: 60_000, pings: 3 }, true, "main");
+      expect(keepalive.warmThread("ada")).toBe("main");
+      const decision = await cache.reprimeFromDisk("ada", config.dirs.data, config, { env, thread: "main", mcpRegistry: { toolDefsFiltered: () => [] } });
+      expect(decision.kind).toBe("disarm");
+      expect(keepalive.warmThread("ada")).toBeUndefined();
+    });
   });
 });

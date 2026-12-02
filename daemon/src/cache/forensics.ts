@@ -34,8 +34,7 @@ export function recordCacheCall(
   usage: CacheUsage,
   outcome: string,
 ): void {
-  const dir = ctx?.forensics_dir;
-  if (ctx === undefined || dir === undefined) return;
+  if (ctx?.forensics_dir === undefined) return;
   const row = {
     ts: new Date().toISOString(),
     character: ctx.character,
@@ -47,7 +46,7 @@ export function recordCacheCall(
     ...usage,
   };
   try {
-    appendFileSync(join(dir, LOG_FILE), `${JSON.stringify(row)}\n`);
+    appendFileSync(join(ctx.forensics_dir, LOG_FILE), `${JSON.stringify(row)}\n`);
   } catch {
   }
 }

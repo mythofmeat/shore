@@ -1,9 +1,13 @@
-import { expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { defaultNotificationsConfig, type NotificationsConfig } from "../src/config/app.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
-import { NotificationService, type NotificationSink } from "../src/notifications.ts";
+import { NotificationService, realSink, truncateSummary, type NotificationSink } from "../src/notifications.ts";
 import { setTestEnv, unsetTestEnv } from "./support/env.ts";
+import { rejectionOf } from "./support/outcome.ts";
 
 function service(settings: Partial<NotificationsConfig>): { notifier: NotificationService; sent: unknown[][] } {
   const sent: unknown[][] = [];
@@ -73,4 +77,154 @@ test("a finished reply is announced only when it took at least notifications.min
   const unselected = service({ via: "notify_send", events: ["error"] });
   unselected.notifier.notifyMessageComplete("Ada", "done", 60_000);
   expect(unselected.sent).toEqual([]);
+});
+
+test("a body of more than 200 bytes is cut to 200, and one of exactly 200 is sent whole", () => {
+  const { notifier, sent } = service({ via: "notify_send" });
+  notifier.notify("message_complete", "Ada", "x".repeat(201));
+  notifier.notify("message_complete", "Ada", "y".repeat(200));
+  expect(sent.map((call) => call[2])).toEqual([`${"x".repeat(200)}…`, "y".repeat(200)]);
+});
+
+test("a summary is cut at a byte limit without splitting a character", () => {
+  expect(truncateSummary("hello", 5)).toBe("hello");
+  expect(truncateSummary("hello!", 5)).toBe("hello…");
+  expect(truncateSummary("aé", 2)).toBe("a…");
+  expect(truncateSummary("é", 1)).toBe("…");
+  expect([truncateSummary("a€b", 3), truncateSummary("a€b", 4)]).toEqual(["a…", "a€…"]);
+});
+
+describe("ntfy delivery", () => {
+  interface Seen {
+    method: string;
+    path: string;
+    title: string | null;
+    message: string | null;
+    filename: string | null;
+    authorization: string | null;
+    body: string;
+  }
+
+  const servers: { stop: (force?: boolean) => unknown }[] = [];
+
+  afterEach(async () => {
+    jest.useRealTimers();
+    for (const server of servers.splice(0)) await server.stop(true);
+  });
+
+  function ntfyServer(answer: (method: string) => number | "never" = () => 200) {
+    const seen: Seen[] = [];
+    const arrived = Promise.withResolvers<void>();
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async (req) => {
+        seen.push({
+          method: req.method,
+          path: new URL(req.url).pathname,
+          title: req.headers.get("title"),
+          message: req.headers.get("message"),
+          filename: req.headers.get("filename"),
+          authorization: req.headers.get("authorization"),
+          body: await req.text(),
+        });
+        arrived.resolve();
+        const status = answer(req.method);
+        if (status === "never") return await new Promise<Response>(() => {});
+        return new Response("", { status });
+      },
+    });
+    servers.push(server);
+    return { seen, arrived: arrived.promise, url: `http://127.0.0.1:${String(server.port)}/` };
+  }
+
+  function picture(): { path: string; name: string } {
+    const path = join(mkdtempSync(join(tmpdir(), "shore-ntfy-")), "cat.png");
+    writeFileSync(path, "PNG bytes");
+    return { path, name: "cat.png" };
+  }
+
+  test("posts the message to the topic with its title and token", async () => {
+    const ntfy = ntfyServer();
+    await realSink.ntfy({ url: ntfy.url, topic: "shore", token: "tk-1" }, "Ada", "hello");
+    await realSink.ntfy({ url: ntfy.url, topic: "shore", token: "" }, "Ada", "again");
+    expect(ntfy.seen).toEqual([
+      { method: "POST", path: "/shore", title: "Ada", message: null, filename: null, authorization: "Bearer tk-1", body: "hello" },
+      { method: "POST", path: "/shore", title: "Ada", message: null, filename: null, authorization: null, body: "again" },
+    ]);
+  });
+
+  test("sends a picture as the message's attachment, and nothing else once it is taken", async () => {
+    const ntfy = ntfyServer();
+    await realSink.ntfy({ url: ntfy.url, topic: "shore", token: "" }, "Ada", "look", picture());
+    expect(ntfy.seen).toEqual([{ method: "PUT", path: "/shore", title: "Ada", message: "look", filename: "cat.png", authorization: null, body: "PNG bytes" }]);
+  });
+
+  test("sends the message without its picture when the picture is refused or can't be read", async () => {
+    const refused = ntfyServer((method) => method === "PUT" ? 413 : 200);
+    await realSink.ntfy({ url: refused.url, topic: "shore", token: "" }, "Ada", "look", picture());
+    expect(refused.seen.map((request) => [request.method, request.body])).toEqual([["PUT", "PNG bytes"], ["POST", "look"]]);
+    const missing = ntfyServer();
+    await realSink.ntfy({ url: missing.url, topic: "shore", token: "" }, "Ada", "look", { path: join(tmpdir(), "no-such-picture.png"), name: "gone.png" });
+    expect(missing.seen.map((request) => request.method)).toEqual(["POST"]);
+  });
+
+  test("with no topic, or a message the server refuses, fails and says why", async () => {
+    const ntfy = ntfyServer(() => 500);
+    expect(await rejectionOf(realSink.ntfy({ url: ntfy.url, topic: "", token: "" }, "Ada", "hello"))).toMatchObject({ message: "ntfy topic is not configured" });
+    expect(ntfy.seen).toEqual([]);
+    expect(await rejectionOf(realSink.ntfy({ url: ntfy.url, topic: "shore", token: "" }, "Ada", "hello"))).toMatchObject({ message: "ntfy returned 500" });
+  });
+
+  test("gives up on a server that doesn't answer after ten seconds", async () => {
+    const ntfy = ntfyServer(() => "never");
+    jest.useFakeTimers();
+    const timeouts = spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+      return controller.signal;
+    });
+    try {
+      let settled = false;
+      const sending = realSink.ntfy({ url: ntfy.url, topic: "shore", token: "" }, "Ada", "hello").finally(() => { settled = true; });
+      await ntfy.arrived;
+      jest.advanceTimersByTime(9_999);
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      expect(settled).toBe(false);
+      jest.advanceTimersByTime(1);
+      expect(await rejectionOf(sending)).toMatchObject({ name: "TimeoutError" });
+    } finally {
+      timeouts.mockRestore();
+    }
+  });
+});
+
+describe("desktop delivery", () => {
+  test("runs notify-send as shore, with the picture as its icon, and finishes when it does", async () => {
+    const commands: string[][] = [];
+    const exits: PromiseWithResolvers<number>[] = [];
+    const spawn = spyOn(Bun, "spawn").mockImplementation(((argv: string[]) => {
+      commands.push(argv);
+      const exit = Promise.withResolvers<number>();
+      exits.push(exit);
+      return { exited: exit.promise };
+    }) as unknown as typeof Bun.spawn);
+    try {
+      let finished = false;
+      const sending = realSink.notifySend("Ada", "hello", { path: "/p/cat.png", name: "cat.png" }).then(() => { finished = true; });
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      expect(finished).toBe(false);
+      exits[0]?.resolve(0);
+      await sending;
+      const plain = realSink.notifySend("Ada", "again");
+      exits[1]?.resolve(0);
+      await plain;
+      expect(commands).toEqual([
+        ["notify-send", "--app-name=shore", "--icon=/p/cat.png", "Ada", "hello"],
+        ["notify-send", "--app-name=shore", "Ada", "again"],
+      ]);
+    } finally {
+      spawn.mockRestore();
+    }
+  });
 });

@@ -157,7 +157,6 @@ function absolutize(path: string): string {
 }
 
 function stripPrefix(prefix: string, path: string): string | undefined {
-  if (path === prefix) return "";
   const base = prefix.endsWith(sep) ? prefix : prefix + sep;
   return path.startsWith(base) ? path.slice(base.length) : undefined;
 }

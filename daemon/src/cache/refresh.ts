@@ -49,7 +49,6 @@ export class CachedRequestRefresher {
     if (this.#stopped || this.#running !== undefined) return;
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
-      this.#timer = undefined;
       this.#running = this.#drain().finally(() => {
         this.#running = undefined;
         if (this.#pending.size > 0) this.#schedule(0);
@@ -62,19 +61,17 @@ export class CachedRequestRefresher {
     for (const [character, target] of this.#pending) {
       this.#pending.delete(character);
       await this.#rebuild(character, target);
-      if (this.#stopped) return;
     }
   }
 
   async #rebuild(character: string, target: PendingRebuild): Promise<void> {
     const before = this.#deps.changesTo(character);
-    let rebuilt: boolean;
+    let rebuilt = false;
     this.#rebuilding = { character, thread: target.thread };
     try {
       rebuilt = (await this.#deps.rebuild(character, target.thread)).kind !== "disarm";
     } catch (e) {
       shoreLog.warn(`shore: could not rebuild the cached request for ${character}: ${String(e)}`);
-      rebuilt = false;
     } finally {
       this.#rebuilding = undefined;
     }
@@ -101,7 +98,6 @@ export class CachedRequestRefresher {
     this.#stopped = true;
     clearTimeout(this.#timer);
     for (const timer of this.#retries) clearTimeout(timer);
-    this.#retries.clear();
     this.#pending.clear();
     await this.#running;
   }

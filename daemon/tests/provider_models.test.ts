@@ -1,11 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, jest, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { CommandError } from "../src/commands/errors.ts";
 import { listProviderModels, refreshAllProviderModels, refreshOne, refreshProviderModels, reportedNanoGptSubscription } from "../src/commands/providers.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
-import { refreshPass } from "../src/daemon/auto_discovery.ts";
+import { refreshPass, startAutoDiscovery } from "../src/daemon/auto_discovery.ts";
 import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { isSubscriptionCall, setNanoGptSubscription } from "../src/ledger/store.ts";
 import { CACHE_VERSION, cachePath, readCacheSync, writeCache } from "../src/llm/discovery.ts";
@@ -257,4 +257,52 @@ test("each kind of provider is asked for its models its own way, and one shore c
   ]);
   expect(w.requests).toEqual(["https://api.anthropic.com/v1/models x-api-key: fixture-key", "https://on.example/v1/models authorization: Bearer fixture-key"]);
   expect([w.found("anthropic"), w.found("claude_agent")]).toEqual([["fresh-a", "fresh-b"], ["opus"]]);
+});
+
+test("auto-discovery looks at once and then every interval, never runs two passes at once, and stops looking once stopped", async () => {
+  const gate = Promise.withResolvers<void>();
+  const w = await world(PROVIDERS, async () => {
+    await gate.promise;
+    return new Response("unavailable", { status: 503 });
+  });
+  const finished = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let failures = 0;
+  let passes = 0;
+  jest.useFakeTimers();
+  try {
+    const discovery = startAutoDiscovery({
+      config: () => { passes += 1; return w.config; },
+      fetchImpl: w.fetchImpl,
+      intervalMs: 1000,
+      log: { warn: () => { finished[failures++]?.resolve(); } },
+    });
+    expect(passes).toBe(1);
+    jest.advanceTimersByTime(1000);
+    expect(passes).toBe(1);
+    gate.resolve();
+    await finished[0]?.promise;
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    jest.advanceTimersByTime(1000);
+    expect(passes).toBe(2);
+    await finished[1]?.promise;
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    discovery.stop();
+    jest.advanceTimersByTime(5000);
+    expect(passes).toBe(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("auto-discovery's timer doesn't keep the daemon alive", async () => {
+  const w = await world(PROVIDERS);
+  const set = spyOn(globalThis, "setInterval");
+  try {
+    const discovery = startAutoDiscovery({ config: () => w.config, fetchImpl: w.fetchImpl, intervalMs: 3_600_001 });
+    const timers = set.mock.results.filter((_, at) => set.mock.calls[at]?.[1] === 3_600_001).map((result) => (result.value as ReturnType<typeof setInterval>).hasRef());
+    discovery.stop();
+    expect(timers).toEqual([false]);
+  } finally {
+    set.mockRestore();
+  }
 });

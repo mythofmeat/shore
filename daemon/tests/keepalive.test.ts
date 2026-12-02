@@ -1,17 +1,26 @@
 import { required } from "../src/util/required.ts";
 
-import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
+
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   KeepaliveService,
   buildKeepalivePing,
+  cachedPrefixTokens,
   pingLandedCold,
   prefixFingerprint,
   prefixIsStale,
+  startKeepaliveTimer,
   type KeepaliveEvent,
   type KeepalivePrefix,
+  type PingNowOutcome,
 } from "../src/cache/keepalive.ts";
 import { CacheKeepalive } from "../src/cache/schedule.ts";
+import type { PlanLimitsConfig } from "../src/config/app.ts";
+import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { closeLedgers, setCallObserver } from "../src/ledger/record.ts";
 import { freshLedger, openLedger } from "./support/ledger_fixture.ts";
 import { until } from "./support/until.ts";
@@ -1063,6 +1072,87 @@ describe("a ping's cost", () => {
   });
 });
 
+describe("a schedule's snapshot", () => {
+  const MIN = 60_000;
+  const snapshot = { model: "chat.m", identity: "key-a", interval: 10 * MIN, last_warm_at: 2 * MIN, last_active_at: MIN, pings_sent: 1, max_pings: 3 };
+
+  test("restores what it saved, and the next ping is due an interval after the last warm", () => {
+    const schedule = new CacheKeepalive(10);
+    expect(schedule.restore(snapshot, 5 * MIN)).toBe(true);
+    expect(schedule.snapshot()).toStrictEqual(snapshot);
+    expect([schedule.nextPingAt, schedule.interval, schedule.maxPings, schedule.pingsSent]).toEqual([12 * MIN, 10 * MIN, 3, 1]);
+    const { identity: _identity, max_pings: _max, pings_sent: _sent, ...bare } = snapshot;
+    const plain = new CacheKeepalive(7);
+    expect(plain.restore(bare, 5 * MIN)).toBe(true);
+    expect(plain.snapshot()).toStrictEqual({ ...bare, pings_sent: 0, max_pings: 7 });
+    expect(plain.maxPings).toBe(7);
+  });
+
+  test("is refused once its warm is a whole interval old, and leaves the schedule as it was", () => {
+    const schedule = new CacheKeepalive(10);
+    expect(schedule.restore(snapshot, 12 * MIN)).toBe(false);
+    expect([schedule.nextPingAt, schedule.snapshot(), schedule.maxPings]).toEqual([undefined, undefined, 10]);
+  });
+
+  test("restored, keeps the last warm as the prefix's, and forgets earlier ping failures", () => {
+    const schedule = new CacheKeepalive(10);
+    schedule.setInterval(10 * MIN, "chat.m", 0);
+    schedule.onCacheWarmed("chat.m", 0);
+    schedule.onPingFailed(MIN);
+    schedule.onPingFailed(2 * MIN);
+    schedule.restore(snapshot, 3 * MIN);
+    schedule.onPingFailed(4 * MIN);
+    expect(schedule.nextPingAt).toBe(4 * MIN + 30_000);
+    schedule.onCacheWarmed("chat.m", 5 * MIN, false);
+    expect(schedule.nextPingAt).toBe(12 * MIN);
+    schedule.onCacheWarmed("chat.other", 6 * MIN);
+    expect(schedule.nextPingAt).toBe(12 * MIN);
+  });
+
+  test("is only taken once the schedule has a model, an interval, a warm and real activity", () => {
+    const off = new CacheKeepalive(10);
+    off.setInterval(undefined, "chat.m", 0);
+    off.onCacheWarmed("chat.m", 0);
+    expect(off.snapshot()).toBeUndefined();
+    const prefixOnly = new CacheKeepalive(10);
+    prefixOnly.setInterval(10 * MIN, "chat.m", 0);
+    prefixOnly.onPrefixWarmed(0);
+    expect(prefixOnly.snapshot()).toBeUndefined();
+    const unnamed = new CacheKeepalive(10);
+    unnamed.setInterval(10 * MIN, "chat.m", 0);
+    unnamed.onCacheWarmed("chat.m", 0);
+    expect(unnamed.snapshot()).toStrictEqual({ model: "chat.m", interval: 10 * MIN, last_warm_at: 0, last_active_at: 0, pings_sent: 0, max_pings: 10 });
+  });
+
+  test("records a prefix warm after the last activity as the last warm", () => {
+    const schedule = new CacheKeepalive(10);
+    schedule.setInterval(10 * MIN, "chat.m", 0, "key-a");
+    schedule.onCacheWarmed("chat.m", 0);
+    schedule.onPrefixWarmed(5 * MIN);
+    expect(schedule.snapshot()).toStrictEqual({ model: "chat.m", identity: "key-a", interval: 10 * MIN, last_warm_at: 5 * MIN, last_active_at: 0, pings_sent: 0, max_pings: 10 });
+  });
+});
+
+describe("a schedule's identity", () => {
+  test("set again unchanged keeps the schedule", () => {
+    const schedule = new CacheKeepalive(10);
+    schedule.setInterval(10 * 60_000, "chat.m", 0, "key-a");
+    schedule.onCacheWarmed("chat.m", 0);
+    schedule.setInterval(10 * 60_000, "chat.m", 1, "key-a");
+    expect(schedule.nextPingAt).toBe(10 * 60_000);
+  });
+});
+
+describe("a prefix warmed before any reply", () => {
+  test("retries its first failed ping after 30 s", () => {
+    const schedule = new CacheKeepalive(10);
+    schedule.setInterval(10 * 60_000, "chat.m", 0);
+    schedule.onPrefixWarmed(0);
+    schedule.onPingFailed(60_000);
+    expect(schedule.nextPingAt).toBe(90_000);
+  });
+});
+
 describe("the schedule's resets", () => {
   test("an invalidated cache forgets earlier ping failures, so the first failure once it is warm again waits 30 s", () => {
     const schedule = new CacheKeepalive(10);
@@ -1109,5 +1199,261 @@ describe("the schedule's resets", () => {
     schedule.onPrefixWarmed(minutes(10));
     schedule.onPingFailed(minutes(15));
     expect(schedule.nextPingAt).toBe(minutes(15) + 30_000);
+  });
+});
+
+describe("pinging on demand", () => {
+  const OPUS = "claude-opus-5";
+  const ANTHROPIC = { sdk: "anthropic", model: OPUS, provider_key: "anthropic" } as const;
+
+  function primed(replies: Array<GenerateResponse | Error>) {
+    const h = harness(replies);
+    h.service.arm(rhia());
+    h.service.observe("Rhia", OPUS, "message");
+    h.clock.advance(500);
+    return h;
+  }
+
+  async function haltOpus(h: ReturnType<typeof harness>): Promise<void> {
+    for (let i = 0; i < 2; i += 1) {
+      h.service.arm(rhia(), true);
+      h.clock.advance(10_000);
+      await h.service.tick();
+    }
+  }
+
+  test("with no cached request, or one disarmed, sends nothing and says so", async () => {
+    const h = harness();
+    const none: PingNowOutcome = { status: "skipped", cold: false, reason: "no_prefix", detail: "no cached request" };
+    expect(await h.service.primeNow("Rhia")).toStrictEqual(none);
+    h.service.arm(rhia(), true);
+    h.service.disarm("Rhia");
+    expect(await h.service.primeNow("Rhia")).toStrictEqual(none);
+    expect(h.sent).toHaveLength(0);
+  });
+
+  test("a prime that read or wrote the cache warms the schedule from now, and one that did neither disarms it", async () => {
+    for (const [reply, warm] of [[response(1, 0, OPUS), true], [response(0, 1, OPUS), true], [response(0, 0, OPUS), false]] as const) {
+      const h = primed([reply]);
+      expect(await h.service.primeNow("Rhia")).toStrictEqual({ status: "sent", cold: reply.usage.cache_read_tokens === 0, usage: reply.usage });
+      expect(h.service.nextPingAt("Rhia"), JSON.stringify(reply.usage)).toBe(warm ? T0 + 1500 : undefined);
+    }
+  });
+
+  test("a prime that failed says why in at most 160 characters and leaves the schedule where it was", async () => {
+    for (const [message, detail] of [["x".repeat(153), `Error: ${"x".repeat(153)}`], ["x".repeat(154), `Error: ${"x".repeat(153)}…`]] as const) {
+      const h = primed([new Error(message)]);
+      expect(await h.service.primeNow("Rhia")).toStrictEqual({ status: "failed", cold: false, detail });
+      expect(h.service.nextPingAt("Rhia")).toBe(T0 + 1000);
+    }
+  });
+
+  test("a prime whose cached request is dropped while the ping is out reports the ping and leaves the schedule disarmed", async () => {
+    let service!: KeepaliveService;
+    service = new KeepaliveService(async () => {
+      service.disarm("Rhia");
+      return response(2200, 0, OPUS);
+    }, () => T0);
+    service.arm(rhia(), true);
+    expect(await service.primeNow("Rhia")).toStrictEqual({ status: "sent", cold: false, usage: usage(2200, 0) });
+    expect(service.nextPingAt("Rhia")).toBeUndefined();
+  });
+
+  test("a prime on a halted model sends nothing and gives the halt's reason", async () => {
+    const h = harness([], response(0, 14_144, OPUS));
+    await haltOpus(h);
+    const sent = h.sent.length;
+    expect(await h.service.primeNow("Rhia")).toStrictEqual({ status: "skipped", cold: false, reason: "halted", detail: required(h.service.halted).reason });
+    expect(h.sent).toHaveLength(sent);
+  });
+
+  test("a prime a budget would stop is skipped and names the usage budget", async () => {
+    const ledger = freshLedger();
+    const db = openLedger(ledger.path);
+    db.query(
+      `INSERT INTO calls (ts, character, provider, api_key_name, model, call_type, input_tokens, output_tokens,
+         cache_read_tokens, cache_write_tokens, total_ms, ttft_ms, finish_reason, thinking_enabled, cost_source, total_cost)
+       VALUES (?1, 'Rhia', 'anthropic', 'default', ?2, 'message', 10, 5, 0, 0, 100, 10, 'end_turn', 1, 'pricing_catalog', 5.0)`,
+    ).run(new Date(T0).toISOString(), OPUS);
+    db.close();
+    try {
+      const h = harness();
+      h.service.arm({ ...rhia(), context: { character: "Rhia", call_type: "message", thinking_enabled: false, ledger: ledger.path, usage: { timezone: "utc", budgets: [{ name: "tiny", period: "month", cost_usd: 1, limit_action: "block", warn_fractions: [], usage_kinds: [] }] } } }, true);
+      expect(await h.service.primeNow("Rhia")).toStrictEqual({ status: "skipped", cold: false, reason: "budget", detail: 'usage budget "tiny"' });
+      expect(h.sent).toHaveLength(0);
+    } finally {
+      ledger.cleanup();
+    }
+  });
+
+  test("a ping on the Claude subscription checks the plan first, and one past a plan limit is skipped and names it", async () => {
+    const planLimits: PlanLimitsConfig = {
+      five_hour: { warn_fractions: [], limit_fraction: 0.9, limit_action: "block" },
+      seven_day: { warn_fractions: [], limit_fraction: 1, limit_action: "block" },
+    };
+    const skipped = 'plan limit "Claude 5-hour limit"';
+    try {
+      for (const how of ["now", "tick"] as const) {
+        configureClaudePlanLimits({
+          home: mkdtempSync(join(tmpdir(), "shore-keepalive-plan-")),
+          fetch: () => Promise.resolve({ status: "ok", poll: { subscription_type: "pro", five_hour: { percent_used: 0.95, resets_at: null }, seven_day: null } }),
+        });
+        const h = harness();
+        h.service.arm({ ...rhia(), sdk: "claude_agent", context: { character: "Rhia", call_type: "message", thinking_enabled: false, usage: { timezone: "utc", plan_limits: planLimits } } }, true);
+        if (how === "now") {
+          expect(await h.service.pingNow("Rhia")).toStrictEqual({ status: "skipped", cold: false, reason: "budget", detail: skipped });
+        } else {
+          h.clock.advance(10_000);
+          await h.service.tick();
+          expect(h.events.map((e) => e.detail)).toEqual([`Cache keepalive ping skipped: ${skipped}`]);
+        }
+        expect(h.sent, how).toHaveLength(0);
+      }
+    } finally {
+      configureClaudePlanLimits();
+    }
+  });
+
+  test("a service given a ledger writes its pings there, labelled with the window the schedule keeps warm", async () => {
+    const ledger = freshLedger();
+    try {
+      const sent: SidecarRequest[] = [];
+      const service = new KeepaliveService(async (req) => {
+        sent.push(req);
+        return response(2200, 0, OPUS);
+      }, () => T0, { ledgerPath: ledger.path });
+      service.arm({ ...rhia(), keepalive_interval_ms: 60_000, keepalive_pings: 3 }, true);
+      await service.pingNow("Rhia");
+      expect([sent[0]?.context?.ledger, sent[0]?.context?.keepalive_window_secs]).toEqual([ledger.path, 180]);
+      const db = openLedger(ledger.path, { readonly: true });
+      try {
+        expect(db.query("SELECT call_type FROM calls").all()).toEqual([{ call_type: "keepalive" }]);
+      } finally {
+        db.close();
+      }
+    } finally {
+      closeLedgers();
+      ledger.cleanup();
+    }
+  });
+
+  test("a character's interval is the one its cached request asked for, and there is none before it is armed", () => {
+    const h = harness();
+    expect(h.service.intervalFor("Rhia")).toBeUndefined();
+    h.service.arm(rhia());
+    expect(h.service.intervalFor("Rhia")).toBe(1000);
+  });
+
+  test("a character's halts list its own model's halt first, then the others newest first", async () => {
+    const h = harness([], response(0, 14_144, OPUS));
+    await haltOpus(h);
+    const sonnet = { ...rhia(), model: "claude-sonnet-5", context: { character: "Bea", call_type: "message", thinking_enabled: false } };
+    for (let i = 0; i < 2; i += 1) {
+      h.service.arm(sonnet, true);
+      h.clock.advance(10_000);
+      await h.service.tick();
+    }
+    const [opus, other] = [h.service.haltFor(rhia()), h.service.haltFor(sonnet)];
+    expect([opus?.model, other?.model]).toEqual(["anthropic:claude-opus-5", "anthropic:claude-sonnet-5"]);
+    expect(h.service.haltsFor("Rhia")).toStrictEqual([required(opus), required(other)]);
+    expect(h.service.haltsFor("Bea")).toStrictEqual([required(other), required(opus)]);
+    expect(h.service.haltsFor("Cy")).toStrictEqual([required(other), required(opus)]);
+  });
+
+  test("forgetting a character's misses makes its next miss the first", async () => {
+    const h = harness([], response(0, 14_144, OPUS));
+    h.service.arm(rhia(), true);
+    h.clock.advance(10_000);
+    await h.service.tick();
+    h.service.forgetMisses("Rhia");
+    h.service.forgetMisses("nobody");
+    h.service.arm(rhia(), true);
+    h.clock.advance(10_000);
+    await h.service.tick();
+    expect(h.events.map((e) => e.outcome)).toEqual(["cold", "cold"]);
+    expect(h.service.halted).toBeUndefined();
+  });
+
+  test("a call that read something after the cached request was dropped forgives no miss", async () => {
+    const h = harness([], response(0, 14_144, OPUS));
+    h.service.arm(rhia(), true);
+    h.clock.advance(10_000);
+    await h.service.tick();
+    h.service.disarm("Rhia");
+    h.service.observe("Rhia", OPUS, "message", undefined, usage(5000, 0));
+    h.service.arm(rhia(), true);
+    h.clock.advance(10_000);
+    await h.service.tick();
+    expect(h.service.halted?.character).toBe("Rhia");
+  });
+
+  test("a landed ping that wrote a thousand tokens or more rewrote the prefix, and one that wrote less only refreshed it", async () => {
+    for (const [written, outcome] of [[1000, "rewrote"], [999, "sent"]] as const) {
+      const h = harness([response(2200, written, OPUS)]);
+      h.service.arm(rhia(), true);
+      h.clock.advance(10_000);
+      await h.service.tick();
+      expect(h.events.map((e) => e.outcome)).toEqual([outcome]);
+    }
+  });
+
+  test("the cached prefix is what a call read plus what it wrote", () => {
+    expect(cachedPrefixTokens({ cache_read_tokens: 2000, cache_creation_tokens: 300 })).toBe(2300);
+  });
+
+  test("a wake refreshes the prefix only when the cached request knows how much it cached and the wake read at least that", () => {
+    const cases: [number | undefined, number, boolean][] = [[undefined, 5000, false], [0, 0, false], [1, 1, true]];
+    for (const [cached, read, moves] of cases) {
+      const h = harness();
+      h.service.arm({ ...rhia(), keepalive_interval_ms: 60_000, ...(cached === undefined ? {} : { keepalive_cached_tokens: cached }) }, true);
+      h.service.observe("Rhia", OPUS, "message");
+      h.clock.advance(30_000);
+      h.service.observe("Rhia", OPUS, "wake", undefined, usage(read, 0), ANTHROPIC);
+      expect(h.service.nextPingAt("Rhia"), `${String(cached)} cached, ${String(read)} read`).toBe(moves ? T0 + 90_000 : T0 + 60_000);
+    }
+  });
+
+  test("a wake with no cached request, usage or identity to go on leaves the schedule alone", () => {
+    const h = harness();
+    h.service.restore("Rhia", { model: OPUS, interval: 60_000, last_warm_at: T0, last_active_at: T0 });
+    h.service.observe("Rhia", OPUS, "wake", undefined, usage(5000, 0), ANTHROPIC);
+    expect(h.service.nextPingAt("Rhia")).toBe(T0 + 60_000);
+    h.service.arm({ ...rhia(), keepalive_interval_ms: 60_000, keepalive_cached_tokens: 1000 }, true);
+    h.clock.advance(30_000);
+    h.service.observe("Rhia", OPUS, "wake", undefined, undefined, ANTHROPIC);
+    h.service.observe("Rhia", OPUS, "wake", undefined, usage(5000, 0));
+    expect(h.service.nextPingAt("Rhia")).toBe(T0 + 60_000);
+  });
+
+  test("the keepalive timer ticks every ten seconds unless told otherwise", async () => {
+    const h = harness();
+    h.service.arm(rhia(), true);
+    h.clock.advance(10_000);
+    jest.useFakeTimers();
+    let timer: { stop: () => void } | undefined;
+    try {
+      timer = startKeepaliveTimer(h.service);
+      jest.advanceTimersByTime(10_000);
+    } finally {
+      timer?.stop();
+      jest.useRealTimers();
+    }
+    await until(() => h.sent.length === 1, "the ping the tick sends", 2_000);
+  });
+
+  test("the keepalive timer doesn't keep the daemon alive, and stopping it clears it", () => {
+    const set = spyOn(globalThis, "setInterval");
+    const cleared = spyOn(globalThis, "clearInterval");
+    try {
+      const timer = startKeepaliveTimer(harness().service, 123_457);
+      const index = set.mock.calls.findIndex((call) => call[1] === 123_457);
+      const handle = set.mock.results[index]?.value as ReturnType<typeof setInterval>;
+      expect(handle.hasRef()).toBe(false);
+      timer.stop();
+      expect(cleared.mock.calls.some(([stopped]) => stopped === handle)).toBe(true);
+    } finally {
+      set.mockRestore();
+      cleared.mockRestore();
+    }
   });
 });
