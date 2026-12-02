@@ -1,6 +1,5 @@
 use std::io::Write;
 
-use crossterm::style::{Attribute, SetAttribute};
 use shore_common::duration::format_duration_ms;
 use shore_common::protocol::operations::{
     AttemptAsked, FoundMessage, MarkChanged, MarkKind, MarkListing, MarkView, MessageCopy,
@@ -31,16 +30,6 @@ fn checked_rem_u64(value: u64, divisor: u64) -> u64 {
 pub(crate) fn format_command(name: &str, data: &serde_json::Value) {
     match name {
         "character_info" => print_character_info(data),
-        "export_character" => cli_out!(
-            "Exported {} to {} ({} bytes).",
-            data["character"].as_str().unwrap_or("character"),
-            data["archive"].as_str().unwrap_or("archive"),
-            data["bytes"].as_u64().unwrap_or(0),
-        ),
-        "import_character" => cli_out!(
-            "Imported character {}.",
-            data["character"].as_str().unwrap_or("?"),
-        ),
         "switch_model" => print_model_switched(data),
         "favorite_model" => print_model_favorited(data),
         "reset_model" => print_model_reset(data),
@@ -68,7 +57,7 @@ pub(crate) fn format_command(name: &str, data: &serde_json::Value) {
         "session_activate" => print_session_activate(data),
         "keepalive_ping_now" => print_keepalive_ping(data),
         "run_tool" => print_run_tool(data),
-        _ => print_command_output_fallback(name, data),
+        _ => {}
     }
 }
 
@@ -793,22 +782,6 @@ fn truncate_display(s: &str, max: usize) -> String {
     format!("{kept}… (+{} chars)", count.saturating_sub(max))
 }
 
-fn print_command_output_fallback(name: &str, data: &serde_json::Value) {
-    let stdout = crate::output::stdout();
-    let mut out = stdout.lock();
-    if use_color() {
-        let _ignored = crossterm::execute!(out, SetAttribute(Attribute::Bold));
-    }
-    _ = write!(out, "{name}");
-    if use_color() {
-        _ = crossterm::execute!(out, SetAttribute(Attribute::Reset));
-    }
-    _ = writeln!(out);
-    if let Ok(pretty) = serde_json::to_string_pretty(data) {
-        _ = writeln!(out, "{pretty}");
-    }
-}
-
 pub(crate) fn presence_text(data: &serde_json::Value) -> String {
     let on: Vec<(&str, &str)> = data["statuses"]
         .as_array()
@@ -991,12 +964,6 @@ fn print_keepalive_ping(data: &serde_json::Value) {
     }
 }
 
-fn print_tool_definition(data: &serde_json::Value) {
-    let stdout = crate::output::stdout();
-    let mut out = stdout.lock();
-    write_tool_definition(&mut out, data, term_width());
-}
-
 fn write_tool_definition<W: Write>(out: &mut W, data: &serde_json::Value, width: usize) {
     let tool = data["tool"].as_str().unwrap_or("?");
     let kind = data["kind"].as_str().unwrap_or("?");
@@ -1036,10 +1003,6 @@ fn write_tool_definition<W: Write>(out: &mut W, data: &serde_json::Value, width:
 }
 
 fn print_run_tool(data: &serde_json::Value) {
-    if data["mode"].as_str() == Some("tool_definition") {
-        print_tool_definition(data);
-        return;
-    }
     let stdout = crate::output::stdout();
     let mut out = stdout.lock();
     write_run_tool(&mut out, data, term_width());
@@ -1205,33 +1168,14 @@ fn first_display_ref(data: &serde_json::Value) -> Option<&str> {
 }
 
 fn print_delete_confirmation(data: &serde_json::Value) {
-    if let Some(refs) = data["_display_refs"].as_array() {
-        let shown: Vec<&str> = refs.iter().filter_map(serde_json::Value::as_str).collect();
-        match shown.as_slice() {
-            [] => {}
-            [one] => cli_out!("Deleted message {one}"),
-            many => cli_out!("Deleted {} messages: {}", many.len(), many.join(", ")),
-        }
+    let Some(refs) = data["_display_refs"].as_array() else {
         return;
-    }
-    if let Some(display_ref) = data["_display_ref"].as_str() {
-        cli_out!("Deleted message {display_ref}");
-        return;
-    }
-    if let Some(arr) = data["deleted"].as_array() {
-        let n = arr.len();
-        if n == 1 {
-            let id = arr
-                .first()
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("?");
-            cli_out!("Deleted entry {id}");
-        } else {
-            cli_out!("Deleted {n} entries");
-        }
-    } else if let Some(id) = data["deleted"].as_str() {
-        cli_out!("Deleted entry {id}");
-    } else {
+    };
+    let shown: Vec<&str> = refs.iter().filter_map(serde_json::Value::as_str).collect();
+    match shown.as_slice() {
+        [] => {}
+        [one] => cli_out!("Deleted message {one}"),
+        many => cli_out!("Deleted {} messages: {}", many.len(), many.join(", ")),
     }
 }
 
@@ -1758,6 +1702,470 @@ mod tests {
             String::from_utf8_lossy(&plain).contains("\u{2500} read \u{2500}"),
             "{}",
             String::from_utf8_lossy(&plain)
+        );
+    }
+
+    fn shown<F: FnOnce(&mut Vec<u8>)>(write: F) -> Vec<String> {
+        crate::output::set_color_enabled(false);
+        let mut out = Vec::new();
+        write(&mut out);
+        String::from_utf8(out)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| {
+                line.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .trim_end_matches('\u{2500}')
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    fn call_log(data: &serde_json::Value) -> Vec<String> {
+        shown(|out| super::write_call_log(out, data, 60))
+    }
+
+    fn summary(id: i64) -> serde_json::Value {
+        json!({
+            "id": id, "call_type": "message", "provider": "anthropic", "model": "claude-opus-4-20250514",
+            "usage": { "input_tokens": 10, "output_tokens": 4, "cache_read_tokens": 7, "cache_write_tokens": 1 },
+            "duration_ms": 1200, "request_bytes": 1000, "response_bytes": 24, "error": null,
+        })
+    }
+
+    #[test]
+    fn the_call_log_lists_each_call_or_says_there_are_none_or_that_capture_is_off() {
+        assert_eq!(
+            call_log(&json!({ "enabled": true, "entries": [summary(7)] })),
+            [
+                "\u{2500}\u{2500} call log (1 call)",
+                "#7 message anthropic/claude-opus-4",
+                "in=10 out=4 cache=7/1 1200ms 1024B",
+                "(shore trace calls <id> to dump one call; --json for raw)",
+            ]
+        );
+        assert_eq!(
+            call_log(&json!({ "enabled": true, "entries": [summary(7), summary(8)] })).first(),
+            Some(&"\u{2500}\u{2500} call log (2 calls)".to_owned())
+        );
+        assert_eq!(
+            call_log(&json!({ "enabled": true, "entries": [] })),
+            ["(no calls recorded)"]
+        );
+        assert_eq!(
+            call_log(&json!({ "enabled": false, "entries": [summary(7)] })),
+            ["(call payload capture is disabled)"]
+        );
+    }
+
+    fn one_call(request: &str, response: &str) -> serde_json::Value {
+        json!({
+            "call_id": "c_7", "ts": "2026-11-20T09:00:00Z", "provider": "anthropic", "model": "claude-opus-4-20250514",
+            "call_type": "message", "duration_ms": 1200,
+            "usage": { "input_tokens": 10, "output_tokens": 4, "cache_read_tokens": 7, "cache_write_tokens": 1 },
+            "request": request, "response": response,
+        })
+    }
+
+    #[test]
+    fn one_call_shows_its_request_as_json_and_its_streamed_response_with_the_deltas_joined() {
+        let response = [
+            json!({ "type": "text", "text": "Hel" }),
+            json!({ "type": "text", "text": "lo" }),
+            json!({ "type": "thinking", "text": "hm" }),
+            json!({ "type": "reasoning_content", "reasoning": "a" }),
+            json!({ "type": "reasoning_content", "reasoning": "b" }),
+            json!({ "type": "message_stop" }),
+        ]
+        .iter()
+        .map(serde_json::Value::to_string)
+        .collect::<String>();
+        let data = json!({
+            "enabled": true, "call": one_call(r#"{"model":"opus","stream":true}"#, &response),
+            "diff": null, "wire": [],
+        });
+        assert_eq!(
+            call_log(&data),
+            [
+                "\u{2500}\u{2500} call payload (c_7)",
+                "2026-11-20T09:00:00Z anthropic/claude-opus-4 message in=10 out=4 cache_read=7 cache_write=1 1200ms",
+                "request:",
+                "{",
+                "\"model\": \"opus\",",
+                "\"stream\": true",
+                "}",
+                "",
+                "response:",
+                "{",
+                "\"type\": \"text\",",
+                "\"text\": \"Hello\"",
+                "}",
+                "{",
+                "\"type\": \"thinking\",",
+                "\"text\": \"hm\"",
+                "}",
+                "{",
+                "\"type\": \"reasoning_content\",",
+                "\"reasoning\": \"ab\"",
+                "}",
+                "{",
+                "\"type\": \"message_stop\"",
+                "}",
+                "",
+                "(--json for the full, untruncated payload)",
+                "(no raw HTTP exchange recorded for this call)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_payload_that_is_not_json_is_shown_as_it_is_and_a_long_one_is_cut_short() {
+        let long = "x".repeat(4100);
+        let data = json!({ "enabled": true, "call": one_call(&long, "not json"), "wire": null });
+        let lines = call_log(&data);
+        assert_eq!(
+            lines.get(3).map(String::as_str),
+            Some(format!("{}\u{2026} (+100 chars)", "x".repeat(4000)).as_str())
+        );
+        assert_eq!(
+            lines.get(5..8),
+            Some(&["response:".to_owned(), "not json".to_owned(), String::new()][..]),
+            "{lines:?}"
+        );
+    }
+
+    fn wire(exchanges: &serde_json::Value) -> Vec<String> {
+        let lines =
+            call_log(&json!({ "enabled": true, "call": one_call("", ""), "wire": exchanges }));
+        let start = lines
+            .iter()
+            .position(|line| line.starts_with("\u{2500}\u{2500} wire"))
+            .unwrap_or(lines.len());
+        lines.get(start..).unwrap_or_default().to_vec()
+    }
+
+    fn exchange(seq: u64, bodies: &serde_json::Value) -> serde_json::Value {
+        let mut base = json!({
+            "seq": seq, "method": "POST", "url": "https://api.anthropic.com/v1/messages", "status": 200,
+            "status_text": "OK", "duration_ms": 900, "request_bytes": 512, "response_bytes": 2048, "error": null,
+        });
+        if let (Some(fields), Some(more)) = (base.as_object_mut(), bodies.as_object()) {
+            for (key, value) in more {
+                let _set = fields.insert(key.clone(), value.clone());
+            }
+        }
+        base
+    }
+
+    #[test]
+    fn the_wire_exchanges_show_their_bodies_or_say_how_to_get_them() {
+        assert_eq!(
+            wire(&json!([
+                exchange(1, &json!({ "request_body": "{\"a\":1}" })),
+                exchange(
+                    2,
+                    &json!({ "status": null, "status_text": null, "error": "connection reset" })
+                ),
+            ])),
+            [
+                "\u{2500}\u{2500} wire (2 HTTP exchange(s))",
+                "#1 POST https://api.anthropic.com/v1/messages",
+                "-> 200 OK 900ms 512B up / 2048B down",
+                "wire request:",
+                "{\"a\":1}",
+                "",
+                "#2 POST https://api.anthropic.com/v1/messages",
+                "-> - 900ms 512B up / 2048B down ERROR: connection reset",
+                "",
+            ]
+        );
+        assert_eq!(
+            wire(&json!([exchange(
+                1,
+                &json!({ "response_body": { "ok": true } })
+            )])),
+            [
+                "\u{2500}\u{2500} wire (1 HTTP exchange(s))",
+                "#1 POST https://api.anthropic.com/v1/messages",
+                "-> 200 OK 900ms 512B up / 2048B down",
+                "wire response:",
+                "{",
+                "\"ok\": true",
+                "}",
+                "",
+            ]
+        );
+        assert_eq!(
+            wire(&json!([exchange(1, &json!({}))])),
+            [
+                "\u{2500}\u{2500} wire (1 HTTP exchange(s))",
+                "#1 POST https://api.anthropic.com/v1/messages",
+                "-> 200 OK 900ms 512B up / 2048B down",
+                "",
+                "(--wire for the request and response bodies)",
+            ]
+        );
+    }
+
+    fn diff(entries: &serde_json::Value) -> serde_json::Value {
+        json!({
+            "enabled": true,
+            "call": { "ts": "2026-11-20T09:00:00Z", "call_type": "message" },
+            "diff": {
+                "from_call": 3, "to_call": 5, "source": "wire",
+                "chunks": { "equal": 4, "added": 2, "removed": 1 }, "bytes": { "equal": 100, "added": 20, "removed": 3 },
+                "entries": entries,
+            },
+            "wire": null,
+        })
+    }
+
+    #[test]
+    fn a_call_diff_shows_what_was_added_and_removed_and_counts_the_unchanged_chunks_between() {
+        let equal = |text: &str| json!({ "op": "equal", "text": text });
+        assert_eq!(
+            call_log(&diff(&json!([
+                equal("a"),
+                equal("b"),
+                { "op": "added", "text": "line one\nline two" },
+                { "op": "added", "text": " ,\n]" },
+                { "op": "removed", "text": "old" },
+                equal("c"),
+                equal("d"),
+            ]))),
+            [
+                "\u{2500}\u{2500} call diff (#3 -> #5)",
+                "2026-11-20T09:00:00Z message source=wire",
+                "unchanged 4 chunks / 100B added 2 / 20B removed 1 / 3B",
+                "",
+                "\u{2026} 2 unchanged",
+                "+ line one line two",
+                "- old",
+                "\u{2026} 2 unchanged",
+                "",
+                "(shore trace calls <id> for the call in full; --json for the raw diff)",
+            ]
+        );
+        assert_eq!(
+            call_log(&diff(
+                &json!([{ "op": "removed", "text": "x".repeat(1300) }])
+            ))
+            .get(4)
+            .map(String::as_str),
+            Some(format!("- {}\u{2026} (+100 chars)", "x".repeat(1200)).as_str())
+        );
+        assert_eq!(
+            call_log(&diff(&json!([{ "op": "added", "text": "new" }]))).get(4..),
+            Some(
+                &[
+                    "+ new".to_owned(),
+                    String::new(),
+                    "(shore trace calls <id> for the call in full; --json for the raw diff)"
+                        .to_owned(),
+                ][..]
+            )
+        );
+    }
+
+    #[test]
+    fn a_stored_subagent_run_shows_what_it_thought_called_and_answered() {
+        let run = json!({
+            "ts": "not-a-time", "subagent": "librarian", "model": "claude-haiku-4-5-20251001", "parent_tool_use_id": "tu_1",
+            "messages": [
+                { "content_blocks": [
+                    { "type": "thinking", "thinking": "Let me look." },
+                    { "type": "thinking", "thinking": "  " },
+                    { "type": "tool_use", "name": "search", "input": { "query": "ttl" } },
+                    { "type": "tool_result", "content": "3 hits", "is_error": false },
+                    { "type": "tool_result", "content": "boom", "is_error": true },
+                    { "type": "text", "text": "Found it." },
+                    { "type": "text", "text": "" },
+                    { "type": "image" },
+                ] },
+                { "role": "user" },
+            ],
+            "result": "Found it.",
+        });
+        assert_eq!(
+            shown(|out| super::write_subagent_trace(
+                out,
+                &json!({ "character": "ada", "entries": [run] }),
+                60
+            )),
+            [
+                "\u{2500}\u{2500} subagent runs (ada)",
+                "not-a-time ask_librarian claude-haiku-4-5",
+                "tu_1",
+                "\u{2502} \u{25cc} Thinking",
+                "\u{2502} Let me look.",
+                "\u{2502} \u{2192} search \u{00b7} ttl",
+                "\u{2502} query: ttl",
+                "\u{2502} \u{2713} result",
+                "\u{2502} 3 hits",
+                "\u{2502} \u{2717} error",
+                "\u{2502} boom",
+                "\u{2502} \u{00bb} answer",
+                "\u{2502} Found it.",
+                "answer: Found it.",
+                "",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tool_s_definition_shows_whether_the_character_has_it_its_description_and_schema() {
+        let definition = |enabled: bool| {
+            shown(|out| {
+                super::write_run_tool(
+                    out,
+                    &json!({
+                        "mode": "tool_definition", "tool": "read", "kind": "builtin", "enabled": enabled,
+                        "description": "Read a file.\n\nGive it a path.", "input_schema": { "type": "object" },
+                    }),
+                    60,
+                );
+            })
+        };
+        assert_eq!(
+            definition(false),
+            [
+                "\u{2500}\u{2500} read (builtin)",
+                "(not enabled for this character \u{2014} it is not on the wire)",
+                "",
+                "Read a file.",
+                "",
+                "Give it a path.",
+                "",
+                "\u{2500}\u{2500} input schema",
+                "{",
+                "\"type\": \"object\"",
+                "}",
+            ]
+        );
+        assert_eq!(
+            definition(true).get(1).map(String::as_str),
+            Some("Read a file.")
+        );
+    }
+
+    #[test]
+    fn a_tool_run_by_hand_says_how_it_went_what_was_held_back_and_what_it_called() {
+        let run = json!({
+            "tool": "search", "kind": "mcp", "ok": false, "duration_ms": 1500, "result_chars": 12,
+            "rejected": true, "truncated": true, "output": "hello", "raw": null, "enabled": false,
+            "calls": [
+                { "tool": "read", "subagent": "librarian", "ok": true, "input": "path=a", "output": "line1\nline2" },
+                { "tool": "bash", "subagent": null, "ok": false, "input": "ls", "output": "" },
+            ],
+        });
+        assert_eq!(
+            shown(|out| super::write_run_tool(out, &run, 60)),
+            [
+                "\u{2500}\u{2500} search (mcp)",
+                "failed in 1.5s \u{2022} 12 chars",
+                "refused before dispatch \u{2014} nothing ran, nothing changed",
+                "truncated \u{2014} the model would see 5 of 12 chars (--raw for the rest)",
+                "not on this character's tool surface \u{2014} it ran here, but the model cannot call it (`shore tools`)",
+                "",
+                "\u{2500}\u{2500} nested calls (2)",
+                "\u{2022} read (ask_librarian)",
+                "path=a",
+                "\u{2192} line1",
+                "\u{2192} line2",
+                "\u{2022} bash",
+                "ls",
+                "",
+                "hello",
+            ]
+        );
+        let raw = json!({
+            "tool": "read", "kind": "builtin", "ok": true, "duration_ms": 3, "result_chars": 9,
+            "rejected": false, "truncated": true, "output": "", "raw": "full text", "enabled": true, "calls": [],
+        });
+        assert_eq!(
+            shown(|out| super::write_run_tool(out, &raw, 60)),
+            [
+                "\u{2500}\u{2500} read",
+                "ok in 3ms \u{2022} 9 chars",
+                "truncated \u{2014} the model would see 0 of 9 chars (--raw shown below)",
+                "",
+                "full text",
+            ]
+        );
+        let quiet = json!({
+            "tool": "read", "kind": "builtin", "ok": true, "duration_ms": 3, "result_chars": 0,
+            "rejected": false, "truncated": false, "output": "", "raw": null, "enabled": true, "calls": [],
+        });
+        assert_eq!(
+            shown(|out| super::write_run_tool(out, &quiet, 60)),
+            [
+                "\u{2500}\u{2500} read",
+                "ok in 3ms \u{2022} 0 chars",
+                "",
+                "(the tool returned nothing)",
+            ]
+        );
+    }
+
+    #[test]
+    fn starting_triggers_says_what_priming_the_cache_cost_and_when_the_next_ping_is() {
+        let keepalive = |status: &str, written: u64, seconds: i64| {
+            super::session_activate_keepalive(&json!({
+                "status": status, "cache_creation_tokens": written, "cache_read_tokens": 3000, "seconds_until_ping": seconds,
+            }))
+        };
+        assert_eq!(
+            keepalive("primed", 4000, 240),
+            "primed \u{2014} wrote 4000 cache tokens; next ping in 4m"
+        );
+        assert_eq!(
+            keepalive("primed", 0, 3660),
+            "primed \u{2014} read 3000 cache tokens, no write; next ping in 1h 1m"
+        );
+        assert_eq!(
+            keepalive("resumed", 0, 90_061),
+            "already warm; next ping in 1d 1h"
+        );
+        assert_eq!(keepalive("resumed", 0, 5), "already warm; next ping in 5s");
+        assert_eq!(keepalive("resumed", 0, 0), "already warm; next ping in 0s");
+        assert_eq!(
+            keepalive("resumed", 0, -125),
+            "already warm; next ping in -2m"
+        );
+    }
+
+    #[test]
+    fn clearing_a_role_s_model_lists_each_role_once_any_differs_in_model_or_source() {
+        let reset = |model: &str, source: &str| {
+            super::model_reset_lines(&json!({
+                "active": "anthropic:haiku", "role": "sub-agents", "source": "chat.model",
+                "roles": [
+                    { "role": "librarian", "model": "anthropic:haiku", "source": "chat.model" },
+                    { "role": "scribe", "model": model, "source": source },
+                ],
+            }))
+        };
+        assert_eq!(
+            reset("anthropic:haiku", "chat.model"),
+            ["Cleared the model for subagents; now anthropic:haiku (chat.model)"]
+        );
+        assert_eq!(
+            reset("anthropic:opus", "chat.model"),
+            [
+                "Cleared the model for subagents; each now uses its own default:",
+                "  librarian: anthropic:haiku (chat.model)",
+                "  scribe: anthropic:opus (chat.model)",
+            ]
+        );
+        assert_eq!(
+            reset("anthropic:haiku", "catalog"),
+            [
+                "Cleared the model for subagents; each now uses its own default:",
+                "  librarian: anthropic:haiku (chat.model)",
+                "  scribe: anthropic:haiku (catalog)",
+            ]
         );
     }
 }

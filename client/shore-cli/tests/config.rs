@@ -301,3 +301,22 @@ fn model_setting_names_each_role_the_flag_that_targets_it_and_what_it_was_tuned_
         [(Some("model_settings"), Some(&json!({ "overview": true })))]
     );
 }
+
+#[test]
+fn config_reload_names_the_changes_that_wait_for_a_daemon_restart() {
+    let reload = |restart: &serde_json::Value| {
+        asked(
+            json!({ "applied": true, "config_path": "/config/config.toml", "character": "ada", "changed_prompt_files": [], "restart_required": restart }),
+            &["config", "reload"],
+        )
+        .0
+    };
+    assert_eq!(
+        printed(&reload(&json!(["web.port", "web.host"]))),
+        "Configuration reloaded from /config/config.toml\nRestart shore-daemon to apply startup-owned changes: web.port, web.host"
+    );
+    assert_eq!(
+        printed(&reload(&json!([]))),
+        "Configuration reloaded from /config/config.toml"
+    );
+}

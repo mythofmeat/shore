@@ -230,3 +230,42 @@ fn testing_a_key_says_whether_it_works() {
         )]
     );
 }
+
+#[test]
+fn refreshing_one_provider_says_how_many_models_it_found() {
+    let (output, frames) = asked(
+        json!({ "provider": "openrouter", "model_count": 12, "fetched_at": "2026-11-24T00:00:00Z", "cache_path": "/cache/openrouter.json" }),
+        &["provider", "refresh", "openrouter"],
+    );
+    assert_eq!(
+        lines(&output),
+        ["Refreshed openrouter: 12 models (fetched 2026-11-24T00:00:00Z)"]
+    );
+    assert_eq!(
+        sent(&frames),
+        [(
+            Some("refresh_provider_models"),
+            Some(&json!({ "provider": "openrouter" }))
+        )]
+    );
+}
+
+#[test]
+fn refreshing_every_provider_with_none_skipped_lists_no_skipped_section() {
+    let (output, _frames) = asked(
+        json!({
+            "results": [{ "ok": true, "provider": "anthropic", "model_count": 3, "fetched_at": "2026-11-24T00:00:00Z", "cache_path": "/cache/anthropic.json" }],
+            "skipped": [],
+        }),
+        &["provider", "refresh"],
+    );
+    assert_eq!(
+        lines(&output),
+        [
+            "\u{2500}\u{2500} Provider refresh (all)",
+            "ok anthropic: 3 models (fetched 2026-11-24T00:00:00Z)",
+            "",
+            "Refreshed 1 provider(s); 0 failed.",
+        ]
+    );
+}
