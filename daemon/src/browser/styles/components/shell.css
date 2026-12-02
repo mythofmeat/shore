@@ -162,7 +162,7 @@ button.sidebar-search:hover {
 
 .sidebar-item.thread {
   min-height: 34px;
-  padding-left: 48px;
+  padding-left: 18px;
   gap: 8px;
   font-size: var(--text-md);
 }
@@ -199,7 +199,7 @@ button.sidebar-search:hover {
   content: "";
   position: absolute;
   z-index: 1;
-  left: 40px;
+  left: 10px;
   right: 4px;
   height: 2px;
   border-radius: 1px;
@@ -222,7 +222,7 @@ button.sidebar-search:hover {
 }
 
 .sidebar-item.thread.folder {
-  padding-left: 48px;
+  padding-left: 18px;
   color: var(--text-3);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -233,7 +233,7 @@ button.sidebar-search:hover {
 }
 
 .sidebar-divider {
-  margin: 6px 10px 6px 48px;
+  margin: 6px 10px 6px 18px;
   border: 0;
   border-top: 1px solid var(--line);
 }
@@ -246,7 +246,7 @@ button.sidebar-search:hover {
 }
 
 .thread-folder .thread-row:not(.folder-row) .sidebar-item.thread {
-  padding-left: 62px;
+  padding-left: 32px;
 }
 
 .thread-more {
@@ -341,6 +341,11 @@ button.sidebar-search:hover {
   flex-shrink: 0;
   justify-content: center;
   width: 14px;
+  color: var(--text-3);
+}
+
+.sidebar-item.thread.unread .sidebar-icon {
+  color: var(--accent);
 }
 
 .sidebar-time {
@@ -580,12 +585,7 @@ button.sidebar-search:hover {
 
 .shell[data-layout="mobile"] .sidebar-item.thread {
   min-height: 44px;
-  padding-left: 52px;
   font-size: calc(14.5px * var(--font-scale));
-}
-
-.shell[data-layout="mobile"] .sidebar-divider {
-  margin-left: 52px;
 }
 
 .shell[data-layout="mobile"] .character-new-thread {

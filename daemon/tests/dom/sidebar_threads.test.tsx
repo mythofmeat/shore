@@ -44,6 +44,7 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}) {
     names: () => rows().map((row) => row.querySelector(".sidebar-name")?.textContent),
     named,
     badge: (name: string) => named(name)?.querySelector(".sidebar-unread [aria-hidden]")?.textContent ?? null,
+    unread: (name: string) => /^\((\d+) unread/.exec(named(name)?.querySelector(".sidebar-item.unread > .sr-only")?.textContent ?? "")?.[1] ?? null,
     menu: async (label: string) => {
       await click(view.host.querySelector(`[aria-label='${label}']`));
       return [...document.body.querySelectorAll<HTMLButtonElement>(`[role=menu][aria-label='${label}'] [role=menuitem]`)];
@@ -75,23 +76,24 @@ test("home comes first, then the loose threads, then each folder's; the open thr
     folders: [{ name: "A" }],
   });
   expect(view.names()).toEqual(["story", "side", "quiet", "A", "draft", "old"]);
-  expect([view.badge("story"), view.badge("side"), view.badge("quiet"), view.badge("draft"), view.badge("old")]).toEqual([null, "2", null, "3", null]);
+  expect([view.unread("story"), view.unread("side"), view.unread("quiet"), view.unread("draft"), view.unread("old")]).toEqual([null, "2", null, "3", null]);
+  expect(view.host.querySelector(".thread-row:not(.folder-row) .sidebar-unread"), "a thread's own row shows no count: its icon turns orange instead").toBeNull();
   expect(present(view.named("story")?.querySelector(".sidebar-item.on"))).toBe(true);
   await view.rerender({ thread: "side" });
-  expect([view.badge("story"), view.badge("side")], "once another thread is open, home's own count shows").toEqual(["5", null]);
+  expect([view.unread("story"), view.unread("side")], "once another thread is open, home's own count shows").toEqual(["5", null]);
 });
 
 test("the open thread shows its unread count while the window is in the background", async () => {
   let focused = true;
   replace(app.restores, document, "hasFocus", () => focused);
   const view = await sidebar({ threads: [HOME, thread("side", { unread: 1 })] });
-  expect([view.badge("story"), view.badge("side")]).toEqual([null, "1"]);
+  expect([view.unread("story"), view.unread("side")]).toEqual([null, "1"]);
   focused = false;
   await acting(() => { dispatchEvent(new Event("blur")); });
-  expect([view.badge("story"), view.badge("side")]).toEqual(["5", "1"]);
+  expect([view.unread("story"), view.unread("side")]).toEqual(["5", "1"]);
   focused = true;
   await acting(() => { dispatchEvent(new Event("focus")); });
-  expect([view.badge("story"), view.badge("side")]).toEqual([null, "1"]);
+  expect([view.unread("story"), view.unread("side")]).toEqual([null, "1"]);
 });
 
 test("a shut folder counts its threads' unread messages and still shows the open thread inside it", async () => {
@@ -106,8 +108,8 @@ test("a shut folder counts its threads' unread messages and still shows the open
 
 test("a thread on hold stays where it was, loose or in its folder, drawn dimmer with the pause icon, and drags, takes drops and counts toward a shut folder like any other", async () => {
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const drawn = await mount(<Icon name="pause" size={14} />);
-  const pause = drawn.host.innerHTML;
+  const drawn = await mount(<><Icon name="pause" size={14} /><Icon name="dot" size={14} /></>);
+  const [pause, dot] = [...drawn.host.querySelectorAll("svg")].map((svg) => svg.outerHTML);
   await drawn.unmount();
   const threads = [HOME, thread("side", { last_active: "2026-11-04T00:00:00Z" }), thread("stalled", { on_hold: true, unread: 1, last_active: "2026-11-05T00:00:00Z" }), thread("paused", { on_hold: true, unread: 2, folder: "A" }), thread("draft", { folder: "A" })];
   const view = await sidebar({ threads, folders: [{ name: "A" }], manualOrder: true });
@@ -115,8 +117,8 @@ test("a thread on hold stays where it was, loose or in its folder, drawn dimmer 
   expect(view.names()).toEqual(["story", "stalled", "side", "A", "paused", "draft"]);
   expect(view.host.querySelector("hr"), "a thread on hold needs no line").toBeNull();
   expect(["stalled", "paused", "side"].map((name) => item(name)?.classList.contains("held"))).toEqual([true, true, false]);
-  expect([item("stalled")?.querySelector(".sidebar-icon")?.innerHTML, item("stalled")?.getAttribute("aria-description"), item("side")?.querySelector(".sidebar-icon")?.innerHTML]).toEqual([pause, "on hold", ""]);
-  expect([view.badge("stalled"), view.badge("paused")]).toEqual(["1", "2"]);
+  expect([item("stalled")?.querySelector(".sidebar-icon")?.innerHTML, item("stalled")?.getAttribute("aria-description"), item("side")?.querySelector(".sidebar-icon")?.innerHTML]).toEqual([pause, "on hold", dot]);
+  expect([view.unread("stalled"), view.unread("paused")]).toEqual(["1", "2"]);
   expect([view.named("stalled")?.getAttribute("draggable"), (await dragOnto(view.named("stalled"), "side"))[0]]).toEqual(["true", true]);
   await click(view.named("A")?.querySelector("button.folder"));
   expect([view.names(), view.badge("A")]).toEqual([["story", "stalled", "side", "A"], "2"]);
