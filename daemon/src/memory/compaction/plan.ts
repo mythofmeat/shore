@@ -2,7 +2,7 @@ import { readDurable, threadFile } from "../../storage/files.ts";
 
 import { required } from "../../util/required.ts";
 
-import { normalizeMessage } from "../../engine/message_store.ts";
+import { isToolResultOnly, normalizeMessage } from "../../engine/message_store.ts";
 import { firstUnreadReply } from "../../engine/threads.ts";
 import type { Message } from "../../engine/types.ts";
 import { nonBlankLines } from "../lines.ts";
@@ -13,14 +13,7 @@ const isRealUserTurn = (msg: ConversationMessage): boolean =>
 
 export function findTurnSplit(messages: ConversationMessage[], keepTurns: number): number {
   if (keepTurns === 0) return messages.length;
-  let turnsSeen = 0;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (isRealUserTurn(required(messages[i]))) {
-      turnsSeen += 1;
-      if (turnsSeen >= keepTurns) return i;
-    }
-  }
-  return 0;
+  return messages.flatMap((message, i) => isRealUserTurn(message) ? [i] : []).at(-keepTurns) ?? 0;
 }
 
 export function countTurns(messages: ConversationMessage[]): number {
@@ -94,14 +87,8 @@ function messagesFromJsonl(content: string): Message[] {
 export function conversationView(messages: readonly Message[]): ConversationMessage[] {
   return messages.map((message) => ({
     role: message.role,
-    content: message.content,
-    timestamp: message.timestamp,
-    isToolResultOnly:
-      message.role === "user" &&
-      message.content_blocks.length > 0 &&
-      message.content_blocks.every((block) => block.type === "tool_result"),
+    isToolResultOnly: isToolResultOnly(message),
     isAutonomous: message.origin === "autonomous",
-    ...(message.version === undefined ? {} : { version: message.version }),
   }));
 }
 

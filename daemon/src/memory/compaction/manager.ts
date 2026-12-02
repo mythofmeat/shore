@@ -9,14 +9,9 @@ export interface CompactionRunGuard {
 }
 
 function handOff(key: string): void {
-  const queue = waiting.get(key);
-  const next = queue?.shift();
-  if (queue !== undefined && queue.length === 0) waiting.delete(key);
-  if (next === undefined) {
-    inFlight.delete(key);
-    return;
-  }
-  next();
+  const next = waiting.get(key)?.shift();
+  if (next === undefined) inFlight.delete(key);
+  else next();
 }
 
 function guardFor(key: string): CompactionRunGuard {

@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
-import { archivedRangeIsCurrent, openArchivalCommit } from "../src/memory/compaction/plan.ts";
+import { archivedRangeIsCurrent, archiveSplitIndex, canArchiveTurns, conversationView, countTurns, openArchivalCommit, readLiveSource } from "../src/memory/compaction/plan.ts";
 import type { Message } from "../src/engine/types.ts";
+import { initializeDatabase } from "../src/storage/database.ts";
+import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { jsonlOf, planMessage, planOf } from "./support/archival_plan.ts";
+import { rejectionOf } from "./support/outcome.ts";
+import { testTmp } from "./support/tmp.ts";
 
 const lit = planMessage("user", "is the lamp lit");
 const yes = planMessage("assistant", "it is");
@@ -53,5 +59,44 @@ describe("a plan", () => {
     const live = jsonlOf([lit, yes, door, shut, planMessage("user", "and the gate")]);
     expect(openArchivalCommit(plan, live)).toEqual({ liveContent: live, retained: 3, retainedTurns: 2 });
     expect(openArchivalCommit(plan, reordered([said(lit, "was the lamp lit"), yes, door, shut]))).toBeUndefined();
+  });
+});
+
+describe("where archiving stops", () => {
+  const wake = (text: string): Message => ({ ...planMessage("assistant", text), origin: "autonomous" });
+  const toolResult: Message = { ...planMessage("user", ""), content_blocks: [{ type: "tool_result", tool_use_id: "t1", content: "lit" }] };
+  const splitOf = (messages: Message[], keepTurns: number, retainTrailingAutonomous = false): number =>
+    archiveSplitIndex(conversationView(messages), keepTurns, retainTrailingAutonomous);
+
+  test("before the turns to keep, counted from the end by what the user said, not by tool results", () => {
+    expect([splitOf([lit, yes, door], 1), splitOf([lit, yes, door, shut], 1), splitOf([lit, door], 1), splitOf([lit, yes, door], 2)]).toEqual([2, 2, 1, 0]);
+    expect([splitOf([lit, yes, toolResult, shut], 1), splitOf([lit], 2), splitOf([lit, yes], 0)]).toEqual([0, 0, 2]);
+  });
+
+  test("before the wake's replies at the end when they are to be kept, which may be the whole conversation", () => {
+    expect([splitOf([lit, yes, wake("one"), wake("two")], 0, true), splitOf([lit, wake("one"), yes, wake("two")], 0, true), splitOf([wake("one"), wake("two")], 0, true)]).toEqual([2, 3, 0]);
+  });
+
+  test("a conversation can be archived when something comes before the turns kept, even if it is only wake replies", () => {
+    expect([canArchiveTurns([lit, door], 1), canArchiveTurns([lit], 1), canArchiveTurns([wake("one"), wake("two")], 0), canArchiveTurns([], 0)]).toEqual([true, false, true, false]);
+  });
+
+  test("a message from the user with no blocks still counts as a turn, while one made only of tool results doesn't", () => {
+    expect(countTurns(conversationView([{ ...lit, content_blocks: [] }, toolResult]))).toBe(1);
+  });
+});
+
+describe("reading the conversation as it now is", () => {
+  test("gives what is stored, the fallback when nothing is, and fails when the store can't be read", async () => {
+    const data = testTmp(`archival-plan-${crypto.randomUUID()}`);
+    await mkdir(data, { recursive: true });
+    initializeDatabase(data);
+    expect(await readLiveSource(data, "ada", "main", "as planned\n")).toBe("as planned\n");
+    writeDurable(threadFile(data, "ada", "main", "active.jsonl"), "as it is\n");
+    expect(await readLiveSource(data, "ada", "main", "as planned\n")).toBe("as it is\n");
+    const broken = testTmp(`archival-plan-${crypto.randomUUID()}`);
+    await mkdir(broken, { recursive: true });
+    await writeFile(join(broken, "shore.db"), "not a database at all, just words that go on long enough to fill a header");
+    expect(await rejectionOf(readLiveSource(broken, "ada", "main", "as planned\n"))).toMatchObject({ message: "file is not a database" });
   });
 });
