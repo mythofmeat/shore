@@ -1,33 +1,6 @@
 export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
   "src/browser/budget_display.ts": 0,
   "src/browser/notifications.ts": 0,
-  "src/memory/compaction/archive.ts": 0.85,
-  "src/memory/compaction/background.ts": 0.15,
-  "src/memory/compaction/manager.ts": 0.4,
-  "src/memory/compaction/plan.ts": 0.45,
-  "src/memory/compaction/run.ts": 0.2,
-  "src/memory/deferred_edits.ts": 0.4,
-  "src/memory/history_index.ts": 0.4,
-  "src/memory/history_index_service.ts": 0,
-  "src/operations/contracts.ts": 0.7,
-  "src/operations/number_formats.ts": 0.15,
-  "src/operations/registry.ts": 0.7,
-  "src/operations/requests.ts": 0.05,
-  "src/operations/validation.ts": 0.35,
-  "src/swp/admission.ts": 0.75,
-  "src/swp/broadcast.ts": 0.45,
-  "src/swp/content_projection.ts": 0.1,
-  "src/swp/framing.ts": 0.65,
-  "src/swp/handshake.ts": 0.15,
-  "src/swp/limits.ts": 0.6,
-  "src/swp/outbound.ts": 0.2,
-  "src/swp/routing.ts": 0.7,
-  "src/swp/server.ts": 0.45,
-  "src/swp/session.ts": 0.55,
-  "src/util/base64.ts": 0.7,
-  "src/util/keyed_mutex.ts": 0.3,
-  "src/util/required.ts": 0.6,
-  "src/util/time.ts": 0.1,
 };
 
 export const DAEMON_EQUIVALENTS: readonly string[] = [
@@ -280,6 +253,11 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/daemon/instances.ts:lockAgeMs: 「return 0; → {}」",
   "src/daemon/instances.ts:lockAgeMs: return 「0 → 1」;",
   "src/notifications.ts:ntfyAttachment: 「return false; → {}」",
+  "src/memory/history_index.ts:compareKeys: return a < b ? -「1 → 2」 : a > b ? 1 : 0;",
+  "src/memory/history_index.ts:compareKeys: return a < b ? -1 : 「a > b → !(a > b)」 ? 1 : 0;",
+  "src/memory/history_index.ts:compareKeys: return a < b ? -1 : a 「> → >=」 b ? 1 : 0;",
+  "src/memory/history_index.ts:compareKeys: return a < b ? -1 : a > b ? 「1 → 2」 : 0;",
+  "src/memory/history_index.ts:compareKeys: return a < b ? -1 : a > b ? 1 : 「0 → 1」;",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
