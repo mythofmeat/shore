@@ -48,6 +48,7 @@ test("a tool's pictures go with the one message that records its result, and a t
   await phase.recordTurn("user", [result]);
   await phase.recordTurn("user", [result]);
   expect(messages.map((message) => message.images.map((image) => image.path))).toEqual([[], [join(workspaceDir, "drawing.png")], []]);
+  expect(messages[1]?.content).toStartWith(`${join(workspaceDir, "drawing.png")}: image/png, 8×8`);
 
   expect(phase.parallel).toBeUndefined();
   expect(toolPhase({ ...exec, ctx: { ...exec.ctx, trackWorkspaceWrite: async (_name, _input, write) => await write() } }).parallel).toBe(false);

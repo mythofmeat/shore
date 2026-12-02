@@ -16,12 +16,7 @@ export interface PictureTarget {
 export type PictureLookup = { path: string } | { problem: string } | null;
 
 async function exists(path: string): Promise<boolean> {
-  try {
-    await stat(path);
-    return true;
-  } catch {
-    return false;
-  }
+  return await stat(path).then(() => true, () => false);
 }
 
 async function checked(texts: Texts, path: string): Promise<{ path: string }> {

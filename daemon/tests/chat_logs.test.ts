@@ -296,6 +296,15 @@ describe("the index the chat logs are searched through", () => {
     expect(await search()).toEqual([...first, "2026-11-02 Mon 09:00  sam    and where is [Mara] now  u2"]);
   });
 
+  test("leaves out a thread whose messages in context can't be read, and searches the rest", async () => {
+    const w = await kept();
+    writeDurable(threadFile(w.data, "frank", "story", "active.jsonl"), "null\n");
+    expect((await w.ask({ action: "search", query: "Mara", all_time: true, sort: "oldest" }, { thread: "main" })).split("\n").slice(2)).toEqual([
+      "2026-11-01 Sun 09:00  sam    the keeper's name is [Mara]  u1",
+      "2026-11-01 Sun 09:01  frank  [Mara] it is  a1",
+    ]);
+  });
+
   test("is reported as unreadable when it can't be built at all", async () => {
     const w = await kept();
     await mkdir(required(w.options.indexPath), { recursive: true });
@@ -313,6 +322,32 @@ describe("the index the chat logs are searched through", () => {
       await w.ask({ action: "list" }, from);
     }
     expect(handlesUnder(root)).toBe(open);
+  });
+});
+
+describe("what a search by substring shows of a message it finds", () => {
+  async function shown(text: string, query: string): Promise<string> {
+    const w = await world();
+    await w.archive("main", [message("u1", text, day("01", "09:00"))]);
+    const hit = required((await w.ask({ action: "search", query, match: "substring", all_time: true })).split("\n")[2]);
+    return hit.slice("2026-11-01 Sun 09:00  sam    ".length, -"  u1".length);
+  }
+
+  test("is the match in brackets with sixty characters on each side, and an ellipsis where it cuts the message short", async () => {
+    expect(await shown("Mara it is", "mara")).toBe("[Mara] it is");
+    const around = `x${"a".repeat(60)}NEEDLE${"b".repeat(60)}y`;
+    expect(await shown(around, "needle")).toBe(`…${"a".repeat(60)}[NEEDLE]${"b".repeat(60)}…`);
+  });
+
+  test("never cuts a character in two at either end", async () => {
+    expect(await shown(`a𐀀${"b".repeat(59)}NEEDLE`, "needle")).toBe(`…𐀀${"b".repeat(59)}[NEEDLE]`);
+    expect(await shown(`NEEDLE${"b".repeat(59)}🏿c`, "needle")).toBe(`[NEEDLE]${"b".repeat(59)}…`);
+    expect(await shown(`a\uE000${"b".repeat(59)}NEEDLE`, "needle")).toBe(`…\uE000${"b".repeat(59)}[NEEDLE]`);
+  });
+
+  test("is the start of the message, up to 120 characters, when the match can't be found in it again", async () => {
+    const text = `ΟΔΟΣ ${"x".repeat(130)}`;
+    expect(await shown(text, "Σ")).toBe(`${text.slice(0, 119)}…`);
   });
 });
 

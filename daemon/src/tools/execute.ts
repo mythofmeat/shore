@@ -178,7 +178,7 @@ function joinLines(parts: readonly string[]): string {
 function toolResultContent(windowed: ToolResultWindow, notes: string[], placed: PlacedImage[]): string | ContentBlock[] {
   if (placed.length === 0) return joinLines([windowed.output, ...notes]);
   const fits = (at: number | undefined): at is number => !windowed.truncated && at !== undefined && at <= windowed.output.length;
-  const inline = placed.filter((image) => fits(image.at)).toSorted((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  const inline = placed.flatMap((image) => fits(image.at) ? [{ image, at: image.at }] : []).toSorted((a, b) => a.at - b.at);
   const content: ContentBlock[] = [];
   let text: string[] = [];
   const show = (image: PlacedImage) => {
@@ -188,8 +188,7 @@ function toolResultContent(windowed: ToolResultWindow, notes: string[], placed: 
     text = [];
   };
   let cursor = 0;
-  for (const image of inline) {
-    const at = image.at ?? cursor;
+  for (const { image, at } of inline) {
     text.push(windowed.output.slice(cursor, at).replace(/\n$/, ""));
     show(image);
     cursor = at;

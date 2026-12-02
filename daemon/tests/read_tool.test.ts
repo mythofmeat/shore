@@ -7,6 +7,7 @@ import { READ_TEXTS } from "../src/texts/registry.ts";
 import { Texts } from "../src/texts/texts.ts";
 import * as fileAccess from "../src/tools/file_access.ts";
 import { handleRead } from "../src/tools/read.ts";
+import { readFolder } from "../src/tools/read_folder.ts";
 import * as readImageModule from "../src/tools/read_image.ts";
 import * as workspaceNamesModule from "../src/tools/workspace_names.ts";
 import * as prepareImages from "../src/llm/prepare_images.ts";
@@ -172,6 +173,23 @@ describe("listing a folder", () => {
     const dir = await workspace({ "a/one.txt": "x", ".h": "x" });
     expect(await read(dir, { file_path: "./" }, marked())).toBe(`⟦read_folder|path=${dir}/⟧\n└── a/\n    └── one.txt\n⟦read_folder_counts|folders=1 folder|files=1 file|hidden=1⟧`);
     expect(await read(dir, { file_path: "./" }, Texts.from({ read_folder: null, read_folder_counts: null }))).toBe("└── a/\n    └── one.txt");
+  });
+
+  test("a listing stops at two thousand entries however much room is left, and a cut inside a subfolder ends the whole listing", async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 2001; i += 1) files[`f${String(i).padStart(4, "0")}`] = "";
+    const many = await workspace(files);
+    const listed = (await read(many, { file_path: "./" }, shipped, 0)).split("\n");
+    expect([listed.length, listed.at(-2), listed.at(-1)]).toEqual([2002, "├── f1999", "[Listing cut off after 2000 entries; read a subfolder to see the rest.]"]);
+    const nested = await workspace({ [`a/${"n".repeat(80)}.txt`]: "x", "b.txt": "x" });
+    expect((await read(nested, { file_path: "./" }, shipped, 600)).split("\n").slice(1)).toEqual(["├── a/", "[Listing cut off after 1 entries; read a subfolder to see the rest.]"]);
+  });
+
+  test("a listing stopped before it starts passes on the stop", async () => {
+    const dir = await workspace({ "a.txt": "x" });
+    const stop = new AbortController();
+    stop.abort(new Error("stopped"));
+    expect(await rejectionOf(readFolder(shipped, dir, 1000, stop.signal))).toBe(stop.signal.reason);
   });
 
   test("offset, limit or original given for a folder is refused", async () => {
@@ -373,6 +391,20 @@ describe("where a read stops", () => {
     expect(page.at(-1)).toBe(`Partial view. Continue with offset=${String(lines.length - 1)} and limit=2000.`);
   });
 
+  test("a read with no cap on its result holds what 50,000 characters can, and not a character more", async () => {
+    const lines: string[] = [];
+    let used = 0;
+    for (let n = 1; used < 50_000 - 200; n += 1) {
+      lines.push("w".repeat(100));
+      used += `${String(n)}\t${"w".repeat(100)}`.length + 1;
+    }
+    const last = 50_001 - used - `${String(lines.length + 1)}\t`.length - 1;
+    lines.push("v".repeat(last), "after");
+    const dir = await workspace({ "full.txt": `${lines.join("\n")}\n` });
+    const page = String(await handleRead({ file_path: "full.txt" }, dir, shipped, undefined, 0)).split("\n");
+    expect(page.at(-1)).toBe(`Partial view. Continue with offset=${String(lines.length - 1)} and limit=2000.`);
+  });
+
   test("a file that ends part way through a character is not UTF-8", async () => {
     const dir = await workspace({ "cut.txt": Buffer.from([0x61, 0x62, 0xc3]) });
     expect(await refused(dir, { file_path: "cut.txt" })).toContain("not valid UTF-8 text");
@@ -532,6 +564,59 @@ describe("pictures in a Markdown file, at the edges", () => {
     } finally {
       source.mockRestore();
     }
+  });
+});
+
+describe("pictures in a Markdown file, by wikilink and by reference", () => {
+  const expanded = async (dir: string, file: string, input: Record<string, unknown> = {}, maxChars = 50_000) => {
+    const payload = toolMediaOf(await handleRead({ file_path: file, ...input }, dir, shipped, undefined, maxChars));
+    const output = String(payload?.value);
+    return { notes: payload?.notes ?? [], media: payload?.media ?? [], after: (line: string) => output.indexOf(line) + line.length };
+  };
+
+  test("a wikilink is sent after its line, named by what follows its bar unless that is a size, and not when escaped or in code", async () => {
+    const png = await sizedImage(2, 2);
+    const dir = await workspace({
+      "a.png": png, "b.png": png, "c.png": png, "d.png": png, "e.png": png,
+      "note.md": "ab ![[a.png|a lamp]]\n![[b.png|100x200]] and ![[c.png|300]]\n\\![[d.png]] `![[d.png]]` \\\\\\![[d.png]]\n\\\\![[e.png]]\n",
+    });
+    const { notes, media, after } = await expanded(dir, "note.md");
+    expect(notes).toEqual([]);
+    expect(media.map((item) => [item.label, item.at])).toEqual([
+      [`a lamp (${join(dir, "a.png")})`, after("1\tab ![[a.png|a lamp]]\n")],
+      [join(dir, "b.png"), after("2\t![[b.png|100x200]] and ![[c.png|300]]\n")],
+      [join(dir, "c.png"), after("2\t![[b.png|100x200]] and ![[c.png|300]]\n")],
+      [join(dir, "e.png"), after("4\t\\\\![[e.png]]\n")],
+    ]);
+  });
+
+  test("a picture by reference is sent from the first definition of its label", async () => {
+    const png = await sizedImage(2, 2);
+    const dir = await workspace({ "a.png": png, "b.png": png, "note.md": "![lamp][ref]\n\n[ref]: a.png\n[ref]: b.png\n" });
+    expect((await expanded(dir, "note.md")).media.map((item) => item.label)).toEqual([`lamp (${join(dir, "a.png")})`]);
+  });
+
+  test("a picture is sent only when the read shows all of it", async () => {
+    const png = await sizedImage(2, 2);
+    const dir = await workspace({ "a.png": png, "b.png": png, "lines.md": "![](a.png)\nsecond\n![[b.png]]\n", "cut.md": `${"x".repeat(100)}![[a.png]]\n${"x".repeat(100)}![](b.png)\n` });
+    expect((await expanded(dir, "lines.md", { offset: 2, limit: 1 })).media).toEqual([]);
+    expect((await expanded(dir, "cut.md", {}, 700)).media).toEqual([]);
+  });
+
+  test("a picture ending a last line with no newline is sent after that line", async () => {
+    const dir = await workspace({ "a.png": await sizedImage(2, 2), "end.md": "text\n![](a.png)" });
+    const { media, after } = await expanded(dir, "end.md");
+    expect(media.map((item) => item.at)).toEqual([after("2\t![](a.png)\n")]);
+  });
+
+  test("pictures are looked for in a Markdown file of up to a mebibyte, and not in a bigger one", async () => {
+    const png = await sizedImage(2, 2);
+    const head = "![](a.png)\n";
+    const of = (size: number) => `${head}${"z".repeat(size - head.length - 1)}\n`;
+    const dir = await workspace({ "a.png": png, "fits.md": of(1024 * 1024), "over.md": of(1024 * 1024 + 1) });
+    expect((await expanded(dir, "fits.md", { limit: 1 })).media).toHaveLength(1);
+    const over = await expanded(dir, "over.md", { limit: 1 });
+    expect([over.media.length, over.notes]).toEqual([0, [`[Markdown images not expanded: io: ${join(dir, "over.md")}: Markdown image source exceeds the 1048576-byte input limit]`]]);
   });
 });
 

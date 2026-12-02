@@ -62,6 +62,9 @@ test("model history asks the ledger in UTC whatever offset a time was given in, 
   expect(await sinceAsked("2026-11-01T05:15:30.5-04:45")).toBe("2026-11-01T10:00:30.500+00:00");
   expect(await sinceAsked("2026-11-01T10:00:00.120z")).toBe("2026-11-01T10:00:00.120+00:00");
   expect(await sinceAsked("2026-11-01t10:00:00.1234Z")).toBe("2026-11-01T10:00:00.123400+00:00");
+  expect(await sinceAsked("2026-11-01T10:00:00.123Z")).toBe("2026-11-01T10:00:00.123+00:00");
+  expect(await sinceAsked("2026-11-01T10:00:00.123456Z")).toBe("2026-11-01T10:00:00.123456+00:00");
+  expect(await sinceAsked("2026-11-01T10:00:00.1234567Z")).toBe("2026-11-01T10:00:00.123456700+00:00");
   expect(await sinceAsked("2026-11-01T10:00:00.000Z")).toBe("2026-11-01T10:00:00+00:00");
   expect(await sinceAsked("  ")).toBeUndefined();
 });
@@ -71,6 +74,7 @@ test("model history refuses a time that isn't RFC3339, a start after the end, an
   const texts = new Texts();
   expect(await outcomeOf(handleModelHistory(texts, { start_time: "2026-11-01" }, "ada", query))).toThrow("invalid args: start_time must be an RFC3339 timestamp: premature end of input");
   expect(await outcomeOf(handleModelHistory(texts, { end_time: "yesterday" }, "ada", query))).toThrow("invalid args: end_time must be an RFC3339 timestamp: premature end of input");
+  expect(await outcomeOf(handleModelHistory(texts, { end_time: "2026-13-01T10:00:00Z" }, "ada", query))).toThrow("invalid args: end_time must be an RFC3339 timestamp: premature end of input");
   expect(await outcomeOf(handleModelHistory(texts, { start_time: "2026-11-02T00:00:00Z", end_time: "2026-11-01T23:59:59Z" }, "ada", query))).toThrow("invalid args: start_time must be before or equal to end_time");
   expect((await handleModelHistory(texts, { start_time: "2026-11-01T10:00:00Z", end_time: "2026-11-01T12:00:00+02:00" }, "ada", query, "UTC")).count).toBe(5);
   expect(await outcomeOf(handleModelHistory(texts, {}, "ada", undefined))).toThrow("the usage ledger is not available in this context");
