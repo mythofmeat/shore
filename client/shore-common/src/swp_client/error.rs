@@ -2,7 +2,6 @@
 pub enum DiscoveryKind {
     RegistryMissing,
     RegistryEmpty,
-    NoMatch,
     Ambiguous,
     RegistryCorrupt,
     Io,

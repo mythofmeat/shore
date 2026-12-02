@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
+#[cfg(target_os = "linux")]
+use support::Terminal;
 use support::{StandIn, at, nth, shore_in};
 
 fn hello() -> Value {
@@ -338,93 +340,6 @@ fn a_sign_in_without_a_name_goes_by_this_computer_s_name() {
 }
 
 #[cfg(target_os = "linux")]
-struct Terminal {
-    master: std::fs::File,
-    shown: std::sync::mpsc::Receiver<Vec<u8>>,
-    seen: Vec<u8>,
-    child: std::process::Child,
-}
-
-#[cfg(target_os = "linux")]
-impl Terminal {
-    #[expect(
-        unsafe_code,
-        reason = "a pseudo-terminal opens only through libc::openpty, which has no safe std wrapper"
-    )]
-    fn run(mut command: Command) -> Self {
-        use std::os::fd::{FromRawFd as _, OwnedFd};
-        let mut master_fd = -1;
-        let mut slave_fd = -1;
-        // SAFETY: openpty only writes the two descriptors it opens into the integers it is given; the name, settings and size may be null.
-        let opened = unsafe {
-            libc::openpty(
-                &raw mut master_fd,
-                &raw mut slave_fd,
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null(),
-            )
-        };
-        assert_eq!(opened, 0, "a pseudo-terminal opens");
-        // SAFETY: openpty just opened this descriptor and nothing else owns it.
-        let master = unsafe { std::fs::File::from_raw_fd(master_fd) };
-        // SAFETY: openpty just opened this descriptor and nothing else owns it.
-        let slave = unsafe { OwnedFd::from_raw_fd(slave_fd) };
-        let child = command
-            .stdin(Stdio::from(slave.try_clone().unwrap()))
-            .stdout(Stdio::from(slave.try_clone().unwrap()))
-            .stderr(Stdio::from(slave))
-            .spawn()
-            .unwrap();
-        drop(command);
-        let mut reader = master.try_clone().unwrap();
-        let (sender, shown) = std::sync::mpsc::channel();
-        let _reading = std::thread::spawn(move || {
-            let mut buffer = [0_u8; 4096];
-            while let Ok(count) = std::io::Read::read(&mut reader, &mut buffer) {
-                if count == 0
-                    || sender
-                        .send(buffer.get(..count).unwrap_or_default().to_vec())
-                        .is_err()
-                {
-                    break;
-                }
-            }
-        });
-        Self {
-            master,
-            shown,
-            seen: Vec::new(),
-            child,
-        }
-    }
-
-    fn shown(&self) -> String {
-        String::from_utf8_lossy(&self.seen).into_owned()
-    }
-
-    fn type_after(&mut self, prompt: &str, keys: &[u8]) {
-        while !self.shown().contains(prompt) {
-            let more = self
-                .shown
-                .recv_timeout(std::time::Duration::from_secs(20))
-                .unwrap_or_else(|_| panic!("no {prompt:?} on the terminal: {:?}", self.shown()));
-            self.seen.extend(more);
-        }
-        self.seen.clear();
-        self.master.write_all(keys).unwrap();
-    }
-
-    fn finish(mut self) -> (std::process::ExitStatus, String) {
-        let status = self.child.wait().unwrap();
-        while let Ok(more) = self.shown.recv_timeout(std::time::Duration::from_secs(20)) {
-            self.seen.extend(more);
-        }
-        (status, self.shown())
-    }
-}
-
-#[cfg(target_os = "linux")]
 #[test]
 fn on_a_terminal_the_password_is_asked_for_without_showing_it_and_edited_as_typed() {
     let (daemon, asked) = signing_in(opened(true));
@@ -488,7 +403,7 @@ fn on_a_terminal_a_first_password_is_typed_twice_and_must_match() {
 #[cfg(target_os = "linux")]
 #[test]
 fn on_a_terminal_escape_ctrl_c_or_ctrl_d_gives_up_without_signing_in() {
-    for key in [&b"\x1b"[..], b"ab\x03", b"ab\x04"] {
+    for key in [&b"\x1b"[..], b"ab\x03\r", b"ab\x04\r"] {
         let (daemon, asked) = signing_in(opened(true));
         let home = tempfile::tempdir().unwrap();
         let mut command = unsigned(home.path(), &daemon.addr);

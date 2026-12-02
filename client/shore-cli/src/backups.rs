@@ -194,30 +194,19 @@ fn block_index(database: &Database, offset: u64) -> Result<usize, Failure> {
 }
 
 fn hashes_of<R: Read>(source: &mut R, block_bytes: u64) -> Result<(Vec<String>, u64), Failure> {
-    let mut buffer = vec![0_u8; usize::try_from(block_bytes)?];
     let mut hashes = Vec::new();
     let mut total = 0_u64;
     loop {
-        let filled = fill(source, &mut buffer)?;
-        let Some(block) = buffer.get(..filled).filter(|block| !block.is_empty()) else {
+        let mut block = Vec::new();
+        _ = source.by_ref().take(block_bytes).read_to_end(&mut block)?;
+        if block.is_empty() {
             return Ok((hashes, total));
-        };
-        hashes.push(block_hash(block));
+        }
+        hashes.push(block_hash(&block));
         total = total
-            .checked_add(u64::try_from(filled)?)
+            .checked_add(u64::try_from(block.len())?)
             .ok_or("the database is too large")?;
     }
-}
-
-fn fill<R: Read>(source: &mut R, buffer: &mut [u8]) -> io::Result<usize> {
-    let mut filled = 0;
-    while let Some(rest) = buffer.get_mut(filled..).filter(|rest| !rest.is_empty()) {
-        match source.read(rest)? {
-            0 => break,
-            read => filled = filled.saturating_add(read),
-        }
-    }
-    Ok(filled)
 }
 
 fn nanos(time: SystemTime) -> Result<u128, Failure> {
@@ -435,11 +424,11 @@ fn make_dirs(root: &Path, path: &Path) -> Result<(), Failure> {
     let mut current = root.to_path_buf();
     for component in relative.components() {
         current.push(component);
-        match fs::symlink_metadata(&current) {
-            Ok(info) if info.is_dir() => continue,
-            Ok(_) => fs::remove_file(&current)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
+        if let Ok(info) = fs::symlink_metadata(&current) {
+            if info.is_dir() {
+                continue;
+            }
+            fs::remove_file(&current)?;
         }
         fs::create_dir(&current)?;
     }
@@ -450,8 +439,7 @@ fn clear(path: &Path) -> Result<(), Failure> {
     match fs::symlink_metadata(path) {
         Ok(info) if info.is_dir() => fs::remove_dir_all(path)?,
         Ok(_) => fs::remove_file(path)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+        Err(_) => {}
     }
     Ok(())
 }
@@ -761,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    fn exporting_into_the_same_folder_again_updates_its_one_copy_in_place() {
+    fn backing_up_into_the_same_folder_again_updates_its_one_copy_in_place() {
         let dir = tempfile::tempdir().expect("scratch");
         let folder = dir.path().join("shore-backup");
         assert!(
@@ -896,7 +884,7 @@ mod tests {
     }
 
     #[test]
-    fn an_update_interrupted_after_it_arrived_is_finished_by_the_next_export() {
+    fn an_update_interrupted_after_it_arrived_is_finished_by_the_next_backup() {
         let dir = tempfile::tempdir().expect("scratch");
         let folder = dir.path().join("shore-backup");
         let before = database(10240, 0);
@@ -1006,6 +994,271 @@ mod tests {
             base.pointer("/database/blocks"),
             manifest(&[], &touched).pointer("/database/blocks"),
             "the daemon is told what the folder holds, so it resends the edited block"
+        );
+    }
+
+    fn with(mut manifest: Value, key: &str, value: Value) -> Value {
+        if let Some(fields) = manifest.as_object_mut() {
+            _ = fields.insert(key.to_owned(), value);
+        }
+        manifest
+    }
+
+    fn refusal(manifest: &Value) -> String {
+        match super::parse_manifest(manifest.to_string().as_bytes()) {
+            Ok(_) => panic!("{manifest} should be refused"),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_manifest_of_another_format_or_version_or_naming_an_unsafe_path_is_refused() {
+        let good = manifest(&[file("workspace/ada/a.md", 0o644, b"a", "1")], b"db");
+        assert!(super::parse_manifest(good.to_string().as_bytes()).is_ok());
+        for (key, value) in [("format", json!("tarball")), ("version", json!(1))] {
+            assert!(
+                refusal(&with(good.clone(), key, value))
+                    .ends_with("manifest; this shore reads shore-backup version 2"),
+                "{key}"
+            );
+        }
+        for path in ["etc/passwd", "workspace/a\0b", "workspace/../escape"] {
+            assert_eq!(
+                refusal(&manifest(&[file(path, 0o644, b"a", "1")], b"db")),
+                format!("the backup names an unsafe path: {path}")
+            );
+        }
+        let mut sizeless = good;
+        if let Some(database) = sizeless.get_mut("database").and_then(Value::as_object_mut) {
+            _ = database.insert("block_bytes".to_owned(), json!(0));
+        }
+        assert_eq!(
+            refusal(&sizeless),
+            "the manifest's database has no block size"
+        );
+    }
+
+    #[test]
+    fn database_bytes_that_do_not_match_the_manifest_are_refused() {
+        let dir = tempfile::tempdir().expect("scratch");
+        let folder = dir.path().join("shore-backup");
+        let before = database(10240, 0);
+        first(&folder, &before);
+        let refused = |files: &[(&str, &[u8])]| {
+            super::commit_update(
+                &folder,
+                delta(&folder, files, &manifest(&later_entries(), &before)),
+            )
+            .err()
+            .map(|error| error.to_string())
+        };
+        let block = before.get(..4096).expect("a block");
+        assert_eq!(
+            refused(&[("shore.db.blocks/100", block)]).as_deref(),
+            Some("the backup sent a database block at 100 it does not list")
+        );
+        assert_eq!(
+            refused(&[("shore.db.blocks/12288", block)]).as_deref(),
+            Some("the backup sent a database block at 12288 it does not list")
+        );
+        assert_eq!(
+            refused(&[("data/shore.db", &database(10240, 1))]).as_deref(),
+            Some("the database arrived damaged")
+        );
+        assert_eq!(
+            fs::read(folder.join("data/shore.db")).expect("database"),
+            before,
+            "the database is untouched"
+        );
+    }
+
+    #[test]
+    fn folders_and_links_in_an_update_are_passed_over_and_their_entries_made_from_the_manifest() {
+        let dir = tempfile::tempdir().expect("scratch");
+        let folder = dir.path().join("shore-backup");
+        let before = database(10240, 0);
+        first(&folder, &before);
+        let mut pending = tempfile::Builder::new()
+            .tempfile_in(&folder)
+            .expect("delta file");
+        {
+            let mut builder = tar::Builder::new(pending.as_file_mut());
+            let mut folder_header = tar::Header::new_gnu();
+            folder_header.set_entry_type(tar::EntryType::Directory);
+            folder_header.set_size(0);
+            folder_header.set_mode(0o755);
+            builder
+                .append_data(&mut folder_header, "workspace/ada", std::io::empty())
+                .expect("append a folder");
+            let mut link = tar::Header::new_gnu();
+            link.set_entry_type(tar::EntryType::Symlink);
+            link.set_size(0);
+            builder
+                .append_link(&mut link, "workspace/ada/soul", "SOUL.md")
+                .expect("append a link");
+            let text = serde_json::to_vec(&manifest(&later_entries(), &before)).expect("manifest");
+            for (name, bytes) in [
+                ("workspace/ada/notes.md", &b"two\n"[..]),
+                ("workspace/ada/new.md", b"hello\n"),
+                ("manifest.json", text.as_slice()),
+            ] {
+                let mut header = tar::Header::new_gnu();
+                header.set_entry_type(tar::EntryType::Regular);
+                header.set_size(u64::try_from(bytes.len()).expect("small"));
+                header.set_mode(0o644);
+                builder
+                    .append_data(&mut header, name, bytes)
+                    .expect("append a file");
+            }
+            builder.finish().expect("finish");
+        }
+        _ = super::commit_update(&folder, pending).expect("update");
+        assert_eq!(
+            fs::read_link(folder.join("workspace/ada/soul")).expect("link"),
+            Path::new("notes.md"),
+            "the link is made as the manifest says, not as the archive held it"
+        );
+        assert_eq!(
+            fs::read(folder.join("workspace/ada/new.md")).expect("new"),
+            b"hello\n"
+        );
+    }
+
+    fn set_mtime(path: &Path, nanos: u64) {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .expect("open to stamp")
+            .set_modified(super::modified(&nanos.to_string()).expect("a time"))
+            .expect("stamp");
+    }
+
+    #[test]
+    fn the_base_lists_only_files_whose_size_and_time_still_match_and_every_folder_and_link() {
+        let dir = tempfile::tempdir().expect("scratch");
+        let folder = dir.path().join("shore-backup");
+        first(&folder, &database(10240, 0));
+        let ada = folder.join("workspace/ada");
+        fs::write(ada.join("notes.md"), "longer now\n").expect("edit notes");
+        set_mtime(&ada.join("notes.md"), 1_700_000_000_000_000_001);
+        set_mtime(&ada.join("SOUL.md"), 1_700_000_010_000_000_000);
+        set_mtime(&ada.join("gone.md"), 1_700_000_001_000_000_002);
+        let backup = super::prepare_folder(&folder, false)
+            .expect("reopen")
+            .expect("a backup");
+        let base: Value = serde_json::from_slice(&super::base_manifest(&backup).expect("base"))
+            .expect("base json");
+        let paths: Vec<&str> = base
+            .pointer("/entries")
+            .and_then(Value::as_array)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(|entry| entry.get("path").and_then(Value::as_str))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            paths,
+            [
+                "workspace/ada",
+                "workspace/ada/gone.md",
+                "workspace/ada/soul"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_database_with_the_backups_own_size_and_time_is_taken_as_unchanged_without_reading_it() {
+        let dir = tempfile::tempdir().expect("scratch");
+        let folder = dir.path().join("shore-backup");
+        let before = database(10240, 0);
+        first(&folder, &before);
+        let path = folder.join("data/shore.db");
+        fs::write(&path, database(10240, 7)).expect("same size, other bytes");
+        set_mtime(&path, 1_792_540_800_000_000_000);
+        let backup = super::prepare_folder(&folder, false)
+            .expect("reopen")
+            .expect("a backup");
+        let base: Value = serde_json::from_slice(&super::base_manifest(&backup).expect("base"))
+            .expect("base json");
+        assert_eq!(
+            base.pointer("/database/blocks"),
+            manifest(&[], &before).pointer("/database/blocks")
+        );
+    }
+
+    #[test]
+    fn a_kept_file_that_no_longer_matches_the_manifest_stops_the_update() {
+        let dir = tempfile::tempdir().expect("scratch");
+        let folder = dir.path().join("shore-backup");
+        let before = database(10240, 0);
+        first(&folder, &before);
+        fs::write(folder.join("workspace/ada/SOUL.md"), "changed").expect("edit");
+        let refused = super::commit_update(
+            &folder,
+            delta(
+                &folder,
+                &[
+                    ("workspace/ada/notes.md", b"two\n"),
+                    ("workspace/ada/new.md", b"hello\n"),
+                ],
+                &manifest(&later_entries(), &before),
+            ),
+        )
+        .err()
+        .map(|error| error.to_string());
+        assert_eq!(
+            refused.as_deref(),
+            Some(
+                "workspace/ada/SOUL.md in the backup folder is not what the backup says; run the export again with --full"
+            )
+        );
+    }
+
+    #[test]
+    fn whatever_stands_where_the_backup_puts_a_folder_or_link_is_replaced() {
+        let dir = tempfile::tempdir().expect("scratch");
+        let folder = dir.path().join("shore-backup");
+        let before = database(10240, 0);
+        first(&folder, &before);
+        fs::write(folder.join("workspace/bo"), "a file in the way").expect("file");
+        fs::remove_file(folder.join("workspace/ada/soul")).expect("unlink");
+        fs::write(folder.join("workspace/ada/soul"), "a file in the way").expect("file");
+        fs::create_dir_all(folder.join("workspace/ada/muse/deep")).expect("folder in the way");
+        let mut entries = later_entries();
+        entries.push(file(
+            "workspace/bo/a.md",
+            0o644,
+            b"bo\n",
+            "1700000000000000007",
+        ));
+        entries
+            .push(json!({ "path": "workspace/ada/muse", "kind": "symlink", "target": "SOUL.md" }));
+        _ = super::commit_update(
+            &folder,
+            delta(
+                &folder,
+                &[
+                    ("workspace/ada/notes.md", b"two\n"),
+                    ("workspace/ada/new.md", b"hello\n"),
+                    ("workspace/bo/a.md", b"bo\n"),
+                ],
+                &manifest(&entries, &before),
+            ),
+        )
+        .expect("update");
+        assert_eq!(
+            fs::read(folder.join("workspace/bo/a.md")).expect("bo"),
+            b"bo\n"
+        );
+        assert_eq!(
+            fs::read_link(folder.join("workspace/ada/soul")).expect("link"),
+            Path::new("notes.md")
+        );
+        assert_eq!(
+            fs::read_link(folder.join("workspace/ada/muse")).expect("link"),
+            Path::new("SOUL.md")
         );
     }
 

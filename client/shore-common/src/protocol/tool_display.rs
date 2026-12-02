@@ -1,9 +1,5 @@
 use serde_json::Value;
 
-pub fn format_tool_input(input: &Value) -> Option<String> {
-    format_tool_input_with_limit(input, None)
-}
-
 pub fn format_tool_input_with_limit(input: &Value, max_bytes: Option<usize>) -> Option<String> {
     if input.as_object().is_some_and(serde_json::Map::is_empty) {
         return None;
@@ -140,23 +136,11 @@ fn truncate_with_notice(mut text: String, max_bytes: Option<usize>) -> String {
         return text;
     }
 
-    let end = floor_char_boundary(&text, limit);
-    text.truncate(end);
+    text.truncate(text.floor_char_boundary(limit));
     text.push_str("\n... truncated, ");
     text.push_str(&original_len.to_string());
     text.push_str(" bytes total");
     text
-}
-
-fn floor_char_boundary(s: &str, max: usize) -> usize {
-    if max >= s.len() {
-        return s.len();
-    }
-    let mut i = max;
-    while i > 0 && !s.is_char_boundary(i) {
-        i = i.saturating_sub(1);
-    }
-    i
 }
 
 fn spaces(count: usize) -> String {
@@ -214,7 +198,10 @@ mod tests {
 
     #[test]
     fn tool_input_leaves_out_an_empty_object_and_is_cut_like_output() {
-        assert_eq!(format_tool_input(&serde_json::json!({})), None);
+        assert_eq!(
+            format_tool_input_with_limit(&serde_json::json!({}), None),
+            None
+        );
         assert_eq!(
             format_tool_input_with_limit(&serde_json::json!({ "query": "cache" }), Some(5)),
             Some("query\n... truncated, 12 bytes total".to_owned())
