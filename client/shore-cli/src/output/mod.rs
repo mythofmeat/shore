@@ -95,8 +95,6 @@ static DECORATE_STDOUT: AtomicBool = AtomicBool::new(true);
 #[cfg(test)]
 thread_local! {
     static COLOR_FOR_THIS_TEST_THREAD: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-    static DECORATION_FOR_THIS_TEST_THREAD: std::cell::Cell<Option<bool>> =
-        const { std::cell::Cell::new(None) };
 }
 
 #[cfg(test)]
@@ -111,16 +109,6 @@ fn color_override() -> Option<bool> {
 
 #[cfg(not(test))]
 const fn color_override() -> Option<bool> {
-    None
-}
-
-#[cfg(test)]
-fn decoration_override() -> Option<bool> {
-    DECORATION_FOR_THIS_TEST_THREAD.with(std::cell::Cell::get)
-}
-
-#[cfg(not(test))]
-const fn decoration_override() -> Option<bool> {
     None
 }
 
@@ -156,7 +144,7 @@ pub(crate) fn use_color_on_stderr() -> bool {
 }
 
 pub(crate) fn use_decoration() -> bool {
-    decoration_override().unwrap_or_else(|| DECORATE_STDOUT.load(Ordering::Relaxed))
+    DECORATE_STDOUT.load(Ordering::Relaxed)
 }
 
 pub(crate) fn write_stdout_line(args: fmt::Arguments<'_>) {
@@ -232,7 +220,20 @@ pub(crate) fn parse_timestamp(ts: &str) -> Option<DateTime<Local>> {
 
 #[cfg(test)]
 mod tests {
-    use super::color_for_stream;
+    use super::{abbreviate_model, color_for_stream};
+
+    #[test]
+    fn a_model_loses_only_a_trailing_eight_digit_date() {
+        for (model, shown) in [
+            ("claude-opus-4-20250514", "claude-opus-4"),
+            ("claude-3-5", "claude-3-5"),
+            ("model-2025051x", "model-2025051x"),
+            ("model-123456789", "model-123456789"),
+            ("opus", "opus"),
+        ] {
+            assert_eq!(abbreviate_model(model), shown, "{model}");
+        }
+    }
 
     #[test]
     fn no_color_always_wins_and_force_color_colours_a_pipe() {
