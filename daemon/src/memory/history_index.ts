@@ -268,7 +268,6 @@ async function readStableCorpus(ref: CharacterHistoryRef, initial: string): Prom
 }
 
 function builtFingerprint(path: string): string | undefined {
-  if (!existsSync(path)) return undefined;
   try {
     const db = new Database(path, { readonly: true });
     try {
