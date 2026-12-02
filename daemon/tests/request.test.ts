@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { thinkingEnabled } from "../src/handler/generation.ts";
-import { buildRequest, buildRequestWithProviderKeys, MissingApiKey, providerOptionsFor, type ResolvedModel } from "../src/llm/request";
+import { buildRequest, buildRequestWithProviderKeys, MissingApiKey, providerOptionsFor, thinkingEnabled, type ResolvedModel } from "../src/llm/request";
 import { type ProviderEntry } from "../src/llm/credentials";
 import type { ProviderOptions, ThinkingReplay } from "../src/llm/types";
 import { Texts } from "../src/texts/texts.ts";

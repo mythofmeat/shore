@@ -21,7 +21,7 @@ import { credentialEntry } from "../handler/tool_context.ts";
 import { describeCandidateSource, isKeylessSdk, readCandidateEnv, resolveKeyCandidates, type KeyCandidate } from "./credentials.ts";
 import { noteCredentialStanding, standingForFailure } from "./credential_standing.ts";
 import { claudeAccountOrder, noClaudeLoginReason, useClaudeAccount } from "../ledger/plan_limits.ts";
-import { MissingApiKey } from "./request.ts";
+import { MissingApiKey, thinkingEnabled } from "./request.ts";
 import {
   streamWithCredentialFallback,
   streamWithRetry,
@@ -116,7 +116,7 @@ function ensureCallContext(request: SidecarRequest, deps: GenerateDeps): void {
     ledger: rustJoin(deps.config.dirs.data, "shore.db"),
     character: "unknown",
     call_type: "message",
-    thinking_enabled: request.provider_options?.thinking_enabled === true,
+    thinking_enabled: thinkingEnabled(request.provider_options),
     usage: usageConfigView(deps.config.app),
   };
   request.context.ledger ??= rustJoin(deps.config.dirs.data, "shore.db");

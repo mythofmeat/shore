@@ -5,7 +5,7 @@ import type { RunningWake } from "../autonomy/runner.ts";
 import { withoutWakeWorking } from "../autonomy/wake_working.ts";
 import { characterDataDir, threadDataDir } from "../config/dirs.ts";
 import { isToolResultOnly } from "../engine/message_store.ts";
-import { cacheTtlSecs } from "../llm/request.ts";
+import { cacheTtlSecs, thinkingEnabled } from "../llm/request.ts";
 import { keepaliveWindowSecs } from "../config/keepalive.ts";
 
 import type { LoadedConfig } from "../config/loader.ts";
@@ -731,13 +731,6 @@ function callContext(
 
 function toolLimits(config: LoadedConfig): ToolLimitsView {
   return toolLimitsFrom(config.app.tools, config.app.subagents.agents);
-}
-
-export function thinkingEnabled(opts: ProviderOptions | undefined): boolean {
-  if (opts === undefined) return false;
-  if (opts.thinking_enabled === false) return false;
-  return (opts.reasoning_budget_tokens !== undefined && opts.reasoning_budget_tokens > 0) ||
-    opts.reasoning_effort !== undefined;
 }
 
 function resolvedReasoningEffort(opts: ProviderOptions | undefined): string | undefined {
