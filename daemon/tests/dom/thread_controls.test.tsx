@@ -22,7 +22,7 @@ async function quiet(): Promise<void> {
   await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
 }
 
-test("only home, the Wakes thread and a thread on hold show an icon; home and the Wakes thread stay where they are, and any other thread can be dragged and offers to become home or move", async () => {
+test("every thread shows an icon: home, the Wakes thread, on hold, marked for later, in that order, or a dot; home and the Wakes thread stay where they are, and any other thread can be dragged and offers to become home or move", async () => {
   const { ThreadRow, threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const neighbours = { up: undefined, down: undefined, atEnd: true, byActivity: false };
@@ -32,7 +32,7 @@ test("only home, the Wakes thread and a thread on hold show an icon; home and th
   expect(offered({ ...SIDE, wakes: true })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Archive…"]);
   expect(offered({ ...SIDE, on_hold: true })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Resume", "Make home", "Move up", "Move down", "Move to folder…", "Archive…"]);
 
-  const icon = async (name: "home" | "clock" | "pause", says: string) => {
+  const icon = async (name: "home" | "clock" | "pause" | "flag" | "dot", says: string | null) => {
     const drawn = await mount(<Icon name={name} size={14} />);
     const html = drawn.host.innerHTML;
     await drawn.unmount();
@@ -48,8 +48,12 @@ test("only home, the Wakes thread and a thread on hold show an icon; home and th
   expect(await row({ ...HOME, wakes: true }), "home goes by home first").toEqual(["false", await icon("home", "home")]);
   expect(await row({ ...SIDE, wakes: true })).toEqual(["false", await icon("clock", "where wakes are kept")]);
   expect(await row({ ...SIDE, on_hold: true })).toEqual(["true", await icon("pause", "on hold")]);
-  expect(await row({ ...SIDE, created_by: "character" }), "who started a thread isn't worth a mark").toEqual(["true", ["", null]]);
-  expect(await row(SIDE)).toEqual(["true", ["", null]]);
+  const later = "2026-11-27T10:00:00Z";
+  expect(await row({ ...SIDE, later })).toEqual(["true", await icon("flag", "marked for later")]);
+  expect(await row({ ...SIDE, on_hold: true, later }), "on hold goes before marked for later").toEqual(["true", await icon("pause", "on hold")]);
+  expect(await row({ ...HOME, later }), "home goes before marked for later").toEqual(["false", await icon("home", "home")]);
+  expect(await row(SIDE)).toEqual(["true", await icon("dot", null)]);
+  expect(await row({ ...SIDE, created_by: "character" }), "who started a thread isn't worth a mark of its own").toEqual(["true", await icon("dot", null)]);
 });
 
 test("a side thread's options put it on hold and a thread on hold's resume it, once the daemon is ready, while home and the wakes thread offer neither", async () => {
@@ -95,7 +99,7 @@ test("a thread's options wait for the daemon; mark as read needs an unread messa
   expect(asked(since, "thread_move")).toEqual([{ name: "side", before: "above" }, { name: "side", before: "below" }]);
 });
 
-test("a thread is marked for later or has its mark cleared from its menu, which says so, and its row shows the mark", async () => {
+test("a thread is marked for later or has its mark cleared from its menu, which says so, and its row shows the mark after its name only when its icon is taken by something else", async () => {
   const { laterItem, ThreadRow } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
@@ -120,7 +124,7 @@ test("a thread is marked for later or has its mark cleared from its menu, which 
     await view.unmount();
     return shown;
   };
-  expect([await row(SIDE), await row(marked)]).toEqual([null, `<span class="sidebar-later" title="Marked for later">${drawn}<span class="sr-only">(marked for later)</span></span>`]);
+  expect([await row(SIDE), await row(marked), await row({ ...marked, home: true })]).toEqual([null, null, `<span class="sidebar-later" title="Marked for later">${drawn}<span class="sr-only">(marked for later)</span></span>`]);
 });
 
 test("an unread count reads 99+ past 99, and tells a screen reader one message or how many", async () => {

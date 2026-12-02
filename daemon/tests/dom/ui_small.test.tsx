@@ -16,7 +16,7 @@ describe("icons", () => {
     const [plus, close] = [...view.host.querySelectorAll("svg")];
     expect([plus?.getAttribute("width"), plus?.getAttribute("height"), plus?.getAttribute("viewBox"), plus?.getAttribute("aria-hidden"), plus?.getAttribute("focusable"), plus?.hasAttribute("class")]).toEqual(["18", "18", "0 0 24 24", "true", "false", false]);
     expect([close?.getAttribute("width"), close?.getAttribute("class")]).toEqual(["12", "mine"]);
-    const weights = { chevronDown: "2", chevronUp: "2", chevronLeft: "2", chevronRight: "2", check: "2", send: "2.2", more: "0", stop: "0", plus: "1.75", trash: "1.75" } as const;
+    const weights = { chevronDown: "2", chevronUp: "2", chevronLeft: "2", chevronRight: "2", check: "2", send: "2.2", more: "0", stop: "0", dot: "0", plus: "1.75", trash: "1.75" } as const;
     for (const [name, weight] of Object.entries(weights)) {
       const one = await mount(<Icon name={name as keyof typeof weights} />);
       const svg = one.host.querySelector("svg");

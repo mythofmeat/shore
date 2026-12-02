@@ -57,9 +57,9 @@ async function expectRowLaidOut(row: Locator, where: string): Promise<void> {
   const item = row.locator(".sidebar-item");
   expect(await item.evaluate(spill), `${where}: nothing spills out of the row`).toBe(0);
   const around = await edgesOf(item);
-  const selectors = [".sidebar-name", ".sidebar-locked", ".sidebar-draft", ".sidebar-unread", ".sidebar-time"];
+  const selectors = [".sidebar-icon", ".sidebar-name", ".sidebar-locked", ".sidebar-draft", ".sidebar-time"];
   const parts = await Promise.all(selectors.map((selector) => edgesOf(item.locator(selector))));
-  for (const selector of selectors.slice(1)) expect(await item.locator(selector).evaluate(spill), `${where}: ${selector} is not squeezed`).toBe(0);
+  for (const selector of selectors.filter((one) => one !== ".sidebar-name")) expect(await item.locator(selector).evaluate(spill), `${where}: ${selector} is not squeezed`).toBe(0);
   for (const [index, part] of parts.entries()) {
     expect(part.left, `${where}: part ${String(index)} starts inside the row`).toBeGreaterThanOrEqual(around.left);
     expect(part.right, `${where}: part ${String(index)} ends inside the row`).toBeLessThanOrEqual(around.right);
@@ -69,12 +69,12 @@ async function expectRowLaidOut(row: Locator, where: string): Promise<void> {
   }
   await row.hover();
   await expect(row.locator(".sidebar-time")).toBeHidden();
-  const [badge, more] = await Promise.all([edgesOf(item.locator(".sidebar-unread")), edgesOf(row.locator(".thread-more"))]);
-  expect(badge.right, `${where}: the options button leaves the unread count showing`).toBeLessThanOrEqual(more.left);
+  const [draft, more] = await Promise.all([edgesOf(item.locator(".sidebar-draft")), edgesOf(row.locator(".thread-more"))]);
+  expect(draft.right, `${where}: the options button leaves the row's marks showing`).toBeLessThanOrEqual(more.left);
   expect(more.right, `${where}: the options button stays inside the row`).toBeLessThanOrEqual(around.right);
 }
 
-test("a row's name, lock, unsent message, unread count and time sit on one line inside it, and on hover the options button takes the time's place beside the count, at the largest text and on the narrowest phone", async ({ page }) => {
+test("a row's icon, name, lock, unsent message and time sit on one line inside it, the icon orange while there are unread messages, and on hover the options button takes the time's place, at the largest text and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   const long = "a-thread-whose-name-runs-on-well-past-the-sidebar";
   await signIn(page);
@@ -94,12 +94,16 @@ test("a row's name, lock, unsent message, unread count and time sit on one line 
   await send(other, "written from another tab");
   await other.close();
   const row = page.locator(".sidebar-threads .thread-row", { has: page.getByText(long, { exact: true }) });
-  await expect(row.locator(".sidebar-unread [aria-hidden]")).toHaveText("1");
+  await expect(row.locator(".sidebar-item > .sr-only")).toHaveText("(1 unread message)");
   await expect(row.locator(".sidebar-time")).toHaveText("now");
+  const accent = await page.evaluate<string>("(() => { const probe = document.createElement('span'); probe.style.color = 'var(--accent)'; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; })()");
+  const quietRow = page.locator(".sidebar-threads > .thread-row", { has: page.getByText("quiet", { exact: true }) });
+  await expect(row.locator(".sidebar-icon"), "an unread thread's icon is orange").toHaveCSS("color", accent);
+  await expect(quietRow.locator(".sidebar-icon"), "a read thread's icon is not").not.toHaveCSS("color", accent);
   await expectRowLaidOut(row, "default text");
   const names = page.locator(".sidebar-threads > .thread-row .sidebar-name");
   const [home, quiet] = await Promise.all([edgesOf(names.filter({ hasText: "main" })), edgesOf(names.filter({ hasText: "quiet" }))]);
-  expect(quiet.left, "a row with no icon keeps its name in line with home's").toBe(home.left);
+  expect(quiet.left, "a row's name lines up with home's").toBe(home.left);
 
   await page.getByRole("button", { name: "kestrel", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "New folder…" }).click();
@@ -121,7 +125,7 @@ test("a row's name, lock, unsent message, unread count and time sit on one line 
 
   await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
   await page.reload();
-  await expect(row.locator(".sidebar-unread [aria-hidden]")).toHaveText("1");
+  await expect(row.locator(".sidebar-item > .sr-only")).toHaveText("(1 unread message)");
   await expectRowLaidOut(row, "largest text");
 
   await page.setViewportSize({ width: 280, height: 653 });
@@ -151,7 +155,7 @@ test("another character's unread replies and threads marked for later count on i
   await createCharacter(page, "kestrel");
   await createThread(page, "kestrel", "quiet");
   await page.keyboard.press("ControlOrMeta+Shift+L");
-  await expect(page.locator(".sidebar-threads .thread-row", { has: page.getByText("quiet", { exact: true }) }).locator(".sidebar-later")).toBeVisible();
+  await expect(page.locator(".sidebar-threads .thread-row", { has: page.getByText("quiet", { exact: true }) }).locator(".sidebar-item")).toHaveAttribute("aria-description", "marked for later");
   await createCharacter(page, "wren");
   await expect(page).toHaveTitle("main · wren");
   const other = await page.context().newPage();

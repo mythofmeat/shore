@@ -60,17 +60,22 @@ export function LaterCount({ count }: { count: number }) {
   </span>;
 }
 
+export function unreadSays(count: number): string {
+  return count === 1 ? "(1 unread message)" : `(${String(count)} unread messages)`;
+}
+
 export function UnreadBadge({ count }: { count: number }) {
   return <span className="sidebar-unread">
     <span aria-hidden="true">{count > 99 ? "99+" : String(count)}</span>
-    <span className="sr-only">{count === 1 ? "(1 unread message)" : `(${String(count)} unread messages)`}</span>
+    <span className="sr-only">{unreadSays(count)}</span>
   </span>;
 }
 
-export function rowIcon(thread: ThreadView): { name: IconName; says: string } | undefined {
+export function rowIcon(thread: ThreadView): { name: IconName; says: string | undefined } {
   if (thread.home) return { name: "home", says: "home" };
   if (thread.wakes === true) return { name: "clock", says: "where wakes are kept" };
-  return thread.on_hold === true ? { name: "pause", says: "on hold" } : undefined;
+  if (thread.on_hold === true) return { name: "pause", says: "on hold" };
+  return thread.later === undefined ? { name: "dot", says: undefined } : { name: "flag", says: "marked for later" };
 }
 
 export function ThreadRow({ thread, label, current, unread, drafted, replying, opening, ready, select, neighbours, drop }: {
@@ -96,15 +101,15 @@ export function ThreadRow({ thread, label, current, unread, drafted, replying, o
       if (dragged !== thread.id) drop(dragged, place(event) === "after");
     }}>
     <div role="button" tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""} ${thread.on_hold === true ? "held" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
-      title={thread.purpose === undefined || thread.purpose === "" ? label : `${label}\n${thread.purpose}`} aria-description={icon?.says}
+      title={thread.purpose === undefined || thread.purpose === "" ? label : `${label}\n${thread.purpose}`} aria-description={icon.says}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
-      <span className="sidebar-icon" aria-hidden="true">{icon === undefined ? null : <Icon name={icon.name} size={14} />}</span>
+      <span className="sidebar-icon" aria-hidden="true"><Icon name={icon.name} size={14} /></span>
       <span className="sidebar-name">{label}</span>
-      {thread.later === undefined ? null : <span className="sidebar-later" title="Marked for later"><Icon name="flag" size={12} /><span className="sr-only">(marked for later)</span></span>}
+      {thread.later === undefined || icon.name === "flag" ? null : <span className="sidebar-later" title="Marked for later"><Icon name="flag" size={12} /><span className="sr-only">(marked for later)</span></span>}
       {thread.locked === true ? <span className="sidebar-locked" title="Locked: only you change its label, purpose and prompt files"><Icon name="lock" size={12} /><span className="sr-only">(locked)</span></span> : null}
       {drafted ? <span className="sidebar-draft" title="An unsent message in this tab"><Icon name="edit" size={12} /><span className="sr-only">(unsent message)</span></span> : null}
       {replying || opening ? <span className="sidebar-replying"><span className="spinner" aria-hidden="true" /><span className="sr-only">{opening ? "(opening)" : "(replying)"}</span></span> : null}
-      {unread > 0 ? <UnreadBadge count={unread} /> : null}
+      {unread > 0 ? <span className="sr-only">{unreadSays(unread)}</span> : null}
       <span className="sidebar-time" aria-hidden="true" title={time.title}>{time.text}</span>
     </div>
     <IconButton icon="more" size={16} className="thread-more" label={`Options for ${label}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />
