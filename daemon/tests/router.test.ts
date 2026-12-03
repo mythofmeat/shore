@@ -10,6 +10,7 @@ import { REQUEST_LIFECYCLE_CAPABILITY, SessionRouter, type RequestMeta, type Rou
 import type { ClientMessage } from "../src/protocol/ClientMessage.ts";
 import type { Command } from "../src/protocol/Command.ts";
 import { required } from "../src/util/required.ts";
+import { HALTED_MESSAGE } from "../src/halt.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
 
 function registryOf(characters: readonly string[]): HandlerRegistry {
@@ -42,6 +43,7 @@ function harness(
     signal: AbortSignal,
   ) => Promise<ServerMessage>,
   commandOnlyReads?: (cmd: Command) => boolean,
+  halted?: () => boolean,
 ) {
   const router = new SessionRouter();
   const frames = new Map<number, ServerMessage[]>();
@@ -68,6 +70,7 @@ function harness(
     },
     log: { error: () => {} },
     ...(commandOnlyReads === undefined ? {} : { commandOnlyReads }),
+    ...(halted === undefined ? {} : { halted }),
   });
 
   return { handler, router, frames, started };
@@ -270,6 +273,42 @@ describe("routed messages", () => {
     for (const finish of finishes) finish();
     await h.handler.drain();
     expect(h.handler.generationCount).toBe(0);
+  });
+});
+
+describe("while Shore is stopped", () => {
+  test("a message is refused with the reason and starts no generation, and once Shore is resumed one starts", async () => {
+    let stopped = true;
+    const h = harness(["Alice"], 1, undefined, undefined, undefined, () => stopped);
+    await h.handler.handleRouted({ kind: "engine", msg: message("r1", "hi", false), meta: meta("Alice", 1, "r1", "message") });
+    await h.handler.drain();
+    expect(h.started).toHaveLength(0);
+    expect(h.handler.generationCount).toBe(0);
+    expect(h.frames.get(1)).toEqual([{ type: "error", code: "invalid_request", message: HALTED_MESSAGE, rid: "r1" }]);
+
+    stopped = false;
+    await h.handler.handleRouted({ kind: "engine", msg: message("r2", "hi", false), meta: meta("Alice", 1, "r2", "message") });
+    expect(h.started.map((params) => params.rid)).toEqual(["r2"]);
+  });
+
+  test("stopping cancels every running generation at once, each ending with a cancelled stream_end for those watching it", async () => {
+    const h = harness(["Alice", "Bob"], 2);
+    for (const [id, character] of [[1, "Alice"], [2, "Bob"]] as const) {
+      h.router.setSelectedCharacter(id, character);
+      await h.handler.handleRouted({ kind: "engine", msg: message(`r${String(id)}`, "hi", false), meta: meta(character, id, `r${String(id)}`, "message") });
+    }
+    expect(h.handler.generationCount).toBe(2);
+
+    const cancelling = h.handler.cancelAllGenerations("stopped");
+    expect(h.handler.generationCount).toBe(0);
+    expect(h.started.map((params) => params.signal.aborted)).toEqual([true, true]);
+    await cancelling;
+    for (const id of [1, 2]) {
+      expect(h.frames.get(id)?.at(-1)).toMatchObject({ type: "stream_end", rid: `r${String(id)}`, finish_reason: "cancelled", is_final: true });
+    }
+    await h.handler.drain();
+    await h.handler.cancelAllGenerations("again");
+    expect(h.frames.get(1)?.filter((frame) => frame.type === "stream_end")).toHaveLength(1);
   });
 });
 

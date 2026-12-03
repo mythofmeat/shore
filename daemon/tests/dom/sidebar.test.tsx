@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 
-import { useApp } from "./app.ts";
+import { HOLD, useApp } from "./app.ts";
 import { acting, mount } from "./dom.ts";
 
 const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-test("the sidebar lists the characters with the open one's threads, and under them the user's status, settings and the connection", async () => {
+test("the sidebar lists the characters with the open one's threads, and under them the user's status, the stop, settings and the connection", async () => {
   app.answer((request) => request["name"] === "presence" ? { statuses: [{ status: "busy", set_at: "2026-10-30T12:00:00.000Z" }], history: ["asleep", "busy"] } : undefined);
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -21,7 +21,7 @@ test("the sidebar lists the characters with the open one's threads, and under th
   expect(sidebar?.getAttribute("aria-label")).toBe("Characters and threads");
   expect(sidebar?.querySelector(".wordmark")?.textContent).toBe("shore");
   expect([...(sidebar?.querySelectorAll(".sidebar-list .sidebar-item.character .sidebar-name") ?? [])].map((name) => name.textContent)).toEqual(["ada"]);
-  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["busy", "Settings", "Connected"]);
+  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["busy", "Stop everything", "Settings", "Connected"]);
   expect(app.sent(since).filter((request) => request["name"] === "presence").map((request) => request["args"])).toEqual([{}]);
 });
 
@@ -46,6 +46,76 @@ test("a status the daemon refuses is shown to the user as an error", async () =>
   const refusals = [...view.host.querySelectorAll(".toast.error")].filter((toast) => toast.textContent.includes("can't be a status"));
   expect(refusals.map((toast) => toast.getAttribute("role"))).toEqual(["alert"]);
   expect(row?.textContent).toBe("Set status");
+  await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
+});
+
+test("Stop everything in the sidebar stops Shore at once, and while it is stopped the same place resumes it", async () => {
+  const since = "2026-12-03T14:02:00.000Z";
+  app.answer((request) => {
+    if (request["name"] === "presence") return { statuses: [], history: [] };
+    if (request["name"] !== "halt") return undefined;
+    const on = (request["args"] as { on?: boolean }).on;
+    return on === true ? { halted: true, since } : { halted: false };
+  });
+  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const workspace = app.state().workspace;
+  const sidebar = (state = chromeOf(undefined, workspace.getSnapshot())) => <Sidebar state={state} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />;
+  expect(workspace.getSnapshot().halt).toEqual({ halted: false });
+  const view = await mount(sidebar());
+  await settle();
+  const toggle = () => view.host.querySelector<HTMLButtonElement>(".sidebar-item.halt");
+  expect([toggle()?.textContent, toggle()?.getAttribute("aria-pressed")]).toEqual(["Stop everything", "false"]);
+
+  const asked = app.socket().sent.length;
+  await acting(() => { toggle()?.click(); });
+  await settle();
+  expect(workspace.getSnapshot().halt).toEqual({ halted: true, since });
+  await view.update(sidebar());
+  expect([toggle()?.textContent, toggle()?.getAttribute("aria-pressed"), toggle()?.classList.contains("halted")]).toEqual(["Resume", "true", true]);
+
+  await acting(() => { toggle()?.click(); });
+  await settle();
+  expect(workspace.getSnapshot().halt).toEqual({ halted: false });
+  expect(app.sent(asked).filter((request) => request["name"] === "halt").map((request) => request["args"])).toEqual([{ on: true }, { on: false }]);
+
+  await view.update(sidebar({ ...chromeOf(undefined, workspace.getSnapshot()), halt: null }));
+  expect(toggle()).toBeNull();
+});
+
+test("the stop in the sidebar says what it will do, shows a stop or a play mark, can't be pressed while offline or while its answer is awaited, and a refusal is shown", async () => {
+  let answer: () => unknown = () => HOLD;
+  app.answer((request) => {
+    if (request["name"] === "presence") return { statuses: [], history: [] };
+    return request["name"] === "halt" && request["args"] !== undefined && Object.keys(request["args"] as object).length > 0 ? answer() : undefined;
+  });
+  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const { toasts, Toasts } = await import("../../src/browser/ui/toast.tsx");
+  const base = chromeOf(undefined, app.state().workspace.getSnapshot());
+  const sidebar = (over: Partial<typeof base>) => <div><Sidebar state={{ ...base, ...over }} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} /><Toasts /></div>;
+  const view = await mount(sidebar({ halt: { halted: false } }));
+  await settle();
+  const toggle = () => view.host.querySelector<HTMLButtonElement>(".sidebar-item.halt");
+  const look = () => [toggle()?.title, toggle()?.querySelector("svg rect") !== null, toggle()?.disabled];
+  expect(look()).toEqual(["Cut off every model call now, and start no reply, wake or trigger check until you resume", true, false]);
+  await view.update(sidebar({ halt: { halted: true, since: "2026-12-03T14:02:00.000Z" } }));
+  expect(look()).toEqual(["Let Shore call models and start wakes and trigger checks again", false, false]);
+  await view.update(sidebar({ halt: { halted: true }, status: "reconnecting" }));
+  expect(toggle()?.disabled).toBe(true);
+
+  await view.update(sidebar({ halt: { halted: false } }));
+  await acting(() => { toggle()?.click(); });
+  await settle();
+  expect(toggle()?.disabled).toBe(true);
+  answer = () => { throw new Error("the daemon couldn't stop"); };
+  app.socket().cancelUnfinished();
+  await settle();
+  expect(toggle()?.disabled).toBe(false);
+  await acting(() => { toggle()?.click(); });
+  await settle();
+  expect([...view.host.querySelectorAll(".toast.error")].map((toast) => toast.textContent).filter((text) => text.includes("couldn't stop"))).toHaveLength(1);
+  expect(toggle()?.disabled).toBe(false);
   await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
 });
 

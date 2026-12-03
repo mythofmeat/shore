@@ -1376,6 +1376,43 @@ test("a trigger in the character's file wakes it when its check prints, and the 
   }, withTriggers);
 });
 
+test("stopping Shore cuts off a trigger check under way, so its trigger wakes no one, and disarms every keepalive", async () => {
+  await withCharacter(async ({ runtime, script, workspace, say }) => {
+    const started = join(workspace, "check-started");
+    await writeFile(join(workspace, "TRIGGERS.toml"), ["[tide]", 'every = "10m"', `check = 'touch "${started}"; sleep 30; echo high'`, ""].join("\n"));
+    await say("hello");
+    const disarmed = spyOn(runtime.keepalive, "disarmAll");
+    at(1);
+    await runtime.triggers.tick();
+    at(11);
+    const ticking = runtime.triggers.tick();
+    await until(() => existsSync(started), "the check starting");
+    runtime.halt.set(true);
+    await ticking;
+    expect(disarmed).toHaveBeenCalledTimes(1);
+    runtime.halt.set(false);
+    expect(disarmed).toHaveBeenCalledTimes(1);
+    await runtime.autonomy.runDue();
+    expect(script.wakes).toHaveLength(0);
+    expect(await firedOf(runtime, "tide")).toBe(0);
+  }, withTriggers);
+});
+
+test("while Shore is stopped a wake asked for by hand waits, and runs once Shore is resumed", async () => {
+  await withCharacter(async ({ runtime, script, say }) => {
+    await say("hello");
+    script.sends = undefined;
+    at(1);
+    runtime.halt.set(true);
+    runtime.autonomy.wakeNow("ada");
+    await runtime.autonomy.runDue();
+    expect(script.wakes).toHaveLength(0);
+    runtime.halt.set(false);
+    await runtime.autonomy.runDue();
+    expect(script.wakes).not.toHaveLength(0);
+  });
+});
+
 test("a follower's turn comes once the wake its leader caused is over, whether that wake was started for it or it joined one already running", async () => {
   const file = '[lamp]\nevery = "10m"\nreason = "Trim the lamp."\ncooldown = "1m"\n\n[after]\nfollows = "lamp"\ncheck = "echo written"\nwake = false\n';
   await withCharacter(async ({ runtime, script, workspace, say }) => {

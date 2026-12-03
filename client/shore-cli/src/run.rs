@@ -330,6 +330,8 @@ pub(crate) async fn execute(
         | CliCommand::Config { .. }
         | CliCommand::Usage { .. }
         | CliCommand::Presence { .. }
+        | CliCommand::Stop { .. }
+        | CliCommand::Resume { .. }
         | CliCommand::Completions { .. }) => {
             handle_generic_swp_command(&mut conn, other, cli.character.as_deref()).await?;
         }
@@ -386,6 +388,8 @@ pub(crate) fn wants_json(other: &CliCommand) -> bool {
         | CliCommand::Import { json, .. }
         | CliCommand::Compact { json, .. }
         | CliCommand::Presence { json, .. }
+        | CliCommand::Stop { json }
+        | CliCommand::Resume { json }
         | CliCommand::Segments { json, .. }
         | CliCommand::Devices { json, .. }
         | CliCommand::Usage { json, .. } => *json,
@@ -872,6 +876,7 @@ async fn follow_log_stream(
             | ServerMessage::RequestFinished(_)
             | ServerMessage::ThreadsChanged(_)
             | ServerMessage::ThreadUnread(_)
+            | ServerMessage::HaltChanged(_)
             | ServerMessage::Unknown => {}
         }
     }
@@ -1248,6 +1253,8 @@ fn reads_the_selected_thread(command: &CliCommand) -> bool {
         | CliCommand::Config { .. }
         | CliCommand::Usage { .. }
         | CliCommand::Presence { .. }
+        | CliCommand::Stop { .. }
+        | CliCommand::Resume { .. }
         | CliCommand::Trace { .. }
         | CliCommand::Debug { .. }
         | CliCommand::Export { .. }
@@ -1871,6 +1878,7 @@ async fn recv_streaming_response(
             | ServerMessage::RequestFinished(_)
             | ServerMessage::ThreadsChanged(_)
             | ServerMessage::ThreadUnread(_)
+            | ServerMessage::HaltChanged(_)
             | ServerMessage::Unknown => {}
         }
     }
@@ -1939,6 +1947,7 @@ pub(crate) async fn recv_command_data(
             | ServerMessage::RequestFinished(_)
             | ServerMessage::ThreadsChanged(_)
             | ServerMessage::ThreadUnread(_)
+            | ServerMessage::HaltChanged(_)
             | ServerMessage::Unknown => {}
         }
     }

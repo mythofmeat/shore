@@ -12,6 +12,7 @@ import type { ThreadListing } from "../src/protocol/ThreadListing.ts";
 import type { ThreadView } from "../src/protocol/ThreadView.ts";
 import type { WebRequestInfo } from "../src/protocol/WebRequestInfo.ts";
 import type { WebRequestList } from "../src/protocol/WebRequestList.ts";
+import { required } from "../src/util/required.ts";
 
 const message = (id: string, extra: Partial<Message> = {}): Message => ({ msg_id: id, role: "assistant", content: id, images: [], content_blocks: [], timestamp: "2026-11-10T00:00:00Z", ...extra });
 const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, home: id === "main", current: id === "main", ...extra });
@@ -177,14 +178,67 @@ describe("the workspace", () => {
   });
 
   test("signing out forgets everything the daemon had said", async () => {
-    const link = await opened({ all_threads: () => ({ characters: [{ character: "bo", threads: [thread("main")] }] }) });
+    const link = await opened({ all_threads: () => ({ characters: [{ character: "bo", threads: [thread("main")] }] }), halt: () => ({ halted: true, since: "then" }) });
+    link.setStatus("ready");
+    await settle();
     expect(link.state().allThreads).toEqual([{ character: "bo", threads: [thread("main")] }]);
+    expect(link.state().halt).toEqual({ halted: true, since: "then" });
     link.workspace.report("old error");
     link.setStatus("signed_out");
     expect(link.state()).toMatchObject({
       error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [],
-      previousSegment: null, segmentView: null, opening: null, folders: [], manualOrder: false, status: "signed_out", allThreads: [],
+      previousSegment: null, segmentView: null, opening: null, folders: [], manualOrder: false, status: "signed_out", allThreads: [], halt: null,
     });
+  });
+
+  test("whether Shore is stopped is asked once a connection is ready, every change the daemon announces replaces it, and each is noted once", async () => {
+    const link = rig({ halt: () => ({ halted: false }) });
+    expect(link.state().halt).toBeNull();
+    link.setStatus("ready");
+    await settle();
+    expect(link.calls.filter((call) => call.name === "halt").map((call) => call.args)).toEqual([{}]);
+    expect(link.state().halt).toStrictEqual({ halted: false });
+    link.frame({ type: "halt_changed", halted: true, since: "2026-12-03T14:02:00.000Z" });
+    expect(link.state().halt).toStrictEqual({ halted: true, since: "2026-12-03T14:02:00.000Z" });
+    link.frame({ type: "halt_changed", halted: false });
+    expect(link.state().halt).toStrictEqual({ halted: false });
+    expect(link.state().activity.map((item) => item.type).filter((type) => type !== "command_output")).toEqual(["halt_changed", "halt_changed"]);
+    link.frame(history({ selected_character: "bo" }));
+    await settle();
+    expect(link.calls.filter((call) => call.name === "halt")).toHaveLength(1);
+  });
+
+  test("an answer on whether Shore is stopped that comes after the daemon announced a change, or after the connection dropped, is not used, and its failure is reported only when it is current", async () => {
+    const asked = (link: ReturnType<typeof rig>) => required(link.calls.findLast((call) => call.name === "halt"));
+    const overtaken = rig({ halt: null });
+    overtaken.setStatus("ready");
+    await settle();
+    overtaken.frame({ type: "halt_changed", halted: true, since: "now" });
+    asked(overtaken).reply({ halted: false });
+    await settle();
+    expect(overtaken.state().halt).toEqual({ halted: true, since: "now" });
+
+    const dropped = rig({ halt: null });
+    dropped.setStatus("ready");
+    await settle();
+    dropped.setStatus("reconnecting");
+    asked(dropped).reply({ halted: true, since: "now" });
+    await settle();
+    expect(dropped.state().halt).toBeNull();
+
+    const failing = rig({ halt: null });
+    failing.setStatus("ready");
+    await settle();
+    asked(failing).fail("the daemon is busy");
+    await settle();
+    expect(failing.state().error).toBe("the daemon is busy");
+    failing.workspace.dismissError();
+    failing.setStatus("ready");
+    await settle();
+    failing.frame({ type: "halt_changed", halted: false });
+    asked(failing).fail("too late");
+    await settle();
+    expect(failing.state().error).toBe("");
   });
 
   test("a catalogue or thread list that arrives after a newer request, or after the connection dropped, is not used, and its failure is reported only while connected", async () => {

@@ -3,7 +3,7 @@ import { CONVERSATION_DIALOG_EVENT, openThreadDialog } from "../app/intents.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
-import { ConnectionBanner } from "../app/banner.tsx";
+import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
 import { threadLabel } from "../sidebar/Sidebar.tsx";
 import { readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { holdThread, makeHome, unarchiveThread } from "./actions.ts";
@@ -96,6 +96,7 @@ export function Chat({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chr
   return <>
     <ChatTopbar state={state} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} />
     <ConnectionBanner state={state} />
+    <HaltBanner state={state} />
     {open?.on_hold === true ? <div className="banner" role="status">{`On hold. ${state.character ?? ""} doesn't see this thread, and no wake runs in it. Writing here resumes it.`}
       <button type="button" className="button" disabled={state.status !== "ready"} onClick={() => void holdThread(open, false)}>Resume</button></div> : null}
     {open?.archived === undefined ? null : <div className="banner" role="status">{`Archived. ${state.character ?? ""} doesn't see this thread, and nothing more can be written here until it is unarchived.`}

@@ -96,7 +96,7 @@ function prefix(overrides: Partial<KeepalivePrefix> = {}): KeepalivePrefix {
   };
 }
 
-function harness(replies: Array<GenerateResponse | Error> = [], otherwise = response(2200, 0)) {
+function harness(replies: Array<GenerateResponse | Error> = [], otherwise = response(2200, 0), paused?: () => boolean) {
   const clock = fakeClock();
   const sent: SidecarRequest[] = [];
   let n = 0;
@@ -105,7 +105,7 @@ function harness(replies: Array<GenerateResponse | Error> = [], otherwise = resp
     const reply = replies[n++] ?? otherwise;
     if (reply instanceof Error) throw reply;
     return reply;
-  }, clock.now);
+  }, clock.now, paused === undefined ? {} : { paused });
   const events: KeepaliveEvent[] = [];
   service.onEvent((e) => events.push(e));
   return { service, sent, clock, events };
@@ -173,6 +173,26 @@ describe("firing", () => {
     await h.service.tick();
     expect(h.sent).toHaveLength(1);
     expect(required(h.sent[0]).max_tokens).toBe(1);
+  });
+
+  test("sends nothing while Shore is stopped, and after a stop waits for a new reply to arm it again", async () => {
+    let stopped = true;
+    const h = harness([], response(2200, 0), () => stopped);
+    armWarm(h);
+    h.clock.advance(minutes(56));
+    await h.service.tick();
+    expect(h.sent).toHaveLength(0);
+
+    h.service.disarmAll();
+    stopped = false;
+    h.clock.advance(minutes(56));
+    await h.service.tick();
+    expect(h.sent).toHaveLength(0);
+
+    armWarm(h);
+    h.clock.advance(minutes(56));
+    await h.service.tick();
+    expect(h.sent).toHaveLength(1);
   });
 
   test("a cold ping disarms instead of retrying", async () => {

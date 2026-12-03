@@ -12,6 +12,7 @@ import type { AutonomyService } from "./service.ts";
 import { runCheck } from "./trigger_check.ts";
 import { CharacterTriggers, type TriggerSettings, type TriggersView } from "./trigger_loop.ts";
 import { TRIGGERS_FILE } from "./triggers.ts";
+import type { Halt } from "../halt.ts";
 
 const TRIGGER_TICK_MS = 30_000;
 
@@ -20,6 +21,7 @@ const ABSENT = new Set(["ENOENT", "ENOTDIR"]);
 export interface TriggerServiceDeps {
   autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes">;
   config(character: string): LoadedConfig;
+  halt?: Pick<Halt, "halted" | "signal">;
 }
 
 export interface CheckFacts {
@@ -89,10 +91,12 @@ export class TriggerService {
   }
 
   async tick(): Promise<void> {
+    if (this.#halted()) return;
     await Promise.all(this.#deps.autonomy.characters().map(async (character) => { await this.#for(character).tick(); }));
   }
 
   async statusChanged(): Promise<void> {
+    if (this.#halted()) return;
     await Promise.all(this.#deps.autonomy.characters().map(async (character) => { await this.#for(character).statusChanged(); }));
   }
 
@@ -102,6 +106,15 @@ export class TriggerService {
 
   stop(): void {
     this.#stop.abort(new Error("Shore is shutting down"));
+  }
+
+  #halted(): boolean {
+    return this.#deps.halt?.halted === true;
+  }
+
+  #checkSignal(): AbortSignal {
+    const halt = this.#deps.halt;
+    return halt === undefined ? this.#stop.signal : AbortSignal.any([this.#stop.signal, halt.signal]);
   }
 
   #for(character: string): CharacterTriggers {
@@ -140,7 +153,7 @@ export class TriggerService {
           command: trigger.check ?? "",
           ...checkFacts(now, { lastUserAt: autonomy.status(character)?.last_user_at, lastSeenAt: lastSeen(config().dirs.data), statuses: presence(config().dirs.data)?.statuses ?? [], statusesSeen }, activity),
           limitMs,
-          signal: this.#stop.signal,
+          signal: this.#checkSignal(),
         });
       },
       wake: (firing) => { autonomy.wakeFor(character, firing); },

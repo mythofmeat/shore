@@ -6,6 +6,7 @@ import type { ClaudeAgentModelQuery } from "../llm/providers/claude_agent_models
 export interface AutoDiscoveryOptions {
   readonly config: () => LoadedConfig;
   readonly intervalMs?: number | undefined;
+  readonly paused?: () => boolean;
   readonly fetchImpl?: typeof fetch | undefined;
   readonly runClaudeAgentQuery?: ClaudeAgentModelQuery;
   readonly log?: {
@@ -19,7 +20,7 @@ export function startAutoDiscovery(options: AutoDiscoveryOptions): { stop: () =>
   let running = false;
 
   const pass = () => {
-    if (running) return;
+    if (running || options.paused?.() === true) return;
     running = true;
     void refreshPass(options)
       .catch((e: unknown) => {

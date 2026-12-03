@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::error::ErrorCode;
-use crate::protocol::operations::{ClaudePlanWindow, SegmentSummary, ThreadUnread};
+use crate::protocol::operations::{ClaudePlanWindow, HaltState, SegmentSummary, ThreadUnread};
 use crate::protocol::types::{CharacterInfo, ContentBlock, ImageRef, Message, StreamMetadata};
 
 #[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
@@ -352,6 +352,7 @@ pub enum ServerMessage {
     RequestFinished(RequestFinished),
     ThreadsChanged(ThreadsChanged),
     ThreadUnread(ThreadUnread),
+    HaltChanged(HaltState),
     #[serde(other)]
     #[ts(skip)]
     #[schemars(skip)]
@@ -386,6 +387,7 @@ impl ServerMessage {
             | ServerMessage::RequestFinished(_)
             | ServerMessage::ThreadsChanged(_)
             | ServerMessage::ThreadUnread(_)
+            | ServerMessage::HaltChanged(_)
             | ServerMessage::Unknown => None,
         }
     }
@@ -417,6 +419,7 @@ impl ServerMessage {
             | ServerMessage::RequestFinished(_)
             | ServerMessage::ThreadsChanged(_)
             | ServerMessage::ThreadUnread(_)
+            | ServerMessage::HaltChanged(_)
             | ServerMessage::Unknown => None,
         }
     }

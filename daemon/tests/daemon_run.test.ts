@@ -37,6 +37,7 @@ import { until, untilAsync } from "./support/until.ts";
 import { BrowserSocket } from "./support/browser.ts";
 import { PROMPT_LIST_TOML } from "./support/prompt_list.ts";
 import { signedInCli } from "./support/signed_in.ts";
+import { HALTED_MESSAGE } from "../src/halt.ts";
 
 const running: RunningDaemon[] = [];
 
@@ -1239,6 +1240,93 @@ describe("the web UI while a long reply runs", () => {
       release();
       client.close();
       for (const browser of browsers) await browser.close();
+    }
+  });
+});
+
+describe("stopping everything", () => {
+  function cutOffFirst(calls: (AbortSignal | undefined)[]): SidecarProvider {
+    return {
+      async *stream(req: SidecarRequest, signal?: AbortSignal) {
+        calls.push(signal);
+        yield { type: "start", model: req.model };
+        if (calls.length === 1) {
+          await new Promise((_resolve, reject) => { signal?.addEventListener("abort", () => { reject(new DOMException("cut off", "AbortError")); }, { once: true }); });
+        }
+        yield { type: "text", text: "back again" };
+        yield {
+          type: "done", content: "back again", finish_reason: "end_turn",
+          usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 },
+          timing: { total_ms: 1, time_to_first_token_ms: 1 },
+        };
+      },
+      generate: () => { throw new Error("this test never calls generate"); },
+    } as unknown as SidecarProvider;
+  }
+
+  async function answer(client: Client, name: string, args: unknown): Promise<Record<string, unknown>> {
+    client.frames.length = 0;
+    client.send({ type: "command", name, args });
+    await until(() => client.frames.some((frame) => frame["type"] === "command_output" || frame["type"] === "error"), `an answer to ${name}`);
+    return required(client.frames.find((frame) => frame["type"] === "command_output" || frame["type"] === "error"));
+  }
+
+  test("cuts off a reply mid-stream and tells every client, then no message or command reaches a model, through a restart, until it is resumed", async () => {
+    const calls: (AbortSignal | undefined)[] = [];
+    const place = await layout(MODEL_CONFIG);
+    const first = await start(place, [], { anthropic: cutOffFirst(calls) });
+    const writer = await Client.open(first, "ada", ["request-lifecycle"]);
+    const elsewhere = await Client.open(first, null);
+    let since = "";
+    try {
+      await writer.awaitFrame("history");
+      writer.send({ type: "message", rid: "hi", text: "hi", stream: true, images: [] });
+      await writer.awaitFrame("stream_start");
+
+      const stopped = await answer(elsewhere, "halt", { on: true });
+      since = (stopped["data"] as { since: string }).since;
+      expect(stopped["data"]).toEqual({ halted: true, since });
+      expect(await writer.awaitFrame("request_finished")).toMatchObject({ rid: "hi", outcome: "cancelled" });
+      expect(calls[0]?.aborted).toBe(true);
+      for (const client of [writer, elsewhere]) expect(await client.awaitFrame("halt_changed")).toEqual({ type: "halt_changed", halted: true, since });
+
+      writer.frames.length = 0;
+      writer.send({ type: "message", rid: "again", text: "again", stream: true, images: [] });
+      expect(await writer.awaitFrame("error")).toMatchObject({ rid: "again", message: HALTED_MESSAGE });
+      expect(await writer.awaitFrame("request_finished")).toMatchObject({ rid: "again", outcome: "failed" });
+      expect(await answer(writer, "wake_now", {})).toMatchObject({ type: "error", message: HALTED_MESSAGE });
+      expect(await answer(writer, "compact", { keep_turns: 0 })).toMatchObject({ type: "error", message: HALTED_MESSAGE });
+      expect(await answer(writer, "compact", { dry_run: true })).not.toMatchObject({ message: HALTED_MESSAGE });
+      expect(await answer(writer, "status", {})).toMatchObject({ data: { halted_since: since } });
+      expect(calls).toHaveLength(1);
+    } finally {
+      writer.close();
+      elsewhere.close();
+    }
+    first.stop();
+    await first.done;
+    running.length = 0;
+
+    const second = await start(place, [], { anthropic: cutOffFirst(calls) });
+    const client = await Client.open(second, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      expect(await answer(client, "halt", {})).toMatchObject({ data: { halted: true, since } });
+      client.frames.length = 0;
+      client.send({ type: "message", rid: "after restart", text: "after restart", stream: true, images: [] });
+      expect(await client.awaitFrame("error")).toMatchObject({ message: HALTED_MESSAGE });
+      expect(calls).toHaveLength(1);
+
+      expect(await answer(client, "halt", { on: false })).toMatchObject({ data: { halted: false } });
+      expect(await client.awaitFrame("halt_changed")).toEqual({ type: "halt_changed", halted: false });
+      client.frames.length = 0;
+      client.send({ type: "message", rid: "resumed", text: "resumed", stream: true, images: [] });
+      expect(await client.awaitFrame("request_finished")).toMatchObject({ rid: "resumed", outcome: "completed" });
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.aborted).toBe(false);
+      expect(await answer(client, "status", {})).not.toHaveProperty("data.halted_since");
+    } finally {
+      client.close();
     }
   });
 });

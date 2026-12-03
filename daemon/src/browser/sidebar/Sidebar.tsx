@@ -118,6 +118,20 @@ function CharacterRow({ state, character, threads, selected, openingThis, ready,
 
 const presence = new PresenceStore(async (args) => await workspace.actions.run("presence", args), (error) => toasts.show(errorText(error), "error"), () => workspace.connection.live());
 
+function HaltButton({ state }: { state: ChromeSnapshot }) {
+  const [busy, setBusy] = useState(false);
+  if (state.halt === null) return null;
+  const halted = state.halt.halted;
+  const toggle = () => {
+    setBusy(true);
+    void workspace.setHalted(!halted).catch((error: unknown) => { toasts.show(errorText(error), "error"); }).finally(() => { setBusy(false); });
+  };
+  return <button type="button" className={halted ? "sidebar-item halt halted" : "sidebar-item halt"} aria-pressed={halted} disabled={state.status !== "ready" || busy}
+    title={halted ? "Let Shore call models and start wakes and trigger checks again" : "Cut off every model call now, and start no reply, wake or trigger check until you resume"} onClick={toggle}>
+    <Icon name={halted ? "play" : "stop"} /><span className="sidebar-name">{halted ? "Resume" : "Stop everything"}</span>
+  </button>;
+}
+
 function ConnectionStatus({ status }: { status: ChromeSnapshot["status"] }) {
   const [text, tone] = status === "ready" ? ["Connected", "ok"] : status === "error" ? ["Offline", "bad"] : status === "reload_required" ? ["Update ready", "bad"] : ["Reconnecting…", "wait"];
   return <span className="connection" data-tone={tone} title={text}><span className="connection-dot" />{text}</span>;
@@ -177,6 +191,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
     </nav>
     <div className="sidebar-footer">
       <StatusPicker ready={ready} store={presence} />
+      <HaltButton state={state} />
       <button type="button" className="sidebar-item" onClick={() => { openSettings(); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>
       <ConnectionStatus status={state.status} />
     </div>

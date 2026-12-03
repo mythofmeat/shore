@@ -310,6 +310,7 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
     registry: handlerRegistry(a.runtime.registry),
     commandChangesState,
     commandOnlyReads,
+    halted: () => a.runtime.halt.halted,
     notifier: a.runtime.notifier,
     dispatchCommand: async (command, meta, signal) => {
       const run = async () => {
@@ -321,7 +322,7 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
           endForeground();
         }
       };
-      return EXCLUSIVE_COMMANDS.has(command.name)
+      return EXCLUSIVE_COMMANDS.has(command.name) || command.name === "halt"
         ? await run()
         : await a.runtime.snapshotGate.withActivity(run);
     },
@@ -388,6 +389,7 @@ export function buildCommandPathDeps(a: CommandAssembly): CommandPathDeps {
     globalConfig: () => runtime.registry.globalConfig(),
     configPath: runtime.configPath,
     dataDir: runtime.config.dirs.data,
+    halt: runtime.halt,
     commands: commandDeps(a),
     runtime: configRuntime(a),
     dispatchRuntime: dispatchRuntime(a),
@@ -624,6 +626,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
     threads: runtime.registry,
     ...(a.reads === undefined ? {} : { reads: a.reads }),
     presenceChanged: async () => { await runtime.triggers.statusChanged(); },
+    halt: runtime.halt,
     autonomy: runtime.autonomy,
     diagnostics: a.diagnostics,
     callStore: runtime.callStore,

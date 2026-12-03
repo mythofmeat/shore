@@ -1,6 +1,7 @@
 import { coreRequests } from "../operations/requests.ts";
 import { CharacterConfigError } from "../characters.ts";
 import { isTimeoutError } from "../llm/abort.ts";
+import { HALTED_MESSAGE } from "../halt.ts";
 import { describeError, toLlmError } from "../llm/errors.ts";
 import { retryAfterHint } from "../llm/fallback.ts";
 import type { ClientMessage } from "../protocol/ClientMessage.ts";
@@ -137,6 +138,7 @@ export interface MessageHandlerDeps {
   readonly now?: () => number;
   readonly commandChangesState?: (cmd: Command) => boolean;
   readonly commandOnlyReads?: (cmd: Command) => boolean;
+  readonly halted?: () => boolean;
   readonly log?: {
     info?: (msg: string, fields?: Record<string, unknown>) => void;
     error?: (msg: string, fields?: Record<string, unknown>) => void;
@@ -145,7 +147,7 @@ export interface MessageHandlerDeps {
 
 export { sanitiseRid } from "../swp/admission.ts";
 
-const UNQUEUED_COMMANDS: ReadonlySet<string> = new Set(["compact"]);
+const UNQUEUED_COMMANDS: ReadonlySet<string> = new Set(["compact", "halt"]);
 
 const SLOW_INDEPENDENT_COMMANDS: ReadonlySet<string> = new Set([
   "refresh_provider_models",
@@ -443,6 +445,15 @@ export class MessageHandler {
       return;
     }
 
+    if (this.#deps.halted?.() === true) {
+      await this.#deps.router.sendToSession(
+        meta.session.sessionId,
+        withRid({ type: "error", code: "invalid_request", message: HALTED_MESSAGE }, meta.rid),
+      );
+      await this.#finishRequest(meta, meta.rid, "failed", { code: "invalid_request", message: HALTED_MESSAGE });
+      return;
+    }
+
     const resolved = this.#deps.registry.resolveCharacter(meta.session.selectedCharacter);
     if ("error" in resolved) {
       await this.#deps.router.sendToSession(
@@ -594,6 +605,17 @@ export class MessageHandler {
       await generation.send(frame);
       if (!generation.viewers.has(sessionId)) await this.#deps.router.sendToSession(sessionId, frame);
     }
+  }
+
+  async cancelAllGenerations(reason: string): Promise<void> {
+    const all = [...this.#generations.values()];
+    this.#generations.clear();
+    await Promise.all(all.map(async (generation) => {
+      this.#deps.log?.info?.("cancelling active generation", { reason, character: generation.character });
+      generation.outcome = "cancelled";
+      generation.abort();
+      await generation.send(cancelledStreamEnd(generation.rid));
+    }));
   }
 
   async drain(): Promise<void> {

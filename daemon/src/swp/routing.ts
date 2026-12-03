@@ -52,6 +52,7 @@ const UNCONDITIONAL_EVENTS = new Set([
   "ping",
   "cache_warning",
   "config_warning",
+  "halt_changed",
 ]);
 
 const UNROUTABLE_EVENTS = new Set(["unknown", "request_accepted", "request_finished"]);
