@@ -96,6 +96,7 @@ export class AutonomyService {
   #listener: ((character: string) => AutonomyEvents) | undefined;
   #triggers: ((character: string) => Promise<TriggersView>) | undefined;
   #closed = false;
+  #paused: () => boolean = () => false;
   #ticking: Promise<void> = Promise.resolve();
 
   constructor(executor: AutonomyExecutor, now: () => number = () => Date.now()) {
@@ -108,6 +109,10 @@ export class AutonomyService {
     keepalive.onEvent((event) => {
       this.#entries.get(event.character)?.runner.note("dormant_ping", event.detail, event.at);
     });
+  }
+
+  pauseWhile(paused: () => boolean): void {
+    this.#paused = paused;
   }
 
   onEvents(listener: (character: string) => AutonomyEvents): void {
@@ -199,7 +204,7 @@ export class AutonomyService {
   }
 
   async #due(): Promise<string[]> {
-    if (this.#closed) return [];
+    if (this.#closed || this.#paused()) return [];
     const work = this.#tickDue();
     this.#ticking = Promise.allSettled([this.#ticking, work]).then(() => {});
     return await work;

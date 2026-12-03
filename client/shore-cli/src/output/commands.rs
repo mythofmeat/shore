@@ -51,6 +51,7 @@ pub(crate) fn format_command(name: &str, data: &serde_json::Value) {
         "subagent_trace" => print_subagent_trace(data),
         "wake_now" => print_wake_now(data),
         "presence" => cli_out!("{}", presence_text(data)),
+        "halt" => cli_out!("{}", halt_text(data)),
         "mark" | "unmark" | "marks" => cli_out!("{}", marks_text(name, data)),
         "set_dormant" => print_status_change(data, "dormant"),
         "set_active" => print_status_change(data, "active"),
@@ -780,6 +781,19 @@ fn truncate_display(s: &str, max: usize) -> String {
     }
     let kept: String = flat.chars().take(max).collect();
     format!("{kept}… (+{} chars)", count.saturating_sub(max))
+}
+
+pub(crate) fn halt_text(data: &serde_json::Value) -> String {
+    if data["halted"].as_bool() != Some(true) {
+        return "Running. Shore may call models and start wakes and trigger checks again."
+            .to_owned();
+    }
+    let since = data["since"].as_str().map_or_else(String::new, |at| {
+        format!(" since {}", super::autonomy::format_local_timestamp(at))
+    });
+    format!(
+        "Stopped{since}. Shore calls no model and starts no wake or trigger check until `shore resume`."
+    )
 }
 
 pub(crate) fn presence_text(data: &serde_json::Value) -> String {

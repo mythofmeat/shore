@@ -142,6 +142,24 @@ test("what fired together wakes the character once for each thread, home for a t
   expect(ran).toHaveLength(3);
 });
 
+test("while Shore is stopped no wake runs, nor idle compaction or a seal's opening, and what was waiting runs once it is resumed", async () => {
+  const { service, ran, compactions, seals, clock } = await world({ idleCompactionSecs: 60 });
+  let stopped = true;
+  service.pauseWhile(() => stopped);
+  service.wakeFor("ada", fired("lamp"));
+  seals.push({ thread: "letter", reason: "it is time" });
+  service.onUserMessage("ada", 3, localWallClock(T0));
+  clock.now += 2 * MINUTE;
+  await service.runDue();
+  await service.tick();
+  expect([ran, compactions, seals.length]).toEqual([[], [], 1]);
+
+  stopped = false;
+  await service.runDue();
+  expect(ran.map((wake) => [wake.thread, wake.fired])).toEqual([["main", ["lamp"]], ["letter", [""]]]);
+  expect(compactions).toHaveLength(1);
+});
+
 test("a wake waits until the user has been quiet in its thread for ten minutes, home included", async () => {
   const { service, ran, clock } = await world();
   service.userActiveIn("ada", "ring");

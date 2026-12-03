@@ -40,5 +40,6 @@ export function statusContext(
         : { ...deps.historyIndex, ...(deps.now === undefined ? {} : { now: deps.now }) },
     ...(deps.mcpStatus === undefined ? {} : { mcpServers: deps.mcpStatus() }),
     ...(deps.running === undefined ? {} : { running: deps.running() }),
+    haltedSince: deps.halt?.state().since,
   };
 }

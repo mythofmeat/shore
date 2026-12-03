@@ -1,4 +1,5 @@
 import { presenceCommand } from "./presence.ts";
+import { haltCommand } from "./halt.ts";
 import { requestCatalogue } from "../operations/requests.ts";
 import { compact } from "./compact.ts";
 import { deleteCharacter, exportBackup, exportCharacter, importArchive, importCharacter, type ArchiveContext } from "./archive.ts";
@@ -240,6 +241,9 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     clear: { label: "Turn all off", hint: "Take every status off, apart from any turned on in the same request" },
     forget: { label: "Forget", hint: "Statuses to stop offering from the ones used before" },
   } }, (context, args) => presenceCommand({ dataDir: context.session.dataDir, ...(context.deps.presenceChanged === undefined ? {} : { changed: context.deps.presenceChanged }) }, args)),
+  halt: register("halt", { category: "Application", scope: "global", prerequisites: [], effects: ["runtime_write"], confirmation: "none", label: "Stop or resume everything", fields: {
+    on: { label: "Stopped", hint: "On cuts off every model call in flight and starts none, nor any wake or trigger check, until it is turned off; omit to see whether Shore is stopped" },
+  }, policies: [{ condition: { kind: "absent", field: "on" }, effects: ["read"], confirmation: "none" }] }, (context, args) => haltCommand(context.deps.halt, args, context.deps.now?.())),
   set_dormant: register("set_dormant", { ...wakePresentation, label: "Set dormant", fields: {} },
     (context) => setDormant(statusContext(engineOf(context), context.session, context.deps))),
   set_active: register("set_active", { ...wakePresentation, label: "Set awake", fields: {} },

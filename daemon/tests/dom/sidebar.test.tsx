@@ -7,7 +7,7 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-test("the sidebar lists the characters with the open one's threads, and under them the user's status, settings and the connection", async () => {
+test("the sidebar lists the characters with the open one's threads, and under them the user's status, the stop, settings and the connection", async () => {
   app.answer((request) => request["name"] === "presence" ? { statuses: [{ status: "busy", set_at: "2026-10-30T12:00:00.000Z" }], history: ["asleep", "busy"] } : undefined);
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -21,7 +21,7 @@ test("the sidebar lists the characters with the open one's threads, and under th
   expect(sidebar?.getAttribute("aria-label")).toBe("Characters and threads");
   expect(sidebar?.querySelector(".wordmark")?.textContent).toBe("shore");
   expect([...(sidebar?.querySelectorAll(".sidebar-list .sidebar-item.character .sidebar-name") ?? [])].map((name) => name.textContent)).toEqual(["ada"]);
-  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["busy", "Settings", "Connected"]);
+  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["busy", "Stop everything", "Settings", "Connected"]);
   expect(app.sent(since).filter((request) => request["name"] === "presence").map((request) => request["args"])).toEqual([{}]);
 });
 
@@ -47,6 +47,40 @@ test("a status the daemon refuses is shown to the user as an error", async () =>
   expect(refusals.map((toast) => toast.getAttribute("role"))).toEqual(["alert"]);
   expect(row?.textContent).toBe("Set status");
   await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
+});
+
+test("Stop everything in the sidebar stops Shore at once, and while it is stopped the same place resumes it", async () => {
+  const since = "2026-12-03T14:02:00.000Z";
+  app.answer((request) => {
+    if (request["name"] === "presence") return { statuses: [], history: [] };
+    if (request["name"] !== "halt") return undefined;
+    const on = (request["args"] as { on?: boolean }).on;
+    return on === true ? { halted: true, since } : { halted: false };
+  });
+  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const workspace = app.state().workspace;
+  const sidebar = (state = chromeOf(undefined, workspace.getSnapshot())) => <Sidebar state={state} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />;
+  expect(workspace.getSnapshot().halt).toEqual({ halted: false });
+  const view = await mount(sidebar());
+  await settle();
+  const toggle = () => view.host.querySelector<HTMLButtonElement>(".sidebar-item.halt");
+  expect([toggle()?.textContent, toggle()?.getAttribute("aria-pressed")]).toEqual(["Stop everything", "false"]);
+
+  const asked = app.socket().sent.length;
+  await acting(() => { toggle()?.click(); });
+  await settle();
+  expect(workspace.getSnapshot().halt).toEqual({ halted: true, since });
+  await view.update(sidebar());
+  expect([toggle()?.textContent, toggle()?.getAttribute("aria-pressed"), toggle()?.classList.contains("halted")]).toEqual(["Resume", "true", true]);
+
+  await acting(() => { toggle()?.click(); });
+  await settle();
+  expect(workspace.getSnapshot().halt).toEqual({ halted: false });
+  expect(app.sent(asked).filter((request) => request["name"] === "halt").map((request) => request["args"])).toEqual([{ on: true }, { on: false }]);
+
+  await view.update(sidebar({ ...chromeOf(undefined, workspace.getSnapshot()), halt: null }));
+  expect(toggle()).toBeNull();
 });
 
 test("Settings in the sidebar reopens the settings page last looked at, and on a phone it closes the drawer as well", async () => {

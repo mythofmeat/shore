@@ -6,15 +6,16 @@ use shore_common::protocol::operations::{
     CompactConversation, ConfigArgs, Configuration, ConfigurationSchema, ConversationLog,
     ConversationLogArgs, DeleteMessages, DeleteMessagesArgs, DiagnosticCountArgs, EditMessage,
     EditMessageArgs, EmptyOperationArgs, ExecuteTool, FavoriteModel, FavoriteModelArgs, GetMessage,
-    GetMessageArgs, InjectSystem, InjectSystemArgs, InspectCalls, InspectModel, InspectSegments,
-    ListMarks, ListMarksArgs, ListModels, ListModelsArgs, ListProviderModels, ListProviders,
-    ListTexts, MarkArgs, MarkKind, MarkReply, MarkTextsSeen, MessageReferences, ModelInfoArgs,
-    ModelPreferenceScope, ModelSettings, ModelSettingsArgs, Operation, PingKeepalive, Presence,
-    PresenceArgs, ProviderArgs, ProviderModelsArgs, ReadErrorLog, ReadStatus, ReadSubagentTraces,
-    ReadTranscript, ReadWakeLog, RefreshAllProviderModels, RefreshProviderModels, ResetModel,
-    ResetModelArgs, RunToolArgs, SegmentAction, SegmentsArgs, SetActive, SetDormant,
-    SetModelSetting, SetModelSettingArgs, StartWake, SubagentTraceArgs, SwitchModel,
-    SwitchModelArgs, ToolAccessListing, TranscriptArgs, TranscriptSource, UnmarkArgs, UnmarkReply,
+    GetMessageArgs, Halt, HaltArgs, InjectSystem, InjectSystemArgs, InspectCalls, InspectModel,
+    InspectSegments, ListMarks, ListMarksArgs, ListModels, ListModelsArgs, ListProviderModels,
+    ListProviders, ListTexts, MarkArgs, MarkKind, MarkReply, MarkTextsSeen, MessageReferences,
+    ModelInfoArgs, ModelPreferenceScope, ModelSettings, ModelSettingsArgs, Operation,
+    PingKeepalive, Presence, PresenceArgs, ProviderArgs, ProviderModelsArgs, ReadErrorLog,
+    ReadStatus, ReadSubagentTraces, ReadTranscript, ReadWakeLog, RefreshAllProviderModels,
+    RefreshProviderModels, ResetModel, ResetModelArgs, RunToolArgs, SegmentAction, SegmentsArgs,
+    SetActive, SetDormant, SetModelSetting, SetModelSettingArgs, StartWake, SubagentTraceArgs,
+    SwitchModel, SwitchModelArgs, ToolAccessListing, TranscriptArgs, TranscriptSource, UnmarkArgs,
+    UnmarkReply,
 };
 use shore_common::protocol::types::Role;
 use std::collections::BTreeMap;
@@ -465,6 +466,22 @@ pub(crate) enum CliCommand {
         #[arg(long, value_name = "STATUS", add = values(Completes::Statuses))]
         forget: Vec<String>,
 
+        /// Output raw JSON
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Stop everything at once: cut off every model call in flight and start none, nor any wake or trigger check, until `shore resume`
+    #[command(display_order = 7)]
+    Stop {
+        /// Output raw JSON
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Let Shore call models and start wakes and trigger checks again after `shore stop`
+    #[command(display_order = 7)]
+    Resume {
         /// Output raw JSON
         #[arg(long)]
         json: bool,
@@ -2556,6 +2573,8 @@ pub(crate) fn to_swp_command(
         CliCommand::Trace { .. } => trace_to_swp(cmd),
 
         CliCommand::Status { .. } => operation_to_swp::<ReadStatus>(EmptyOperationArgs {}),
+        CliCommand::Stop { .. } => operation_to_swp::<Halt>(HaltArgs { on: Some(true) }),
+        CliCommand::Resume { .. } => operation_to_swp::<Halt>(HaltArgs { on: Some(false) }),
         CliCommand::Presence {
             on,
             off,

@@ -140,6 +140,7 @@ export interface KeepaliveCallLabels {
 export interface KeepaliveServiceOptions {
   ledgerPath?: string;
   runActivity?: <T>(run: () => Promise<T>) => Promise<T>;
+  paused?: () => boolean;
 }
 
 export function buildKeepalivePing(
@@ -180,6 +181,7 @@ export class KeepaliveService {
   readonly #now: () => number;
   readonly #ledgerPath: string | undefined;
   readonly #runActivity: <T>(run: () => Promise<T>) => Promise<T>;
+  readonly #paused: () => boolean;
   #sink: KeepaliveEventSink | undefined;
   readonly #halts = new Map<string, KeepaliveHalt>();
   #lastHalt: KeepaliveHalt | undefined;
@@ -193,6 +195,7 @@ export class KeepaliveService {
     this.#now = now;
     this.#ledgerPath = opts.ledgerPath;
     this.#runActivity = opts.runActivity ?? (async (run) => await run());
+    this.#paused = opts.paused ?? (() => false);
   }
 
   #labels(entry: Entry): KeepaliveCallLabels {
@@ -264,6 +267,10 @@ export class KeepaliveService {
     if (entry === undefined) return;
     entry.prefix = undefined;
     entry.keepalive.onCacheInvalidated();
+  }
+
+  disarmAll(): void {
+    for (const character of this.#entries.keys()) this.disarm(character);
   }
 
   observe(
@@ -382,6 +389,7 @@ export class KeepaliveService {
   }
 
   async tick(): Promise<void> {
+    if (this.#paused()) return;
     const due: [string, Entry][] = [];
     for (const [character, entry] of this.#entries) {
       if (entry.inFlight) continue;

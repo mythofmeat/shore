@@ -58,7 +58,8 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
   const [stopping, setStopping] = useState(false);
   useEffect(() => { if (!streaming) setStopping(false); }, [streaming]);
   const request = state.requests.find((item) => item.name === "message");
-  const ready = state.status === "ready" && request?.available !== false;
+  const halted = state.halt?.halted === true;
+  const ready = state.status === "ready" && request?.available !== false && !halted;
 
   const change = async (next: DraftContent): Promise<void> => {
     current.current = next; setDraft(next);
@@ -219,7 +220,7 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
         <EffortChip state={state} />
         <span className="composer-status">{unsaved ? "Draft not saved in this browser" : ""}</span>
         {streaming ? <button type="button" className="stop" disabled={stopping} onClick={() => { setStopping(true); conversation.cancel(); }}>{stopping ? <><span className="spinner chip-spinner" aria-hidden="true" />Stopping…</> : <><Icon name="stop" size={14} />Stop</>}</button>
-          : <button type="button" className="send" aria-label="Send" title="Send" disabled={empty || !ready} onClick={() => void send()}><Icon name="send" /></button>}
+          : <button type="button" className="send" aria-label="Send" title={halted ? "Shore is stopped" : "Send"} disabled={empty || !ready} onClick={() => void send()}><Icon name="send" /></button>}
       </div>
     </div>
   </div>;

@@ -44,6 +44,7 @@ export interface StatusContext {
   historyIndex?: HistoryIndexSource | undefined;
   mcpServers?: readonly McpServerStatus[] | undefined;
   running?: RunningStatusReport | undefined;
+  haltedSince?: string | undefined;
 }
 
 function countArg(args: Args, fallback: number): number {
@@ -174,6 +175,7 @@ export async function status(ctx: StatusContext): Promise<OperationResult<"statu
     cache_dir: ctx.config.dirs.cache,
     pending_deferred_edit_count: pending.length,
     pending_deferred_edits: pending,
+    ...(ctx.haltedSince === undefined ? {} : { halted_since: ctx.haltedSince }),
     ...sections,
     sections: Object.keys(sections),
   };

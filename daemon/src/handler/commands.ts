@@ -15,7 +15,10 @@ import {
 } from "../commands/dispatch.ts";
 import { internalError, invalidRequest } from "../commands/errors.ts";
 import type { ConfigRuntime } from "../commands/config.ts";
-import { runRegisteredOperation, isRegisteredOperation, commandOperations } from "../commands/registry.ts";
+import { runRegisteredOperation, isRegisteredOperation, commandOperations, commandCatalogue } from "../commands/registry.ts";
+import { operationPolicy } from "../operations/policy.ts";
+import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
+import { HALTED_MESSAGE, type Halt } from "../halt.ts";
 import { parseOperationInput, parseOperationResult } from "../operations/contracts.ts";
 import { threadModelOf, type ThreadRecord } from "../engine/threads.ts";
 import { afterConfigurationCommand, afterCommand, type DispatchRuntime } from "./command_dispatch.ts";
@@ -36,12 +39,23 @@ export interface CommandPathDeps {
   globalConfig(): LoadedConfig;
   configPath: string;
   dataDir: string;
+  halt?: Pick<Halt, "halted">;
   commands: CommandDeps;
   runtime: ConfigRuntime;
   dispatchRuntime: DispatchRuntime;
   router: SessionRouter;
   handshake: HandshakeProvider;
   env?: NodeJS.ProcessEnv;
+}
+
+let descriptors: ReadonlyMap<string, OperationDescriptor> | undefined;
+
+export function commandCallsProvider(cmd: Command): boolean {
+  descriptors ??= new Map(commandCatalogue().map((operation) => [operation.name, operation]));
+  const descriptor = descriptors.get(cmd.name);
+  if (descriptor === undefined) return false;
+  const input = typeof cmd.args === "object" && cmd.args !== null && !Array.isArray(cmd.args) ? cmd.args as Record<string, unknown> : {};
+  return operationPolicy(descriptor, input).effects.includes("provider_call");
 }
 
 export function makeDispatchCommand(
@@ -72,6 +86,10 @@ export async function dispatchCommand(
     } catch (error) {
       return frameWithRid(commandFrame(cmd.name, { err: error }), rid);
     }
+  }
+
+  if (deps.halt?.halted === true && commandCallsProvider(cmd)) {
+    return frameWithRid(commandFrame(cmd.name, { err: invalidRequest(HALTED_MESSAGE) }), rid);
   }
 
   if (isCharacterless(cmd.name) && !(cmd.name === "list_models" && selected !== undefined)) {

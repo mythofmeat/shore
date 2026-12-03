@@ -1131,6 +1131,9 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         pub running: Option<RunningStatusReport>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub halted_since: Option<String>,
         pub sections: Vec<String>,
     }
 
@@ -1375,6 +1378,21 @@ wire_types! {
     pub struct PresenceResult {
         pub statuses: Vec<PresenceStatus>,
         pub history: Vec<String>,
+    }
+
+    #[serde(deny_unknown_fields)]
+    #[derive(Default)]
+    pub struct HaltArgs {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub on: Option<bool>,
+    }
+
+    pub struct HaltState {
+        pub halted: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub since: Option<String>,
     }
 
     #[serde(rename_all = "snake_case")]
@@ -3014,6 +3032,7 @@ operations! {
     ReadSubagentTraces: "subagent_trace" (SubagentTraceArgs) => SubagentTraceResult,
     StartWake: "wake_now" (EmptyOperationArgs) => WakeControlResult,
     Presence: "presence" (PresenceArgs) => PresenceResult,
+    Halt: "halt" (HaltArgs) => HaltState,
     SetDormant: "set_dormant" (EmptyOperationArgs) => WakeControlResult,
     SetActive: "set_active" (EmptyOperationArgs) => WakeControlResult,
     PingKeepalive: "keepalive_ping_now" (EmptyOperationArgs) => KeepalivePingResult,

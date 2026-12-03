@@ -38,6 +38,16 @@ pub(crate) fn write_status<W: Write>(out: &mut W, data: &Value, character: &str)
     section(out, name, None);
 
     let mut rows = Rows::new();
+    if let Some(since) = data.get("halted_since").and_then(Value::as_str) {
+        rows.add_toned(
+            "stopped",
+            &format!(
+                "since {}: no model calls, wakes or trigger checks until `shore resume`",
+                super::autonomy::format_local_timestamp(since)
+            ),
+            Tone::Bad,
+        );
+    }
     let model = text(data, "active_model");
     rows.add_toned(
         "model",
@@ -341,6 +351,22 @@ mod tests {
 
     fn written_section(data: &Value, name: &str) -> Vec<String> {
         shown(|out| assert!(write_section(out, data, name)))
+    }
+
+    #[test]
+    fn status_says_first_when_shore_is_stopped_and_how_to_start_it_again() {
+        assert_eq!(
+            status_shown(
+                &json!({ "character": "ada", "turn_count": 1, "halted_since": "this morning" }),
+                ""
+            )
+            .get(1..3)
+            .unwrap_or_default(),
+            [
+                "stopped since this morning: no model calls, wakes or trigger checks until `shore resume`",
+                "model (none set)",
+            ]
+        );
     }
 
     #[test]

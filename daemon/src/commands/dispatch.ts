@@ -25,6 +25,7 @@ import type { HistoryIndexSource } from "./history_index.ts";
 import type { McpServerStatus } from "../tools/mcp_registry.ts";
 import type { RunningStatusReport } from "../protocol/RunningStatusReport.ts";
 import type { ArchiveContext } from "./archive.ts";
+import type { Halt } from "../halt.ts";
 
 export interface CommandSession {
   config: LoadedConfig;
@@ -46,6 +47,7 @@ export interface CommandDeps {
   threads?: ThreadRegistry;
   reads?: ThreadReads;
   presenceChanged?: () => Promise<void>;
+  halt?: Pick<Halt, "halted" | "set" | "state">;
   autonomy: AutonomyService;
   diagnostics: Diagnostics;
   callStore: CallStore | undefined;

@@ -277,6 +277,11 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     teardown.push(["clocks", () => clocks.stop()]);
 
     handler = new MessageHandler(buildMessageHandlerDeps(assembly));
+    const unwatchHalt = runtime.halt.onChange((state) => {
+      broadcast({ type: "halt_changed", ...state });
+      if (state.halted) void handler?.cancelAllGenerations("Shore was stopped");
+    });
+    teardown.push(["stop watcher", unwatchHalt]);
     teardown.push(["segment labels", labelNewSegments(assembly).stop]);
     const messages = handler;
 
@@ -302,6 +307,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         ? undefined
         : startAutoDiscovery({
             config: () => runtime.registry.globalConfig(),
+            paused: () => runtime.halt.halted,
             ...(log === undefined ? {} : { log }),
           });
     teardown.push(["auto-discovery", () => discovery?.stop()]);

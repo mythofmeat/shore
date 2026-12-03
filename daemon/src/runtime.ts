@@ -81,6 +81,7 @@ import {
 } from "./llm/nanogpt_subscription.ts";
 import { NANOGPT_PROVIDER } from "./llm/providers/nanogpt_config.ts";
 import { noteFirstTexts } from "./texts/seen.ts";
+import { Halt, haltableProviders } from "./halt.ts";
 import { Texts, useCharacterTexts } from "./texts/texts.ts";
 
 const COST_BACKFILL_MS = 6 * 3_600_000;
@@ -114,6 +115,7 @@ export interface ShoreRuntime {
   readonly triggers: TriggerService;
   readonly historyIndex: HistoryIndexService;
   readonly snapshotGate: SnapshotGate;
+  readonly halt: Halt;
   refreshHistoryIndexes(): Promise<void>;
   refreshMcpCaches(registry: McpRegistry): Promise<void>;
   shutdown(): Promise<void>;
@@ -136,8 +138,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   const notifier = new NotificationService(config.app.notifications);
   const snapshotGate = new SnapshotGate();
   const callStore = openCallStore(config);
+  const halt = Halt.load(config.dirs.data);
 
-  const providers = captureProviders(options.providers, callStore);
+  const providers = haltableProviders(captureProviders(options.providers, callStore), halt);
   const uninstallWireCapture = installCallStoreWireCapture(callStore);
 
   let historyIndex: HistoryIndexService | undefined;
@@ -204,8 +207,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     {
       ledgerPath: rustJoin(config.dirs.data, "shore.db"),
       runActivity: async (run) => await snapshotGate.withActivity(run),
+      paused: () => halt.halted,
     },
   );
+  halt.onChange((state) => { if (state.halted) keepalive.disarmAll(); });
   const cache = new LastRequestCache(keepalive);
 
   const connectMcp = options.connectMcp ?? McpClient.connect;
@@ -283,7 +288,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     }),
   );
   autonomy.attachKeepalive(keepalive);
-  const triggers = new TriggerService({ autonomy, config: (character) => registry.effectiveConfig(character) });
+  autonomy.pauseWhile(() => halt.halted);
+  const triggers = new TriggerService({ autonomy, config: (character) => registry.effectiveConfig(character), halt });
 
   return {
     config,
@@ -301,6 +307,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     triggers,
     historyIndex,
     snapshotGate,
+    halt,
     refreshHistoryIndexes,
     refreshMcpCaches,
     async shutdown() {
