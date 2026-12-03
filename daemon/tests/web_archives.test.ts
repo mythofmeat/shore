@@ -30,16 +30,20 @@ function bytes(length: number, fill = 120): Uint8Array<ArrayBuffer> {
   return new Uint8Array(length).fill(fill);
 }
 
-function trickle(pieces: Uint8Array[], gapMs: number): ReadableStream<Uint8Array> {
-  const left = [...pieces];
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      await Bun.sleep(gapMs);
-      const piece = left.shift();
-      if (piece === undefined) controller.close();
-      else controller.enqueue(piece);
-    },
-  });
+function handFed() {
+  const asking: ((piece: Uint8Array | undefined) => void)[] = [];
+  const body = new ReadableStream<Uint8Array>({
+    pull: (controller) => new Promise<void>((resolve) => {
+      asking.push((piece) => { if (piece === undefined) controller.close(); else controller.enqueue(piece); resolve(); });
+    }),
+  }, { highWaterMark: 0 });
+  const asked = () => settle(() => asking.length > 0);
+  const send = async (piece?: Uint8Array): Promise<void> => {
+    await asked();
+    asking.shift()?.(piece);
+    if (piece !== undefined) await asked();
+  };
+  return { body, send };
 }
 
 function downloading(signal?: AbortSignal): Request {
@@ -75,7 +79,7 @@ async function chunks(response: Response, gapMs: number): Promise<number[]> {
   const sizes: number[] = [];
   for (let next = await read.read(); !next.done; next = await read.read()) {
     sizes.push((next.value as Uint8Array).byteLength);
-    await Bun.sleep(gapMs);
+    jest.advanceTimersByTime(gapMs);
   }
   return sizes;
 }
@@ -168,10 +172,24 @@ test("an upload that stops sending is cut off as stalled, and one whose request 
 
 test("an upload is not cut off while its bytes keep coming, one at a time, but empty pieces are no progress", async () => {
   const f = await archiveFixture(cleanups, { requestMs: 400 }); const a = owner();
-  const slow = await f.transfers.upload(a.session, upload(trickle(Array.from({ length: 12 }, () => bytes(1)), 50)));
-  expect([slow.bytes, slow.phase]).toEqual([12, "ready"]);
-  const empty = trickle([...Array.from({ length: 30 }, () => bytes(0)), bytes(1)], 20);
-  expect(await refusal(f.transfers.upload(a.session, upload(empty)))).toBe("The transfer stalled");
+  jest.useFakeTimers();
+  try {
+    const slow = handFed();
+    const sent = f.transfers.upload(a.session, upload(slow.body));
+    for (let piece = 0; piece < 12; piece += 1) { await slow.send(bytes(1)); jest.advanceTimersByTime(399); }
+    await slow.send();
+    const info = await sent;
+    expect([info.bytes, info.phase]).toEqual([12, "ready"]);
+    const empty = handFed();
+    let outcome: unknown = "sending";
+    void refusal(f.transfers.upload(a.session, upload(empty.body))).then((reason) => { outcome = reason; });
+    await empty.send(bytes(1));
+    for (const gap of [100, 100, 100, 99]) { jest.advanceTimersByTime(gap); await empty.send(bytes(0)); }
+    const before = outcome;
+    jest.advanceTimersByTime(1);
+    await settle(() => outcome !== "sending");
+    expect([before, outcome]).toEqual(["sending", "The transfer stalled"]);
+  } finally { jest.useRealTimers(); }
 });
 
 test("an upload that fails part way tells its sender to stop and lets go of the request's body", async () => {
@@ -245,9 +263,17 @@ test("an export starts empty, downloads once and whole as a tar named for its ch
   await until(() => f.transfers.list(a.session).archives.every((archive) => archive.id !== info.id), "the downloaded export to go");
 });
 
-test("a download comes in 64 KiB pieces for as long as the browser keeps reading, and one cut off or already over keeps the export for another try", async () => {
+test("a download comes in 64 KiB pieces for as long as the browser keeps reading", async () => {
+  const { f, a, info } = await exported({ requestMs: 400 }, bytes(6 * 64 * 1024 + 1000));
+  jest.useFakeTimers();
+  try {
+    expect(await chunks(await f.transfers.download(a.session, info.id, downloading()), 399)).toEqual([...Array.from({ length: 6 }, () => 65536), 1000]);
+  } finally { jest.useRealTimers(); }
+});
+
+test("a download cut off or already over keeps the export for another try", async () => {
   const contents = bytes(6 * 64 * 1024 + 1000);
-  const { f, a, info, whenFree } = await exported({ requestMs: 400 }, contents);
+  const { f, a, info, whenFree } = await exported({}, contents);
   const interrupted = new AbortController();
   const cut = reader(await whenFree(downloading(interrupted.signal)));
   await cut.read();
@@ -255,7 +281,7 @@ test("a download comes in 64 KiB pieces for as long as the browser keeps reading
   expect(await refusal(cut.read())).toBe("The download was interrupted");
   expect(await refusal((await whenFree(downloading(AbortSignal.abort()))).text())).toBe("The download was interrupted");
   expect(f.transfers.get(a.session, info.id).phase).toBe("ready");
-  expect(await chunks(await whenFree(), 80)).toEqual([...Array.from({ length: 6 }, () => 65536), 1000]);
+  expect(new Uint8Array(await (await whenFree()).arrayBuffer())).toEqual(contents);
 });
 
 test("a download the browser cancels keeps the export, one whose file comes up short stops with an error and keeps it too, and one whose file has gone says so", async () => {
