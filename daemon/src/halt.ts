@@ -10,15 +10,9 @@ export const HALTED_MESSAGE =
   "Shore is stopped, so it calls no model and starts no wake or trigger check. Run `shore resume`, or press Resume in the web UI, to start it again.";
 
 export class HaltedError extends AbortError {
-  readonly halted = true;
-
   constructor() {
     super(HALTED_MESSAGE);
   }
-}
-
-export function isHaltedError(error: unknown): boolean {
-  return error instanceof HaltedError;
 }
 
 function storedSince(dataDir: string): string | undefined {

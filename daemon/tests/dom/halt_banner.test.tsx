@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
-import { useApp } from "./app.ts";
+import { HOLD, useApp } from "./app.ts";
 import { acting, mount } from "./dom.ts";
 
 const app = useApp();
@@ -37,6 +37,28 @@ test("while Shore is stopped a banner says so and since when, and its Resume ask
     await view.update(<HaltBanner state={await chrome({ halt })} />);
     expect(banner()).toBeNull();
   }
+});
+
+test("Resume waits for the daemon's answer before it can be pressed again, and a refusal is reported", async () => {
+  let answer: () => unknown = () => HOLD;
+  app.answer((request) => request["name"] === "halt" ? answer() : undefined);
+  const { HaltBanner } = await import("../../src/browser/app/banner.tsx");
+  const view = await mount(<HaltBanner state={await chrome({ halt: { halted: true, since: SINCE } })} />);
+  const resume = () => view.host.querySelector<HTMLButtonElement>(".banner.halted button");
+  expect(resume()?.disabled).toBe(false);
+  await acting(() => { resume()?.click(); });
+  await settle();
+  expect(resume()?.disabled).toBe(true);
+
+  answer = () => { throw new Error("the daemon couldn't resume"); };
+  app.socket().cancelUnfinished();
+  await settle();
+  expect(resume()?.disabled).toBe(false);
+  await acting(() => { resume()?.click(); });
+  await settle();
+  expect(app.state().workspace.getSnapshot().error).toBe("the daemon couldn't resume");
+  expect(resume()?.disabled).toBe(false);
+  await acting(() => { app.state().workspace.dismissError(); });
 });
 
 test("while Shore is stopped the message box can still be typed in, but its Send is off and says why", async () => {

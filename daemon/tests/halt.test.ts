@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 
 import { TriggerService } from "../src/autonomy/trigger_service.ts";
@@ -9,7 +9,9 @@ import { toLlmError } from "../src/llm/errors.ts";
 import { shouldRetryError } from "../src/llm/retry.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import type { HaltState } from "../src/protocol/HaltState.ts";
+import * as store from "../src/storage/store.ts";
 import { readState, writeState } from "../src/storage/store.ts";
+import { commandCallsProvider } from "../src/handler/commands.ts";
 import { required } from "../src/util/required.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -89,6 +91,40 @@ test("a stop Shore can't make sense of on disk still starts it stopped, rather t
     expect(halt.halted).toBe(true);
     expect(Number.isNaN(Date.parse(halt.state().since ?? ""))).toBe(false);
   }
+});
+
+test("when Shore can't read whether it was stopped, it starts stopped", async () => {
+  const dir = await data();
+  const broken = spyOn(store, "readState").mockImplementation(() => { throw new Error("the database is locked"); });
+  try {
+    const halt = Halt.load(dir);
+    expect(halt.halted).toBe(true);
+    expect(halt.signal.aborted).toBe(true);
+  } finally {
+    broken.mockRestore();
+  }
+});
+
+test("a listener that has stopped listening hears no later change", () => {
+  const halt = new Halt();
+  const heard: boolean[] = [];
+  const leave = halt.onChange((state) => { heard.push(state.halted); });
+  const other = halt.onChange(() => {});
+  halt.set(true);
+  leave();
+  halt.set(false);
+  other();
+  expect(heard).toEqual([true]);
+});
+
+test("a command calls a model as its arguments make it, an unknown one calls none, and arguments that aren't an object count as none given", () => {
+  expect(commandCallsProvider({ name: "compact", args: {} })).toBe(true);
+  expect(commandCallsProvider({ name: "compact", args: { dry_run: true } })).toBe(false);
+  expect(commandCallsProvider({ name: "status", args: {} })).toBe(false);
+  expect(commandCallsProvider({ name: "no_such_command", args: {} })).toBe(false);
+  expect(commandCallsProvider({ name: "compact" } as never)).toBe(true);
+  expect(commandCallsProvider({ name: "compact", args: null })).toBe(true);
+  expect(commandCallsProvider({ name: "compact", args: Object.assign([], { dry_run: true }) })).toBe(true);
 });
 
 test("the halt operation reads the stop without changing it, and turns it on and off", async () => {

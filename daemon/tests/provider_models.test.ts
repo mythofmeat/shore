@@ -294,6 +294,33 @@ test("auto-discovery looks at once and then every interval, never runs two passe
   }
 });
 
+test("auto-discovery takes no pass while Shore is stopped, and takes one again once it is resumed", async () => {
+  const w = await world(PROVIDERS);
+  const finished = Promise.withResolvers<void>();
+  let passes = 0;
+  let stopped = true;
+  jest.useFakeTimers();
+  try {
+    const discovery = startAutoDiscovery({
+      config: () => { passes += 1; return w.config; },
+      fetchImpl: w.fetchImpl,
+      intervalMs: 1000,
+      paused: () => stopped,
+      log: { info: (message) => { if (message === "Auto-refreshed provider models") finished.resolve(); } },
+    });
+    jest.advanceTimersByTime(3000);
+    expect(passes).toBe(0);
+    stopped = false;
+    jest.advanceTimersByTime(1000);
+    expect(passes).toBe(1);
+    await finished.promise;
+    discovery.stop();
+  } finally {
+    jest.useRealTimers();
+  }
+  expect(w.requests).toEqual(["https://on.example/v1/models authorization: Bearer fixture-key"]);
+});
+
 test("auto-discovery's timer doesn't keep the daemon alive", async () => {
   const w = await world(PROVIDERS);
   const set = spyOn(globalThis, "setInterval");
