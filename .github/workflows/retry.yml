@@ -1,0 +1,67 @@
+name: retry
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retry-${{ github.event.workflow_run.id }}
+
+jobs:
+  release:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          failed='[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")]'
+          while :; do
+            if ! release=$(gh run view "$RUN" --json status,conclusion,attempt,jobs); then
+              sleep 30
+              continue
+            fi
+            attempt=$(jq .attempt <<<"$release")
+            if [ "$(jq -r .status <<<"$release")" != completed ]; then
+              echo "Attempt $attempt is already running."
+              exit 0
+            fi
+            if [ "$(jq -r .conclusion <<<"$release")" != failure ]; then
+              echo "Attempt $attempt ended in $(jq -r .conclusion <<<"$release"), not a failure, so it's left alone."
+              exit 0
+            fi
+            if ! jq -e "$failed | length > 0 and all(.steps | length == 0)" <<<"$release" >/dev/null; then
+              echo "Attempt $attempt failed in a job that started, which a retry doesn't fix."
+              exit 0
+            fi
+            names=$(jq -c "$failed | map(.name)" <<<"$release")
+            listed=$(jq -r 'join(", ")' <<<"$names")
+            if [ "$attempt" -ge 4 ]; then
+              echo "::error::The release's $listed stopped before running a step on attempt $attempt, and the retry stops at 4 attempts. If GitHub had no runner for them, re-run the release's failed jobs later; if it did, find out why they can't start."
+              exit 1
+            fi
+            echo "::warning::The release's $listed stopped before running a step on attempt $attempt, which usually means GitHub had no runner for them; running the failed jobs again."
+            gh run rerun "$RUN" --failed
+            while sleep 30; do
+              release=$(gh run view "$RUN" --json status,attempt,jobs) || continue
+              if [ "$(jq .attempt <<<"$release")" -le "$attempt" ]; then
+                continue
+              fi
+              if [ "$(jq -r .status <<<"$release")" = completed ]; then
+                break
+              fi
+              if jq -e --argjson names "$names" '[.jobs[] | select(.name | IN($names[])) | select(.steps | length > 0)] | length == ($names | length)' <<<"$release" >/dev/null; then
+                echo "Attempt $((attempt + 1))'s $listed started."
+                exit 0
+              fi
+            done
+          done
