@@ -109,9 +109,9 @@ jobs:
   merge:
     needs: [version, macos]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
-      actions: read
+      actions: write
       contents: write
       pull-requests: write
     outputs:
@@ -145,10 +145,31 @@ jobs:
             echo "::error::verify never started on $sha."
             exit 1
           fi
-          if ! gh run watch "$run" --exit-status >/dev/null; then
-            echo "::error::verify failed on the release pull request; close it and delete release/v$VERSION before retrying."
-            exit 1
-          fi
+          failed='[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")]'
+          until gh run watch "$run" --exit-status --interval 30 >/dev/null; do
+            if ! verify=$(gh run view "$run" --json status,conclusion,attempt,jobs) || [ "$(jq -r .status <<<"$verify")" != completed ]; then
+              sleep 30
+              continue
+            fi
+            if [ "$(jq -r .conclusion <<<"$verify")" = success ]; then
+              break
+            fi
+            attempt=$(jq .attempt <<<"$verify")
+            if [ "$(jq -r .conclusion <<<"$verify")" != failure ] || ! jq -e "$failed | length > 0 and all(.steps | length == 0)" <<<"$verify" >/dev/null; then
+              echo "::error::verify failed on the release pull request; close it and delete release/v$VERSION before retrying."
+              exit 1
+            fi
+            names=$(jq -r "$failed"' | map(.name) | join(", ")' <<<"$verify")
+            if [ "$attempt" -ge 4 ]; then
+              echo "::error::verify's $names stopped before running a step on attempt $attempt, and the release stops retrying at 4 attempts. If GitHub had no runner for them, re-run verify's failed jobs on the release pull request, then this run's failed jobs; if it did, find out why they can't start."
+              exit 1
+            fi
+            echo "::warning::verify's $names stopped before running a step on attempt $attempt, which usually means GitHub had no runner for them; running the failed jobs again."
+            gh run rerun "$run" --failed
+            until [ "$(gh run view "$run" --json attempt --jq .attempt)" -gt "$attempt" ]; do
+              sleep 5
+            done
+          done
           gh pr merge "release/v$VERSION" --squash
           merged=$(gh pr view "release/v$VERSION" --json mergeCommit --jq .mergeCommit.oid)
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$merged" >/dev/null
