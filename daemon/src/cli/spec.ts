@@ -1,6 +1,6 @@
 import type { Terminal } from "./terminal.ts";
 
-export type Completes = "characters" | "threads" | "folders" | "models" | "workspace-files" | "messages" | "like-tags" | "dislike-tags" | "segments";
+export type Completes = "characters" | "threads" | "folders" | "models" | "favorite-models" | "setting-keys" | "setting-values" | "subagents" | "workspace-files" | "messages" | "like-tags" | "dislike-tags" | "segments";
 
 export type Check = (value: string) => string | undefined;
 
@@ -17,6 +17,7 @@ export interface OptionSpec extends Valued {
   readonly short?: string;
   readonly aliases?: readonly string[];
   readonly value?: string;
+  readonly missing?: string;
   readonly help: string;
   readonly env?: string;
   readonly default?: string;
@@ -82,6 +83,10 @@ export function asList(value: string | readonly string[] | true | undefined): re
 
 export function list(invocation: Given, name: string): readonly string[] {
   return asList(invocation.values.get(name));
+}
+
+export function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
+  return value === undefined ? {} : ({ [key]: value } as Record<K, V>);
 }
 
 export function subcommand(command: CommandSpec, name: string): CommandSpec | undefined {

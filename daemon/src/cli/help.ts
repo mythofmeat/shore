@@ -1,10 +1,10 @@
-import { argLabel } from "./parse.ts";
+import { argLabel, valueLabel } from "./parse.ts";
 import { HELP_OPTION, leafOf, optionsIn, subcommand, type CommandSpec, type OptionSpec, type Path } from "./spec.ts";
 import type { Env } from "./terminal.ts";
 
 export const COMMAND_GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Conversation", ["msg", "log"]],
-  ["Configuration", ["character", "thread"]],
+  ["Configuration", ["character", "thread", "model"]],
   ["Shell", ["completions"]],
   ["Signing in", ["sign-in", "devices"]],
 ];
@@ -29,7 +29,7 @@ function rows(entries: readonly Row[], width: number = Math.max(...entries.map((
 
 function optionRow(option: OptionSpec, env: Env): Row {
   const short = option.short === undefined ? "    " : `-${option.short}, `;
-  const value = option.value === undefined ? "" : ` <${option.value}>`;
+  const value = valueLabel(option);
   const choices = option.choices === undefined ? "" : ` [possible values: ${option.choices.join(", ")}]`;
   const named = option.env === undefined ? "" : ` [env: ${option.env}=${env[option.env] ?? ""}]`;
   const given = option.default === undefined ? "" : ` [default: ${option.default}]`;

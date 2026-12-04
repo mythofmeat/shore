@@ -8,8 +8,13 @@ export type Parsed =
 
 export type Shape = "usage" | "plain" | "misplaced";
 
+export function valueLabel(option: OptionSpec): string {
+  if (option.value === undefined) return "";
+  return option.missing === undefined ? ` <${option.value}>` : `[=<${option.value}>]`;
+}
+
 export function spelled(option: OptionSpec): string {
-  return `--${option.long}${option.value === undefined ? "" : ` <${option.value}>`}`;
+  return `--${option.long}${valueLabel(option)}`;
 }
 
 export function argLabel(arg: ArgSpec): string {
@@ -101,7 +106,7 @@ class Parser {
       this.values.set(option.long, true);
       return;
     }
-    const value = inline ?? this.#valueAfter(option);
+    const value = inline ?? option.missing ?? this.#valueAfter(option);
     checkValue(option, value, spelled(option));
     const before = this.values.get(option.long);
     this.values.set(option.long, option.repeats === true ? [...asList(before), value] : value);
