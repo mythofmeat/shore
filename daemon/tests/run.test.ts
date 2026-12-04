@@ -12,6 +12,7 @@ import type { Logger } from "../src/swp/handshake.ts";
 import { setTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
+import { asConversation } from "./support/storage.ts";
 
 const EXIT_AFTER_MS = 10_000;
 
@@ -270,7 +271,7 @@ describe("a daemon coming up", () => {
   test("seeds each character's activity from its history, and leaves one already seeded alone", { timeout: 60_000 }, async () => {
     const at = await place(["ada", "bo"]);
     const userAt = new Date(Date.now() - 3_600_000).toISOString();
-    const store = await MessageStore.load(join(resolveShoreDirs(at.env).data, "ada", "threads", "main", "active.jsonl"));
+    const store = await MessageStore.load(asConversation(join(resolveShoreDirs(at.env).data, "ada", "threads", "main", "active.jsonl")));
     await store.append({ msg_id: "m_1", role: "user", content: "hello", images: [], content_blocks: [{ type: "text", text: "hello" }], timestamp: userAt });
     const real = turnModule.ensureAndBackfillAutonomy;
     const seeding = spyOn(turnModule, "ensureAndBackfillAutonomy").mockImplementation(async (ctx, engine, character, config) => {

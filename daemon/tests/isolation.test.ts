@@ -23,7 +23,6 @@ import { shoreLog } from "../src/log.ts";
 import { stdioLaunch } from "../src/mcp/client.ts";
 import { loadPromptFileFromWorkspace } from "../src/memory/deferred_edits.ts";
 import { historyIndexPath, refreshHistoryIndex } from "../src/memory/history_index.ts";
-import { writeDurable } from "../src/storage/files.ts";
 import { imageCacheDir } from "../src/storage/image_cache.ts";
 import { closeProviderCaches } from "../src/storage/provider_cache.ts";
 import type { BashResult } from "../src/tools/bash.ts";
@@ -39,6 +38,8 @@ import { setTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { errorText } from "../src/tools/errors.ts";
+import { writeConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
 
 const ROOT = process.env["SHORE_ISOLATION_ROOT"] ?? "";
 const USER = process.env["SHORE_ISOLATION_USER"] ?? "";
@@ -638,7 +639,7 @@ async function seedCharacter(dirs: ShoreDirs, name: string): Promise<void> {
   const message: Message = {
     msg_id: `m_${name}`, role: "user", content: "hello", content_blocks: [{ type: "text", text: "hello" }], images: [], timestamp: "2026-09-01T00:00:00Z",
   };
-  writeDurable(join(data, "threads", "main", "active.jsonl"), `${JSON.stringify(message)}\n`);
+  writeConversation(asConversation(join(data, "threads", "main", "active.jsonl")), `${JSON.stringify(message)}\n`);
   const history = HistoryStore.open(join(dirs.data, "shore.db"));
   history.putSegment(name, 0, { file: "segment-0.jsonl", compacted_at: "2026-09-01T00:00:00Z" }, [message]);
   history.close();

@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { archivedRangeIsCurrent, archiveSplitIndex, canArchiveTurns, conversationView, countTurns, openArchivalCommit, readLiveSource } from "../src/memory/compaction/plan.ts";
 import type { Message } from "../src/engine/types.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { jsonlOf, planMessage, planOf } from "./support/archival_plan.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const lit = planMessage("user", "is the lamp lit");
 const yes = planMessage("assistant", "it is");
@@ -92,7 +92,7 @@ describe("reading the conversation as it now is", () => {
     await mkdir(data, { recursive: true });
     initializeDatabase(data);
     expect(await readLiveSource(data, "ada", "main", "as planned\n")).toBe("as planned\n");
-    writeDurable(threadFile(data, "ada", "main", "active.jsonl"), "as it is\n");
+    writeConversation(conversationOf(data, "ada", "main"), "as it is\n");
     expect(await readLiveSource(data, "ada", "main", "as planned\n")).toBe("as it is\n");
     const broken = testTmp(`archival-plan-${crypto.randomUUID()}`);
     await mkdir(broken, { recursive: true });

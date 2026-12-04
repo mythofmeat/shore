@@ -1,5 +1,5 @@
 import { isValidThreadId, readThreadsIndex } from "../engine/threads.ts";
-import { readDurable, threadFile } from "../storage/files.ts";
+import { conversationOf, readConversation } from "../storage/conversations.ts";
 import { join } from "node:path";
 
 import { MAIN_THREAD, archiveKey } from "../config/dirs.ts";
@@ -176,12 +176,7 @@ async function findMessages(dataDir: string, character: string, value: unknown):
 }
 
 function activeMessageIds(dataDir: string, character: string, thread: string): string[] {
-  let raw: string;
-  try {
-    raw = readDurable(threadFile(dataDir, character, thread, "active.jsonl"));
-  } catch {
-    return [];
-  }
+  const raw = readConversation(conversationOf(dataDir, character, thread)) ?? "";
   return raw.split("\n").map(messageIdOf).filter((id) => id !== undefined);
 }
 

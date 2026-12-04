@@ -1,4 +1,3 @@
-import { readDurable, writeDurable } from "../src/storage/files.ts";
 import { withStorage } from "../src/storage/store.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -13,6 +12,8 @@ import type { Message, MessageAlternative } from "../src/engine/types.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { readConversation, writeConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
 
 describe("deleting a tool loop leaves nothing the API will reject", () => {
   function msg(msg_id: string, role: Message["role"], blocks: Message["content_blocks"]): Message {
@@ -40,7 +41,7 @@ describe("deleting a tool loop leaves nothing the API will reject", () => {
     const root = await mkdtemp(testTmp("shore-orphan-"));
     const characterDir = join(root, "TestChar");
     await mkdir(join(characterDir, "threads", "main"), { recursive: true });
-    writeDurable(join(characterDir, "threads", "main", "active.jsonl"), messages.map((m) => JSON.stringify(m)).join("\n") + "\n");
+    writeConversation(asConversation(join(characterDir, "threads", "main", "active.jsonl")), messages.map((m) => JSON.stringify(m)).join("\n") + "\n");
     return await ConversationEngine.load("TestChar", root, () => {});
   }
 
@@ -151,12 +152,12 @@ describe("deleting a tool loop leaves nothing the API will reject", () => {
       const root = await mkdtemp(testTmp("shore-readonly-"));
       const characterDir = join(root, "TestChar");
       await mkdir(join(characterDir, "threads", "main"), { recursive: true });
-      writeDurable(join(characterDir, "threads", "main", "active.jsonl"), [msg("m_1", "user", [{ type: "text", text: "go" }]), msg("m_2", "user", [{ type: "text", text: "stay" }])]
+      writeConversation(asConversation(join(characterDir, "threads", "main", "active.jsonl")), [msg("m_1", "user", [{ type: "text", text: "go" }]), msg("m_2", "user", [{ type: "text", text: "stay" }])]
           .map((m) => JSON.stringify(m))
           .join("\n") + "\n");
       const engine = await ConversationEngine.load("TestChar", root, () => {});
 
-      withStorage(root, (db) => db.run("CREATE TRIGGER refuse_state BEFORE INSERT ON state_files BEGIN SELECT RAISE(ABORT, 'simulated disk failure'); END"));
+      withStorage(root, (db) => db.run("CREATE TRIGGER refuse_state BEFORE INSERT ON conversations BEGIN SELECT RAISE(ABORT, 'simulated disk failure'); END"));
       let thrown: unknown;
       try {
         await deleteMessages(engine, { refs: ["m_1"] });
@@ -211,7 +212,7 @@ async function conversation(stored: Message[], appended: Message[] = [], thread 
   const data = await mkdtemp(testTmp("shore-commands-"));
   const dir = join(data, "ada", "threads", thread);
   await mkdir(dir, { recursive: true });
-  if (stored.length > 0) writeDurable(join(dir, "active.jsonl"), stored.map((m) => JSON.stringify(m)).join("\n") + "\n");
+  if (stored.length > 0) writeConversation(asConversation(join(dir, "active.jsonl")), stored.map((m) => JSON.stringify(m)).join("\n") + "\n");
   const engine = await ConversationEngine.load("ada", data, undefined, thread);
   for (const message of appended) await engine.appendMessage(message);
   return { engine, data };
@@ -333,7 +334,7 @@ describe("reading the history", () => {
   test("an archived segment is shown when asked for by number, and one that isn't there is refused", async () => {
     const { engine, data } = await conversation(talk());
     const threadDir = join(data, "ada", "threads", "main");
-    await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, readDurable(join(threadDir, "active.jsonl")));
+    await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, (readConversation(asConversation(join(threadDir, "active.jsonl"))) ?? ""));
     await engine.reload();
     await engine.appendMessage(said("m_u3", "user", "third"));
 
@@ -358,7 +359,7 @@ describe("reading the history", () => {
     await writeFile(picture, "lamp bytes");
     const threadDir = join(data, "ada", "threads", "main");
     await engine.appendMessage(said("m_u1", "user", "look", { images: [{ path: picture }] }));
-    await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, readDurable(join(threadDir, "active.jsonl")));
+    await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, (readConversation(asConversation(join(threadDir, "active.jsonl"))) ?? ""));
     await engine.reload();
     await engine.appendMessage(said("m_u2", "user", "again", { images: [{ path: picture }] }));
 
@@ -529,7 +530,7 @@ describe("switching a reply's alternate", () => {
 
   test("a switch the store refuses to write is reported", async () => {
     const { engine, data } = await conversation(latest(1));
-    withStorage(data, (db) => db.run("CREATE TRIGGER refuse_state BEFORE INSERT ON state_files BEGIN SELECT RAISE(ABORT, 'simulated disk failure'); END"));
+    withStorage(data, (db) => db.run("CREATE TRIGGER refuse_state BEFORE INSERT ON conversations BEGIN SELECT RAISE(ABORT, 'simulated disk failure'); END"));
     const why = await refused(() => alt(engine, { index: 0 }));
     withStorage(data, (db) => db.run("DROP TRIGGER refuse_state"));
 
@@ -590,7 +591,7 @@ describe("adding a system note", () => {
 
   test("a system note the store refuses to write is reported", async () => {
     const { engine, data } = await conversation(talk());
-    withStorage(data, (db) => db.run("CREATE TRIGGER refuse_line BEFORE INSERT ON state_lines BEGIN SELECT RAISE(ABORT, 'simulated disk failure'); END"));
+    withStorage(data, (db) => db.run("CREATE TRIGGER refuse_line BEFORE INSERT ON conversation_lines BEGIN SELECT RAISE(ABORT, 'simulated disk failure'); END"));
     const why = await refused(() => injectSystem(engine, { text: "be brief" }));
     withStorage(data, (db) => db.run("DROP TRIGGER refuse_line"));
 

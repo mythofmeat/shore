@@ -8,7 +8,6 @@ import { config, configReload, configSchemaCommand, schemaOf, tools, type Config
 import { ALL_TOOLS } from "../src/tools/registry.ts";
 import { ensureActivePromptSnapshot, loadActivePromptFile } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { writeDurable } from "../src/storage/files.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { listModels, modelInfo, modelSettings, resetModel, setModelSetting, switchModel } from "../src/commands/models.ts";
@@ -21,6 +20,8 @@ import type { ModelSettingsDetail } from "../src/protocol/ModelSettingsDetail.ts
 import { testTmp } from "./support/tmp.ts";
 import { restoreTestEnv, unsetTestEnv } from "./support/env.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
+import { writeConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
 
 interface World {
   root: string;
@@ -716,7 +717,7 @@ describe("reloading the config", () => {
     expect([world.ctx.config.app.chat.model, world.calls]).toEqual(["anthropic:second", ["adoptGlobalConfig", "reloadRuntimeConfig"]]);
 
     const refreshing = await reloadable("ada");
-    writeDurable(join(refreshing.data, "threads", "main", "active.jsonl"), `${JSON.stringify({ msg_id: "m1", role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: "2026-11-22T00:00:00Z" })}\n`);
+    writeConversation(asConversation(join(refreshing.data, "threads", "main", "active.jsonl")), `${JSON.stringify({ msg_id: "m1", role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: "2026-11-22T00:00:00Z" })}\n`);
     expect(await configReload(refreshing.ctx, { apply: true, refresh_prompts: true })).toMatchObject({ applied: true, changed_prompt_files: ["SOUL.md"], prompts_refreshed: true });
     expect(refreshing.calls).toEqual(["notifyPromptSnapshotRefreshed:ada", "adoptGlobalConfig", "reloadRuntimeConfig"]);
     expect(await loadActivePromptFile(refreshing.data, "SOUL.md")).toBe("Ada, second.");
@@ -736,7 +737,7 @@ describe("reloading the config", () => {
     expect(nobody.calls).toEqual([]);
 
     const failing = await reloadable("ada");
-    writeDurable(join(failing.data, "threads", "main", "active.jsonl"), `${JSON.stringify({ msg_id: "m1", role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: "2026-11-22T00:00:00Z" })}\n`);
+    writeConversation(asConversation(join(failing.data, "threads", "main", "active.jsonl")), `${JSON.stringify({ msg_id: "m1", role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: "2026-11-22T00:00:00Z" })}\n`);
     await rm(join(failing.workspace, "SOUL.md"));
     await mkdir(join(failing.workspace, "SOUL.md"));
     expect(await outcomeOf(configReload(failing.ctx, { apply: true, refresh_prompts: true }))).toThrow("Failed to refresh active prompt snapshot: ");

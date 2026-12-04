@@ -15,9 +15,7 @@ import { bookPathIn, readBook, sessionKey, SESSION_BOOK_VERSION, writeBook, type
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { type LoadedConfig } from "../src/config/loader.ts";
-import { appendDurableLine, deleteThreadState, initializeDurableLines, readDurable, replaceDurableSuffix, updateDurableLine, writeDurable } from "../src/storage/files.ts";
 import { closeStorageConnections, pack, withStorage } from "../src/storage/store.ts";
-import * as files from "../src/storage/files.ts";
 import { mkdir, rm } from "node:fs/promises";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { FORK_MARKER_FILE, forkThread, recoverForks, selectForkContext } from "../src/engine/fork.ts";
@@ -29,6 +27,9 @@ import { type ContentBlock, type Message } from "../src/engine/types.ts";
 import { testTmp } from "./support/tmp.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
+import { appendConversationLine, forgetThreadState, readConversation, replaceConversationSuffix, startConversation, updateConversationLine, writeConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
+import * as conversations from "../src/storage/conversations.ts";
 
 describe("pinned file paths", () => {
   test("lose empty and dot parts, and one that names nothing is refused", () => {
@@ -335,13 +336,13 @@ async function seed(root: string, character: string, thread: string, messages: M
   await ensureThreads(root, character, NOW);
   if (thread !== "main") await createThread(root, character, thread, NOW);
   const path = join(root, character, "threads", thread, "active.jsonl");
-  const store = await MessageStore.load(path);
+  const store = await MessageStore.load(asConversation(path));
   for (const msg of messages) await store.append(msg);
   return path;
 }
 
 async function readMessages(path: string): Promise<Message[]> {
-  const store = await MessageStore.load(path);
+  const store = await MessageStore.load(asConversation(path));
   return [...store.messages()];
 }
 
@@ -400,7 +401,7 @@ describe("forking a thread", () => {
     const result = await forkThread(root, "ada", "main", "spin", { now: () => NOW });
     expect(result.fork.turn_count).toBe(1);
 
-    const parent = await MessageStore.load(path);
+    const parent = await MessageStore.load(asConversation(path));
     await parent.edit("u1", "rewritten");
     await parent.append(user("u2", "later"));
 
@@ -413,7 +414,7 @@ describe("forking a thread", () => {
     await seed(root, "ada", "main", [user("u1", "first")]);
     const squatter = join(root, "ada", "threads", "spin");
     await mkdir(squatter, { recursive: true });
-    writeDurable(join(squatter, "active.jsonl"), "keep me\n");
+    writeConversation(asConversation(join(squatter, "active.jsonl")), "keep me\n");
 
     expect(await outcomeOf(forkThread(root, "ada", "main", "spin", { now: () => NOW }))).toThrow(
       /already holds data/,
@@ -515,31 +516,31 @@ describe("thread activity", () => {
       const activity = () => threadActivityNow(data, "ada", "side");
       expect(activity().turns).toBe(0);
 
-      writeDurable(file, asked("2026-10-01T10:00:00.000Z") + reply("2026-10-01T10:01:00.000Z"));
+      writeConversation(asConversation(file), asked("2026-10-01T10:00:00.000Z") + reply("2026-10-01T10:01:00.000Z"));
       expect(activity()).toMatchObject({ turns: 1, last_active: "2026-10-01T10:01:00.000Z", last_user: "2026-10-01T10:00:00.000Z" });
 
-      initializeDurableLines(file, () => readDurable(file));
-      appendDurableLine(file, asked("2026-10-01T11:00:00.000Z"));
+      startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
+      appendConversationLine(asConversation(file), asked("2026-10-01T11:00:00.000Z"));
       expect(activity()).toMatchObject({ turns: 2, last_active: "2026-10-01T11:00:00.000Z", last_user: "2026-10-01T11:00:00.000Z" });
 
       markThreadRead(data, "ada", "side", Date.parse("2026-10-01T11:00:00.000Z"));
-      appendDurableLine(file, reply("2026-10-01T11:01:00.000Z"));
-      appendDurableLine(file, reply("2026-10-01T11:02:00.000Z"));
+      appendConversationLine(asConversation(file), reply("2026-10-01T11:01:00.000Z"));
+      appendConversationLine(asConversation(file), reply("2026-10-01T11:02:00.000Z"));
       expect(activity()).toMatchObject({ turns: 2, last_active: "2026-10-01T11:02:00.000Z", unread: 2 });
 
       markThreadRead(data, "ada", "side", Date.parse("2026-10-01T11:01:00.000Z"));
       expect(activity().unread).toBe(1);
 
-      replaceDurableSuffix(file, 4, [reply("2026-10-01T11:03:00.000Z", "a different reply that is longer than the last one")]);
+      replaceConversationSuffix(asConversation(file), 4, [reply("2026-10-01T11:03:00.000Z", "a different reply that is longer than the last one")]);
       expect(activity()).toMatchObject({ turns: 2, last_active: "2026-10-01T11:03:00.000Z", unread: 1 });
 
-      updateDurableLine(file, 0, asked("2026-10-01T09:00:00.000Z", "an edit changes the first line and its length"));
+      updateConversationLine(asConversation(file), 0, asked("2026-10-01T09:00:00.000Z", "an edit changes the first line and its length"));
       expect(activity()).toMatchObject({ turns: 2, last_active: "2026-10-01T11:03:00.000Z" });
 
-      writeDurable(file, asked("2026-10-02T10:00:00.000Z"));
+      writeConversation(asConversation(file), asked("2026-10-02T10:00:00.000Z"));
       expect(activity()).toMatchObject({ turns: 1, last_active: "2026-10-02T10:00:00.000Z", unread: 0 });
 
-      writeDurable(file, "");
+      writeConversation(asConversation(file), "");
       expect(activity().turns).toBe(0);
     });
   });
@@ -579,16 +580,16 @@ describe("thread activity", () => {
 
   test("reading a thread's activity again reads nothing when nothing changed, and only the new lines after an append", async () => {
     await scanned(async (data, file) => {
-      writeDurable(file, asked("2026-10-01T10:00:00.000Z"));
-      initializeDurableLines(file, () => readDurable(file));
+      writeConversation(asConversation(file), asked("2026-10-01T10:00:00.000Z"));
+      startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
       expect(threadActivityNow(data, "ada", "side").turns).toBe(1);
-      const whole = spyOn(files, "readDurable");
-      const after = spyOn(files, "durableLinesAfter");
+      const whole = spyOn(conversations, "readConversation");
+      const after = spyOn(conversations, "conversationLinesAfter");
       try {
-        const thread = () => whole.mock.calls.filter(([path]) => typeof path !== "string" && path.key.endsWith("active.jsonl"));
+        const thread = () => whole.mock.calls.filter(([conversation]) => conversation.thread === "side");
         expect(threadActivityNow(data, "ada", "side").turns).toBe(1);
         expect([thread().length, after.mock.calls.length], "nothing changed").toEqual([0, 0]);
-        appendDurableLine(file, asked("2026-10-01T11:00:00.000Z"));
+        appendConversationLine(asConversation(file), asked("2026-10-01T11:00:00.000Z"));
         expect(threadActivityNow(data, "ada", "side").turns).toBe(2);
         expect(threadActivityNow(data, "ada", "side").turns).toBe(2);
         expect(thread(), "an append doesn't read the thread again").toEqual([]);
@@ -606,24 +607,24 @@ describe("thread activity", () => {
       const said = (minute: string) => reply(`2026-10-01T11:${minute}:00.000Z`).replace(/"msg_id":"[^"]+"/, '"msg_id":"m1"');
       expect(new Set(["01", "04", "05", "07", "08"].map((minute) => pack(said(minute)).length)).size, "every version packs to the same size").toBe(1);
 
-      writeDurable(file, said("01"));
+      writeConversation(asConversation(file), said("01"));
       expect(activity().last_active).toBe("2026-10-01T11:01:00.000Z");
-      deleteThreadState(data, "ada", "side");
-      writeDurable(file, said("04"));
+      forgetThreadState(data, "ada", "side");
+      writeConversation(asConversation(file), said("04"));
       expect(activity().last_active).toBe("2026-10-01T11:04:00.000Z");
-      writeDurable(file, said("05"));
+      writeConversation(asConversation(file), said("05"));
       expect(activity().last_active).toBe("2026-10-01T11:05:00.000Z");
 
-      initializeDurableLines(file, () => readDurable(file));
+      startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
       expect(activity().last_active).toBe("2026-10-01T11:05:00.000Z");
-      updateDurableLine(file, 0, said("07"));
+      updateConversationLine(asConversation(file), 0, said("07"));
       expect(activity().last_active).toBe("2026-10-01T11:07:00.000Z");
-      replaceDurableSuffix(file, 0, [said("08")]);
+      replaceConversationSuffix(asConversation(file), 0, [said("08")]);
       expect(activity().last_active).toBe("2026-10-01T11:08:00.000Z");
-      appendDurableLine(file, said("09"));
+      appendConversationLine(asConversation(file), said("09"));
       expect(activity().last_active).toBe("2026-10-01T11:09:00.000Z");
 
-      deleteThreadState(data, "ada", "side");
+      forgetThreadState(data, "ada", "side");
       expect(activity()).toEqual({ turns: 0, user_turns: 0, unread: 0 });
       withStorage(data, (db) => expect(db.query("SELECT count(*) AS n FROM state_revisions").get(), "a deleted file leaves no revision behind").toEqual({ n: 0 }));
     });
@@ -640,15 +641,15 @@ describe("thread activity", () => {
 
       const woke = line({ role: "user", origin: "autonomous", timestamp: "2026-10-01T10:02:00.000Z", content_blocks: [{ type: "text", text: "a wake" }] });
       const active = asked("2026-10-01T10:00:00.000Z") + reply("2026-10-01T10:01:00.000Z") + woke + reply("2026-10-01T10:03:00.000Z");
-      writeDurable(file, active);
+      writeConversation(asConversation(file), active);
       await archiveAndRetain(threadDataDir(data, "ada", "side"), { dbPath: join(data, HISTORY_DB_FILE), archiveKey: archiveKey("ada", "side") }, 0, active);
-      expect(readDurable(file)).toBe("");
+      expect(readConversation(asConversation(file))).toBe("");
       expect(activity()).toMatchObject({ turns: 0, last_active: "2026-10-01T10:03:00.000Z", last_user: "2026-10-01T10:00:00.000Z" });
 
-      writeDurable(file, reply("2026-10-01T11:00:00.000Z"));
+      writeConversation(asConversation(file), reply("2026-10-01T11:00:00.000Z"));
       expect(activity()).toMatchObject({ turns: 0, last_active: "2026-10-01T11:00:00.000Z", last_user: "2026-10-01T10:00:00.000Z" });
 
-      writeDurable(file, asked("2026-10-01T12:00:00.000Z"));
+      writeConversation(asConversation(file), asked("2026-10-01T12:00:00.000Z"));
       expect(activity()).toMatchObject({ turns: 1, last_active: "2026-10-01T12:00:00.000Z", last_user: "2026-10-01T12:00:00.000Z" });
     });
   });
@@ -663,10 +664,10 @@ describe("thread activity", () => {
   test("a reply is one unread message however many tool rounds it speaks across, and unread again when it goes on after being read", async () => {
     await scanned(async (data, file) => {
       const unread = () => threadActivityNow(data, "ada", "side").unread;
-      writeDurable(file, reply(at(1), "you're back"));
+      writeConversation(asConversation(file), reply(at(1), "you're back"));
       markThreadRead(data, "ada", "side", Date.parse(at(0)));
       expect(unread(), "the character can speak first").toBe(1);
-      writeDurable(file, "null\n" + asked(at(0)) + call(at(1), "c1", "let me look") + result(at(2), "c1") + call(at(3), "c2", "one more place") + result(at(4), "c2") + reply(at(5), "found it"));
+      writeConversation(asConversation(file), "null\n" + asked(at(0)) + call(at(1), "c1", "let me look") + result(at(2), "c1") + call(at(3), "c2", "one more place") + result(at(4), "c2") + reply(at(5), "found it"));
       markThreadRead(data, "ada", "side", Date.parse(at(0)));
       expect(unread()).toBe(1);
       markThreadRead(data, "ada", "side", Date.parse(at(3)));
@@ -674,10 +675,10 @@ describe("thread activity", () => {
       markThreadRead(data, "ada", "side", Date.parse(at(5)));
       expect(unread()).toBe(0);
 
-      initializeDurableLines(file, () => readDurable(file));
-      appendDurableLine(file, reply(at(6), "and another thing"));
-      appendDurableLine(file, line({ role: "assistant", timestamp: at(7), content: "a line from before content blocks" }));
-      appendDurableLine(file, reply(at(8), "one more"));
+      startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
+      appendConversationLine(asConversation(file), reply(at(6), "and another thing"));
+      appendConversationLine(asConversation(file), line({ role: "assistant", timestamp: at(7), content: "a line from before content blocks" }));
+      appendConversationLine(asConversation(file), reply(at(8), "one more"));
       expect(unread()).toBe(2);
     });
   });
@@ -686,9 +687,9 @@ describe("thread activity", () => {
     await scanned(async (data, file) => {
       const unread = () => threadActivityNow(data, "ada", "side").unread;
       markThreadRead(data, "ada", "side", Date.parse(at(0)));
-      writeDurable(file, asked(at(0)) + reply(at(1), "here") + "7\n\n  \nnot json\n");
+      writeConversation(asConversation(file), asked(at(0)) + reply(at(1), "here") + "7\n\n  \nnot json\n");
       expect(unread()).toBe(1);
-      writeDurable(file, asked(at(2)) + line({ role: "assistant", timestamp: at(3), content_blocks: [{ type: "tool_result", tool_use_id: "c1", content: "found" }] }));
+      writeConversation(asConversation(file), asked(at(2)) + line({ role: "assistant", timestamp: at(3), content_blocks: [{ type: "tool_result", tool_use_id: "c1", content: "found" }] }));
       expect(unread()).toBe(0);
     });
   });

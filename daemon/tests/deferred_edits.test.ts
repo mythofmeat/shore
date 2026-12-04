@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { activeJsonlIn, threadDirIn } from "../src/config/dirs.ts";
+import { threadDirIn } from "../src/config/dirs.ts";
 import {
   applyDeferredEdits,
   changedPromptFiles,
@@ -14,11 +14,11 @@ import {
   resetActivePromptSnapshotIfEmpty,
 } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { writeDurable } from "../src/storage/files.ts";
 import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/storage.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationIn, writeConversation } from "../src/storage/conversations.ts";
 
 async function character(): Promise<{ dir: string; workspace: string }> {
   const root = testTmp(`deferred-edits-${crypto.randomUUID()}`);
@@ -100,10 +100,10 @@ describe("a conversation's prompt snapshot", () => {
     const conversation = threadDirIn(dir, "main");
     await ensureActivePromptSnapshot(dir, listed);
     await queueDeferredEdit(dir, "SOUL.md");
-    writeDurable(activeJsonlIn(conversation), "{}\n");
+    writeConversation(conversationIn(conversation), "{}\n");
     expect(await resetActivePromptSnapshotIfEmpty(dir, conversation)).toBe(false);
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual(["Ada.", ["SOUL.md"]]);
-    writeDurable(activeJsonlIn(conversation), " \n");
+    writeConversation(conversationIn(conversation), " \n");
     expect(await resetActivePromptSnapshotIfEmpty(dir, conversation)).toBe(true);
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual([undefined, []]);
 
@@ -120,7 +120,7 @@ describe("a conversation's prompt snapshot", () => {
     await queueDeferredEdit(dir, "SOUL.md", "main");
     await applyDeferredEdits(dir, listed, "main");
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual([undefined, []]);
-    writeDurable(activeJsonlIn(threadDirIn(dir, "main")), "{}\n");
+    writeConversation(conversationIn(threadDirIn(dir, "main")), "{}\n");
     await queueDeferredEdit(dir, "SOUL.md", "main");
     await applyDeferredEdits(dir, listed, "main");
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual(["Ada.", []]);

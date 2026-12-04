@@ -1,4 +1,4 @@
-import { threadFile } from "../../storage/files.ts";
+import { conversationOf } from "../../storage/conversations.ts";
 import { shoreLog } from "../../log.ts";
 
 
@@ -23,7 +23,7 @@ export async function loadMessagesForCompaction(
   thread: string,
 ): Promise<LoadedConversation> {
   const conversationDir = threadDataDir(dataDir, character, thread);
-  const { store, raw } = await MessageStore.loadWithRaw(threadFile(dataDir, character, thread, "active.jsonl"));
+  const { store, raw } = await MessageStore.loadWithRaw(conversationOf(dataDir, character, thread));
   return {
     store,
     conversationDir,

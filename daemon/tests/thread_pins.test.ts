@@ -22,7 +22,6 @@ import { systemToText } from "../src/llm/types.ts";
 import { applyDeferredEdits, changedPromptFiles } from "../src/memory/deferred_edits.ts";
 import { exportUnifiedDatabase, importUnifiedDatabase } from "../src/storage/archive.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { shoreLog } from "../src/log.ts";
 import { databasePath, readCharacterState, readState, writeCharacterState, writeState } from "../src/storage/store.ts";
 import { readDocument } from "../src/storage/documents.ts";
@@ -33,6 +32,7 @@ import { testTmp } from "./support/tmp.ts";
 import { required } from "../src/util/required.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-11-21T10:00:00Z";
 
@@ -83,7 +83,7 @@ async function setup(options: { files?: Record<string, string>; tools?: string[]
     regen: false,
     mcpRegistry: { toolDefsFiltered: () => [] },
   })).request.system);
-  const talking = (thread = "story") => { writeDurable(threadFile(dirs.data, "frank", thread, "active.jsonl"), serializeMessages(messages)); };
+  const talking = (thread = "story") => { writeConversation(conversationOf(dirs.data, "frank", thread), serializeMessages(messages)); };
   const refresh = async (thread = "story") => { await applyDeferredEdits(characterDataDir(dirs.data, "frank"), characterWorkspace(config, "frank"), thread); };
   return { config, dirs, workspace, system, talking, refresh };
 }

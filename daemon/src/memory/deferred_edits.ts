@@ -1,10 +1,9 @@
-import { readDurable } from "../storage/files.ts";
+import { conversationIn, readConversation } from "../storage/conversations.ts";
 import { characterScope, pack, unpack, withStorage } from "../storage/store.ts";
 import { join } from "node:path";
 
 import {
   MAIN_THREAD,
-  activeJsonlIn,
   threadDirIn,
 } from "../config/dirs.ts";
 import { homeThreadIn, pinnedCommand, readThreadsIndexIn, threadRecord } from "../engine/threads.ts";
@@ -297,9 +296,9 @@ export async function resetActivePromptSnapshot(characterDataDir: string, thread
 
 async function conversationHasMessages(conversationDir: string): Promise<boolean> {
   try {
-    return (readDurable(activeJsonlIn(conversationDir))).trim() !== "";
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+    return (readConversation(conversationIn(conversationDir)) ?? "").trim() !== "";
+  } catch {
+    return true;
   }
 }
 

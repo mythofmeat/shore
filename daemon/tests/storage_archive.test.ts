@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { CallStore, capturesPath, ZERO_USAGE } from "../src/call_store.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { closeStorageConnections, databasePath, insertEvent, pack, withStorage } from "../src/storage/store.ts";
-import { appendDurableLine, readDurable, writeDurable } from "../src/storage/files.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -19,6 +18,7 @@ import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/stora
 import { retireSession } from "../src/llm/providers/agent_session_retention.ts";
 import { bookPathIn, readBook, SESSION_BOOK_VERSION, sessionKey, writeBook } from "../src/llm/providers/agent_sessions.ts";
 import { nativeHistoryStore } from "../src/llm/providers/claude_agent_history.ts";
+import { appendConversationLine, conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 
 function dirs() {
   const root = mkdtempSync(join(tmpdir(), "shore-storage-"));
@@ -85,8 +85,8 @@ describe("one character's slice of the database", () => {
     ledger.record({ ...call, character, usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 }, finish_reason: "end_turn", thinking_enabled: false });
     ledger.beginAttempt({ ...call, character });
     ledger.close();
-    writeDurable(join(data, character, "notes.json"), `{"for":"${character}"}`);
-    appendDurableLine(join(data, character, "log.jsonl"), `{"line":"${character}"}`);
+    writeConversation(conversationOf(data, character, "main"), `{"for":"${character}"}`);
+    appendConversationLine(conversationOf(data, character, "side"), `{"line":"${character}"}`);
     withStorage(data, (db) => {
       insertEvent(db, { character, kind: "test", timestamp: NOW, content: `event for ${character}` });
     });
@@ -140,8 +140,8 @@ describe("one character's slice of the database", () => {
     expect(rows(archive, "SELECT count(*) FROM history_blobs")).toEqual([2]);
     expect(rows(archive, "SELECT character FROM calls")).toEqual(["ada"]);
     expect(rows(archive, "SELECT character, status FROM call_attempts")).toEqual([["ada", "pending"]]);
-    expect(rows(archive, "SELECT DISTINCT character FROM state_files")).toEqual(["ada"]);
-    expect(rows(archive, "SELECT count(*) FROM state_lines")).toEqual([1]);
+    expect(rows(archive, "SELECT DISTINCT character FROM conversations")).toEqual(["ada"]);
+    expect(rows(archive, "SELECT count(*) FROM conversation_lines")).toEqual([2]);
     expect(rows(archive, "SELECT character FROM events")).toEqual(["ada"]);
     expect(rows(archive, "SELECT count(*) FROM pricing_catalog_checks")).toEqual([0]);
   });
@@ -160,7 +160,7 @@ describe("one character's slice of the database", () => {
     const fresh = dirs();
     const empty = join(fresh.root, "empty.db");
     exportUnifiedDatabase(databasePath(fresh.data), "ada", empty);
-    expect(rows(empty, "SELECT count(*) FROM state_files")).toEqual([0]);
+    expect(rows(empty, "SELECT count(*) FROM conversations")).toEqual([0]);
     const ledgerOnly = dirs();
     Ledger.create(databasePath(ledgerOnly.data)).close();
     const archive = join(ledgerOnly.root, "ledger-only.db");
@@ -199,7 +199,7 @@ describe("one character's slice of the database", () => {
     expect(() => importUnifiedDatabase(databasePath(withHistory.data), archive, "ada")).toThrow("history already exists for ada");
     const withState = dirs();
     initializeDatabase(withState.data);
-    writeDurable(join(withState.data, "ada", "left-behind.json"), "{}");
+    writeConversation(conversationOf(withState.data, "ada", "left"), "{}");
     expect(() => importUnifiedDatabase(databasePath(withState.data), archive, "ada")).toThrow("stored data already exists for ada");
   });
 
@@ -231,17 +231,17 @@ describe("one character's slice of the database", () => {
     const before = openHandles(target.root, source.root);
     importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data);
     expect([before, openHandles(target.root, source.root)]).toEqual([0, 0]);
-    expect(readDurable(join(target.data, "ada", "log.jsonl"))).toBe('{"line":"ada"}');
+    expect(readConversation(conversationOf(target.data, "ada", "side"))).toBe('{"line":"ada"}');
     expect(rows(databasePath(target.data), "SELECT character, status FROM call_attempts ORDER BY character")).toEqual([["ada", "pending"], ["bea", "pending"]]);
     const moved = dirs();
     initializeDatabase(moved.data);
     const pointing = join(moved.root, "pointing.db");
     copyFileSync(archive, pointing);
     const db = new Database(pointing);
-    db.query("UPDATE state_files SET content = ?1 WHERE path LIKE '%notes.json'").run(pack(JSON.stringify({ picture: `${source.data}/media/ada/a.png` })));
+    db.query("UPDATE conversation_lines SET content = ?1 WHERE thread = 'main'").run(pack(JSON.stringify({ picture: `${source.data}/media/ada/a.png` })));
     db.close();
     importUnifiedDatabase(databasePath(moved.data), pointing, "ada", source.data);
-    expect(readDurable(join(moved.data, "ada", "notes.json"))).toBe(JSON.stringify({ picture: `${source.data}/media/ada/a.png` }));
+    expect(readConversation(conversationOf(moved.data, "ada", "main"))).toBe(JSON.stringify({ picture: `${source.data}/media/ada/a.png` }));
   });
 
   test("an import keeps the attempts already in flight pending, leaves media paths alone when it isn't told where they move to, and lets go of the database", () => {
@@ -250,11 +250,11 @@ describe("one character's slice of the database", () => {
     initializeDatabase(target.data);
     seed(target.data, "bea");
     const db = new Database(archive);
-    db.query("UPDATE state_files SET content = ?1 WHERE path LIKE '%notes.json'").run(pack(JSON.stringify({ picture: `${source.data}/media/ada/a.png` })));
+    db.query("UPDATE conversation_lines SET content = ?1 WHERE thread = 'main'").run(pack(JSON.stringify({ picture: `${source.data}/media/ada/a.png` })));
     db.close();
     importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data);
     expect(rows(databasePath(target.data), "SELECT character, status FROM call_attempts ORDER BY character")).toEqual([["ada", "pending"], ["bea", "pending"]]);
-    expect(readDurable(join(target.data, "ada", "notes.json"))).toBe(JSON.stringify({ picture: `${source.data}/media/ada/a.png` }));
+    expect(readConversation(conversationOf(target.data, "ada", "main"))).toBe(JSON.stringify({ picture: `${source.data}/media/ada/a.png` }));
     closeStorageConnections();
     expect(takenAlone(databasePath(target.data))).toBe("delete");
   });
@@ -320,7 +320,7 @@ describe("one character's slice of the database", () => {
     importUnifiedDatabase(databasePath(target.data), old, "ada");
 
     expect(rows(databasePath(target.data), "SELECT name FROM sqlite_master WHERE name GLOB 'capture_*'")).toEqual([]);
-    expect(readDurable(join(target.data, "ada", "notes.json"))).toBe('{"for":"ada"}');
+    expect(readConversation(conversationOf(target.data, "ada", "main"))).toBe('{"for":"ada"}');
   });
 
   test("an import keeps the archive's history revision, or the destination's when it already counts a higher one for the character", () => {
@@ -362,13 +362,13 @@ describe("one character's slice of the database", () => {
 
   test("an import moves media paths in a character's lines between the two folders, leaving lines without them alone", () => {
     const { source, archive } = exported("lines");
-    const pointing = edited(archive, "pointing-lines", "UPDATE state_lines SET content = ?1 WHERE path LIKE '%log.jsonl'", pack(JSON.stringify({ picture: `${source.data}/media/ada/a.png` })));
+    const pointing = edited(archive, "pointing-lines", "UPDATE conversation_lines SET content = ?1 WHERE thread = 'side'", pack(JSON.stringify({ picture: `${source.data}/media/ada/a.png` })));
     const target = importer();
 
     importUnifiedDatabase(databasePath(target.data), pointing, "ada", source.data, target.data);
 
-    expect(readDurable(join(target.data, "ada", "log.jsonl"))).toBe(JSON.stringify({ picture: `${target.data}/media/ada/a.png` }));
-    expect(readDurable(join(target.data, "ada", "notes.json"))).toBe('{"for":"ada"}');
+    expect(readConversation(conversationOf(target.data, "ada", "side"))).toBe(JSON.stringify({ picture: `${target.data}/media/ada/a.png` }));
+    expect(readConversation(conversationOf(target.data, "ada", "main"))).toBe('{"for":"ada"}');
   });
 
   test("removing a character takes its rows, alternatives, blobs and attempts, keeps the others', leaves nothing open, and works on a database the history store made alone", () => {

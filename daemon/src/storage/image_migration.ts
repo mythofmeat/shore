@@ -76,40 +76,23 @@ export function moveCharacterImagesToCache(data: string, cache: string, characte
   return result;
 }
 
-function activeWindowPaths(db: Database, character: string): string[] {
-  const prefix = `${character}/threads/`;
-  const rows = db.query("SELECT path FROM state_files WHERE character = ?1 AND substr(path, 1, length(?2)) = ?2")
-    .all(character, prefix) as { path: string }[];
-  return rows
-    .map((row) => row.path)
-    .filter((path) => {
-      const rest = path.slice(prefix.length).split("/");
-      return rest.length === 2 && rest[0] !== "" && rest[1] === "active.jsonl";
-    })
-    .sort();
-}
-
 export function activeImagePaths(db: Database, character: string): string[] {
   const paths = new Set<string>();
-  for (const window of activeWindowPaths(db, character)) {
-    for (const line of windowLines(db, window)) {
-      for (const image of imagesOf(line.text)) paths.add(image.path);
-    }
+  for (const line of windowLines(db, character)) {
+    for (const image of imagesOf(line.text)) paths.add(image.path);
   }
   return [...paths].sort();
 }
 
 export function repointActiveImages(db: Database, character: string, moves: ReadonlyMap<string, string>): void {
   if (moves.size === 0) return;
-  for (const window of activeWindowPaths(db, character)) {
-    for (const line of windowLines(db, window)) {
-      let text = line.text;
-      for (const image of new Set(imagesOf(line.text).map((ref) => ref.path))) {
-        const to = moves.get(image);
-        if (to !== undefined) text = text.replaceAll(JSON.stringify(image), JSON.stringify(to));
-      }
-      if (text !== line.text) line.write(text);
+  for (const line of windowLines(db, character)) {
+    let text = line.text;
+    for (const image of new Set(imagesOf(line.text).map((ref) => ref.path))) {
+      const to = moves.get(image);
+      if (to !== undefined) text = text.replaceAll(JSON.stringify(image), JSON.stringify(to));
     }
+    if (text !== line.text) line.write(text);
   }
 }
 
@@ -142,23 +125,13 @@ interface WindowLine {
   write(text: string): void;
 }
 
-function windowLines(db: Database, path: string): WindowLine[] {
-  const collection = db.query("SELECT 1 FROM state_collections WHERE path = ?1").get(path);
-  if (collection !== null) {
-    const rows = db.query("SELECT seq, content FROM state_lines WHERE path = ?1 ORDER BY seq").all(path) as { seq: number; content: Uint8Array }[];
-    return rows.map((row) => ({
-      text: unpack(row.content),
-      write: (text) => db.query("UPDATE state_lines SET content = ?1 WHERE path = ?2 AND seq = ?3").run(pack(text), path, row.seq),
-    }));
-  }
-  const row = db.query("SELECT content FROM state_files WHERE path = ?1").get(path) as { content: Uint8Array } | null;
-  if (row === null) return [];
-  const lines = unpack(row.content).split("\n");
-  return lines.map((text, index) => ({
-    text,
-    write: (replacement) => {
-      lines[index] = replacement;
-      db.query("UPDATE state_files SET content = ?1 WHERE path = ?2").run(pack(lines.join("\n")), path);
+function windowLines(db: Database, character: string): WindowLine[] {
+  const rows = db.query("SELECT thread, seq, content FROM conversation_lines WHERE character = ?1 ORDER BY thread, seq").all(character) as { thread: string; seq: number; content: Uint8Array }[];
+  return rows.map((row) => ({
+    text: unpack(row.content),
+    write: (text) => {
+      db.query("UPDATE conversation_lines SET content = ?1 WHERE character = ?2 AND thread = ?3 AND seq = ?4").run(pack(text), character, row.thread, row.seq);
+      db.query("UPDATE conversations SET revision = revision + 1 WHERE character = ?1 AND thread = ?2").run(character, row.thread);
     },
   }));
 }

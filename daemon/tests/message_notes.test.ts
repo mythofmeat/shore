@@ -16,7 +16,6 @@ import { MessageStore } from "../src/engine/message_store.ts";
 import { assemblePrompt, formatWallClock, type PromptParams } from "../src/engine/prompt.ts";
 import type { History } from "../src/protocol/History.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
-import { readDurable } from "../src/storage/files.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import type { ContentBlock, ImageRef, Message, MessageNote } from "../src/engine/types.ts";
@@ -31,6 +30,8 @@ import { noisePng } from "./support/test_images.ts";
 import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { readConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
 
 const MINUTE = 60_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
@@ -263,19 +264,19 @@ test("saved notes stay with their message across a reload, without counting as a
   const { engine, data } = await engineWith([said("u1", "user", "hello", 0), said("a1", "assistant", "hi", 1), said("u2", "user", "again", 2)]);
   const path = join(data, "ada", "threads", "main", "active.jsonl");
   const versions = engine.messages().map((message) => message.version);
-  const store = await MessageStore.load(path);
+  const store = await MessageStore.load(asConversation(path));
 
   expect(await store.setNotes([{ msg_id: "u2", notes: [start("[later]")] }, { msg_id: "u1", notes: notedHello }, { msg_id: "gone", notes: notedHello }])).toBe(0);
-  const written = readDurable(path);
+  const written = readConversation(asConversation(path));
   expect(await store.setNotes([{ msg_id: "u1", notes: notedHello }, { msg_id: "a1", notes: [] }])).toBeUndefined();
-  expect(readDurable(path)).toBe(written);
+  expect(readConversation(asConversation(path))).toBe(written);
 
-  const reloaded = (await MessageStore.load(path)).messages();
+  const reloaded = (await MessageStore.load(asConversation(path))).messages();
   expect(reloaded.map((message) => message.notes)).toEqual([notedHello, undefined, [start("[later]")]]);
   expect(reloaded.map((message) => message.version)).toEqual(versions);
 
   expect(await store.setNotes([{ msg_id: "u2", notes: [] }])).toBe(2);
-  expect((await MessageStore.load(path)).messages().map((message) => "notes" in message)).toEqual([true, false, false]);
+  expect((await MessageStore.load(asConversation(path))).messages().map((message) => "notes" in message)).toEqual([true, false, false]);
 });
 
 test("saving notes sends clients the conversation again from the turn of the first message whose notes changed, and nothing when none did", async () => {
@@ -328,7 +329,7 @@ test("notes are kept when their conversation is archived, and an archive made be
   const { engine, data } = await engineWith([said("u1", "user", "hello", 0), said("a1", "assistant", "hi", 1)]);
   await engine.saveNotes([{ msg_id: "u1", notes: notedHello }]);
   const threadDir = join(data, "ada", "threads", "main");
-  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, readDurable(join(threadDir, "active.jsonl")));
+  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, (readConversation(asConversation(join(threadDir, "active.jsonl"))) ?? ""));
   await engine.reload();
 
   expect((await engine.segments().readSegment(0)).map((message) => message.notes)).toEqual([notedHello, undefined]);
@@ -375,7 +376,7 @@ test("an archived message keeps what it was written with: its model and key, its
   await engine.saveNotes([{ msg_id: "a1", notes: [{ place: "end", text: "[sent an image]" }] }]);
   const stored = required(engine.messages()[1]);
   const threadDir = join(data, "ada", "threads", "main");
-  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, readDurable(join(threadDir, "active.jsonl")));
+  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, (readConversation(asConversation(join(threadDir, "active.jsonl"))) ?? ""));
   await engine.reload();
 
   const archived = required((await engine.segments().readSegment(0))[1]);
@@ -388,7 +389,7 @@ test("an archived message keeps what it was written with: its model and key, its
 test("an archived page says how much it read to show itself, and a page with nothing in it reads nothing", async () => {
   const { engine, data } = await engineWith([said("u1", "user", "hello", 0), said("a1", "assistant", "hi", 1)]);
   const threadDir = join(data, "ada", "threads", "main");
-  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, readDurable(join(threadDir, "active.jsonl")));
+  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, (readConversation(asConversation(join(threadDir, "active.jsonl"))) ?? ""));
   await engine.reload();
 
   const body = (text: string): number => Buffer.byteLength(JSON.stringify([{ type: "text", text }]));
@@ -415,7 +416,7 @@ test("an archived page counts the pictures it lists in what it read, and an arch
     said("u2", "user", [{ type: "tool_result", tool_use_id: "t1", content: "the file says hello" }], 2),
   ]);
   const threadDir = join(data, "ada", "threads", "main");
-  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, readDurable(join(threadDir, "active.jsonl")));
+  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, (readConversation(asConversation(join(threadDir, "active.jsonl"))) ?? ""));
   await engine.reload();
   const body = (blocks: ContentBlock[]): number => Buffer.byteLength(JSON.stringify(blocks));
   const page = required(engine.displayHistoryPage(0, undefined, { kind: "count", value: 10 }));
@@ -427,7 +428,7 @@ test("an archived page counts the pictures it lists in what it read, and an arch
 test("an archived message whose stored body is gone can't be read, and says which body it was", async () => {
   const { engine, data } = await engineWith([said("u1", "user", "hello", 0)]);
   const threadDir = join(data, "ada", "threads", "main");
-  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, readDurable(join(threadDir, "active.jsonl")));
+  await archiveAndRetain(threadDir, { dbPath: join(data, HISTORY_DB_FILE), archiveKey: "ada" }, 0, (readConversation(asConversation(join(threadDir, "active.jsonl"))) ?? ""));
   await engine.reload();
   const db = new Database(join(data, HISTORY_DB_FILE));
   try {

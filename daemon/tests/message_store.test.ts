@@ -6,10 +6,12 @@ import { dirname, join } from "node:path";
 import { InvalidAlt, MessageNotFound, MessageStore, normalizeMessage, serializeMessages, withoutOrphanToolResults } from "../src/engine/message_store.ts";
 import { quarantineDirFor } from "../src/engine/quarantine.ts";
 import type { ContentBlock, ImageRef, Message, MessageAlternative, Role } from "../src/engine/types.ts";
-import { appendDurableLine, listDurableFiles, readDurable } from "../src/storage/files.ts";
 import { databasePath } from "../src/storage/store.ts";
 import { required } from "../src/util/required.ts";
 import { rejectionOf } from "./support/outcome.ts";
+import { appendConversationLine, readConversation } from "../src/storage/conversations.ts";
+import { asConversation, filesIn } from "./support/storage.ts";
+import { readDocument } from "../src/storage/documents.ts";
 
 const INTERRUPTED = "the tool was cut off";
 
@@ -25,7 +27,7 @@ async function storePath(): Promise<string> {
 }
 
 function seed(path: string, text: string): void {
-  for (const line of text.match(/[^\n]*\n/g) ?? []) appendDurableLine(path, line);
+  for (const line of text.match(/[^\n]*\n/g) ?? []) appendConversationLine(asConversation(path), line);
 }
 
 const text = (value: string): ContentBlock => ({ type: "text", text: value });
@@ -41,7 +43,7 @@ const lines = (messages: readonly Message[]): string => messages.map((m) => `${J
 async function storeWith(messages: readonly Message[]): Promise<{ store: MessageStore; path: string }> {
   const path = await storePath();
   seed(path, lines(messages));
-  return { store: await MessageStore.load(path), path };
+  return { store: await MessageStore.load(asConversation(path)), path };
 }
 
 async function logged<T>(level: "error" | "warn", run: () => Promise<T>): Promise<{ value: T; said: string[] }> {
@@ -89,7 +91,7 @@ describe("recovering a tool loop a restart cut short", () => {
     expect(recovered?.msg_id).toBe("m_recovered");
     expect(recovered?.content_blocks).toEqual([{ type: "tool_result", tool_use_id: "call_0", content: INTERRUPTED, is_error: true }]);
     expect(recovered?.content).toContain(INTERRUPTED);
-    expect((await MessageStore.load(path)).messages().at(-1)?.msg_id).toBe("m_recovered");
+    expect((await MessageStore.load(asConversation(path))).messages().at(-1)?.msg_id).toBe("m_recovered");
   });
 
   test("nothing is added, and the file is left alone, when the newest reply's calls are answered, it called no tools, or there is no reply yet", async () => {
@@ -101,7 +103,7 @@ describe("recovering a tool loop a restart cut short", () => {
       const { store, path } = await storeWith(history);
       expect(await store.recoverInterruptedToolLoop("m", "2026-08-27T00:05:00Z", INTERRUPTED)).toBe(0);
       expect(store.messages()).toHaveLength(history.length);
-      expect(listDurableFiles(quarantineDirFor(path))).toEqual([]);
+      expect(filesIn(quarantineDirFor(path))).toEqual([]);
     }
   });
 
@@ -109,7 +111,7 @@ describe("recovering a tool loop a restart cut short", () => {
     const { store, path } = await storeWith(["a", "b", "c"].map((id) => message(id, "user", [text(id)])));
     await Promise.all([store.deleteAll(["a"]), store.deleteAll(["b"])]);
     expect(store.messages().map((m) => m.msg_id)).toEqual(["c"]);
-    expect((await MessageStore.load(path)).messages().map((m) => m.msg_id)).toEqual(["c"]);
+    expect((await MessageStore.load(asConversation(path))).messages().map((m) => m.msg_id)).toEqual(["c"]);
   });
 });
 
@@ -181,36 +183,36 @@ describe("loading a conversation file", () => {
     const [a, b, c] = ["a", "b", "c"].map((id) => message(id, "user", [text(id)]));
     const path = await storePath();
     seed(path, `${lines([a as Message])}\nnot json\n${lines([b as Message])}`);
-    const { value: store, said } = await logged("error", () => MessageStore.load(path));
+    const { value: store, said } = await logged("error", () => MessageStore.load(asConversation(path)));
     expect(store.quarantinedLines).toBe(1);
     expect(store.messages().map((m) => m.msg_id)).toEqual(["a", "b"]);
     expect(said).toHaveLength(1);
     expect(said[0]).toMatch(/^shore: 1 unreadable line\(s\) in .*active\.jsonl were quarantined to .*active\.jsonl\.quarantine\.[^;]+; 2 message\(s\) loaded$/);
     const quarantine = /quarantined to (.*);/.exec(said[0] ?? "")?.[1] ?? "";
-    expect(readDurable(quarantine)).toBe("not json\n");
+    expect(readDocument(quarantine)).toBe("not json\n");
     await store.append(c as Message);
-    expect(readDurable(path).split("\n").map((line) => (line === "" ? "" : (JSON.parse(line) as Message).msg_id))).toEqual(["a", "b", "c", ""]);
+    expect((readConversation(asConversation(path)) ?? "").split("\n").map((line) => (line === "" ? "" : (JSON.parse(line) as Message).msg_id))).toEqual(["a", "b", "c", ""]);
   });
 
   test("a note that a wake was running, saved when it was kept under its old name, is read and saved again under the new one", async () => {
     const running = { started_at: "2026-08-27T00:00:00.000Z", thread: "ring" };
     const path = await storePath();
     seed(path, `${JSON.stringify({ ...message("a", "user", [text("a")]), heartbeat_running: running })}\n${lines([message("b", "user", [text("b")], { wake_running: running })])}`);
-    const store = await MessageStore.load(path);
+    const store = await MessageStore.load(asConversation(path));
     expect(store.messages().map((m) => [m.wake_running, "heartbeat_running" in m])).toEqual([[running, false], [running, false]]);
     await store.edit("a", "a, again");
-    expect(readDurable(path).split("\n").filter((line) => line !== "").map((line) => Object.keys(JSON.parse(line) as object).filter((key) => key.endsWith("_running")))).toEqual([["wake_running"], ["wake_running"]]);
+    expect((readConversation(asConversation(path)) ?? "").split("\n").filter((line) => line !== "").map((line) => Object.keys(JSON.parse(line) as object).filter((key) => key.endsWith("_running")))).toEqual([["wake_running"], ["wake_running"]]);
   });
 
   test("a sound file says nothing and sets nothing aside", async () => {
     const path = await storePath();
     seed(path, lines([message("a", "user", [text("a")])]));
-    const errors = await logged("error", () => MessageStore.load(path));
-    const warnings = await logged("warn", () => MessageStore.load(path));
+    const errors = await logged("error", () => MessageStore.load(asConversation(path)));
+    const warnings = await logged("warn", () => MessageStore.load(asConversation(path)));
     expect([errors.said, warnings.said]).toEqual([[], []]);
     expect(errors.value.quarantinedLines).toBe(0);
     expect(errors.value.alternativeDefects).toEqual([]);
-    expect(listDurableFiles(quarantineDirFor(path))).toEqual([]);
+    expect(filesIn(quarantineDirFor(path))).toEqual([]);
   });
 
   test("a reply whose alternatives are damaged is reported and its defects kept", async () => {
@@ -220,7 +222,7 @@ describe("loading a conversation file", () => {
       { content: "fine", content_blocks: [text("fine")], images: [], timestamp: "2026-08-27T00:01:00Z" },
     ];
     seed(path, lines([message("q", "user", [text("go")]), message("a", "assistant", [text("fine")], { alternatives, alt_index: 1, alt_count: 2 })]));
-    const { value: store, said } = await logged("warn", () => MessageStore.load(path));
+    const { value: store, said } = await logged("warn", () => MessageStore.load(asConversation(path)));
     expect(store.alternativeDefects).toEqual([{ msg_id: "a", alt_index: 0, kind: "empty" }]);
     expect(said).toHaveLength(1);
     expect(said[0]).toContain("empty");
@@ -228,10 +230,10 @@ describe("loading a conversation file", () => {
 
   test("a missing file is an empty conversation, but a store that can't be read is an error", async () => {
     const path = await storePath();
-    expect((await MessageStore.load(path)).messages()).toEqual([]);
+    expect((await MessageStore.load(asConversation(path))).messages()).toEqual([]);
     const unreadable = await storePath();
     await mkdir(databasePath(dirname(dirname(dirname(dirname(unreadable))))), { recursive: true });
-    const failure = await rejectionOf(MessageStore.load(unreadable));
+    const failure = await rejectionOf(MessageStore.load(asConversation(unreadable)));
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(TypeError);
   });
@@ -250,13 +252,13 @@ function option(said: string, extra: Partial<MessageAlternative> = {}): MessageA
 
 async function appended(messages: readonly Message[]): Promise<{ store: MessageStore; path: string }> {
   const path = await storePath();
-  const store = await MessageStore.load(path);
+  const store = await MessageStore.load(asConversation(path));
   for (const each of messages) await store.append(each);
   return { store, path };
 }
 
 async function reloaded(path: string): Promise<readonly Message[]> {
-  return (await MessageStore.load(path)).messages();
+  return (await MessageStore.load(asConversation(path))).messages();
 }
 
 describe("editing a message", () => {
@@ -377,7 +379,7 @@ describe("keeping a conversation's file in step with what was read", () => {
     const path = await storePath();
     const [first, ...rest] = history;
     seed(path, `${lines([required(first)])}not json\n${lines(rest)}`);
-    const { value: store } = await logged("error", () => MessageStore.load(path));
+    const { value: store } = await logged("error", () => MessageStore.load(asConversation(path)));
     return { store, path };
   }
 
@@ -394,21 +396,21 @@ describe("keeping a conversation's file in step with what was read", () => {
   test("once a store has put its file right, its later writes only add their own lines", async () => {
     const { store, path } = await damaged([message("a", "user", [text("a")]), message("b", "user", [text("b")])]);
     await store.append(message("c", "user", [text("c")]));
-    await (await MessageStore.load(path)).append(message("d", "user", [text("d")]));
+    await (await MessageStore.load(asConversation(path))).append(message("d", "user", [text("d")]));
     await store.append(message("e", "user", [text("e")]));
     expect(ids(await reloaded(path))).toEqual(["a", "b", "c", "d", "e"]);
   });
 
   test("two stores opened before their file existed keep each other's writes, but a store made afresh replaces what the file held", async () => {
     const path = await storePath();
-    const early = await MessageStore.load(path);
-    const other = await MessageStore.load(path);
-    expect([early.quarantinedLines, MessageStore.create(path).quarantinedLines]).toEqual([0, 0]);
+    const early = await MessageStore.load(asConversation(path));
+    const other = await MessageStore.load(asConversation(path));
+    expect([early.quarantinedLines, MessageStore.create(asConversation(path)).quarantinedLines]).toEqual([0, 0]);
     await other.append(message("a", "user", [text("a")]));
     await early.append(message("b", "user", [text("b")]));
     expect(ids(await reloaded(path))).toEqual(["a", "b"]);
 
-    await MessageStore.create(path).append(message("c", "user", [text("c")]));
+    await MessageStore.create(asConversation(path)).append(message("c", "user", [text("c")]));
     expect(ids(await reloaded(path))).toEqual(["c"]);
   });
 });

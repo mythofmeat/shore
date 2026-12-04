@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { shoreLog } from "../src/log.ts";
 import { loadActivePromptFile, pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { deleteThreadState } from "../src/storage/files.ts";
 import { databasePath, readState, writeState } from "../src/storage/store.ts";
 import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/storage.ts";
 import { testTmp } from "./support/tmp.ts";
+import { forgetThreadState } from "../src/storage/conversations.ts";
 
 function install(): string {
   const data = testTmp(`prompt-snapshots-${crypto.randomUUID()}`);
@@ -74,7 +74,7 @@ test("a thread's prompt snapshot and edit queue go with its state, and other thr
     writePromptSnapshotFile(ada, "SOUL.md", `${thread} soul`, thread);
     await queueDeferredEdit(ada, "SOUL.md", thread);
   }
-  deleteThreadState(data, "ada", "side");
+  forgetThreadState(data, "ada", "side");
   expect([readPromptSnapshotFile(ada, "SOUL.md", "side"), readPromptSnapshotFile(ada, ".snapshot", "side"), readPromptSnapshotFile(ada, "SOUL.md")]).toEqual([undefined, undefined, "main soul"]);
   expect([await pendingDeferredEditPaths(ada, "side"), await pendingDeferredEditPaths(ada)]).toEqual([[], ["SOUL.md"]]);
 });

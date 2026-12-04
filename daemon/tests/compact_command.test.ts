@@ -29,11 +29,11 @@ import { ensureActivePromptSnapshot, loadActivePromptFile, pendingDeferredEditPa
 import { ensureWakesThread } from "../src/engine/threads.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
-import * as files from "../src/storage/files.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
+import * as conversations from "../src/storage/conversations.ts";
 
 const datas: string[] = [];
 afterEach(async () => {
@@ -55,7 +55,7 @@ async function world(threads = HOME_ONLY): Promise<{ config: LoadedConfig; data:
   mkdirSync(join(root, "config", "characters", "ada", "workspace"), { recursive: true });
   for (const [thread, messages] of Object.entries(threads)) {
     mkdirSync(join(data, "ada", "threads", thread), { recursive: true });
-    writeDurable(threadFile(data, "ada", thread, "active.jsonl"), messages.map((message) => `${JSON.stringify(message)}\n`).join(""));
+    writeConversation(conversationOf(data, "ada", thread), messages.map((message) => `${JSON.stringify(message)}\n`).join(""));
   }
   const app = promptedAppConfig();
   app.compaction.keep_recent_turns = 0;
@@ -73,7 +73,7 @@ async function world(threads = HOME_ONLY): Promise<{ config: LoadedConfig; data:
         store.close();
       }
     },
-    active: (thread) => files.readDurable(threadFile(data, "ada", thread, "active.jsonl")),
+    active: (thread) => (conversations.readConversation(conversationOf(data, "ada", thread)) ?? ""),
   };
 }
 
@@ -129,10 +129,8 @@ describe("compacting from a command", () => {
 
   test("passes on a failure to write the archive as it is", async () => {
     const w = await world();
-    const realWrite = files.writeDurable;
-    const write = spyOn(files, "writeDurable").mockImplementation((path, content) => {
-      if ((typeof path === "string" ? path : path.key).endsWith("active.jsonl")) throw new Error("disk full");
-      realWrite(path, content);
+    const write = spyOn(conversations, "writeConversation").mockImplementation(() => {
+      throw new Error("disk full");
     });
     try {
       const rejection = await rejectionOf(compact(engine("main"), command(w.config), {}));

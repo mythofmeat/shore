@@ -9,11 +9,11 @@ import { ProviderRegistry } from "../src/config/providers.ts";
 import { MessageStore, serializeMessages } from "../src/engine/message_store.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { shoreLog } from "../src/log.ts";
 import { NO_MCP } from "./support/rebuild.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const KEY_ENV = "SHORE_REBUILD_TEST_KEY";
 const T0 = Date.UTC(2026, 9, 30, 12);
@@ -69,7 +69,7 @@ async function world(withModel = true): Promise<{ config: LoadedConfig; data: st
   await mkdir(join(config.dirs.data, "ada", "threads", "main"), { recursive: true });
   return {
     config, data: config.dirs.data, workspace,
-    conversation: (messages) => { writeDurable(threadFile(config.dirs.data, "ada", "main", "active.jsonl"), serializeMessages(messages)); },
+    conversation: (messages) => { writeConversation(conversationOf(config.dirs.data, "ada", "main"), serializeMessages(messages)); },
   };
 }
 

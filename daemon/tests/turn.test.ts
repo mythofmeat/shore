@@ -1,4 +1,3 @@
-import { writeDurable } from "../src/storage/files.ts";
 
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -19,10 +18,11 @@ import { appendUserTurn, archiveTrimmedTurns, bodyHasContent, contextTokensFor, 
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { readDurable, threadFile } from "../src/storage/files.ts";
 import { closeStorageConnections } from "../src/storage/store.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
 
 const MINTED_ID = "m_00000000-0000-4000-8000-000000000000";
 const MINTED_TS = "2026-01-01T00:00:00-05:00";
@@ -74,7 +74,7 @@ async function seedCharacter(root: string, history: unknown[]): Promise<string> 
   const charDir = join(dataDir, "ada");
   await mkdir(join(charDir, "threads", "main"), { recursive: true });
   if (history.length > 0) {
-    writeDurable(join(charDir, "threads", "main", "active.jsonl"), history.map((m) => JSON.stringify(m)).join("\n") + "\n");
+    writeConversation(asConversation(join(charDir, "threads", "main", "active.jsonl")), history.map((m) => JSON.stringify(m)).join("\n") + "\n");
   }
   return dataDir;
 }
@@ -134,7 +134,7 @@ describe("ensureAndBackfillAutonomy", () => {
     const history = HistoryStore.open(join(dataDir, HISTORY_DB_FILE));
     try {
       for (const [id, { active, archived }] of Object.entries(threads)) {
-        writeDurable(threadFile(dataDir, "ada", id, "active.jsonl"), active.map((m) => `${JSON.stringify(m)}\n`).join(""));
+        writeConversation(conversationOf(dataDir, "ada", id), active.map((m) => `${JSON.stringify(m)}\n`).join(""));
         if (archived.length > 0) history.putSegment(archiveKey("ada", id), 0, { file: HISTORY_DB_FILE, compacted_at: ago(DAY_MS) }, archived);
       }
     } finally {
@@ -285,7 +285,7 @@ describe("archiving the turns a thread trimmed without compacting", () => {
     const dataDir = join(root, "data");
     await mkdir(dataDir, { recursive: true });
     initializeDatabase(dataDir);
-    if (active !== undefined) writeDurable(threadFile(dataDir, "ada", "main", "active.jsonl"), active.map((m) => `${JSON.stringify(m)}\n`).join(""));
+    if (active !== undefined) writeConversation(conversationOf(dataDir, "ada", "main"), active.map((m) => `${JSON.stringify(m)}\n`).join(""));
     let reloads = 0;
     const refreshed: [string, string | undefined][] = [];
     const workspace = new CharacterWorkspace(join(root, "workspace"));
@@ -295,7 +295,7 @@ describe("archiving the turns a thread trimmed without compacting", () => {
     });
     if (during === undefined) await run();
     else await during(dataDir).then(run);
-    const kept = active === undefined ? [] : readDurable(threadFile(dataDir, "ada", "main", "active.jsonl")).split("\n").filter((line) => line !== "").map((line) => (JSON.parse(line) as Message).msg_id);
+    const kept = active === undefined ? [] : (readConversation(conversationOf(dataDir, "ada", "main")) ?? "").split("\n").filter((line) => line !== "").map((line) => (JSON.parse(line) as Message).msg_id);
     return { kept, reloads, refreshed, root };
   }
 

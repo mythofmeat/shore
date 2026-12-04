@@ -26,6 +26,7 @@ import { eventsForResponse } from "./support/stream.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
+import { asConversation } from "./support/storage.ts";
 
 const KEY_ENV = "SHORE_CACHE_REFRESH_KEY";
 
@@ -66,7 +67,7 @@ function neverPings(): KeepaliveService {
 
 test("a turn that finishes during a rebuild keeps its own request and keepalive prefix", async () => {
   await withAda(async (config, env) => {
-    const store = await MessageStore.load(join(config.dirs.data, "ada", "threads", "main", "active.jsonl"));
+    const store = await MessageStore.load(asConversation(join(config.dirs.data, "ada", "threads", "main", "active.jsonl")));
     expect(store.messageCount()).toBe(0);
     const keepalive = neverPings();
     const cache = new LastRequestCache(keepalive);
@@ -516,7 +517,7 @@ describe("the last request cache", () => {
 
   test("a rebuild that finds the conversation mid-turn caches nothing and disarms the keepalive", async () => {
     await withAda(async (config, env) => {
-      const store = await MessageStore.load(join(config.dirs.data, "ada", "threads", "main", "active.jsonl"));
+      const store = await MessageStore.load(asConversation(join(config.dirs.data, "ada", "threads", "main", "active.jsonl")));
       await store.append(message("m_1", "user", "hello"));
       const { cache, keepalive } = caching();
       cache.set("ada", turnRequest(), { intervalMs: 60_000, pings: 3 }, true, "main");

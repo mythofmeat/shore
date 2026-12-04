@@ -1,4 +1,3 @@
-import { writeDurable } from "../src/storage/files.ts";
 import { readFile } from "./support/stored_files.ts";
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
@@ -24,6 +23,8 @@ import type { OpArgs, OpResult, WorkspaceOp } from "../src/tools/workspace_ops.t
 import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { StandInWorkspace } from "./support/stand_in_workspace.ts";
+import { writeConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
 
 describe("character archives", () => {
   test("browser archive snapshots and extraction remain inside the owned transfer directory", async () => {
@@ -513,7 +514,7 @@ async function seedCharacter(dirs: ShoreDirs, character: string, text: string): 
   await writeFile(join(workspace, "SOUL.md"), `You are ${character}.\n`);
   await writeFile(join(dirs.config, "characters", character, "config.toml"), '[chat]\nmodel = "openai:gpt-test"\n');
   const message = userMessage(character, text);
-  writeDurable(join(data, "threads", "main", "active.jsonl"), `${JSON.stringify(message)}\n`);
+  writeConversation(asConversation(join(data, "threads", "main", "active.jsonl")), `${JSON.stringify(message)}\n`);
   const history = HistoryStore.open(join(dirs.data, "shore.db"));
   history.putSegment(
     character,
@@ -862,7 +863,7 @@ describe("export, import and delete edges", () => {
     const pixel = join(source.data, "media", "ada", "attachments", "pixel.png");
     await mkdir(dirname(pixel), { recursive: true });
     await writeFile(pixel, "png bytes");
-    writeDurable(join(source.data, "ada", "threads", "main", "active.jsonl"), `${JSON.stringify({ ...userMessage("ada", "a pixel"), images: [{ path: pixel }] })}\n`);
+    writeConversation(asConversation(join(source.data, "ada", "threads", "main", "active.jsonl")), `${JSON.stringify({ ...userMessage("ada", "a pixel"), images: [{ path: pixel }] })}\n`);
     const output = join(source.runtime, "ada.tar");
     await exportCharacter(context(source, new Set(["ada"])), { character: "ada", output });
     const failing = () => { throw new Error("refresh failed"); };
@@ -897,7 +898,7 @@ describe("export, import and delete edges", () => {
     const pixel = join(attachmentCacheDir(source.cache, "ada"), "pixel.png");
     await mkdir(dirname(pixel), { recursive: true });
     await writeFile(pixel, "png bytes");
-    writeDurable(join(source.data, "ada", "threads", "main", "active.jsonl"), `${JSON.stringify({ ...userMessage("ada", "a pixel"), images: [{ path: pixel }] })}\n`);
+    writeConversation(asConversation(join(source.data, "ada", "threads", "main", "active.jsonl")), `${JSON.stringify({ ...userMessage("ada", "a pixel"), images: [{ path: pixel }] })}\n`);
     const output = join(source.runtime, "ada.tar");
     await exportCharacter(context(source, new Set(["ada"])), { character: "ada", output });
 
@@ -1190,7 +1191,7 @@ describe("export contents", () => {
     await seedCharacter(dirs, "ada", "x");
     const cache = attachmentCacheDir(dirs.cache, "ada");
     await mkdir(cache, { recursive: true });
-    const show = (path: string) => { writeDurable(join(dirs.data, "ada", "threads", "main", "active.jsonl"), `${JSON.stringify({ ...userMessage("ada", "a pixel"), images: [{ path }] })}\n`); };
+    const show = (path: string) => { writeConversation(asConversation(join(dirs.data, "ada", "threads", "main", "active.jsonl")), `${JSON.stringify({ ...userMessage("ada", "a pixel"), images: [{ path }] })}\n`); };
     show(join(cache, "gone.png"));
     expect((await exportCharacter(context(dirs, new Set(["ada"])), { character: "ada", output: join(dirs.runtime, "gone.tar") })).character).toBe("ada");
 

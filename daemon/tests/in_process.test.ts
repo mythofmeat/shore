@@ -9,7 +9,6 @@ import { newUsageBudget, type AppConfig } from "../src/config/app.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import type { Message } from "../src/engine/types.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
@@ -21,6 +20,7 @@ import { NO_MCP } from "./support/rebuild.ts";
 import { sizedImage } from "./support/sized_image.ts";
 import { eventsForResponse } from "./support/stream.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const KEY_ENV = "SHORE_IN_PROCESS_TEST_KEY";
 
@@ -152,7 +152,7 @@ test("an idle compaction with nothing to compact says so, and after a deep-idle 
     expect(await executor.runCompaction("ada", "idle")).toEqual({ events: [], failed: "Compaction skipped: empty_or_changed" });
     const talk = [said("a", "user", "is the lamp lit"), said("b", "assistant", "it is"), said("c", "user", "and the door"), said("d", "assistant", "shut"), said("e", "assistant", "a note from a wake", { origin: "autonomous" })];
     await mkdir(join(config.dirs.data, "ada", "threads", "main"), { recursive: true });
-    writeDurable(threadFile(config.dirs.data, "ada", "main", "active.jsonl"), talk.map((message) => `${JSON.stringify(message)}\n`).join(""));
+    writeConversation(conversationOf(config.dirs.data, "ada", "main"), talk.map((message) => `${JSON.stringify(message)}\n`).join(""));
     const engine = await runtime.registry.getOrCreate("ada");
     expect(engine.messages()).toHaveLength(5);
     expect(await executor.runDeepArchive("ada")).toEqual({ turnCount: 0, events: [], deepArchiveDone: true });

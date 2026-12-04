@@ -1,6 +1,6 @@
 import { withConversation } from "./lifecycle.ts";
 import { forkPromptState } from "../memory/deferred_edits.ts";
-import { threadFile, writeDurable, durableExists, deleteThreadState } from "../storage/files.ts";
+import { conversationOf, forgetThreadState, readConversation, writeConversation } from "../storage/conversations.ts";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -154,7 +154,7 @@ async function forkThreadLocked(
     throw new ThreadError("exists", `thread ${JSON.stringify(child)} already exists for ${character}`);
   }
   const childDir = threadDataDir(data, character, child);
-  if (durableExists(threadFile(data, character, child, "active.jsonl")) || (existsSync(childDir) && (await readdir(childDir)).length > 0)) {
+  if (readConversation(conversationOf(data, character, child)) !== undefined || (existsSync(childDir) && (await readdir(childDir)).length > 0)) {
     throw new ThreadError(
       "exists",
       `${childDir} already holds data — remove it before forking into ${JSON.stringify(child)}`,
@@ -182,7 +182,7 @@ async function forkThreadLocked(
 
   await mkdir(childDir, { recursive: true });
   await writeFile(join(childDir, FORK_MARKER_FILE), `${JSON.stringify(marker)}\n`, "utf8");
-  writeDurable(threadFile(data, character, child, "active.jsonl"), serializeMessages(copied));
+  writeConversation(conversationOf(data, character, child), serializeMessages(copied));
   copyAttempts(data, character, source, child, attemptsIn(copied));
   await forkPromptState(characterDataDir(data, character), source, child);
   if (options.failAfter === "context") throw new Error("injected fork failure after context");
@@ -237,7 +237,7 @@ async function loadForkSource(
   thread: string,
 ): Promise<ForkSource> {
   const store = await MessageStore.load(
-    threadFile(data, character, thread, "active.jsonl"),
+    conversationOf(data, character, thread),
   );
   return {
     messages: () => store.messages(),
@@ -267,7 +267,7 @@ export async function recoverForks(data: string, character: string): Promise<str
       continue;
     }
     await rm(dir, { recursive: true });
-    deleteThreadState(data, character, entry);
+    forgetThreadState(data, character, entry);
     forgetThreadAttempts(data, character, entry);
     const dbPath = join(data, HISTORY_DB_FILE);
     if (existsSync(dbPath)) {

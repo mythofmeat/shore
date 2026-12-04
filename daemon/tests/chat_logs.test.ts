@@ -11,7 +11,6 @@ import { archiveThread, createThread, ensureWakesThread } from "../src/engine/th
 import type { Message } from "../src/engine/types.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { handleChatLogs, type ChatLogOptions } from "../src/tools/history.ts";
 import { required } from "../src/util/required.ts";
 import { handlesUnder } from "./support/handles.ts";
@@ -20,6 +19,7 @@ import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { schemaViolation } from "../src/tools/validate.ts";
 import { BUILTIN_TOOL_SCHEMAS } from "./support/builtin_tool_schemas.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-11-05T10:00:00Z";
 
@@ -96,7 +96,7 @@ describe("the working from a character's wakes, kept in its wakes thread", () =>
     const w = await world("story", "wakes");
     await w.archive("main", [message("u1", "the keeper's name is Mara", day("01", "09:00")), message("a1", "Mara it is", day("01", "09:01"))]);
     await w.archive("wakes", [message("w1", "Mara keeps a spare key in the boathouse", day("01", "12:00"), { origin: "autonomous" })]);
-    writeDurable(threadFile(w.data, "frank", "wakes", "active.jsonl"), serializeMessages([
+    writeConversation(conversationOf(w.data, "frank", "wakes"), serializeMessages([
       message("w2", "Mara oiled the hinges", day("01", "13:00"), { origin: "autonomous" }),
     ]));
     return w;
@@ -292,13 +292,13 @@ describe("the index the chat logs are searched through", () => {
     const index = new Database(required(w.options.indexPath));
     index.run("ALTER TABLE messages RENAME COLUMN wake TO heartbeat");
     index.close();
-    writeDurable(threadFile(w.data, "frank", "main", "active.jsonl"), serializeMessages([message("u2", "and where is Mara now", day("02", "09:00"))]));
+    writeConversation(conversationOf(w.data, "frank", "main"), serializeMessages([message("u2", "and where is Mara now", day("02", "09:00"))]));
     expect(await search()).toEqual([...first, "2026-11-02 Mon 09:00  sam    and where is [Mara] now  u2"]);
   });
 
   test("leaves out a thread whose messages in context can't be read, and searches the rest", async () => {
     const w = await kept();
-    writeDurable(threadFile(w.data, "frank", "story", "active.jsonl"), "null\n");
+    writeConversation(conversationOf(w.data, "frank", "story"), "null\n");
     expect((await w.ask({ action: "search", query: "Mara", all_time: true, sort: "oldest" }, { thread: "main" })).split("\n").slice(2)).toEqual([
       "2026-11-01 Sun 09:00  sam    the keeper's name is [Mara]  u1",
       "2026-11-01 Sun 09:01  frank  [Mara] it is  a1",

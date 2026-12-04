@@ -1,4 +1,3 @@
-import { writeDurable } from "../src/storage/files.ts";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -16,6 +15,8 @@ import { HistoryStore } from "../src/engine/history_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { outcomeOf } from "./support/outcome.ts";
+import { writeConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
 
 describe("deleting a character", () => {
   test("takes every path that would re-seed it, and its database rows", async () => {
@@ -173,7 +174,7 @@ async function seedCharacter(dirs: ShoreDirs, character: string): Promise<void> 
   );
 
   const message = userMessage(character);
-  writeDurable(join(dirs.data, character, "threads", "main", "active.jsonl"), `${JSON.stringify(message)}\n`);
+  writeConversation(asConversation(join(dirs.data, character, "threads", "main", "active.jsonl")), `${JSON.stringify(message)}\n`);
   const history = HistoryStore.open(join(dirs.data, "shore.db"));
   history.putSegment(
     character,

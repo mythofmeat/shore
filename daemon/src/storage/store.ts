@@ -117,6 +117,19 @@ CREATE TABLE IF NOT EXISTS deferred_edits (
   path TEXT NOT NULL,
   PRIMARY KEY(character, thread, path)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS conversations (
+  character TEXT NOT NULL,
+  thread TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  PRIMARY KEY(character, thread)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS conversation_lines (
+  character TEXT NOT NULL,
+  thread TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  content BLOB NOT NULL,
+  PRIMARY KEY(character, thread, seq)
+) WITHOUT ROWID;
 
 DROP TABLE IF EXISTS storage_imports;
 DROP TABLE IF EXISTS storage_import_rows;

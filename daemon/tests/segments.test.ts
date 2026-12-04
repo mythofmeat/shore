@@ -7,10 +7,10 @@ import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { threadArchive } from "../src/engine/segments.ts";
 import type { Message } from "../src/engine/types.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { withStorage } from "../src/storage/store.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-11-24T12:00:00.000Z";
 
@@ -74,7 +74,7 @@ describe("a thread's archive", () => {
     const history = HistoryStore.open(join(data, HISTORY_DB_FILE));
     history.beginCompaction(archiveKey("ada", "main"), { file: HISTORY_DB_FILE, compacted_at: NOW }, [said("u1", "user")], "before\n", "after\n");
     history.close();
-    writeDurable(threadFile(data, "ada", "main", "active.jsonl"), "after\n");
+    writeConversation(conversationOf(data, "ada", "main"), "after\n");
     const reader = await threadArchive(data, "ada", "main");
     try {
       expect(reader.segmentCount()).toBe(1);
@@ -89,7 +89,10 @@ describe("a thread's archive", () => {
     expect((await rejectionOf(threadArchive(notADirectory, "ada", "main")) as NodeJS.ErrnoException).code).toBe("ENOTDIR");
 
     const data = archived([]);
-    withStorage(data, (db) => db.run("INSERT INTO state_files(path, character, content) VALUES (?1, ?2, ?3)", ["ada/threads/main/active.jsonl", "ada", new Uint8Array([1, 2, 3])]));
+    withStorage(data, (db) => {
+      db.run("INSERT INTO conversations VALUES ('ada', 'main', 1)");
+      db.run("INSERT INTO conversation_lines VALUES ('ada', 'main', 0, ?1)", [new Uint8Array([1, 2, 3])]);
+    });
     expect(await rejectionOf(threadArchive(data, "ada", "main"))).toBeInstanceOf(Error);
   });
 });

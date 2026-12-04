@@ -1,5 +1,7 @@
+import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { MAIN_THREAD } from "../../src/config/dirs.ts";
+import { conversationIn, type Conversation } from "../../src/storage/conversations.ts";
 import { keepSnapshotFile } from "../../src/memory/deferred_edits.ts";
 import { characterScope, insertEvent, unpack, withStorage } from "../../src/storage/store.ts";
 
@@ -20,4 +22,12 @@ export function seedWakeEvents(characterDir: string, lines: string): void {
       insertEvent(db, { character: basename(characterDir), kind: "wake", timestamp: "", content });
     }
   })());
+}
+
+export function asConversation(target: string | Conversation): Conversation {
+  return typeof target === "string" ? conversationIn(dirname(target)) : target;
+}
+
+export function filesIn(dir: string): string[] {
+  return existsSync(dir) ? readdirSync(dir).sort() : [];
 }

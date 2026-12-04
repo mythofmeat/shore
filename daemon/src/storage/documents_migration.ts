@@ -11,7 +11,7 @@ const CHARACTER_DOCUMENTS = [
   "threads.json", "asked_wakes.json", "autonomy_state.json", "push.json", "sealed.json", "triggers.json",
   "diary.json", "dreams.json", "workspace_reads.json",
   "threads/*/wake.json", "threads/*/wake_replaced.json", "threads/*/read.json", "threads/*/later", "threads/*/context_tokens",
-  "threads/*/reply_running.json", "threads/*/compaction-checkpoint.json",
+  "threads/*/reply_running.json", "threads/*/compaction-checkpoint.json", "threads/*/backups/*", "backups/*",
 ];
 
 export function moveDocumentsOutOfDatabase(data: string): void {

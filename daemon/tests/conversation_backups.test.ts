@@ -1,8 +1,11 @@
 import { expect, spyOn, test } from "bun:test";
 import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 
 import { initializeDatabase } from "../src/storage/database.ts";
 import { databasePath, readState, writeState } from "../src/storage/store.ts";
+import { conversationOf, readConversation } from "../src/storage/conversations.ts";
+import { readDocument } from "../src/storage/documents.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const STAMP = "2026-11-24T12-00-00-000Z";
@@ -17,14 +20,14 @@ test("starting removes the copies of conversations older versions kept, and noth
     `ada/backups/active.jsonl.${STAMP}`,
     `ada/threads/main/backups/deferred_edits.jsonl.${STAMP}`,
   ];
-  const kept = [
+  const keptAsRows = [`ada/threads/main/active.jsonl.${STAMP}`, "ada/notes.json"];
+  const keptAsFiles = [
     `ada/threads/main/backups/active.jsonl.quarantine.${STAMP}`,
-    "ada/threads/backups/active.jsonl",
     "ada/threads/main/backups/notes.json",
-    `ada/threads/main/active.jsonl.${STAMP}`,
     `ada/threads/main/backups/active.jsonl.2026-11-24T12:00:00.000Z`,
-    "ada/notes.json",
   ];
+  const keptAsConversation = "ada/threads/backups/active.jsonl";
+  const kept = [...keptAsRows, ...keptAsFiles, keptAsConversation];
   for (const path of [...gone, ...kept]) writeState(data, path, "a line\n", "ada");
 
   const said = spyOn(console, "info").mockImplementation(() => {});
@@ -33,7 +36,7 @@ test("starting removes the copies of conversations older versions kept, and noth
     initializeDatabase(data);
     writeState(data, `bea/threads/main/backups/active.jsonl.${STAMP}`, "a line\n", "bea");
     initializeDatabase(data);
-    expect(said.mock.calls.map((call) => String(call[0]))).toEqual([
+    expect(said.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("old copies of conversations"))).toEqual([
       `shore: removed 4 old copies of conversations from ${databasePath(data)}, which Shore no longer keeps`,
       `shore: removed 1 old copies of conversations from ${databasePath(data)}, which Shore no longer keeps`,
     ]);
@@ -41,5 +44,7 @@ test("starting removes the copies of conversations older versions kept, and noth
     said.mockRestore();
   }
   expect(gone.map((path) => readState(data, path))).toEqual(gone.map(() => undefined));
-  expect(kept.map((path) => readState(data, path))).toEqual(kept.map(() => "a line\n"));
+  expect(keptAsRows.map((path) => readState(data, path))).toEqual(keptAsRows.map(() => "a line\n"));
+  expect(keptAsFiles.map((path) => readDocument(join(data, path)))).toEqual(keptAsFiles.map(() => "a line\n"));
+  expect(readConversation(conversationOf(data, "ada", "backups"))).toBe("a line\n");
 });

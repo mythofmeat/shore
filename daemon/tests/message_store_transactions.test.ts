@@ -1,4 +1,3 @@
-import { fileScope } from "../src/storage/files.ts";
 import { withStorage } from "../src/storage/store.ts";
 import { readFile } from "./support/stored_files.ts";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -13,6 +12,7 @@ import {
 } from "../src/engine/message_store.ts";
 import type { Message, MessageAlternative, Role } from "../src/engine/types.ts";
 import { outcomeOf } from "./support/outcome.ts";
+import { asConversation } from "./support/storage.ts";
 
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -72,7 +72,7 @@ const wire = (value: unknown): unknown =>
   );
 
 async function seededStore(path: string): Promise<MessageStore> {
-  const store = MessageStore.create(path);
+  const store = MessageStore.create(asConversation(path));
   for (const seed of initialMessages()) await store.append(seed);
   return store;
 }
@@ -106,12 +106,12 @@ describe("transactional message mutations", () => {
       const store = await seededStore(path);
       const beforeMessages = structuredClone(store.messages());
       const beforeFile = await readFile(path, "utf8");
-      const { data, key } = fileScope(path);
+      const { data, character, thread } = asConversation(path);
       withStorage(data, db => {
         for (const operation of ["INSERT", "UPDATE", "DELETE"]) {
           const record = operation === "DELETE" ? "OLD" : "NEW";
-          db.run(`CREATE TRIGGER refuse_${operation} BEFORE ${operation} ON state_lines
-            WHEN ${record}.path = '${key}' BEGIN SELECT RAISE(ABORT, 'injected database failure'); END`);
+          db.run(`CREATE TRIGGER refuse_${operation} BEFORE ${operation} ON conversation_lines
+            WHEN ${record}.character = '${character}' AND ${record}.thread = '${thread}' BEGIN SELECT RAISE(ABORT, 'injected database failure'); END`);
         }
       });
       expect(await outcomeOf(mutation.run(store))).toThrow("injected database failure");
@@ -122,7 +122,7 @@ describe("transactional message mutations", () => {
       });
       const recovery = message("recovery", "user", "saved afterward", 20);
       await store.append(recovery);
-      const reloaded = await MessageStore.load(path);
+      const reloaded = await MessageStore.load(asConversation(path));
       expect(wire(reloaded.messages())).toEqual(wire([...beforeMessages, recovery]));
     });
   }
@@ -130,14 +130,14 @@ describe("transactional message mutations", () => {
 
 test("concurrent message mutations preserve call order across reload", async () => {
   const { path } = await workspace();
-  const store = MessageStore.create(path);
+  const store = MessageStore.create(asConversation(path));
   await store.append(message("u1", "user", "seed", 1));
   await Promise.all([
     store.append(message("u2", "user", "first", 2)),
     store.append(message("u3", "user", "second", 3)),
     store.edit("u2", "edited"),
   ]);
-  const reloaded = await MessageStore.load(path);
+  const reloaded = await MessageStore.load(asConversation(path));
   expect(reloaded.messages().map(item => item.msg_id)).toEqual(["u1", "u2", "u3"]);
   expect(reloaded.messages()[1]?.content).toBe("edited");
   expect(reloaded.messages()).toEqual(store.messages());
@@ -145,10 +145,10 @@ test("concurrent message mutations preserve call order across reload", async () 
 
 test("concurrent edits each land, none overwritten by another's stale copy", async () => {
   const { path } = await workspace();
-  const store = MessageStore.create(path);
+  const store = MessageStore.create(asConversation(path));
   for (let i = 1; i <= 5; i += 1) await store.append(message(`u${String(i)}`, "user", `original ${String(i)}`, i));
   await Promise.all([1, 2, 3, 4, 5].map((i) => store.edit(`u${String(i)}`, `edited ${String(i)}`)));
-  const reloaded = await MessageStore.load(path);
+  const reloaded = await MessageStore.load(asConversation(path));
   expect(reloaded.messages().map((m) => m.content)).toEqual([1, 2, 3, 4, 5].map((i) => `edited ${String(i)}`));
 });
 
@@ -162,7 +162,7 @@ test("a failed store commit does not advance the conversation revision", async (
   const beforeRevision = engine.currentRevision();
   const beforeFile = await readFile(join(characterDir, "threads", "main", "active.jsonl"), "utf8");
 
-  withStorage(dir, (db) => db.run("CREATE TRIGGER refuse_state BEFORE INSERT ON state_lines BEGIN SELECT RAISE(ABORT, 'simulated disk failure'); END"));
+  withStorage(dir, (db) => db.run("CREATE TRIGGER refuse_state BEFORE INSERT ON conversation_lines BEGIN SELECT RAISE(ABORT, 'simulated disk failure'); END"));
 
   expect(
     await outcomeOf(engine.appendMessage(message("failed-append", "user", "must not appear", 2))),

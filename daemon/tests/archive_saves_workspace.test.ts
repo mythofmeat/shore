@@ -18,7 +18,6 @@ import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { runCompaction, runCompactionPass, type ArchiveDeps } from "../src/memory/compaction/run.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -26,6 +25,7 @@ import { afterFirstChat } from "./support/chat_world.ts";
 import { eventsForResponse } from "./support/stream.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-11-12T10:00:00.000Z";
 const SAVED = "save: changes left uncommitted when a conversation was compacted";
@@ -75,7 +75,7 @@ async function kept(push: boolean): Promise<Kept> {
   mkdirSync(join(data, "ada", "threads", "main"), { recursive: true });
   mkdirSync(workspace, { recursive: true });
   const conversation = [said("a", "user", "is the lamp lit"), said("b", "assistant", "it is"), said("c", "user", "and the door"), said("d", "assistant", "shut")];
-  writeDurable(threadFile(data, "ada", "main", "active.jsonl"), conversation.map((message) => `${JSON.stringify(message)}\n`).join(""));
+  writeConversation(conversationOf(data, "ada", "main"), conversation.map((message) => `${JSON.stringify(message)}\n`).join(""));
   const start = startRepo(workspace, remote);
   const app = promptedAppConfig();
   app.compaction.keep_recent_turns = 0;

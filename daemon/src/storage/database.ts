@@ -6,6 +6,7 @@ import { Ledger } from "../ledger/store.ts";
 import { shoreLog } from "../log.ts";
 import { moveAgentStateOutOfFiles } from "./agent_state_migration.ts";
 import { moveCapturesOutOfDatabase } from "./captures_db_migration.ts";
+import { moveConversationsOutOfFiles } from "./conversation_migration.ts";
 import { movePromptSnapshotsOutOfFiles } from "./prompt_snapshot_migration.ts";
 import { forgetConversationBackups } from "./conversation_backups.ts";
 import { moveDocumentsOutOfDatabase } from "./documents_migration.ts";
@@ -26,6 +27,7 @@ export function initializeDatabase(data: string): void {
   moveDocumentsOutOfDatabase(data);
   moveAgentStateOutOfFiles(data);
   movePromptSnapshotsOutOfFiles(data);
+  moveConversationsOutOfFiles(data);
   withStorage(data, (db) => db.run("PRAGMA incremental_vacuum;"));
 }
 

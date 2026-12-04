@@ -1,4 +1,3 @@
-import { writeDurable } from "../src/storage/files.ts";
 import { expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +14,8 @@ import { CharacterWorkspace, characterWorkspace, workspaceTexts } from "../src/t
 import { initializeDatabase } from "../src/storage/database.ts";
 import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/storage.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
+import { writeConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
 
 function makeRoot(): string {
   return mkdtempSync(join(tmpdir(), "shore-characters-"));
@@ -96,7 +97,7 @@ test("opening a character seals tool calls interrupted by a daemon restart", asy
   writeFileSync(join(configDir, "config.toml"), "\n");
   writeCharacter(configDir, "Alice", true);
   mkdirSync(join(dataDir, "Alice", "threads", "main"), { recursive: true });
-  writeDurable(join(dataDir, "Alice", "threads", "main", "active.jsonl"), [
+  writeConversation(asConversation(join(dataDir, "Alice", "threads", "main", "active.jsonl")), [
       {
         msg_id: "u1",
         role: "user",

@@ -1,6 +1,6 @@
 import { required } from "../util/required.ts";
 import { outsideConversation, registerConversation, withConversation } from "./lifecycle.ts";
-import { threadFile } from "../storage/files.ts";
+import { conversationOf } from "../storage/conversations.ts";
 
 import { join, dirname } from "node:path";
 
@@ -103,7 +103,7 @@ export class ConversationEngine {
   ): Promise<ConversationEngine> {
     const conversationDir = threadDataDir(dataDir, characterName, thread);
     const historyDbPath = join(dataDir, HISTORY_DB_FILE);
-    const messages = await MessageStore.load(threadFile(dataDir, characterName, thread, "active.jsonl"));
+    const messages = await MessageStore.load(conversationOf(dataDir, characterName, thread));
     const segments = await SegmentReader.load({
       dir: conversationDir,
       dbPath: historyDbPath,
@@ -349,7 +349,7 @@ export class ConversationEngine {
   async reload(): Promise<void> {
     return await withConversation(this.#conversationDir, "rewrite", async () => {
       if (this.#closed) return;
-      this.#messages = await MessageStore.load(threadFile(dirname(this.#historyDbPath), this.#characterName, this.#thread, "active.jsonl"));
+      this.#messages = await MessageStore.load(conversationOf(dirname(this.#historyDbPath), this.#characterName, this.#thread));
       this.#segments.close();
       this.#segments = await SegmentReader.load({
         dir: this.#conversationDir,

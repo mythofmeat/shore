@@ -8,7 +8,7 @@ import { commandCatalogue, commandOperations } from "../src/commands/registry.ts
 import { coreRequests } from "../src/operations/requests.ts";
 
 import { deleteCharacter, exportCharacter, importCharacter, type ArchiveContext } from "../src/commands/archive.ts";
-import { characterActiveJsonl, MAIN_THREAD, threadDataDir } from "../src/config/dirs.ts";
+import { MAIN_THREAD, threadDataDir } from "../src/config/dirs.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
@@ -32,11 +32,11 @@ import { closeLedgers } from "../src/ledger/record.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import type { OperationInput } from "../src/operations/types.ts";
-import { readDurable, threadFile, writeDurable } from "../src/storage/files.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
+import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 
 afterAll(() => {
   closeLedgers();
@@ -99,7 +99,7 @@ async function world(rounds: Round[], options: { tools?: string[]; history?: Mes
   await writeFile(join(workspace, "SOUL.md"), "ada system prompt");
   await mkdir(join(dirs.data, "ada", "threads", "main"), { recursive: true });
   if (options.history !== undefined) {
-    writeDurable(characterActiveJsonl(dirs.data, "ada", MAIN_THREAD), options.history.map((message) => `${JSON.stringify(message)}\n`).join(""));
+    writeConversation(conversationOf(dirs.data, "ada", MAIN_THREAD), options.history.map((message) => `${JSON.stringify(message)}\n`).join(""));
   }
   const ledgerPath = join(dirs.data, "shore.db");
   Ledger.create(ledgerPath).close();
@@ -432,7 +432,7 @@ describe("marking replies", () => {
     expect(await marked(at, { reason: "warm" })).toMatchObject({ attempt: shown.attempt });
     expect(shown.attempt).toMatch(/^at_/);
     expect(other.attempt).not.toBe(shown.attempt);
-    const stored = readDurable(characterActiveJsonl(at.data, "ada", MAIN_THREAD)).trim().split("\n").map((line) => JSON.parse(line) as Message);
+    const stored = (readConversation(conversationOf(at.data, "ada", MAIN_THREAD)) ?? "").trim().split("\n").map((line) => JSON.parse(line) as Message);
     expect(stored[1]?.attempt).toBe(shown.attempt);
     expect(stored[1]?.alternatives?.map((alternative) => alternative.attempt)).toEqual([other.attempt, shown.attempt]);
     expect(attemptsOf(at).map((attempt) => [attempt.attempt, attempt.asked])).toEqual([[other.attempt, null], [shown.attempt, null]]);
@@ -463,7 +463,7 @@ describe("marks over a conversation's life", () => {
     await at.say("New question.");
     const live = await marked(at, { kind: "dislike" });
 
-    const raw = readDurable(threadFile(at.data, "ada", MAIN_THREAD, "active.jsonl"));
+    const raw = readConversation(conversationOf(at.data, "ada", MAIN_THREAD)) ?? "";
     await archiveAndRetain(threadDataDir(at.data, "ada", MAIN_THREAD), { dbPath: join(at.data, "shore.db"), archiveKey: "ada" }, 2, raw, () => NOW, () => crypto.randomUUID(), "marks-compaction");
     await at.engine.reload();
     expect(at.engine.messages().map((message) => message.msg_id)).not.toContain(archived);
@@ -525,7 +525,7 @@ describe("marks over a conversation's life", () => {
       { msg_id: "m_next", role: "user", content: "Bye.", images: [], content_blocks: [{ type: "text", text: "Bye." }], timestamp: NOW },
       { msg_id: "m_plain", role: "assistant", content: "See you.", images: [], content_blocks: [{ type: "text", text: "See you." }], timestamp: NOW },
     ] });
-    const raw = readDurable(threadFile(at.data, "ada", MAIN_THREAD, "active.jsonl"));
+    const raw = readConversation(conversationOf(at.data, "ada", MAIN_THREAD)) ?? "";
     await archiveAndRetain(threadDataDir(at.data, "ada", MAIN_THREAD), { dbPath: join(at.data, "shore.db"), archiveKey: "ada" }, 0, raw, () => NOW, () => crypto.randomUUID(), "legacy-compaction");
     await at.engine.reload();
     expect(at.engine.messages()).toEqual([]);
@@ -624,7 +624,7 @@ describe("an attempt's id", () => {
 
   test("is stamped once on a stored reply, on the attempt asked for, and never onto a message that isn't a reply", async () => {
     const data = await mkdtemp(testTmp("shore-stamp-"));
-    const store = MessageStore.create(threadFile(data, "ada", "main", "active.jsonl"));
+    const store = MessageStore.create(conversationOf(data, "ada", "main"));
     await store.append(text("m_ask", "user", "Hi."));
     await store.append(text("m_alts", "assistant", "B", { alternatives: [choice("A"), choice("B", "at_b")] }));
     await store.append(text("m_ask2", "user", "Again."));

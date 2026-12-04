@@ -24,7 +24,6 @@ import { buildGenerationRequest } from "../src/handler/setup.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import { applyDeferredEdits } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { readDurable, threadFile, writeDurable } from "../src/storage/files.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { handleChatLogs, handleReadChatLogs, handleSearchChatLogs } from "../src/tools/history.ts";
 import { handleListThreads } from "../src/tools/list_threads.ts";
@@ -35,6 +34,7 @@ import { reliabilityGeneration } from "./support/reliability_generation.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-11-01T10:00:00Z";
 
@@ -137,7 +137,7 @@ describe("a thread's pinned files", () => {
     await writeFile(join(workspace, "stories", "lighthouse.md"), "Mara left the light.");
     expect(await systemText(config, "story", messages)).toBe(first);
 
-    writeDurable(threadFile(config.dirs.data, "frank", "story", "active.jsonl"), serializeMessages(messages));
+    writeConversation(conversationOf(config.dirs.data, "frank", "story"), serializeMessages(messages));
     await applyDeferredEdits(characterDataDir(config.dirs.data, "frank"), characterWorkspace(config, "frank"), "story");
     expect(await systemText(config, "story", messages)).toContain("Mara left the light.");
   });
@@ -203,7 +203,7 @@ describe("what a pinned file can be", () => {
     await writeFile(join(workspace, "notes", "map.md"), "a map");
     await createThread(config.dirs.data, "frank", "story", NOW, { pins: ["notes/log.md", "notes/map.md"] });
     const messages = [message("u1", "go on", NOW)];
-    writeDurable(threadFile(config.dirs.data, "frank", "story", "active.jsonl"), serializeMessages(messages));
+    writeConversation(conversationOf(config.dirs.data, "frank", "story"), serializeMessages(messages));
 
     await writeFile(join(workspace, "notes", "log.md"), "line of the log\n".repeat(64 * 1024));
     await writeFile(join(workspace, "notes", "map.md"), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]));
@@ -237,7 +237,7 @@ describe("listing threads", () => {
       compaction: true,
       created_by: "character",
     });
-    writeDurable(threadFile(data, "frank", "lighthouse", "active.jsonl"), serializeMessages([message("u1", "chapter two?", "2026-11-01T09:57:00Z")]));
+    writeConversation(conversationOf(data, "frank", "lighthouse"), serializeMessages([message("u1", "chapter two?", "2026-11-01T09:57:00Z")]));
     const listed = await handleListThreads({ texts: new Texts(),
       dataDir: data,
       character: "frank",
@@ -307,8 +307,8 @@ describe("an own-time thread kept from an older Shore, in the character's list o
     await createThread(data, "frank", "harbor", NOW);
     await createThread(data, "frank", "pier", NOW);
     const nowMs = Date.parse("2026-11-02T06:50:00Z");
-    writeDurable(threadFile(data, "frank", "harbor", "active.jsonl"), serializeMessages([message("u1", "fish market tomorrow", "2026-11-02T05:20:00Z")]));
-    writeDurable(threadFile(data, "frank", "pier", "active.jsonl"), serializeMessages([message("u2", "see you there", "2026-11-02T06:50:30Z")]));
+    writeConversation(conversationOf(data, "frank", "harbor"), serializeMessages([message("u1", "fish market tomorrow", "2026-11-02T05:20:00Z")]));
+    writeConversation(conversationOf(data, "frank", "pier"), serializeMessages([message("u2", "see you there", "2026-11-02T06:50:30Z")]));
     const listed = await handleListThreads({ texts: new Texts(), dataDir: data, character: "frank", userName: "sam", timeZone: "UTC", now: () => nowMs });
     expect(listed).toContain("  sam last wrote here Monday 2026-11-02 · 5:20 AM, 2 hours ago");
     expect(listed).toContain("  sam last wrote here Monday 2026-11-02 · 6:50 AM, a minute ago");
@@ -327,7 +327,7 @@ describe("a thread whose messages were archived", () => {
     await createThread(data, "frank", "lighthouse", NOW, { label: "The lighthouse" });
     await createThread(data, "frank", "harbor", NOW);
     await archive(data, "lighthouse", [message("u1", "the keeper sleeps", at(1, "17:58")), message("a1", "so does the light", at(1, "17:59"))]);
-    writeDurable(threadFile(data, "frank", "harbor", "active.jsonl"), serializeMessages([message("u2", "fish market tomorrow", at(1, "18:04"))]));
+    writeConversation(conversationOf(data, "frank", "harbor"), serializeMessages([message("u2", "fish market tomorrow", at(1, "18:04"))]));
     await archive(data, "main", [
       message("u3", "goodnight", at(2, "02:16")),
       message("a3", "sleep well", at(2, "02:17")),
@@ -369,11 +369,11 @@ describe("a thread whose messages were archived", () => {
     const nowMs = Date.parse("2026-11-02T06:50:00Z");
     expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs)).toBeUndefined();
 
-    writeDurable(threadFile(data, "frank", "harbor", "active.jsonl"), serializeMessages([message("u1", "fish market tomorrow", "2026-11-02T05:20:00Z")]));
+    writeConversation(conversationOf(data, "frank", "harbor"), serializeMessages([message("u1", "fish market tomorrow", "2026-11-02T05:20:00Z")]));
     expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs)).toBe('[sam last wrote to you 2 hours ago, in the side thread "harbor", which isn\'t shown here.]');
     expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs - 1000)).toBe('[sam last wrote to you about an hour ago, in the side thread "harbor", which isn\'t shown here.]');
 
-    writeDurable(threadFile(data, "frank", "main", "active.jsonl"), serializeMessages([message("u2", "goodnight", "2026-11-02T05:20:00Z")]));
+    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([message("u2", "goodnight", "2026-11-02T05:20:00Z")]));
     expect(await lastWroteNote(new Texts(), data, "frank", index, "harbor", "sam", nowMs)).toBe('[sam last wrote to you 2 hours ago, in your home thread "main".]');
   });
 
@@ -381,8 +381,8 @@ describe("a thread whose messages were archived", () => {
     const config = await setup();
     const data = config.dirs.data;
     await createThread(data, "frank", "harbor", NOW);
-    writeDurable(threadFile(data, "frank", "main", "active.jsonl"), serializeMessages([message("u1", "goodnight", "2026-11-02T04:20:00Z")]));
-    writeDurable(threadFile(data, "frank", "harbor", "active.jsonl"), serializeMessages([message("u2", "fish market tomorrow", "2026-11-02T05:20:00Z")]));
+    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([message("u1", "goodnight", "2026-11-02T04:20:00Z")]));
+    writeConversation(conversationOf(data, "frank", "harbor"), serializeMessages([message("u2", "fish market tomorrow", "2026-11-02T05:20:00Z")]));
     const index = required(await readThreadsIndex(data, "frank"));
     const held: ThreadsIndex = { ...index, threads: index.threads.map((thread) => thread.id === "harbor" ? { ...thread, on_hold: true } : thread) };
     const nowMs = Date.parse("2026-11-02T06:50:00Z");
@@ -408,8 +408,8 @@ describe("coming back to the home thread", () => {
     const at = (time: string) => `2026-11-02T${time}:00Z`;
     await h.engine.appendMessage(message("u1", "off to the lighthouse", at("18:40")));
     await h.engine.appendMessage(message("a1", "have fun", at("18:41")));
-    writeDurable(threadFile(h.config.dirs.data, "ada", "harbor", "active.jsonl"), serializeMessages([message("u2", "earlier", at("12:00"))]));
-    writeDurable(threadFile(h.config.dirs.data, "ada", "lighthouse", "active.jsonl"), serializeMessages([
+    writeConversation(conversationOf(h.config.dirs.data, "ada", "harbor"), serializeMessages([message("u2", "earlier", at("12:00"))]));
+    writeConversation(conversationOf(h.config.dirs.data, "ada", "lighthouse"), serializeMessages([
       message("u3", "last chapter tonight", at("23:37")),
       message("a3", "the light goes out", at("23:38")),
     ]));
@@ -463,7 +463,7 @@ function replying(): { provider: Parameters<typeof reliabilityGeneration>[0]; se
 async function compactEverything(h: Awaited<ReturnType<typeof reliabilityGeneration>>): Promise<void> {
   const data = h.config.dirs.data;
   const history = { dbPath: join(data, HISTORY_DB_FILE), archiveKey: archiveKey("ada", h.engine.thread) };
-  await archiveAndRetain(threadDataDir(data, "ada", h.engine.thread), history, 0, readDurable(threadFile(data, "ada", h.engine.thread, "active.jsonl")));
+  await archiveAndRetain(threadDataDir(data, "ada", h.engine.thread), history, 0, (readConversation(conversationOf(data, "ada", h.engine.thread)) ?? ""));
   await h.engine.reload();
 }
 
@@ -479,7 +479,7 @@ describe("coming back after a compaction that kept nothing", () => {
     await h.engine.appendMessage(message("u1", "off to the lighthouse", at("18:40")));
     await h.engine.appendMessage(message("a1", "have fun", at("18:41")));
     await compactEverything(h);
-    writeDurable(threadFile(h.config.dirs.data, "ada", "lighthouse", "active.jsonl"), serializeMessages([
+    writeConversation(conversationOf(h.config.dirs.data, "ada", "lighthouse"), serializeMessages([
       message("u3", "last chapter tonight", at("23:37")),
       message("a3", "the light goes out", at("23:38")),
     ]));
@@ -530,7 +530,7 @@ describe("coming back after a compaction that kept nothing", () => {
     const h = await reliabilityGeneration(provider);
     await h.engine.appendMessage(message("u1", "tell me everything", at("18:00")));
     await h.engine.appendMessage(message("a1", "a long answer", at("18:50")));
-    writeDurable(threadFile(h.config.dirs.data, "ada", "lighthouse", "active.jsonl"), serializeMessages([message("u3", "quick note", at("19:00"))]));
+    writeConversation(conversationOf(h.config.dirs.data, "ada", "lighthouse"), serializeMessages([message("u3", "quick note", at("19:00"))]));
     h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
     h.deps.now = () => at("19:10");
 
@@ -544,7 +544,7 @@ describe("coming back after a compaction that kept nothing", () => {
     const h = await reliabilityGeneration(provider);
     await h.engine.appendMessage(message("u1", "tell me everything", at("18:00")));
     await h.engine.appendMessage(message("a1", "a long answer", at("18:50")));
-    writeDurable(threadFile(h.config.dirs.data, "ada", "lighthouse", "active.jsonl"), serializeMessages([message("u3", "quick note", at("19:00"))]));
+    writeConversation(conversationOf(h.config.dirs.data, "ada", "lighthouse"), serializeMessages([message("u3", "quick note", at("19:00"))]));
     h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
     h.deps.now = () => at("19:20");
 
@@ -624,11 +624,11 @@ describe("chat logs across threads", () => {
     const config = await setup();
     const data = config.dirs.data;
     await createThread(data, "frank", "story", NOW, { label: "The lighthouse" });
-    writeDurable(threadFile(data, "frank", "story", "active.jsonl"), serializeMessages([
+    writeConversation(conversationOf(data, "frank", "story"), serializeMessages([
       message("u1", "the keeper's name is Mara", NOW),
       message("a1", "Mara it is", NOW),
     ]));
-    writeDurable(threadFile(data, "frank", "main", "active.jsonl"), serializeMessages([
+    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([
       message("u2", "Mara should visit the harbor", NOW),
     ]));
     const options = (thread: string) => ({
@@ -661,7 +661,7 @@ describe("chat logs across threads", () => {
     const forked = [message("u3", "Mara rows out at dawn", NOW), message("a3", "the boat leaks", NOW)];
     await archive(data, "main", forked);
     await archive(data, "story", forked);
-    writeDurable(threadFile(data, "frank", "main", "active.jsonl"), serializeMessages([message("u4", "and then?", NOW)]));
+    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([message("u4", "and then?", NOW)]));
     await segments(data, "frank", "main", { action: "exclude", index: 1 });
 
     expect(await segments(data, "frank", "story", { action: "find", msg_ids: ["u3", "u1", "u4", "u1", "gone"] })).toEqual({
@@ -694,7 +694,7 @@ describe("chat logs across threads", () => {
     const forked = [message("u3", "Mara rows out at dawn", at("13:00"))];
     await archive(data, "main", forked);
     await archive(data, "story", forked);
-    writeDurable(threadFile(data, "frank", "main", "active.jsonl"), serializeMessages([message("u4", "and Mara?", at("14:00"))]));
+    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([message("u4", "and Mara?", at("14:00"))]));
     const options = { texts: new Texts(), character: "frank", dbPath: join(data, HISTORY_DB_FILE), dataDir: data, thread: "story", indexPath: join(config.dirs.cache, "chat_logs.db"), timeZone: "UTC", userName: "sam" };
     const listed = (result: string) => result.split("\n").flatMap((line) => chatLogMessageId(line) ?? []);
 
@@ -757,7 +757,7 @@ describe("chat logs across threads", () => {
     const data = config.dirs.data;
     await createThread(data, "frank", "story", NOW);
     const at = (time: string) => `2026-11-01T${time}:00Z`;
-    writeDurable(threadFile(data, "frank", "main", "active.jsonl"), serializeMessages([
+    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([
       message("u1", "where is Mara?", at("09:00")),
       message("a1", "Mara is out", at("09:01")),
       message("h1", "Mara came back", at("12:00"), { origin: "autonomous" }),
@@ -778,7 +778,7 @@ describe("chat logs across threads", () => {
     const data = config.dirs.data;
     await createThread(data, "frank", "story", NOW);
     const at = (time: string) => `2026-11-01T${time}:00Z`;
-    writeDurable(threadFile(data, "frank", "main", "active.jsonl"), serializeMessages([
+    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([
       message("u1", "where is Mara?", at("01:00")),
       message("a1", "Mara is out", at("01:01")),
       message("h1", "Mara came back", at("06:00"), { origin: "autonomous" }),
@@ -809,7 +809,7 @@ describe("chat logs across threads", () => {
     const config = await setup();
     const data = config.dirs.data;
     await createThread(data, "frank", "story", NOW);
-    writeDurable(threadFile(data, "frank", "main", "active.jsonl"), serializeMessages([
+    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([
       message("a1", "I repainted the lighthouse door", NOW),
     ]));
     const search = async (fresh: boolean | undefined): Promise<string> => await handleSearchChatLogs({ query: "lighthouse door", all_time: true }, threadDataDir(data, "frank", "main"), {

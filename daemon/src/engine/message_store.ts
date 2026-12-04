@@ -1,4 +1,4 @@
-import { readDurable, writeDurable, appendDurableLine, initializeDurableLines, replaceDurableSuffix, updateDurableLine, durablePath, type DurableFile } from "../storage/files.ts";
+import { appendConversationLine, conversationPath, readConversation, replaceConversationSuffix, startConversation, updateConversationLine, writeConversation, conversationLines, type Conversation } from "../storage/conversations.ts";
 import { required } from "../util/required.ts";
 
 import { shoreLog } from "../log.ts";
@@ -300,39 +300,32 @@ function messageFromAlternative(template: Message, index: number): Message | und
 
 export class MessageStore {
   #messages: Message[];
-  readonly #file: DurableFile;
+  readonly #conversation: Conversation;
   #mutationTail: Promise<void> = Promise.resolve();
   #quarantined = 0;
   #repairRows = false;
   #altDefects: readonly AlternativeDefect[] = [];
 
-  private constructor(path: DurableFile, messages: Message[]) {
-    this.#file = path;
+  private constructor(conversation: Conversation, messages: Message[]) {
+    this.#conversation = conversation;
     this.#messages = messages;
   }
 
-  static create(path: DurableFile): MessageStore {
-    const store = new MessageStore(path, []);
+  static create(conversation: Conversation): MessageStore {
+    const store = new MessageStore(conversation, []);
     store.#repairRows = true;
     return store;
   }
 
-  static async load(path: DurableFile): Promise<MessageStore> {
-    return (await MessageStore.loadWithRaw(path)).store;
+  static async load(conversation: Conversation): Promise<MessageStore> {
+    return (await MessageStore.loadWithRaw(conversation)).store;
   }
 
   static async loadWithRaw(
-    path: DurableFile,
+    conversation: Conversation,
   ): Promise<{ store: MessageStore; raw: string }> {
-    let raw: string;
-    try {
-      raw = readDurable(path);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-        return { store: new MessageStore(path, []), raw: "" };
-      }
-      throw e;
-    }
+    const raw = readConversation(conversation);
+    if (raw === undefined) return { store: new MessageStore(conversation, []), raw: "" };
     const messages: Message[] = [];
     const unreadable: string[] = [];
     for (const rawLine of raw.split("\n")) {
@@ -349,21 +342,21 @@ export class MessageStore {
     }
 
     if (unreadable.length > 0) {
-      const quarantined = quarantineLines(path, unreadable);
+      const quarantined = quarantineLines(conversation, unreadable);
       shoreLog.error(
-        `shore: ${String(unreadable.length)} unreadable line(s) in ${durablePath(path)} were quarantined` +
+        `shore: ${String(unreadable.length)} unreadable line(s) in ${conversationPath(conversation)} were quarantined` +
           `${quarantined === undefined ? "" : ` to ${quarantined}`}; ` +
           `${String(messages.length)} message(s) loaded`,
       );
     }
 
     const defects = auditAlternatives(messages);
-    const report = describeAlternativeDefects(durablePath(path), defects);
+    const report = describeAlternativeDefects(conversationPath(conversation), defects);
     if (report !== undefined) shoreLog.warn(report);
 
-    const store = new MessageStore(path, messages);
+    const store = new MessageStore(conversation, messages);
     store.#quarantined = unreadable.length;
-    store.#repairRows = (raw.match(/[^\n]*\n|[^\n]+$/g) ?? []).length !== messages.length;
+    store.#repairRows = conversationLines(raw).length !== messages.length;
     store.#altDefects = defects;
     return { store, raw };
   }
@@ -411,7 +404,7 @@ export class MessageStore {
     const candidate = versioned(structuredClone(msg));
     return await this.#enqueue(async () => {
       this.#prepareRows();
-      appendDurableLine(this.#file, `${serializeForStorage(candidate)}\n`);
+      appendConversationLine(this.#conversation, `${serializeForStorage(candidate)}\n`);
       this.#messages.push(candidate);
     });
   }
@@ -451,7 +444,7 @@ export class MessageStore {
         if (JSON.stringify(saved) === JSON.stringify(notes)) continue;
         const noted: Message = notes.length === 0 ? msg : { ...msg, notes: structuredClone(notes) };
         this.#prepareRows();
-        updateDurableLine(this.#file, index, `${serializeForStorage(noted)}\n`);
+        updateConversationLine(this.#conversation, index, `${serializeForStorage(noted)}\n`);
         this.#messages[index] = noted;
         first = Math.min(first ?? index, index);
       }
@@ -468,7 +461,7 @@ export class MessageStore {
       msg.content_blocks = msg.role === "assistant" ? editAssistantText(msg.content_blocks, newContent) : [{ type: "text", text: newContent }];
       msg.version = newMessageVersion();
       this.#prepareRows();
-      updateDurableLine(this.#file, index, `${serializeForStorage(msg)}\n`);
+      updateConversationLine(this.#conversation, index, `${serializeForStorage(msg)}\n`);
       this.#messages[index] = msg;
     });
   }
@@ -487,7 +480,7 @@ export class MessageStore {
         if (serializeForStorage(before) === serializeForStorage(after)) replacement.version = previous.version;
       }
       this.#prepareRows();
-      replaceDurableSuffix(this.#file, keep, replacements.map(message => `${serializeForStorage(message)}\n`));
+      replaceConversationSuffix(this.#conversation, keep, replacements.map(message => `${serializeForStorage(message)}\n`));
       this.#messages.length = keep;
       this.#messages.push(...replacements);
       return removed;
@@ -616,7 +609,7 @@ export class MessageStore {
   }
 
   #prepareRows(): void {
-    initializeDurableLines(this.#file, () => serializeMessages(this.#messages), this.#repairRows);
+    startConversation(this.#conversation, () => serializeMessages(this.#messages), this.#repairRows);
     this.#repairRows = false;
   }
 
@@ -625,7 +618,7 @@ export class MessageStore {
       const nextMessages = structuredClone(this.#messages);
       const { changed: didChange, result } = mutation(nextMessages);
       if (!didChange) return result;
-      writeDurable(this.#file, serializeMessages(nextMessages));
+      writeConversation(this.#conversation, serializeMessages(nextMessages));
       this.#messages = nextMessages;
       return result;
     });
