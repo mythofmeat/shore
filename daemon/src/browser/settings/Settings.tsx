@@ -4,7 +4,8 @@ import { Dialog, IconButton } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { useMediaQuery } from "../ui/hooks.ts";
 import { navigate, SETTINGS_PAGES, type SettingsPage } from "../app/route.ts";
-import { workspace } from "../app/state.ts";
+import { errorText, workspace } from "../app/state.ts";
+import { toasts } from "../ui/toast.tsx";
 import { Form, useSubmit } from "../chat/dialogs.tsx";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
 import { SETTINGS_PAGE_VIEWS } from "./pages.tsx";
@@ -41,6 +42,20 @@ function SignOut() {
   </>;
 }
 
+function HaltToggle({ state }: { state: ChromeSnapshot }) {
+  const [busy, setBusy] = useState(false);
+  if (state.halt === null) return null;
+  const halted = state.halt.halted;
+  const toggle = () => {
+    setBusy(true);
+    void workspace.setHalted(!halted).catch((error: unknown) => { toasts.show(errorText(error), "error"); }).finally(() => { setBusy(false); });
+  };
+  return <button type="button" className={halted ? "settings-nav-item halt halted" : "settings-nav-item halt"} disabled={state.status !== "ready" || busy}
+    title={halted ? "Let Shore call models and start wakes and trigger checks again" : "Cut off every model call now, and start no reply, wake or trigger check until you resume"} onClick={toggle}>
+    {halted ? "Resume" : "Stop everything"}
+  </button>;
+}
+
 export function Settings({ state, page, sidebarOpen, toggleSidebar }: { state: ChromeSnapshot; page: SettingsPage; sidebarOpen: boolean; toggleSidebar: () => void }) {
   const narrow = useMediaQuery("(max-width: 700px)");
   const View = SETTINGS_PAGE_VIEWS[page];
@@ -53,7 +68,7 @@ export function Settings({ state, page, sidebarOpen, toggleSidebar }: { state: C
       {SETTINGS_PAGES.filter((item) => item.group === group).map((item) =>
         <button key={item.id} type="button" className={`settings-nav-item ${item.id === page ? "on" : ""}`} aria-current={item.id === page ? "page" : undefined} onClick={() => navigate({ view: "settings", page: item.id })}>{item.label}</button>)}
     </div>)}
-    <div className="settings-nav-footer"><SignOut /></div>
+    <div className="settings-nav-footer"><HaltToggle state={state} /><SignOut /></div>
   </nav>;
   return <div className="settings">
     {!sidebarOpen || narrow ? <header className="topbar settings-topbar">
