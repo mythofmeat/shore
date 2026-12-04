@@ -609,6 +609,11 @@ describe("config reload", () => {
     expect((await reload([])).stdout).toBe("Configuration reloaded from /config/config.toml\n");
     expect((await reload(["web.port"])).stdout).toBe("Configuration reloaded from /config/config.toml\nRestart shore-daemon to apply startup-owned changes: web.port\n");
     expect(configReloaded({ applied: true, config_path: "/c", character: null, changed_prompt_files: [] })).toBe("Configuration reloaded from /c\n");
+    for (const argv of [["config", "reload"], ["config", "reload", "--yes"]]) {
+      const daemon = answering(() => reloaded(undefined, []));
+      await daemon.run(argv, { inTerminal: true });
+      expect([argv, sent(daemon)[1]]).toEqual([argv, ["config_reload", { apply: true, refresh_prompts: false }]]);
+    }
   });
 
   test("prints the daemon's answer as JSON when asked", async () => {

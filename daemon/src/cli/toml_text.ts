@@ -4,7 +4,6 @@ export interface TomlTable {
 }
 
 const BARE_KEY = /^[A-Za-z0-9_-]+$/;
-const PLAIN_TEXT = /^[A-Za-z0-9_\-./ :]*$/;
 const MULTILINE_ARRAY = 2;
 const I64_LIMIT = 2 ** 63;
 const ESCAPES: Readonly<Record<string, string>> = { "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r", "\\": "\\\\" };
@@ -59,7 +58,6 @@ function escaped(text: string, multiline: boolean): string {
 }
 
 export function tomlString(text: string): string {
-  if (PLAIN_TEXT.test(text)) return `"${text}"`;
   const codes = Array.from(text).some((character) => character !== "\n" && isControl(character));
   const backslash = text.includes("\\");
   const newline = text.includes("\n");

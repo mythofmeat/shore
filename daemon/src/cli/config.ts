@@ -129,7 +129,6 @@ function withoutDefaults(value: unknown, defaults: unknown): unknown {
   if (!isRecord(value)) return differs(value, defaults) ? value : undefined;
   const kept = Object.entries(value).flatMap(([key, child]) => {
     const fallback = field(defaults, key);
-    if (!isRecord(child)) return differs(child, fallback) ? [[key, child]] : [];
     const inner = withoutDefaults(child, fallback);
     return inner === undefined ? [] : [[key, inner]];
   });
