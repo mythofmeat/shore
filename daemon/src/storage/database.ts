@@ -7,7 +7,7 @@ import { shoreLog } from "../log.ts";
 import { moveCapturesOutOfDatabase } from "./captures_db_migration.ts";
 import { forgetConversationBackups } from "./conversation_backups.ts";
 import { megabytes, secondsSince } from "./log_units.ts";
-import { databasePath } from "./store.ts";
+import { databasePath, withStorage } from "./store.ts";
 import { moveStoredThreadFilesToPins } from "./thread_pins_migration.ts";
 
 const INCREMENTAL = 2;
@@ -20,6 +20,7 @@ export function initializeDatabase(data: string): void {
   useIncrementalVacuum(path);
   moveStoredThreadFilesToPins(data);
   forgetConversationBackups(data);
+  withStorage(data, (db) => db.run("PRAGMA incremental_vacuum;"));
 }
 
 export function autoVacuumMode(db: Database): number {
