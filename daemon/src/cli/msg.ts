@@ -155,7 +155,7 @@ async function marks(invocation: Invocation): Promise<void> {
 }
 
 function choice(selector: string): { position: number } | { direction: AlternativeDirection } {
-  return /^\d+$/.test(selector) && Number(selector) <= U32_MAX ? { position: Number(selector) } : { direction: selector as AlternativeDirection };
+  return /^\+?\d+$/.test(selector) && Number(selector) <= U32_MAX ? { position: Number(selector) } : { direction: selector as AlternativeDirection };
 }
 
 async function alt(invocation: Invocation): Promise<void> {

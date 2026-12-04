@@ -133,7 +133,7 @@ export class ReplyWriter {
   chunk(chunk: Pick<StreamChunk, "text" | "content_type">): void {
     const block: Block = chunk.content_type === "thinking" ? "thinking" : "text";
     if (this.#last === undefined || (this.#last === "thinking") !== (block === "thinking")) {
-      this.#flush();
+      if (this.#last === "thinking") this.#flush();
       this.#begin(block);
       if (block === "thinking") this.#write(sigilHeader(this.#screen, SIGIL.thinking, "Thinking", "thinking"));
     }

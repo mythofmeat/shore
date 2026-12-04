@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { chosenEditor, editedText, editorCommand, editText } from "../src/cli/editor.ts";
-import { emptyEditRefusal, messageText } from "../src/cli/msg.ts";
+import { alternativeListing, emptyEditRefusal, messageText } from "../src/cli/msg.ts";
+import type { AlternativeListing } from "../src/protocol/operations.ts";
 import type { Typing } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 import { testRunRoot } from "./support/tmp.ts";
@@ -156,6 +157,20 @@ describe("alternates", () => {
   });
 });
 
+describe("alternate selectors", () => {
+  test("a selector is a position when it reads as one that fits in 32 bits, and a direction otherwise", async () => {
+    const daemon = answering(() => selected("x"));
+    for (const selector of ["+5", "-1", "4294967295", "4294967296", "007"]) await daemon.run(["msg", "alt", selector]);
+    expect(daemon.calls.map(({ body }) => body)).toEqual([{ position: 5 }, { direction: "-1" }, { position: 4_294_967_295 }, { direction: "4294967296" }, { position: 7 }]);
+  });
+
+  test("a narrow terminal still gives each preview 24 columns", async () => {
+    const listing = { ref: "m_42", alt_index: 0, position: 1, alt_count: 1, alternatives: [alternative(1, true, "a".repeat(100))] };
+    expect(alternativeListing({ coloured: false, decorated: false, width: 30 }, listing as AlternativeListing, "last").split("\n")[1]).toBe(`  * 1/1  ${"a".repeat(22)}...`);
+    expect(alternativeListing({ coloured: false, decorated: false, width: 39 }, listing as AlternativeListing, "last").split("\n")[1]).toBe(`  * 1/1  ${"a".repeat(23)}...`);
+  });
+});
+
 function changed(marks: unknown[]): Record<string, unknown> {
   return { ref: "m_1", position: 2, attempt: "at_2", phrase: "the sea", changed: true, marks };
 }
@@ -174,6 +189,9 @@ describe("marks", () => {
     const raw = await asked(changed([]), ["msg", "unmark", "m_1", "--phrase", "the sea", "--json"]);
     expect(JSON.parse(raw.stdout)).toEqual(changed([]));
     expect(raw.sent).toEqual([["unmark", { ref: "m_1", phrase: "the sea" }]]);
+    expect((await asked(changed([]), ["msg", "unmark"])).sent).toEqual([["unmark", {}]]);
+    const liked = await asked(changed([]), ["msg", "like", "--json"]);
+    expect(liked.stdout).toBe(`${JSON.stringify(changed([]), null, 2)}\n`);
     const listing = { like_tags: [], dislike_tags: ["too long"], replies: [{ ref: "m_1", attempts: [{ position: 1, shown: true, attempt: "at_1", asked: "with_reason", marks: [] }] }] };
     const listed = await asked(listing, ["msg", "marks", "last"]);
     expect(listed.stdout).toBe("m_1\n  1. shown, with a reason: no marks\nNo like tags are set in marks.like_tags.\nTags for a dislike: too long.\n");
@@ -271,7 +289,16 @@ describe("the editor", () => {
 
   test("that is not installed is an error and not an empty text", async () => {
     const where = folder();
-    expect(await editText("no-such-editor-for-shore", "the original", where).then(() => "ran", (error: unknown) => (error as Error).message)).toStartWith("could not run the editor `no-such-editor-for-shore`: ");
+    expect(await editText("no-such-editor-for-shore", "the original", where).then(() => "ran", (error: unknown) => (error as Error).message)).toBe("could not run the editor `no-such-editor-for-shore`: Executable not found in $PATH: \"no-such-editor-for-shore\"");
+    expect(readdirSync(where)).toEqual([]);
+  });
+
+  test("opens a file only you can read, and minds an editor that removed it", async () => {
+    const where = folder();
+    const record = join(testRunRoot(), `editor-mode-${String(process.pid)}-${String(Date.now())}`);
+    expect(await editText(`stat -c %a > ${record}`, "the original", where)).toBe("the original");
+    expect(readFileSync(record, "utf8")).toBe("600\n");
+    expect(await editText("rm", "the original", where)).toBe("");
     expect(readdirSync(where)).toEqual([]);
   });
 
@@ -288,5 +315,16 @@ describe("the editor", () => {
     expect(messageText({ content: "the summary", content_blocks: [{ type: "thinking", thinking: "hm", signature: "" }] })).toBe("the summary");
     expect(messageText({ content: "the summary", content_blocks: [] })).toBe("the summary");
     expect(messageText({ content: "", content_blocks: [] })).toBe("");
+  });
+});
+
+describe("commands that read the chosen thread", () => {
+  test("refuse a --thread the daemon doesn't have, before asking anything", async () => {
+    for (const argv of [["msg", "send", "hi"], ["msg", "regen"], ["msg", "like"], ["msg", "dislike"], ["msg", "unmark"], ["msg", "marks"], ["msg", "alt"], ["msg", "edit", "-1", "x"], ["msg", "delete", "-1"], ["log"]]) {
+      const daemon = answering(() => ({}));
+      const ran = await daemon.run(["--thread", "nowhere", ...argv]);
+      expect([argv, ran.code, ran.stderr.split("\n")[0]]).toEqual([argv, 1, "error: no thread named \"nowhere\" for ada"]);
+      expect(daemon.calls).toEqual([]);
+    }
   });
 });

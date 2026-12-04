@@ -357,7 +357,10 @@ describe("on the screen", () => {
       { ...ENDED, metadata: timing },
     ]);
     expect(tools.shown).toStartWith("\r\u001B[2K\u001B[38;5;8m(generating... Ts) \u001B[0m\r\u001B[2K\u001B[38;5;8m │ \u001B[0m\u001B[38;5;11m→ read\u001B[0m\n");
-    for (const part of ["\u001B[38;5;10m✓ result\u001B[0m", "\u001B[38;5;14m→ find\u001B[0m", "\u001B[38;5;14m✓ result\u001B[0m"]) expect(tools.shown).toContain(part);
+    const find = tools.shown.indexOf("\u001B[38;5;14m→ find\u001B[0m");
+    expect(tools.shown.indexOf("\u001B[38;5;10m✓ result\u001B[0m")).toBeGreaterThan(-1);
+    expect(tools.shown.indexOf("\u001B[38;5;10m✓ result\u001B[0m")).toBeLessThan(find);
+    expect(tools.shown.indexOf("\u001B[38;5;14m✓ result\u001B[0m")).toBeGreaterThan(find);
     const quiet = await onScreen([{ type: "request_finished", rid: "r1", outcome: "completed" }]);
     expect([quiet.code, quiet.shown]).toEqual([0, "\r\u001B[2K\u001B[38;5;8m(generating... Ts) \u001B[0m\r\u001B[2K"]);
     const failed = await onScreen([{ type: "phase", phase: "thinking" }, { type: "error", code: "provider_error", message: "gone" }]);

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { screenOf } from "../src/cli/drawing.ts";
-import { formatTime, segmentBoundary, segmentDetail, segmentFrame } from "../src/cli/transcript.ts";
+import { drawnLog, formatTime, plainLog, segmentBoundary, segmentDetail, segmentFrame } from "../src/cli/transcript.ts";
 import type { ConversationPage, SegmentSummary } from "../src/protocol/operations.ts";
+import type { Message } from "../src/protocol/types.ts";
 import { captured } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 
@@ -342,6 +343,32 @@ async function followedWith(args: readonly string[], events: readonly unknown[] 
   return ran.stdout.split("(no messages in the current context yet)\n\n")[1] ?? "";
 }
 
+describe("the log's command line", () => {
+  test("a turn count is a whole number that fits in 32 bits", async () => {
+    const daemon = answering(() => page([], false));
+    const refused = async (value: string): Promise<string> => (await daemon.run(["log", "-n", value])).stderr.split("\n")[0] ?? "";
+    expect(await refused("")).toBe("error: invalid value '' for '--turns <COUNT>': cannot parse integer from empty string");
+    expect(await refused("x1")).toBe("error: invalid value 'x1' for '--turns <COUNT>': invalid digit found in string");
+    expect(await refused("4294967296")).toBe("error: invalid value '4294967296' for '--turns <COUNT>': number too large to fit in target type");
+    expect(daemon.calls).toEqual([]);
+    expect((await daemon.run(["log", "-n", "4294967295"])).stderr).toBe("");
+    expect(daemon.calls.map(({ body }) => body)).toEqual([{ turns: 4_294_967_295 }]);
+  });
+
+  test("a segment can't be read with a message reference or followed", async () => {
+    const daemon = standIn(() => []);
+    running.push(daemon);
+    expect((await daemon.run(["log", "3", "-s", "2"])).stderr.split("\n")[0]).toBe("error: the argument '--segment <SEGMENT>' cannot be used with '[MSG_REF]'");
+    expect((await daemon.run(["log", "-s", "2", "-f"])).stderr.split("\n")[0]).toBe("error: the argument '--segment <SEGMENT>' cannot be used with '--follow'");
+  });
+
+  test("its JSON is indented by two spaces", async () => {
+    const daemon = answering(() => page([], false));
+    const ran = await daemon.run(["log", "--json"]);
+    expect([ran.stderr, ran.stdout]).toEqual(["", `${JSON.stringify(page([], false), null, 2)}\n`]);
+  });
+});
+
 describe("following the log", () => {
   const pictured = [
     { type: "ping" },
@@ -421,6 +448,35 @@ describe("following the log", () => {
 });
 
 describe("transcript pieces", () => {
+  const ESC = String.fromCharCode(27);
+  const ALL = { reasoning: true, tools: true, subagentTools: false };
+  const shownAs = (id: string, role: string, content: string, blocks: unknown[], images: unknown[] = []): Message => message(id, role, "2026-11-23T10:00:00Z", content, blocks, images) as unknown as Message;
+
+  test("a message with only a picture is still shown, under its speaker", () => {
+    const pictured = [shownAs("m_1", "user", "", [], [{ path: "/pics/sea.png", caption: "" }])];
+    expect(plainLog(pictured, undefined, "ada", ALL)).toBe("you [10:00]:\n\n");
+    expect(drawnLog({ coloured: false, decorated: true, width: 40 }, pictured, undefined, "ada", ALL)).toContain("sea.png");
+  });
+
+  test("a message of yours with no blocks is headed as yours, not taken for tool results", () => {
+    const drawn = drawnLog({ coloured: false, decorated: true, width: 40 }, [shownAs("m_1", "user", "Hello there", [])], undefined, "ada", ALL);
+    expect(drawn).toContain("You");
+    expect(drawn).toContain("Hello there");
+  });
+
+  test("a drawn tool result is red when it failed and green when it worked", () => {
+    const results = [shownAs("m_1", "user", "", [{ type: "tool_result", tool_use_id: "t1", content: "boom", is_error: true }, { type: "tool_result", tool_use_id: "t2", content: "fine", is_error: false }])];
+    const drawn = drawnLog({ coloured: true, decorated: true, width: 60 }, results, undefined, "ada", ALL);
+    expect(drawn).toContain(`${ESC}[38;5;9m✗ error${ESC}[0m`);
+    expect(drawn).toContain(`${ESC}[38;5;10m✓ result${ESC}[0m`);
+  });
+
+  test("a tool's input is cut past 500 bytes", () => {
+    const call = (query: string): Message[] => [shownAs("m_1", "assistant", "", [{ type: "tool_use", id: "t1", name: "search", input: { query } }])];
+    expect(plainLog(call("x".repeat(493)), undefined, "ada", ALL)).not.toContain("truncated");
+    expect(plainLog(call("x".repeat(494)), undefined, "ada", ALL)).toContain(`query: ${"x".repeat(493)}\n  ... truncated, 501 bytes total`);
+  });
+
   test("a time is shown with its day only when the day changed", () => {
     const at = new Date("2026-11-24T10:05:00Z");
     expect(formatTime(at, undefined)).toBe("10:05");

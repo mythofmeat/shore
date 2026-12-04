@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { abbreviateModel, ellipsize, formatDurationMs, painted, primaryToolArg, processBody, sectionHeader, speakerTone, textLines, thinkingLine, wrapLine, type Screen } from "../src/cli/drawing.ts";
+import { abbreviateModel, ellipsize, formatDurationMs, painted, primaryToolArg, processBody, processWrapWidth, sectionHeader, speakerTone, textLines, thinkingLine, wrapLine, type Screen } from "../src/cli/drawing.ts";
 import { picture, pictures, protocolOf, surroundings } from "../src/cli/pictures.ts";
 import { reflowReasoning, settledReasoning } from "../src/cli/reasoning.ts";
 import { ReplyWriter, Spinner, spinnerLine, tagOf } from "../src/cli/reply.ts";
@@ -23,7 +23,7 @@ describe("drawing", () => {
   });
 
   test("a speaker's colour comes from their name", () => {
-    expect(["ada", "bo", "Assistant", "", "日本"].map(speakerTone)).toEqual([5, 9, 5, 13, 3]);
+    expect(["ada", "bo", "Assistant", "", "日本", "ed", "hal", "ivy", "lu", "pia"].map(speakerTone)).toEqual([5, 9, 5, 13, 3, 2, 12, 6, 10, 13]);
   });
 
   test("a text longer than its room ends in an ellipsis", () => {
@@ -42,6 +42,9 @@ describe("drawing", () => {
     const long = "word ".repeat(14);
     expect(processBody(PLAIN, `input:\n  ${long}\n\n`)).toBe(` │   input:\n │     ${long.trimEnd()}\n │\n`);
     expect(processBody(PLAIN, "")).toBe("");
+    expect([processWrapWidth({ ...PLAIN, width: 80 }), processWrapWidth({ ...PLAIN, width: 30 }), processWrapWidth({ ...PLAIN, width: 29 })]).toEqual([75, 25, 24]);
+    expect(processBody({ ...PLAIN, width: 20 }, `${" ".repeat(10)}aaaaaaaa bbbbbbbb`)).toBe(` │   ${" ".repeat(10)}aaaaaaaa\n │   ${" ".repeat(10)}bbbbbbbb\n`);
+    expect(processBody({ ...PLAIN, width: 20 }, `${" ".repeat(10)}aaaaaaa bbbbbbbb`)).toBe(` │   ${" ".repeat(10)}aaaaaaa bbbbbbbb\n`);
     expect(processBody({ ...PLAIN, width: 20 }, `  ${"abc ".repeat(6)}`)).toBe([" │     abc abc abc abc abc", " │     abc", ""].join("\n"));
     expect(processBody({ ...PLAIN, width: 30 }, `        ${"abcd ".repeat(6)}`)).toBe([" │           abcd abcd abcd", " │           abcd abcd abcd", ""].join("\n"));
     expect(thinkingLine({ ...PLAIN, width: 35 }, "word ".repeat(16))).toBe([" │   word word word word word word", " │   word word word word word word", " │   word word word word", ""].join("\n"));
@@ -141,6 +144,22 @@ describe("reasoning", () => {
     const mostlyShort = [...words.slice(0, 6), "Seven is a line too long to be a fragment", "Eight"];
     expect(reflowReasoning(mostlyShort.join("\n\n\n"))).toBe(mostlyShort.join(""));
   });
+
+  test("a fragment stream needs six blank runs, a run for every four fragments, and three in four fragments of 24 characters or fewer", () => {
+    const shortOnes = (count: number): string[] => Array.from({ length: count }, (_, at) => `f${String(at).padStart(2, "0")}`);
+    const long = "x".repeat(30);
+    const stream = (fragments: string[]): string => fragments.map((fragment, at) => (at === 0 ? fragment : `${at <= 6 ? "\n\n\n" : "\n"}${fragment}`)).join("");
+    const atTheEdge = [...shortOnes(17), "y".repeat(24), ...Array.from({ length: 6 }, () => long)];
+    expect(reflowReasoning(stream(atTheEdge))).toBe(atTheEdge.join(""));
+    const tooFewRuns = [...shortOnes(19), ...Array.from({ length: 6 }, () => long)];
+    expect(reflowReasoning(stream(tooFewRuns))).toBe(stream(tooFewRuns));
+    const tooFewShort = [...shortOnes(17), "y".repeat(25), ...Array.from({ length: 6 }, () => long)];
+    expect(reflowReasoning(stream(tooFewShort))).toBe(stream(tooFewShort));
+  });
+
+  test("a rejoined fragment runs on after an initial's full stop, but not after a number's", () => {
+    expect(reflowReasoning(["Use", " version 2.", "Then", " plan A.", "b", " go", " on", " now"].join("\n\n\n"))).toBe("Use version 2. Then plan A.b go on now");
+  });
 });
 
 describe("pictures", () => {
@@ -215,23 +234,26 @@ describe("the spinner", () => {
     expect([shown, spinner.active, spinner.line()]).toEqual(["\r\u001B[2K", false, undefined]);
   });
 
-  test("redraws itself while it runs", async () => {
-    let draws = 0;
-    const spinner = new Spinner(PLAIN, true, () => {
-      draws += 1;
-    });
-    const pause = async (ms: number): Promise<void> => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, ms);
-      });
-    };
-    spinner.start();
-    await pause(450);
-    spinner.clear();
-    expect(draws).toBeGreaterThanOrEqual(3);
-    const cleared = draws;
-    await pause(250);
-    expect(draws).toBe(cleared);
+  test("redraws itself every 200 ms while it runs, and not after", () => {
+    jest.useFakeTimers();
+    try {
+      let draws = 0;
+      const spinner = new Spinner(PLAIN, true, () => {
+        draws += 1;
+      }, () => 0);
+      spinner.start();
+      jest.advanceTimersByTime(199);
+      expect(draws).toBe(1);
+      jest.advanceTimersByTime(1);
+      expect(draws).toBe(2);
+      jest.advanceTimersByTime(400);
+      expect(draws).toBe(4);
+      spinner.clear();
+      jest.advanceTimersByTime(1000);
+      expect(draws).toBe(5);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("never starts where output is not a terminal", () => {
@@ -299,8 +321,8 @@ describe("reply pieces", () => {
     reply.chunk({ text: "x\ny", content_type: "thinking" });
     reply.reset();
     reply.toolCall({ tool_name: "read", input: {} }, "warn");
-    reply.chunk({ text: "z", content_type: "thinking" });
-    expect(shown().slice(before.length)).toBe(" │ ◌ Thinking\n │   x\n │ → read\n │\n │ ◌ Thinking\n");
+    reply.chunk({ text: "z\nw", content_type: "thinking" });
+    expect(shown().slice(before.length)).toBe(" │ ◌ Thinking\n │   x\n │ → read\n │\n │ ◌ Thinking\n │   z\n");
   });
 
   test("an empty text chunk leaves the line as it was", () => {

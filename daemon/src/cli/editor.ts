@@ -32,7 +32,7 @@ export async function editText(editor: string, seed: string, folder: string = tm
     try {
       child = Bun.spawn(editorCommand(editor, path), { stdio: ["inherit", "inherit", "inherit"] });
     } catch (error) {
-      throw new Error(`could not run the editor \`${editor}\`: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw new Error(`could not run the editor \`${editor}\`: ${(error as Error).message}`, { cause: error });
     }
     return (await child.exited) === 0 ? contents(path) : "";
   } finally {

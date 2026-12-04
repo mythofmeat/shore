@@ -7,7 +7,7 @@ function continuesTheLine(first: string, second: string | undefined): boolean {
 }
 
 function looksLikeFragmentStream(text: string): boolean {
-  const longBreaks = text.match(/\n{3,}/g)?.length ?? 0;
+  const longBreaks = text.split(/\n{3,}/).length - 1;
   const fragments = text.split("\n").filter((line) => line !== "");
   const short = fragments.filter((line) => Array.from(line.trim()).length <= SHORT_FRAGMENT).length;
   return fragments.length >= 8 && longBreaks >= 6 && short * 4 >= fragments.length * 3 && longBreaks * 4 >= fragments.length;

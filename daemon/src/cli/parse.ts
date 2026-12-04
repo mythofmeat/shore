@@ -1,3 +1,4 @@
+import { required } from "../util/required.ts";
 import { asList, optionsIn, subcommand, type ArgSpec, type Check, type CommandSpec, type OptionSpec, type Path } from "./spec.ts";
 import type { Env } from "./terminal.ts";
 
@@ -141,9 +142,7 @@ class Parser {
 
   #label(key: string): string {
     const option = optionsIn(this.path).find((candidate) => candidate.long === key);
-    if (option !== undefined) return spelled(option);
-    const arg = this.#command.args?.find((candidate) => candidate.name.toLowerCase() === key);
-    return arg === undefined ? key : argLabel(arg);
+    return option === undefined ? argLabel(required(this.#command.args?.find((candidate) => candidate.name.toLowerCase() === key))) : spelled(option);
   }
 
   finish(env: Env): void {
