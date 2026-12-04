@@ -116,7 +116,7 @@ export function readLine(input: NodeJS.ReadableStream, signal?: AbortSignal): Pr
     });
     signal?.addEventListener("abort", () => {
       lines.close();
-    }, { once: true });
+    });
   });
 }
 

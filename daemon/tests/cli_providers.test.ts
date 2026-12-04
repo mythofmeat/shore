@@ -112,6 +112,7 @@ describe("each provider command line sends the daemon exactly this command", () 
     [["provider", "openrouter", "auth", "work", "--enable"], "update_credential", { provider: "openrouter", credential: "work", enabled: true }],
     [["provider", "openrouter", "auth", "work", "--remove", "--yes"], "remove_credential", { provider: "openrouter", credential: "work" }],
     [["provider", "openrouter", "auth", "--order", "work,personal"], "order_credentials", { provider: "openrouter", order: ["work", "personal"] }],
+    [["provider", "openrouter", "auth", "--order", "work"], "order_credentials", { provider: "openrouter", order: ["work"] }],
     [["provider", "openrouter", "auth", "--order", "work", "--order", "personal,spare"], "order_credentials", { provider: "openrouter", order: ["work", "personal", "spare"] }],
     [["provider", "openrouter", "use", "work"], "select_credential", { provider: "openrouter", credential: "work" }],
     [["provider", "openrouter", "use", "--auto"], "select_credential", { provider: "openrouter", credential: null }],
@@ -127,6 +128,7 @@ describe("each provider command line sends the daemon exactly this command", () 
     [["provider", "openrouter", "limit", "work", "--spend=-NaN"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
     [["provider", "openrouter", "limit", "work", "--spend", "+3./mo"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 3, period: "month" }],
     [["provider", "claude_agent", "limit", "main", "--session", "80%", "--weekly", " 50 "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.8 }, { window: "weekly", limit: 0.5 }] }],
+    [["provider", "claude_agent", "limit", "main", "--session", "0.5%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.005 }] }],
     [["provider", "claude_agent", "limit", "main", "--weekly", "100%%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "weekly", limit: 1 }] }],
     [["provider", "claude_agent", "limit", "main", "--session", "off"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }] }],
     [["provider", "claude_agent", "limit", "main", "--weekly", "none", "--session", " default "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }, { window: "weekly", limit: null }] }],
@@ -352,8 +354,8 @@ describe("adding a provider", () => {
   test("a provider without auth, signed in with logins, or told not to, asks for no key", async () => {
     for (const argv of [["provider", "add", "local", "--no-auth"], ["provider", "add", "claude_agent"], ["provider", "add", "mine", "--sdk", "claude_agent"], ["provider", "add", "mine", "--no-key"]]) {
       const daemon = answering();
-      const ran = await daemon.run(argv, { inTerminal: true });
-      expect([argv, ran.stdout.includes("Add its key")]).toEqual([argv, false]);
+      const ran = await daemon.run(argv, { inTerminal: true, secrets: ["sk-unasked"] });
+      expect([argv, ran.stderr, ran.stdout.includes("Add its key")]).toEqual([argv, "", false]);
       expect(sent(daemon).map(([name]) => name)).toEqual(["add_provider"]);
     }
   });
@@ -444,6 +446,14 @@ describe("provider output", () => {
       "· old stored sk-…1234 · rejected · disabled",
       "ci $ANTHROPIC_API_KEY · not checked yet",
     ]);
+  });
+
+  test("a provider's rows sit under its name, and its keys line up with each other", () => {
+    const status = provider("p", { ignore_models: ["gpt-3"], credentials: [credential("a", "api_key", "works"), credential("longer", "api_key", "works")] });
+    const drawn = providerDetail(PLAIN, status);
+    expect(drawn).toContain("\n    base url  (sdk default)\n    ignores   gpt-3\n    uses      first that works, in order\n    catalog   not fetched yet\n");
+    expect(drawn).toEndWith("\n  a       stored  · works\n  longer  stored  · works\n");
+    expect(providerList(PLAIN, { providers: [provider("on")] })).toEndWith("\n  ✓ on  openai\n    keys     0\n    catalog  not fetched yet\n");
   });
 
   test("a provider pinned to one key says so and one with no keys says none", () => {
@@ -714,6 +724,7 @@ describe("completing provider command lines", () => {
           schema("providers.<name>.base_url"),
           schema("providers.<name>.model", { source: "chat_models", values: ["fallback"] }),
           schema("providers.<name>.reasoning", { source: "tools", values: ["low", "high"] }),
+          schema("providers.solo.reasoning", { values: ["mid"] }),
         ],
         sources: { chat_models: ["anthropic:opus"], tools: [], subagents: [], characters: [], providers: [] },
       };
@@ -732,6 +743,8 @@ describe("completing provider command lines", () => {
     expect(await lookup2("provider-setting-values", given({ "<NAME>": "local", "<SETTING>": "model" }))).toEqual([{ value: "anthropic:opus" }]);
     expect(await lookup2("provider-setting-values", given({ "<NAME>": "local", "<SETTING>": "reasoning" }))).toEqual([{ value: "low" }, { value: "high" }]);
     expect(await lookup2("provider-setting-values", given({ "<NAME>": "local", "<SETTING>": "nothing" }))).toEqual([]);
+    expect(await lookup2("provider-settings", given({ "<NAME>": "solo" }))).toEqual([{ value: "reasoning", help: "string" }]);
+    expect(await lookup2("provider-setting-values", given({ "<NAME>": "solo", "<SETTING>": "reasoning" }))).toEqual([{ value: "mid" }]);
     expect(await lookup2("provider-setting-values", given({ "<NAME>": "openrouter", "<SETTING>": "base-url" }))).toEqual([]);
   });
 });
