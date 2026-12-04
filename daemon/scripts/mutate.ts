@@ -5,6 +5,7 @@ import { closeSync, cpSync, mkdtempSync, openSync, readFileSync, rmSync, symlink
 import { availableParallelism, freemem, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { coverageMap, readCoverageMap, testsToCover } from "./coverage_map.ts";
 import { DAEMON_EQUIVALENTS, DAEMON_FLOORS } from "./mutation_guards.ts";
 import { unreclaimable } from "./scope_memory.ts";
 
@@ -488,8 +489,23 @@ function failures(log: string): string {
   return [...shown].sort((a, b) => a - b).map((j) => `    | ${lines[j] ?? ""}`).join("\n");
 }
 
-async function collectCoverage(files: ReadonlySet<string>, workers: number): Promise<{ coverage: Coverage; problems: string[] }> {
-  const tests = [...new Bun.Glob("**/*.test.{ts,tsx}").scanSync(join(ROOT, "tests"))].sort();
+function allTests(): string[] {
+  return [...new Bun.Glob("**/*.test.{ts,tsx}").scanSync(join(ROOT, "tests"))].sort();
+}
+
+function testsChangedSince(rev: string): Set<string> {
+  const diff = Bun.spawnSync(["git", "diff", "--name-only", "--no-renames", "--relative", rev, "--", "tests"], { cwd: ROOT, stderr: "pipe" });
+  if (!diff.success) throw new Error(`git diff ${rev} failed: ${diff.stderr.toString().trim()}`);
+  return new Set(diff.stdout.toString().split("\n").filter((line) => line.startsWith("tests/")).map((line) => line.slice("tests/".length)));
+}
+
+function afterSecondTry(first: Result, second: Result | undefined): Result {
+  if (second === undefined) return first;
+  if (second.outcome === "killed" || second.outcome === "timeout" || first.outcome === "uncovered") return second;
+  return first;
+}
+
+async function collectCoverage(files: ReadonlySet<string>, workers: number, tests: readonly string[] = allTests()): Promise<{ coverage: Coverage; problems: string[] }> {
   const logs = mkdtempSync(join(tmpdir(), "shore-mutate-logs-"));
   const runs = await pool(tests, workers, "coverage", async (dir, test) => {
     const out = join(dir, "coverage-out");
@@ -717,6 +733,16 @@ async function main(args: readonly string[]): Promise<number> {
     ? requested
     : Math.max(1, Math.min(Math.floor(availableParallelism() / 4), capped ? Math.floor(freemem() / (MEMORY_CAP_BYTES * 1.25)) : Infinity));
   if (!capped) console.error("systemd-run --user is unavailable, so test runs have no memory cap");
+  const writeMap = args.find((a) => a.startsWith("--write-map="))?.slice("--write-map=".length);
+  if (writeMap !== undefined) {
+    const { coverage, problems: baseline } = await collectCoverage(new Set(files), workers);
+    const map = coverageMap(coverage);
+    writeFileSync(writeMap, JSON.stringify(map));
+    console.log(`${writeMap} says which of ${String(map.tests.length)} test files run each of ${String(Object.keys(map.files).length)} files`);
+    problems.push(...baseline);
+    for (const p of problems) console.log(`problem: ${p}`);
+    return problems.length > 0 ? 1 : 0;
+  }
   if (args.includes("--isolation")) {
     isolationImage = buildIsolationImage();
     if (isolationImage === undefined) {
@@ -735,7 +761,13 @@ async function main(args: readonly string[]): Promise<number> {
       for (const p of problems) console.log(`problem: ${p}`);
       return problems.length > 0 ? 1 : 0;
     }
-    const { coverage, problems: baseline } = await collectCoverage(new Set(chosen.map((m) => m.file)), workers);
+    const every = allTests();
+    const mapPath = args.find((a) => a.startsWith("--map="))?.slice("--map=".length);
+    const map = mapPath === undefined ? undefined : readCoverageMap(mapPath);
+    if (mapPath !== undefined && map === undefined) console.error(`${mapPath} isn't a coverage map, so every test file runs for coverage`);
+    const first = map === undefined ? every : testsToCover(map, changed.keys(), testsChangedSince(rev), every);
+    if (first.length < every.length) console.error(`${String(first.length)} of ${String(every.length)} test files ran the changed files on main or changed since, so coverage comes from them first`);
+    const { coverage, problems: baseline } = await collectCoverage(new Set(chosen.map((m) => m.file)), workers, first);
     problems.push(...baseline);
     if (baseline.length > 0) {
       for (const p of problems) console.log(`problem: ${p}`);
@@ -743,7 +775,23 @@ async function main(args: readonly string[]): Promise<number> {
     }
     const ran = await runMutants(chosen, coverage, workers);
     problems.push(...ran.problems);
-    const contained = isolationImage === undefined ? { results: ran.results, problems: [] } : await underIsolation(isolationImage, ran.results, workers);
+    let tried = ran.results;
+    const escaped = tried.filter((r) => r.outcome !== "killed" && r.outcome !== "timeout" && !equivalent.has(r.mutant.id)).map((r) => r.mutant);
+    const rest = every.filter((test) => !first.includes(test));
+    if (escaped.length > 0 && rest.length > 0) {
+      console.error(`${String(escaped.length)} mutants escaped those test files, so they run again against the other ${String(rest.length)}`);
+      const wider = await collectCoverage(new Set(escaped.map((m) => m.file)), workers, rest);
+      problems.push(...wider.problems);
+      if (wider.problems.length > 0) {
+        for (const p of problems) console.log(`problem: ${p}`);
+        return 1;
+      }
+      const again = await runMutants(escaped, wider.coverage, workers);
+      problems.push(...again.problems);
+      const second = new Map(again.results.map((r) => [r.mutant, r]));
+      tried = tried.map((r) => afterSecondTry(r, second.get(r.mutant)));
+    }
+    const contained = isolationImage === undefined ? { results: tried, problems: [] } : await underIsolation(isolationImage, tried, workers);
     problems.push(...contained.problems);
     const results = contained.results;
     let missed = 0;
