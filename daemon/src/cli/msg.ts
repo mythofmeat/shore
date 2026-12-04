@@ -8,7 +8,7 @@ import { charCount, GUTTER, painted, screenOf, sectionHeader, textLines, type Sc
 import { chosenEditor, editedText, editText } from "./editor.ts";
 import { streamReply } from "./reply.ts";
 import { connect } from "./session.ts";
-import { flag, list, messageRef, text, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
+import { flag, list, messageRef, optional, text, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { printJson } from "./terminal.ts";
 
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
@@ -20,10 +20,6 @@ const RECENT_REFS = ["last", "-1", "-2", "-3"];
 
 function refArg(name: string, help: string, shape: Pick<ArgSpec, "optional" | "many">): ArgSpec {
   return { name, help, ...shape, hyphens: true, check: messageRef, suggests: RECENT_REFS, completes: "messages" };
-}
-
-function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
-  return value === undefined ? {} : ({ [key]: value } as Record<K, V>);
 }
 
 function attemptOf(invocation: Invocation): Partial<Record<"position", number>> {

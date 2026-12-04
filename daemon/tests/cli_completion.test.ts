@@ -45,7 +45,7 @@ describe("registering with a shell", () => {
 
 describe("what is offered", () => {
   test("an empty word offers the commands, an argument's choices, and nothing hidden", async () => {
-    expect(await offered([], "")).toEqual(["msg", "character", "thread", "log", "completions", "sign-in", "devices"]);
+    expect(await offered([], "")).toEqual(["msg", "character", "thread", "model", "log", "completions", "sign-in", "devices"]);
     expect(await offered([], "d")).toEqual(["devices"]);
     expect(await offered(["completions"], "")).toEqual(["bash", "fish", "zsh"]);
     expect(await offered(["completions"], "z")).toEqual(["zsh"]);
@@ -91,8 +91,8 @@ describe("what is offered", () => {
       "threads [[\"why\",\"because\"]]",
       "threads []",
       "threads []",
-      "threads []",
-      "threads []",
+      "threads [[\"version\",\"\"]]",
+      "threads [[\"version\",\"\"]]",
     ]);
   });
 
@@ -272,6 +272,42 @@ describe("one lookup per completion", () => {
     expect(await offered(["thread", "pins"], "", ROOT, lookup)).toContain("main");
   });
 
+  test("setting keys say their current value, and a key's values are its suggestions, for the target named on the line", async () => {
+    const asked: unknown[] = [];
+    const schema = (key: string, applicability: string, suggestions: string[] = []): Record<string, unknown> => ({ key, kind: "number", applicability, suggestions, allow_custom: true });
+    const detail = {
+      model: "anthropic:opus", provider: "anthropic", model_id: "opus", scopes: {}, saved_global: null, saved_character: null,
+      setting_schema: [schema("temperature", "always", ["0.7", "1"]), schema("top_p", "honored"), schema("top_k", "ignored", ["40"]), schema("reasoning_effort", "honored"), schema("thinking", "always"), schema("stop", "honored")],
+      effective_sampler: { temperature: 0.7, top_p: null, top_k: 40, reasoning_effort: "high", thinking: true, stop: ["END"] },
+    };
+    const fetcher: Fetch = async (url, init) => {
+      if (url.includes("/api/hello")) return Response.json({ server_name: "shore", server_version: "1", characters: [], selected_character: "ada", selected_thread: "main" });
+      asked.push(JSON.parse(init.body as string));
+      return new Response(`${JSON.stringify({ type: "command_output", name: "model_settings", data: detail })}\n`);
+    };
+    const keys = await candidates(ROOT, ["model", "setting", "--background=wake"], "", daemonLookup(captured(home()), fetcher));
+    expect(keys).toEqual([
+      { value: "temperature", help: "0.7" }, { value: "top_p", help: "unset" }, { value: "reasoning_effort", help: "high" }, { value: "thinking", help: "true" }, { value: "stop", help: "[\"END\"]" },
+    ]);
+    expect(await offered(["model", "setting", "--wake", "temperature"], "", ROOT, daemonLookup(captured(home()), fetcher))).toEqual(["0.7", "1"]);
+    expect(await offered(["model", "setting", "top_k"], "", ROOT, daemonLookup(captured(home()), fetcher))).toEqual(["--global", "--reset", "--chat", "--wake", "--subagent", "--model", "--json", "--help"]);
+    expect(await offered(["model", "setting", "--model", "opus", "--subagent=memory", "nothing"], "", ROOT, daemonLookup(captured(home()), fetcher))).toContain("--global");
+    expect(await offered(["model", "setting", "--background"], "", ROOT, daemonLookup(captured(home()), fetcher))).toHaveLength(5);
+    expect(asked).toEqual([{ background_task: "wake" }, { background_task: "wake" }, {}, { name: "opus", subagent: "memory" }, { background_task: "all" }]);
+    const overview = conversing({ model_settings: { overview: true, character: "ada", roles: [], inherited_count: 0 } });
+    expect(await daemonLookup(captured(home()), overview.fetcher)("setting-keys", { given: new Map() })).toEqual([]);
+  });
+
+  test("favorite models and subagents come from the daemon", async () => {
+    const summary = (name: string, favorite: boolean): Record<string, unknown> => ({ name, qualified_name: `x:${name}`, sdk: "x", model_id: name, source: "static", hidden: false, favorite });
+    const models = { models: { anthropic: [summary("sonnet", false), summary("opus", true)] }, active: null, roles: [], include_hidden: false, favorites_only: false, favorite_count: 1, hidden_count: 0 };
+    const tools = { tools: [], subagents: [{ name: "memory", enabled: true, tools: [], model: null }], mcp: [], warnings: [] };
+    const { fetcher } = conversing({ list_models: models, tools });
+    const lookup = daemonLookup(captured(home()), fetcher);
+    expect(await lookup("favorite-models", { given: new Map() })).toEqual([{ value: "opus", help: "anthropic" }]);
+    expect(await lookup("subagents", { given: new Map() })).toEqual([{ value: "memory" }]);
+  });
+
   test("messages are offered newest first by id, described by their role and first line", async () => {
     const message = (id: number, role: string, content: string, blocks: unknown[] = []): Record<string, unknown> => ({ msg_id: `m_${String(id)}`, role, content, content_blocks: blocks, images: [], timestamp: "2026-11-23T10:00:00Z" });
     const messages = [
@@ -311,5 +347,42 @@ describe("one lookup per completion", () => {
   test("an alternate is offered by its selectors", async () => {
     expect(await offered(["msg", "alt"], "")).toEqual(["list", "prev", "next", "first", "last", "1", "2", "3"]);
     expect(await offered(["msg", "alt"], "l")).toEqual(["list", "last"]);
+  });
+
+  const catalog: Lookup = async (completes, line) => {
+    if (completes === "models") return [{ value: "sonnet" }, { value: "opus" }];
+    if (completes === "favorite-models") return [{ value: "opus" }];
+    if (completes === "subagents") return [{ value: "memory", help: "Searches memory" }, { value: "music" }];
+    if (completes === "setting-values") return [{ value: `values of ${line.given.get("<KEY>") ?? "nothing"}` }];
+    return completes === "setting-keys" ? [{ value: "temperature" }] : [];
+  };
+
+  test("a model is offered by its name, and an unfavorite only among favorites", async () => {
+    expect(await offered(["model", "fav"], "", ROOT, catalog)).toEqual(["sonnet", "opus"]);
+    expect(await offered(["model", "unfav"], "", ROOT, catalog)).toEqual(["opus"]);
+    expect(await offered(["model", "setting", "--model"], "", ROOT, catalog)).toEqual(["sonnet", "opus"]);
+  });
+
+  test("a flag taking its value with an equals sign never takes the next word as its value", async () => {
+    expect(await offered(["model", "use", "--background"], "", ROOT, catalog)).toEqual(["sonnet", "opus"]);
+    expect(await offered(["model", "use", "--subagent"], "", ROOT, catalog)).toEqual(["sonnet", "opus"]);
+    expect(await offered(["model", "use", "--subagent=memory"], "", ROOT, catalog)).toEqual(["sonnet", "opus"]);
+  });
+
+  test("each subagent is offered spelled out with the flag, and only for a flag that needs its equals sign", async () => {
+    expect(await offered(["model", "use"], "--s", ROOT, catalog)).toEqual(["--subagent", "--subagent=memory", "--subagent=music"]);
+    expect(await offered(["model", "use"], "--subagent=m", ROOT, catalog)).toEqual(["--subagent=memory", "--subagent=music"]);
+    expect(await candidates(ROOT, ["model", "use"], "--subagent=me", catalog)).toEqual([{ value: "--subagent=memory", help: "Searches memory" }]);
+    const forms = await offered(["model", "setting"], "--", ROOT, catalog);
+    expect(forms).toContain("--wake");
+    expect(forms.filter((form) => form.includes("background") || form.startsWith("--model="))).toEqual([]);
+    expect(await offered(["model", "use"], "-", ROOT, catalog)).toEqual(["--chat", "--wake", "--subagent", "--subagent=memory", "--subagent=music", "-h"]);
+    expect(await offered(["model", "use"], "--w", ROOT, catalog)).toEqual(["--wake"]);
+  });
+
+  test("a setting's values are those of the key named before it", async () => {
+    expect(await offered(["model", "setting"], "", ROOT, catalog)).toEqual(["temperature"]);
+    expect(await offered(["model", "setting", "temperature"], "", ROOT, catalog)).toEqual(["values of temperature"]);
+    expect(await offered(["model", "setting", "--wake", "top_p"], "", ROOT, catalog)).toEqual(["values of top_p"]);
   });
 });

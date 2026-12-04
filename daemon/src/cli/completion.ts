@@ -4,9 +4,11 @@ import zsh from "./completions/zsh.txt" with { type: "text" };
 
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
-import type { ConversationPage, ModelListing, ModelSummary } from "../protocol/operations.ts";
+import type { OperationInput } from "../operations/types.ts";
+import type { BackgroundModelTarget, ConversationPage, ModelSettingsResult } from "../protocol/operations.ts";
 import { textLines } from "./drawing.ts";
-import { leafOf, optionsIn, subcommand, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
+import { modelsByProvider } from "./models.ts";
+import { leafOf, optional, optionsIn, subcommand, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
 import { readActiveCharacter, readActiveThread } from "./state.ts";
 import { turns } from "./transcript.ts";
 import type { Terminal } from "./terminal.ts";
@@ -46,16 +48,21 @@ function walk(root: CommandSpec, words: readonly string[]): Line {
       line.pending = undefined;
     } else if (rest || !word.startsWith("-") || word === "-") {
       const named = rest || line.position !== 0 ? undefined : subcommand(leaf, word);
-      if (named === undefined) line.position += leaf.args?.[line.position]?.many === true ? 0 : 1;
-      else line.path.push(named);
+      const arg = leaf.args?.[line.position];
+      if (named !== undefined) line.path.push(named);
+      else {
+        if (arg !== undefined) line.given.set(`<${arg.name}>`, word);
+        line.position += arg?.many === true ? 0 : 1;
+      }
     } else if (word === "--") rest = true;
     else {
       const long = word.startsWith("--");
       const [name = "", value] = long ? word.slice(2).split(/=(.*)/s) : [word.charAt(1), word.slice(2) || undefined];
       const found = option((candidate) => (long ? candidate.long : candidate.short) === name);
-      if (found?.value === undefined) continue;
-      if (value === undefined) line.pending = found;
-      else line.given.set(found.long, value);
+      if (found === undefined) continue;
+      const given = value ?? (found.value === undefined ? "" : found.missing);
+      if (given === undefined) line.pending = found;
+      else line.given.set(found.long, given);
     }
   }
   return line;
@@ -69,10 +76,20 @@ async function values(source: { readonly choices?: readonly string[]; readonly s
   return source.completes === undefined ? suggested : [...suggested, ...(await lookup(source.completes, line))];
 }
 
-function flags(options: readonly OptionSpec[], current: string): Candidate[] {
+async function spelledOut(option: OptionSpec, current: string, line: Line, lookup: Lookup): Promise<readonly Candidate[]> {
+  const prefix = `--${option.long}=`;
+  if (option.missing === undefined || !current.startsWith("-") || !(prefix.startsWith(current) || current.startsWith(prefix))) return [];
+  return (await values(option, line, lookup)).map((candidate) => ({ value: `${prefix}${candidate.value}`, help: candidate.help }));
+}
+
+async function flags(options: readonly OptionSpec[], current: string, line: Line, lookup: Lookup): Promise<readonly Candidate[]> {
   const shown = options.filter((option) => option.hidden !== true);
-  if (current.startsWith("--") || current === "") return shown.map((option) => ({ value: `--${option.long}`, help: option.help }));
-  return shown.map((option) => ({ value: option.short === undefined ? `--${option.long}` : `-${option.short}`, help: option.help }));
+  const long = current.startsWith("--") || current === "";
+  const forms = await Promise.all(shown.map(async (option) => [
+    { value: long || option.short === undefined ? `--${option.long}` : `-${option.short}`, help: option.help },
+    ...(await spelledOut(option, current, line, lookup)),
+  ]));
+  return forms.flat();
 }
 
 export async function candidates(root: CommandSpec, words: readonly string[], current: string, lookup: Lookup): Promise<Candidate[]> {
@@ -80,12 +97,12 @@ export async function candidates(root: CommandSpec, words: readonly string[], cu
   const leaf = leafOf(line.path);
   let offered: readonly Candidate[];
   if (line.pending !== undefined) offered = await values(line.pending, line, lookup);
-  else if (current.startsWith("-")) offered = flags(optionsIn(line.path), current);
+  else if (current.startsWith("-")) offered = await flags(optionsIn(line.path), current, line, lookup);
   else {
     const commands = line.position === 0 ? (leaf.commands ?? []).filter((command) => command.hidden !== true).map((command) => ({ value: command.name, help: command.about })) : [];
     const arg: ArgSpec | undefined = leaf.args?.[line.position];
     const offers = [...commands, ...(arg === undefined ? [] : await values(arg, line, lookup))];
-    offered = offers.length > 0 ? offers : flags(optionsIn(line.path), current);
+    offered = offers.length > 0 ? offers : await flags(optionsIn(line.path), current, line, lookup);
   }
   return offered.filter((candidate) => candidate.value.startsWith(current));
 }
@@ -120,7 +137,12 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
         const listing = await connection.operation("segments", {}, terminal);
         return "segments" in listing ? listing.segments.toSorted((a, b) => b.index - a.index).map((segment) => ({ value: String(segment.index), help: segment.label ?? turns(segment.turn_count) })) : [];
       }
-      if (completes === "models") return modelsByProvider(await connection.operation("list_models", {}, terminal)).map((model) => ({ value: model.name, help: model.provider }));
+      if (completes === "models" || completes === "favorite-models") {
+        const models = modelsByProvider(await connection.operation("list_models", {}, terminal));
+        return models.filter((model) => completes === "models" || model.favorite).map((model) => ({ value: model.name, help: model.provider }));
+      }
+      if (completes === "setting-keys" || completes === "setting-values") return settingCandidates(completes, await connection.operation("model_settings", settingsTarget(line.given), terminal), line.given);
+      if (completes === "subagents") return (await connection.operation("tools", {}, terminal)).subagents.map((subagent) => ({ value: subagent.name }));
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
       if (completes === "folders") return (listing.folders ?? []).map((folder) => ({ value: folder.name }));
@@ -131,8 +153,20 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
   };
 }
 
-export function modelsByProvider(listing: Pick<ModelListing, "models">): (ModelSummary & { readonly provider: string })[] {
-  return Object.entries(listing.models).flatMap(([provider, models]) => models.map((model) => ({ ...model, provider }))).toSorted((a, b) => Number(!a.favorite) - Number(!b.favorite));
+function settingsTarget(given: ReadonlyMap<string, string>): OperationInput<"model_settings"> {
+  const background = given.get("background");
+  const wakes: BackgroundModelTarget | undefined = given.has("wake") ? "wake" : background === "all" || background === "wake" ? background : undefined;
+  return { ...optional("name", given.get("model")), ...optional("background_task", wakes), ...optional("subagent", given.get("subagent")) };
+}
+
+function settingCandidates(completes: "setting-keys" | "setting-values", settings: ModelSettingsResult, given: ReadonlyMap<string, string>): Candidate[] {
+  if (!("setting_schema" in settings)) return [];
+  const usable = settings.setting_schema.filter((entry) => entry.applicability === "always" || entry.applicability === "honored");
+  if (completes === "setting-values") return (usable.find((entry) => entry.key === given.get("<KEY>"))?.suggestions ?? []).map((value) => ({ value }));
+  return usable.map((entry) => {
+    const current = settings.effective_sampler[entry.key];
+    return { value: entry.key, help: current === undefined || current === null ? "unset" : typeof current === "string" ? current : JSON.stringify(current) };
+  });
 }
 
 type Listed = ConversationPage["messages"][number];
