@@ -127,13 +127,15 @@ describe("writing a message to its file", () => {
       wake_running: { started_at: AT, thread: "ring" },
       presence: { statuses: [{ status: "asleep", set_at: AT }], changed_at: AT },
       shown_later: "[wake]",
+      wake: { at: AT, thread: "ring" },
     };
     expect(serializeMessages([full])).toBe(`${JSON.stringify({
-      msg_id: "m1", role: "assistant", shown_later: "[wake]", images: [{ path: "/pictures/lamp.png" }], content_blocks: said,
+      msg_id: "m1", role: "assistant", wake: { at: AT, thread: "ring" }, images: [{ path: "/pictures/lamp.png" }], content_blocks: said,
       alt_index: 0, alt_count: 1,
       alternatives: [{ content: "The lamp is lit.", images: [{ path: "/pictures/lamp.png" }], content_blocks: said, timestamp: AT, provider_key: "anthropic", model: "claude-lamp", version: "v1", attempt: "a1" }],
       version: "v1", attempt: "a1", timestamp: AT, provider_key: "anthropic", model: "claude-lamp", origin: "autonomous",
       last_elsewhere: { thread: "garden", at: "2026-10-30T11:00:00.000Z" }, wake_running: { started_at: AT, thread: "ring" }, presence: { statuses: [{ status: "asleep", set_at: AT }], changed_at: AT },
+      shown_later: "[wake]",
     })}\n`);
   });
 

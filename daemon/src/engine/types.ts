@@ -69,4 +69,5 @@ export interface Message {
   presence?: { statuses: { status: string; set_at: string }[]; changed_at: string };
   shown_later?: string;
   notes?: MessageNote[];
+  wake?: { at: string; thread: string };
 }

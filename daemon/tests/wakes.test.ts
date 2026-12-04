@@ -14,6 +14,7 @@ import { ProviderRegistry } from "../src/config/providers.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import type { History } from "../src/engine/conversation.ts";
 import { encodeEvent } from "../src/autonomy/wake_log.ts";
+import { wakeRecord } from "../src/autonomy/wake_record.ts";
 import { triggerFiredNote, userWroteNote, wakeNewsNote } from "../src/autonomy/wake_shape.ts";
 import { changePresence, lastSeen, noteSeen, presence, presenceState } from "../src/autonomy/presence.ts";
 import { checkFacts, startTriggerTimer, type TriggerService } from "../src/autonomy/trigger_service.ts";
@@ -3591,6 +3592,118 @@ test("the message a wake sends in a side thread is announced, and deleting it pu
     await command("delete", { refs: sent?.msg_id }, "ring");
     expect(existsSync(join(workspace, "story.md"))).toBe(false);
   }, (app) => { app.tools.enabled = [...app.tools.enabled, "bash"]; });
+});
+
+test("deleting a wake from the wakes thread takes everything it wrote out of the thread it ran in, puts back the files it changed, and the next wake there opens as if it never ran", async () => {
+  await withCharacter(async ({ script, workspace, data, say, wakeNow, thread, command }) => {
+    await say("the keeper's name is Mara");
+    at(10);
+    await wakeNow();
+    at(20);
+    await say("she keeps a cat too");
+    const before = { main: structuredClone(await thread("main")), wakes: structuredClone(await thread("wakes")) };
+    script.beatTool = { name: "bash", input: { command: "printf 'Pip' > cat.md" } };
+    script.sends = "The cat is called Pip.";
+    at(30);
+    await wakeNow();
+    expect(await Bun.file(join(workspace, "cat.md")).text()).toBe("Pip");
+    expect(wakeRecord(join(data, "ada"), "main")).toEqual({ through: T0 + 30 * MINUTE });
+    const ours = { at: new Date(T0 + 30 * MINUTE).toISOString(), thread: "main" };
+    expect((await thread("main")).slice(before.main.length).map((message) => message.wake)).toEqual([ours, ours, ours]);
+    expect((await thread("wakes")).slice(before.wakes.length).map((message) => message.wake)).toEqual([ours, ours, ours, ours]);
+
+    const opening = (await thread("wakes")).filter(isWakeOpener).at(-1);
+    const deleted = await command("delete_wake", { ref: required(opening).msg_id }, "wakes");
+    expect(deleted).toMatchObject({ type: "command_output", data: { threads: [
+      { thread: "main", deleted: [expect.any(String), expect.any(String), expect.any(String)], workspace: { restored: ["cat.md"] } },
+      { thread: "wakes", deleted: [required(opening).msg_id, expect.any(String), expect.any(String), expect.any(String)] },
+    ] } });
+    expect(await thread("main")).toEqual(before.main);
+    expect(await thread("wakes")).toEqual(before.wakes);
+    expect(existsSync(join(workspace, "cat.md"))).toBe(false);
+    expect(wakeRecord(join(data, "ada"), "main")).toEqual({ through: T0 + 10 * MINUTE });
+
+    script.wakes.length = 0;
+    script.sends = undefined;
+    at(40);
+    await wakeNow();
+    const next = textOf(required(script.wakes[0]));
+    expect(next).toStartWith("[wake]\n\nWhat was said in this thread since your last wake here:\n\n");
+    expect(next).toContain("she keeps a cat too");
+    expect(next).not.toContain("Pip");
+  }, (app) => { app.tools.enabled = [...app.tools.enabled, "bash"]; });
+});
+
+test("a message another thread sent to where a wake ran, after it and before the user wrote there again, stays when the wake is deleted, and so do the files the wake changed, since a reply after it may rest on them", async () => {
+  await withCharacter(async ({ runtime, script, workspace, say, wakeNow, thread, command }) => {
+    await runtime.registry.createThread("ada", "garden");
+    await say("hello");
+    const before = structuredClone(await thread("main"));
+    script.beatTool = { name: "bash", input: { command: "printf 'Pip' > cat.md" } };
+    at(10);
+    await wakeNow();
+    script.sends = undefined;
+    script.replyTool = { name: "send_message", input: { text: "The beans are up.", thread: "main" } };
+    at(12);
+    await say("how are the beans?", "garden");
+    const fromGarden = required((await thread("main")).at(-1));
+    expect([fromGarden.content, fromGarden.wake]).toEqual(["The beans are up.", undefined]);
+
+    const opening = required((await thread("main")).filter(isWakeOpener).at(-1));
+    expect(await command("delete_wake", { ref: opening.msg_id })).toMatchObject({ type: "command_output", data: { threads: [
+      { thread: "main", deleted: [opening.msg_id, expect.any(String), expect.any(String)], workspace: { restored: [], skipped: [], kept: "later_turns" } },
+      { thread: "wakes", deleted: [expect.any(String), expect.any(String), expect.any(String), expect.any(String)] },
+    ] } });
+    expect(await thread("main")).toEqual([...before, fromGarden]);
+    expect(await Bun.file(join(workspace, "cat.md")).text()).toBe("Pip");
+  }, (app) => { app.tools.enabled = [...app.tools.enabled, "bash"]; });
+});
+
+test("deleting from the wakes thread a wake that ran in a thread archived since takes it from the wakes thread and says where it ran, since its part there is in that thread's archive", async () => {
+  await withCharacter(async ({ runtime, say, wakeNow, thread, command }) => {
+    await runtime.registry.createThread("ada", "garden");
+    await say("hello");
+    at(10);
+    await wakeNow();
+    expect(await command("thread_home", { name: "garden" })).toMatchObject({ type: "command_output" });
+    expect(await command("archive_thread", { name: "main" })).toMatchObject({ type: "command_output" });
+    const opening = required((await thread("wakes")).filter(isWakeOpener).at(-1));
+    expect(await command("delete_wake", { ref: opening.msg_id }, "wakes")).toMatchObject({ type: "command_output", data: {
+      threads: [{ thread: "wakes", deleted: [opening.msg_id, expect.any(String), expect.any(String), expect.any(String)] }],
+      archived: "main",
+    } });
+    expect(await thread("wakes")).toEqual([]);
+    expect(runtime.registry.listThreads("ada").find((record) => record.id === "main")?.archived).toBeDefined();
+  });
+});
+
+test("deleting a wake that failed from the thread it ran in takes its working too, and the next wake there isn't told how it ended", async () => {
+  await withCharacter(async ({ script, say, wakeNow, thread, command }) => {
+    await say("hello");
+    script.fails = new Error("overloaded");
+    const quiet = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      at(10);
+      await wakeNow();
+    } finally {
+      quiet.mockRestore();
+    }
+    const failed = (await thread("main")).at(-1);
+    expect(failed?.content).toStartWith("[This wake failed here");
+    expect(await command("delete_wake", { ref: required(failed).msg_id })).toMatchObject({ type: "command_output", data: { threads: [
+      { thread: "main", deleted: [expect.any(String), required(failed).msg_id] },
+      { thread: "wakes", deleted: [expect.any(String), expect.any(String)] },
+    ] } });
+    expect([(await thread("main")).map((message) => message.content), await thread("wakes")]).toEqual([["hello", "reply to: hello"], []]);
+
+    script.wakes.length = 0;
+    at(20);
+    await wakeNow();
+    const next = textOf(required(script.wakes[0]));
+    expect(next).toStartWith("[wake]\n\nThe last of what was said in this thread:\n\n");
+    expect(next).not.toContain("Your last wake here");
+    expect(next).not.toContain("overloaded");
+  });
 });
 
 test("a wake in any thread opens with the user's statuses while any is on and with none of what a wake elsewhere ended on, and is made with the keys Shore was started with", async () => {

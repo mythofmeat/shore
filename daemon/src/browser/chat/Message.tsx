@@ -209,6 +209,28 @@ function DeleteConfirm({ message, done }: { message: Message; done: () => void }
   </div>;
 }
 
+function WakeDeleteConfirm({ message, done }: { message: Message; done: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const here = useWorkspaceValue((live) => live.thread);
+  const confirm = useRef<HTMLButtonElement>(null);
+  useEffect(() => { confirm.current?.focus(); }, []);
+  const remove = async () => {
+    setBusy(true);
+    try {
+      const { threads, archived } = await workspace.actions.run("delete_wake", { ref: message.msg_id });
+      const elsewhere = threads.filter((each) => each.thread !== here && each.deleted.length > 0).map((each) => `“${each.thread}”`);
+      const deleted = elsewhere.length === 0 ? "Wake deleted" : `Wake deleted here and in ${elsewhere.join(" and ")}`;
+      toasts.show(archived === undefined ? deleted : `${deleted}. It ran in “${archived}”, which is archived, so its part there stays in that thread's archive`);
+      for (const each of threads) showWorkspaceNote(each.workspace);
+    } catch (error) { toasts.show(errorText(error), "error"); done(); }
+  };
+  return <div className="confirm-bar" role="group" aria-label="Confirm deleting the wake">
+    <span>Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there.</span>
+    <button type="button" className="button" onClick={done}>Cancel</button>
+    <button type="button" ref={confirm} className="button danger" disabled={busy} onClick={() => void remove()}>{busy ? "Deleting…" : "Delete wake"}</button>
+  </div>;
+}
+
 function AlternativesDialog({ message, scope, close }: { message: Message; scope: string; close: () => void }) {
   const attempts = replyMarks.attempts(message);
   const editing = replyMarks.editing();
@@ -319,6 +341,9 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       <summary>{summary}</summary>
       <Markdown text={opener === undefined ? message.content : message.content.slice(opener[0].length).trim()} />
       <Notes notes={notes} places={EVERY_PLACE} />
+      {opener === undefined || readOnly ? null : mode === "delete"
+        ? <WakeDeleteConfirm message={message} done={() => setMode("view")} />
+        : <button type="button" className="button" onClick={() => setMode("delete")}>Delete wake…</button>}
     </details>;
   }
   if (message.role === "system") return <SystemNote text={message.content} carryOn={last && !readOnly && message.content === INTERRUPTED_REPLY_NOTE} busy={busy} notes={notes} />;

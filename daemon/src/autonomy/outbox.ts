@@ -103,6 +103,7 @@ function shortPreview(text: string): string {
 export interface PostTo {
   thread: string;
   engine: { appendMessage(msg: Message): Promise<void>; currentRevision(): number };
+  wake?: Message["wake"];
 }
 
 export type Sending = Pick<Outgoing, "text" | "push">;
@@ -143,6 +144,7 @@ export async function postMessage(
     ...(from.model === undefined || from.model === "" ? {} : { model: from.model }),
     timestamp: (deps.nowIso ?? (() => new Date().toISOString()))(),
     version: newMessageVersion(),
+    ...(to.wake === undefined ? {} : { wake: to.wake }),
   };
   msg.images.push(...await sendPictures([sending.text], pictures));
 

@@ -2405,6 +2405,12 @@ wire_types! {
     pub struct DeleteMessagesArgs { pub refs: MessageReferences }
 
     #[serde(deny_unknown_fields)]
+    pub struct DeleteWakeArgs {
+        #[serde(rename = "ref")]
+        pub reference: String,
+    }
+
+    #[serde(deny_unknown_fields)]
     pub struct ListAlternativesArgs {
         #[serde(default, skip_serializing_if = "Option::is_none", rename = "ref")]
         pub reference: Option<String>,
@@ -2466,6 +2472,21 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         pub workspace: Option<WorkspaceRewind>,
+    }
+
+    pub struct WakeThreadDeleted {
+        pub thread: String,
+        pub deleted: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub workspace: Option<WorkspaceRewind>,
+    }
+
+    pub struct WakeDeleted {
+        pub threads: Vec<WakeThreadDeleted>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pub archived: Option<String>,
     }
 
     pub struct AlternativeView {
@@ -3076,6 +3097,7 @@ operations! {
     GetMessage: "get" (GetMessageArgs) => Message,
     EditMessage: "edit" (EditMessageArgs) => MessageEdited,
     DeleteMessages: "delete" (DeleteMessagesArgs) => MessagesDeleted,
+    DeleteWake: "delete_wake" (DeleteWakeArgs) => WakeDeleted,
     ListAlternatives: "list_alternatives" (ListAlternativesArgs) => AlternativeListing,
     SelectAlternative: "alt" (SelectAlternativeArgs) => AlternativeSelected,
     MarkReply: "mark" (MarkArgs) => MarkChanged,
