@@ -200,11 +200,12 @@ test("each wake's end keeps the record it replaced, and forgetting the latest wa
   expect([readDocument(join(dir, "threads/ring/wake.json")), replaced()]).toEqual([undefined, { replaced: [] }]);
 });
 
-test("only the records the last 20 wakes replaced are kept, and they go when their thread does", async () => {
+test("only the records the last 20 wakes replaced are kept, and they go when their thread's folder and state do", async () => {
   const dir = await character();
   for (let wake = 0; wake < 21; wake += 1) recordWakeEnd(dir, "ring", wakeRecord(dir, "ring"), ended({ startedAt: T0 + wake * MINUTE }));
   const kept = (JSON.parse(readDocument(join(dir, "threads/ring/wake_replaced.json")) ?? "{}") as { replaced: { started: number; record: WakeRecord }[] }).replaced;
   expect([kept.length, kept[0], kept.at(-1)]).toEqual([20, { started: T0 + MINUTE, record: { through: T0 } }, { started: T0 + 20 * MINUTE, record: { through: T0 + 19 * MINUTE } }]);
+  rmSync(join(dir, "threads", "ring"), { recursive: true, force: true });
   deleteThreadState(join(dir, ".."), "ada", "ring");
   expect(readDocument(join(dir, "threads/ring/wake_replaced.json"))).toBeUndefined();
 });
