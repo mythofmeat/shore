@@ -121,7 +121,6 @@ jobs:
   mutation:
     needs: plan
     if: needs.plan.outputs.shards != '[]'
-    name: mutation ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
