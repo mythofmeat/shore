@@ -489,19 +489,6 @@ button.sidebar-search:hover {
   width: auto;
 }
 
-.sidebar-footer > .sidebar-item.halt {
-  flex-basis: 100%;
-}
-
-.sidebar-item.halt:hover:not(:disabled),
-.sidebar-item.halt.halted {
-  color: var(--danger);
-}
-
-.sidebar-item.halt.halted {
-  background: var(--danger-soft);
-}
-
 .sidebar-status {
   position: relative;
   flex-basis: 100%;

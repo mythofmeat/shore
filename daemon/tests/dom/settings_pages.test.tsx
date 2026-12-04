@@ -1,9 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { useApp } from "./app.ts";
+import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount } from "./dom.ts";
 
 const app = useApp();
+
+const settle = async () => { await acting(() => Bun.sleep(5)); };
 
 const checked = (root: ParentNode, label: string) => root.querySelector(`[aria-label="${label}"]`)?.getAttribute("aria-checked");
 
@@ -154,6 +156,73 @@ describe("the settings screen", () => {
     expect([asked()?.querySelector("[role='alert']")?.textContent, logout.mock.calls.length]).toEqual(["the daemon went away", 1]);
     await click(asked()?.querySelector("button[type='submit']"));
     expect([asked(), logout.mock.calls.length]).toEqual([null, 2]);
+    await view.unmount();
+  });
+
+  test("Stop everything sits above Sign out, stops Shore at once, and while it is stopped the same place resumes it", async () => {
+    const since = "2026-12-03T14:02:00.000Z";
+    app.answer((request) => {
+      if (request["name"] !== "halt") return undefined;
+      const on = (request["args"] as { on?: boolean }).on;
+      return on === true ? { halted: true, since } : { halted: false };
+    });
+    const { Settings } = await import("../../src/browser/settings/Settings.tsx");
+    const workspace = app.state().workspace;
+    const settings = (state = workspace.getSnapshot()) => <Settings state={state} page="keyboard" sidebarOpen toggleSidebar={() => {}} />;
+    expect(workspace.getSnapshot().halt).toEqual({ halted: false });
+    const view = await mount(settings());
+    await settle();
+    expect([...view.host.querySelectorAll(".settings-nav-footer > button")].map((item) => item.textContent)).toEqual(["Stop everything", "Sign out"]);
+    const toggle = () => view.host.querySelector<HTMLButtonElement>(".settings-nav-item.halt");
+    expect([toggle()?.textContent, toggle()?.hasAttribute("aria-pressed")]).toEqual(["Stop everything", false]);
+
+    const asked = app.socket().sent.length;
+    await acting(() => { toggle()?.click(); });
+    await settle();
+    expect(workspace.getSnapshot().halt).toEqual({ halted: true, since });
+    await view.update(settings());
+    expect([toggle()?.textContent, toggle()?.hasAttribute("aria-pressed"), toggle()?.classList.contains("halted")]).toEqual(["Resume", false, true]);
+
+    await acting(() => { toggle()?.click(); });
+    await settle();
+    expect(workspace.getSnapshot().halt).toEqual({ halted: false });
+    expect(app.sent(asked).filter((request) => request["name"] === "halt").map((request) => request["args"])).toEqual([{ on: true }, { on: false }]);
+
+    await view.update(settings({ ...workspace.getSnapshot(), halt: null }));
+    expect([toggle(), [...view.host.querySelectorAll(".settings-nav-footer > button")].map((item) => item.textContent)]).toEqual([null, ["Sign out"]]);
+    await view.unmount();
+  });
+
+  test("the stop in settings says what it will do, can't be pressed while offline or while its answer is awaited, and a refusal is shown", async () => {
+    let answer: () => unknown = () => HOLD;
+    app.answer((request) => request["name"] === "halt" && request["args"] !== undefined && Object.keys(request["args"] as object).length > 0 ? answer() : undefined);
+    const { Settings } = await import("../../src/browser/settings/Settings.tsx");
+    const { toasts, Toasts } = await import("../../src/browser/ui/toast.tsx");
+    const base = app.state().workspace.getSnapshot();
+    const settings = (over: Partial<typeof base>) => <div><Settings state={{ ...base, ...over }} page="keyboard" sidebarOpen toggleSidebar={() => {}} /><Toasts /></div>;
+    const view = await mount(settings({ halt: { halted: false } }));
+    await settle();
+    const toggle = () => view.host.querySelector<HTMLButtonElement>(".settings-nav-item.halt");
+    const look = () => [toggle()?.title, toggle()?.disabled];
+    expect(look()).toEqual(["Cut off every model call now, and start no reply, wake or trigger check until you resume", false]);
+    await view.update(settings({ halt: { halted: true, since: "2026-12-03T14:02:00.000Z" } }));
+    expect(look()).toEqual(["Let Shore call models and start wakes and trigger checks again", false]);
+    await view.update(settings({ halt: { halted: true }, status: "reconnecting" }));
+    expect(toggle()?.disabled).toBe(true);
+
+    await view.update(settings({ halt: { halted: false } }));
+    await acting(() => { toggle()?.click(); });
+    await settle();
+    expect(toggle()?.disabled).toBe(true);
+    answer = () => { throw new Error("the daemon couldn't stop"); };
+    app.socket().cancelUnfinished();
+    await settle();
+    expect(toggle()?.disabled).toBe(false);
+    await acting(() => { toggle()?.click(); });
+    await settle();
+    expect([...view.host.querySelectorAll(".toast.error")].map((toast) => toast.textContent).filter((text) => text.includes("couldn't stop"))).toHaveLength(1);
+    expect(toggle()?.disabled).toBe(false);
+    await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
     await view.unmount();
   });
 

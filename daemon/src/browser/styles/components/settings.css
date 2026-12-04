@@ -48,7 +48,7 @@
   text-align: left;
 }
 
-.settings-nav-item:hover {
+.settings-nav-item:hover:not(:disabled) {
   background: var(--surface);
   color: var(--text);
 }
@@ -66,6 +66,15 @@
   margin-top: 18px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
+}
+
+.settings-nav-item.halt:hover:not(:disabled),
+.settings-nav-item.halt.halted {
+  color: var(--danger);
+}
+
+.settings-nav-item.halt.halted {
+  background: var(--danger-soft);
 }
 
 .settings-nav-mobile {
