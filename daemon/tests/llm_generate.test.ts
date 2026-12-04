@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,6 +27,8 @@ import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { claudeAccountsRoot } from "../src/llm/claude_accounts.ts";
 import { configureCredentialStanding, credentialStanding } from "../src/llm/credential_standing.ts";
 import { countImageBlocks } from "../src/llm/image_support.ts";
+import { readRefusedThinkingLevels } from "../src/llm/thinking_levels.ts";
+import { shoreLog } from "../src/log.ts";
 import { required } from "../src/util/required.ts";
 
 afterEach(() => {
@@ -204,6 +206,38 @@ describe("shared generation contract", () => {
       }
     });
   }
+
+  test("a thinking level Google says the model doesn't take fails the call as Google said, and is remembered against that model", async () => {
+    const cache = testTmp(`refused-level-${String(Date.now())}`);
+    const refusal = { error: { code: 400, message: "Thinking level XHIGH is not supported for this model. Please retry with other thinking level.", status: "INVALID_ARGUMENT" } };
+    const google = Bun.serve({
+      port: 0,
+      fetch: () => new Response(JSON.stringify(refusal), { status: 400, headers: { "content-type": "application/json" } }),
+    });
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      const failure = await rejectionOf(runGeneration(
+        request({
+          sdk: "gemini", model: "gemini-4-carbon", provider_key: "gemini", base_url: `http://127.0.0.1:${String(google.port)}`,
+          provider_options: { reasoning_effort: "xhigh" },
+        }),
+        { providerKey: "gemini" },
+        deps(new GeminiProvider(), {
+          providers: { gemini: new GeminiProvider() },
+          config: {
+            ...config(false),
+            dirs: { ...config(false).dirs, cache },
+            providers: ProviderRegistry.fromSection({ gemini: { keys: [{ name: "only", api_key_env: PRIMARY }] } }),
+          },
+        }),
+      ));
+      expect(String(failure)).toContain("Thinking level XHIGH is not supported for this model");
+      expect(readRefusedThinkingLevels(cache, "gemini")).toStrictEqual({ "gemini-4-carbon": ["xhigh"] });
+    } finally {
+      warned.mockRestore();
+      void google.stop(true);
+    }
+  });
 
   test("an already cancelled call never reaches the provider", async () => {
     const keys: string[] = [];

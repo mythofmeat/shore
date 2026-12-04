@@ -7,6 +7,7 @@ import { loadConfig } from "../src/config/loader.ts";
 import type { ResolvedModel } from "../src/config/models.ts";
 import { CACHE_VERSION, cachePath, writeCache, type DiscoveredModel } from "../src/llm/discovery.ts";
 import { shoreLog } from "../src/log.ts";
+import { recordRefusedThinkingLevel } from "../src/llm/thinking_levels.ts";
 import { testTmp } from "./support/tmp.ts";
 
 async function catalog(toml: string[], discovered: Record<string, (string | Partial<DiscoveredModel>)[]>): Promise<{
@@ -116,6 +117,38 @@ test("a reasoning budget from a provider's table is left off a found model that 
     expect(warned.mock.calls.map((call) => String(call[0]))).toEqual([
       "shore: dropping `reasoning_budget_tokens` for model plain (sdk anthropic): the provider reports that this model does not accept it",
     ]);
+  } finally {
+    warned.mockRestore();
+  }
+});
+
+test("a thinking level a found model has refused is no longer offered for it, and a provider's default of that level is left off it, and said so", async () => {
+  const root = await mkdtemp(testTmp("shore-effective-refused-"));
+  await writeFile(join(root, "config.toml"), ["[providers.gemini]", 'api_key_env = "K"', "discover = true", 'reasoning_effort = "xhigh"', ""].join("\n"));
+  const config = loadConfig(join(root, "config.toml"), {
+    env: { SHORE_CONFIG_DIR: root, XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "run") },
+    onWarn: () => {},
+  });
+  const found = (id: string) => ({ provider_key: "gemini", model_id: id, sdk: "gemini", discovered_at: "2026-11-12T10:00:00Z" });
+  await writeCache(cachePath(config.dirs.cache, "gemini"), {
+    version: CACHE_VERSION, provider_key: "gemini", fetched_at: "2026-11-12T10:00:00Z", models: [found("gemini-4-carbon"), found("gemini-4-neon")],
+  });
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    recordRefusedThinkingLevel(config.dirs.cache, "gemini", "gemini-4-carbon", "xhigh");
+    recordRefusedThinkingLevel(config.dirs.cache, "gemini", "gemini-4-carbon", "minimal");
+    recordRefusedThinkingLevel(config.dirs.cache, "gemini", "gemini-unlisted", "xhigh");
+    warned.mockClear();
+    const shown = (model: ResolvedModel) => [model.qualifiedName, model.reasoningEffort, model.support?.effort?.levels];
+    const carbon = ["gemini:gemini-4-carbon", undefined, ["low", "medium", "high"]];
+    const neon = ["gemini:gemini-4-neon", "xhigh", undefined];
+    expect(["gemini:gemini-4-carbon", "gemini-4-carbon", "gemini:gemini-4-neon"].map((name) => shown(findEffectiveModel(config, config.dirs.cache, name, false)))).toEqual([carbon, carbon, neon]);
+    expect(shown(findEffectiveModel(config, config.dirs.cache, "gemini:gemini-unlisted", false))).toEqual(["gemini:gemini-unlisted", undefined, ["minimal", "low", "medium", "high"]]);
+    expect(listEffectiveModels(config, config.dirs.cache, false).map((model) => shown(model.resolved))).toEqual([carbon, neon]);
+    expect(new Set(warned.mock.calls.map((call) => String(call[0])))).toEqual(new Set([
+      "shore: dropping `reasoning_effort` for model gemini-4-carbon (sdk gemini): the provider reports that this model does not accept it",
+      "shore: dropping `reasoning_effort` for model gemini-unlisted (sdk gemini): the provider reports that this model does not accept it",
+    ]));
   } finally {
     warned.mockRestore();
   }

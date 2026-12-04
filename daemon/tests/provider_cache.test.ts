@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -24,6 +24,8 @@ import { claudeAccountsRoot } from "../src/llm/claude_accounts.ts";
 import { configureCredentialStanding, credentialStanding, noteCredentialStanding } from "../src/llm/credential_standing.ts";
 import { CACHE_VERSION, cachePath, readCacheSync, writeCache } from "../src/llm/discovery.ts";
 import { readLearnedImageSupport, recordImageRejection } from "../src/llm/image_support.ts";
+import { readRefusedThinkingLevels, recordRefusedThinkingLevel } from "../src/llm/thinking_levels.ts";
+import { shoreLog } from "../src/log.ts";
 import { nanoGptSubscriptionPath, readNanoGptSubscriptionSync, writeNanoGptSubscription, type NanoGptSubscriptionState } from "../src/llm/nanogpt_subscription.ts";
 import { createRuntime } from "../src/runtime.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -80,6 +82,19 @@ test("a model learned to refuse pictures is remembered in folders only the daemo
 
   expect(readLearnedImageSupport(cache, "openrouter")).toEqual({ "a-model": false });
   expectOnlyTheDaemonCanOpen(cache, join(cache, "providers", "openrouter", "image_support.json"));
+});
+
+test("a thinking level a model refused is remembered in folders only the daemon can open", () => {
+  const cache = freshCache();
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    recordRefusedThinkingLevel(cache, "gemini", "a-model", "xhigh");
+  } finally {
+    warned.mockRestore();
+  }
+
+  expect(readRefusedThinkingLevels(cache, "gemini")).toEqual({ "a-model": ["xhigh"] });
+  expectOnlyTheDaemonCanOpen(cache, join(cache, "providers", "gemini", "thinking_levels.json"));
 });
 
 test("how a key stands is remembered in folders only the daemon can open", () => {

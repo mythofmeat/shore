@@ -211,6 +211,16 @@ export function reasoningSuggestions(sdk: Sdk, support?: DiscoveredModelSupport)
   return unique([...base, ...(adapterSupportsOff(sdk) ? [REASONING_OFF] : [])]);
 }
 
+export function withoutRefusedEfforts(
+  sdk: Sdk,
+  support: DiscoveredModelSupport | undefined,
+  refused: readonly string[],
+): DiscoveredModelSupport | undefined {
+  if (refused.length === 0) return support;
+  const levels = (support?.effort?.levels ?? adapterEffortSuggestions(sdk)).filter((level) => !refused.includes(level));
+  return { ...support, effort: { supported: support?.effort?.supported ?? true, levels } };
+}
+
 function reasoningAllowsCustom(sdk: Sdk, support?: DiscoveredModelSupport): boolean {
   if (support?.effort !== undefined) return false;
   return sdk !== "gemini" && sdk !== "claude_agent";
