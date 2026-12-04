@@ -130,6 +130,8 @@ class Parser {
     const first = this.#position === 0;
     const named = first ? subcommand(command, token) : undefined;
     if (named !== undefined) {
+      const given = command.exclusive === true ? command.options?.find((option) => this.values.has(option.long)) : undefined;
+      if (given !== undefined) throw new Mistake(`the subcommand '${token}' cannot be used with '${spelled(given)}'`);
       this.#enter(named);
       return;
     }

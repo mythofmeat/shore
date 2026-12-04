@@ -42,6 +42,7 @@ Configuration:
   thread       List conversation threads, or switch to another one
   model        List models, switch the one in use, or change its settings
   provider     List providers with their keys and logins; add, change or remove one
+  config       Show or modify configuration
 
 Shell:
   completions  Generate shell completions

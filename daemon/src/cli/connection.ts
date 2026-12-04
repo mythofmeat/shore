@@ -171,7 +171,7 @@ export class Connection {
     })();
   }
 
-  async #data(name: string, args: unknown, terminal: Terminal): Promise<unknown> {
+  async data(name: string, args: unknown, terminal: Terminal): Promise<unknown> {
     for await (const message of this.request(name, args)) {
       if (message.type === "command_output" && message.name === name) return message.data;
       if (message.type === "error") {
@@ -184,7 +184,7 @@ export class Connection {
   }
 
   async operation<N extends OperationName>(name: N, args: OperationInput<N>, terminal: Terminal): Promise<OperationResult<N>> {
-    const data = await this.#data(name, args, terminal);
+    const data = await this.data(name, args, terminal);
     const { validOperationResult } = await import("../browser/operation_validators.generated.js");
     if (!validOperationResult(name, data)) throw new UnreadableResult(name, this.daemonVersion);
     return data;

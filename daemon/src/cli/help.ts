@@ -4,7 +4,7 @@ import type { Env } from "./terminal.ts";
 
 export const COMMAND_GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Conversation", ["msg", "log"]],
-  ["Configuration", ["character", "thread", "model", "provider"]],
+  ["Configuration", ["character", "thread", "model", "provider", "config"]],
   ["Shell", ["completions"]],
   ["Signing in", ["sign-in", "devices"]],
 ];
@@ -41,8 +41,9 @@ export function usage(path: Path): string {
   const words = path.map((command) => command.name);
   if (optionsIn(path).some((option) => option !== HELP_OPTION && option.hidden !== true && option.heading === undefined)) words.push("[OPTIONS]");
   words.push(...(leaf.args ?? []).map(argLabel));
-  if (leaf.commands !== undefined) words.push("[COMMAND]");
-  return words.join(" ");
+  if (leaf.commands === undefined) return words.join(" ");
+  if (leaf.exclusive === true) return `${words.join(" ")}\n       ${path.map((command) => command.name).join(" ")} <COMMAND>`;
+  return [...words, "[COMMAND]"].join(" ");
 }
 
 function optionSections(options: readonly OptionSpec[], env: Env): string[] {

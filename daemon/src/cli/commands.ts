@@ -1,5 +1,6 @@
 import { devices, link, signIn, signOut } from "./access.ts";
 import { CHARACTER } from "./characters.ts";
+import { CONFIG } from "./config.ts";
 import { registration, SHELLS, type Shell } from "./completion.ts";
 import { LOG } from "./log.ts";
 import { MSG } from "./msg.ts";
@@ -27,6 +28,7 @@ export const ROOT: CommandSpec = {
     THREADS,
     MODEL,
     PROVIDER,
+    CONFIG,
     LOG,
     {
       name: "completions",
