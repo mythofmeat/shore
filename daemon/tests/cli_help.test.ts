@@ -46,6 +46,7 @@ Configuration:
 
 Inspection:
   status       Show daemon and session status
+  usage        Show token usage statistics and costs
 
 Control:
   presence     Show the statuses your characters see for you, and turn them on or off

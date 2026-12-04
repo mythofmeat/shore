@@ -8,6 +8,7 @@ import { text, type CommandSpec } from "./spec.ts";
 import { MODEL } from "./models.ts";
 import { PROVIDER } from "./providers.ts";
 import { STATUS_COMMANDS } from "./status.ts";
+import { USAGE } from "./usage.ts";
 import { THREADS } from "./threads.ts";
 
 const LEADING = "Options — must come before the command";
@@ -32,6 +33,7 @@ export const ROOT: CommandSpec = {
     CONFIG,
     LOG,
     ...STATUS_COMMANDS,
+    USAGE,
     {
       name: "completions",
       about: "Generate shell completions",
