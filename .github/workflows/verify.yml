@@ -39,8 +39,13 @@ jobs:
       - run: bun run build:daemon
 
   unit:
+    name: unit ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: daemon
@@ -49,7 +54,7 @@ jobs:
       - uses: ./.github/actions/daemon
         with:
           patch: "true"
-      - run: bun test --parallel --no-isolate
+      - run: bun test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   isolation:
     runs-on: ubuntu-24.04
@@ -66,8 +71,13 @@ jobs:
         run: scripts/isolation_tests.sh
 
   browser:
+    name: browser ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: daemon
@@ -75,11 +85,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/daemon
       - run: bunx playwright install --with-deps --only-shell chromium
-      - run: bunx playwright test
+      - run: bunx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright
+          name: playwright-${{ matrix.shard }}
           path: out/issue-214/playwright
           if-no-files-found: ignore
 
