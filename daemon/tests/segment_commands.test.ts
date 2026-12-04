@@ -14,10 +14,10 @@ import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import { historyIndexPath, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import { HistoryIndexService } from "../src/memory/history_index_service.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-12-01T10:00:00Z";
 
@@ -136,9 +136,9 @@ describe("finding a message's copies", () => {
     await archive(data, "zeta", said);
     await archive(data, "alpha", said);
     await archive(data, MAIN_THREAD, said);
-    writeDurable(threadFile(data, "frank", "zeta", "active.jsonl"), `${serializeMessages([message("u1", "Mara rows out")])}\n{"broken\nnull\n${JSON.stringify({ msg_id: 7 })}\n`);
-    writeDurable(threadFile(data, "frank", MAIN_THREAD, "active.jsonl"), serializeMessages([message("u1", "Mara rows out")]));
-    writeDurable(threadFile(data, "frank", "beta", "active.jsonl"), serializeMessages([message("u1", "Mara rows out")]));
+    writeConversation(conversationOf(data, "frank", "zeta"), `${serializeMessages([message("u1", "Mara rows out")])}\n{"broken\nnull\n${JSON.stringify({ msg_id: 7 })}\n`);
+    writeConversation(conversationOf(data, "frank", MAIN_THREAD), serializeMessages([message("u1", "Mara rows out")]));
+    writeConversation(conversationOf(data, "frank", "beta"), serializeMessages([message("u1", "Mara rows out")]));
     expect(await segments(data, "frank", "zeta", { action: "find", msg_ids: [" u1 ", "u1"] })).toEqual({
       character: "frank",
       found: [{

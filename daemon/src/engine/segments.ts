@@ -1,4 +1,4 @@
-import { readDurable, archiveFile } from "../storage/files.ts";
+import { archivedConversation, readConversation } from "../storage/conversations.ts";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { archiveKey, threadDataDir } from "../config/dirs.ts";
@@ -161,13 +161,7 @@ async function openHistory(ref: ConversationRef): Promise<HistoryStore | undefin
 }
 
 async function recoverPending(history: HistoryStore, ref: ConversationRef): Promise<void> {
-  let active = "";
-  try {
-    active = readDurable(archiveFile(ref.dbPath, ref.archiveKey, "active.jsonl"));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-  history.recoverPending(ref.archiveKey, active);
+  history.recoverPending(ref.archiveKey, readConversation(archivedConversation(ref.dbPath, ref.archiveKey)) ?? "");
 }
 
 export function presentSegment(record: SegmentRecord): SegmentSummary {

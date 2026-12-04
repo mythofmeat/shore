@@ -22,9 +22,8 @@ import { systemToText } from "../src/llm/types.ts";
 import { applyDeferredEdits, changedPromptFiles } from "../src/memory/deferred_edits.ts";
 import { exportUnifiedDatabase, importUnifiedDatabase } from "../src/storage/archive.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { shoreLog } from "../src/log.ts";
-import { databasePath, readCharacterState, readState, writeCharacterState, writeState } from "../src/storage/store.ts";
+import { databasePath } from "../src/storage/store.ts";
 import { readDocument } from "../src/storage/documents.ts";
 import { CharacterWorkspace, characterWorkspace } from "../src/tools/character_workspace.ts";
 import { dispatchTool } from "../src/tools/dispatch.ts";
@@ -33,6 +32,8 @@ import { testTmp } from "./support/tmp.ts";
 import { required } from "../src/util/required.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
+import { legacyRow, readLegacyRow } from "./support/legacy_state.ts";
 
 const NOW = "2026-11-21T10:00:00Z";
 
@@ -83,7 +84,7 @@ async function setup(options: { files?: Record<string, string>; tools?: string[]
     regen: false,
     mcpRegistry: { toolDefsFiltered: () => [] },
   })).request.system);
-  const talking = (thread = "story") => { writeDurable(threadFile(dirs.data, "frank", thread, "active.jsonl"), serializeMessages(messages)); };
+  const talking = (thread = "story") => { writeConversation(conversationOf(dirs.data, "frank", thread), serializeMessages(messages)); };
   const refresh = async (thread = "story") => { await applyDeferredEdits(characterDataDir(dirs.data, "frank"), characterWorkspace(config, "frank"), thread); };
   return { config, dirs, workspace, system, talking, refresh };
 }
@@ -371,16 +372,15 @@ describe("threads from before pins", () => {
     const { dirs, system } = await setup({
       files: { "notes/plan.md": "Changed since." },
       beforeStart: async (data) => {
-        writeState(data, "gus/threads.json", "{ not json", "gus");
-        writeState(data, "frank/threads.json", `${JSON.stringify(OLD_INDEX, null, 2)}\n`, "frank");
-        writeCharacterState(characterDataDir(data, "frank"), "threads/story/active_prompt/.snapshot", "1");
-        writeCharacterState(characterDataDir(data, "frank"), "threads/story/active_prompt/thread_files/notes/plan.md", "Chapter three next.");
+        legacyRow(data, "gus/threads.json", "{ not json", "gus");
+        legacyRow(data, "frank/threads.json", `${JSON.stringify(OLD_INDEX, null, 2)}\n`, "frank");
+        legacyRow(data, "frank/threads/story/active_prompt/.snapshot", "1", "frank");
+        legacyRow(data, "frank/threads/story/active_prompt/thread_files/notes/plan.md", "Chapter three next.", "frank");
       },
     }).finally(() => {
       said.push(...warned.mock.calls.map((call) => String(call[0]).replace(/: SyntaxError.*$/, "")));
       warned.mockRestore();
     });
-    const characterDir = characterDataDir(dirs.data, "frank");
 
     expect(said).toEqual([
       "shore: gus/threads.json isn't a thread list Shore can read, so its thread files weren't moved to pins",
@@ -393,13 +393,13 @@ describe("threads from before pins", () => {
     const moved = readDocument(characterThreadsIndex(dirs.data, "frank"));
     await writeThreadsIndex(dirs.data, "frank", required(await readThreadsIndex(dirs.data, "frank")));
     expect(readDocument(characterThreadsIndex(dirs.data, "frank"))).toBe(moved);
-    expect(readCharacterState(characterDir, "threads/story/active_prompt/thread_files/notes/plan.md")).toBeUndefined();
+    expect(readLegacyRow(dirs.data, "frank/threads/story/active_prompt/thread_files/notes/plan.md")).toBeUndefined();
     expect(await system()).toContain("## notes/plan.md\n\nChapter three next.");
   });
 
   test("are moved only once", async () => {
     const { dirs } = await setup();
-    await writeThreadsIndex(dirs.data, "frank", OLD_INDEX);
+    legacyRow(dirs.data, "frank/threads.json", `${JSON.stringify(OLD_INDEX, null, 2)}\n`, "frank");
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     let warnings: unknown[][] = [];
     try {
@@ -415,12 +415,12 @@ describe("threads from before pins", () => {
   test("in an archive from before pins are imported with pins", async () => {
     const source = await setup();
     const target = await setup();
-    writeState(source.dirs.data, "frank/threads.json", JSON.stringify(OLD_INDEX), "frank");
+    legacyRow(source.dirs.data, "frank/threads.json", JSON.stringify(OLD_INDEX), "frank");
     const archive = join(source.dirs.cache, "frank.db");
     exportUnifiedDatabase(databasePath(source.dirs.data), "frank", archive);
 
     importUnifiedDatabase(databasePath(target.dirs.data), archive, "frank");
-    const imported = JSON.parse(readState(target.dirs.data, "frank/threads.json") ?? "null") as ThreadsIndex;
+    const imported = JSON.parse(readDocument(characterThreadsIndex(target.dirs.data, "frank")) ?? "null") as ThreadsIndex;
     expect(imported.threads.find((thread) => thread.id === "story")?.pins).toEqual(["notes/plan.md"]);
   });
 });

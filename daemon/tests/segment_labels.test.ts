@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
 import type { AppConfig } from "../src/config/app.ts";
 import type { ModelCatalog } from "../src/config/models.ts";
-import { characterActiveJsonl, threadDataDir } from "../src/config/dirs.ts";
+import { threadDataDir } from "../src/config/dirs.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
@@ -20,13 +20,13 @@ import type { ContentBlock, Message } from "../src/engine/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { labelConversation, labelFromReply, prepareLabelCall } from "../src/memory/compaction/label.ts";
 import { required } from "../src/util/required.ts";
-import { readDurable } from "../src/storage/files.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
 import { afterFirstChat, type ChatWorld } from "./support/chat_world.ts";
 import { restoreTestEnv, unsetTestEnv } from "./support/env.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { eventsForResponse } from "./support/stream.ts";
+import { conversationOf, readConversation } from "../src/storage/conversations.ts";
 
 const KEY_ENV = "SHORE_TEST_SEGMENT_LABELS_KEY";
 const HOUR = 60 * 60_000;
@@ -273,7 +273,7 @@ test("archiving a conversation asks the chat's model for a label with one messag
     expect([label.provider_options, label.reasoning_replay]).toEqual([{ thinking_enabled: false, cache_ttl: "5m" }, "none"]);
     expect(label.context?.foreground).toBe(false);
 
-    expect(readDurable(characterActiveJsonl(config.dirs.data, "ada", "main"))).toBe("");
+    expect(readConversation(conversationOf(config.dirs.data, "ada", "main"))).toBe("");
     const store = HistoryStore.open(join(config.dirs.data, HISTORY_DB_FILE));
     try {
       expect(store.readSegment("ada", 0).map((message) => message.content)).toEqual(["hello", "The lamp is lit."]);

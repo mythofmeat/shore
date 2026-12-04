@@ -7,8 +7,8 @@ import { ThreadUnreadTracker } from "../src/handler/thread_unread.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const at = (minute: number): string => `2026-11-27T10:${String(minute).padStart(2, "0")}:00.000Z`;
 
@@ -29,7 +29,7 @@ async function tracked(lines: Message[], readThrough: number) {
   const tracker = new ThreadUnreadTracker({ dataDir: data, broadcast: (message) => sent.push(message), now: () => Date.parse(at(59)) });
   const announced = async (message: Message) => {
     const upTo = lines.slice(0, lines.indexOf(message) + 1);
-    writeDurable(threadFile(data, "ada", "garden", "active.jsonl"), upTo.map((each) => `${JSON.stringify(each)}\n`).join(""));
+    writeConversation(conversationOf(data, "ada", "garden"), upTo.map((each) => `${JSON.stringify(each)}\n`).join(""));
     sent.length = 0;
     tracker.observe({ type: "new_message", revision: 1, character: "ada", thread: "garden", ...message });
     await Bun.sleep(5);
@@ -54,7 +54,7 @@ test("a thread's first reply starts its read mark just before it, so the reply c
   initializeDatabase(data);
   await createThread(data, "ada", "garden", at(0));
   const reply = said(2, "first words here");
-  writeDurable(threadFile(data, "ada", "garden", "active.jsonl"), `${JSON.stringify(reply)}\n`);
+  writeConversation(conversationOf(data, "ada", "garden"), `${JSON.stringify(reply)}\n`);
   const sent: ServerMessage[] = [];
   const tracker = new ThreadUnreadTracker({ dataDir: data, broadcast: (message) => sent.push(message) });
   tracker.observe({ type: "new_message", revision: 1, character: "ada", thread: "garden", ...reply });

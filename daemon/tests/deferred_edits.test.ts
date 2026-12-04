@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { activeJsonlIn, threadDirIn } from "../src/config/dirs.ts";
+import { threadDirIn } from "../src/config/dirs.ts";
 import {
   applyDeferredEdits,
   changedPromptFiles,
@@ -14,11 +14,11 @@ import {
   resetActivePromptSnapshotIfEmpty,
 } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { writeDurable } from "../src/storage/files.ts";
-import { readCharacterState, writeCharacterState } from "../src/storage/store.ts";
+import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/storage.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
-import { outcomeOf, rejectionOf } from "./support/outcome.ts";
+import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationIn, writeConversation } from "../src/storage/conversations.ts";
 
 async function character(): Promise<{ dir: string; workspace: string }> {
   const root = testTmp(`deferred-edits-${crypto.randomUUID()}`);
@@ -31,18 +31,13 @@ async function character(): Promise<{ dir: string; workspace: string }> {
 }
 
 describe("the edits waiting for a prompt reload", () => {
-  test("are each queued path once, sorted, per thread, with entries that name no path passed over and a queue that isn't JSON lines refused", async () => {
+  test("are each queued path once, sorted, per thread", async () => {
     const { dir } = await character();
     await queueDeferredEdit(dir, "notes/MAP.md", "story");
     await queueDeferredEdit(dir, "SOUL.md", "story");
     await queueDeferredEdit(dir, "notes/MAP.md", "story");
     expect(await pendingDeferredEditPaths(dir, "story")).toEqual(["SOUL.md", "notes/MAP.md"]);
     expect(await pendingDeferredEditPaths(dir)).toEqual([]);
-
-    writeCharacterState(dir, "deferred_edits.jsonl", ['{"path":"USER.md"}', "", "null", "5", '{"path":3}', '{"other":"x"}', '{"path":"USER.md"}', ""].join("\n"));
-    expect(await pendingDeferredEditPaths(dir)).toEqual(["USER.md"]);
-    writeCharacterState(dir, "deferred_edits.jsonl", '{"path":"USER.md"}\nnot json\n');
-    expect(await outcomeOf(pendingDeferredEditPaths(dir))).toThrow(SyntaxError);
   });
 });
 
@@ -66,34 +61,33 @@ describe("the prompt files that changed since the snapshot", () => {
 describe("a forked thread's prompt state", () => {
   test("is the source's prompt files under any name, its pins as it last showed them, its snapshot mark and its queue, without the child's own leftovers", async () => {
     const { dir } = await character();
-    writeCharacterState(dir, "active_prompt/SOUL.md", "soul");
-    writeCharacterState(dir, "active_prompt/notes/MAP.md", "map");
-    writeCharacterState(dir, "active_prompt/thread_pins/plan.md", "the source's pin");
-    writeCharacterState(dir, "active_prompt/.snapshot", "1");
+    writePromptSnapshotFile(dir, "SOUL.md", "soul");
+    writePromptSnapshotFile(dir, "notes/MAP.md", "map");
+    writePromptSnapshotFile(dir, "thread_pins/plan.md", "the source's pin");
     await queueDeferredEdit(dir, "notes/MAP.md");
-    writeCharacterState(dir, "threads/spin/active_prompt/old.md", "left from before");
-    writeCharacterState(dir, "threads/spin/deferred_edits.jsonl", '{"path":"old.md"}\n');
+    writePromptSnapshotFile(dir, "old.md", "left from before", "spin");
+    await queueDeferredEdit(dir, "old.md", "spin");
 
     await forkPromptState(dir, "main", "spin");
 
     expect(await loadActivePromptFile(dir, "SOUL.md", "spin")).toBe("soul");
     expect(await loadActivePromptFile(dir, "notes/MAP.md", "spin")).toBe("map");
     expect(await loadActivePromptFile(dir, "old.md", "spin")).toBeUndefined();
-    expect(readCharacterState(dir, "threads/spin/active_prompt/thread_pins/plan.md")).toBe("the source's pin");
-    expect(readCharacterState(dir, "threads/spin/active_prompt/.snapshot")).toBe("1");
+    expect(readPromptSnapshotFile(dir, "thread_pins/plan.md", "spin")).toBe("the source's pin");
+    expect(readPromptSnapshotFile(dir, ".snapshot", "spin")).toBe("1");
     expect(await pendingDeferredEditPaths(dir, "spin")).toEqual(["notes/MAP.md"]);
+    expect(await loadActivePromptFile(dir, "SOUL.md")).toBe("soul");
   });
 
   test("from a source with no snapshot and no queue is empty, whatever the child had before", async () => {
     const { dir } = await character();
-    writeCharacterState(dir, "threads/spin/active_prompt/old.md", "left from before");
-    writeCharacterState(dir, "threads/spin/active_prompt/.snapshot", "1");
-    writeCharacterState(dir, "threads/spin/deferred_edits.jsonl", '{"path":"old.md"}\n');
+    writePromptSnapshotFile(dir, "old.md", "left from before", "spin");
+    await queueDeferredEdit(dir, "old.md", "spin");
 
     await forkPromptState(dir, "main", "spin");
 
     expect(await loadActivePromptFile(dir, "old.md", "spin")).toBeUndefined();
-    expect(readCharacterState(dir, "threads/spin/active_prompt/.snapshot")).toBeUndefined();
+    expect(readPromptSnapshotFile(dir, ".snapshot", "spin")).toBeUndefined();
     expect(await pendingDeferredEditPaths(dir, "spin")).toEqual([]);
   });
 });
@@ -106,10 +100,10 @@ describe("a conversation's prompt snapshot", () => {
     const conversation = threadDirIn(dir, "main");
     await ensureActivePromptSnapshot(dir, listed);
     await queueDeferredEdit(dir, "SOUL.md");
-    writeDurable(activeJsonlIn(conversation), "{}\n");
+    writeConversation(conversationIn(conversation), "{}\n");
     expect(await resetActivePromptSnapshotIfEmpty(dir, conversation)).toBe(false);
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual(["Ada.", ["SOUL.md"]]);
-    writeDurable(activeJsonlIn(conversation), " \n");
+    writeConversation(conversationIn(conversation), " \n");
     expect(await resetActivePromptSnapshotIfEmpty(dir, conversation)).toBe(true);
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual([undefined, []]);
 
@@ -126,7 +120,7 @@ describe("a conversation's prompt snapshot", () => {
     await queueDeferredEdit(dir, "SOUL.md", "main");
     await applyDeferredEdits(dir, listed, "main");
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual([undefined, []]);
-    writeDurable(activeJsonlIn(threadDirIn(dir, "main")), "{}\n");
+    writeConversation(conversationIn(threadDirIn(dir, "main")), "{}\n");
     await queueDeferredEdit(dir, "SOUL.md", "main");
     await applyDeferredEdits(dir, listed, "main");
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual(["Ada.", []]);

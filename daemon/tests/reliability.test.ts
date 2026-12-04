@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { testTmp } from "./support/tmp.ts";
 import { untilAsync } from "./support/until.ts";
 import { shoreLog } from "../src/log.ts";
-import { writeState, readState } from "../src/storage/store.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { setTestEnv, restoreTestEnv } from "./support/env.ts";
 import { reliabilityGeneration } from "./support/reliability_generation.ts";
@@ -16,14 +15,15 @@ import { type SidecarProvider, type StreamEvent } from "../src/llm/types.ts";
 import { runProcess } from "../src/tools/process.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { runCompactionPass } from "../src/memory/compaction/run.ts";
+import { legacyRow, readLegacyRow } from "./support/legacy_state.ts";
 
 test("a restored legacy file cannot overwrite authoritative database state", async () => {
   const root = await mkdtemp(testTmp("legacy-conflict-"));
   await mkdir(join(root, "ada"));
-  writeState(root, "ada/state", "new DB content", "ada");
+  legacyRow(root, "ada/state", "new DB content", "ada");
   await writeFile(join(root, "ada/state"), "old restored file");
-  expect(readState(root, "ada/state")).toBe("new DB content");
-  expect(readState(root, "ada/state")).toBe("new DB content");
+  expect(readLegacyRow(root, "ada/state")).toBe("new DB content");
+  expect(readLegacyRow(root, "ada/state")).toBe("new DB content");
 });
 
 test("invalid config reload does not adopt candidate environment values", async () => {

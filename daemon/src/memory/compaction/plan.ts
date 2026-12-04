@@ -1,4 +1,4 @@
-import { readDurable, threadFile } from "../../storage/files.ts";
+import { conversationOf, readConversation } from "../../storage/conversations.ts";
 
 import { required } from "../../util/required.ts";
 
@@ -185,10 +185,5 @@ export async function readLiveSource(
   thread: string,
   fallback: string,
 ): Promise<string> {
-  try {
-    return readDurable(threadFile(dataDir, character, thread, "active.jsonl"));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    return fallback;
-  }
+  return readConversation(conversationOf(dataDir, character, thread)) ?? fallback;
 }

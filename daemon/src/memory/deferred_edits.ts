@@ -1,10 +1,9 @@
-import { readDurable } from "../storage/files.ts";
-import { readCharacterState, writeCharacterState, deleteCharacterState, characterScope, withStorage } from "../storage/store.ts";
+import { conversationIn, readConversation } from "../storage/conversations.ts";
+import { characterScope, pack, unpack, withStorage } from "../storage/store.ts";
 import { join } from "node:path";
 
 import {
   MAIN_THREAD,
-  activeJsonlIn,
   threadDirIn,
 } from "../config/dirs.ts";
 import { homeThreadIn, pinnedCommand, readThreadsIndexIn, threadRecord } from "../engine/threads.ts";
@@ -12,15 +11,34 @@ import { homeThreadIn, pinnedCommand, readThreadsIndexIn, threadRecord } from ".
 import { asCharacterWorkspace, type CharacterWorkspace } from "../tools/character_workspace.ts";
 import { cutToBytes, MAX_THREAD_PINS_BYTES, byteSize, threadFilePromptText } from "../tools/thread_file_text.ts";
 import { pinnedCommandText } from "../tools/pinned_command.ts";
-import { localRfc3339 } from "../util/time.ts";
 import type { Texts } from "../texts/texts.ts";
 import type { PinShown } from "../protocol/PinShown.ts";
 import { required } from "../util/required.ts";
 
-const QUEUE_FILE = "deferred_edits.jsonl";
-
 const THREAD_PINS_DIR = "thread_pins";
-const stateFile = (thread: string, file: string): string => thread === MAIN_THREAD ? file : `threads/${thread}/${file}`;
+const SNAPSHOT_MARK = ".snapshot";
+
+function snapshotFile(characterDir: string, thread: string, name: string): string | undefined {
+  const { data, character } = characterScope(characterDir);
+  const row = withStorage(data, (db) => db.query("SELECT content FROM prompt_snapshots WHERE character = ?1 AND thread = ?2 AND name = ?3").get(character, thread, name) as { content: Uint8Array } | null);
+  return row === null ? undefined : unpack(row.content);
+}
+
+export function keepSnapshotFile(characterDir: string, thread: string, name: string, content: string): void {
+  const { data, character } = characterScope(characterDir);
+  withStorage(data, (db) => db.query(`INSERT INTO prompt_snapshots(character, thread, name, content) VALUES (?1, ?2, ?3, ?4)
+    ON CONFLICT(character, thread, name) DO UPDATE SET content = excluded.content`).run(character, thread, name, pack(content)));
+}
+
+function dropSnapshotFile(characterDir: string, thread: string, name: string): void {
+  const { data, character } = characterScope(characterDir);
+  withStorage(data, (db) => db.query("DELETE FROM prompt_snapshots WHERE character = ?1 AND thread = ?2 AND name = ?3").run(character, thread, name));
+}
+
+function clearDeferredEdits(characterDir: string, thread: string): void {
+  const { data, character } = characterScope(characterDir);
+  withStorage(data, (db) => db.query("DELETE FROM deferred_edits WHERE character = ?1 AND thread = ?2").run(character, thread));
+}
 
 async function workspaceBytes(workspace: CharacterWorkspace, name: string): Promise<Buffer | undefined> {
   const read = required((await workspace.call("readFiles", { paths: [join(workspace.dir, name)] }))[0]);
@@ -77,25 +95,20 @@ export async function loadPromptFileFromWorkspace(
 }
 
 function activeContent(characterDir: string, name: string, thread: string): string | undefined {
-  const content = readCharacterState(characterDir, stateFile(thread, `active_prompt/${name}`));
+  const content = snapshotFile(characterDir, thread, name);
   return content?.trim() === "" ? undefined : content;
 }
 
 async function activePromptSnapshotExists(characterDir: string, thread: string): Promise<boolean> {
-  return readCharacterState(characterDir, stateFile(thread, "active_prompt/.snapshot")) !== undefined;
+  return snapshotFile(characterDir, thread, SNAPSHOT_MARK) !== undefined;
 }
 
 export async function pendingDeferredEditPaths(
   characterDataDir: string,
   thread = MAIN_THREAD,
 ): Promise<string[]> {
-  const queue = readCharacterState(characterDataDir, stateFile(thread, QUEUE_FILE)) ?? "";
-  const paths = new Set<string>();
-  for (const line of queue.split("\n").filter((queued) => queued !== "")) {
-    const path = (JSON.parse(line) as { path?: unknown } | null)?.path;
-    if (typeof path === "string") paths.add(path);
-  }
-  return [...paths].sort();
+  const { data, character } = characterScope(characterDataDir);
+  return withStorage(data, (db) => (db.query("SELECT path FROM deferred_edits WHERE character = ?1 AND thread = ?2 ORDER BY path").all(character, thread) as { path: string }[]).map((row) => row.path));
 }
 
 export async function queueDeferredEdit(
@@ -103,8 +116,8 @@ export async function queueDeferredEdit(
   path: string,
   thread = MAIN_THREAD,
 ): Promise<void> {
-  const line = JSON.stringify({ path, timestamp: localRfc3339(new Date()) });
-  writeCharacterState(characterDataDir, stateFile(thread, QUEUE_FILE), (readCharacterState(characterDataDir, stateFile(thread, QUEUE_FILE)) ?? "") + `${line}\n`);
+  const { data, character } = characterScope(characterDataDir);
+  withStorage(data, (db) => db.query("INSERT OR IGNORE INTO deferred_edits(character, thread, path) VALUES (?1, ?2, ?3)").run(character, thread, path));
 }
 
 export async function changedPromptFiles(
@@ -129,14 +142,13 @@ async function copyPromptVisibleFile(
   seedOnly: boolean,
   thread: string,
 ): Promise<void> {
-  const key = stateFile(thread, `active_prompt/${path}`);
-  if (seedOnly && readCharacterState(characterDataDir, key) !== undefined) return;
+  if (seedOnly && snapshotFile(characterDataDir, thread, path) !== undefined) return;
   const pin = pinOf(path);
   const content = pin === undefined
     ? await workspaceFile(workspace, path)
     : await pinContent(characterDataDir, workspace, pin);
-  if (content !== undefined) writeCharacterState(characterDataDir, key, content);
-  else deleteCharacterState(characterDataDir, key);
+  if (content !== undefined) keepSnapshotFile(characterDataDir, thread, path, content);
+  else dropSnapshotFile(characterDataDir, thread, path);
 }
 
 async function snapshotFiles(characterDataDir: string, workspace: CharacterWorkspace, thread: string): Promise<string[]> {
@@ -156,7 +168,7 @@ export async function ensureActivePromptSnapshot(
 ): Promise<void> {
   const paths = await snapshotFiles(characterDataDir, workspace, thread);
   await Promise.all(paths.map(async (path) => { await copyPromptVisibleFile(characterDataDir, workspace, path, true, thread); }));
-  writeCharacterState(characterDataDir, stateFile(thread, "active_prompt/.snapshot"), "1");
+  keepSnapshotFile(characterDataDir, thread, SNAPSHOT_MARK, "1");
 }
 
 export async function refreshActivePromptSnapshot(
@@ -164,7 +176,7 @@ export async function refreshActivePromptSnapshot(
   workspace: CharacterWorkspace,
   thread = MAIN_THREAD,
 ): Promise<void> {
-  writeCharacterState(characterDataDir, stateFile(thread, "active_prompt/.snapshot"), "1");
+  keepSnapshotFile(characterDataDir, thread, SNAPSHOT_MARK, "1");
   const paths = await snapshotFiles(characterDataDir, workspace, thread);
   await Promise.all(paths.map(async (path) => { await copyPromptVisibleFile(characterDataDir, workspace, path, false, thread); }));
 }
@@ -189,7 +201,7 @@ export interface PreviewedFile {
 }
 
 const pinCopy = (characterDataDir: string, thread: string, pin: string): string | undefined =>
-  readCharacterState(characterDataDir, stateFile(thread, `active_prompt/${THREAD_PINS_DIR}/${pin}`));
+  snapshotFile(characterDataDir, thread, `${THREAD_PINS_DIR}/${pin}`);
 
 export async function loadThreadPins(
   texts: Texts,
@@ -230,7 +242,7 @@ export async function previewPromptFile(
   refreshing: boolean,
 ): Promise<PreviewedFile> {
   const snapshot = !refreshing && await activePromptSnapshotExists(characterDataDir, thread);
-  const copy = snapshot ? readCharacterState(characterDataDir, stateFile(thread, `active_prompt/${name}`)) : undefined;
+  const copy = snapshot ? snapshotFile(characterDataDir, thread, name) : undefined;
   return previewed(copy?.trim() === "" ? undefined : copy, await effectiveContent(workspace, name), copy !== undefined);
 }
 
@@ -267,39 +279,26 @@ export async function forkPromptState(
   const hasSnapshot = await activePromptSnapshotExists(characterDir, source);
   const { data, character } = characterScope(characterDir);
   withStorage(data, db => db.transaction(() => {
-    const prefix = (thread: string) => `${character}/${stateFile(thread, "active_prompt/")}`;
-    const childPrefix = prefix(child);
-    db.query(
-      "DELETE FROM state_files WHERE character = ?1 AND substr(path, 1, length(?2)) = ?2",
-    ).run(character, childPrefix);
-    deleteCharacterState(characterDir, stateFile(child, QUEUE_FILE));
+    db.query("DELETE FROM prompt_snapshots WHERE character = ?1 AND thread = ?2").run(character, child);
+    db.query("DELETE FROM deferred_edits WHERE character = ?1 AND thread = ?2").run(character, child);
     if (hasSnapshot) {
-      const sourcePrefix = prefix(source);
-      const held = db.query<{ path: string }, [string, string]>(
-        "SELECT path FROM state_files WHERE character = ?1 AND substr(path, 1, length(?2)) = ?2",
-      ).all(character, sourcePrefix);
-      for (const { path } of held) {
-        const file = path.slice(sourcePrefix.length);
-        const content = readCharacterState(characterDir, stateFile(source, `active_prompt/${file}`)) ?? "";
-        writeCharacterState(characterDir, stateFile(child, `active_prompt/${file}`), content);
-      }
+      db.query("INSERT INTO prompt_snapshots(character, thread, name, content) SELECT character, ?3, name, content FROM prompt_snapshots WHERE character = ?1 AND thread = ?2").run(character, source, child);
     }
-    const queue = readCharacterState(characterDir, stateFile(source, QUEUE_FILE));
-    if (queue !== undefined) writeCharacterState(characterDir, stateFile(child, QUEUE_FILE), queue);
+    db.query("INSERT INTO deferred_edits(character, thread, path) SELECT character, ?3, path FROM deferred_edits WHERE character = ?1 AND thread = ?2").run(character, source, child);
   })());
 }
 
 export async function resetActivePromptSnapshot(characterDataDir: string, thread = MAIN_THREAD): Promise<void> {
   const { data, character } = characterScope(characterDataDir);
-  withStorage(data, (db) => db.query("DELETE FROM state_files WHERE character = ?1 AND substr(path, 1, length(?2)) = ?2").run(character, `${character}/${stateFile(thread, "active_prompt/")}`));
-  deleteCharacterState(characterDataDir, stateFile(thread, QUEUE_FILE));
+  withStorage(data, (db) => db.query("DELETE FROM prompt_snapshots WHERE character = ?1 AND thread = ?2").run(character, thread));
+  clearDeferredEdits(characterDataDir, thread);
 }
 
 async function conversationHasMessages(conversationDir: string): Promise<boolean> {
   try {
-    return (readDurable(activeJsonlIn(conversationDir))).trim() !== "";
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+    return (readConversation(conversationIn(conversationDir)) ?? "").trim() !== "";
+  } catch {
+    return true;
   }
 }
 
@@ -321,5 +320,5 @@ export async function applyDeferredEdits(
   const selected = thread ?? await homeThreadIn(characterDataDir);
   if (await resetActivePromptSnapshotIfEmpty(characterDataDir, threadDirIn(characterDataDir, selected), selected)) return;
   await refreshActivePromptSnapshot(characterDataDir, workspace, selected);
-  deleteCharacterState(characterDataDir, stateFile(selected, QUEUE_FILE));
+  clearDeferredEdits(characterDataDir, selected);
 }

@@ -4,7 +4,8 @@ import { CHARACTER_ARCHIVES_SQL } from "../engine/history_store.ts";
 import { shoreLog } from "../log.ts";
 import { imageCacheFor } from "./image_blobs.ts";
 import { ImageLocator, imageDirsFor, loadedImage, storedImage, type Location, type StoredImageRef } from "./image_locations.ts";
-import { pack, withStorage } from "./store.ts";
+import { withStorage } from "./store.ts";
+import { markMigrationDone, migrationDone } from "./migrations.ts";
 
 const DONE = "shore/archived-pictures-by-root-with-workspace";
 
@@ -78,10 +79,10 @@ export function repointArchivedImageRows(db: Database, data: string, character?:
 }
 
 export function repointArchivedImages(data: string): ArchivedImageCounts | undefined {
-  if (withStorage(data, (db) => db.query("SELECT 1 FROM state_files WHERE path = ?1").get(DONE)) !== null) return undefined;
+  if (withStorage(data, (db) => migrationDone(db, DONE))) return undefined;
   const counts = withStorage(data, (db) => db.transaction(() => {
     const repointed = repointArchivedImageRows(db, data);
-    db.query("INSERT INTO state_files(path, character, content) VALUES (?1, '', ?2) ON CONFLICT(path) DO NOTHING").run(DONE, pack("done"));
+    markMigrationDone(db, DONE);
     return repointed;
   })());
   if (counts.kept + counts.repointed + counts.missing > 0) {

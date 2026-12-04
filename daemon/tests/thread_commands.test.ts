@@ -34,9 +34,9 @@ import type { Message } from "../src/engine/types.ts";
 import { ThreadUnreadTracker } from "../src/handler/thread_unread.ts";
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile } from "../src/storage/files.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf } from "../src/storage/conversations.ts";
 
 const at = (minute: number): string => `2026-12-01T10:${String(minute).padStart(2, "0")}:00.000Z`;
 
@@ -53,7 +53,7 @@ async function ada(): Promise<{ user: ThreadContext; dataDir: string }> {
   mkdirSync(dataDir, { recursive: true });
   initializeDatabase(dataDir);
   await ensureThreads(dataDir, "ada", at(0));
-  const store = await MessageStore.load(threadFile(dataDir, "ada", "main", "active.jsonl"));
+  const store = await MessageStore.load(conversationOf(dataDir, "ada", "main"));
   for (const line of [message(1, "user", "q1"), message(2, "assistant", "a1"), message(3, "user", "q2"), message(4, "assistant", "a2")]) await store.append(line);
   const config: LoadedConfig = {
     app: defaultAppConfig(),

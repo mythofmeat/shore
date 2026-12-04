@@ -6,7 +6,6 @@ import { compareByCodePoint } from "../util/sort.ts";
 export const CHARACTER_WORKSPACE_DIR = "workspace";
 const MEMORY_DIR = "memory";
 
-const ACTIVE_JSONL_FILE = "active.jsonl";
 const THREADS_DIR = "threads";
 const THREADS_INDEX_FILE = "threads.json";
 const PLUGINS_DIR = "plugins";
@@ -181,12 +180,6 @@ export const threadDocument = (data: string, name: string, thread: string, file:
 
 export const threadDirIn = (characterDir: string, thread: string): string =>
   rustJoin(characterDir, THREADS_DIR, thread);
-
-export const activeJsonlIn = (conversationDir: string): string =>
-  rustJoin(conversationDir, ACTIVE_JSONL_FILE);
-
-export const characterActiveJsonl = (data: string, name: string, thread: string): string =>
-  activeJsonlIn(threadDataDir(data, name, thread));
 
 export function isFile(path: string): boolean {
   try {

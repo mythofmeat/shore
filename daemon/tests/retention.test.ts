@@ -9,7 +9,7 @@ import { initializeDatabase } from "../src/storage/database.ts";
 import { shoreLog } from "../src/log.ts";
 import { SnapshotGate } from "../src/snapshot_gate.ts";
 import { DIAGNOSTIC_RETENTION_MS, pruneDiagnostics, startDiagnosticRetention } from "../src/storage/retention.ts";
-import { closeStorageConnections, databasePath, insertEvent, readEvents, unpack, withStorage, writeState, readState, pack } from "../src/storage/store.ts";
+import { closeStorageConnections, databasePath, insertEvent, readEvents, unpack, withStorage, pack } from "../src/storage/store.ts";
 import { required } from "../src/util/required.ts";
 import { appendSubagentTrace } from "../src/tools/subagent_trace.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -20,6 +20,7 @@ import { setTestEnv } from "./support/env.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { until } from "./support/until.ts";
+import { legacyRow, readLegacyRow } from "./support/legacy_state.ts";
 
 const NOW = Date.parse("2026-09-10T12:00:00Z");
 const cutoff = NOW - DIAGNOSTIC_RETENTION_MS;
@@ -35,7 +36,7 @@ test("only old wake events expire; history, state, ledger and malformed records 
   const history = HistoryStore.open(databasePath(data));
   history.putSegment("ada", 0, { file: "history.db", compacted_at: old.toISOString() }, []);
   history.close();
-  writeState(data, "ada/autonomy_state.json", "keep state", "ada");
+  legacyRow(data, "ada/autonomy_state.json", "keep state", "ada");
   withStorage(data, (db) => {
     for (const [kind, timestamp, content] of [
       ["wake", old.toISOString(), "old wake"],
@@ -50,7 +51,7 @@ test("only old wake events expire; history, state, ledger and malformed records 
   expect(readEvents(data, "ada", "wake")).toEqual(["boundary wake", "undated wake"]);
   expect(readEvents(data, "ada", "subagent")).toEqual(["malformed trace"]);
   expect(readEvents(data, "ada", "legacy_invalid")).toEqual(["legacy record"]);
-  expect(readState(data, "ada/autonomy_state.json")).toBe("keep state");
+  expect(readLegacyRow(data, "ada/autonomy_state.json")).toBe("keep state");
   withStorage(data, (db) => {
     expect(db.query("SELECT count(*) AS n FROM history_segments").get()).toEqual({ n: 1 });
     expect(db.query("SELECT id FROM call_attempts").get()).toEqual({ id: "old" });

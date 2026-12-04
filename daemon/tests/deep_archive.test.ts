@@ -16,9 +16,9 @@ import { shoreLog } from "../src/log.ts";
 import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
-import * as files from "../src/storage/files.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
+import * as conversations from "../src/storage/conversations.ts";
 
 const datas: string[] = [];
 afterEach(async () => {
@@ -38,7 +38,7 @@ async function world(messages: readonly Message[] = TALK) {
   datas.push(data);
   mkdirSync(join(root, "config", "characters", "ada", "workspace"), { recursive: true });
   mkdirSync(join(data, "ada", "threads", "main"), { recursive: true });
-  writeDurable(threadFile(data, "ada", "main", "active.jsonl"), messages.map((message) => `${JSON.stringify(message)}\n`).join(""));
+  writeConversation(conversationOf(data, "ada", "main"), messages.map((message) => `${JSON.stringify(message)}\n`).join(""));
   const app = defaultAppConfig();
   app.compaction.keep_recent_turns = 0;
   const config: LoadedConfig = {
@@ -54,7 +54,7 @@ async function world(messages: readonly Message[] = TALK) {
     config, cache, rebuild: { mcpRegistry: { toolDefsFiltered: () => [] } },
     notify: (title, body) => { happened.push(["notify", title, body]); },
   };
-  return { data, deps, happened, active: () => files.readDurable(threadFile(data, "ada", "main", "active.jsonl")) };
+  return { data, deps, happened, active: () => conversations.readConversation(conversationOf(data, "ada", "main")) };
 }
 
 describe("a deep-idle archive", () => {
@@ -109,10 +109,8 @@ describe("a deep-idle archive", () => {
       }
 
       const full = await world();
-      const realWrite = files.writeDurable;
-      const write = spyOn(files, "writeDurable").mockImplementation((path, content) => {
-        if ((typeof path === "string" ? path : path.key).endsWith("active.jsonl")) throw new Error("disk full");
-        realWrite(path, content);
+      const write = spyOn(conversations, "writeConversation").mockImplementation(() => {
+        throw new Error("disk full");
       });
       try {
         expect(await runDeepIdleArchive("ada", full.deps)).toEqual({ events: [], failed: "conversation: failed to write retained messages: disk full", deepArchiveDone: false });

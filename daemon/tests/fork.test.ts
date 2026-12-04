@@ -12,11 +12,11 @@ import { MessageStore } from "../src/engine/message_store.ts";
 import { createThread, ensureThreads, readThreadsIndex, writeThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import { loadActivePromptFile } from "../src/memory/deferred_edits.ts";
-import { durableExists, threadFile } from "../src/storage/files.ts";
-import { writeCharacterState } from "../src/storage/store.ts";
+import { writePromptSnapshotFile } from "./support/storage.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, readConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-09-05T12:00:00.000Z";
 let counter = 0;
@@ -38,7 +38,7 @@ async function character(threads?: Record<string, readonly string[]>): Promise<s
   await ensureThreads(root, "ada", NOW);
   for (const [thread, texts] of Object.entries(threads ?? { main: ["first"] })) {
     if (thread !== MAIN_THREAD) await createThread(root, "ada", thread, NOW);
-    const store = await MessageStore.load(threadFile(root, "ada", thread, "active.jsonl"));
+    const store = await MessageStore.load(conversationOf(root, "ada", thread));
     for (const [i, text] of texts.entries()) await store.append(message(`${thread}-${String(i)}`, i % 2 === 0 ? "user" : "assistant", text));
   }
   return root;
@@ -56,9 +56,7 @@ function forksOf(root: string): string[] {
 }
 
 function snapshot(root: string, soul: string): void {
-  const dir = characterDataDir(root, "ada");
-  writeCharacterState(dir, "active_prompt/SOUL.md", soul);
-  writeCharacterState(dir, "active_prompt/.snapshot", "1");
+  writePromptSnapshotFile(characterDataDir(root, "ada"), "SOUL.md", soul);
 }
 
 describe("forking a thread", () => {
@@ -215,7 +213,7 @@ describe("recovering an interrupted fork", () => {
     expect(await recoverForks(root, "ada")).toEqual(["spin"]);
     expect(existsSync(join(root, "ada", "threads", "spin", FORK_MARKER_FILE))).toBe(false);
     expect(await threadIds(root)).toEqual(["main", "spin"]);
-    expect((await MessageStore.load(threadFile(root, "ada", "spin", "active.jsonl"))).messages()).toHaveLength(2);
+    expect((await MessageStore.load(conversationOf(root, "ada", "spin"))).messages()).toHaveLength(2);
     expect(await recoverForks(root, "ada")).toEqual([]);
   });
 
@@ -241,9 +239,9 @@ describe("recovering an interrupted fork", () => {
     expect(forksOf(root)).toEqual(["spin"]);
     expect(await recoverForks(root, "ada")).toEqual(["spin"]);
     expect(await loadActivePromptFile(dir, "SOUL.md", "spin")).toBeUndefined();
-    expect(durableExists(threadFile(root, "ada", "spin", "active.jsonl"))).toBe(false);
+    expect((readConversation(conversationOf(root, "ada", "spin")) !== undefined)).toBe(false);
     expect(forksOf(root)).toEqual([]);
     expect(await loadActivePromptFile(dir, "SOUL.md", "main")).toBe("soul");
-    expect((await MessageStore.load(threadFile(root, "ada", "main", "active.jsonl"))).messages()).toHaveLength(2);
+    expect((await MessageStore.load(conversationOf(root, "ada", "main"))).messages()).toHaveLength(2);
   });
 });

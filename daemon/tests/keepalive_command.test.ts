@@ -11,11 +11,11 @@ import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { GenerateResponse, SidecarRequest } from "../src/llm/types.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const KEY_ENV = "SHORE_KEEPALIVE_COMMAND_KEY";
 
@@ -54,7 +54,7 @@ async function world(reply: () => GenerateResponse, history: Message[] = [], cha
   await writeFile(join(workspace, "SOUL.md"), "Ada");
   if (history.length > 0) {
     await mkdir(join(config.dirs.data, "ada", "threads", "main"), { recursive: true });
-    writeDurable(threadFile(config.dirs.data, "ada", "main", "active.jsonl"), history.map((message) => `${JSON.stringify(message)}\n`).join(""));
+    writeConversation(conversationOf(config.dirs.data, "ada", "main"), history.map((message) => `${JSON.stringify(message)}\n`).join(""));
   }
   const sent: SidecarRequest[] = [];
   const keepalive = new KeepaliveService((request) => {

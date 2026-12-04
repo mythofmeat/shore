@@ -6,7 +6,7 @@ import { asNaive, hostZone, naiveInZone, resolveInZone } from "../ledger/zoned.t
 import { HistoryStore } from "../engine/history_store.ts";
 import { MessageStore } from "../engine/message_store.ts";
 import { readThreadsIndex, wakesThread } from "../engine/threads.ts";
-import { threadFile } from "../storage/files.ts";
+import { conversationOf } from "../storage/conversations.ts";
 import {
   HISTORY_INDEX_FILE,
   HistoryIndex,
@@ -138,7 +138,7 @@ async function unseenThreads(options: ChatLogOptions): Promise<LiveThread[]> {
   for (const record of index?.threads ?? []) {
     if (record.id === (options.thread ?? "main") && options.fresh !== true) continue;
     try {
-      const { store, raw } = await MessageStore.loadWithRaw(threadFile(dataDir, options.character, record.id, "active.jsonl"));
+      const { store, raw } = await MessageStore.loadWithRaw(conversationOf(dataDir, options.character, record.id));
       live.push({ thread: record.id, raw, messages: store.messages() });
     } catch {}
   }

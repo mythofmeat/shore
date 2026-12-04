@@ -1,8 +1,7 @@
 import { withConversation } from "./lifecycle.ts";
 import { required } from "../util/required.ts";
-import { threadFile, readDurable, deleteThreadState, durableLinesAfter, durableMark } from "../storage/files.ts";
+import { conversationLinesAfter, conversationMark, conversationOf, forgetThreadState, readConversation, type ConversationMark } from "../storage/conversations.ts";
 import { deleteDocument, readDocument, writeDocument } from "../storage/documents.ts";
-import type { StateMark } from "../storage/store.ts";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -356,20 +355,20 @@ function parsedLines(raw: readonly string[]): unknown[] {
 }
 
 interface RememberedScan {
-  mark: StateMark;
+  mark: ConversationMark;
   scan: ActiveScan;
 }
 
 const rememberedScans = new Map<string, RememberedScan>();
 
-function sameMark(a: StateMark, b: StateMark): boolean {
+function sameMark(a: ConversationMark, b: ConversationMark): boolean {
   return a.revision === b.revision && a.last === b.last;
 }
 
 function currentScan(data: string, character: string, id: string): ActiveScan {
-  const file = threadFile(data, character, id, "active.jsonl");
+  const conversation = conversationOf(data, character, id);
   const key = JSON.stringify([data, character, id]);
-  const mark = durableMark(file);
+  const mark = conversationMark(conversation);
   if (mark === undefined) {
     rememberedScans.delete(key);
     return emptyScan();
@@ -377,8 +376,8 @@ function currentScan(data: string, character: string, id: string): ActiveScan {
   const known = rememberedScans.get(key);
   if (known !== undefined && sameMark(known.mark, mark)) return known.scan;
   const scan = known?.mark.revision === mark.revision
-    ? scanInto(known.scan, parsedLines(durableLinesAfter(file, known.mark.last)))
-    : scanActive(parsedLines(readDurable(file).split("\n")));
+    ? scanInto(known.scan, parsedLines(conversationLinesAfter(conversation, known.mark.last)))
+    : scanActive(parsedLines((readConversation(conversation) ?? "").split("\n")));
   rememberedScans.set(key, { mark, scan });
   return scan;
 }
@@ -869,12 +868,7 @@ export async function archiveThread(
     }
 
     const dir = threadDataDir(data, character, id);
-    let active: string;
-    try {
-      active = readDurable(threadFile(data, character, id, "active.jsonl"));
-    } catch {
-      active = "";
-    }
+    const active = readConversation(conversationOf(data, character, id)) ?? "";
 
     if (active.trim() !== "") {
       await archiveAndRetain(
@@ -892,7 +886,7 @@ export async function archiveThread(
     }
 
     await rm(dir, { recursive: true, force: true });
-    deleteThreadState(data, character, id);
+    forgetThreadState(data, character, id);
     forgetThreadSessions(data, character, id);
     const { wakes, ...rest } = withoutThread(index, id);
     const next: ThreadsIndex = {

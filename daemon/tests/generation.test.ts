@@ -1,12 +1,10 @@
-import { writeDurable } from "../src/storage/files.ts";
-import { readFile } from "./support/stored_files.ts";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConversationEngine } from "../src/engine/conversation.ts";
-import { characterActiveJsonl, MAIN_THREAD } from "../src/config/dirs.ts";
+import { MAIN_THREAD } from "../src/config/dirs.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
 
@@ -26,6 +24,7 @@ import { recordedTurns, WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurn
 import { outcomeOf } from "./support/outcome.ts";
 import { until } from "./support/until.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
+import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 
 afterAll(restoreTestEnv);
 
@@ -141,7 +140,7 @@ async function runTurn(turn: Turn): Promise<{ error?: string; dataDir: string }>
   const turns = workspaceTurnsFor(config.dirs, "ada");
   await turn.seed?.(turns);
   if (turn.history.length > 0) {
-    writeDurable(characterActiveJsonl(config.dirs.data, "ada", turn.thread ?? MAIN_THREAD), turn.history.map((m) => `${JSON.stringify(m)}\n`).join(""));
+    writeConversation(conversationOf(config.dirs.data, "ada", turn.thread ?? MAIN_THREAD), turn.history.map((m) => `${JSON.stringify(m)}\n`).join(""));
   }
 
   const provider: SidecarProvider = {
@@ -272,7 +271,7 @@ test("a failed tool loop is durable before the final answer and repaired after r
   });
 
   expect(run.error).toBeDefined();
-  const raw = await readFile(characterActiveJsonl(run.dataDir, "ada", MAIN_THREAD), "utf8");
+  const raw = readConversation(conversationOf(run.dataDir, "ada", MAIN_THREAD)) ?? "";
   const durable = raw.trim().split("\n").map((line) => JSON.parse(line) as Message);
   expect(durable.map((message) => message.role)).toEqual(["user", "assistant"]);
   expect(durable[1]?.content_blocks).toEqual([{ type: "tool_use", id: "tool_interrupted", name: "activity", input: {} }]);
@@ -312,7 +311,7 @@ test("a turn with no model configured leaves the conversation untouched", async 
   });
 
   expect(await outcomeOf(run)).toThrow(NO_CHAT_MODELS_MESSAGE);
-  expect(existsSync(characterActiveJsonl(config.dirs.data, "ada", MAIN_THREAD))).toBe(false);
+  expect(readConversation(conversationOf(config.dirs.data, "ada", MAIN_THREAD))).toBeUndefined();
   expect(engine.messages()).toEqual([]);
   expect(emitted).toEqual([]);
   expect(sent).toEqual([]);

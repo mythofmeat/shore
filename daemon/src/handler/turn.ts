@@ -11,7 +11,7 @@ import type { Usage } from "../llm/types.ts";
 import { firstUnreadReply, homeThread, homeThreadOf, isWakeOpener, noteContextTokens, readThreadsIndex } from "../engine/threads.ts";
 import { isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { threadArchive } from "../engine/segments.ts";
-import { readDurable, threadFile } from "../storage/files.ts";
+import { conversationOf, readConversation } from "../storage/conversations.ts";
 import { archiveKey, characterDataDir, threadDataDir } from "../config/dirs.ts";
 import { HISTORY_DB_FILE } from "../engine/history_store.ts";
 import { archivalPlanInput, archiveSplitIndex } from "../memory/compaction/plan.ts";
@@ -149,7 +149,7 @@ export async function ensureAndBackfillAutonomy(
   for (const thread of index?.threads ?? []) {
     if (thread.id === current) continue;
     try {
-      const store = await MessageStore.load(threadFile(dataDir, charName, thread.id, "active.jsonl"));
+      const store = await MessageStore.load(conversationOf(dataDir, charName, thread.id));
       const archive = await threadArchive(dataDir, charName, thread.id);
       try {
         collect(store.messages(), archive.userTurnTimes());
@@ -270,7 +270,7 @@ export async function archiveTrimmedTurns(
   const guard = tryBeginCompaction(dataDir, charName);
   if (guard === undefined) return;
   try {
-    const raw = readDurable(threadFile(dataDir, charName, engine.thread, "active.jsonl"));
+    const raw = readConversation(conversationOf(dataDir, charName, engine.thread)) ?? "";
     const input = archivalPlanInput(raw);
     const splitAt = archiveSplitIndex([...input.messages], keepTurns, false, firstUnreadReply(dataDir, charName, engine.thread, input.store.messages()));
     if (splitAt === 0) return;

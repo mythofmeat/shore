@@ -1,5 +1,5 @@
 import { refreshConversation, withConversation } from "../../engine/lifecycle.ts";
-import { writeDurable, archiveFile } from "../../storage/files.ts";
+import { archivedConversation, writeConversation } from "../../storage/conversations.ts";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { forgetThreadSessions } from "../../llm/providers/agent_sessions.ts";
@@ -93,7 +93,7 @@ export async function archiveAndRetain(
       if (segment !== undefined) archivedAs?.(segment);
     } else {
       try {
-        writeDurable(archiveFile(history.dbPath, history.archiveKey, "active.jsonl"), retainedContent);
+        writeConversation(archivedConversation(history.dbPath, history.archiveKey), retainedContent);
       } catch (e) {
         throw CompactionError.conversationManager(`failed to write retained messages: ${message(e)}`);
       }
@@ -135,7 +135,7 @@ async function archiveToDatabase(
       );
     }
     try {
-      writeDurable(archiveFile(history.dbPath, history.archiveKey, "active.jsonl"), retainedContent);
+      writeConversation(archivedConversation(history.dbPath, history.archiveKey), retainedContent);
     } catch (e) {
       if (idx !== undefined) store.abortCompaction(history.archiveKey, idx);
       throw CompactionError.conversationManager(`failed to write retained messages: ${message(e)}`);

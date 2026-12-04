@@ -3,7 +3,6 @@ import { shoreLog } from "../log.ts";
 import { randomUUID } from "node:crypto";
 
 import {
-  activeJsonlIn,
   characterDataDir,
   threadDataDir,
 } from "../config/dirs.ts";
@@ -21,6 +20,7 @@ import { homeThreadOf, threadChatChoice } from "../engine/threads.ts";
 import type { McpRegistry } from "../tools/mcp_registry.ts";
 import type { ToolConversation } from "../handler/tool_context.ts";
 import { Texts } from "../texts/texts.ts";
+import { conversationIn } from "../storage/conversations.ts";
 
 
 export function historyIsBetweenTurns(messages: readonly Message[]): boolean {
@@ -96,7 +96,7 @@ export async function rebuildRequestFromDisk(
 
   let store: MessageStore;
   try {
-    store = await MessageStore.load(activeJsonlIn(conversationDir));
+    store = await MessageStore.load(conversationIn(conversationDir));
   } catch (e) {
     shoreLog.warn(`shore: request rebuild for ${character} could not load messages: ${String(e)}`);
     return undefined;

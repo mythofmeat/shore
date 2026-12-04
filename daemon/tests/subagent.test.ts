@@ -41,9 +41,8 @@ function buildLayout(withSnapshot: boolean): Layout {
   symlinkSync(join(outside, "secret.md"), join(ws, "link.md"));
 
   if (withSnapshot) {
-    const active = join(data, "active_prompt");
-    writePromptSnapshotFile(join(active, "SOUL.md"), "SNAPSHOT SOUL");
-    writePromptSnapshotFile(join(active, "MEMORY.md"), "SNAPSHOT MEMORY");
+    writePromptSnapshotFile(data, "SOUL.md", "SNAPSHOT SOUL");
+    writePromptSnapshotFile(data, "MEMORY.md", "SNAPSHOT MEMORY");
   }
 
   const layout = { data, ws, outside };

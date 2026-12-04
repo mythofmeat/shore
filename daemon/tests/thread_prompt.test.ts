@@ -21,7 +21,6 @@ import type { ThreadPromptView } from "../src/protocol/ThreadPromptView.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { withStorage } from "../src/storage/store.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { required } from "../src/util/required.ts";
@@ -31,6 +30,7 @@ import { outcomeOf } from "./support/outcome.ts";
 import { eventsForResponse } from "./support/stream.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-11-27T10:00:00Z";
 
@@ -90,8 +90,8 @@ async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
     regen: false,
     mcpRegistry: { toolDefsFiltered: () => [] },
   })).request.system?.map(({ label, text }) => ({ label, text }));
-  const talking = (thread = "story") => { writeDurable(threadFile(dirs.data, "frank", thread, "active.jsonl"), serializeMessages(messages)); };
-  const stored = () => withStorage(dirs.data, (db) => db.query("SELECT path, hex(content) AS content FROM state_files ORDER BY path").all());
+  const talking = (thread = "story") => { writeConversation(conversationOf(dirs.data, "frank", thread), serializeMessages(messages)); };
+  const stored = () => withStorage(dirs.data, (db) => db.query("SELECT thread, name, hex(content) AS content FROM prompt_snapshots ORDER BY thread, name").all());
   return { dirs, workspace, view, refresh, sent, talking, stored, clock };
 }
 

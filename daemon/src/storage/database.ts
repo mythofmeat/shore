@@ -6,8 +6,11 @@ import { Ledger } from "../ledger/store.ts";
 import { shoreLog } from "../log.ts";
 import { moveAgentStateOutOfFiles } from "./agent_state_migration.ts";
 import { moveCapturesOutOfDatabase } from "./captures_db_migration.ts";
+import { moveConversationsOutOfFiles } from "./conversation_migration.ts";
+import { movePromptSnapshotsOutOfFiles } from "./prompt_snapshot_migration.ts";
 import { forgetConversationBackups } from "./conversation_backups.ts";
 import { moveDocumentsOutOfDatabase } from "./documents_migration.ts";
+import { adoptMigrationMarks, retireLegacyState } from "./legacy_state.ts";
 import { megabytes, secondsSince } from "./log_units.ts";
 import { databasePath, withStorage } from "./store.ts";
 import { moveStoredThreadFilesToPins } from "./thread_pins_migration.ts";
@@ -17,13 +20,14 @@ const INCREMENTAL = 2;
 export function initializeDatabase(data: string): void {
   const path = databasePath(data);
   moveCapturesOutOfDatabase(data);
+  adoptMigrationMarks(data);
   Ledger.create(path).close();
   HistoryStore.open(path).close();
   useIncrementalVacuum(path);
   moveStoredThreadFilesToPins(data);
   forgetConversationBackups(data);
-  moveDocumentsOutOfDatabase(data);
-  moveAgentStateOutOfFiles(data);
+  const moved = [moveDocumentsOutOfDatabase, moveAgentStateOutOfFiles, movePromptSnapshotsOutOfFiles, moveConversationsOutOfFiles].map((move) => move(data));
+  if (!moved.includes(false)) retireLegacyState(data);
   withStorage(data, (db) => db.run("PRAGMA incremental_vacuum;"));
 }
 

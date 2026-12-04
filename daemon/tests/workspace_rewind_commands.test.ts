@@ -1,4 +1,3 @@
-import { writeDurable } from "../src/storage/files.ts";
 
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -10,6 +9,8 @@ import { ConversationEngine } from "../src/engine/conversation.ts";
 import type { Message, MessageAlternative } from "../src/engine/types.ts";
 import { redoTurns, undoTurns, WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
 import { testTmp } from "./support/tmp.ts";
+import { writeConversation } from "../src/storage/conversations.ts";
+import { asConversation } from "./support/storage.ts";
 
 function user(id: string, text: string): Message {
   return { msg_id: id, role: "user", content: text, images: [], content_blocks: [{ type: "text", text }], timestamp: "2026-10-08T10:00:00Z", version: `mv_${id}` };
@@ -28,7 +29,7 @@ async function world(history: Message[]): Promise<{ engine: ConversationEngine; 
   const dirs = { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache") };
   const thread = join(dirs.data, "ada", "threads", "main");
   mkdirSync(thread, { recursive: true });
-  writeDurable(join(thread, "active.jsonl"), history.map((m) => JSON.stringify(m)).join("\n") + "\n");
+  writeConversation(asConversation(join(thread, "active.jsonl")), history.map((m) => JSON.stringify(m)).join("\n") + "\n");
   const turns = workspaceTurnsFor(dirs, "ada");
   mkdirSync(turns.workspace, { recursive: true });
   return { engine: await ConversationEngine.load("ada", dirs.data, undefined), turns };

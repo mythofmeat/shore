@@ -1,4 +1,4 @@
-import { threadFile } from "../storage/files.ts";
+import { conversationOf } from "../storage/conversations.ts";
 import { withConversation } from "../engine/lifecycle.ts";
 import { shoreLog } from "../log.ts";
 
@@ -57,7 +57,7 @@ export async function runDeepIdleArchive(
 
     let loaded: { store: MessageStore; raw: string };
     try {
-      loaded = await MessageStore.loadWithRaw(threadFile(dataDir, character, thread, "active.jsonl"));
+      loaded = await MessageStore.loadWithRaw(conversationOf(dataDir, character, thread));
     } catch (e) {
       shoreLog.warn(
         `shore: deep-idle archive for ${character} failed to read the active conversation: ${String(e)}`,

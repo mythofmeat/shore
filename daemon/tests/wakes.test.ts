@@ -30,7 +30,6 @@ import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/l
 import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { archiveKey } from "../src/config/dirs.ts";
 import { runCompactionPass } from "../src/memory/compaction/run.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
@@ -61,6 +60,7 @@ import { parameterText, TEXT_SPECS, TEXTS, toolText, type TextSpec } from "../sr
 import { seenWordings } from "../src/texts/seen.ts";
 import { writeDocument } from "../src/storage/documents.ts";
 import { ALL_TOOLS } from "../src/tools/registry.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const MINUTE = 60_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
@@ -3643,7 +3643,7 @@ test("a wake from before wakes were marked is deleted from the wakes thread out 
     at(10);
     await wakeNow();
     for (const id of ["main", "wakes"]) {
-      writeDurable(threadFile(data, "ada", id, "active.jsonl"), serializeMessages((await thread(id)).map(({ wake: _marked, ...unmarked }) => unmarked)));
+      writeConversation(conversationOf(data, "ada", id), serializeMessages((await thread(id)).map(({ wake: _marked, ...unmarked }) => unmarked)));
       await (await runtime.registry.getOrCreate("ada", id)).reload();
     }
     expect([...await thread("main"), ...await thread("wakes")].filter((message) => message.wake !== undefined)).toEqual([]);

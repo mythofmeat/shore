@@ -4,9 +4,11 @@ import { join } from "node:path";
 
 import { initializeDatabase } from "../src/storage/database.ts";
 import { deleteDocument, readDocument, writeDocument } from "../src/storage/documents.ts";
-import { databasePath, readState, writeState } from "../src/storage/store.ts";
+import { databasePath, withStorage } from "../src/storage/store.ts";
 import { handlesUnder } from "./support/handles.ts";
+import { readPromptSnapshotFile } from "./support/storage.ts";
 import { testTmp } from "./support/tmp.ts";
+import { leftover, legacyRow, readLegacyRow } from "./support/legacy_state.ts";
 
 function folder(): string {
   return testTmp(`documents-${crypto.randomUUID()}`);
@@ -53,30 +55,34 @@ test("starting moves the files Shore keeps for itself and for each character out
     ["ada/threads/main/wake.json", '{"through":1}', "ada"],
     ["ada/threads/side/later", "2026-12-04T00:00:00.000Z\n", "ada"],
   ];
-  for (const [path, content, character] of moved) writeState(data, path, content, character);
-  writeState(data, "matrix/prefs.json", '{"stale":true}');
+  for (const [path, content, character] of moved) legacyRow(data, path, content, character);
+  legacyRow(data, "matrix/prefs.json", '{"stale":true}');
   mkdirSync(join(data, "matrix"), { recursive: true });
   writeFileSync(join(data, "matrix", "prefs.json"), '{"newer":true}');
   const kept: [string, string][] = [
     ["ada/halt.json", "ada"],
-    ["ada/threads/main/active_prompt/later", "ada"],
-    ["ada/threads/main/active_prompt/thread_pins/threads.json", "ada"],
     ["bea/threads.json", "ada"],
     ["cat/threads.json", ""],
     ["shore/images-out-of-database", ""],
     ["claude_agent_sessions.json", ""],
   ];
-  for (const [path, character] of kept) writeState(data, path, "untouched", character);
+  for (const [path, character] of kept) legacyRow(data, path, "untouched", character);
+  const snapshots = ["ada/threads/side/active_prompt/later", "ada/threads/side/active_prompt/thread_pins/threads.json"];
+  for (const path of snapshots) legacyRow(data, path, "a snapshot", "ada");
 
   const said = spyOn(console, "info").mockImplementation(() => {});
   try {
     initializeDatabase(data);
     initializeDatabase(data);
-    writeState(data, "halt.json", '{"since":"2026-12-05T00:00:00.000Z"}');
+    legacyRow(data, "halt.json", '{"since":"2026-12-05T00:00:00.000Z"}');
     initializeDatabase(data);
+    const retired = `shore: removed the filesystem ${databasePath(data)} used to imitate, now that what it held has a place of its own`;
     expect(said.mock.calls.map((call) => String(call[0]))).toEqual([
       `shore: moved 12 files Shore keeps for itself out of ${databasePath(data)} into ${data}`,
+      `shore: moved 2 prompt snapshot files and edit queues in ${databasePath(data)} into tables of their own`,
+      `${retired}; 4 files nothing reads any more were kept in ${join(data, "old-stored-files")}`,
       `shore: moved 1 files Shore keeps for itself out of ${databasePath(data)} into ${data}`,
+      retired,
     ]);
   } finally {
     said.mockRestore();
@@ -85,7 +91,11 @@ test("starting moves the files Shore keeps for itself and for each character out
   expect(moved.map(([path]) => readDocument(join(data, path)))).toEqual(moved.map(([, content]) => content));
   expect(readDocument(join(data, "matrix", "prefs.json"))).toBe('{"newer":true}');
   const gone = [...moved.map(([path]) => path), "matrix/prefs.json"];
-  expect(gone.map((path) => readState(data, path))).toEqual(gone.map(() => undefined));
-  expect(kept.map(([path]) => readState(data, path))).toEqual(kept.map(() => "untouched"));
+  expect(gone.map((path) => readLegacyRow(data, path))).toEqual(gone.map(() => undefined));
+  const files = kept.filter(([path]) => !path.startsWith("shore/"));
+  expect(files.map(([path]) => leftover(data, path))).toEqual(files.map(() => "untouched"));
+  expect(withStorage(data, (db) => db.query("SELECT name FROM migrations WHERE name = 'shore/images-out-of-database'").all())).toEqual([{ name: "shore/images-out-of-database" }]);
   expect(kept.filter(([path]) => existsSync(join(data, path)))).toEqual([]);
+  expect(snapshots.filter((path) => existsSync(join(data, path)))).toEqual([]);
+  expect([readPromptSnapshotFile(join(data, "ada"), "later", "side"), readPromptSnapshotFile(join(data, "ada"), "thread_pins/threads.json", "side")]).toEqual(["a snapshot", "a snapshot"]);
 });

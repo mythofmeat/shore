@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import { expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -6,12 +5,12 @@ import { dirname, join } from "node:path";
 import { shoreLog } from "../src/log.ts";
 import * as archivedImages from "../src/storage/archived_images.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { appendDurableLine, threadFile } from "../src/storage/files.ts";
 import { imageBlobDir, useImageCacheFor } from "../src/storage/image_blobs.ts";
 import { attachmentCacheDir, toolImageCacheDir } from "../src/storage/image_cache.ts";
 import { activeImagePaths, copyAttachment, moveCharacterImagesToCache, moveImagesToCache, repointActiveImages } from "../src/storage/image_migration.ts";
-import { databasePath, readState, withStorage, writeState } from "../src/storage/store.ts";
+import { databasePath, withStorage } from "../src/storage/store.ts";
 import { testTmp } from "./support/tmp.ts";
+import { appendConversationLine, conversationMark, conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 
 function install() {
   const root = testTmp(`image-migration-${crypto.randomUUID()}`);
@@ -33,7 +32,7 @@ function showing(id: string, ...paths: string[]): string {
 }
 
 function windowText(data: string, thread: string): string | undefined {
-  return readState(data, `ada/threads/${thread}/active.jsonl`);
+  return readConversation(conversationOf(data, "ada", thread));
 }
 
 function quietly<T>(run: () => T): { result: T; said: string[] } {
@@ -52,10 +51,12 @@ test("moves the pictures active conversations show into the image cache with the
   put(join(attachments, "model", "cat.png.jpg"), "cat as jpeg");
   put(join(attachments, "model", "cat.png.webp"), "cat as webp");
   const shot = put(join(tools, "shot.png"), "shot");
-  writeState(data, "ada/threads/main/active.jsonl", `${showing("u1", cat, shot)}\n${showing("u2")}\n`, "ada");
-  appendDurableLine(threadFile(data, "ada", "side", "active.jsonl"), `${showing("u3", cat)}\n`);
+  writeConversation(conversationOf(data, "ada", "main"), `${showing("u1", cat, shot)}\n${showing("u2")}\n`);
+  appendConversationLine(conversationOf(data, "ada", "side"), `${showing("u3", cat)}\n`);
+  const before = conversationMark(conversationOf(data, "ada", "side"))?.revision;
 
   expect(quietly(() => moveCharacterImagesToCache(data, cache, "ada")).result).toEqual({ moved: 2, removed: 0 });
+  expect(conversationMark(conversationOf(data, "ada", "side"))?.revision, "a reader that kept the old lines reads them again").not.toBe(before);
 
   const cachedCat = join(attachmentCacheDir(cache, "ada"), "cat.png");
   const cachedShot = join(toolImageCacheDir(cache, "ada"), "shot.png");
@@ -74,53 +75,34 @@ test("deletes the older pictures nothing shows, counting files in nested folders
   put(join(attachments, "unused.png"), "unused");
   put(join(attachments, "older", "nested.png"), "nested");
   symlinkSync(join(attachments, "gone.png"), join(attachments, "broken.png"));
-  writeState(data, "ada/threads/main/active.jsonl", `${showing("u1", shown)}\n`, "ada");
+  writeConversation(conversationOf(data, "ada", "main"), `${showing("u1", shown)}\n`);
 
   expect(quietly(() => moveCharacterImagesToCache(data, cache, "ada")).result).toEqual({ moved: 1, removed: 2 });
   expect(existsSync(attachments)).toBe(false);
 });
 
-test("only a thread's own active.jsonl is read as a conversation window", () => {
+test("only the character's own conversations are read for the pictures they show", () => {
   const { data } = install();
-  writeState(data, "ada/threads/main/active.jsonl", `${showing("u1", "/pictures/window.png")}\n`, "ada");
-  writeState(data, "ada/threads/main/notes.jsonl", `${showing("u2", "/pictures/notes.png")}\n`, "ada");
-  writeState(data, "ada/threads//active.jsonl", `${showing("u3", "/pictures/unnamed.png")}\n`, "ada");
-  writeState(data, "ada/threads/main/backups/active.jsonl", `${showing("u4", "/pictures/backup.png")}\n`, "ada");
+  writeConversation(conversationOf(data, "ada", "main"), `${showing("u1", "/pictures/window.png")}\n`);
+  writeConversation(conversationOf(data, "ada", "side"), `${showing("u2", "/pictures/side.png")}\n`);
+  writeConversation(conversationOf(data, "bea", "main"), `${showing("u3", "/pictures/bea.png")}\n`);
 
-  expect(withStorage(data, (db) => activeImagePaths(db, "ada"))).toEqual(["/pictures/window.png"]);
+  expect(withStorage(data, (db) => activeImagePaths(db, "ada"))).toEqual(["/pictures/side.png", "/pictures/window.png"]);
 });
 
 test("lines of a window that aren't messages are passed over", () => {
   const { data } = install();
-  writeState(data, "ada/threads/main/active.jsonl", `${showing("u1", "/pictures/a.png")}\n\nnot json\n${showing("u2", "/pictures/b.png")}`, "ada");
+  writeConversation(conversationOf(data, "ada", "main"), `${showing("u1", "/pictures/a.png")}\n\nnot json\n${showing("u2", "/pictures/b.png")}`);
 
   expect(withStorage(data, (db) => activeImagePaths(db, "ada"))).toEqual(["/pictures/a.png", "/pictures/b.png"]);
 });
 
-test("a window another connection deletes between listing the windows and reading it is passed over", () => {
-  const { data } = install();
-  const window = "ada/threads/main/active.jsonl";
-  writeState(data, window, `${showing("u1", "/pictures/a.png")}\n`, "ada");
-  const db = new Database(databasePath(data));
-  const other = new Database(databasePath(data));
-  try {
-    const racing = {
-      query: (sql: string) => {
-        if (sql.startsWith("SELECT 1 FROM state_collections")) other.run("DELETE FROM state_files WHERE path = ?1", [window]);
-        return db.query(sql);
-      },
-    } as unknown as Database;
-
-    expect(activeImagePaths(racing, "ada")).toEqual([]);
-  } finally {
-    db.close();
-    other.close();
-  }
-});
-
 test("repointing when nothing moved leaves every window unread, even a damaged one", () => {
   const { data } = install();
-  withStorage(data, (db) => db.query("INSERT INTO state_files(path, character, content) VALUES (?1, ?2, ?3)").run("ada/threads/main/active.jsonl", "ada", new Uint8Array([1, 2, 3])));
+  withStorage(data, (db) => {
+    db.query("INSERT INTO conversations VALUES ('ada', 'main', 1)").run();
+    db.query("INSERT INTO conversation_lines VALUES ('ada', 'main', 0, ?1)").run(new Uint8Array([1, 2, 3]));
+  });
 
   expect(() => withStorage(data, (db) => repointActiveImages(db, "ada", new Map()))).not.toThrow();
 });
@@ -165,7 +147,7 @@ test("says what it moved and deleted, and nothing when there was nothing to do",
 
   const shown = install();
   const cat = put(join(shown.attachments, "cat.png"), "cat");
-  writeState(shown.data, "ada/threads/main/active.jsonl", `${showing("u1", cat)}\n`, "ada");
+  writeConversation(conversationOf(shown.data, "ada", "main"), `${showing("u1", cat)}\n`);
   expect(quietly(() => moveImagesToCache(shown.data, shown.cache))).toEqual({
     result: { moved: 1, removed: 0 },
     said: ["shore: moved 1 images that active conversations or archived messages show into the image cache and deleted 0 image files that nothing reads again"],
@@ -176,7 +158,7 @@ test("an older folder that another process removes partway through the move does
   const { data, cache, attachments, tools } = install();
   const cat = put(join(attachments, "cat.png"), "cat");
   put(join(tools, "shot.png"), "shot");
-  writeState(data, "ada/threads/main/active.jsonl", `${showing("u1", cat)}\n`, "ada");
+  writeConversation(conversationOf(data, "ada", "main"), `${showing("u1", cat)}\n`);
   const listed = archivedImages.archivedImagePaths;
   const racing = spyOn(archivedImages, "archivedImagePaths").mockImplementation((db, from, character) => {
     rmSync(tools, { recursive: true, force: true });

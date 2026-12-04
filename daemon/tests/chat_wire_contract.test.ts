@@ -18,6 +18,7 @@ import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { startMockAnthropic, type MockAnthropic } from "../src/testing/mock_anthropic.ts";
 import { setTestEnv } from "./support/env.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
+import { asConversation } from "./support/storage.ts";
 
 type Reply = NonNullable<NonNullable<Parameters<typeof startMockAnthropic>[0]>["script"]>;
 
@@ -125,7 +126,7 @@ async function harness(script: Reply): Promise<Harness> {
   running = mock;
   const resolved = model(mock.url);
   setTestEnv(KEY_ENV, "test-key");
-  const store = MessageStore.create(join(root, "data", "frank", "threads", "main", "active.jsonl"));
+  const store = MessageStore.create(asConversation(join(root, "data", "frank", "threads", "main", "active.jsonl")));
 
   const request = async (regen: boolean): Promise<SidecarRequest> => {
     const built = await buildGenerationRequest({

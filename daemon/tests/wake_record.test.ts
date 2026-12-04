@@ -5,10 +5,10 @@ import { join } from "node:path";
 
 import type { BackgroundLoopResult } from "../src/autonomy/background_loop.ts";
 import { cutLastWords, forgetWake, keepWakeRecord, recordWakeEnd, stopOf, wakeRecord, wakeStopNote, WakeWords, type WakeEnd, type WakeRecord, type WakeStop } from "../src/autonomy/wake_record.ts";
-import { deleteThreadState } from "../src/storage/files.ts";
 import { readDocument, writeDocument } from "../src/storage/documents.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { forgetThreadState } from "../src/storage/conversations.ts";
 
 const MINUTE = 60_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
@@ -123,7 +123,7 @@ test("a record goes when its thread's folder and state do", async () => {
   keepWakeRecord(dir, "ring", { through: T0 });
   expect(wakeRecord(dir, "ring")).toEqual({ through: T0 });
   rmSync(join(dir, "threads", "ring"), { recursive: true, force: true });
-  deleteThreadState(join(dir, ".."), "ada", "ring");
+  forgetThreadState(join(dir, ".."), "ada", "ring");
   expect(wakeRecord(dir, "ring")).toEqual({});
 });
 
@@ -206,6 +206,6 @@ test("only the records the last 20 wakes replaced are kept, and they go when the
   const kept = (JSON.parse(readDocument(join(dir, "threads/ring/wake_replaced.json")) ?? "{}") as { replaced: { started: number; record: WakeRecord }[] }).replaced;
   expect([kept.length, kept[0], kept.at(-1)]).toEqual([20, { started: T0 + MINUTE, record: { through: T0 } }, { started: T0 + 20 * MINUTE, record: { through: T0 + 19 * MINUTE } }]);
   rmSync(join(dir, "threads", "ring"), { recursive: true, force: true });
-  deleteThreadState(join(dir, ".."), "ada", "ring");
+  forgetThreadState(join(dir, ".."), "ada", "ring");
   expect(readDocument(join(dir, "threads/ring/wake_replaced.json"))).toBeUndefined();
 });

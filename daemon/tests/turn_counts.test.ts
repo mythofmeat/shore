@@ -12,8 +12,8 @@ import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { runCompaction, runCompactionPass } from "../src/memory/compaction/run.ts";
 import type { SegmentsListing } from "../src/protocol/SegmentsListing.ts";
-import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { testTmp } from "./support/tmp.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-11-12T10:00:00.000Z";
 
@@ -37,7 +37,7 @@ const lines = (messages: readonly Message[]): string => messages.map((message) =
 async function dataWith(messages: readonly Message[]): Promise<string> {
   const data = join(await mkdtemp(testTmp("shore-turn-counts-")), "data");
   await mkdir(join(data, "ada", "threads", "main"), { recursive: true });
-  writeDurable(threadFile(data, "ada", "main", "active.jsonl"), lines(messages));
+  writeConversation(conversationOf(data, "ada", "main"), lines(messages));
   return data;
 }
 
