@@ -25,7 +25,7 @@ afterEach(() => {
   closeStorageConnections();
 });
 
-const TABLES = ["calls", "call_attempts", "capture_calls", "capture_transcripts", "capture_http_calls"] as const;
+const TABLES = ["calls", "call_attempts"] as const;
 
 function record(path: string, callTypes: readonly string[]): void {
   const db = new Database(path);
@@ -37,9 +37,6 @@ function record(path: string, callTypes: readonly string[]): void {
          VALUES ('2026-11-01T00:00:00.000Z', 'ada', 'anthropic', 'claude-x', ?1, 1, 1, 0, 0, 1, 1, 'end_turn', 0)`,
       ).run(callType);
       db.query("INSERT INTO call_attempts (id, started_at, status, character, provider, model, call_type) VALUES (?1, '2026-11-01T00:00:00.000Z', 'done', 'ada', 'anthropic', 'claude-x', ?2)").run(id, callType);
-      db.query("INSERT INTO capture_calls (call_id, ts, ts_unix, call_type) VALUES (?1, '2026-11-01T00:00:00.000Z', 1, ?2)").run(id, callType);
-      db.query("INSERT INTO capture_transcripts (ts, ts_unix, source, call_type, entry_zstd) VALUES ('2026-11-01T00:00:00.000Z', 1, 'heartbeat', ?1, x'00')").run(callType);
-      db.query("INSERT INTO capture_http_calls (call_id, seq, ts, ts_unix, call_type, method, url) VALUES (?1, 0, '2026-11-01T00:00:00.000Z', 1, ?2, 'POST', 'https://example.test')").run(id, callType);
     }
   } finally {
     db.close();
@@ -57,24 +54,18 @@ function recorded(path: string): Record<string, unknown[]> {
 
 const WHEN = "2026-11-01T00:00:00.000Z";
 
-function file(data: string, events: readonly string[], transcripts: readonly string[]): void {
+function file(data: string, events: readonly string[]): void {
   withStorage(data, (db) => {
     for (const [index, kind] of events.entries()) {
       insertEvent(db, { character: "ada", kind, timestamp: WHEN, content: encodeEvent({ timestamp: WHEN, kind: "message_sent", detail: `${kind} ${String(index)}` }) });
     }
-    for (const source of transcripts) {
-      db.query("INSERT INTO capture_transcripts (ts, ts_unix, source, call_type, entry_zstd) VALUES (?1, 1, ?2, 'wake', x'00')").run(WHEN, source);
-    }
   });
 }
 
-function filed(path: string): { events: unknown[]; transcripts: unknown[] } {
+function filed(path: string): unknown[] {
   const db = new Database(path, { readonly: true });
   try {
-    return {
-      events: db.query("SELECT kind FROM events ORDER BY id").values().flat(),
-      transcripts: db.query("SELECT source FROM capture_transcripts ORDER BY rowid").values().flat(),
-    };
+    return db.query("SELECT kind FROM events ORDER BY id").values().flat();
   } finally {
     db.close();
   }
@@ -94,7 +85,7 @@ test("calls recorded as heartbeats are recorded as wakes after the daemon's next
     renameRecordedHeartbeatCalls(data);
     const now = ["message", "wake", "wake_tool_loop", "dreaming_tool_loop", "wake"];
     expect(recorded(path)).toEqual(Object.fromEntries(TABLES.map((table) => [table, now])));
-    expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: 10 recorded wake calls had the call type heartbeat and now have wake; this happens once"]);
+    expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: 4 recorded wake calls had the call type heartbeat and now have wake; this happens once"]);
 
     record(path, ["heartbeat"]);
     renameRecordedHeartbeatCalls(data);
@@ -131,7 +122,7 @@ test("the Claude sessions that old wakes ran in are let go of, so their transcri
 test("the rewrite runs when the daemon starts", async () => {
   const { data, path } = await install();
   record(path, ["heartbeat", "heartbeat_tool_loop"]);
-  file(data, ["heartbeat"], []);
+  file(data, ["heartbeat"]);
   closeStorageConnections();
   const root = join(data, "..");
   const config: LoadedConfig = {
@@ -144,7 +135,7 @@ test("the rewrite runs when the daemon starts", async () => {
     await runtime.autonomy.shutdown();
     await runtime.shutdown();
     expect(recorded(path)["calls"]).toEqual(["wake", "wake_tool_loop"]);
-    expect(filed(path)).toEqual({ events: ["wake"], transcripts: ["wake", "wake"] });
+    expect(filed(path)).toEqual(["wake"]);
   } finally {
     said.mockRestore();
   }
@@ -161,7 +152,7 @@ test("an install with no heartbeat calls says nothing, and one whose database ca
 
     const single = await install();
     const one = new Database(single.path);
-    one.run("INSERT INTO capture_calls (call_id, ts, ts_unix, call_type) VALUES ('one', '2026-11-01T00:00:00.000Z', 1, 'heartbeat')");
+    one.run("INSERT INTO call_attempts (id, started_at, status, character, provider, model, call_type) VALUES ('one', '2026-11-01T00:00:00.000Z', 'done', 'ada', 'anthropic', 'claude-x', 'heartbeat')");
     one.close();
     renameRecordedHeartbeatCalls(single.data);
     expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: 1 recorded wake calls had the call type heartbeat and now have wake; this happens once"]);
@@ -169,7 +160,7 @@ test("an install with no heartbeat calls says nothing, and one whose database ca
     const broken = await install();
     record(broken.path, ["heartbeat"]);
     const db = new Database(broken.path);
-    db.run("ALTER TABLE capture_http_calls RENAME TO capture_http_calls_elsewhere");
+    db.run("ALTER TABLE call_attempts RENAME TO call_attempts_elsewhere");
     db.close();
     renameRecordedHeartbeatCalls(broken.data);
     expect(warned.mock.calls.map((call) => String(call[0]).split(":").slice(0, 2).join(":"))).toEqual([
@@ -178,7 +169,7 @@ test("an install with no heartbeat calls says nothing, and one whose database ca
     expect(new Database(broken.path, { readonly: true }).query("SELECT call_type FROM calls").values()).toEqual([["heartbeat"]]);
 
     const mended = new Database(broken.path);
-    mended.run("ALTER TABLE capture_http_calls_elsewhere RENAME TO capture_http_calls");
+    mended.run("ALTER TABLE call_attempts_elsewhere RENAME TO call_attempts");
     mended.close();
     closeStorageConnections();
     renameRecordedHeartbeatCalls(broken.data);
@@ -189,19 +180,19 @@ test("an install with no heartbeat calls says nothing, and one whose database ca
   }
 });
 
-test("a wake's events and transcript entries filed under heartbeat are filed under wake after the daemon's next start, once, and the wake log shows them again", async () => {
+test("a wake's events filed under heartbeat are filed under wake after the daemon's next start, once, and the wake log shows them again", async () => {
   const { data, path } = await install();
   const said = spyOn(shoreLog, "info").mockImplementation(() => {});
   try {
-    file(data, ["heartbeat", "subagent", "wake", "heartbeat"], ["heartbeat", "dreaming", "heartbeat", "heartbeat"]);
+    file(data, ["heartbeat", "subagent", "wake", "heartbeat"]);
     refileRecordedHeartbeatEvents(data);
-    expect(filed(path)).toEqual({ events: ["wake", "subagent", "wake", "wake"], transcripts: ["wake", "dreaming", "wake", "wake"] });
-    expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: 5 stored wake events and transcript entries were filed under heartbeat and are now under wake; this happens once"]);
+    expect(filed(path)).toEqual(["wake", "subagent", "wake", "wake"]);
+    expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: 2 stored wake events were filed under heartbeat and are now under wake; this happens once"]);
     expect((await WakeLog.load(join(data, "ada", "wakes.jsonl"))).recent(5).map((event) => event.detail)).toEqual(["heartbeat 0", "wake 2", "heartbeat 3"]);
 
-    file(data, ["heartbeat"], ["heartbeat"]);
+    file(data, ["heartbeat"]);
     refileRecordedHeartbeatEvents(data);
-    expect(filed(path)).toEqual({ events: ["wake", "subagent", "wake", "wake", "heartbeat"], transcripts: ["wake", "dreaming", "wake", "wake", "heartbeat"] });
+    expect(filed(path)).toEqual(["wake", "subagent", "wake", "wake", "heartbeat"]);
     expect(said.mock.calls).toHaveLength(1);
   } finally {
     said.mockRestore();
@@ -213,32 +204,32 @@ test("an install with nothing filed under heartbeat says nothing, and one whose 
   const said = spyOn(shoreLog, "info").mockImplementation(() => {});
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
-    file(quiet.data, ["wake", "subagent"], ["dreaming"]);
+    file(quiet.data, ["wake", "subagent"]);
     refileRecordedHeartbeatEvents(quiet.data);
     expect([said.mock.calls, warned.mock.calls]).toEqual([[], []]);
 
     const single = await install();
-    file(single.data, ["heartbeat"], []);
+    file(single.data, ["heartbeat"]);
     refileRecordedHeartbeatEvents(single.data);
-    expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: 1 stored wake events and transcript entries were filed under heartbeat and are now under wake; this happens once"]);
+    expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: 1 stored wake events were filed under heartbeat and are now under wake; this happens once"]);
 
     const broken = await install();
-    file(broken.data, ["heartbeat"], ["heartbeat"]);
+    file(broken.data, ["heartbeat"]);
     closeStorageConnections();
     const db = new Database(broken.path);
-    db.run("ALTER TABLE capture_transcripts RENAME TO capture_transcripts_elsewhere");
+    db.run("CREATE TRIGGER reject_refile BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'write failed'); END");
     db.close();
     refileRecordedHeartbeatEvents(broken.data);
     expect(warned.mock.calls.map((call) => String(call[0]).split(":").slice(0, 2).join(":"))).toEqual([
-      "shore: could not refile stored wake events and transcript entries, so the traces of earlier wakes stay hidden until a later start succeeds",
+      "shore: could not refile stored wake events, so the traces of earlier wakes stay hidden until a later start succeeds",
     ]);
     closeStorageConnections();
     const mended = new Database(broken.path);
     expect(mended.query("SELECT kind FROM events").values()).toEqual([["heartbeat"]]);
-    mended.run("ALTER TABLE capture_transcripts_elsewhere RENAME TO capture_transcripts");
+    mended.run("DROP TRIGGER reject_refile");
     mended.close();
     refileRecordedHeartbeatEvents(broken.data);
-    expect(filed(broken.path)).toEqual({ events: ["wake"], transcripts: ["wake"] });
+    expect(filed(broken.path)).toEqual(["wake"]);
   } finally {
     said.mockRestore();
     warned.mockRestore();

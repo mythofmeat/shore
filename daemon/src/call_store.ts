@@ -3,6 +3,7 @@ import { required } from "./util/required.ts";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { chmodSync } from "node:fs";
+import { join } from "node:path";
 import { constants as zlibConstants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 
 import { splitJsonPayload } from "./payload_split.ts";
@@ -10,6 +11,8 @@ import { rateLimitSnapshot } from "./llm/retry_after.ts";
 import { withImageTokens } from "./storage/image_blobs.ts";
 
 const ZSTD_LEVEL = 3;
+
+export const capturesPath = (cache: string): string => join(cache, "captures.db");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS capture_calls (
@@ -638,40 +641,6 @@ export class CallStore {
       });
     }
     if (expired.captures > 0) yield* this.#garbageSteps();
-  }
-
-  collectUnusedPayloads(): void {
-    this.#collectGarbage();
-  }
-
-  referenceInlineImages(): number {
-    const ids = (this.#db.query("SELECT id FROM capture_payloads ORDER BY id").all() as Row[]).map((row) => row["id"] as number);
-    const replace = this.#db.transaction((id: number) => this.#referencePayloadImages(id));
-    const changed = ids.filter((id) => replace(id)).length;
-    if (changed > 0) this.#collectGarbage();
-    return changed;
-  }
-
-  #referencePayloadImages(id: number): boolean {
-    const decoded = this.#payloadText(id);
-    if (decoded === null || withImageTokens(decoded) === decoded) return false;
-    const replacement = this.storePayload(decoded);
-    for (const table of ["capture_calls", "capture_http_calls"]) {
-      for (const column of ["request_payload_id", "response_payload_id"]) {
-        this.#db.query(`UPDATE ${table} SET ${column} = ?1 WHERE ${column} = ?2`).run(replacement, id);
-      }
-    }
-    this.#db.query("DELETE FROM capture_payloads WHERE id = ?1").run(id);
-    return true;
-  }
-
-  #payloadText(id: number): string | null {
-    try {
-      const bytes = this.loadPayload(id);
-      return bytes === null ? null : decodeUtf8(bytes);
-    } catch {
-      return null;
-    }
   }
 
   #collectGarbage(): void {

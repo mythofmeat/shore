@@ -1,21 +1,20 @@
 import { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 
-import { CallStore } from "../call_store.ts";
 import { HistoryStore } from "../engine/history_store.ts";
 import { Ledger } from "../ledger/store.ts";
 import { shoreLog } from "../log.ts";
+import { moveCapturesOutOfDatabase } from "./captures_db_migration.ts";
 import { forgetConversationBackups } from "./conversation_backups.ts";
 import { megabytes, secondsSince } from "./log_units.ts";
-import { databasePath, openStorage } from "./store.ts";
+import { databasePath } from "./store.ts";
 import { moveStoredThreadFilesToPins } from "./thread_pins_migration.ts";
 
 const INCREMENTAL = 2;
 
 export function initializeDatabase(data: string): void {
-  openStorage(data).close();
   const path = databasePath(data);
-  CallStore.open(path).close();
+  moveCapturesOutOfDatabase(data);
   Ledger.create(path).close();
   HistoryStore.open(path).close();
   useIncrementalVacuum(path);
@@ -39,7 +38,7 @@ export function useIncrementalVacuum(path: string): void {
     db.run("PRAGMA wal_checkpoint(TRUNCATE);");
     shoreLog.info(`shore: rewrote ${path} in ${secondsSince(started)} s: ${megabytes(before)} MB -> ${megabytes(statSync(path).size)} MB`);
   } catch (error) {
-    shoreLog.warn(`shore: could not rewrite ${path}, so expired captures will not shrink it until a later start succeeds: ${String(error)}`);
+    shoreLog.warn(`shore: could not rewrite ${path}, so deleted rows will not give their space back until a later start succeeds: ${String(error)}`);
   } finally {
     db.close();
   }

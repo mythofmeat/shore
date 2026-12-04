@@ -3,7 +3,7 @@ import { pruneSdkSessions } from "../llm/providers/agent_session_retention.ts";
 import { claudeConfigDirs } from "../ledger/plan_limits.ts";
 import { shoreLog } from "../log.ts";
 import type { SnapshotGate } from "../snapshot_gate.ts";
-import { databasePath, openStorage, pack, unpack } from "./store.ts";
+import { openStorage, pack, unpack } from "./store.ts";
 import { letOthersRun } from "../util/let_others_run.ts";
 
 export const DIAGNOSTIC_RETENTION_MS = 30 * 24 * 3_600_000;
@@ -16,14 +16,13 @@ export interface RetentionStats {
   unreadableTraces: number;
 }
 
-export async function pruneDiagnostics(data: string, nowMs = Date.now(), stop?: AbortSignal): Promise<RetentionStats> {
+export async function pruneDiagnostics(data: string, captures: string, nowMs = Date.now(), stop?: AbortSignal): Promise<RetentionStats> {
   const cutoff = new Date(nowMs - DIAGNOSTIC_RETENTION_MS);
   const cutoffIso = cutoff.toISOString();
-  openStorage(data).close();
-  const store = CallStore.open(databasePath(data));
-  const db = store.database;
+  const db = openStorage(data);
+  let found: RetentionStats;
   try {
-    const found = db.transaction(() => {
+    found = db.transaction(() => {
       const stats: RetentionStats = {
         captures: 0,
         wakeEvents: db.query("DELETE FROM events WHERE kind = 'wake' AND julianday(timestamp) < julianday(?1)").run(cutoffIso).changes,
@@ -56,6 +55,9 @@ export async function pruneDiagnostics(data: string, nowMs = Date.now(), stop?: 
       }
       return stats;
     })();
+  } finally { db.close(); }
+  const store = CallStore.open(captures);
+  try {
     const steps = store.expireInSteps(cutoff, found);
     while (steps.next().done !== true) {
       await letOthersRun();
@@ -65,14 +67,14 @@ export async function pruneDiagnostics(data: string, nowMs = Date.now(), stop?: 
   } finally { store.close(); }
 }
 
-export function startDiagnosticRetention(data: string, gate: SnapshotGate, intervalMs = SWEEP_INTERVAL_MS): { stop(): Promise<void> } {
+export function startDiagnosticRetention(data: string, captures: string, gate: SnapshotGate, intervalMs = SWEEP_INTERVAL_MS): { stop(): Promise<void> } {
   const stopping = new AbortController();
   let running: Promise<void> | undefined;
   const sweep = async () => {
     try {
       await gate.withActivity(async () => {
         if (stopping.signal.aborted) return;
-        const stats = await pruneDiagnostics(data, Date.now(), stopping.signal);
+        const stats = await pruneDiagnostics(data, captures, Date.now(), stopping.signal);
         const sdkSessions = await pruneSdkSessions(data, Date.now(), claudeConfigDirs(), stopping.signal);
         if (sdkSessions > 0) shoreLog.info(`shore: diagnostic retention removed ${sdkSessions} retired SDK sessions and their transcript copies`);
         if (stats.captures + stats.wakeEvents + stats.subagentTraces > 0) {

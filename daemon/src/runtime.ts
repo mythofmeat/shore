@@ -21,7 +21,7 @@ import { LastRequestCache } from "./cache/last_request.ts";
 import { CachedRequestRefresher } from "./cache/refresh.ts";
 import { AutonomyService, startAutonomyTimer } from "./autonomy/service.ts";
 import { startTriggerTimer, TriggerService } from "./autonomy/trigger_service.ts";
-import { CallStore } from "./call_store.ts";
+import { CallStore, capturesPath } from "./call_store.ts";
 import { CharacterRegistry } from "./characters.ts";
 import {
   characterCacheDir,
@@ -351,7 +351,7 @@ export function startRuntimeClocks(
   const keepaliveTimer = startKeepaliveTimer(runtime.keepalive, intervals.keepaliveMs);
   const autonomyTimer = startAutonomyTimer(runtime.autonomy);
   const triggerTimer = startTriggerTimer(runtime.triggers);
-  const retention = startDiagnosticRetention(runtime.config.dirs.data, runtime.snapshotGate, intervals.diagnosticRetentionMs);
+  const retention = startDiagnosticRetention(runtime.config.dirs.data, capturesPath(runtime.config.dirs.cache), runtime.snapshotGate, intervals.diagnosticRetentionMs);
   const costBackfill = startCostBackfill(
     rustJoin(runtime.config.dirs.data, "shore.db"),
     runtime.snapshotGate,
@@ -399,7 +399,7 @@ function removeWorkspaceIndex(cacheDir: string, character: string): void {
 }
 
 function openCallStore(config: LoadedConfig): CallStore {
-  const path = rustJoin(config.dirs.data, "shore.db");
+  const path = capturesPath(config.dirs.cache);
   const store = CallStore.open(path);
   shoreLog.info(`shore: call payload store enabled at ${path}`);
   return store;

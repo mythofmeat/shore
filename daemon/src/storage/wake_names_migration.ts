@@ -6,7 +6,7 @@ import { pack, withStorage } from "./store.ts";
 
 const DONE = "shore/wake-calls-from-when-they-were-recorded-as-heartbeats";
 
-const TABLES_WITH_A_CALL_TYPE = ["calls", "call_attempts", "capture_calls", "capture_transcripts", "capture_http_calls"];
+const TABLES_WITH_A_CALL_TYPE = ["calls", "call_attempts"];
 
 function ranOldWakes(sessionKey: string): boolean {
   const parts = sessionKey.split(SESSION_KEY_SEPARATOR);
@@ -40,8 +40,7 @@ export function renameRecordedHeartbeatCalls(data: string): void {
 const EVENTS_DONE = "shore/wake-events-and-transcripts-from-when-they-were-filed-under-heartbeat";
 
 export function refileHeartbeatEvents(db: Database): number {
-  return db.query("UPDATE events SET kind = 'wake' WHERE kind = 'heartbeat'").run().changes +
-    db.query("UPDATE capture_transcripts SET source = 'wake' WHERE source = 'heartbeat'").run().changes;
+  return db.query("UPDATE events SET kind = 'wake' WHERE kind = 'heartbeat'").run().changes;
 }
 
 export function refileRecordedHeartbeatEvents(data: string): void {
@@ -55,9 +54,9 @@ export function refileRecordedHeartbeatEvents(data: string): void {
       })();
     });
     if (refiled > 0) {
-      shoreLog.info(`shore: ${String(refiled)} stored wake events and transcript entries were filed under heartbeat and are now under wake; this happens once`);
+      shoreLog.info(`shore: ${String(refiled)} stored wake events were filed under heartbeat and are now under wake; this happens once`);
     }
   } catch (error) {
-    shoreLog.warn(`shore: could not refile stored wake events and transcript entries, so the traces of earlier wakes stay hidden until a later start succeeds: ${String(error)}`);
+    shoreLog.warn(`shore: could not refile stored wake events, so the traces of earlier wakes stay hidden until a later start succeeds: ${String(error)}`);
   }
 }
