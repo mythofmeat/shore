@@ -144,6 +144,8 @@ describe("telling the shell", () => {
     expect(wordsAtCursor(["--", "shore", "a", "b", "c"], "2")).toEqual({ words: ["a"], current: "b" });
     expect(wordsAtCursor(["--", "shore", "a", "b", "c"], "9")).toEqual({ words: ["a", "b", "c"], current: "" });
     for (const index of [undefined, "", "x", "0", "-1", "1.5"]) expect(wordsAtCursor(["x", "--", "shore", "a", "b"], index)).toEqual({ words: ["a"], current: "b" });
+    expect(wordsAtCursor(["--", "shore", "a", "b"], "1")).toEqual({ words: [], current: "a" });
+    expect(wordsAtCursor(["--", "shore", "a"], undefined)).toEqual({ words: [], current: "a" });
     expect(wordsAtCursor(["--", "shore"], undefined)).toEqual({ words: [], current: "" });
     expect(wordsAtCursor(["shore", "a"], undefined)).toEqual({ words: [], current: "" });
   });

@@ -116,7 +116,7 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
 export function wordsAtCursor(argv: readonly string[], index: string | undefined): { words: string[]; current: string } {
   const escape = argv.indexOf("--");
   const words = escape === -1 ? [] : argv.slice(escape + 2);
-  const parsed = index === undefined || !/^\d+$/.test(index) ? undefined : Number(index) - 1;
-  const cursor = parsed === undefined || parsed < 0 ? Math.max(words.length - 1, 0) : parsed;
+  const given = /^\d+$/.test(index ?? "") ? Number(index) : 0;
+  const cursor = given > 0 ? given - 1 : words.length - 1;
   return { words: words.slice(0, cursor), current: words[cursor] ?? "" };
 }

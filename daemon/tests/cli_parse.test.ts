@@ -88,6 +88,7 @@ describe("parsing a command line", () => {
     expect(wrong(["nope"])).toEqual({ message: "unrecognized subcommand 'nope'", shape: "usage", path: ["shore"] });
     expect(wrong(["group", "nope"])).toMatchObject({ message: "unrecognized subcommand 'nope'", path: ["shore", "group"] });
     expect(wrong(["group", "--", "inner"])).toEqual({ message: "unexpected argument 'inner' found", shape: "usage", path: ["shore", "group"] });
+    expect(mistake(parse(ROOT, ["devices", "link", "extra"], {}))).toEqual({ message: "unexpected argument 'extra' found", shape: "usage", path: ["shore", "devices", "link"] });
   });
 
   test("an option marked to pass down works below its command, before or after the subcommand", () => {

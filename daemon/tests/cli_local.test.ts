@@ -91,6 +91,7 @@ describe("finding the daemon", () => {
   test("with no daemon registered the default address is used, with one its address, and with two it refuses to choose", () => {
     const none = captured(cliHome());
     expect(discoverAddress(none)).toBe(DEFAULT_ADDR);
+    expect(none.stderr).toBe("");
     expect(DEFAULT_ADDR).toBe("http://127.0.0.1:7340");
     const home = cliHome();
     mkdirSync(required(home["SHORE_RUNTIME_DIR"]), { recursive: true });
