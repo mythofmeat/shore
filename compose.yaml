@@ -34,7 +34,7 @@ services:
     profiles: [cli]
     build:
       context: .
-      dockerfile: client/shore-cli/Dockerfile
+      dockerfile: daemon/cli.Dockerfile
     environment:
       SHORE_ADDR: http://shore-daemon:7340
     volumes:

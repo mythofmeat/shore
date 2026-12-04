@@ -1,4 +1,3 @@
-client/target
 daemon/node_modules
 daemon/dist
 desktop/node_modules
@@ -7,7 +6,6 @@ contrib/*/pkg
 contrib/*/src
 contrib/*/*.pkg.tar.zst
 out
-daemon/target
 .git
 config
 workspace

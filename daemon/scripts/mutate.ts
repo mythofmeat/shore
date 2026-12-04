@@ -687,10 +687,6 @@ function describe(result: Result): string {
 
 async function main(args: readonly string[]): Promise<number> {
   setPriority(19);
-  if (args.includes("--client")) {
-    const { main: client } = await import("./mutate_client.ts");
-    return client(args.filter((a) => a !== "--client"));
-  }
   const listOnly = args.includes("--list");
   const filters = args.filter((a) => !a.startsWith("--"));
   const diffArg = args.find((a) => a.startsWith("--diff="));

@@ -6,10 +6,6 @@ import { commentRanges, lineNumberAt, lineStartsOf } from "./comment_ranges.ts";
 
 const REPO = join(import.meta.dir, "..", "..");
 const TS_FILES = ["daemon/{src,tests,scripts}/**/*.{ts,tsx}", "desktop/{src,tests,scripts}/**/*.ts", "desktop/*.ts"];
-const CLIENT = join(REPO, "client");
-
-const CLAP_FILES = new Set(["shore-cli/src/cli.rs"]);
-const RUST_DIRECTIVE = /^\/\/\s*(SAFETY:|rustfmt|clippy|allow-)/i;
 
 const DIRECTIVE =
   /^(\/\/|\/\*)[\s*]*(@ts-|eslint|oxlint|biome|prettier|deno-|c8 |v8 |istanbul|#__|@__|<reference|<amd)/;
@@ -37,49 +33,6 @@ for (const rel of new Glob(pattern).scanSync(REPO)) {
     const first = body.split("\n")[0].trim();
     offenders.push(`${rel}:${line}  ${first.slice(0, 90)}`);
   }
-}
-
-function rustCommentStart(line: string): number {
-  let inString = false;
-  let inChar = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (inString || inChar) {
-      if (c === "\\") i++;
-      else if (inString && c === '"') inString = false;
-      else if (inChar && c === "'") inChar = false;
-      continue;
-    }
-    if (c === '"') {
-      inString = true;
-    } else if (c === "'") {
-      if (line[i + 2] === "'" || line[i + 1] === "\\") inChar = true;
-    } else if (c === "/" && line[i + 1] === "/") {
-      return i;
-    }
-  }
-  return -1;
-}
-
-let rustScanned = 0;
-for (const rel of new Glob("**/*.rs").scanSync(CLIENT)) {
-  if (rel.startsWith("target/") || rel.includes("/target/")) continue;
-  const abs = join(CLIENT, rel);
-  const text = readFileSync(abs, "utf8");
-  if (GENERATED.test(text)) continue;
-  rustScanned++;
-
-  const clap = CLAP_FILES.has(rel);
-  text.split("\n").forEach((raw, i) => {
-    const at = rustCommentStart(raw);
-    if (at === -1) return;
-    const body = raw.slice(at);
-    const doc = body.startsWith("///") || body.startsWith("//!");
-    if (doc && clap) return;
-    if (!doc && RUST_DIRECTIVE.test(body.trim())) return;
-    const why = doc ? "doc comments outside a clap file" : "line comments";
-    offenders.push(`client/${rel}:${i + 1}  ${body.trim().slice(0, 80)}   (${why})`);
-  });
 }
 
 const tracked = new TextDecoder()
@@ -123,5 +76,5 @@ if (offenders.length > 0) {
 }
 
 console.log(
-  `no comments in ${scanned} ts, ${rustScanned} rust and ${otherScanned} other files (${generated} generated skipped)`,
+  `no comments in ${scanned} ts and ${otherScanned} other files (${generated} generated skipped)`,
 );

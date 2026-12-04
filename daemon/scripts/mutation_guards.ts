@@ -270,10 +270,3 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/storage/documents.ts:writeDocument: 「fsyncSync(fd); → {}」",
   "src/cli/sign_ins.ts:saveSignIn: …ignIns), { mode: 0o600, flush: 「true → false」 });",
 ];
-
-export const CLIENT_FLOORS: Readonly<Record<string, number>> = {
-};
-
-export const CLIENT_EQUIVALENTS: readonly string[] = [
-  "shore-cli/src/run.rs: replace <impl std::fmt::Display for ReportedError>::fmt -> std::fmt::Result with Ok(Default::default())",
-];
