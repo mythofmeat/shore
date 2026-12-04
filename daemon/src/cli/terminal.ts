@@ -1,0 +1,121 @@
+import { typed } from "./keys.ts";
+
+export type Env = Readonly<Record<string, string | undefined>>;
+
+export interface Terminal {
+  readonly env: Env;
+  readonly outIsTerminal: boolean;
+  readonly errIsTerminal: boolean;
+  readonly inIsTerminal: boolean;
+  out(text: string): void;
+  err(text: string): void;
+  readInput(): Promise<string>;
+  readSecret(prompt: string): Promise<string>;
+}
+
+export type Tone = "muted" | "heading" | "active" | "good" | "warn" | "bad" | "thinking";
+
+const TONES: Readonly<Record<Tone, number>> = { muted: 8, heading: 15, active: 14, good: 10, warn: 11, bad: 9, thinking: 13 };
+
+function setIn(env: Env, name: string): boolean {
+  const value = env[name];
+  return value !== undefined && value !== "";
+}
+
+export function colourFor(env: Env, isTerminal: boolean): boolean {
+  return !setIn(env, "NO_COLOR") && (setIn(env, "FORCE_COLOR") || isTerminal);
+}
+
+export function paint(coloured: boolean, tone: Tone, text: string): string {
+  return coloured ? `\u001B[38;5;${String(TONES[tone])}m${text}\u001B[0m` : text;
+}
+
+export function printError(terminal: Terminal, message: string): void {
+  terminal.err(`${paint(colourFor(terminal.env, terminal.errIsTerminal), "bad", "error")}: ${message}\n`);
+}
+
+export function printWarning(terminal: Terminal, message: string): void {
+  terminal.err(`${paint(colourFor(terminal.env, terminal.errIsTerminal), "warn", "warning")}: ${message}\n`);
+}
+
+export function printServerError(terminal: Terminal, code: string, message: string): void {
+  terminal.err(`${paint(colourFor(terminal.env, terminal.errIsTerminal), "bad", "server error")} [${code}]: ${message}\n`);
+}
+
+export function printConfigWarning(terminal: Terminal, warning: { readonly path: string; readonly character?: string | null | undefined; readonly message: string }): void {
+  const who = warning.character === undefined || warning.character === null ? "" : ` (${warning.character})`;
+  terminal.err(`${paint(colourFor(terminal.env, terminal.errIsTerminal), "warn", "config not applied")}${who} ${warning.path}: ${warning.message}\nthe daemon is still running the last config that loaded\n`);
+}
+
+export class Reported extends Error {}
+
+export interface KeyInput {
+  setRawMode(raw: boolean): unknown;
+  resume(): unknown;
+  pause(): unknown;
+  on(event: "data", listener: (chunk: Buffer | string) => void): unknown;
+  on(event: "end", listener: () => void): unknown;
+  off(event: "data", listener: (chunk: Buffer | string) => void): unknown;
+  off(event: "end", listener: () => void): unknown;
+}
+
+export function readSecret(input: KeyInput, write: (text: string) => void, prompt: string): Promise<string> {
+  write(prompt);
+  input.setRawMode(true);
+  input.resume();
+  let secret = "";
+  return new Promise<string>((resolve, reject) => {
+    const finish = (): void => {
+      input.off("data", onData);
+      input.off("end", onEnd);
+      input.setRawMode(false);
+      input.pause();
+      write("\n");
+    };
+    const onData = (chunk: Buffer | string): void => {
+      const next = typed(secret, String(chunk));
+      if (next.kind === "typing") {
+        secret = next.secret;
+        return;
+      }
+      finish();
+      if (next.kind === "entered") resolve(next.secret);
+      else reject(new Error("cancelled; nothing changed"));
+    };
+    const onEnd = (): void => {
+      finish();
+      reject(new Error("cancelled; nothing changed"));
+    };
+    input.on("data", onData);
+    input.on("end", onEnd);
+  });
+}
+
+export function watchOutput(stream: Pick<NodeJS.EventEmitter, "on">, terminal: Terminal): () => boolean {
+  let failed = false;
+  stream.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "EPIPE" || failed) return;
+    failed = true;
+    printError(terminal, error.message);
+    process.exitCode = 1;
+  });
+  return () => failed;
+}
+
+export function processTerminal(): Terminal {
+  const err = (text: string): void => {
+    process.stderr.write(text);
+  };
+  return {
+    env: process.env,
+    outIsTerminal: process.stdout.isTTY,
+    errIsTerminal: process.stderr.isTTY,
+    inIsTerminal: process.stdin.isTTY,
+    out: (text) => {
+      process.stdout.write(text);
+    },
+    err,
+    readInput: () => Bun.stdin.text(),
+    readSecret: (prompt) => readSecret(process.stdin, err, prompt),
+  };
+}

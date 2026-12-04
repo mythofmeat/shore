@@ -25,7 +25,7 @@ interface Pending {
 export function helperCommand(compiled: boolean = isCompiledDaemon(), flag: string = WORKSPACE_HELPER_FLAG): string[] {
   return compiled
     ? [process.execPath, flag]
-    : [process.execPath, join(import.meta.dir, "../daemon/main.ts"), flag];
+    : [process.execPath, join(import.meta.dir, "../main.ts"), flag];
 }
 
 export class WorkspaceHelper {

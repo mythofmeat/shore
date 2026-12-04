@@ -254,6 +254,8 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/memory/history_index.ts:compareKeys: return a < b ? -1 : a > b ? 「1 → 2」 : 0;",
   "src/memory/history_index.ts:compareKeys: return a < b ? -1 : a > b ? 1 : 「0 → 1」;",
   "src/storage/documents.ts:writeDocument: 「fsyncSync(fd); → {}」",
+  "src/daemon/main.ts:daemonProgram: 「console.log = console.info = console.er… → {}」",
+  "src/cli/sign_ins.ts:saveSignIn: …ignIns), { mode: 0o600, flush: 「true → false」 });",
 ];
 
 export const CLIENT_FLOORS: Readonly<Record<string, number>> = {

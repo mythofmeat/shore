@@ -26,6 +26,8 @@ export function browserValidators(): Record<string, string> {
     WebDeviceList: web.device_list,
     WebNewDevice: web.new_device,
     WebSignInState: web.sign_in_state,
+    WebSignInGranted: web.sign_in_granted,
+    WebHello: web.hello,
   };
   const names: Record<string, string> = {};
   for (const [name, schema] of Object.entries(contracts)) {

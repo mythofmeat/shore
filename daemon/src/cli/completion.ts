@@ -1,0 +1,122 @@
+import bash from "./completions/bash.txt" with { type: "text" };
+import fish from "./completions/fish.txt" with { type: "text" };
+import zsh from "./completions/zsh.txt" with { type: "text" };
+
+import { chosenAddress } from "./address.ts";
+import { Connection, type Fetch } from "./connection.ts";
+import { leafOf, optionsIn, subcommand, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
+import { readActiveCharacter, readActiveThread } from "./state.ts";
+import type { Terminal } from "./terminal.ts";
+
+export const SHELLS = ["bash", "fish", "zsh"] as const;
+export type Shell = (typeof SHELLS)[number];
+
+const SCRIPTS: Readonly<Record<Shell, string>> = { bash, fish, zsh };
+const LOOKUP_DEADLINE_MS = 4000;
+
+export function registration(shell: Shell): string {
+  return SCRIPTS[shell];
+}
+
+export interface Candidate {
+  readonly value: string;
+  readonly help?: string | undefined;
+}
+
+interface Line {
+  readonly path: [CommandSpec, ...CommandSpec[]];
+  readonly given: Map<string, string>;
+  pending: OptionSpec | undefined;
+  position: number;
+}
+
+function walk(root: CommandSpec, words: readonly string[]): Line {
+  const line: Line = { path: [root], given: new Map(), pending: undefined, position: 0 };
+  const option = (matches: (candidate: OptionSpec) => boolean): OptionSpec | undefined => optionsIn(line.path).find(matches);
+  let rest = false;
+  for (const word of words) {
+    const leaf = leafOf(line.path);
+    if (line.pending !== undefined) {
+      line.given.set(line.pending.long, word);
+      line.pending = undefined;
+    } else if (rest || !word.startsWith("-") || word === "-") {
+      const named = rest || line.position !== 0 ? undefined : subcommand(leaf, word);
+      if (named === undefined) line.position += leaf.args?.[line.position]?.many === true ? 0 : 1;
+      else line.path.push(named);
+    } else if (word === "--") rest = true;
+    else {
+      const long = word.startsWith("--");
+      const [name = "", value] = long ? word.slice(2).split(/=(.*)/s) : [word.charAt(1), word.slice(2) || undefined];
+      const found = option((candidate) => (long ? candidate.long : candidate.short) === name);
+      if (found?.value === undefined) continue;
+      if (value === undefined) line.pending = found;
+      else line.given.set(found.long, value);
+    }
+  }
+  return line;
+}
+
+export type Lookup = (completes: Completes, line: { readonly given: ReadonlyMap<string, string> }) => Promise<readonly Candidate[]>;
+
+async function values(source: { readonly choices?: readonly string[]; readonly completes?: Completes }, line: Line, lookup: Lookup): Promise<readonly Candidate[]> {
+  if (source.choices !== undefined) return source.choices.map((value) => ({ value }));
+  return source.completes === undefined ? [] : await lookup(source.completes, line);
+}
+
+function flags(options: readonly OptionSpec[], current: string): Candidate[] {
+  const shown = options.filter((option) => option.hidden !== true);
+  if (current.startsWith("--") || current === "") return shown.map((option) => ({ value: `--${option.long}`, help: option.help }));
+  return shown.map((option) => ({ value: option.short === undefined ? `--${option.long}` : `-${option.short}`, help: option.help }));
+}
+
+export async function candidates(root: CommandSpec, words: readonly string[], current: string, lookup: Lookup): Promise<Candidate[]> {
+  const line = walk(root, words);
+  const leaf = leafOf(line.path);
+  let offered: readonly Candidate[];
+  if (line.pending !== undefined) offered = await values(line.pending, line, lookup);
+  else if (current.startsWith("-")) offered = flags(optionsIn(line.path), current);
+  else {
+    const commands = line.position === 0 ? (leaf.commands ?? []).filter((command) => command.hidden !== true).map((command) => ({ value: command.name, help: command.about })) : [];
+    const arg: ArgSpec | undefined = leaf.args?.[line.position];
+    const offers = [...commands, ...(arg === undefined ? [] : await values(arg, line, lookup))];
+    offered = offers.length > 0 ? offers : flags(optionsIn(line.path), current);
+  }
+  return offered.filter((candidate) => candidate.value.startsWith(current));
+}
+
+export function shellOutput(shell: Shell, offered: readonly Candidate[], separator: string): string {
+  if (shell === "fish") return offered.map((candidate) => `${candidate.value}${candidate.help === undefined ? "" : `\t${candidate.help}`}\n`).join("");
+  if (shell === "bash") return offered.map((candidate) => candidate.value).join(separator);
+  return offered.map((candidate) => `${candidate.value.replaceAll("\\", "\\\\").replaceAll(":", "\\:")}${candidate.help === undefined ? "" : `:${candidate.help}`}`).join(separator);
+}
+
+export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup {
+  const bounded: Fetch = (url, init) => fetcher(url, { ...init, signal: AbortSignal.timeout(LOOKUP_DEADLINE_MS) });
+  let opened: Promise<{ connection: Connection; characters: Candidate[] }> | undefined;
+  const open = (given: ReadonlyMap<string, string>): Promise<{ connection: Connection; characters: Candidate[] }> => {
+    const named = (option: string, variable: string): string | undefined => given.get(option) ?? (terminal.env[variable] === "" ? undefined : terminal.env[variable]);
+    const character = named("character", "SHORE_CHARACTER") ?? readActiveCharacter(terminal.env);
+    const thread = named("thread", "SHORE_THREAD") ?? (character === undefined ? undefined : readActiveThread(terminal.env, character));
+    opened ??= Connection.open(chosenAddress(named("addr", "SHORE_ADDR"), terminal), terminal, character, thread, bounded)
+      .then(({ connection, hello }) => ({ connection, characters: hello.characters.map((served) => ({ value: served.name })) }));
+    return opened;
+  };
+  return async (completes, line) => {
+    try {
+      const { connection, characters } = await open(line.given);
+      if (completes === "characters") return characters;
+      const listing = await connection.operation("list_threads", {}, terminal);
+      return listing.threads.map((thread) => ({ value: thread.id, help: thread.label ?? undefined }));
+    } catch {
+      return [];
+    }
+  };
+}
+
+export function wordsAtCursor(argv: readonly string[], index: string | undefined): { words: string[]; current: string } {
+  const escape = argv.indexOf("--");
+  const words = escape === -1 ? [] : argv.slice(escape + 2);
+  const parsed = index === undefined || !/^\d+$/.test(index) ? undefined : Number(index) - 1;
+  const cursor = parsed === undefined || parsed < 0 ? Math.max(words.length - 1, 0) : parsed;
+  return { words: words.slice(0, cursor), current: words[cursor] ?? "" };
+}

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 
+import { daemonProgram } from "../src/daemon/main.ts";
 import { shoreLog } from "../src/log.ts";
 import { WORKSPACE_HELPER_FLAG } from "../src/tools/workspace_helper_flag.ts";
 import { setTestEnv } from "./support/env.ts";
@@ -21,14 +22,6 @@ function catchingTheExitTimer(): () => void {
   };
 }
 
-function givenArgv(argv: readonly string[]): () => void {
-  const saved = process.argv;
-  process.argv = [saved[0] ?? "bun", "main.ts", ...argv];
-  return () => {
-    process.argv = saved;
-  };
-}
-
 test("the daemon program runs the daemon until it is signalled", { timeout: 60_000 }, async () => {
   const root = await mkdtemp(testTmp("shore-main-"));
   const configPath = join(root, "config", "shore.toml");
@@ -39,20 +32,17 @@ test("the daemon program runs the daemon until it is signalled", { timeout: 60_0
   const lines: string[] = [];
   const said = spyOn(shoreLog, "error").mockImplementation((line: unknown) => { lines.push(String(line)); });
   const exit = spyOn(process, "exit").mockImplementation(() => { throw new Error("the daemon program tried to exit"); });
-  const restoreArgv = givenArgv(["--config", configPath, "--addr", "127.0.0.1:0"]);
   let releaseExitTimer = (): void => {};
   try {
     let finished = false;
-    const running = import("../src/daemon/main.ts").finally(() => { finished = true; });
+    const running = daemonProgram(["--config", configPath, "--addr", "127.0.0.1:0"]).finally(() => { finished = true; });
     await until(() => lines.some((line) => line.startsWith("INFO Listening ")) || finished, "the daemon to listen", 30_000);
-    restoreArgv();
     expect(finished, lines.join("\n")).toBe(false);
     releaseExitTimer = catchingTheExitTimer();
     process.emit("SIGINT");
     await running;
     expect(lines).toContain("INFO Daemon shut down cleanly");
   } finally {
-    restoreArgv();
     releaseExitTimer();
     said.mockRestore();
     exit.mockRestore();
@@ -71,13 +61,10 @@ test("the daemon program serves the workspace helper on its standard streams whe
     return true;
   };
   let quieted = false;
-  const restoreArgv = givenArgv([WORKSPACE_HELPER_FLAG]);
-  const helperEntry: string = "../src/daemon/main.ts?workspace-helper";
   try {
-    await import(helperEntry);
+    await daemonProgram([WORKSPACE_HELPER_FLAG]);
     quieted = console.log === console.error && console.info === console.error;
   } finally {
-    restoreArgv();
     if (write === undefined) Reflect.deleteProperty(process.stdout, "write");
     else Object.defineProperty(process.stdout, "write", write);
     if (stdin !== undefined) Object.defineProperty(process, "stdin", stdin);
