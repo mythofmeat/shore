@@ -55,16 +55,26 @@ test("once everything in the imitated filesystem has a place, a start keeps what
   expect(logged(() => initializeDatabase(data))).toEqual([]);
 });
 
-test("while anything in the imitated filesystem can't be moved, a start keeps it all for a later one", () => {
-  const data = install();
-  legacyRow(data, "sdk_retired/eA", "{not json", "ada");
-  legacyRow(data, "ada/notes.json", "untouched", "ada");
+test("while anything in the imitated filesystem can't be moved, a start keeps it all for a later one, and what did move is not moved again", () => {
+  const failures: [string, (data: string) => void, string][] = [
+    ["the Agent SDK's sessions", (data) => { legacyRow(data, "sdk_retired/eA", "{not json", "ada"); }, "sdk_retired/eA"],
+    ["the prompt snapshots", (data) => { legacyRow(data, "ada/deferred_edits.jsonl", "not json\n", "ada"); }, "ada/deferred_edits.jsonl"],
+    ["the conversations", (data) => { legacyRow(data, "ada/threads/side/active.jsonl", new Uint8Array([1, 2, 3]), "ada"); }, "ada/threads/side/active.jsonl"],
+    ["the files Shore keeps for itself", (data) => { legacyRow(data, "matrix/rooms.json", "{}"); writeFileSync(join(data, "matrix"), "not a folder"); }, "matrix/rooms.json"],
+  ];
+  for (const [what, fail, stuck] of failures) {
+    const data = install();
+    fail(data);
+    legacyRow(data, "ada/notes.json", "untouched", "ada");
+    if (stuck !== "ada/threads/side/active.jsonl") legacyRow(data, "ada/threads/main/active.jsonl", '{"msg_id":"a"}\n', "ada");
 
-  const said = logged(() => initializeDatabase(data));
+    const said = logged(() => initializeDatabase(data));
 
-  expect(said.filter((line) => line.includes("used to imitate"))).toEqual([]);
-  expect(legacyPaths(data)).toEqual(["ada/notes.json", "sdk_retired/eA"]);
-  expect(leftover(data, "ada/notes.json")).toBeUndefined();
+    expect(said.filter((line) => line.includes("used to imitate")), what).toEqual([]);
+    expect(said.filter((line) => line.startsWith(`shore: could not move ${what} `)), what).toHaveLength(1);
+    expect(legacyPaths(data), what).toEqual(["ada/notes.json", stuck].sort());
+    expect(leftover(data, "ada/notes.json"), what).toBeUndefined();
+  }
 });
 
 test("a start that can't keep what nothing reads leaves the imitated filesystem in place and says so", () => {

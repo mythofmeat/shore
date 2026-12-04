@@ -27,9 +27,10 @@ import { type ContentBlock, type Message } from "../src/engine/types.ts";
 import { testTmp } from "./support/tmp.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
-import { appendConversationLine, forgetThreadState, readConversation, replaceConversationSuffix, startConversation, updateConversationLine, writeConversation } from "../src/storage/conversations.ts";
+import { appendConversationLine, conversationOf, forgetThreadState, readConversation, replaceConversationSuffix, startConversation, updateConversationLine, writeConversation } from "../src/storage/conversations.ts";
 import { asConversation } from "./support/storage.ts";
 import * as conversations from "../src/storage/conversations.ts";
+import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/storage.ts";
 
 describe("pinned file paths", () => {
   test("lose empty and dot parts, and one that names nothing is refused", () => {
@@ -504,6 +505,18 @@ describe("thread activity", () => {
   const line = (fields: Partial<Message>): string => `${JSON.stringify({ msg_id: crypto.randomUUID(), images: [], alternatives: [], ...fields })}\n`;
   const asked = (timestamp: string, text = "hello"): string => line({ role: "user", timestamp, content_blocks: [{ type: "text", text }] });
   const reply = (timestamp: string, text = "hi"): string => line({ role: "assistant", timestamp, content_blocks: [{ type: "text", text }] });
+
+  test("archiving a thread takes its conversation and prompt snapshot with it", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-archive-")), "data");
+    await mkdir(data, { recursive: true });
+    await createThread(data, "ada", "side", "2026-10-01T09:00:00.000Z");
+    writeConversation(conversationOf(data, "ada", "side"), "");
+    writePromptSnapshotFile(join(data, "ada"), "SOUL.md", "soul", "side");
+
+    await archiveThread(data, "ada", "side", { now: () => "2026-10-01T10:00:00.000Z" });
+
+    expect([readConversation(conversationOf(data, "ada", "side")), readPromptSnapshotFile(join(data, "ada"), "SOUL.md", "side")]).toEqual([undefined, undefined]);
+  });
 
   async function scanned(run: (data: string, file: string) => Promise<void>): Promise<void> {
     const data = join(mkdtempSync(testTmp("shore-thread-activity-")), "data");

@@ -30,7 +30,7 @@ import { noisePng } from "./support/test_images.ts";
 import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
-import { readConversation } from "../src/storage/conversations.ts";
+import { readConversation, writeConversation } from "../src/storage/conversations.ts";
 import { asConversation } from "./support/storage.ts";
 
 const MINUTE = 60_000;
@@ -277,6 +277,18 @@ test("saved notes stay with their message across a reload, without counting as a
 
   expect(await store.setNotes([{ msg_id: "u2", notes: [] }])).toBe(2);
   expect((await MessageStore.load(asConversation(path))).messages().map((message) => "notes" in message)).toEqual([true, false, false]);
+});
+
+test("notes saved on a conversation stored with a stray blank line land on their own message, the lines set right first", async () => {
+  const { data } = await engineWith([]);
+  const conversation = asConversation(join(data, "ada", "threads", "main", "active.jsonl"));
+  const [hello, again] = [said("u1", "user", "hello", 0), said("u2", "user", "again", 2)];
+  writeConversation(conversation, `${JSON.stringify(hello)}\n\n${JSON.stringify(again)}\n`);
+  const store = await MessageStore.load(conversation);
+
+  expect(await store.setNotes([{ msg_id: "u2", notes: [start("[later]")] }])).toBe(1);
+
+  expect((await MessageStore.load(conversation)).messages().map((message) => [message.msg_id, message.notes])).toEqual([["u1", undefined], ["u2", [start("[later]")]]]);
 });
 
 test("saving notes sends clients the conversation again from the turn of the first message whose notes changed, and nothing when none did", async () => {

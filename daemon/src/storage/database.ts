@@ -27,7 +27,7 @@ export function initializeDatabase(data: string): void {
   moveStoredThreadFilesToPins(data);
   forgetConversationBackups(data);
   const moved = [moveDocumentsOutOfDatabase, moveAgentStateOutOfFiles, movePromptSnapshotsOutOfFiles, moveConversationsOutOfFiles].map((move) => move(data));
-  if (moved.every(Boolean)) retireLegacyState(data);
+  if (!moved.includes(false)) retireLegacyState(data);
   withStorage(data, (db) => db.run("PRAGMA incremental_vacuum;"));
 }
 

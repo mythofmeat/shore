@@ -19,7 +19,7 @@ import { retireSession } from "../src/llm/providers/agent_session_retention.ts";
 import { bookPathIn, readBook, SESSION_BOOK_VERSION, sessionKey, writeBook } from "../src/llm/providers/agent_sessions.ts";
 import { nativeHistoryStore } from "../src/llm/providers/claude_agent_history.ts";
 import { appendConversationLine, conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
-import { createLegacyTables, leftover, legacyPaths, legacyRow } from "./support/legacy_state.ts";
+import { createLegacyTables, leftover, legacyLines, legacyPaths, legacyRow } from "./support/legacy_state.ts";
 
 function dirs() {
   const root = mkdtempSync(join(tmpdir(), "shore-storage-"));
@@ -453,6 +453,20 @@ describe("the Agent SDK's sessions in an archive", () => {
     expect(legacyPaths(target.data)).toEqual([]);
     expect([leftover(target.data, "ada/notes.json"), leftover(target.data, "bea/notes.json")]).toEqual(["nothing reads this", undefined]);
   });
+});
+
+test("an archive from when conversations were kept as lines is imported into the conversation tables, its pictures pointed at the new data folder", () => {
+  const source = dirs();
+  initializeDatabase(source.data);
+  const picture = (data: string) => `${data}/media/ada/sent/pic.png`;
+  legacyLines(source.data, "ada/threads/main/active.jsonl", "ada", [{ text: `${JSON.stringify({ msg_id: "a", picture: picture(source.data) })}\n` }, { text: '{"msg_id":"b"}\n' }]);
+  const archive = join(source.root, "export.db");
+  exportUnifiedDatabase(databasePath(source.data), "ada", archive);
+
+  const target = dirs();
+  importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data, target.data);
+
+  expect(readConversation(conversationOf(target.data, "ada", "main"))).toBe(`${JSON.stringify({ msg_id: "a", picture: picture(target.data) })}\n{"msg_id":"b"}\n`);
 });
 
 describe("prompt snapshots and edit queues in an archive", () => {

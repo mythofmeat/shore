@@ -62,7 +62,7 @@ export function importUnifiedDatabase(path: string, sourcePath: string, characte
   try {
     const present = (table: string) => source.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1").get(table) !== null;
     const legacy = hasLegacyState(source);
-    for (const table of [...SCOPED_TABLES, ...(legacy ? ["state_files"] : [])].filter(present)) {
+    for (const table of [...SCOPED_TABLES, "state_files"].filter(present)) {
       if (source.query(`SELECT 1 FROM ${table} WHERE character IS NOT ?1 LIMIT 1`).get(character) !== null) {
         throw new Error("the export's database holds another character");
       }

@@ -18,7 +18,7 @@ import { appendUserTurn, archiveTrimmedTurns, bodyHasContent, contextTokensFor, 
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { closeStorageConnections } from "../src/storage/store.ts";
+import { closeStorageConnections, withStorage } from "../src/storage/store.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
@@ -317,7 +317,12 @@ describe("archiving the turns a thread trimmed without compacting", () => {
   test("leave a thread with nothing to trim, one that can't be read, or one being compacted as it is", async () => {
     const short = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2)], 1);
     expect([short.kept, short.reloads, short.refreshed]).toEqual([["u1", "a1"], 0, []]);
-    const unreadable = await trimmed(undefined, 1);
+    const unreadable = await trimmed(undefined, 1, async (dataDir) => {
+      withStorage(dataDir, (db) => {
+        db.run("INSERT INTO conversations VALUES ('ada', 'main', 1)");
+        db.run("INSERT INTO conversation_lines VALUES ('ada', 'main', 0, ?1)", [new Uint8Array([1, 2, 3])]);
+      });
+    });
     expect([unreadable.reloads, unreadable.refreshed]).toEqual([0, []]);
     const busy = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2), said("u2", "user", 3), said("a2", "assistant", 4)], 1, async (dataDir) => {
       expect(tryBeginCompaction(dataDir, "ada")).toBeDefined();

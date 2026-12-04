@@ -399,7 +399,7 @@ describe("threads from before pins", () => {
 
   test("are moved only once", async () => {
     const { dirs } = await setup();
-    await writeThreadsIndex(dirs.data, "frank", OLD_INDEX);
+    legacyRow(dirs.data, "frank/threads.json", `${JSON.stringify(OLD_INDEX, null, 2)}\n`, "frank");
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     let warnings: unknown[][] = [];
     try {
