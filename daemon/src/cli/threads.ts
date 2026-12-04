@@ -1,5 +1,6 @@
 import type { PinShown, ThreadForkResult, ThreadListing, ThreadPinStatus, ThreadPromptView, ThreadView } from "../protocol/operations.ts";
 import type { OperationInput, OperationName, OperationResult } from "../operations/types.ts";
+import { helloDeadline } from "./connection.ts";
 import { screenOf, textLines, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
 import { flag, list, text, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation } from "./spec.ts";
@@ -9,7 +10,6 @@ import { turns } from "./transcript.ts";
 import { empty, indentTo, note, Rows, section, type Tint } from "./vocab.ts";
 
 const DOT = " · ";
-const HELLO_MS = 10_000;
 
 function threadTurns(count: number, used: boolean): string {
   return count === 0 && !used ? "empty" : turns(count);
@@ -142,7 +142,7 @@ async function choose(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const name = named(invocation);
   const { connection, character } = await connect(invocation);
-  const hello = await connection.hello(character, name, AbortSignal.timeout(HELLO_MS));
+  const hello = await connection.hello(character, name, helloDeadline());
   if (hello.selected_thread !== name) throw new Error(`no thread named ${JSON.stringify(name)} for ${character}; run \`shore thread\` to list them`);
   writeActiveThread(terminal.env, character, name);
   terminal.out(`Talking in thread: ${name}\nTo override per-terminal: export SHORE_THREAD=${name}\n`);

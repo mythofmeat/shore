@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { archiveTarget, progress, status } from "../src/cli/archives.ts";
@@ -63,6 +63,13 @@ describe("characters", () => {
     const bare = await answering(() => ({ ...DETAILS, prompt_files: [] })).run(["character", "info"]);
     expect(bare.stdout).toContain("/data/ada");
     expect(bare.stdout).not.toContain("Prompt files");
+    const one = await answering(() => ({ ...DETAILS, prompt_files: ["SOUL.md"] })).run(["character", "info"]);
+    expect(one.stdout.split("\n").find((line) => line.includes("Prompt files"))).toEndWith("SOUL.md");
+  });
+
+  test("the old --info spelling still works but help leaves it out", async () => {
+    const daemon = answering(() => DETAILS);
+    expect((await daemon.run(["character", "--help"])).stdout).not.toContain("--info");
   });
 
   test("character info shows each fact on its own row, the override warned about", () => {
@@ -164,6 +171,20 @@ describe("deleting a character", () => {
     expect(stuck.stderr).toStartWith("error: could not forget the thread saved for bo: ");
   });
 
+  test("a saved character that can't be forgotten is reported after the delete", async () => {
+    const daemon = answering(() => deleted("ada"));
+    save(daemon, "active_character", "ada");
+    const data = daemon.env["SHORE_DATA_DIR"] ?? "";
+    chmodSync(data, 0o555);
+    try {
+      const ran = await daemon.run(["character", "delete", "ada", "--yes"]);
+      expect([ran.code, ran.stdout]).toEqual([0, "Deleted character: ada\n"]);
+      expect(ran.stderr).toStartWith("error: could not forget character ada: ");
+    } finally {
+      chmodSync(data, 0o755);
+    }
+  });
+
   test("a delete's raw answer is printed as JSON", async () => {
     const daemon = answering(() => deleted("ada", ["/cfg/ada"]));
     const ran = await daemon.run(["character", "delete", "ada", "--yes", "--json"]);
@@ -186,6 +207,8 @@ describe("deleting a character", () => {
     expect(again).toEqual({ code: 1, stdout: "", stderr: `error: refusing to overwrite ${target}\n` });
     const json = await daemon.run(["character", "delete", "ada", "--yes", "--json", "--export", join(folder, "two.tar")]);
     expect(JSON.parse(json.stdout)).toEqual({ ...deleted("ada"), archive: join(folder, "two.tar") });
+    const watched = await daemon.run(["character", "delete", "ada", "--yes", "--export", join(folder, "watched.tar")], { errTerminal: true });
+    expect(watched.stderr).toBe("Packing ada on the daemon...\n\rDownloading 0 of 0 MB (100%)\n");
   });
 
   test("an export the daemon keeps, or sends short, deletes nothing and leaves no file behind", async () => {
@@ -207,6 +230,9 @@ describe("deleting a character", () => {
     expect(() => archiveTarget(join(folder, "missing", "a.tar"), "ada")).toThrow(`no directory to write ${join(folder, "missing", "a.tar")} into`);
     expect(() => archiveTarget(join(folder, "taken.tar", "a.tar"), "ada")).toThrow("no directory to write");
     expect(() => archiveTarget(join(folder, "taken.tar", "sub", "a.tar"), "ada")).toThrow("no directory to write");
+    mkdirSync(join(folder, "real"));
+    symlinkSync(join(folder, "real"), join(folder, "linked"));
+    expect(archiveTarget(join(folder, "linked", "a.tar"), "ada")).toBe(join(folder, "linked", "a.tar"));
     symlinkSync(join(folder, "nowhere"), join(folder, "dangling"));
     expect(() => archiveTarget(join(folder, "dangling"), "ada")).toThrow("refusing to overwrite");
     expect(archiveTarget(undefined, "ada")).toBe(join(process.cwd(), "ada.shore.tar"));
@@ -223,6 +249,7 @@ describe("deleting a character", () => {
     progress(shown, "Downloading", 3_000_000, 3_000_000);
     progress(shown, "Downloading", 0, 0);
     progress(shown, "Downloading", 9, 4);
-    expect(shown.stderr).toBe("Packing...\n\rDownloading 1 of 3 MB (50%)\rDownloading 3 of 3 MB (100%)\n\rDownloading 0 of 0 MB (100%)\n\rDownloading 0 of 0 MB (100%)\n");
+    progress(shown, "Downloading", 50, 51);
+    expect(shown.stderr).toBe("Packing...\n\rDownloading 1 of 3 MB (50%)\rDownloading 3 of 3 MB (100%)\n\rDownloading 0 of 0 MB (100%)\n\rDownloading 0 of 0 MB (100%)\n\rDownloading 0 of 0 MB (98%)");
   });
 });

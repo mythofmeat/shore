@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import type { Screen } from "../src/cli/drawing.ts";
@@ -132,6 +132,15 @@ describe("thread listings", () => {
     expect(lines).toContain("empty folders: someday");
   });
 
+  test("a thread list explains only the kinds of thread it has", () => {
+    expect(threadList(PLAIN, LISTING).split("\n").slice(-3)).toEqual(["", "  a wake runs in home, unless its trigger names another thread", ""]);
+  });
+
+  test("a thread's own model is set from the model command, so thread help leaves it out", async () => {
+    const daemon = answering(() => LISTING);
+    expect((await daemon.run(["thread", "--help"])).stdout).not.toContain("Give a thread its own chat model");
+  });
+
   test("a thread list ends with what each kind of thread in it means", () => {
     const listing = {
       character: "", home: "main", current: "main",
@@ -193,6 +202,21 @@ describe("choosing and archiving threads", () => {
     expect(await daemon.run(["thread", "use", "nowhere"])).toEqual({ code: 1, stdout: "", stderr: "error: no thread named \"nowhere\" for ada; run `shore thread` to list them\n" });
     expect(saved(daemon, "active_thread/ada")).toBe("garden");
     expect(daemon.calls).toEqual([]);
+  });
+
+  test("a saved thread that can't be forgotten after archiving it is reported", async () => {
+    const daemon = answering(() => LISTING, { hello: (asked) => ({ character: "ada", thread: asked.thread ?? "main" }) });
+    save(daemon, "active_thread/ada", "lighthouse");
+    const folder = join(daemon.env["SHORE_DATA_DIR"] ?? "", "active_thread");
+    chmodSync(folder, 0o555);
+    try {
+      const archived = await daemon.run(["thread", "archive", "lighthouse"]);
+      expect(archived.code).toBe(0);
+      expect(archived.stdout).not.toContain("was your saved thread");
+      expect(archived.stderr).toStartWith("error: could not forget thread lighthouse: ");
+    } finally {
+      chmodSync(folder, 0o755);
+    }
   });
 
   test("archiving the saved thread forgets it, and warns when the shell still names it", async () => {

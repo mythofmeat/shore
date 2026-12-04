@@ -39,9 +39,7 @@ export function padStart(text: string, width: number): string {
 }
 
 export function fixed(value: number, digits: number): string {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, value);
-  const bits = view.getBigUint64(0);
+  const bits = new BigUint64Array(new Float64Array([value]).buffer)[0] ?? 0n;
   const biased = Number((bits >> 52n) & 0x7ffn);
   const exponent = Math.max(biased, 1) - 1075;
   const mantissa = (bits & 0xf_ffff_ffff_ffffn) | (biased === 0 ? 0n : 1n << 52n);
@@ -166,8 +164,8 @@ export class Table {
   }
 
   #cells(screen: Screen, cells: readonly string[], widths: readonly number[], tone: Tint): string {
-    const line = cells.map((cell, at) => {
-      const width = widths[at] ?? 0;
+    const line = widths.map((width, at) => {
+      const cell = cells[at] ?? "";
       return `${this.#aligns[at] === "right" ? padStart(cell, width) : padEnd(cell, width)}${spaces(COLUMN_GAP)}`;
     }).join("");
     return `${GUTTER}${tinted(screen, tone, line.trimEnd())}\n`;
@@ -185,7 +183,7 @@ export class Table {
 }
 
 function scaled(value: number, most: number): number {
-  return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), most) : 0;
+  return Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), most) : 0;
 }
 
 export class Meter {
@@ -195,8 +193,8 @@ export class Meter {
 
   constructor(current: number, limit: number) {
     const fraction = Number.isNaN(limit) || limit <= 0 || !Number.isFinite(current) ? 0 : Math.max(current / limit, 0);
-    this.filled = scaled(Math.min(fraction, 1) * BAR_CELLS, 4096);
-    this.over = Math.min(scaled(Math.max(fraction - 1, 0) * BAR_CELLS, 4096), OVER_CELLS);
+    this.filled = Math.round(Math.min(fraction, 1) * BAR_CELLS);
+    this.over = scaled(Math.max(fraction - 1, 0) * BAR_CELLS, OVER_CELLS);
     this.percent = scaled(fraction * 100, 9_999_999);
   }
 
@@ -210,7 +208,7 @@ export class Meter {
   }
 
   bar(screen: Screen): string {
-    const filled = Math.min(this.filled, BAR_CELLS);
+    const { filled } = this;
     const cells = tinted(screen, this.tone, "█".repeat(filled) + "░".repeat(BAR_CELLS - filled));
     return this.over > 0 ? `${cells}${tinted(screen, "bad", "▸".repeat(this.over))}${spaces(OVER_CELLS - this.over)}` : `${cells}${spaces(OVER_CELLS)}`;
   }

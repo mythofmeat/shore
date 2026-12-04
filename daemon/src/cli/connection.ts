@@ -117,6 +117,10 @@ export function helloFrom(value: unknown): Promise<WebHello> {
   });
 }
 
+export function helloDeadline(): AbortSignal {
+  return AbortSignal.timeout(HELLO_DEADLINE_MS);
+}
+
 export class Connection {
   readonly base: string;
   readonly origin: string;
@@ -135,7 +139,7 @@ export class Connection {
 
   static async open(addr: string, terminal: Terminal, character?: string, thread?: string, fetcher: Fetch = fetch): Promise<{ connection: Connection; hello: WebHello }> {
     const connection = new Connection(addr, credentialFor(signInsPath(terminal.env), originOf(addr)), fetcher);
-    const hello = await connection.hello(character, thread, AbortSignal.timeout(HELLO_DEADLINE_MS));
+    const hello = await connection.hello(character, thread, helloDeadline());
     connection.character = hello.selected_character ?? undefined;
     connection.thread = hello.selected_thread ?? undefined;
     return { connection, hello };

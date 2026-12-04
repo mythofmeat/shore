@@ -1,8 +1,7 @@
-import { randomBytes } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, linkSync, lstatSync, openSync, rmSync, statSync, writeSync, type Stats } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import type { ExportCharacterResult } from "../protocol/operations.ts";
 import type { Connection } from "./connection.ts";
 import type { Terminal } from "./terminal.ts";
 
@@ -31,12 +30,12 @@ export function progress(terminal: Terminal, verb: string, done: number, total: 
   terminal.err(`\r${verb} ${String(Math.floor(done / 1_000_000))} of ${String(Math.floor(total / 1_000_000))} MB (${String(percent)}%)${done >= total ? "\n" : ""}`);
 }
 
-async function download(connection: Connection, terminal: Terminal, transfer: string, total: number, target: string): Promise<number> {
-  const partial = join(dirname(target), `.shore-download-${randomBytes(6).toString("hex")}`);
-  let received = 0;
+async function download(connection: Connection, terminal: Terminal, transfer: string, total: number, target: string): Promise<void> {
+  const partial = join(dirname(target), `.shore-download-${randomUUID()}`);
+  const file = openSync(partial, "wx", 0o600);
   try {
-    const file = openSync(partial, "wx", 0o600);
     try {
+      let received = 0;
       for await (const chunk of await connection.download(transfer)) {
         writeSync(file, chunk);
         received += chunk.byteLength;
@@ -48,17 +47,15 @@ async function download(connection: Connection, terminal: Terminal, transfer: st
       closeSync(file);
     }
     linkSync(partial, target);
-    return received;
   } finally {
-    rmSync(partial, { force: true });
+    rmSync(partial);
   }
 }
 
-export async function exportTo(connection: Connection, terminal: Terminal, character: string, target: string): Promise<Record<string, unknown>> {
+export async function exportTo(connection: Connection, terminal: Terminal, character: string, target: string): Promise<void> {
   status(terminal, `Packing ${character} on the daemon...`);
-  const data: ExportCharacterResult = await connection.operation("export_character", { character }, terminal);
+  const data = await connection.operation("export_character", { character }, terminal);
   const transfer = data.transfer ?? undefined;
   if (transfer === undefined) throw new Error("the daemon kept the export instead of offering it for download");
-  const bytes = await download(connection, terminal, transfer, data.bytes, target);
-  return { ...Object.fromEntries(Object.entries(data).filter(([key]) => key !== "transfer")), archive: target, bytes };
+  await download(connection, terminal, transfer, data.bytes, target);
 }

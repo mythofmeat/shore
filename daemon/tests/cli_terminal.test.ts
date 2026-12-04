@@ -124,6 +124,7 @@ describe("reading a line", () => {
     const line = readLine(input);
     input.write("bo\r\nnot this\n");
     expect(await line).toBe("bo");
+    expect([input.isPaused(), input.listenerCount("data")]).toEqual([true, 0]);
   });
 
   test("gives an empty line when the input ends first, and the start of a line cut off", async () => {

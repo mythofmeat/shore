@@ -66,6 +66,9 @@ describe("output vocabulary", () => {
       `    ${ESC}[38;5;8mkey${ESC}[0m  ${ESC}[38;5;10mvalue${ESC}[0m\n  ${ESC}[38;5;8m·${ESC}[0m ${ESC}[38;5;11moff${ESC}[0m  ${ESC}[38;5;11mx${ESC}[0m\n`,
     );
     expect(new Rows().drawn(PLAIN)).toBe("");
+    const unlabelled = new Rows();
+    unlabelled.add("", "v");
+    expect(unlabelled.drawn(PLAIN)).toBe("    v\n");
   });
 
   test("a table sizes each column to its widest cell, including the total", () => {
@@ -104,6 +107,8 @@ describe("output vocabulary", () => {
   });
 
   test("a meter is over at its limit and warns from 85 percent", () => {
+    expect([new Meter(0.035, 1).filled, new Meter(1.5, 1).filled, new Meter(1.035, 1).over, new Meter(0.007, 1).percent]).toEqual([1, 20, 1, 1]);
+    expect(new Meter(1.05, 1).bar(PLAIN)).toBe(`${"█".repeat(20)}▸   `);
     expect(new Meter(84, 100).isOver).toBe(false);
     expect(new Meter(100, 100).isOver).toBe(true);
     expect(new Meter(150, 100).isOver).toBe(true);
@@ -122,6 +127,7 @@ describe("output vocabulary", () => {
 
   test("counts are a dash for none and shortened past a thousand", () => {
     expect([count(0), count(999), count(1_000), count(1_250), count(1_350), count(999_999), count(1_000_000), count(2_250_000)]).toEqual(["—", "999", "1.0K", "1.2K", "1.4K", "1000.0K", "1.0M", "2.2M"]);
+    expect(count(1_050_000)).toBe("1.1M");
   });
 
   test("money shows cents and says less than a cent for a sliver", () => {
@@ -136,6 +142,8 @@ describe("output vocabulary", () => {
       [0, 0, "0"], [1e22, 1, "10000000000000000000000.0"], [0.75, 1, "0.8"], [7, 0, "7"],
     ];
     for (const [value, digits, shown] of cases) expect([value, digits, fixed(value, digits)]).toEqual([value, digits, shown]);
+    expect(fixed(Number.MIN_VALUE, 324)).toBe(`0.${"0".repeat(323)}5`);
+    expect(fixed(2.2250738585072014e-308, 308)).toBe(`0.${"0".repeat(307)}2`);
   });
 
   test("a row label is padded to a column and a long one gets a space", () => {

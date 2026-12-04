@@ -1,5 +1,6 @@
 import type { CharacterDetails, CharacterListing } from "../protocol/operations.ts";
 import { archiveTarget, exportTo } from "./archives.ts";
+import { helloDeadline } from "./connection.ts";
 import { screenOf, sectionHeader, speakerTone, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
 import { flag, text, type CommandSpec, type Invocation } from "./spec.ts";
@@ -44,13 +45,12 @@ async function listing(invocation: Invocation): Promise<void> {
   else terminal.out(characterList(screenOf(terminal), data, readActiveCharacter(terminal.env)));
 }
 
-const HELLO_MS = 10_000;
 
 async function choose(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const name = text(invocation, "name") ?? "";
   const { connection } = await connect(invocation);
-  const hello = await connection.hello(name, undefined, AbortSignal.timeout(HELLO_MS));
+  const hello = await connection.hello(name, undefined, helloDeadline());
   if (hello.selected_character !== name) throw new Error(`no character named ${JSON.stringify(name)}; run \`shore character\` to list them`);
   writeActiveCharacter(terminal.env, name);
   terminal.out(`Switched to character: ${name}\nTo override per-terminal: export SHORE_CHARACTER=${name}\n`);
