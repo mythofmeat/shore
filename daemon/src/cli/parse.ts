@@ -1,4 +1,5 @@
-import { asList, optionsIn, subcommand, type ArgSpec, type CommandSpec, type OptionSpec, type Path } from "./spec.ts";
+import { required } from "../util/required.ts";
+import { asList, optionsIn, subcommand, type ArgSpec, type Check, type CommandSpec, type OptionSpec, type Path } from "./spec.ts";
 import type { Env } from "./terminal.ts";
 
 export type Parsed =
@@ -16,6 +17,8 @@ export function argLabel(arg: ArgSpec): string {
   const shown = arg.optional === true ? `[${arg.name}]` : name;
   return arg.many === true ? `${shown}...` : shown;
 }
+
+const NEGATIVE = /^-\d+$/;
 
 class Mistake extends Error {
   constructor(message: string, readonly shape: Shape = "usage") {
@@ -51,7 +54,7 @@ class Parser {
       if (this.#rest) this.#positional(token);
       else if (token === "--") this.#rest = true;
       else if (token.startsWith("--")) this.#long(token);
-      else if (token.startsWith("-") && token !== "-") this.#shorts(token);
+      else if (token.startsWith("-") && token !== "-" && !(NEGATIVE.test(token) && this.#nextArg()?.hyphens === true)) this.#shorts(token);
       else this.#word(token);
     }
   }
@@ -71,7 +74,7 @@ class Parser {
   #long(token: string): void {
     const equals = token.indexOf("=");
     const name = equals === -1 ? token : token.slice(0, equals);
-    const option = this.#find(name, (candidate) => `--${candidate.long}` === name);
+    const option = this.#find(name, (candidate) => `--${candidate.long}` === name || candidate.aliases?.includes(name) === true);
     if (equals !== -1 && option.value === undefined) throw new Mistake(`unexpected value '${token.slice(equals + 1)}' for '${name}' found; no more were expected`, "plain");
     this.#set(option, equals === -1 ? undefined : token.slice(equals + 1));
   }
@@ -79,7 +82,7 @@ class Parser {
   #shorts(token: string): void {
     for (let index = 1; index < token.length; index++) {
       const letter = token.charAt(index);
-      const option = this.#find(`-${letter}`, (candidate) => candidate.short === letter);
+      const option = this.#find(`-${letter}`, (candidate) => candidate.short === letter || candidate.aliases?.includes(`-${letter}`) === true);
       if (option.value !== undefined) {
         const attached = token.slice(index + 1);
         this.#set(option, attached === "" ? undefined : attached.replace(/^=/, ""));
@@ -99,14 +102,14 @@ class Parser {
       return;
     }
     const value = inline ?? this.#valueAfter(option);
-    checkChoice(option.choices, value, spelled(option));
+    checkValue(option, value, spelled(option));
     const before = this.values.get(option.long);
     this.values.set(option.long, option.repeats === true ? [...asList(before), value] : value);
   }
 
   #valueAfter(option: OptionSpec): string {
     const next = this.#tokens[this.#at];
-    if (next === undefined || (next.startsWith("-") && next !== "-")) throw new Mistake(`a value is required for '${spelled(option)}' but none was supplied`, "plain");
+    if (next === undefined || (next.startsWith("-") && next !== "-" && option.hyphens !== true)) throw new Mistake(`a value is required for '${spelled(option)}' but none was supplied`, "plain");
     this.#at += 1;
     return next;
   }
@@ -126,7 +129,7 @@ class Parser {
   #positional(token: string): void {
     const arg = this.#nextArg();
     if (arg === undefined) throw new Mistake(`unexpected argument '${token}' found`);
-    checkChoice(arg.choices, token, `<${arg.name}>`);
+    checkValue(arg, token, `<${arg.name}>`);
     const key = arg.name.toLowerCase();
     if (arg.many === true) {
       const before = this.values.get(key);
@@ -137,21 +140,35 @@ class Parser {
     this.#position += 1;
   }
 
+  #label(key: string): string {
+    const option = optionsIn(this.path).find((candidate) => candidate.long === key);
+    return option === undefined ? argLabel(required(this.#command.args?.find((candidate) => candidate.name.toLowerCase() === key))) : spelled(option);
+  }
+
   finish(env: Env): void {
+    for (const option of optionsIn(this.path)) {
+      const clash = option.conflicts?.find((other) => this.values.has(option.long) && this.values.has(other));
+      if (clash !== undefined) throw new Mistake(`the argument '${spelled(option)}' cannot be used with '${this.#label(clash)}'`);
+    }
     for (const option of this.path.flatMap((command) => command.options ?? [])) {
       const fallback = option.env === undefined ? undefined : env[option.env];
       if (this.values.has(option.long) || fallback === undefined || fallback === "") continue;
       this.values.set(option.long, fallback);
       this.fromEnv.add(option.long);
     }
+    for (const option of optionsIn(this.path)) {
+      if (option.default !== undefined && !this.values.has(option.long)) this.values.set(option.long, option.default);
+    }
     const missing = (this.#command.args ?? []).filter((arg) => arg.optional !== true && !this.values.has(arg.name.toLowerCase()));
     if (missing.length > 0) throw new Mistake(`the following required arguments were not provided:\n${missing.map((arg) => `  ${argLabel(arg)}`).join("\n")}`);
   }
 }
 
-function checkChoice(choices: readonly string[] | undefined, value: string, label: string): void {
-  if (choices === undefined || choices.includes(value)) return;
-  throw new Mistake(`invalid value '${value}' for '${label}'\n  [possible values: ${choices.join(", ")}]`, "plain");
+function checkValue(spec: { readonly choices?: readonly string[]; readonly check?: Check }, value: string, label: string): void {
+  const { choices, check } = spec;
+  if (choices !== undefined && !choices.includes(value)) throw new Mistake(`invalid value '${value}' for '${label}'\n  [possible values: ${choices.join(", ")}]`, "plain");
+  const problem = check?.(value);
+  if (problem !== undefined) throw new Mistake(`invalid value '${value}' for '${label}': ${problem}`, "plain");
 }
 
 export function parse(root: CommandSpec, tokens: readonly string[], env: Env): Parsed {

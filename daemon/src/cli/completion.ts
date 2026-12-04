@@ -4,8 +4,11 @@ import zsh from "./completions/zsh.txt" with { type: "text" };
 
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
+import type { ConversationPage } from "../protocol/operations.ts";
+import { textLines } from "./drawing.ts";
 import { leafOf, optionsIn, subcommand, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
 import { readActiveCharacter, readActiveThread } from "./state.ts";
+import { turns } from "./transcript.ts";
 import type { Terminal } from "./terminal.ts";
 
 export const SHELLS = ["bash", "fish", "zsh"] as const;
@@ -13,6 +16,8 @@ export type Shell = (typeof SHELLS)[number];
 
 const SCRIPTS: Readonly<Record<Shell, string>> = { bash, fish, zsh };
 const LOOKUP_DEADLINE_MS = 4000;
+const RECENT_MESSAGES = 20;
+const SNIPPET_CHARS = 48;
 
 export function registration(shell: Shell): string {
   return SCRIPTS[shell];
@@ -58,9 +63,10 @@ function walk(root: CommandSpec, words: readonly string[]): Line {
 
 export type Lookup = (completes: Completes, line: { readonly given: ReadonlyMap<string, string> }) => Promise<readonly Candidate[]>;
 
-async function values(source: { readonly choices?: readonly string[]; readonly completes?: Completes }, line: Line, lookup: Lookup): Promise<readonly Candidate[]> {
+async function values(source: { readonly choices?: readonly string[]; readonly suggests?: readonly string[]; readonly completes?: Completes }, line: Line, lookup: Lookup): Promise<readonly Candidate[]> {
   if (source.choices !== undefined) return source.choices.map((value) => ({ value }));
-  return source.completes === undefined ? [] : await lookup(source.completes, line);
+  const suggested = (source.suggests ?? []).map((value) => ({ value }));
+  return source.completes === undefined ? suggested : [...suggested, ...(await lookup(source.completes, line))];
 }
 
 function flags(options: readonly OptionSpec[], current: string): Candidate[] {
@@ -105,12 +111,33 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
     try {
       const { connection, characters } = await open(line.given);
       if (completes === "characters") return characters;
+      if (completes === "messages") return recentMessages(await connection.operation("log", { count: RECENT_MESSAGES }, terminal));
+      if (completes === "like-tags" || completes === "dislike-tags") {
+        const listing = await connection.operation("marks", { refs: [] }, terminal);
+        return (completes === "like-tags" ? listing.like_tags : listing.dislike_tags).map((value) => ({ value }));
+      }
+      if (completes === "segments") {
+        const listing = await connection.operation("segments", {}, terminal);
+        return "segments" in listing ? listing.segments.toSorted((a, b) => b.index - a.index).map((segment) => ({ value: String(segment.index), help: segment.label ?? turns(segment.turn_count) })) : [];
+      }
       const listing = await connection.operation("list_threads", {}, terminal);
       return listing.threads.map((thread) => ({ value: thread.id, help: thread.label ?? undefined }));
     } catch {
       return [];
     }
   };
+}
+
+type Listed = ConversationPage["messages"][number];
+
+function snippet(message: Listed): string {
+  const first = message.content_blocks.find((block) => block.type === "text");
+  const line = textLines(first?.type === "text" ? first.text : message.content)[0] ?? "";
+  return Array.from(line).slice(0, SNIPPET_CHARS).join("");
+}
+
+export function recentMessages(page: ConversationPage): Candidate[] {
+  return page.messages.toReversed().slice(0, RECENT_MESSAGES).map((message) => ({ value: message.msg_id, help: `${message.role} ${snippet(message)}` }));
 }
 
 export function wordsAtCursor(argv: readonly string[], index: string | undefined): { words: string[]; current: string } {

@@ -3,6 +3,7 @@ import { HELP_OPTION, leafOf, optionsIn, subcommand, type CommandSpec, type Opti
 import type { Env } from "./terminal.ts";
 
 export const COMMAND_GROUPS: readonly (readonly [string, readonly string[]])[] = [
+  ["Conversation", ["msg", "log"]],
   ["Shell", ["completions"]],
   ["Signing in", ["sign-in", "devices"]],
 ];
@@ -30,7 +31,8 @@ function optionRow(option: OptionSpec, env: Env): Row {
   const value = option.value === undefined ? "" : ` <${option.value}>`;
   const choices = option.choices === undefined ? "" : ` [possible values: ${option.choices.join(", ")}]`;
   const named = option.env === undefined ? "" : ` [env: ${option.env}=${env[option.env] ?? ""}]`;
-  return [`${short}--${option.long}${value}`, `${option.help}${choices}${named}`];
+  const given = option.default === undefined ? "" : ` [default: ${option.default}]`;
+  return [`${short}--${option.long}${value}`, `${option.help}${given}${choices}${named}`];
 }
 
 export function usage(path: Path): string {

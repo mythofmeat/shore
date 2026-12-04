@@ -33,6 +33,10 @@ describe("help", () => {
 
 Usage: shore [OPTIONS] [COMMAND]
 
+Conversation:
+  msg          Send or change messages
+  log          Show the conversation
+
 Shell:
   completions  Generate shell completions
 
