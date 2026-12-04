@@ -84,6 +84,7 @@ RUN ln -sf /usr/local/bin/bun /usr/local/bin/bunx \
 ###################
 
 COPY --from=daemon-builder /build/daemon/dist/shore-daemon /build/daemon/dist/shore-claude /opt/shore/
+RUN ln -s /opt/shore/shore-daemon /usr/local/bin/shore
 COPY daemon/src/tools/patch/LICENSE /usr/local/share/licenses/shore/codex-apply-patch.LICENSE
 COPY daemon/src/tools/patch/NOTICE /usr/local/share/licenses/shore/codex-apply-patch.NOTICE
 COPY --from=daemon-builder /build/daemon/dist/claude-code.LICENSE.md /usr/local/share/licenses/shore/
