@@ -426,7 +426,7 @@ function extractGeminiUsage(meta: GeminiResponse["usageMetadata"] | undefined): 
   const cacheRead = meta?.cachedContentTokenCount ?? 0;
   return {
     input_tokens: Math.max(0, (meta?.promptTokenCount ?? 0) - cacheRead),
-    output_tokens: meta?.candidatesTokenCount ?? 0,
+    output_tokens: (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0),
     cache_read_tokens: cacheRead,
     cache_creation_tokens: 0,
   };

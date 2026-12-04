@@ -363,6 +363,11 @@ describe("a Gemini reply fetched whole", () => {
     expect(reply([{ text: "x" }]).usage).toStrictEqual({ input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 });
   });
 
+  test("counts the model's thinking as output, as Google bills it, with or without an answer beside it", () => {
+    expect(reply([{ text: "x" }], "STOP", { promptTokenCount: 9, candidatesTokenCount: 3, thoughtsTokenCount: 40 }).usage).toStrictEqual({ input_tokens: 9, output_tokens: 43, cache_read_tokens: 0, cache_creation_tokens: 0 });
+    expect(reply([{ text: "x" }], "STOP", { thoughtsTokenCount: 12 }).usage.output_tokens).toBe(12);
+  });
+
   test("reads only the first candidate, and a reply with none is empty", () => {
     const two = geminiGenerateResponse("g", asGeminiResponse({ candidates: [{ content: { parts: [{ text: "first" }] } }, { content: { parts: [{ text: "second" }] } }] }), 1);
     expect(two.content).toBe("first");
