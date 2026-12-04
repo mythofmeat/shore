@@ -15,6 +15,8 @@ import { CatalogError } from "./models.ts";
 import { isVisible, type ProviderEntry } from "./providers.ts";
 import type { LoadedConfigView } from "./preferences.ts";
 import { cachePath, readCacheSync, type DiscoveredModel } from "../llm/discovery.ts";
+import { withoutRefusedEfforts } from "../llm/settings.ts";
+import { readRefusedThinkingLevels } from "../llm/thinking_levels.ts";
 
 export type EffectiveCatalogErrorKind = "not_found" | "ambiguous" | "hidden";
 
@@ -104,7 +106,7 @@ export function findEffectiveModel(
     if (disc === undefined) continue;
     hits.push({
       provider: providerKey,
-      resolved: buildResolvedFromProvider(providerKey, entry, disc.model_id, disc),
+      resolved: buildResolvedFromProvider(providerKey, entry, disc.model_id, disc, refusedLevels(cacheDir, providerKey, disc.model_id)),
       hidden: !isVisible(entry.ignoreModels, disc.model_id),
     });
   }
@@ -141,13 +143,14 @@ export function listEffectiveModels(
     if (cache === undefined) continue;
 
     const discovered = [...cache.models].sort((a, b) => compareBytes(a.model_id, b.model_id));
+    const refused = readRefusedThinkingLevels(cacheDir, providerKey);
     for (const disc of discovered) {
       if (findStaticByUpstream(config.models, providerKey, disc.model_id) !== undefined) continue;
       const hidden = !isVisible(entry.ignoreModels, disc.model_id);
       if (hidden && !includeHidden) continue;
       out.push({
         source: "discovered",
-        resolved: buildResolvedFromProvider(providerKey, entry, disc.model_id, disc),
+        resolved: buildResolvedFromProvider(providerKey, entry, disc.model_id, disc, refused[disc.model_id] ?? []),
         hidden,
         ...optionalSubscription(disc),
       });
@@ -168,6 +171,10 @@ function compareBytes(a: string, b: string): number {
   const ab = Buffer.from(a, "utf8");
   const bb = Buffer.from(b, "utf8");
   return Buffer.compare(ab, bb);
+}
+
+function refusedLevels(cacheDir: string, providerKey: string, modelId: string): string[] {
+  return readRefusedThinkingLevels(cacheDir, providerKey)[modelId] ?? [];
 }
 
 function readProviderDiscovery(
@@ -199,14 +206,14 @@ function resolveProviderPrefixed(
       if (!isVisible(entry.ignoreModels, disc.model_id) && !includeHidden) {
         return EffectiveCatalogError.hidden(name, provider);
       }
-      return buildResolvedFromProvider(provider, entry, disc.model_id, disc);
+      return buildResolvedFromProvider(provider, entry, disc.model_id, disc, refusedLevels(cacheDir, provider, disc.model_id));
     }
     if (!isVisible(entry.ignoreModels, modelId) && !includeHidden) {
       return EffectiveCatalogError.hidden(name, provider);
     }
   }
 
-  return buildResolvedFromProvider(provider, entry, modelId, undefined);
+  return buildResolvedFromProvider(provider, entry, modelId, undefined, refusedLevels(cacheDir, provider, modelId));
 }
 
 function findStaticByUpstream(
@@ -225,6 +232,7 @@ function buildResolvedFromProvider(
   entry: ProviderEntry,
   modelId: string,
   disc: DiscoveredModel | undefined,
+  refused: readonly string[],
 ): ResolvedModel {
   const providerDefaults = hardcodedProviderDefaults(providerKey).fields;
 
@@ -262,7 +270,7 @@ function buildResolvedFromProvider(
     modelId,
     sdkFallback,
     fields,
-    disc?.support,
+    withoutRefusedEfforts(sdkFallback, disc?.support, refused),
     disc?.supports_images,
   );
 }

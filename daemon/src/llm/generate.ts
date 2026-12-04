@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 
 import { withToolImages } from "./tool_images.ts";
 import { imageSupportFor, recordImageRejection } from "./image_support.ts";
+import { noteRefusedThinkingLevel } from "./thinking_levels.ts";
 import { withCallCapture, type CallRecorder } from "./capture.ts";
 import { toolLoopEvents } from "./tool_loop.ts";
 import type { ToolPhase } from "../tools/execute.ts";
@@ -283,7 +284,10 @@ export async function runGeneration(
       },
       canFallback: () => replaySafe,
     },
-  );
+  ).catch((error: unknown) => {
+    noteRefusedThinkingLevel(deps.config.dirs.cache, request, error);
+    throw error;
+  });
   const moved = isKeylessSdk(request.sdk) ? fallbacks.at(-1) : undefined;
   if (moved?.to !== undefined) useClaudeAccount(moved.to.name, `"${moved.from.name}" refused a call: ${moved.kind.replaceAll("_", " ")}`);
   return { result, fallbacks };
