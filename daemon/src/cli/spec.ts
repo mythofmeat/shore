@@ -34,6 +34,7 @@ export interface ArgSpec extends Valued {
   readonly name: string;
   readonly help: string;
   readonly optional?: boolean;
+  readonly unless?: string;
   readonly many?: boolean;
 }
 

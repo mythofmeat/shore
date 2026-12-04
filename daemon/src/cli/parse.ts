@@ -169,6 +169,11 @@ class Parser {
     return option === undefined ? argLabel(required(this.#command.args?.find((candidate) => candidate.name.toLowerCase() === key))) : spelled(option);
   }
 
+  #needed(key: string): string {
+    const option = optionsIn(this.path).find((candidate) => candidate.long === key);
+    return option === undefined ? `<${key.toUpperCase()}>` : spelled(option);
+  }
+
   finish(env: Env): void {
     for (const option of optionsIn(this.path)) {
       const clash = option.conflicts?.find((other) => this.values.has(option.long) && this.values.has(other));
@@ -176,7 +181,7 @@ class Parser {
     }
     for (const option of optionsIn(this.path)) {
       const needed = option.requires;
-      if (needed !== undefined && this.values.has(option.long) && !this.values.has(needed)) throw new Mistake(`the following required arguments were not provided:\n  <${needed.toUpperCase()}>`);
+      if (needed !== undefined && this.values.has(option.long) && !this.values.has(needed)) throw new Mistake(`the following required arguments were not provided:\n  ${this.#needed(needed)}`);
     }
     for (const option of this.path.flatMap((command) => command.options ?? [])) {
       const fallback = option.env === undefined ? undefined : env[option.env];
@@ -187,8 +192,8 @@ class Parser {
     for (const option of optionsIn(this.path)) {
       if (option.default !== undefined && !this.values.has(option.long)) this.values.set(option.long, option.default);
     }
-    const missing = (this.#command.args ?? []).filter((arg) => arg.optional !== true && !this.values.has(arg.name.toLowerCase()));
-    if (missing.length > 0) throw new Mistake(`the following required arguments were not provided:\n${missing.map((arg) => `  ${argLabel(arg)}`).join("\n")}`);
+    const missing = (this.#command.args ?? []).filter((arg) => (arg.optional !== true || (arg.unless !== undefined && !this.values.has(arg.unless))) && !this.values.has(arg.name.toLowerCase()));
+    if (missing.length > 0) throw new Mistake(`the following required arguments were not provided:\n${missing.map((arg) => `  ${argLabel({ ...arg, optional: false })}`).join("\n")}`);
   }
 }
 
