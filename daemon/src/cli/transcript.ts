@@ -13,6 +13,8 @@ export interface LogFilter {
   readonly subagentTools: boolean;
 }
 
+type LogParts = Pick<LogFilter, "reasoning" | "tools">;
+
 type Shown = Pick<Message, "role" | "content" | "content_blocks" | "images" | "timestamp">;
 type Rendered = Extract<ContentBlock, { type: "text" | "thinking" | "tool_use" | "tool_result" }>;
 
@@ -111,13 +113,13 @@ export function segmentBoundary(screen: Screen, index: number): string {
   return `${painted(screen, "muted", line)}\n\n`;
 }
 
-function blockRenders(filter: LogFilter, block: ContentBlock): block is Rendered {
+function blockRenders(filter: LogParts, block: ContentBlock): block is Rendered {
   if (block.type === "text") return block.text !== "";
   if (block.type === "thinking") return filter.reasoning && block.thinking !== "";
   return (block.type === "tool_use" || block.type === "tool_result") && filter.tools;
 }
 
-function renders(message: Shown, filter: LogFilter): boolean {
+function renders(message: Shown, filter: LogParts): boolean {
   if (message.images.length > 0) return true;
   return message.content_blocks.length === 0 ? message.content !== "" : message.content_blocks.some((block) => blockRenders(filter, block));
 }
@@ -146,7 +148,7 @@ function drawnBlock(screen: Screen, block: Rendered): string {
   return sigilHeader(screen, failed ? SIGIL.error : SIGIL.ok, failed ? "error" : "result", failed ? "bad" : "good") + processBody(screen, formatToolOutput(output));
 }
 
-function drawnContent(screen: Screen, message: Shown, filter: LogFilter): string {
+function drawnContent(screen: Screen, message: Shown, filter: LogParts): string {
   if (message.content_blocks.length === 0) return message.content === "" ? "" : `${message.content}\n`;
   let text = "";
   let previous: boolean | undefined;
@@ -172,7 +174,7 @@ function plainBlock(block: Rendered): string {
   return `[${failed ? "error" : "result"}]\n${plainBody(formatToolOutput(output))}`;
 }
 
-function plainContent(message: Shown, filter: LogFilter): string {
+function plainContent(message: Shown, filter: LogParts): string {
   if (message.content_blocks.length === 0) return message.content === "" ? "" : `${message.content}\n`;
   return message.content_blocks.filter((block) => blockRenders(filter, block)).map(plainBlock).join("");
 }
@@ -182,7 +184,7 @@ function attachmentLabel(image: ImageRef): string {
   return caption === "" ? image.path.slice(image.path.lastIndexOf("/") + 1) : caption;
 }
 
-export function drawnLog(screen: Screen, messages: readonly Shown[], frame: SegmentFrame | undefined, name: string, filter: LogFilter): string {
+export function drawnLog(screen: Screen, messages: readonly Shown[], frame: SegmentFrame | undefined, name: string, filter: LogParts): string {
   let text = "";
   if (frame !== undefined) {
     text += `${painted(screen, "muted", ruled(`${RULE}${RULE} ${frame.title} `, screen.width))}\n`;
@@ -214,7 +216,7 @@ function plainSpeaker(role: Message["role"], name: string): string {
   return role === "user" ? "you" : role === "assistant" ? name : role;
 }
 
-export function plainLog(messages: readonly Shown[], frame: SegmentFrame | undefined, name: string, filter: LogFilter): string {
+export function plainLog(messages: readonly Shown[], frame: SegmentFrame | undefined, name: string, filter: LogParts): string {
   let text = "";
   if (frame !== undefined) {
     text += `--- ${frame.title} ---\n`;
