@@ -2,12 +2,13 @@ import { formatWallClock } from "../engine/prompt.ts";
 import { budgetStopIn, describeError } from "../llm/errors.ts";
 import { shoreLog } from "../log.ts";
 import { truncateSummary } from "../notifications.ts";
-import { readCharacterState, writeCharacterState } from "../storage/store.ts";
+import { deleteCharacterState, readCharacterState, writeCharacterState } from "../storage/store.ts";
 import type { BackgroundLoopResult, LoopRound } from "./background_loop.ts";
 import { spanPhrase } from "./wake_shape.ts";
 import type { Texts } from "../texts/texts.ts";
 
 export const LAST_WORDS_CHARS = 1500;
+const KEPT_REPLACED = 20;
 
 export function cutLastWords(text: string): string {
   const chars = Array.from(text);
@@ -50,6 +51,46 @@ export function wakeRecord(characterDir: string, thread: string): WakeRecord {
   return read(characterDir, recordFile(thread));
 }
 
+interface Replaced {
+  started: number;
+  record: WakeRecord;
+}
+
+function replacedFile(thread: string): string {
+  return `threads/${thread}/wake_replaced.json`;
+}
+
+function replacedRecords(characterDir: string, thread: string): Replaced[] {
+  return (read(characterDir, replacedFile(thread))["replaced"] as Replaced[] | undefined) ?? [];
+}
+
+function keepReplaced(characterDir: string, thread: string, replaced: readonly Replaced[]): void {
+  writeCharacterState(characterDir, replacedFile(thread), JSON.stringify({ replaced }));
+}
+
+function putBack(characterDir: string, thread: string, record: WakeRecord): void {
+  if (record.through === undefined && record.stopped === undefined) {
+    deleteCharacterState(characterDir, recordFile(thread));
+    return;
+  }
+  keepWakeRecord(characterDir, thread, record);
+}
+
+function rolledBack(record: WakeRecord, startedAt: number, openedSince: readonly number[]): WakeRecord {
+  const earlier = openedSince.filter((at) => at < startedAt).at(-1);
+  const through = record.through === undefined || record.through < startedAt ? record.through : earlier;
+  const stopped = record.stopped === undefined || record.stopped.at < startedAt ? record.stopped : undefined;
+  return { ...(through === undefined ? {} : { through }), ...(stopped === undefined ? {} : { stopped }) };
+}
+
+export function forgetWake(characterDir: string, thread: string, startedAt: number, openedSince: readonly number[]): void {
+  if (openedSince.some((at) => at > startedAt)) return;
+  const kept = replacedRecords(characterDir, thread);
+  const replaced = kept.find((each) => each.started === startedAt);
+  if (replaced !== undefined) keepReplaced(characterDir, thread, kept.filter((each) => each.started < startedAt));
+  putBack(characterDir, thread, replaced?.record ?? rolledBack(wakeRecord(characterDir, thread), startedAt, openedSince));
+}
+
 export class WakeWords {
   last = "";
 
@@ -81,6 +122,7 @@ export interface WakeEnd {
 }
 
 export function recordWakeEnd(characterDir: string, thread: string, before: WakeRecord, end: WakeEnd): void {
+  keepReplaced(characterDir, thread, [...replacedRecords(characterDir, thread), { started: end.startedAt, record: before }].slice(-KEPT_REPLACED));
   const ending = stopOf(end.loop);
   if (ending === undefined) {
     keepWakeRecord(characterDir, thread, { through: end.startedAt });

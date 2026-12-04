@@ -3,9 +3,9 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { BackgroundLoopResult } from "../src/autonomy/background_loop.ts";
-import { cutLastWords, keepWakeRecord, recordWakeEnd, stopOf, wakeRecord, wakeStopNote, WakeWords, type WakeEnd, type WakeRecord, type WakeStop } from "../src/autonomy/wake_record.ts";
+import { cutLastWords, forgetWake, keepWakeRecord, recordWakeEnd, stopOf, wakeRecord, wakeStopNote, WakeWords, type WakeEnd, type WakeRecord, type WakeStop } from "../src/autonomy/wake_record.ts";
 import { deleteThreadState } from "../src/storage/files.ts";
-import { writeCharacterState } from "../src/storage/store.ts";
+import { readCharacterState, writeCharacterState } from "../src/storage/store.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
 
@@ -129,4 +129,80 @@ test("a record that can't be read is taken as none", async () => {
   const dir = await character();
   writeCharacterState(dir, "threads/ring/wake.json", "{ not json");
   expect(wakeRecord(dir, "ring")).toEqual({});
+});
+
+const START = T0 + 60 * MINUTE;
+const STOP: WakeStop = { at: T0 + 70 * MINUTE, why: "time", limitMs: 30 * MINUTE, rounds: 4, sent: true, last: "Now the lamp." };
+
+test("forgetting a wake that finished puts where its thread was looked at back to the start of the last wake before it, or forgets the record when there was none", async () => {
+  const dir = await character();
+  keepWakeRecord(dir, "ring", { through: START });
+  forgetWake(dir, "ring", START, [T0, T0 + 30 * MINUTE]);
+  expect(wakeRecord(dir, "ring")).toEqual({ through: T0 + 30 * MINUTE });
+
+  keepWakeRecord(dir, "ring", { through: START });
+  forgetWake(dir, "ring", START, [T0, START]);
+  expect(wakeRecord(dir, "ring"), "its own opening, if it is still there, is neither before nor after it").toEqual({ through: T0 });
+
+  keepWakeRecord(dir, "ring", { through: START });
+  forgetWake(dir, "ring", START, []);
+  expect(readCharacterState(dir, "threads/ring/wake.json")).toBeUndefined();
+});
+
+test("forgetting a wake that was stopped drops what it was stopped on and keeps where its thread was looked at, while what a wake before it left stays", async () => {
+  const dir = await character();
+  keepWakeRecord(dir, "ring", { through: T0, stopped: STOP });
+  forgetWake(dir, "ring", START, [T0]);
+  expect(wakeRecord(dir, "ring")).toEqual({ through: T0 });
+
+  keepWakeRecord(dir, "ring", { stopped: { ...STOP, at: START } });
+  forgetWake(dir, "ring", START, []);
+  expect(readCharacterState(dir, "threads/ring/wake.json")).toBeUndefined();
+
+  const earlier: WakeRecord = { through: T0, stopped: { ...STOP, at: START - 1 } };
+  keepWakeRecord(dir, "ring", earlier);
+  forgetWake(dir, "ring", START, [T0, T0 + 10 * MINUTE]);
+  expect(wakeRecord(dir, "ring"), "a wake deleted before it wrote its record").toEqual(earlier);
+});
+
+test("forgetting a wake leaves the record alone once a later wake has opened in its thread, and touches no other thread", async () => {
+  const dir = await character();
+  const later: WakeRecord = { through: START, stopped: STOP };
+  keepWakeRecord(dir, "ring", later);
+  keepWakeRecord(dir, "garden", { through: START });
+  forgetWake(dir, "ring", START, [T0, START + 1]);
+  expect(wakeRecord(dir, "ring")).toEqual(later);
+  expect(wakeRecord(dir, "garden")).toEqual({ through: START });
+});
+
+test("each wake's end keeps the record it replaced, and forgetting the latest wake puts that back as it was, however its wake before it ended, once and again", async () => {
+  const dir = await character();
+  const replaced = (): unknown => JSON.parse(readCharacterState(dir, "threads/ring/wake_replaced.json") ?? "null");
+  const at = (minutes: number): Partial<WakeEnd> => ({ startedAt: T0 + minutes * MINUTE, endedAt: T0 + (minutes + 10) * MINUTE });
+  recordWakeEnd(dir, "ring", wakeRecord(dir, "ring"), ended(at(0)));
+  recordWakeEnd(dir, "ring", wakeRecord(dir, "ring"), ended({ ...at(60), loop: loop({ timedOut: true, rounds: 4 }), words: wrote(["Now the lamp.", false]), sent: true }));
+  const cutOff: WakeRecord = { through: T0, stopped: { why: "time", at: T0 + 70 * MINUTE, limitMs: 30 * MINUTE, rounds: 4, sent: true, last: "Now the lamp." } };
+  expect(wakeRecord(dir, "ring")).toEqual(cutOff);
+  recordWakeEnd(dir, "ring", wakeRecord(dir, "ring"), ended(at(120)));
+  expect([wakeRecord(dir, "ring"), replaced()]).toEqual([{ through: T0 + 120 * MINUTE }, { replaced: [
+    { started: T0, record: {} },
+    { started: T0 + 60 * MINUTE, record: { through: T0 } },
+    { started: T0 + 120 * MINUTE, record: cutOff },
+  ] }]);
+
+  forgetWake(dir, "ring", T0 + 120 * MINUTE, [T0, T0 + 60 * MINUTE]);
+  expect([wakeRecord(dir, "ring"), replaced()]).toEqual([cutOff, { replaced: [{ started: T0, record: {} }, { started: T0 + 60 * MINUTE, record: { through: T0 } }] }]);
+  forgetWake(dir, "ring", T0 + 60 * MINUTE, [T0]);
+  expect(wakeRecord(dir, "ring")).toEqual({ through: T0 });
+  forgetWake(dir, "ring", T0, []);
+  expect([readCharacterState(dir, "threads/ring/wake.json"), replaced()]).toEqual([undefined, { replaced: [] }]);
+});
+
+test("only the records the last 20 wakes replaced are kept, and they go when their thread does", async () => {
+  const dir = await character();
+  for (let wake = 0; wake < 21; wake += 1) recordWakeEnd(dir, "ring", wakeRecord(dir, "ring"), ended({ startedAt: T0 + wake * MINUTE }));
+  const kept = (JSON.parse(readCharacterState(dir, "threads/ring/wake_replaced.json") ?? "{}") as { replaced: { started: number; record: WakeRecord }[] }).replaced;
+  expect([kept.length, kept[0], kept.at(-1)]).toEqual([20, { started: T0 + MINUTE, record: { through: T0 } }, { started: T0 + 20 * MINUTE, record: { through: T0 + 19 * MINUTE } }]);
+  deleteThreadState(join(dir, ".."), "ada", "ring");
+  expect(readCharacterState(dir, "threads/ring/wake_replaced.json")).toBeUndefined();
 });

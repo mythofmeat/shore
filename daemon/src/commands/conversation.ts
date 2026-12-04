@@ -257,7 +257,7 @@ export async function deleteMessages(engine: ConversationEngine, args: Args, wor
   return workspace === undefined ? { deleted } : { deleted, workspace };
 }
 
-async function rewindDeleted(
+export async function rewindDeleted(
   engine: ConversationEngine,
   turns: WorkspaceTurns,
   before: readonly Message[],

@@ -21,6 +21,7 @@ import {
   type ThreadsIndex,
 } from "../engine/threads.ts";
 import { ForkBusy, type ForkResult, type ForkThreadOptions } from "../engine/fork.ts";
+import type { ConversationEngine } from "../engine/conversation.ts";
 
 const asStr = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
@@ -118,6 +119,8 @@ export interface ThreadRegistry {
     options?: ForkThreadOptions,
     signal?: AbortSignal,
   ): Promise<ForkResult>;
+  wakesThread(character: string): string | undefined;
+  getOrCreate(character: string, thread: string): Promise<ConversationEngine>;
 }
 
 export interface ThreadContext {

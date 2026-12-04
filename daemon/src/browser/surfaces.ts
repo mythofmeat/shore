@@ -15,7 +15,7 @@ export const SURFACES: Readonly<Record<string, Tier>> = {
     "unmark", "unmark.ref", "unmark.position", "unmark.phrase", "marks", "marks.refs",
     "alt", "alt.direction", "alt.position", "alt.ref", "list_alternatives", "list_alternatives.ref",
     "edit", "edit.ref", "edit.content", "get", "get.ref", "@editor",
-    "delete", "delete.refs",
+    "delete", "delete.refs", "delete_wake", "delete_wake.ref",
     "@follow", "@content", "@thinking", "@tools", "@subagents", "history_page", "history_page.segment",
     "compact", "compact.keep_turns",
     "list_characters", "create_character", "create_character.name",

@@ -278,6 +278,8 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const setOff = [...fired, seal === undefined ? undefined : sealedWakeNote(texts, seal.sealed, seal.filesDir, userName, timeZone), rendered].filter((part) => part !== undefined);
     const newId = deps.newId ?? (() => `m_${crypto.randomUUID()}`);
     const id = newId();
+    const wakeOf = { at: new Date(nowMs).toISOString(), thread };
+    const ours = (message: Message): Message => ({ ...message, wake: wakeOf });
     const opener = (text: string): Message => ({
       msg_id: id,
       role: "user",
@@ -286,7 +288,8 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       images: [],
       content_blocks: [{ type: "text", text }],
       alternatives: [],
-      timestamp: new Date(nowMs).toISOString(),
+      timestamp: wakeOf.at,
+      wake: wakeOf,
     });
     const shown = opener([
       texts.always("wake_opener"),
@@ -367,7 +370,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       persist: async (round) => {
         signal.throwIfAborted();
         words.heard(round);
-        const message = roundMessage(round, request, deps);
+        const message = ours(roundMessage(round, request, deps));
         if (log === undefined) {
           await engine.appendMessage(message);
           return;
@@ -394,7 +397,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       msg_id: newId(),
       timestamp: (deps.nowIso ?? (() => new Date().toISOString()))(),
     });
-    if (kept !== undefined) await engine.appendMessage(kept);
+    if (kept !== undefined) await engine.appendMessage(ours(kept));
     const ending = stopOf(loop);
     const stopped = ending?.why;
     if (ending !== undefined) {
@@ -405,7 +408,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       }
       const stoppedNote = wakeStoppedNote(texts, ending, userName, wake.limitMs, wake.fired);
       if (stoppedNote !== undefined) {
-        const why = roundMessage({ role: "system", blocks: [{ type: "text", text: stoppedNote }] }, request, deps);
+        const why = ours(roundMessage({ role: "system", blocks: [{ type: "text", text: stoppedNote }] }, request, deps));
         await engine.appendMessage(why);
         if (log !== undefined) await keepWorking(log, { ...why, msg_id: newId() });
       }
@@ -415,7 +418,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const away = waiting.filter((each) => each.thread !== thread);
     noteOutcome(character, loop, here.length === 0 && away.length === 0, note);
     let sent: Message | undefined;
-    for (const sending of here) sent = await postMessage(character, request, sending, heard, note, { thread, engine }, pictures) ?? sent;
+    for (const sending of here) sent = await postMessage(character, request, sending, heard, note, { thread, engine, wake: wakeOf }, pictures) ?? sent;
     afterwards = async () => {
       await postElsewhere(away, { character, from: thread, turn: "wake", engine: async (name) => await deps.engine(character, name) }, request, heard, note, pictures);
     };

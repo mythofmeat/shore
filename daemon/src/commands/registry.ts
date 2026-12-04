@@ -27,12 +27,15 @@ import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
+import { deleteWake, type WakeDeleteContext } from "./delete_wake.ts";
+import { characterDataDir } from "../config/dirs.ts";
 import { listMarks, mark, unmark, type MarkContext } from "./marks.ts";
 import { workspaceTurnsFor, type WorkspaceTurns } from "../tools/workspace_turns.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { config, configCheck, configSchemaCommand, configReload, tools } from "./config.ts";
 import { listTexts } from "../texts/listing.ts";
 import { markTextsSeen, seenWordings } from "../texts/seen.ts";
+import { Texts } from "../texts/texts.ts";
 import { listProviderModels, refreshProviderModels, refreshAllProviderModels, reportedNanoGptSubscription, type ProvidersContext } from "./providers.ts";
 import {
   addCredential, addProvider, cancelSignIn, finishSignIn, listProviderStatuses, orderCredentials, providerPresets, refreshedProviderDetail, removeCredential, removeProvider,
@@ -68,6 +71,22 @@ function threadPromptContext(context: CommandOperationContext): ThreadPromptCont
 function workspaceTurnsOf(context: CommandOperationContext): WorkspaceTurns {
   const character = engineOf(context).characterName;
   return workspaceTurnsFor(context.session.config.dirs, character, characterWorkspace(context.session.config, character));
+}
+
+function wakeDeleteContext(context: CommandOperationContext): WakeDeleteContext {
+  const engine = engineOf(context);
+  const { registry, character } = threadContext(context.deps, engine);
+  const records = registry.listThreads(character);
+  return {
+    engine,
+    characterDir: characterDataDir(context.session.dataDir, character),
+    wakes: registry.wakesThread(character),
+    threads: records.filter((record) => record.archived === undefined).map((record) => record.id),
+    archived: records.filter((record) => record.archived !== undefined).map((record) => record.id),
+    engineFor: async (thread) => await registry.getOrCreate(character, thread),
+    texts: Texts.of(context.session.config),
+    turns: workspaceTurnsOf(context),
+  };
 }
 
 function markContext(context: CommandOperationContext): MarkContext {
@@ -369,6 +388,8 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     (context, args) => edit(engineOf(context), args, workspaceTurnsOf(context))),
   delete: register("delete", { ...conversationPresentation, label: "Delete messages", effects: ["history_write", "workspace_write"], confirmation: "delete", fields: { refs: { label: "Message references", hint: "One reference or a collection; each selected turn includes its tool loop" } } },
     (context, args) => deleteMessages(engineOf(context), args, workspaceTurnsOf(context))),
+  delete_wake: register("delete_wake", { ...conversationPresentation, prerequisites: ["threads"], label: "Delete a wake", effects: ["history_write", "workspace_write"], confirmation: "delete", fields: { ref: { ...messageRef, hint: "Any message of the wake. All it wrote goes from the thread it ran in and from the wakes thread, and the next wake there isn't told of it. For a wake from before Shore marked what wakes write, that is everything from its opening up to your next message" } } },
+    (context, args) => deleteWake(wakeDeleteContext(context), args)),
   list_alternatives: register("list_alternatives", { ...conversationPresentation, label: "Browse alternative responses", fields: { ref: { ...messageRef, hint: "Omit for the latest assistant message" } } },
     (context, args) => listAlternatives(engineOf(context), args)),
   alt: register("alt", { ...conversationPresentation, label: "Select alternative response", effects: ["history_write", "workspace_write"], fields: {
