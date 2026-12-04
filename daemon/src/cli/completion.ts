@@ -152,6 +152,8 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       if (completes === "providers" || completes === "credentials") return providerCandidates(completes, await connection.operation("list_providers", {}, terminal), line.given);
       if (completes === "provider-presets" || completes === "sdks" || (completes === "provider-setting-values" && settingKey(line.given) === "sdk")) return presetCandidates(completes, await connection.operation("provider_presets", {}, terminal));
       if (completes === "provider-settings" || completes === "provider-setting-values") return providerSettingCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
+      if (completes === "config-sections" || completes === "config-keys" || completes === "config-values") return configCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
+      if (completes === "texts") return (await connection.operation("texts", {}, terminal)).texts.map((entry) => ({ value: entry.name, help: entry.place }));
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
       if (completes === "folders") return (listing.folders ?? []).map((folder) => ({ value: folder.name }));
@@ -199,6 +201,13 @@ export function configValues(schema: ConfigSchemaResult, key: string): readonly 
   if (entry === undefined) return [];
   const sourced = entry.source === undefined || entry.source === null ? [] : schema.sources[entry.source];
   return sourced.length > 0 ? sourced : entry.values;
+}
+
+function configCandidates(completes: "config-sections" | "config-keys" | "config-values", schema: ConfigSchemaResult, given: ReadonlyMap<string, string>): Candidate[] {
+  if (completes === "config-values") return configValues(schema, given.get("<KEY>") ?? "").map((value) => ({ value }));
+  return schema.schema
+    .filter((entry) => !entry.key.includes("<") && (completes === "config-sections" || entry.settable))
+    .map((entry) => ({ value: entry.key, help: entry.restart_required ? `${entry.type}; daemon restart required` : entry.type }));
 }
 
 function providerSettingCandidates(completes: "provider-settings" | "provider-setting-values", schema: ConfigSchemaResult, given: ReadonlyMap<string, string>): Candidate[] {
