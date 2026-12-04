@@ -154,6 +154,9 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       if (completes === "provider-settings" || completes === "provider-setting-values") return providerSettingCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
       if (completes === "config-sections" || completes === "config-keys" || completes === "config-values") return configCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
       if (completes === "texts") return (await connection.operation("texts", {}, terminal)).texts.map((entry) => ({ value: entry.name, help: entry.place }));
+      if (completes === "sections") return (await connection.operation("status", {}, terminal)).sections.map((value) => ({ value }));
+      if (completes === "statuses") return (await connection.operation("presence", {}, terminal)).history.map((value) => ({ value }));
+      if (completes === "statuses-on") return (await connection.operation("presence", {}, terminal)).statuses.map((status) => ({ value: status.status }));
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
       if (completes === "folders") return (listing.folders ?? []).map((folder) => ({ value: folder.name }));

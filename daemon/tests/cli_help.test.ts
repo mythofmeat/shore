@@ -44,6 +44,14 @@ Configuration:
   provider     List providers with their keys and logins; add, change or remove one
   config       Show or modify configuration
 
+Inspection:
+  status       Show daemon and session status
+
+Control:
+  presence     Show the statuses your characters see for you, and turn them on or off
+  stop         Stop everything at once: cut off every model call in flight and start none, nor any wake or trigger check, until \`shore resume\`
+  resume       Let Shore call models and start wakes and trigger checks again after \`shore stop\`
+
 Shell:
   completions  Generate shell completions
 
