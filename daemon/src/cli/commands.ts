@@ -9,6 +9,7 @@ import { MODEL } from "./models.ts";
 import { PROVIDER } from "./providers.ts";
 import { COMPACT, SEGMENTS } from "./segments.ts";
 import { STATUS_COMMANDS } from "./status.ts";
+import { TRACE } from "./trace.ts";
 import { USAGE } from "./usage.ts";
 import { THREADS } from "./threads.ts";
 
@@ -37,6 +38,7 @@ export const ROOT: CommandSpec = {
     LOG,
     ...STATUS_COMMANDS,
     USAGE,
+    TRACE,
     {
       name: "completions",
       about: "Generate shell completions",

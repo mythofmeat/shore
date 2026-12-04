@@ -11,8 +11,7 @@ export function present(data: unknown, key: string): unknown {
 }
 
 export function text(data: unknown, key: string): string {
-  const value = field(data, key);
-  return typeof value === "string" ? value : "";
+  return textOr(data, key, "");
 }
 
 export function natural(value: unknown): number | undefined {
@@ -36,4 +35,9 @@ export function decimal(data: unknown, key: string): number {
 export function listed(data: unknown, key: string): readonly unknown[] {
   const value = field(data, key);
   return Array.isArray(value) ? value : [];
+}
+
+export function textOr(data: unknown, key: string, fallback: string): string {
+  const value = field(data, key);
+  return typeof value === "string" ? value : fallback;
 }

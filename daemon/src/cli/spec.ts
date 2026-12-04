@@ -1,6 +1,6 @@
 import type { Terminal } from "./terminal.ts";
 
-export type Completes = "characters" | "threads" | "folders" | "models" | "favorite-models" | "setting-keys" | "setting-values" | "subagents" | "workspace-files" | "messages" | "like-tags" | "dislike-tags" | "segments" | "providers" | "credentials" | "provider-presets" | "sdks" | "provider-settings" | "provider-setting-values" | "config-sections" | "config-keys" | "config-values" | "texts" | "sections" | "statuses" | "statuses-on" | "usage-providers" | "usage-api-keys" | "usage-models" | "call-types";
+export type Completes = "characters" | "threads" | "folders" | "models" | "favorite-models" | "setting-keys" | "setting-values" | "subagents" | "workspace-files" | "messages" | "like-tags" | "dislike-tags" | "segments" | "providers" | "credentials" | "provider-presets" | "sdks" | "provider-settings" | "provider-setting-values" | "config-sections" | "config-keys" | "config-values" | "texts" | "sections" | "statuses" | "statuses-on" | "usage-providers" | "usage-api-keys" | "usage-models" | "call-types" | "calls" | "subagent-runs";
 
 export type Check = (value: string) => string | undefined;
 

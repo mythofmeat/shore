@@ -51,6 +51,7 @@ Configuration:
 Inspection:
   status       Show daemon and session status
   usage        Show token usage statistics and costs
+  trace        See what the daemon did behind the conversation: model calls, wakes, subagent runs and errors
 
 Control:
   presence     Show the statuses your characters see for you, and turn them on or off
