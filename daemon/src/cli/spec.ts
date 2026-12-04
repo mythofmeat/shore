@@ -1,28 +1,37 @@
 import type { Terminal } from "./terminal.ts";
 
-export type Completes = "characters" | "threads";
+export type Completes = "characters" | "threads" | "messages" | "like-tags" | "dislike-tags" | "segments";
 
-export interface OptionSpec {
+export type Check = (value: string) => string | undefined;
+
+interface Valued {
+  readonly completes?: Completes;
+  readonly choices?: readonly string[];
+  readonly suggests?: readonly string[];
+  readonly check?: Check;
+  readonly hyphens?: boolean;
+}
+
+export interface OptionSpec extends Valued {
   readonly long: string;
   readonly short?: string;
+  readonly aliases?: readonly string[];
   readonly value?: string;
   readonly help: string;
   readonly env?: string;
-  readonly completes?: Completes;
-  readonly choices?: readonly string[];
+  readonly default?: string;
+  readonly conflicts?: readonly string[];
   readonly repeats?: boolean;
   readonly hidden?: boolean;
   readonly inherited?: boolean;
   readonly heading?: string;
 }
 
-export interface ArgSpec {
+export interface ArgSpec extends Valued {
   readonly name: string;
   readonly help: string;
   readonly optional?: boolean;
   readonly many?: boolean;
-  readonly completes?: Completes;
-  readonly choices?: readonly string[];
 }
 
 export type Path = readonly [CommandSpec, ...CommandSpec[]];
@@ -86,4 +95,15 @@ export function leafOf(path: Path): CommandSpec {
 export function optionsIn(path: Path): OptionSpec[] {
   const inherited = path.slice(0, -1).flatMap((command) => (command.options ?? []).filter((option) => option.inherited === true));
   return [...(leafOf(path).options ?? []), ...inherited, HELP_OPTION];
+}
+
+export const U32_MAX = 4_294_967_295;
+
+export const messageRef: Check = (value) => (value.startsWith("--") ? `'${value}' is not a message reference` : undefined);
+
+export function wholeNumber(max: number): Check {
+  return (value) => {
+    if (!/^\d+$/.test(value)) return value === "" ? "cannot parse integer from empty string" : "invalid digit found in string";
+    return Number(value) > max ? "number too large to fit in target type" : undefined;
+  };
 }

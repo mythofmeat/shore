@@ -7,6 +7,7 @@ export interface Terminal {
   readonly outIsTerminal: boolean;
   readonly errIsTerminal: boolean;
   readonly inIsTerminal: boolean;
+  readonly columns?: number;
   out(text: string): void;
   err(text: string): void;
   readInput(): Promise<string>;
@@ -22,12 +23,16 @@ function setIn(env: Env, name: string): boolean {
   return value !== undefined && value !== "";
 }
 
-export function colourFor(env: Env, isTerminal: boolean): boolean {
-  return !setIn(env, "NO_COLOR") && (setIn(env, "FORCE_COLOR") || isTerminal);
+export function decorates(env: Env, isTerminal: boolean): boolean {
+  return setIn(env, "FORCE_COLOR") || isTerminal;
 }
 
-export function paint(coloured: boolean, tone: Tone, text: string): string {
-  return coloured ? `\u001B[38;5;${String(TONES[tone])}m${text}\u001B[0m` : text;
+export function colourFor(env: Env, isTerminal: boolean): boolean {
+  return !setIn(env, "NO_COLOR") && decorates(env, isTerminal);
+}
+
+export function paint(coloured: boolean, tone: Tone | number, text: string): string {
+  return coloured ? `\u001B[38;5;${String(typeof tone === "number" ? tone : TONES[tone])}m${text}\u001B[0m` : text;
 }
 
 export function printError(terminal: Terminal, message: string): void {
@@ -111,6 +116,7 @@ export function processTerminal(): Terminal {
     outIsTerminal: process.stdout.isTTY,
     errIsTerminal: process.stderr.isTTY,
     inIsTerminal: process.stdin.isTTY,
+    columns: process.stdout.columns,
     out: (text) => {
       process.stdout.write(text);
     },

@@ -234,14 +234,15 @@ describe("a connection", () => {
     }
   });
 
-  test("following reads the daemon's events for the chosen character and thread", async () => {
+  test("following opens the daemon's events for the chosen character and thread before anything is read from them", async () => {
     const { connection, calls } = await opened(() => ndjson({ type: "presence", a: 1 }, { type: "other" }), "ada");
-    const seen: unknown[] = [];
-    for await (const message of connection.follow()) seen.push(message);
-    expect(seen).toEqual([{ type: "presence", a: 1 }, { type: "other" }]);
+    const events = await connection.follow();
     expect(calls[1]).toEqual({ url: "http://desk:7340/api/events?character=ada&thread=garden", method: "GET", headers: { authorization: "Bearer tok" }, body: undefined });
+    const seen: unknown[] = [];
+    for await (const message of events) seen.push(message);
+    expect(seen).toEqual([{ type: "presence", a: 1 }, { type: "other" }]);
     const refused = await opened(() => Response.json({ code: "gone", message: "No." }, { status: 410 }));
-    expect((await failure(async () => { for await (const message of refused.connection.follow()) seen.push(message); })).message).toBe("No.");
+    expect((await failure(() => refused.connection.follow())).message).toBe("No.");
   });
 
   test("a web call posts JSON and reads JSON back, nothing for no content, and refuses what it can't read", async () => {

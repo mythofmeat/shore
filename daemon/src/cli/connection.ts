@@ -159,9 +159,11 @@ export class Connection {
     for await (const line of lines((await checked(response, this.origin)).body)) yield frame(line);
   }
 
-  async *follow(): AsyncGenerator<ServerMessage> {
-    const response = await reach(this.#fetch, `${this.base}/api/events${selection(this.character, this.thread)}`, { headers: this.#headers() });
-    for await (const line of lines((await checked(response, this.origin)).body)) yield frame(line);
+  async follow(): Promise<AsyncGenerator<ServerMessage>> {
+    const response = await checked(await reach(this.#fetch, `${this.base}/api/events${selection(this.character, this.thread)}`, { headers: this.#headers() }), this.origin);
+    return (async function* () {
+      for await (const line of lines(response.body)) yield frame(line);
+    })();
   }
 
   async #data(name: string, args: unknown, terminal: Terminal): Promise<unknown> {

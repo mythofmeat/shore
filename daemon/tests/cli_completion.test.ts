@@ -45,7 +45,7 @@ describe("registering with a shell", () => {
 
 describe("what is offered", () => {
   test("an empty word offers the commands, an argument's choices, and nothing hidden", async () => {
-    expect(await offered([], "")).toEqual(["completions", "sign-in", "devices"]);
+    expect(await offered([], "")).toEqual(["msg", "log", "completions", "sign-in", "devices"]);
     expect(await offered([], "d")).toEqual(["devices"]);
     expect(await offered(["completions"], "")).toEqual(["bash", "fish", "zsh"]);
     expect(await offered(["completions"], "z")).toEqual(["zsh"]);
@@ -243,5 +243,52 @@ describe("one lookup per completion", () => {
     const listing = { character: "ada", home: "main", current: "main", threads: [{ id: "main", label: "Home", created_at: "x", compaction: false, home: true, current: true }, { id: "story", label: null, created_at: "x", compaction: false, home: false, current: false }] };
     const { fetcher } = counting((url) => (url.includes("/api/hello") ? Response.json(hello) : new Response(`${JSON.stringify({ type: "command_output", name: "list_threads", data: listing })}\n`)));
     expect(await daemonLookup(captured(home()), fetcher)("threads", { given: new Map() })).toEqual([{ value: "main", help: "Home" }, { value: "story", help: undefined }]);
+  });
+
+  const conversing = (answers: Record<string, unknown>): ReturnType<typeof counting> => counting((url) => {
+    const hello = { server_name: "shore", server_version: "1", characters: [], selected_character: "ada", selected_thread: "main" };
+    const name = new URL(url).pathname.replace("/api/op/", "");
+    return url.includes("/api/hello") ? Response.json(hello) : new Response(`${JSON.stringify({ type: "command_output", name, data: answers[name] })}\n`);
+  });
+
+  test("messages are offered newest first by id, described by their role and first line", async () => {
+    const message = (id: number, role: string, content: string, blocks: unknown[] = []): Record<string, unknown> => ({ msg_id: `m_${String(id)}`, role, content, content_blocks: blocks, images: [], timestamp: "2026-11-23T10:00:00Z" });
+    const messages = [
+      message(1, "user", "first\nsecond"),
+      message(2, "assistant", "summary", [{ type: "thinking", thinking: "t", signature: "" }, { type: "text", text: `${"x".repeat(50)}\nmore` }]),
+      message(3, "system", "", [{ type: "thinking", thinking: "t", signature: "" }]),
+      ...Array.from({ length: 20 }, (_, index) => message(index + 4, "user", "n")),
+    ];
+    const { fetcher } = conversing({ log: { messages, cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, segment: null, previous_segment: null, next_segment: null } });
+    const offeredMessages = await daemonLookup(captured(home()), fetcher)("messages", { given: new Map() });
+    expect(offeredMessages).toHaveLength(20);
+    expect(offeredMessages[0]).toEqual({ value: "m_23", help: "user n" });
+    const { fetcher: few } = conversing({ log: { messages: messages.slice(0, 3), cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, segment: null, previous_segment: null, next_segment: null } });
+    expect(await daemonLookup(captured(home()), few)("messages", { given: new Map() })).toEqual([{ value: "m_3", help: "system " }, { value: "m_2", help: `assistant ${"x".repeat(48)}` }, { value: "m_1", help: "user first" }]);
+    expect(await offered(["msg", "edit"], "", ROOT, async (completes) => (completes === "messages" ? [{ value: "m_9" }] : []))).toEqual(["last", "-1", "-2", "-3", "m_9"]);
+  });
+
+  test("tags are those of a like for msg like, and of a dislike elsewhere", async () => {
+    const { fetcher, asked } = conversing({ marks: { like_tags: ["warm"], dislike_tags: ["flat", "long"], replies: [] } });
+    const lookup = daemonLookup(captured(home()), fetcher);
+    expect(await lookup("like-tags", { given: new Map() })).toEqual([{ value: "warm" }]);
+    expect(await lookup("dislike-tags", { given: new Map() })).toEqual([{ value: "flat" }, { value: "long" }]);
+    expect(asked).toEqual(["/api/hello", "/api/op/marks", "/api/op/marks"]);
+    const tagsOf = async (words: string[]): Promise<string[]> => await offered(words, "", ROOT, async (completes) => [{ value: completes }]);
+    expect([await tagsOf(["msg", "like", "--tag"]), await tagsOf(["msg", "dislike", "--tag"]), await tagsOf(["msg", "regen", "--tag"])]).toEqual([["like-tags"], ["dislike-tags"], ["dislike-tags"]]);
+  });
+
+  test("segments are offered newest first, described by their label or their turns", async () => {
+    const summary = (index: number, label: string | null, turns: number): Record<string, unknown> => ({ index, first_message_at: null, last_message_at: null, compacted_at: "x", turn_count: turns, excluded: false, label, note: null, memory_before: null, memory_after: null });
+    const { fetcher } = conversing({ segments: { character: "ada", thread: "main", count: 3, segments: [summary(1, null, 1), summary(3, "storm", 4), summary(2, null, 7)] } });
+    expect(await daemonLookup(captured(home()), fetcher)("segments", { given: new Map() })).toEqual([{ value: "3", help: "storm" }, { value: "2", help: "7 turns" }, { value: "1", help: "1 turn" }]);
+    const { fetcher: changed } = conversing({ segments: { character: "ada", found: [] } });
+    expect(await daemonLookup(captured(home()), changed)("segments", { given: new Map() })).toEqual([]);
+    expect(await offered(["log", "-s"], "", ROOT, async (completes) => [{ value: completes }])).toEqual(["segments"]);
+  });
+
+  test("an alternate is offered by its selectors", async () => {
+    expect(await offered(["msg", "alt"], "")).toEqual(["list", "prev", "next", "first", "last", "1", "2", "3"]);
+    expect(await offered(["msg", "alt"], "l")).toEqual(["list", "last"]);
   });
 });
