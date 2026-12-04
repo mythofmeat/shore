@@ -6,7 +6,6 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { resetBackupThrottle } from "../src/engine/backup.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import {
   MessageStore,
@@ -18,7 +17,6 @@ import { outcomeOf } from "./support/outcome.ts";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
-  resetBackupThrottle();
   await Promise.all(cleanups.splice(0).map(async (cleanup) => await cleanup()));
 });
 
