@@ -137,8 +137,31 @@ jobs:
       - uses: ./.github/actions/daemon
         with:
           patch: "true"
+      - uses: actions/cache/restore@v6
+        with:
+          path: coverage-map.json
+          key: mutation-coverage-map-${{ github.event.pull_request.base.sha }}
+          restore-keys: mutation-coverage-map-
       - name: every mutant on a changed daemon line fails a test
-        run: bun run mutate --diff=HEAD^1 --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=4 --isolation
+        run: bun run mutate --diff=HEAD^1 --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=4 --isolation --map=../coverage-map.json
+
+  coverage-map:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/daemon
+        with:
+          patch: "true"
+      - run: bun run mutate --write-map=../coverage-map.json --workers=4
+      - uses: actions/cache/save@v6
+        with:
+          path: coverage-map.json
+          key: mutation-coverage-map-${{ github.sha }}
 
   daemon:
     if: always()
