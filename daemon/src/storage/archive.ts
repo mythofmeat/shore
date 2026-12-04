@@ -159,8 +159,6 @@ export function removeStoredCharacter(path: string, character: string): void {
       }
       db.run(`DELETE FROM history_blobs WHERE hash NOT IN
         (SELECT blocks_hash FROM history_messages UNION SELECT blocks_hash FROM history_alternatives)`);
-      db.query("DELETE FROM call_attempts WHERE character = ?1").run(character);
-      db.query("DELETE FROM calls WHERE character = ?1").run(character);
       for (const table of SCOPED_TABLES) db.query(`DELETE FROM ${table} WHERE character = ?1`).run(character);
     })();
   } finally { db.close(); }
