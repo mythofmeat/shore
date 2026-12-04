@@ -10,7 +10,7 @@ configure | abort-upgrade | abort-deconfigure | abort-remove)
 			--shell /usr/sbin/nologin --comment "shore daemon" shore
 	fi
 	if command -v systemd-tmpfiles >/dev/null; then
-		systemd-tmpfiles --create shore-daemon.conf || true
+		systemd-tmpfiles --create shore.conf || true
 	fi
 	deb-systemd-helper unmask "$unit" >/dev/null || true
 	if deb-systemd-helper --quiet was-enabled "$unit"; then

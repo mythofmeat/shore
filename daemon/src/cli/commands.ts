@@ -45,6 +45,18 @@ export const ROOT: CommandSpec = {
     TRACE,
     DEBUG,
     {
+      name: "daemon",
+      about: "Run the daemon in the foreground, as its systemd service and Docker image do",
+      more: "Its folders come from SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR and SHORE_WORKSPACE_DIR. Whatever runs it starts and stops it: systemctl, docker compose, or Ctrl-C here.",
+      options: [
+        { long: "config", value: "FILE", help: "The config.toml to read instead of the one in the config folder" },
+        { long: "addr", value: "ADDR", help: "The address to listen on, such as 127.0.0.1:7340, instead of the config's", env: "SHORE_WEB_ADDR" },
+      ],
+      run: async () => {
+        throw new Error("daemon must come first, before any other option: shore daemon [OPTIONS]");
+      },
+    },
+    {
       name: "completions",
       about: "Generate shell completions",
       args: [{ name: "SHELL", help: "Shell to generate completions for", choices: SHELLS }],

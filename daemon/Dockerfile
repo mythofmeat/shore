@@ -83,8 +83,8 @@ RUN ln -sf /usr/local/bin/bun /usr/local/bin/bunx \
 
 ###################
 
-COPY --from=daemon-builder /build/daemon/dist/shore-daemon /build/daemon/dist/shore-claude /opt/shore/
-RUN ln -s /opt/shore/shore-daemon /usr/local/bin/shore
+COPY --from=daemon-builder /build/daemon/dist/shore /build/daemon/dist/shore-claude /opt/shore/
+RUN ln -s /opt/shore/shore /usr/local/bin/shore
 COPY daemon/src/tools/patch/LICENSE /usr/local/share/licenses/shore/codex-apply-patch.LICENSE
 COPY daemon/src/tools/patch/NOTICE /usr/local/share/licenses/shore/codex-apply-patch.NOTICE
 COPY --from=daemon-builder /build/daemon/dist/claude-code.LICENSE.md /usr/local/share/licenses/shore/
@@ -122,4 +122,4 @@ EXPOSE 7340
 ENTRYPOINT ["/usr/bin/tini", "-s", "--", \
     "setpriv", "--reuid=shore", "--regid=shore", "--init-groups", \
     "--inh-caps=-all,+setuid,+setgid,+kill", "--ambient-caps=-all,+setuid,+setgid,+kill", "--"]
-CMD ["/opt/shore/shore-daemon"]
+CMD ["/opt/shore/shore", "daemon"]

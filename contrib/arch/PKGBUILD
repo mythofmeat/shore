@@ -1,7 +1,7 @@
 # Maintainer: eshen <mythofmeat>
 
 pkgbase=shore
-pkgname=('shore-cli' 'shore-desktop')
+pkgname=('shore' 'shore-desktop')
 pkgver=4.75.2
 pkgrel=1
 pkgdesc="Persistent AI character engine"
@@ -24,11 +24,31 @@ build() {
     bun run build
 }
 
-package_shore-cli() {
-    pkgdesc="Persistent AI character engine — command-line client"
-    depends=('gcc-libs' 'glibc' 'icu')
+package_shore() {
+    pkgdesc="Persistent AI character engine — the shore command, both the CLI and the daemon"
+    depends=('gcc-libs' 'glibc' 'icu' 'git' 'util-linux')
+    optdepends=('rust: cargo for the characters'
+        'curl: for the characters'
+        'ffmpeg: for the characters'
+        'file: for the characters'
+        'git-lfs: for the characters'
+        'jq: for the characters'
+        'openssh: for the characters'
+        'procps-ng: for the characters'
+        'python: for the characters'
+        'python-pip: for the characters'
+        'ripgrep: for the characters')
+    provides=('shore-cli')
+    conflicts=('shore-cli')
+    replaces=('shore-cli')
 
     cd "$srcdir/$pkgbase/" || exit
+    install -Dm644 "./contrib/systemd/shore-daemon.service" \
+        "$pkgdir/usr/lib/systemd/system/shore-daemon.service"
+    install -Dm644 "./contrib/systemd/shore.sysusers" \
+        "$pkgdir/usr/lib/sysusers.d/shore.conf"
+    install -Dm644 "./contrib/systemd/shore.tmpfiles" \
+        "$pkgdir/usr/lib/tmpfiles.d/shore.conf"
     install -Dm644 "./LICENSE-MIT" \
         "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
     install -Dm644 "./LICENSE-APACHE-2.0" \
