@@ -60,45 +60,8 @@ jobs:
           path: ${{ runner.temp }}/mutation.txt
           if-no-files-found: ignore
 
-  mutate-client:
-    needs: changed
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.changed.outputs.commits != '0') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-    defaults:
-      run:
-        working-directory: client
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: daemon/.bun-version
-      - run: rustup update stable --no-self-update
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: client
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-mutants@27.1.0
-      - env:
-          FILES: ${{ inputs.files }}
-        run: |
-          set -o pipefail
-          read -ra files <<< "$FILES"
-          bun ../daemon/scripts/mutate_client.ts --shard=${{ matrix.shard }}/12 --workers=2 --survivors "${files[@]}" | tee "$RUNNER_TEMP/mutation.txt"
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: mutation-client-${{ matrix.shard }}
-          path: ${{ runner.temp }}/mutation.txt
-          if-no-files-found: ignore
-
   report:
-    needs: [changed, mutate-daemon, mutate-client]
+    needs: [changed, mutate-daemon]
     if: ${{ !cancelled() && github.event_name == 'schedule' && needs.changed.outputs.commits != '0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -113,19 +76,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DAEMON: ${{ needs.mutate-daemon.result }}
-          CLIENT: ${{ needs.mutate-client.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="The nightly mutation pass fails on main"
           open=$(gh issue list --state open --limit 200 --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
-          if [ "$DAEMON" = success ] && [ "$CLIENT" = success ]; then
+          if [ "$DAEMON" = success ]; then
             if [ -n "$open" ]; then
               gh issue close "$open" --comment "The mutation pass on $GITHUB_SHA passes: $RUN"
             fi
             exit 0
           fi
           {
-            echo "The mutation pass on $GITHUB_SHA failed (daemon shards: $DAEMON, client shards: $CLIENT): $RUN"
+            echo "The mutation pass on $GITHUB_SHA failed (daemon shards: $DAEMON): $RUN"
             echo
             echo "Every file below its floor with what survived in it, then every problem:"
             echo
@@ -136,10 +98,8 @@ jobs:
               /^(ok |[0-9]+\/[0-9]+ mutants caught)/ { keep = 0; next }
               keep && /^    / { print }
             ' | head -c 60000
-            for part in daemon:16 client:12; do
-              for shard in $(seq 1 "${part#*:}"); do
-                [ -s "reports/mutation-${part%:*}-$shard/mutation.txt" ] || echo "problem: ${part%:*} shard $shard/${part#*:} sent no report (it timed out, was cancelled or broke before writing one), so its files are missing above"
-              done
+            for shard in $(seq 1 16); do
+              [ -s "reports/mutation-daemon-$shard/mutation.txt" ] || echo "problem: daemon shard $shard/16 sent no report (it timed out, was cancelled or broke before writing one), so its files are missing above"
             done
             echo '```'
           } > body.md

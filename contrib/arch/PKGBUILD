@@ -9,17 +9,16 @@ arch=('x86_64')
 url="https://github.com/mythofmeat/shore"
 source=("$pkgbase"::git+https://github.com/mythofmeat/"$pkgbase".git#tag=v$pkgver)
 license=('MIT' 'Apache-2.0')
-makedepends=('rust' 'git' 'sccache' 'bun')
-options=('!lto' '!debug' 'strip')
+makedepends=('git' 'bun')
+options=('!lto' '!debug' '!strip')
 sha256sums=('SKIP')
 
 _electron=electron44
 
-export RUSTC_WRAPPER="sccache"
-
 build() {
-    cd "$srcdir/$pkgbase/client" || exit
-    cargo build --release --bin shore
+    cd "$srcdir/$pkgbase/daemon" || exit
+    bun install --frozen-lockfile
+    bun run build:shore
 
     cd "$srcdir/$pkgbase/desktop" || exit
     bun run build
@@ -27,15 +26,19 @@ build() {
 
 package_shore-cli() {
     pkgdesc="Persistent AI character engine — command-line client"
-    depends=('gcc-libs' 'glibc')
+    depends=('gcc-libs' 'glibc' 'icu')
 
     cd "$srcdir/$pkgbase/" || exit
     install -Dm644 "./LICENSE-MIT" \
         "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
     install -Dm644 "./LICENSE-APACHE-2.0" \
         "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE-2.0"
+    install -Dm644 "./daemon/src/tools/patch/LICENSE" \
+        "$pkgdir/usr/share/licenses/$pkgname/codex-apply-patch.LICENSE"
+    install -Dm644 "./daemon/src/tools/patch/NOTICE" \
+        "$pkgdir/usr/share/licenses/$pkgname/codex-apply-patch.NOTICE"
 
-    cd "./client/target/release" || exit
+    cd "./daemon/dist" || exit
     install -Dm755 "./shore" "$pkgdir/usr/bin/shore"
 
     install -dm755 "$pkgdir/usr/share/fish/vendor_completions.d"

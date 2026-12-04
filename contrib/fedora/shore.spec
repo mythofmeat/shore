@@ -13,7 +13,6 @@ License:        MIT OR Apache-2.0
 URL:            https://github.com/mythofmeat/shore
 Source0:        %{name}-%{version}.tar.gz
 
-BuildRequires:  gcc
 BuildRequires:  unzip
 
 %description
@@ -38,21 +37,21 @@ A desktop window for the shore daemon's browser client, with its own Electron.
 %autosetup
 
 %build
-unset RUSTFLAGS
-cd client
-cargo build --release --locked --bin shore
+cd daemon
+bun install --frozen-lockfile
+bun run build:shore
 cd ../desktop
 bun install --frozen-lockfile
 bun run app:linux
 
 %install
-install -Dm755 client/target/release/shore %{buildroot}%{_bindir}/shore
+install -Dm755 daemon/dist/shore %{buildroot}%{_bindir}/shore
 install -dm755 %{buildroot}%{_datadir}/fish/vendor_completions.d
 install -dm755 %{buildroot}%{_datadir}/bash-completion/completions
 install -dm755 %{buildroot}%{_datadir}/zsh/site-functions
-client/target/release/shore completions fish >%{buildroot}%{_datadir}/fish/vendor_completions.d/shore.fish
-client/target/release/shore completions bash >%{buildroot}%{_datadir}/bash-completion/completions/shore
-client/target/release/shore completions zsh >%{buildroot}%{_datadir}/zsh/site-functions/_shore
+daemon/dist/shore completions fish >%{buildroot}%{_datadir}/fish/vendor_completions.d/shore.fish
+daemon/dist/shore completions bash >%{buildroot}%{_datadir}/bash-completion/completions/shore
+daemon/dist/shore completions zsh >%{buildroot}%{_datadir}/zsh/site-functions/_shore
 
 install -dm755 %{buildroot}%{_libdir}
 cp -r --no-preserve=ownership out/desktop/shore-desktop-linux-* %{buildroot}%{_libdir}/shore-desktop
@@ -64,7 +63,7 @@ install -Dm644 desktop/assets/shore.svg %{buildroot}%{_datadir}/icons/hicolor/sc
 install -Dm644 desktop/assets/shore.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/shore-desktop.png
 
 %files -n shore-cli
-%license LICENSE-MIT LICENSE-APACHE-2.0
+%license LICENSE-MIT LICENSE-APACHE-2.0 daemon/src/tools/patch/NOTICE
 %{_bindir}/shore
 %{_datadir}/fish/vendor_completions.d/shore.fish
 %{_datadir}/bash-completion/completions/shore
