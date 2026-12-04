@@ -1,8 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 
-import type { ModelListing } from "../../src/protocol/ModelListing.ts";
-import type { ModelSummary } from "../../src/protocol/ModelSummary.ts";
-import type { ThreadView } from "../../src/protocol/ThreadView.ts";
+import type { ModelListing, ModelSummary, ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import type { ModelTarget } from "../../src/browser/chat/models.tsx";
 import { configAt } from "../../src/browser/settings_forms.ts";

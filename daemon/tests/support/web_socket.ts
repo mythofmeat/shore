@@ -1,5 +1,5 @@
 import type { ServerWebSocket } from "bun";
-import type { ServerMessage } from "../../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../../src/protocol/server.ts";
 import type { WebSocketState } from "../../src/web/socket.ts";
 
 export const BROWSER_HELLO = { type: "hello", client_type: "web", client_name: "test-tab", capabilities: [], character: "ada", thread: "main" };

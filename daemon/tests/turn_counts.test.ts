@@ -11,7 +11,7 @@ import { ProviderRegistry } from "../src/config/providers.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { runCompaction, runCompactionPass } from "../src/memory/compaction/run.ts";
-import type { SegmentsListing } from "../src/protocol/SegmentsListing.ts";
+import type { SegmentsListing } from "../src/protocol/operations.ts";
 import { testTmp } from "./support/tmp.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 

@@ -1,4 +1,4 @@
-import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
+import type { OperationDescriptor } from "../protocol/operations.ts";
 
 export function operationPolicy(operation: OperationDescriptor, input: Readonly<Record<string, unknown>>): Pick<OperationDescriptor, "effects" | "confirmation"> {
   const match = operation.policies?.find(({ condition }) => condition.kind === "absent"

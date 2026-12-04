@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ClaudePlanLimitsReport } from "../../protocol/ClaudePlanLimitsReport.ts";
-import type { UsageBudget } from "../../protocol/UsageBudget.ts";
+import type { ClaudePlanLimitsReport, UsageBudget } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { focusedBudget, levelWarning, PLAN_WINDOWS, showPlanLimit, showUsage } from "../budget_display.ts";
 import { configAt } from "../settings_forms.ts";

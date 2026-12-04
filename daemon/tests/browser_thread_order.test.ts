@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ConfigSchemaEntry } from "../src/protocol/ConfigSchemaEntry.ts";
-import type { ThreadView } from "../src/protocol/ThreadView.ts";
+import type { ConfigSchemaEntry, ThreadView } from "../src/protocol/operations.ts";
 import { ARCHIVED_GROUP, moveInThreads, readOnlyThread, sortThreads, threadSections, threadsOnScreen } from "../src/browser/sidebar/order.ts";
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 

@@ -1,9 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ModelInfoResult } from "../../protocol/ModelInfoResult.ts";
-import type { ModelSettingsDetail } from "../../protocol/ModelSettingsDetail.ts";
-import type { ModelSettingSchemaEntry } from "../../protocol/ModelSettingSchemaEntry.ts";
-import type { ModelPreferenceScope } from "../../protocol/ModelPreferenceScope.ts";
-import type { BackgroundModelTarget } from "../../protocol/BackgroundModelTarget.ts";
+import type { BackgroundModelTarget, ModelInfoResult, ModelPreferenceScope, ModelSettingSchemaEntry, ModelSettingsDetail } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { modelSettingControl } from "../model_forms.ts";
 import { IconButton, Spinner } from "../ui/controls.tsx";

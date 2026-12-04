@@ -7,8 +7,7 @@ import type {
 import { invalidRequest, internalError } from "./errors.ts";
 import { decodeBody } from "./decode_body.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { CallDetail } from "../protocol/CallDetail.ts";
-import type { HttpExchange } from "../protocol/HttpExchange.ts";
+import type { CallDetail, HttpExchange } from "../protocol/operations.ts";
 
 type Args = OperationInput<"call_log">;
 

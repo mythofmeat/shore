@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { AbortError } from "./llm/abort.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent } from "./llm/types.ts";
 import { shoreLog } from "./log.ts";
-import type { HaltState } from "./protocol/HaltState.ts";
+import type { HaltState } from "./protocol/operations.ts";
 import { deleteDocument, readDocument, writeDocument } from "./storage/documents.ts";
 
 export const HALT_STATE = "halt.json";

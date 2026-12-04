@@ -37,7 +37,7 @@ import { mcpBearerToken, type McpServerConfig } from "./config/app.ts";
 import type { LoadedConfig } from "./config/loader.ts";
 import type { HistoryListener } from "./engine/conversation.ts";
 import type { Message } from "./engine/types.ts";
-import type { ServerMessage } from "./protocol/ServerMessage.ts";
+import type { ServerMessage } from "./protocol/server.ts";
 import type { SubagentTurn } from "./handler/generation.ts";
 import { startSealedThread } from "./handler/sealed_thread.ts";
 import { startCharacterThread } from "./handler/start_thread.ts";

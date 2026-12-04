@@ -1,7 +1,7 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import type { CredentialStanding } from "../protocol/CredentialStanding.ts";
+import type { CredentialStanding } from "../protocol/operations.ts";
 import { makeProviderCacheFolderSync, providerCacheDir } from "../storage/provider_cache.ts";
 import type { CredentialFailureKind } from "./credentials.ts";
 import { shoreLog } from "../log.ts";

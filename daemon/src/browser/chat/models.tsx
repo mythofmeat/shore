@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { BackgroundModelTarget } from "../../protocol/BackgroundModelTarget.ts";
-import type { ModelListing } from "../../protocol/ModelListing.ts";
-import type { ModelSummary } from "../../protocol/ModelSummary.ts";
+import type { BackgroundModelTarget, ModelListing, ModelSummary } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog, IconButton, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";

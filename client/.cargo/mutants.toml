@@ -1,2 +1,1 @@
-additional_cargo_test_args = ["--", "--skip", "export"]
 test_workspace = true

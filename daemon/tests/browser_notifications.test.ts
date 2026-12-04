@@ -4,7 +4,7 @@ import type { ConnectionUpdate } from "../src/browser/connection.ts";
 import { NOTIFY_KEY, Notifier, notificationBody, type NotificationApi } from "../src/browser/notifications.ts";
 
 const LIMIT = 200;
-import type { ImageRef } from "../src/protocol/ImageRef.ts";
+import type { ImageRef } from "../src/protocol/types.ts";
 
 interface Shown { title: string; options: { body: string; tag: string; renotify: boolean; icon?: string; image?: string }; closed: number; onclick: (() => void) | null; close(): void }
 

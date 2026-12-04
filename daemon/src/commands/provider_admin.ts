@@ -38,11 +38,8 @@ import {
   cancelLoginSignIn, finishLoginSignIn, limitLogin, loginStanding, pinLogin, refuseOtherLoginProvider, removeLogin, startLoginSignIn, testLogin, updateLogin,
   type LoginChange, type LoginTarget,
 } from "./provider_logins.ts";
-import type { CredentialKind } from "../protocol/CredentialKind.ts";
-import type { CredentialStanding } from "../protocol/CredentialStanding.ts";
-import type { CredentialStatus } from "../protocol/CredentialStatus.ts";
+import type { CredentialKind, CredentialStanding, CredentialStatus, ProviderStatus } from "../protocol/operations.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { ProviderStatus } from "../protocol/ProviderStatus.ts";
 
 export interface ProviderAdminContext {
   config: ConfigContext;

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { PresenceArgs } from "../../protocol/PresenceArgs.ts";
-import type { PresenceResult } from "../../protocol/PresenceResult.ts";
+import type { PresenceArgs, PresenceResult } from "../../protocol/operations.ts";
 import { IconButton } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 

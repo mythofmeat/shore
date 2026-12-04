@@ -1,4 +1,4 @@
-import type { CharacterAvatar } from "../../protocol/CharacterAvatar.ts";
+import type { CharacterAvatar } from "../../protocol/types.ts";
 import { Icon } from "./icons.tsx";
 
 const AVATAR_TONES = 6;

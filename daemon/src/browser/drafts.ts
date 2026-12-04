@@ -1,4 +1,4 @@
-import type { ImageUpload } from "../protocol/ImageUpload.ts";
+import type { ImageUpload } from "../protocol/client.ts";
 import { randomUUID } from "./platform.ts";
 import { restoredDraft } from "./request_forms.ts";
 

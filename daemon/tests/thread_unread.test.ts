@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { createThread, markThreadRead } from "../src/engine/threads.ts";
 import { ThreadUnreadTracker } from "../src/handler/thread_unread.ts";
 import type { Message } from "../src/engine/types.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { testTmp } from "./support/tmp.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";

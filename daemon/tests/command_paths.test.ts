@@ -9,7 +9,7 @@ import { Diagnostics } from "../src/diagnostics.ts";
 import { dispatchCommand, sessionEmitter } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import type { ShoreRuntime } from "../src/runtime.ts";
 import { DEFAULT_HANDSHAKE, type HandshakeProvider } from "../src/swp/handshake.ts";
 import { SessionRouter, type SessionMeta } from "../src/swp/session.ts";

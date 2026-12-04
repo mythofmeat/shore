@@ -2,8 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { IDBFactory } from "fake-indexeddb";
 
 import type { BrowserConnection, ConnectionUpdate } from "../../src/browser/connection.ts";
-import type { WebRequestInfo } from "../../src/protocol/WebRequestInfo.ts";
-import type { WebRequestList } from "../../src/protocol/WebRequestList.ts";
+import type { WebRequestInfo, WebRequestList } from "../../src/protocol/web.ts";
 import { useDom } from "./dom.ts";
 
 useDom();

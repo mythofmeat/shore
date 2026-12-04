@@ -9,7 +9,7 @@ import type { PlanLimitWarningEvent } from "../src/ledger/plan_limits.ts";
 import type { StreamResult } from "../src/llm/stream.ts";
 import { shoreLog } from "../src/log.ts";
 import type { NotificationService } from "../src/notifications.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { transparentPng } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";

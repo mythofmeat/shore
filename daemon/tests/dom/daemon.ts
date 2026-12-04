@@ -1,7 +1,7 @@
 import { IDBFactory } from "fake-indexeddb";
 
 import type { BrowserConnection } from "../../src/browser/connection.ts";
-import type { WebRequestInfo } from "../../src/protocol/WebRequestInfo.ts";
+import type { WebRequestInfo } from "../../src/protocol/web.ts";
 
 export interface SocketEvent { data?: unknown; code?: number; reason?: string }
 export type Answer = (request: Record<string, unknown>) => unknown;

@@ -11,7 +11,7 @@ import { GEMINI_THINKING_MODES } from "../llm/types.ts";
 import { compareByCodePoint } from "../util/sort.ts";
 
 import { isSecretConfigPath } from "./serialize.ts";
-import type { ConfigSchemaEntry } from "../protocol/ConfigSchemaEntry.ts";
+import type { ConfigSchemaEntry } from "../protocol/operations.ts";
 import { TEXT_SPECS } from "../texts/registry.ts";
 
 export type SchemaEntry = ConfigSchemaEntry & {

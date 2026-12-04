@@ -81,7 +81,7 @@ export function toSpec(
 export type Sleep = (ms: number) => Promise<void>;
 export type RecoveryWait = (ms: number, signal: AbortSignal) => Promise<void>;
 
-type McpServerState = import("../protocol/McpConnectionState.ts").McpConnectionState;
+type McpServerState = import("../protocol/operations.ts").McpConnectionState;
 
 export interface McpServerStatus {
   name: string;

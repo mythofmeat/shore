@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MarkKind } from "../../protocol/MarkKind.ts";
+import type { MarkKind } from "../../protocol/operations.ts";
 import { errorText, replyMarks, workspace } from "../app/state.ts";
 import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";

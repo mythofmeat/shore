@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
-import type { ContentBlock } from "../src/protocol/ContentBlock.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
+import type { ContentBlock } from "../src/protocol/types.ts";
 import { contentForClient, MULTIMODAL_TOOL_RESULTS } from "../src/swp/content_projection.ts";
 
 const picture: ContentBlock = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } };

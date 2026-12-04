@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { OperationInput } from "../src/operations/types.ts";
-import type { AttemptMarks } from "../src/protocol/AttemptMarks.ts";
+import type { AttemptMarks } from "../src/protocol/operations.ts";
 import { replyKey, ReplyMarkStore, shownAttempt, wholeMark, type MarkRun } from "../src/browser/chat/reply_marks.ts";
 
 const AT = "2026-11-12T10:00:00.000Z";

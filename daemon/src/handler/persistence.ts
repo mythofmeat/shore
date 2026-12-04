@@ -1,6 +1,6 @@
 import { shoreLog } from "../log.ts";
 
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import type { ContentBlock, Message, MessageOrigin, Role } from "../engine/types.ts";
 import { pictureText } from "../engine/embeds.ts";
 import { deriveContentFromBlocks, MessageStore } from "../engine/message_store.ts";

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { Texts } from "../src/texts/texts.ts";
 import type { ToolContext } from "../src/tools/dispatch.ts";
 import { runToolUse, type ToolExecution } from "../src/tools/execute.ts";

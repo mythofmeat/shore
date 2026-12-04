@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { getEventListeners } from "node:events";
 
-import type { ClientMessage } from "../src/protocol/ClientMessage.ts";
-import type { HistoryDelta } from "../src/protocol/HistoryDelta.ts";
-import type { ImageRef } from "../src/protocol/ImageRef.ts";
-import type { Message } from "../src/protocol/Message.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ClientMessage } from "../src/protocol/client.ts";
+import type { HistoryDelta, ServerMessage } from "../src/protocol/server.ts";
+import type { ImageRef, Message } from "../src/protocol/types.ts";
 import { Broadcast } from "../src/swp/broadcast.ts";
 import { DEFAULT_HANDSHAKE, type HistorySnapshot } from "../src/swp/handshake.ts";
 import { Server, type LocalClientOptions, type LocalPeer } from "../src/swp/server.ts";

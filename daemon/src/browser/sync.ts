@@ -1,4 +1,4 @@
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 
 export type SyncDecision = "deliver" | "drop_stale" | "resync";
 

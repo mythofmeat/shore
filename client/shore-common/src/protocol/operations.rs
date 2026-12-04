@@ -1,4 +1,3 @@
-use schemars::{JsonSchema, Schema, generate::SchemaSettings};
 use serde::{Deserialize, Serialize};
 
 use super::client_msg::Command;
@@ -35,24 +34,9 @@ impl<'de, const SUCCESS: bool> Deserialize<'de> for ProviderRefreshFlag<SUCCESS>
     }
 }
 
-impl<const SUCCESS: bool> JsonSchema for ProviderRefreshFlag<SUCCESS> {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        if SUCCESS {
-            "ProviderRefreshSucceeded".into()
-        } else {
-            "ProviderRefreshFailed".into()
-        }
-    }
-
-    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> Schema {
-        schemars::json_schema!({ "type": "boolean", "const": SUCCESS })
-    }
-}
-
 macro_rules! wire_types {
     ($($item:item)*) => {$ (
-        #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ts_rs::TS)]
-        #[ts(export, export_to = "../../../daemon/src/protocol/")]
+        #[derive(Serialize, Deserialize, Debug, Clone)]
         $item
     )*};
 }
@@ -73,16 +57,6 @@ impl<'de, const VERSION: u32> Deserialize<'de> for PayloadVersion<VERSION> {
         } else {
             Err(serde::de::Error::custom("unsupported payload version"))
         }
-    }
-}
-
-impl<const VERSION: u32> JsonSchema for PayloadVersion<VERSION> {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        format!("PayloadVersion{VERSION}").into()
-    }
-
-    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> Schema {
-        schemars::json_schema!({ "type": "integer", "const": VERSION })
     }
 }
 
@@ -107,16 +81,12 @@ wire_types! {
     pub struct OperationField {
         pub label: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub hint: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub choices: Option<OperationChoices>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub multiline: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub secret: Option<bool>,
     }
 
@@ -144,15 +114,11 @@ wire_types! {
         pub effects: Vec<OperationEffect>,
         pub confirmation: OperationConfirmation,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub policies: Option<Vec<OperationPolicy>>,
         pub fields: std::collections::BTreeMap<String, OperationField>,
-        #[ts(type = "unknown")]
         pub input: serde_json::Value,
-        #[ts(type = "unknown")]
         pub output: serde_json::Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub available: Option<bool>,
     }
 
@@ -175,10 +141,8 @@ wire_types! {
         pub key: String,
         pub kind: ConfigKind,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub item_kind: Option<ConfigKind>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub width: Option<ConfigWidth>,
         pub r#type: String,
         pub settable: bool,
@@ -187,13 +151,10 @@ wire_types! {
         pub secret: bool,
         pub values: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub source: Option<ConfigSource>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub key_source: Option<ConfigSource>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub description: Option<String>,
     }
 
@@ -201,8 +162,6 @@ wire_types! {
     pub struct ExportCharacterArgs {
         pub character: String,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "String")]
-        #[ts(optional)]
         pub output: Option<String>,
     }
 
@@ -216,8 +175,6 @@ wire_types! {
         pub character: String,
         pub confirm: String,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "String")]
-        #[ts(optional)]
         pub archive: Option<String>,
     }
 
@@ -229,18 +186,14 @@ wire_types! {
         pub call_diagnostics: String,
         pub external_memory: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub transfer: Option<String>,
     }
 
     #[serde(deny_unknown_fields)]
     pub struct ExportBackupArgs {
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "String")]
-        #[ts(optional)]
         pub base: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub include_secrets: Option<bool>,
     }
 
@@ -258,7 +211,6 @@ wire_types! {
         #[serde(default)]
         pub blocks_sent: usize,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub secrets_left_out: Option<bool>,
     }
 
@@ -273,7 +225,6 @@ wire_types! {
         pub restored: Vec<String>,
         pub kept: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub secrets_left_out: Option<bool>,
     }
 
@@ -317,25 +268,18 @@ wire_types! {
     #[derive(Default)]
     pub struct UsageArgs {
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub last: Option<Option<String>>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub character: Option<Option<String>>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub provider: Option<Option<String>>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub api_key: Option<Option<String>>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub model: Option<Option<String>>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub call_type: Option<Option<String>>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub group_by: Option<Option<UsageDimension>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub budget: Option<bool>,
@@ -467,39 +411,23 @@ wire_types! {
         pub compaction_allowed_over_budget: bool,
         pub filters: UsageBudgetFilters,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "UsagePace")]
-        #[ts(optional)]
         pub pace: Option<UsagePace>,
     }
 
     pub struct RateLimitSnapshot {
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "f64")]
-        #[ts(optional)]
         pub requests_remaining: Option<f64>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "f64")]
-        #[ts(optional)]
         pub requests_limit: Option<f64>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "f64")]
-        #[ts(optional)]
         pub input_tokens_remaining: Option<f64>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "f64")]
-        #[ts(optional)]
         pub input_tokens_limit: Option<f64>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "f64")]
-        #[ts(optional)]
         pub output_tokens_remaining: Option<f64>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "f64")]
-        #[ts(optional)]
         pub output_tokens_limit: Option<f64>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "String")]
-        #[ts(optional)]
         pub resets_at: Option<String>,
     }
 
@@ -520,26 +448,19 @@ wire_types! {
 
     pub struct NanoGptRouting {
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "String")]
-        #[ts(optional)]
         #[serde(rename = "recommendedMode")]
         pub recommended_mode: Option<String>,
     }
 
     pub struct NanoGptSubscriptionState {
-        #[ts(type = "1")]
         pub version: PayloadVersion<1>,
         pub fetched_at: String,
         pub active: bool,
         pub state: NanoGptAccountState,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "NanoGptWeeklyInputTokens")]
-        #[ts(optional)]
         #[serde(rename = "weeklyInputTokens")]
         pub weekly_input_tokens: Option<NanoGptWeeklyInputTokens>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "NanoGptRouting")]
-        #[ts(optional)]
         pub routing: Option<NanoGptRouting>,
     }
 
@@ -577,8 +498,6 @@ wire_types! {
         pub subscription_type: Option<String>,
         pub windows: Vec<ClaudeAccountWindow>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "String")]
-        #[ts(optional)]
         pub login_command: Option<String>,
     }
 
@@ -588,8 +507,6 @@ wire_types! {
         pub subscription_type: Option<String>,
         pub windows: Vec<ClaudePlanLimit>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "String")]
-        #[ts(optional)]
         pub account: Option<String>,
         #[serde(default)]
         pub accounts: Vec<ClaudeAccountReport>,
@@ -598,8 +515,6 @@ wire_types! {
     pub struct UsageSummaryReport {
         pub period: String,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "String")]
-        #[ts(optional)]
         pub period_since: Option<String>,
         pub timezone: String,
         pub summary: Vec<UsageSummaryRow>,
@@ -621,8 +536,6 @@ wire_types! {
         pub dimension: UsageDimension,
         pub period: String,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "String")]
-        #[ts(optional)]
         pub period_since: Option<String>,
         pub summary: Vec<GroupedUsageRow>,
     }
@@ -632,8 +545,6 @@ wire_types! {
         pub budgets: Vec<UsageBudget>,
         pub call_attempts: UsageCallAttempts,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[schemars(with = "ClaudePlanLimitsReport")]
-        #[ts(optional)]
         pub claude_plan_limits: Option<ClaudePlanLimitsReport>,
     }
 
@@ -658,15 +569,10 @@ wire_types! {
     #[serde(deny_unknown_fields)]
     #[derive(Default)]
     pub struct RunToolArgs {
-        #[schemars(length(min = 1))]
         pub tool: String,
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_present")]
-        #[schemars(with = "std::collections::BTreeMap<String, serde_json::Value>")]
-        #[ts(optional, type = "{ [key: string]: unknown }")]
         pub input: Option<std::collections::BTreeMap<String, serde_json::Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_present")]
-        #[schemars(with = "std::collections::BTreeMap<String, String>")]
-        #[ts(optional)]
         pub pairs: Option<std::collections::BTreeMap<String, String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub raw: Option<bool>,
@@ -686,7 +592,6 @@ wire_types! {
         pub kind: ToolKind,
         pub enabled: bool,
         pub description: String,
-        #[ts(type = "{ [key: string]: unknown }")]
         pub input_schema: std::collections::BTreeMap<String, serde_json::Value>,
     }
 
@@ -704,11 +609,9 @@ wire_types! {
         pub character: String,
         pub kind: ToolKind,
         pub enabled: bool,
-        #[ts(type = "{ [key: string]: unknown }")]
         pub input: std::collections::BTreeMap<String, serde_json::Value>,
         pub ok: bool,
         pub rejected: bool,
-        #[schemars(range(min = 0.0))]
         pub duration_ms: f64,
         pub output: String,
         pub truncated: bool,
@@ -717,7 +620,6 @@ wire_types! {
         pub raw: Option<String>,
         pub calls: Vec<NestedToolCall>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[ts(as = "Option<Vec<ImageRef>>", optional)]
         pub images: Vec<ImageRef>,
     }
 
@@ -730,8 +632,6 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub dry_run: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
-        #[schemars(range(max = 9007199254740991_u64))]
         pub keep_turns: Option<u64>,
     }
 
@@ -747,11 +647,8 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub action: Option<SegmentAction>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
-        #[schemars(range(max = 9007199254740991_u64))]
         pub index: Option<u64>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub value: Option<Option<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub msg_ids: Option<Vec<String>>,
@@ -766,7 +663,6 @@ wire_types! {
     }
 
     pub struct SegmentSummary {
-        #[ts(type = "number")]
         pub index: u64,
         #[serde(deserialize_with = "deserialize_nullable")]
         pub first_message_at: Option<String>,
@@ -805,14 +701,12 @@ wire_types! {
         pub action: SegmentMutation,
         pub segment: SegmentSummary,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub skipped: Option<bool>,
     }
 
     pub struct MessageCopy {
         pub thread: String,
         #[serde(deserialize_with = "deserialize_nullable")]
-        #[ts(type = "number | null")]
         pub segment: Option<u64>,
         pub excluded: bool,
     }
@@ -849,7 +743,6 @@ wire_types! {
         #[serde(deserialize_with = "deserialize_nullable")]
         pub thread: Option<String>,
         pub started_at: String,
-        #[ts(type = "number")]
         pub running_secs: u64,
     }
 
@@ -875,8 +768,6 @@ wire_types! {
     #[derive(Default)]
     pub struct CallLogArgs {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
-        #[schemars(range(min = -9007199254740991_i64, max = 9007199254740991_i64))]
         pub id: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub count: Option<u32>,
@@ -887,8 +778,6 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub diff: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
-        #[schemars(range(min = -9007199254740991_i64, max = 9007199254740991_i64))]
         pub against: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub wire: Option<bool>,
@@ -938,18 +827,15 @@ wire_types! {
     pub struct DiagnosticKeyFallbackEntry {
         pub timestamp: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub rid: Option<String>,
         pub provider: String,
         pub model: String,
         pub character: String,
         pub from_key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub to_key: Option<String>,
         pub kind: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub status: Option<u32>,
         pub reason: String,
     }
@@ -976,18 +862,12 @@ wire_types! {
 
     pub struct AutonomyStatusReport {
         pub state: AutonomyState,
-        #[ts(type = "number")]
         pub wakes_without_user: u64,
-        #[ts(type = "number")]
         pub dormant_after_wakes: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub last_user_at: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        #[ts(type = "number")]
         pub seconds_since_user: Option<u64>,
-        #[ts(type = "number")]
         pub dormant_after_idle_time_secs: u64,
         pub recent_events: Vec<WakeEvent>,
     }
@@ -1001,7 +881,6 @@ wire_types! {
     pub struct NextWakeReport {
         pub trigger: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub thread: Option<String>,
         pub at: String,
     }
@@ -1015,7 +894,6 @@ wire_types! {
     pub struct TriggersStatusReport {
         pub enabled: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub next_wake: Option<NextWakeReport>,
         pub triggers: Vec<TriggerStatusReport>,
         pub not_running: Vec<String>,
@@ -1029,7 +907,6 @@ wire_types! {
         pub has_sufficient_heatmap: bool,
         pub engagement_score: f64,
         pub sessions_per_day: f64,
-        #[ts(type = "number")]
         pub message_count: u64,
     }
 
@@ -1040,11 +917,8 @@ wire_types! {
     pub struct IndexBackgroundStatus {
         pub failures: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub last_error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        #[ts(type = "number")]
         pub retry_in_secs: Option<u64>,
     }
 
@@ -1090,13 +964,9 @@ wire_types! {
     }
 
     pub struct DiagnosticUsage {
-        #[ts(type = "number")]
         pub input_tokens: u64,
-        #[ts(type = "number")]
         pub output_tokens: u64,
-        #[ts(type = "number")]
         pub cache_read_tokens: u64,
-        #[ts(type = "number")]
         pub cache_write_tokens: u64,
     }
 
@@ -1105,8 +975,6 @@ wire_types! {
         pub keepalive_halts: Vec<KeepaliveHaltReport>,
         pub turn_count: usize,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        #[ts(type = "number")]
         pub context_tokens: Option<u64>,
         #[serde(deserialize_with = "deserialize_nullable")]
         pub active_model: Option<String>,
@@ -1119,26 +987,21 @@ wire_types! {
         #[serde(deserialize_with = "deserialize_nullable")]
         pub autonomy: Option<AutonomyStatusReport>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub triggers: Option<TriggersStatusReport>,
         #[serde(deserialize_with = "deserialize_nullable")]
         pub activity: Option<ActivityStatusReport>,
         #[serde(deserialize_with = "deserialize_nullable")]
         pub history_index: Option<HistoryIndexResult>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub mcp: Option<McpStatusReport>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub running: Option<RunningStatusReport>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub halted_since: Option<String>,
         pub sections: Vec<String>,
     }
 
     pub struct CallSummary {
-        #[ts(type = "number")]
         pub id: i64,
         pub call_id: String,
         pub ts: String,
@@ -1157,23 +1020,18 @@ wire_types! {
         pub duration_ms: Option<f64>,
         #[serde(deserialize_with = "deserialize_nullable")]
         pub error: Option<String>,
-        #[ts(type = "number")]
         pub request_bytes: u64,
-        #[ts(type = "number")]
         pub response_bytes: u64,
     }
 
     pub struct CallDetail {
         #[serde(flatten)]
         pub summary: CallSummary,
-        #[ts(type = "unknown")]
         pub request: serde_json::Value,
-        #[ts(type = "unknown")]
         pub response: serde_json::Value,
     }
 
     pub struct HttpExchange {
-        #[ts(type = "number")]
         pub id: i64,
         pub call_id: String,
         pub seq: usize,
@@ -1194,23 +1052,15 @@ wire_types! {
         pub duration_ms: Option<f64>,
         #[serde(deserialize_with = "deserialize_nullable")]
         pub error: Option<String>,
-        #[ts(type = "number")]
         pub request_bytes: u64,
-        #[ts(type = "number")]
         pub response_bytes: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub request_headers: Option<Vec<(String, String)>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub response_headers: Option<Vec<(String, String)>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        #[ts(type = "unknown")]
         pub request_body: Option<serde_json::Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        #[ts(type = "unknown")]
         pub response_body: Option<serde_json::Value>,
     }
 
@@ -1221,31 +1071,23 @@ wire_types! {
     pub enum CallDiffSource { Wire, Internal }
 
     pub struct PayloadDiffCounts {
-        #[ts(type = "number")]
         pub equal: u64,
-        #[ts(type = "number")]
         pub added: u64,
-        #[ts(type = "number")]
         pub removed: u64,
     }
 
     pub struct PayloadDiffEntry {
         pub op: PayloadDiffOperation,
         pub hash: String,
-        #[ts(type = "number")]
         pub bytes: u64,
         #[serde(deserialize_with = "deserialize_nullable")]
         pub text: Option<String>,
     }
 
     pub struct CallDiff {
-        #[ts(type = "number")]
         pub from_payload: i64,
-        #[ts(type = "number")]
         pub to_payload: i64,
-        #[ts(type = "number")]
         pub from_call: i64,
-        #[ts(type = "number")]
         pub to_call: i64,
         pub source: CallDiffSource,
         pub chunks: PayloadDiffCounts,
@@ -1263,7 +1105,6 @@ wire_types! {
         pub call: CallDetail,
         pub wire: Vec<HttpExchange>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub diff: Option<CallDiff>,
     }
 
@@ -1272,7 +1113,6 @@ wire_types! {
 
     pub struct TranscriptToolCall {
         pub name: String,
-        #[ts(type = "unknown")]
         pub input: serde_json::Value,
         pub output: String,
         pub is_error: bool,
@@ -1285,7 +1125,6 @@ wire_types! {
     }
 
     pub struct TranscriptRow {
-        #[ts(type = "number")]
         pub id: i64,
         pub ts: String,
         pub source: String,
@@ -1301,7 +1140,6 @@ wire_types! {
         #[serde(deserialize_with = "deserialize_nullable")]
         pub finish_reason: Option<String>,
         pub usage: DiagnosticUsage,
-        #[ts(type = "unknown")]
         pub entry: serde_json::Value,
     }
 
@@ -1309,7 +1147,6 @@ wire_types! {
         pub enabled: bool,
         pub source: TranscriptSource,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub character: Option<String>,
         pub entries: Vec<TranscriptRow>,
     }
@@ -1319,25 +1156,20 @@ wire_types! {
         pub subagent: String,
         pub parent_tool_use_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub rid: Option<String>,
         pub model: String,
         pub messages: Vec<Message>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub messages_expired: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub result: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub error: Option<String>,
     }
 
     pub struct SubagentTraceResult {
         pub character: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub requested_ids: Option<Vec<String>>,
         pub entries: Vec<StoredSubagentTrace>,
     }
@@ -1349,7 +1181,6 @@ wire_types! {
         pub status: WakeControlStatus,
         pub character: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub warning: Option<String>,
     }
 
@@ -1357,16 +1188,12 @@ wire_types! {
     #[derive(Default)]
     pub struct PresenceArgs {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[ts(as = "Option<Vec<String>>", optional)]
         pub on: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[ts(as = "Option<Vec<String>>", optional)]
         pub off: Vec<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        #[ts(as = "Option<bool>", optional)]
         pub clear: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[ts(as = "Option<Vec<String>>", optional)]
         pub forget: Vec<String>,
     }
 
@@ -1384,14 +1211,12 @@ wire_types! {
     #[derive(Default)]
     pub struct HaltArgs {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub on: Option<bool>,
     }
 
     pub struct HaltState {
         pub halted: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub since: Option<String>,
     }
 
@@ -1401,11 +1226,8 @@ wire_types! {
     pub struct KeepalivePingDetail {
         pub character: String,
         pub source: KeepaliveRequestSource,
-        #[ts(type = "number")]
         pub input_tokens: u64,
-        #[ts(type = "number")]
         pub cache_read_tokens: u64,
-        #[ts(type = "number")]
         pub cache_creation_tokens: u64,
         pub note: String,
     }
@@ -1419,21 +1241,16 @@ wire_types! {
     pub enum KeepalivePingResult { Skipped(KeepalivePingSkipped), Warm(KeepalivePingDetail), Cold(KeepalivePingDetail) }
 
     pub struct ScheduledKeepalivePing {
-        #[ts(type = "number")]
         pub interval_secs: u64,
         pub next_ping_at: String,
-        #[ts(type = "number")]
         pub seconds_until_ping: i64,
     }
 
     pub struct PrimedKeepalivePing {
         #[serde(flatten)]
         pub schedule: ScheduledKeepalivePing,
-        #[ts(type = "number")]
         pub input_tokens: u64,
-        #[ts(type = "number")]
         pub cache_read_tokens: u64,
-        #[ts(type = "number")]
         pub cache_creation_tokens: u64,
         pub wrote_cache: bool,
     }
@@ -1535,7 +1352,6 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<ModelPreferenceScope>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "unknown")]
         pub value: Option<serde_json::Value>,
     }
 
@@ -1551,7 +1367,6 @@ wire_types! {
         pub hidden: bool,
         pub favorite: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub subscription_included: Option<bool>,
     }
 
@@ -1599,7 +1414,6 @@ wire_types! {
         pub suggestions: Vec<String>,
         pub allow_custom: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub editor: Option<ModelSettingEditor>,
     }
 
@@ -1642,20 +1456,15 @@ wire_types! {
         pub zai_clear_reasoning: Option<bool>,
         #[serde(deserialize_with = "deserialize_nullable")]
         pub supports_images: Option<bool>,
-        #[ts(type = "unknown")]
         pub openrouter_routing: serde_json::Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        #[ts(type = "Record<string, unknown>")]
         pub effective_sampler: Option<std::collections::BTreeMap<String, serde_json::Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub scopes: Option<std::collections::BTreeMap<String, Option<String>>>,
     }
 
     pub struct ModelInvalidated {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub cached_request: Option<bool>,
     }
 
@@ -1671,7 +1480,6 @@ wire_types! {
         pub model_id: String,
         pub changed: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub invalidated: Option<ModelInvalidated>,
     }
 
@@ -1679,7 +1487,6 @@ wire_types! {
         #[serde(flatten)]
         pub selection: ModelSelected,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub shadowed_by_thread: Option<Option<String>>,
     }
 
@@ -1701,7 +1508,6 @@ wire_types! {
         pub active: Option<String>,
         pub reset_to: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub invalidated: Option<ModelInvalidated>,
     }
 
@@ -1714,7 +1520,6 @@ wire_types! {
         pub previous_model_id: Option<String>,
         pub reset_to: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub invalidated: Option<ModelInvalidated>,
     }
 
@@ -1741,28 +1546,21 @@ wire_types! {
         pub provider: String,
         pub model_id: String,
         pub key: String,
-        #[ts(type = "unknown")]
         pub value: serde_json::Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub subagent: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub applies_to: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub background_task: Option<BackgroundModelTarget>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub invalidated: Option<ModelInvalidated>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub warning: Option<String>,
     }
 
     pub struct SavedModelSetting {
         pub key: String,
-        #[ts(type = "unknown")]
         pub value: serde_json::Value,
         pub scope: ModelPreferenceScope,
     }
@@ -1793,21 +1591,15 @@ wire_types! {
         pub provider: String,
         pub model_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub subagent: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub applies_to: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub key: Option<String>,
-        #[ts(type = "Record<string, unknown>")]
         pub effective_sampler: std::collections::BTreeMap<String, serde_json::Value>,
         #[serde(deserialize_with = "deserialize_nullable")]
-        #[ts(type = "Record<string, unknown> | null")]
         pub saved_global: Option<std::collections::BTreeMap<String, serde_json::Value>>,
         #[serde(deserialize_with = "deserialize_nullable")]
-        #[ts(type = "Record<string, unknown> | null")]
         pub saved_character: Option<std::collections::BTreeMap<String, serde_json::Value>>,
         pub setting_schema: Vec<ModelSettingSchemaEntry>,
         pub scopes: std::collections::BTreeMap<String, Option<String>>,
@@ -1841,31 +1633,23 @@ wire_types! {
 
     pub struct ConfigView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub key: Option<String>,
-        #[ts(type = "unknown")]
         pub config: serde_json::Value,
-        #[ts(type = "unknown")]
         pub defaults: serde_json::Value,
     }
 
     pub struct ConfigInvalidated {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub merged_character_configs: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub character_discovery: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub removed_character_engines: Option<usize>,
     }
 
     pub struct ConfigSetResult {
         pub set: String,
-        #[ts(type = "unknown")]
         pub value: serde_json::Value,
-        #[ts(type = "unknown")]
         pub previous: serde_json::Value,
         pub file: String,
         pub action: String,
@@ -1873,7 +1657,6 @@ wire_types! {
         #[serde(deserialize_with = "deserialize_nullable")]
         pub masked_by_preference: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub invalidated: Option<ConfigInvalidated>,
     }
 
@@ -1894,13 +1677,10 @@ wire_types! {
         pub character: Option<String>,
         pub changed_prompt_files: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub prompts_refreshed: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub restart_required: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub invalidated: Option<ConfigInvalidated>,
     }
 
@@ -2011,12 +1791,10 @@ wire_types! {
         #[serde(deserialize_with = "deserialize_nullable")]
         pub usage: Option<CredentialUsage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub login_command: Option<String>,
         #[serde(default)]
         pub windows: Vec<CredentialWindow>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub plan: Option<String>,
     }
 
@@ -2044,10 +1822,8 @@ wire_types! {
         #[serde(deserialize_with = "deserialize_nullable")]
         pub pinned: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub credential_kind: Option<CredentialKind>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub selection_detail: Option<String>,
         pub credentials: Vec<CredentialStatus>,
         pub cache: ProviderCacheStatus,
@@ -2073,16 +1849,12 @@ wire_types! {
     pub struct AddProviderArgs {
         pub name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub sdk: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub base_url: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub no_auth: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub discover: Option<bool>,
     }
 
@@ -2090,31 +1862,22 @@ wire_types! {
     pub struct UpdateProviderArgs {
         pub provider: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub enabled: Option<bool>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub sdk: Option<Option<String>>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub base_url: Option<Option<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub discover: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub ignore_models: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub subscription: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub no_auth: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub setting: Option<String>,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub value: Option<Option<String>>,
     }
 
@@ -2135,16 +1898,12 @@ wire_types! {
     pub struct AddCredentialArgs {
         pub provider: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub secret: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub env: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub no_check: Option<bool>,
     }
 
@@ -2153,19 +1912,14 @@ wire_types! {
         pub provider: String,
         pub credential: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub enabled: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub rename: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub secret: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub warn_on_fallback: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub no_check: Option<bool>,
     }
 
@@ -2187,13 +1941,10 @@ wire_types! {
         pub provider: String,
         pub credential: String,
         #[serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub cost_usd: Option<Option<f64>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub period: Option<UsageBudgetPeriod>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub windows: Option<Vec<CredentialWindowLimit>>,
     }
 
@@ -2208,10 +1959,8 @@ wire_types! {
     pub struct StartSignInArgs {
         pub provider: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub credential: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub add: Option<bool>,
     }
 
@@ -2260,10 +2009,8 @@ wire_types! {
         pub sdk: String,
         #[serde(deserialize_with = "deserialize_nullable")]
         pub owned_by: Option<String>,
-        #[ts(type = "number | null")]
         #[serde(deserialize_with = "deserialize_nullable")]
         pub context_length: Option<u64>,
-        #[ts(type = "number | null")]
         #[serde(deserialize_with = "deserialize_nullable")]
         pub max_output_tokens: Option<u64>,
         #[serde(deserialize_with = "deserialize_nullable")]
@@ -2275,10 +2022,8 @@ wire_types! {
         #[serde(deserialize_with = "deserialize_nullable")]
         pub supports_prompt_cache: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub subscription_included: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub subscription_input_multiplier: Option<f64>,
         pub discovered_at: String,
     }
@@ -2289,7 +2034,6 @@ wire_types! {
         pub qualified_name: String,
         pub model_id: String,
         pub sdk: String,
-        #[ts(type = "number | null")]
         #[serde(deserialize_with = "deserialize_nullable")]
         pub max_output_tokens: Option<u64>,
     }
@@ -2319,12 +2063,11 @@ wire_types! {
     #[serde(untagged)]
     pub enum ProviderRefreshResult {
         Success {
-            #[ts(type = "true")]
             ok: ProviderRefreshFlag<true>,
             #[serde(flatten)]
             refreshed: ProviderRefreshed,
         },
-        Failure { provider: String, #[ts(type = "false")] ok: ProviderRefreshFlag<false>, error: String },
+        Failure { provider: String, ok: ProviderRefreshFlag<false>, error: String },
     }
 
     pub enum ProviderSkipReason {
@@ -2344,40 +2087,26 @@ wire_types! {
     #[serde(deny_unknown_fields)]
     pub struct ConversationLogArgs {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
         pub turns: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
         pub count: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_present")]
-        #[schemars(with = "Role")]
-        #[ts(optional)]
         pub role: Option<Role>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
-        #[schemars(range(max = 9007199254740991_u64))]
         pub segment: Option<u64>,
     }
 
     #[serde(deny_unknown_fields)]
     pub struct HistoryPageArgs {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
         pub turns: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
         pub count: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_present")]
-        #[schemars(with = "Role")]
-        #[ts(optional)]
         pub role: Option<Role>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
-        #[schemars(range(max = 9007199254740991_u64))]
         pub segment: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
-        #[schemars(range(max = 9007199254740991_u64))]
         pub before: Option<u64>,
     }
 
@@ -2386,8 +2115,6 @@ wire_types! {
         #[serde(rename = "ref")]
         pub reference: String,
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_present")]
-        #[schemars(with = "Role")]
-        #[ts(optional)]
         pub role: Option<Role>,
     }
 
@@ -2424,10 +2151,8 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none", rename = "ref")]
         pub reference: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
         pub index: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
         pub position: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub direction: Option<AlternativeDirection>,
@@ -2463,14 +2188,12 @@ wire_types! {
         pub restored: Vec<String>,
         pub skipped: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub kept: Option<WorkspaceKept>,
     }
 
     pub struct MessagesDeleted {
         pub deleted: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub workspace: Option<WorkspaceRewind>,
     }
 
@@ -2478,14 +2201,12 @@ wire_types! {
         pub thread: String,
         pub deleted: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub workspace: Option<WorkspaceRewind>,
     }
 
     pub struct WakeDeleted {
         pub threads: Vec<WakeThreadDeleted>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub archived: Option<String>,
     }
 
@@ -2515,7 +2236,6 @@ wire_types! {
         pub alt_count: usize,
         pub content: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub workspace: Option<WorkspaceRewind>,
     }
 
@@ -2530,7 +2250,6 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none", rename = "ref")]
         pub reference: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
         pub position: Option<u64>,
         pub kind: MarkKind,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2546,7 +2265,6 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none", rename = "ref")]
         pub reference: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(type = "number | null")]
         pub position: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub phrase: Option<String>,
@@ -2676,20 +2394,13 @@ wire_types! {
     pub struct ThreadContextUse {
         pub thread: String,
         pub mode: ContextLimitMode,
-        #[ts(type = "number")]
         pub turns: u64,
-        #[ts(type = "number")]
         pub min_turns: u64,
-        #[ts(type = "number")]
         pub max_turns: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional, type = "number")]
         pub context_tokens: Option<u64>,
-        #[ts(type = "number")]
         pub max_context_tokens: u64,
-        #[ts(type = "number")]
         pub message_tokens: u64,
-        #[ts(type = "number")]
         pub trim_at: u64,
     }
 
@@ -2784,8 +2495,6 @@ wire_types! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub from: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[schemars(range(min = 1, max = 9007199254740991_u64))]
-        #[ts(type = "number | null")]
         pub turns: Option<u64>,
     }
 
@@ -2815,7 +2524,6 @@ wire_types! {
         pub character: String,
         pub changed: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub selected_character: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub active_model: Option<String>,
@@ -2830,10 +2538,8 @@ wire_types! {
         pub thread: String,
         pub changed: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub selected_thread: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub invalidated: Option<CacheInvalidation>,
     }
 
@@ -2841,89 +2547,66 @@ wire_types! {
         pub fork_id: String,
         pub source: String,
         pub created_at: String,
-        #[ts(type = "number")]
         pub turns: u64,
     }
 
     pub struct ThreadView {
         pub id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub purpose: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub pins: Option<Vec<String>>,
         pub created_at: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub created_by: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub last_active: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub chat_model: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub reasoning_effort: Option<String>,
         pub compaction: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub locked: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub on_hold: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub later: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub archived: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub folder: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional, type = "number")]
         pub position: Option<u64>,
         pub home: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub wakes: Option<bool>,
         pub current: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional, type = "number")]
         pub turns: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional, type = "number")]
         pub unread: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub warm: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub forked_from: Option<ThreadForkOrigin>,
     }
 
     pub struct ThreadUnread {
         pub character: String,
         pub thread: String,
-        #[ts(type = "number")]
         pub unread: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub last_active: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub reply: Option<String>,
     }
 
     pub struct ThreadFolderView {
         pub name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub by_activity: Option<bool>,
     }
 
@@ -2933,13 +2616,10 @@ wire_types! {
         pub home: String,
         pub current: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub folders: Option<Vec<ThreadFolderView>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub manual_order: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         pub invalidated: Option<CacheInvalidation>,
     }
 
@@ -2954,11 +2634,9 @@ wire_types! {
         pub thread: String,
         pub source: String,
         pub created_at: String,
-        #[ts(type = "number")]
         pub turns: u64,
         pub scope: ForkScope,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional, type = "number")]
         pub requested_turns: Option<u64>,
     }
 
@@ -2970,8 +2648,8 @@ wire_types! {
 }
 
 pub trait Operation {
-    type Input: Serialize + for<'de> Deserialize<'de> + JsonSchema;
-    type Output: Serialize + for<'de> Deserialize<'de> + JsonSchema;
+    type Input: Serialize + for<'de> Deserialize<'de>;
+    type Output: Serialize + for<'de> Deserialize<'de>;
     const NAME: &'static str;
 
     fn command(input: Self::Input, rid: Option<String>) -> Result<Command, serde_json::Error> {
@@ -2980,27 +2658,6 @@ pub trait Operation {
             name: Self::NAME.to_owned(),
             args: serde_json::to_value(input)?,
         })
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub struct OperationSchemas {
-    pub name: &'static str,
-    pub input: Schema,
-    pub output: Schema,
-}
-
-fn schemas<O: Operation>() -> OperationSchemas {
-    OperationSchemas {
-        name: O::NAME,
-        input: SchemaSettings::draft2020_12()
-            .for_deserialize()
-            .into_generator()
-            .into_root_schema_for::<O::Input>(),
-        output: SchemaSettings::draft2020_12()
-            .for_serialize()
-            .into_generator()
-            .into_root_schema_for::<O::Output>(),
     }
 }
 
@@ -3025,10 +2682,6 @@ macro_rules! operations {
                 $(#[serde(rename = $name)] $marker(Box<$output>)),*
             }
         }
-        pub fn operation_schemas() -> Vec<OperationSchemas> {
-            vec![$(schemas::<$marker>()),*]
-        }
-
         pub fn is_registered_operation(name: &str) -> bool {
             matches!(name, $($name)|*)
         }
@@ -3144,20 +2797,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn export_operation_schemas() {
-        let directory =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../daemon/src/operations");
-        std::fs::create_dir_all(&directory).expect("create schema directory");
-        let text = serde_json::to_string_pretty(&operation_schemas())
-            .expect("serialize operation schemas");
-        std::fs::write(
-            directory.join("schemas.generated.json"),
-            format!("{text}\n"),
-        )
-        .expect("write schemas");
-    }
-
-    #[test]
     fn a_field_given_as_null_is_told_apart_from_one_left_out() {
         let given: UsageArgs =
             serde_json::from_value(serde_json::json!({ "last": null, "model": "opus" })).unwrap();
@@ -3167,21 +2806,20 @@ mod tests {
     }
 
     #[test]
-    fn a_payload_version_and_a_refresh_outcome_each_accept_and_describe_only_their_one_value() {
+    fn a_payload_version_and_a_refresh_outcome_each_accept_only_their_one_value() {
         assert!(serde_json::from_value::<PayloadVersion<1>>(serde_json::json!(1)).is_ok());
         assert!(serde_json::from_value::<PayloadVersion<1>>(serde_json::json!(2)).is_err());
-        let mut generator = SchemaSettings::draft2020_12().into_generator();
-        assert_eq!(
-            PayloadVersion::<1>::json_schema(&mut generator).as_value(),
-            &serde_json::json!({ "type": "integer", "const": 1 })
+        assert!(
+            serde_json::from_value::<ProviderRefreshFlag<true>>(serde_json::json!(true)).is_ok()
         );
-        assert_eq!(
-            ProviderRefreshFlag::<true>::json_schema(&mut generator).as_value(),
-            &serde_json::json!({ "type": "boolean", "const": true })
+        assert!(
+            serde_json::from_value::<ProviderRefreshFlag<true>>(serde_json::json!(false)).is_err()
         );
-        assert_eq!(
-            ProviderRefreshFlag::<false>::json_schema(&mut generator).as_value(),
-            &serde_json::json!({ "type": "boolean", "const": false })
+        assert!(
+            serde_json::from_value::<ProviderRefreshFlag<false>>(serde_json::json!(false)).is_ok()
+        );
+        assert!(
+            serde_json::from_value::<ProviderRefreshFlag<false>>(serde_json::json!(true)).is_err()
         );
     }
 }

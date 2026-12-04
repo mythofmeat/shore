@@ -8,7 +8,7 @@ import { configureClaudePlanLimits, refreshClaudePlanLimits, type ClaudePlanChec
 import { closeLedgers, ledgerFor } from "../src/ledger/record.ts";
 import { backfillLedgerCosts, parseLastPeriod, usageReport, UsageArgumentError } from "../src/ledger/usage.ts";
 import { shoreLog } from "../src/log.ts";
-import type { UsageResult } from "../src/protocol/UsageResult.ts";
+import type { UsageResult } from "../src/protocol/operations.ts";
 import { required } from "../src/util/required.ts";
 import { freshLedger, type LedgerFixture } from "./support/ledger_fixture.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";

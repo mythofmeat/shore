@@ -36,7 +36,7 @@ export interface RegisterCharacter {
 
 export interface AutonomyStatus {
   character: string;
-  state: import("../protocol/AutonomyState.ts").AutonomyState;
+  state: import("../protocol/operations.ts").AutonomyState;
   wakes_without_user: number;
   last_user_at?: number;
   max_idle_wakes: number;

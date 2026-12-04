@@ -2,8 +2,9 @@ import { shoreLog } from "../log.ts";
 
 import { describeError } from "../llm/errors.ts";
 import type { FrameSink } from "../llm/stream.ts";
-import type { Command } from "../protocol/Command.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { Command } from "../protocol/client.ts";
+import type { RunningStatusReport } from "../protocol/operations.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { CallStore } from "../call_store.ts";
@@ -23,7 +24,6 @@ import type { ThreadReads, ThreadRegistry } from "./threads.ts";
 import { commandOperations, isRegisteredOperation, runRegisteredOperation } from "./registry.ts";
 import type { HistoryIndexSource } from "./history_index.ts";
 import type { McpServerStatus } from "../tools/mcp_registry.ts";
-import type { RunningStatusReport } from "../protocol/RunningStatusReport.ts";
 import type { ArchiveContext } from "./archive.ts";
 import type { Halt } from "../halt.ts";
 

@@ -1,4 +1,4 @@
-import type { WebPreferences } from "../protocol/WebPreferences.ts";
+import type { WebPreferences } from "../protocol/web.ts";
 import { validWebPreferences } from "./validators.generated.js";
 
 type Values = WebPreferences["values"];

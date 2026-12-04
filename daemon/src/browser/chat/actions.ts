@@ -1,7 +1,6 @@
-import type { Message } from "../../protocol/Message.ts";
-import type { WorkspaceRewind } from "../../protocol/WorkspaceRewind.ts";
+import type { ThreadView, WorkspaceRewind } from "../../protocol/operations.ts";
+import type { Message } from "../../protocol/types.ts";
 import { workspaceNote } from "./workspace_note.ts";
-import type { ThreadView } from "../../protocol/ThreadView.ts";
 import { toasts } from "../ui/toast.tsx";
 import { conversation, errorText, streamReplies, workspace } from "../app/state.ts";
 import { moveInThreads } from "../sidebar/order.ts";

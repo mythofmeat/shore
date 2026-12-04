@@ -14,9 +14,9 @@ import { DEFAULT_THEME, THEME_STORAGE_KEY, ThemeStore, isThemeId, storedTheme } 
 import { fieldLabel } from "../src/browser/ui/labels.ts";
 import { parseServerFrame } from "../src/browser/wire.ts";
 import type { Workspace } from "../src/browser/workspace.ts";
-import type { ModelSettingSchemaEntry } from "../src/protocol/ModelSettingSchemaEntry.ts";
-import type { StreamMetadata } from "../src/protocol/StreamMetadata.ts";
-import type { WebRequestInfo } from "../src/protocol/WebRequestInfo.ts";
+import type { ModelSettingSchemaEntry } from "../src/protocol/operations.ts";
+import type { StreamMetadata } from "../src/protocol/types.ts";
+import type { WebRequestInfo } from "../src/protocol/web.ts";
 
 const restores: (() => void)[] = [];
 afterEach(() => { for (const restore of restores.splice(0)) restore(); });

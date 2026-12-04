@@ -8,7 +8,7 @@ import type { LoadedConfig } from "../../src/config/loader.ts";
 import { ConversationEngine } from "../../src/engine/conversation.ts";
 import { generationEngine, runGeneration, type GenerationDeps } from "../../src/handler/generation.ts";
 import type { SidecarProvider } from "../../src/llm/types.ts";
-import type { ServerMessage } from "../../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../../src/protocol/server.ts";
 import { promptedAppConfig } from "./prompt_list.ts";
 
 export async function reliabilityGeneration(provider: SidecarProvider, thread = "main") {

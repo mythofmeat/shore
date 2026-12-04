@@ -3,14 +3,12 @@ import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from "b
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { hostname, tmpdir } from "node:os";
-import { type WebLoginCode } from "../src/protocol/WebLoginCode.ts";
-import { type WebProblem } from "../src/protocol/WebProblem.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
+import type { WebArchiveInfo, WebLoginCode, WebProblem, WebSessionInfo } from "../src/protocol/web.ts";
 import { defaultWebConfig } from "../src/config/app.ts";
 import { DEVICES_FILE } from "../src/web/devices.ts";
 import { BrowserSocket } from "./support/browser.ts";
 import { browserConnection } from "./support/browser_connection.ts";
-import { type ServerMessage } from "../src/protocol/ServerMessage.ts";
-import { type WebSessionInfo } from "../src/protocol/WebSessionInfo.ts";
 import { type HandshakeProvider } from "../src/swp/handshake.ts";
 import { Server } from "../src/swp/server.ts";
 import { isControlRoutedMessage, type ControlRoutedMessage, type RoutedMessage } from "../src/swp/session.ts";
@@ -27,7 +25,6 @@ import { WebRecovery, sessionDigest, type WebRecoveryOptions } from "../src/web/
 import { ArchiveTransferError, ArchiveTransfers } from "../src/web/archives.ts";
 import { archiveFixture, exportOutput, owner, upload } from "./support/archive_transfers.ts";
 import { ArchiveSpool } from "../src/commands/archive_spool.ts";
-import { type WebArchiveInfo } from "../src/protocol/WebArchiveInfo.ts";
 import { validWebArchiveInfo, validWebArchiveList } from "../src/web/contracts.ts";
 import { findSentPicture, sentPicturesDir } from "../src/storage/sent_pictures.ts";
 import { sizedImage } from "./support/sized_image.ts";

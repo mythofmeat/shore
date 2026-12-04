@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { TextEntry } from "../../protocol/TextEntry.ts";
+import type { TextEntry } from "../../protocol/operations.ts";
 import { workspace } from "../app/state.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { SettingsSection } from "./layout.tsx";

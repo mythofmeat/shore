@@ -1,10 +1,5 @@
-import type { AllThreads } from "../protocol/AllThreads.ts";
+import type { AllThreads, ThreadForkResult, ThreadListing, ThreadSelection, ThreadUnread, ThreadView } from "../protocol/operations.ts";
 import { shoreLog } from "../log.ts";
-import type { ThreadView } from "../protocol/ThreadView.ts";
-import type { ThreadListing } from "../protocol/ThreadListing.ts";
-import type { ThreadSelection } from "../protocol/ThreadSelection.ts";
-import type { ThreadForkResult } from "../protocol/ThreadForkResult.ts";
-import type { ThreadUnread } from "../protocol/ThreadUnread.ts";
 export type { ThreadListing, ThreadForkResult };
 import type { Args } from "./navigation.ts";
 import { busy, internalError, invalidRequest, notFound } from "./errors.ts";

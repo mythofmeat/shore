@@ -14,7 +14,6 @@
   "ignorePatterns": [
     "dist/**",
     "node_modules/**",
-    "src/protocol/**",
     "src/browser/*validators.generated.js"
   ],
   "categories": {

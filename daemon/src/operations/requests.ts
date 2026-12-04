@@ -1,6 +1,5 @@
-import type { ClientMessage } from "../protocol/ClientMessage.ts";
-import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
-import type { OperationField } from "../protocol/OperationField.ts";
+import type { ClientMessage } from "../protocol/client.ts";
+import type { OperationDescriptor, OperationField } from "../protocol/operations.ts";
 import type { EngineBody, RegenChoice } from "../handler/router.ts";
 import wire from "../protocol/wire.generated.json" with { type: "json" };
 import { required } from "../util/required.ts";

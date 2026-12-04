@@ -10,7 +10,7 @@ import { classifyCredentialFailure, shouldRotate } from "../src/llm/credentials.
 import { toLlmError } from "../src/llm/errors.ts";
 import { shouldRetryError } from "../src/llm/retry.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
-import type { HaltState } from "../src/protocol/HaltState.ts";
+import type { HaltState } from "../src/protocol/operations.ts";
 import { readDocument, writeDocument } from "../src/storage/documents.ts";
 import { commandCallsProvider } from "../src/handler/commands.ts";
 import { required } from "../src/util/required.ts";

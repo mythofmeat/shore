@@ -1,4 +1,4 @@
-import type { ServerMessage } from "../../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../../src/protocol/server.ts";
 import type { WebSocketOptions } from "bun";
 import { WEB_SUBPROTOCOL } from "../../src/web/contract.ts";
 import { parseServerFrame } from "../../src/browser/wire.ts";

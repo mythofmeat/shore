@@ -18,8 +18,8 @@ export interface SessionActivateContext {
   now?: () => number;
 }
 
-type ScheduledPing = import("../protocol/ScheduledKeepalivePing.ts").ScheduledKeepalivePing;
-export type KeepaliveActivation = import("../protocol/KeepaliveActivation.ts").KeepaliveActivation;
+type ScheduledPing = import("../protocol/operations.ts").ScheduledKeepalivePing;
+export type KeepaliveActivation = import("../protocol/operations.ts").KeepaliveActivation;
 
 async function ensurePrefix(
   character: string,

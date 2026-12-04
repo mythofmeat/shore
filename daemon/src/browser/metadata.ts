@@ -1,4 +1,4 @@
-import type { StreamMetadata } from "../protocol/StreamMetadata.ts";
+import type { StreamMetadata } from "../protocol/types.ts";
 
 export function accumulateMetadata(previous: StreamMetadata | null, incoming: StreamMetadata): StreamMetadata {
   if (previous === null) return incoming;

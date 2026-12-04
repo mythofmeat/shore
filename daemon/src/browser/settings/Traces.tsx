@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { CallInspection } from "../../protocol/CallInspection.ts";
-import type { Role } from "../../protocol/Role.ts";
+import type { CallInspection } from "../../protocol/operations.ts";
+import type { Role } from "../../protocol/types.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Markdown } from "../markdown.tsx";
 import { Dialog, Spinner } from "../ui/controls.tsx";

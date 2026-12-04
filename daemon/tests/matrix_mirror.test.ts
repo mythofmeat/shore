@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import type { ServerMessage } from "../src/protocol/ServerMessage";
+import type { ServerMessage } from "../src/protocol/server";
 import { imageEvent, prompt, reply, startBridge, stopStartedBridges, textEvent } from "./support/matrix.ts";
 
 const ROOM = "!room:example.org";

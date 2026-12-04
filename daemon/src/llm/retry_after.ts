@@ -58,7 +58,7 @@ export function retryAfterMsFromError(err: unknown, now: () => number = Date.now
   return undefined;
 }
 
-export type RateLimitSnapshot = import("../protocol/RateLimitSnapshot.ts").RateLimitSnapshot;
+export type RateLimitSnapshot = import("../protocol/operations.ts").RateLimitSnapshot;
 
 type NumericRateLimitField = Exclude<keyof RateLimitSnapshot, "resets_at">;
 

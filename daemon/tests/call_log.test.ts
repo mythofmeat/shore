@@ -2,9 +2,7 @@ import { expect, test } from "bun:test";
 
 import { CallStore, ZERO_USAGE, type CallRecord } from "../src/call_store.ts";
 import { callLog, transcript } from "../src/commands/call_log.ts";
-import type { CallInspection } from "../src/protocol/CallInspection.ts";
-import type { CallListing } from "../src/protocol/CallListing.ts";
-import type { CallLogResult } from "../src/protocol/CallLogResult.ts";
+import type { CallInspection, CallListing, CallLogResult } from "../src/protocol/operations.ts";
 
 function stored(rounds: number): CallStore {
   const store = CallStore.openInMemory();

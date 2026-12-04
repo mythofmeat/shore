@@ -127,9 +127,9 @@ function rows(db: Database, sql: string, values: Bindable[]) {
   return db.query(sql).all(...values) as Record<string, unknown>[];
 }
 
-export type UsageSummary = import("../protocol/UsageSummaryRow.ts").UsageSummaryRow;
+export type UsageSummary = import("../protocol/operations.ts").UsageSummaryRow;
 
-export type UsageTotals = import("../protocol/UsageTotals.ts").UsageTotals;
+export type UsageTotals = import("../protocol/operations.ts").UsageTotals;
 
 const SUM_COLUMNS = `COUNT(*) as call_count,
                   SUM(input_tokens) as total_input,
@@ -200,7 +200,7 @@ export function usageSummary(
   }));
 }
 
-export type CostSourceTotals = import("../protocol/UsageCostSource.ts").UsageCostSource;
+export type CostSourceTotals = import("../protocol/operations.ts").UsageCostSource;
 
 export function costSourceTotals(db: Database, filter: QueryFilter): CostSourceTotals[] {
   const { where, values } = buildWhere(filter);
@@ -220,7 +220,7 @@ export function costSourceTotals(db: Database, filter: QueryFilter): CostSourceT
   }));
 }
 
-export type AnomalyCount = import("../protocol/UsageAnomalyCount.ts").UsageAnomalyCount;
+export type AnomalyCount = import("../protocol/operations.ts").UsageAnomalyCount;
 
 export function anomalyCounts(db: Database, filter: QueryFilter): AnomalyCount[] {
   const { where, values } = buildWhere(filter);
@@ -236,7 +236,7 @@ export function anomalyCounts(db: Database, filter: QueryFilter): AnomalyCount[]
   }));
 }
 
-export type CacheCoverage = import("../protocol/UsageCacheCoverage.ts").UsageCacheCoverage;
+export type CacheCoverage = import("../protocol/operations.ts").UsageCacheCoverage;
 
 export function cacheCoverage(db: Database, filter: QueryFilter): CacheCoverage[] {
   const { where, values } = buildWhere(filter);
@@ -258,9 +258,9 @@ export function cacheCoverage(db: Database, filter: QueryFilter): CacheCoverage[
   }));
 }
 
-export type UsageDimension = import("../protocol/UsageDimension.ts").UsageDimension;
+export type UsageDimension = import("../protocol/operations.ts").UsageDimension;
 
-export type GroupedUsage = import("../protocol/GroupedUsageRow.ts").GroupedUsageRow;
+export type GroupedUsage = import("../protocol/operations.ts").GroupedUsageRow;
 
 const DIMENSION_EXPR: Record<UsageDimension, string> = {
   model: "provider || ' ' || model",

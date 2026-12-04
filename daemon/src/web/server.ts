@@ -1,14 +1,9 @@
 import { readFileSync } from "node:fs";
 import { required } from "../util/required.ts";
 import type { WebConfig } from "../config/app.ts";
-import type { WebProblem } from "../protocol/WebProblem.ts";
-import type { WebSessionInfo } from "../protocol/WebSessionInfo.ts";
+import type { WebDevice, WebDeviceList, WebHello, WebProblem, WebSessionInfo, WebTransfer } from "../protocol/web.ts";
 import type { ArchiveSpool } from "../commands/archive_spool.ts";
-import type { WebHello } from "../protocol/WebHello.ts";
-import type { WebTransfer } from "../protocol/WebTransfer.ts";
 import type { Server } from "../swp/server.ts";
-import type { WebDevice } from "../protocol/WebDevice.ts";
-import type { WebDeviceList } from "../protocol/WebDeviceList.ts";
 import { browserName, LoginCodes, LoginFailures, WebSessions, type WebSession } from "./auth.ts";
 import { WEB_CONTRACT, WEB_PROTOCOL, WEB_SUBPROTOCOL } from "./contract.ts";
 import { validWebLogin, validWebLoginCode, validWebSession, validWebArchiveExport, validWebArchiveInfo, validWebArchiveList, validWebRequestList, validWebPreferences, validWebAutomationKey, validWebDeviceChoice, validWebDeviceList, validWebNewDevice } from "./contracts.ts";

@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import type { SegmentSummary } from "../../protocol/SegmentSummary.ts";
-import type { SegmentInspection } from "../../protocol/SegmentInspection.ts";
+import type { SegmentInspection, SegmentSummary, ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
-import type { ThreadView } from "../../protocol/ThreadView.ts";
 import { Markdown } from "../markdown.tsx";
 import { Spinner } from "../ui/controls.tsx";
 import { errorText, perform, workspace } from "../app/state.ts";

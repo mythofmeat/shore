@@ -1,4 +1,4 @@
-import type { ThreadView } from "../../protocol/ThreadView.ts";
+import type { ThreadView } from "../../protocol/operations.ts";
 import type { CharacterThreadsView } from "../sidebar/order.ts";
 
 export interface Visit { character: string; thread: string }

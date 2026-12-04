@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ContentBlock } from "../src/protocol/ContentBlock.ts";
-import type { Message } from "../src/protocol/Message.ts";
-import type { SegmentSummary } from "../src/protocol/SegmentSummary.ts";
+import type { SegmentSummary } from "../src/protocol/operations.ts";
+import type { ContentBlock, Message } from "../src/protocol/types.ts";
 import {
   activityHeadline,
   blockViews,

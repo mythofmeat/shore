@@ -10,8 +10,7 @@ import {
 import { loadConfig } from "../src/config/loader.ts";
 import { addFavorite, characterPreferencesPath, emptyPreferences, globalPreferencesPath, loadPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
-import type { ModelSettingsDetail } from "../src/protocol/ModelSettingsDetail.ts";
-import type { ModelSettingsOverview } from "../src/protocol/ModelSettingsOverview.ts";
+import type { ModelSettingsDetail, ModelSettingsOverview } from "../src/protocol/operations.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const ANTHROPIC = [

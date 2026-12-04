@@ -1,5 +1,5 @@
 import type { BrowserConnection } from "../connection.ts";
-import type { WebRequestList } from "../../protocol/WebRequestList.ts";
+import type { WebRequestList } from "../../protocol/web.ts";
 import { browserDraft, forgetSending, unclaimedSending, withSendingLock, type SendingMessage } from "../drafts.ts";
 import { sentFate } from "./sending.ts";
 

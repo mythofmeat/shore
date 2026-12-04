@@ -28,11 +28,8 @@ import {
 import { usedFraction, type Standing } from "../llm/credential_room.ts";
 import type { SignInFlow } from "../llm/claude_sign_in.ts";
 import type { SidecarRequest } from "../llm/types.ts";
-import type { ClaudeAccountReport } from "../protocol/ClaudeAccountReport.ts";
-import type { ClaudePlanLimit } from "../protocol/ClaudePlanLimit.ts";
-import type { ClaudePlanLimitsReport } from "../protocol/ClaudePlanLimitsReport.ts";
-import type { ClaudePlanWindow } from "../protocol/ClaudePlanWindow.ts";
-import type { PlanLimitWarning } from "../protocol/PlanLimitWarning.ts";
+import type { ClaudeAccountReport, ClaudePlanLimit, ClaudePlanLimitsReport, ClaudePlanWindow } from "../protocol/operations.ts";
+import type { PlanLimitWarning } from "../protocol/server.ts";
 import {
   actionBlocks,
   crossedThresholds,

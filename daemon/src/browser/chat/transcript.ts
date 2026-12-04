@@ -1,9 +1,5 @@
-import type { CompactionReport } from "../../protocol/CompactionReport.ts";
-import type { ContentBlock } from "../../protocol/ContentBlock.ts";
-import type { Message } from "../../protocol/Message.ts";
-import type { MessageCopy } from "../../protocol/MessageCopy.ts";
-import type { SegmentSummary } from "../../protocol/SegmentSummary.ts";
-import type { ToolResultContent } from "../../protocol/ToolResultContent.ts";
+import type { CompactionReport, MessageCopy, SegmentSummary } from "../../protocol/operations.ts";
+import type { ContentBlock, Message, ToolResultContent } from "../../protocol/types.ts";
 
 export type TranscriptItem =
   | { kind: "day"; key: string; label: string }

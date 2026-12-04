@@ -2,8 +2,7 @@ import { existsSync } from "node:fs";
 
 import { HistoryIndex } from "../memory/history_index.ts";
 import type { HistoryIndexProgress } from "../memory/history_index_service.ts";
-import type { HistoryIndexResult } from "../protocol/HistoryIndexResult.ts";
-import type { IndexBackgroundStatus } from "../protocol/IndexBackgroundStatus.ts";
+import type { HistoryIndexResult, IndexBackgroundStatus } from "../protocol/operations.ts";
 
 export interface HistoryIndexSource {
   progressFor: (character: string) => HistoryIndexProgress | undefined;

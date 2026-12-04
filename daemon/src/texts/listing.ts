@@ -1,8 +1,7 @@
 import { resolve } from "node:path";
 
 import { CLI_TEXTS } from "../llm/providers/claude_agent_injections.ts";
-import type { TextEntry } from "../protocol/TextEntry.ts";
-import type { TextListing } from "../protocol/TextListing.ts";
+import type { TextEntry, TextListing } from "../protocol/operations.ts";
 import {
   ARG_COMMON_TEXTS, ARG_TEXTS, EDIT_TEXTS, FILE_TEXTS, GUIDE_TEXTS, IMAGE_TEXTS, LOGS_TEXTS, MCP_ERROR_TEXTS, MCP_TEXTS, MESSAGE_TEXTS, MISC_TOOL_TEXTS, NAME_TEXTS, OTHER_TEXTS,
   PICTURE_SEND_TEXTS, PIN_TEXTS, READ_TEXTS, SEAL_TEXTS, SEND_TEXTS, SYSTEM_TEXTS, THREAD_FOLDER_TEXTS, THREAD_REFUSAL_TEXTS, THREADS_TOOL_TEXTS, TOOL_ARG_TEXTS, TOOL_COMMON_TEXTS,

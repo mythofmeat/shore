@@ -3,9 +3,9 @@ import { contentForClient } from "./content_projection.ts";
 import { HistoryMediaDelivery } from "./history_media.ts";
 import { abortRejection } from "../llm/abort.ts";
 
-import type { CharacterInfo } from "../protocol/CharacterInfo";
-import type { ClientMessage } from "../protocol/ClientMessage";
-import type { ServerMessage } from "../protocol/ServerMessage";
+import type { ClientMessage } from "../protocol/client";
+import type { ServerMessage } from "../protocol/server";
+import type { CharacterInfo } from "../protocol/types";
 import { AdmissionError, admitCapabilities, admitClientMessage } from "./admission.ts";
 import { Broadcast } from "./broadcast";
 import {

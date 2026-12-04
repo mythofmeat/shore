@@ -1,12 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { ClaudeAccountReport } from "../../protocol/ClaudeAccountReport.ts";
-import type { ClaudePlanLimit } from "../../protocol/ClaudePlanLimit.ts";
-import type { ClaudePlanLimitsReport } from "../../protocol/ClaudePlanLimitsReport.ts";
-import type { UsageArgs } from "../../protocol/UsageArgs.ts";
-import type { UsageBudget } from "../../protocol/UsageBudget.ts";
-import type { UsageDimension } from "../../protocol/UsageDimension.ts";
-import type { UsageResult } from "../../protocol/UsageResult.ts";
-import type { UsageSummaryRow } from "../../protocol/UsageSummaryRow.ts";
+import type { ClaudeAccountReport, ClaudePlanLimit, ClaudePlanLimitsReport, UsageArgs, UsageBudget, UsageDimension, UsageResult, UsageSummaryRow } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { budgetFocus, VIEW_CONTROLS } from "../preferences.ts";
 import { PLAN_WINDOWS } from "../budget_display.ts";

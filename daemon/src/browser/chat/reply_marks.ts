@@ -1,8 +1,6 @@
 import type { OperationInput, OperationResult } from "../../operations/types.ts";
-import type { AttemptMarks } from "../../protocol/AttemptMarks.ts";
-import type { MarkKind } from "../../protocol/MarkKind.ts";
-import type { MarkView } from "../../protocol/MarkView.ts";
-import type { Message } from "../../protocol/Message.ts";
+import type { AttemptMarks, MarkKind, MarkView } from "../../protocol/operations.ts";
+import type { Message } from "../../protocol/types.ts";
 
 type MarkOperation = "marks" | "mark" | "unmark";
 export type MarkRun = <N extends MarkOperation>(name: N, input: OperationInput<N>) => Promise<OperationResult<N>>;

@@ -12,7 +12,7 @@ import {
 import { MessageNotFound } from "./message_store";
 import type { Message } from "./types";
 import { required } from "../util/required.ts";
-import type { SegmentSummary } from "../protocol/SegmentSummary.ts";
+import type { SegmentSummary } from "../protocol/operations.ts";
 
 export type { SegmentRecord } from "./history_store.ts";
 

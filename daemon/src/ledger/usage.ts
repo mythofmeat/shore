@@ -1,8 +1,5 @@
 import { shoreLog } from "../log.ts";
-import type { UsageResult } from "../protocol/UsageResult.ts";
-import type { UsageRateLimitReading } from "../protocol/UsageRateLimitReading.ts";
-import type { UsageCallAttempts } from "../protocol/UsageCallAttempts.ts";
-import type { ClaudePlanLimitsReport } from "../protocol/ClaudePlanLimitsReport.ts";
+import type { ClaudePlanLimitsReport, UsageCallAttempts, UsageRateLimitReading, UsageResult } from "../protocol/operations.ts";
 
 import type { Database } from "bun:sqlite";
 

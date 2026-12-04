@@ -3,7 +3,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { afterCommand, afterConfigurationCommand, type DispatchContext, type DispatchRuntime } from "../src/handler/command_dispatch.ts";
 import { shoreLog } from "../src/log.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { SessionRouter } from "../src/swp/session.ts";
 import type { HistorySnapshot } from "../src/swp/handshake.ts";
 import { outcomeOf } from "./support/outcome.ts";

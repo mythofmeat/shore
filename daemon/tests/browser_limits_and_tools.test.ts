@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { inspectionPreview, recentItems, recentText } from "../src/browser/live_limits.ts";
 import { assertToolControlCoverage, toolControl, toolNames } from "../src/browser/tool_forms.ts";
-import type { ToolAccessResult } from "../src/protocol/ToolAccessResult.ts";
+import type { ToolAccessResult } from "../src/protocol/operations.ts";
 
 describe("what a live view keeps of a long stream", () => {
   test("the most recent text, never starting in the middle of a character", () => {

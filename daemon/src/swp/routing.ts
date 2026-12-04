@@ -1,6 +1,6 @@
-import type { CharacterInfo } from "../protocol/CharacterInfo";
-import type { ClientMessage } from "../protocol/ClientMessage";
-import type { ServerMessage } from "../protocol/ServerMessage";
+import type { ClientMessage } from "../protocol/client";
+import type { ServerMessage } from "../protocol/server";
+import type { CharacterInfo } from "../protocol/types";
 import type { RequestKind, RequestMeta, RoutedMessage, SessionMeta, SessionRouter } from "./session";
 import { withSelectedCharacter } from "./session";
 

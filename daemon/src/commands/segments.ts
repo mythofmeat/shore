@@ -13,9 +13,7 @@ import { internalError, invalidRequest, notFound } from "./errors.ts";
 import { required } from "../util/required.ts";
 import { describeError } from "../llm/errors.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { MessageCopy } from "../protocol/MessageCopy.ts";
-import type { SegmentAction } from "../protocol/SegmentAction.ts";
-import type { SegmentsFound } from "../protocol/SegmentsFound.ts";
+import type { MessageCopy, SegmentAction, SegmentsFound } from "../protocol/operations.ts";
 type Args = OperationInput<"segments">;
 
 

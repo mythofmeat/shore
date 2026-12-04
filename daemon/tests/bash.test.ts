@@ -9,7 +9,7 @@ import { rejectionOf } from "./support/outcome.ts";
 import { runToolUse, type ToolExecution } from "../src/tools/execute.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { BUILTIN_TOOL_SCHEMAS } from "./support/builtin_tool_schemas.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { Texts } from "../src/texts/texts.ts";
 
 async function failure(work: Promise<unknown>): Promise<string> {

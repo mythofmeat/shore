@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ThreadView } from "../../protocol/ThreadView.ts";
+import type { ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { conversation, workspace } from "../app/state.ts";
 import { useOperation, type OperationState } from "../settings/shared.tsx";

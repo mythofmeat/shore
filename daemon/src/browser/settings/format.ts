@@ -1,5 +1,4 @@
-import type { WebArchiveInfo } from "../../protocol/WebArchiveInfo.ts";
-import type { WebRequestInfo } from "../../protocol/WebRequestInfo.ts";
+import type { WebArchiveInfo, WebRequestInfo } from "../../protocol/web.ts";
 
 export function parsePairs(text: string): Record<string, string> {
   const pairs: Record<string, string> = {};

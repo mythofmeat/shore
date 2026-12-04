@@ -61,12 +61,7 @@ import { capabilityCheck } from "./model_settings.ts";
 import { internalError, invalidRequest, notFound, type CommandError } from "./errors.ts";
 
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { ModelRole } from "../protocol/ModelRole.ts";
-import type { ModelSummary } from "../protocol/ModelSummary.ts";
-import type { SavedModelSetting as OverviewSetting } from "../protocol/SavedModelSetting.ts";
-import type { ModelOverviewRole as OverviewRole } from "../protocol/ModelOverviewRole.ts";
-import type { ModelSettingsOverview } from "../protocol/ModelSettingsOverview.ts";
-import type { ModelSettingsDetail } from "../protocol/ModelSettingsDetail.ts";
+import type { ModelOverviewRole as OverviewRole, ModelRole, ModelSettingsDetail, ModelSettingsOverview, ModelSummary, SavedModelSetting as OverviewSetting } from "../protocol/operations.ts";
 import { Texts } from "../texts/texts.ts";
 type Args = OperationInput<"model_info">;
 

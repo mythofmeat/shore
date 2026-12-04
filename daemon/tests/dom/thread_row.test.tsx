@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 
-import type { ThreadView } from "../../src/protocol/ThreadView.ts";
+import type { ThreadView } from "../../src/protocol/operations.ts";
 import { useApp } from "./app.ts";
 import { acting, click, mount } from "./dom.ts";
 

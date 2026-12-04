@@ -5,7 +5,7 @@ import { characterScope, insertEvent, readEvents, withStorage } from "../storage
 
 export const WAKE_LOG_CAPACITY = 100;
 
-export type WakeEventKind = import("../protocol/WakeEventKind.ts").WakeEventKind;
+export type WakeEventKind = import("../protocol/operations.ts").WakeEventKind;
 
 const KNOWN_KINDS = new Set<string>([
   "tick_fired",
@@ -22,7 +22,7 @@ const KNOWN_KINDS = new Set<string>([
   "recap_missing",
 ]);
 
-export type WakeEvent = import("../protocol/WakeEvent.ts").WakeEvent;
+export type WakeEvent = import("../protocol/operations.ts").WakeEvent;
 
 export function encodeEvent(event: WakeEvent): string {
   return JSON.stringify({

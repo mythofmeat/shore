@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { ThreadPromptView } from "../../src/protocol/ThreadPromptView.ts";
-import type { ThreadView } from "../../src/protocol/ThreadView.ts";
+import type { ThreadPromptView, ThreadView } from "../../src/protocol/operations.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 

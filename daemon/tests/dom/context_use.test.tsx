@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
-import type { ThreadContextUse } from "../../src/protocol/ThreadContextUse.ts";
-import type { ThreadView } from "../../src/protocol/ThreadView.ts";
+import type { ThreadContextUse, ThreadView } from "../../src/protocol/operations.ts";
 import { useApp } from "./app.ts";
 import { acting, click, mount } from "./dom.ts";
 

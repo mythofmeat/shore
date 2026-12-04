@@ -1,4 +1,4 @@
-import type { ToolAccessResult } from "../protocol/ToolAccessResult.ts";
+import type { ToolAccessResult } from "../protocol/operations.ts";
 import { controlFor, type Control } from "./forms.ts";
 
 export function toolNames(access: ToolAccessResult): string[] {

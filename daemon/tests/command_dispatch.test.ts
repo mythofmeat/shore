@@ -4,7 +4,7 @@ import { runCharacterlessCommand, runCommand, type CommandDeps, type CommandSess
 import { CommandError, engineError, notFound } from "../src/commands/errors.ts";
 import type { ConversationEngine } from "../src/engine/conversation.ts";
 import { InvalidAlt, MessageNotFound } from "../src/engine/message_store.ts";
-import type { Command } from "../src/protocol/Command.ts";
+import type { Command } from "../src/protocol/client.ts";
 import { rejectionOf } from "./support/outcome.ts";
 
 const session = {} as CommandSession;

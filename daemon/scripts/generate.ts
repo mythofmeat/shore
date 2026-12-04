@@ -1,18 +1,19 @@
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
 const DAEMON = join(import.meta.dir, "..");
-const CLIENT = join(DAEMON, "..", "client");
 const STATE = join(DAEMON, "node_modules", ".cache", "shore-generate");
-const PROTOCOL = join(DAEMON, "src", "protocol");
-const SCHEMAS = ["src/protocol/wire.generated.json", "src/web/schemas.generated.json", "src/operations/schemas.generated.json"].map((path) => join(DAEMON, path));
+const WIRE = join(DAEMON, "src", "protocol", "wire.generated.json");
+const WEB = join(DAEMON, "src", "web", "schemas.generated.json");
+const OPERATIONS = join(DAEMON, "src", "operations", "schemas.generated.json");
+const SCHEMAS = [WIRE, WEB, OPERATIONS];
 const VALIDATOR_SOURCES = ["scripts/browser_validators.ts", "src/operations/validation.ts", "src/operations/number_formats.ts", "bun.lock"].map((path) => join(DAEMON, path));
 const BROWSER = join(DAEMON, "src", "browser");
 const VALIDATORS = ["validators", "operation_validators"].flatMap((name) => [`${name}.generated.js`, `${name}.generated.d.ts`]).map((name) => join(BROWSER, name));
 const ASSETS = join(DAEMON, "src", "web", "assets.generated.ts");
 
-type Stamp = { rust?: string; validators?: string };
+type Stamp = { validators?: string };
 
 function update(path: string, text: string): void {
   if (existsSync(path) && readFileSync(path, "utf8") === text) return;
@@ -56,23 +57,6 @@ function lock(): () => void {
   }
 }
 
-function cargo(args: readonly string[]): string {
-  const ran = Bun.spawnSync(["cargo", ...args], { cwd: CLIENT, stdout: "pipe", stderr: "pipe" });
-  if (ran.exitCode !== 0) throw new Error(`cargo ${args.join(" ")} failed in ${CLIENT}\n${ran.stdout.toString()}${ran.stderr.toString()}`);
-  return ran.stdout.toString();
-}
-
-function wireBuild(): string {
-  for (const line of cargo(["test", "--quiet", "--no-run", "--lib", "-p", "shore-common", "--message-format=json-render-diagnostics"]).split("\n")) {
-    if (!line.startsWith("{")) continue;
-    const message = JSON.parse(line) as { reason?: string; executable?: string | null; target?: { name?: string } };
-    if (message.reason !== "compiler-artifact" || message.target?.name !== "shore_common" || typeof message.executable !== "string") continue;
-    const { size, mtimeMs } = statSync(message.executable);
-    return `${message.executable}:${String(size)}:${String(mtimeMs)}`;
-  }
-  throw new Error("cargo did not report the shore-common test binary");
-}
-
 function digest(paths: readonly string[]): string {
   const hash = createHash("sha256");
   for (const path of paths) hash.update(path).update("\0").update(readFileSync(path)).update("\0");
@@ -84,11 +68,10 @@ async function generate(): Promise<void> {
   try {
     const stampPath = join(STATE, "stamp.json");
     const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, "utf8")) as Stamp : {};
-    const rust = wireBuild();
-    if (rust !== stamp.rust || !SCHEMAS.every((path) => existsSync(path))) {
-      rmSync(PROTOCOL, { recursive: true, force: true });
-      cargo(["test", "--quiet", "--lib", "-p", "shore-common", "export"]);
-    }
+    const { operationSchemas, webSchemas, wireSchemas } = await import("../src/protocol/documents.ts");
+    update(WIRE, `${JSON.stringify(wireSchemas(), null, 2)}\n`);
+    update(WEB, `${JSON.stringify(webSchemas(), null, 2)}\n`);
+    update(OPERATIONS, `${JSON.stringify(operationSchemas(), null, 2)}\n`);
     const validators = digest([...SCHEMAS, ...VALIDATOR_SOURCES]);
     if (validators !== stamp.validators || !VALIDATORS.every((path) => existsSync(path))) {
       const { browserValidators } = await import("./browser_validators.ts");
@@ -96,7 +79,7 @@ async function generate(): Promise<void> {
     }
     const { buildBrowserAssets } = await import("./build_browser.ts");
     update(ASSETS, await buildBrowserAssets());
-    update(stampPath, JSON.stringify({ rust, validators } satisfies Stamp));
+    update(stampPath, JSON.stringify({ validators } satisfies Stamp));
   } finally {
     release();
   }
@@ -105,5 +88,5 @@ async function generate(): Promise<void> {
 if (import.meta.main) await generate();
 else if (process.env.SHORE_GENERATED !== "1") {
   const ran = Bun.spawnSync([process.execPath, import.meta.path], { stdin: "ignore", stdout: "inherit", stderr: "inherit" });
-  if (ran.exitCode !== 0) throw new Error("Generating the wire types, validators and browser assets failed");
+  if (ran.exitCode !== 0) throw new Error("Generating the wire schemas, validators and browser assets failed");
 }

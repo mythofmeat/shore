@@ -26,7 +26,7 @@ import { toRfc3339 } from "../ledger/zoned.ts";
 import { claudeLoginCommand, DEFAULT_CLAUDE_ACCOUNT } from "../llm/claude_accounts.ts";
 import type { SignedIn } from "../llm/claude_sign_in.ts";
 import { beginSignIn, cancelSignIn, pendingSignIn, readPastedCode, takeSignIn } from "../llm/sign_in.ts";
-import type { CredentialStanding } from "../protocol/CredentialStanding.ts";
+import type { CredentialStanding } from "../protocol/operations.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import { commitConfigEdits, type ConfigContext } from "./config.ts";
 import { busy, invalidRequest, notFound, providerError } from "./errors.ts";

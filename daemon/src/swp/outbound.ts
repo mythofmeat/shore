@@ -1,4 +1,4 @@
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 
 const encoded = new WeakMap<ServerMessage, { text: string; bytes: number }>();
 

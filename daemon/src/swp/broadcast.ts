@@ -1,5 +1,5 @@
 import { OutboundQueue, type QueueLimits } from "./outbound.ts";
-import type { ServerMessage } from "../protocol/ServerMessage";
+import type { ServerMessage } from "../protocol/server";
 
 const BROADCAST_CAPACITY = 256;
 

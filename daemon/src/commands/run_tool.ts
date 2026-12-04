@@ -4,7 +4,9 @@ import type { Message } from "../engine/types.ts";
 import type { SubagentTurn } from "../handler/generation.ts";
 import { buildToolContext, type ToolContextDeps } from "../handler/tool_context.ts";
 import { truncateSummary } from "../notifications.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { NestedToolCall, ToolDescription, ToolKind, ToolRunReport } from "../protocol/operations.ts";
+import type { ServerMessage } from "../protocol/server.ts";
+import type { ImageRef } from "../protocol/types.ts";
 import { toolLimitsFrom } from "../tools/dispatch.ts";
 import { runToolUse, type ToolExecution } from "../tools/execute.ts";
 import { ALL_TOOLS, renderedTools, SUBAGENT_INPUT_SCHEMA, subagentInputSchema, toolTemplateVars } from "../tools/registry.ts";
@@ -18,11 +20,6 @@ import { Texts } from "../texts/texts.ts";
 import { invalidRequest } from "./errors.ts";
 import type { Args } from "./navigation.ts";
 import type { OperationInput } from "../operations/types.ts";
-import type { ToolDescription } from "../protocol/ToolDescription.ts";
-import type { ToolRunReport } from "../protocol/ToolRunReport.ts";
-import type { NestedToolCall } from "../protocol/NestedToolCall.ts";
-import type { ImageRef } from "../protocol/ImageRef.ts";
-import type { ToolKind } from "../protocol/ToolKind.ts";
 
 const NESTED_OUTPUT_CHARS = 600;
 

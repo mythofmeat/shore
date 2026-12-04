@@ -22,7 +22,7 @@ import type {
   SidecarRequest,
   ToolDefinition,
 } from "../llm/types.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import { MAIN_THREAD, rustJoin } from "../config/dirs.ts";
 import {
   InvalidArgs,

@@ -3,7 +3,7 @@ import { threadDataDir } from "../config/dirs.ts";
 import { withConversation } from "../engine/lifecycle.ts";
 import { placeInFolder } from "../engine/thread_layout.ts";
 import type { Message } from "../engine/types.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import { sentPicturesDir } from "../storage/sent_pictures.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { ToolIoError } from "../tools/errors.ts";

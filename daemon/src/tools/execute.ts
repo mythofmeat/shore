@@ -18,7 +18,7 @@ import { deriveContentFromBlocks } from "../engine/message_store.ts";
 import type { ContentBlock, ImageRef, Message, Role } from "../engine/types.ts";
 import { sha256Hex } from "../engine/picture_files.ts";
 import type { ToolUseEvent } from "../engine/tool_loop.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import {
   dispatchWithinDeadline,
   inlineImageBytesFor,

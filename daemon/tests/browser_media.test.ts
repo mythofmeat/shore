@@ -2,9 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { conversationImages, reconcileImages, retainLiveImages, type LiveImage } from "../src/browser/media.ts";
 import { liveTurn } from "../src/browser/workspace.ts";
-import type { ContentBlock } from "../src/protocol/ContentBlock.ts";
-import type { ImageRef } from "../src/protocol/ImageRef.ts";
-import type { Message } from "../src/protocol/Message.ts";
+import type { ContentBlock, ImageRef, Message } from "../src/protocol/types.ts";
 
 function message(msgId: string, blocks: ContentBlock[] = [], images: ImageRef[] = []): Message {
   return { msg_id: msgId, role: "assistant", content: "", images, content_blocks: blocks, timestamp: "2026-11-10T00:00:00Z" };

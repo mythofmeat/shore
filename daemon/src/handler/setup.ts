@@ -1,5 +1,5 @@
 import type { LoadedConfig } from "../config/loader.ts";
-import type { ErrorCode } from "../protocol/ErrorCode.ts";
+import type { ErrorCode } from "../protocol/types.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
 import {
   firstChatModel,

@@ -1,5 +1,4 @@
-import type { OperationRequest } from "../protocol/OperationRequest.ts";
-import type { OperationResponse } from "../protocol/OperationResponse.ts";
+import type { OperationRequest, OperationResponse } from "../protocol/operations.ts";
 
 export type OperationName = OperationRequest["name"];
 type Inputs = { [Request in OperationRequest as Request["name"]]: Request["args"] };

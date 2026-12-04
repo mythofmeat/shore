@@ -1,5 +1,5 @@
 name: daemon setup
-description: Bun, the Rust toolchain the generated wire types are built with, the daemon's packages and, when asked, the apply_patch helper in daemon/dist
+description: Bun, the daemon's packages and, when asked, the apply_patch helper in daemon/dist with the Rust toolchain it is built with
 
 inputs:
   patch:
@@ -12,7 +12,8 @@ runs:
     - uses: oven-sh/setup-bun@v2
       with:
         bun-version-file: daemon/.bun-version
-    - shell: bash
+    - if: inputs.patch == 'true'
+      shell: bash
       run: rustup update stable --no-self-update
     - id: rust
       if: inputs.patch == 'true'
@@ -39,10 +40,6 @@ runs:
           ~/.cargo/registry/index
           ~/.cargo/registry/cache
         key: ${{ steps.patch-cache.outputs.cache-primary-key }}
-    - uses: Swatinem/rust-cache@v2
-      with:
-        workspaces: client
-        shared-key: daemon
     - shell: bash
       working-directory: daemon
       run: bun install --frozen-lockfile

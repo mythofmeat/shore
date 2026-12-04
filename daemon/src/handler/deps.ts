@@ -32,10 +32,9 @@ import { claudePlanLimitsState, newlyCrossedPlanLimitWarnings, type PlanLimitWar
 import type { SidecarProvider, SidecarRequest } from "../llm/types.ts";
 import { queueDeferredEdit } from "../memory/deferred_edits.ts";
 import { compactionRunner } from "../memory/compaction/run.ts";
-import type { Command } from "../protocol/Command.ts";
-import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
-import type { RunningStatusReport } from "../protocol/RunningStatusReport.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { Command } from "../protocol/client.ts";
+import type { OperationDescriptor, RunningStatusReport } from "../protocol/operations.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import { commandCatalogue } from "../commands/registry.ts";
 import { changesState, operationPolicy } from "../operations/policy.ts";
 import {

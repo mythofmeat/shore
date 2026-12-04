@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from "react";
-import type { ThreadView } from "../../protocol/ThreadView.ts";
+import type { ThreadView } from "../../protocol/operations.ts";
 import { openThreadDialog } from "../app/intents.ts";
 import { holdThread, laterThread, markRead, makeHome, moveThreadTo, unarchiveThread } from "../chat/actions.ts";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";

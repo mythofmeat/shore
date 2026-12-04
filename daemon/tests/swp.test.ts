@@ -1,7 +1,7 @@
 import { describe, expect, test, afterEach } from "bun:test";
-import { type ClientMessage } from "../src/protocol/ClientMessage";
+import type { ClientMessage } from "../src/protocol/client";
+import type { ServerMessage } from "../src/protocol/server";
 import { decodeClientMessage, rustTrim, WireError } from "../src/swp/framing";
-import { type ServerMessage } from "../src/protocol/ServerMessage";
 import { type ClientInfo, type RoutedMessage, sessionMetaOf, SessionRouter } from "../src/swp/session";
 import { Server } from "../src/swp/server.ts";
 import { eventMatchesSession, resolveHandshakeCharacter, routeClientMessage } from "../src/swp/routing.ts";

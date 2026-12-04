@@ -1,8 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { CredentialStatus } from "../../protocol/CredentialStatus.ts";
-import type { ProviderPreset } from "../../protocol/ProviderPreset.ts";
-import type { ProviderStatus } from "../../protocol/ProviderStatus.ts";
-import type { SignInStarted } from "../../protocol/SignInStarted.ts";
+import type { CredentialStatus, ProviderPreset, ProviderStatus, SignInStarted } from "../../protocol/operations.ts";
 import type { OperationInput } from "../../operations/types.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog, Menu, Spinner, Switch } from "../ui/controls.tsx";

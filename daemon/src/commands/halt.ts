@@ -1,6 +1,5 @@
 import type { Halt } from "../halt.ts";
-import type { HaltArgs } from "../protocol/HaltArgs.ts";
-import type { HaltState } from "../protocol/HaltState.ts";
+import type { HaltArgs, HaltState } from "../protocol/operations.ts";
 import { internalError } from "./errors.ts";
 
 export function haltCommand(halt: Pick<Halt, "set" | "state"> | undefined, args: HaltArgs, now: number = Date.now()): HaltState {

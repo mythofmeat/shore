@@ -23,7 +23,7 @@ import {
   type ShoreRuntime,
 } from "../runtime.ts";
 import { DEFAULT_PROVIDERS } from "../llm/providers/table.ts";
-import type { ServerMessage } from "../protocol/ServerMessage";
+import type { ServerMessage } from "../protocol/server";
 import type { Logger } from "../swp/handshake.ts";
 import { buildHandshakeProvider } from "../swp/handshake.ts";
 import { Server } from "../swp/server.ts";

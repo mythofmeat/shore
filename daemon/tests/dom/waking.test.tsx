@@ -3,7 +3,7 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { useApp, HOLD } from "./app.ts";
 import { FakeSocket, LISTING, catalogue, daemonRequests, HELLO, replace } from "./daemon.ts";
 import { acting, mount } from "./dom.ts";
-import type { WebRequestInfo } from "../../src/protocol/WebRequestInfo.ts";
+import type { WebRequestInfo } from "../../src/protocol/web.ts";
 
 const app = useApp();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };

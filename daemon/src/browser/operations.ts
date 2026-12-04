@@ -1,6 +1,5 @@
 import type { OperationInput, OperationName, OperationResult } from "../operations/types.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
-import type { RequestFinished } from "../protocol/RequestFinished.ts";
+import type { RequestFinished, ServerMessage } from "../protocol/server.ts";
 import type { BrowserConnection } from "./connection.ts";
 import { validOperationInput, validOperationResult } from "./operation_validators.generated.js";
 

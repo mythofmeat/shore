@@ -1,6 +1,5 @@
-import type { ContentBlock } from "../../protocol/ContentBlock";
-import type { ImageRef } from "../../protocol/ImageRef";
-import type { ServerMessage } from "../../protocol/ServerMessage";
+import type { ServerMessage } from "../../protocol/server";
+import type { ContentBlock, ImageRef } from "../../protocol/types";
 import { pictureText } from "../../engine/embeds.ts";
 
 export interface PendingImage {
