@@ -15,46 +15,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  daemon:
+  checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: daemon
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
       - uses: docker://rhysd/actionlint:1.7.12
         with:
           args: -color
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: daemon/.bun-version
-      - run: rustup update stable --no-self-update
-      - id: rust
-        run: echo "version=$(rustc +stable --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-      - id: patch-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.cache/shore/codex-apply-patch
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-          key: codex-apply-patch-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('daemon/vendor/codex-apply-patch/**', 'daemon/scripts/build_patch.ts') }}
-      - run: bun run build:patch
-      - if: steps.patch-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/.cache/shore/codex-apply-patch
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-          key: ${{ steps.patch-cache.outputs.cache-primary-key }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: client
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/daemon
       - run: bun run lint
       - run: bun run lint:comments
       - run: bun run lint:test-env
@@ -65,20 +37,119 @@ jobs:
       - run: bun run mutate --client --list > /dev/null
       - run: bun run typecheck
       - run: bun run build:daemon
-      - run: bun test
+
+  unit:
+    name: unit ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/daemon
+        with:
+          patch: "true"
+      - run: bun test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/daemon
+        with:
+          patch: "true"
       - name: tools run as each character's own user
         run: scripts/isolation_tests.sh
+
+  browser:
+    name: browser ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/daemon
       - run: bunx playwright install --with-deps --only-shell chromium
-      - run: bunx playwright test
-      - name: every mutant on a changed daemon line fails a test
-        if: github.event_name == 'pull_request'
-        run: bun run mutate --diff=HEAD^1 --workers=4 --isolation
+      - run: bunx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright
+          name: playwright-${{ matrix.shard }}
           path: out/issue-214/playwright
           if-no-files-found: ignore
+
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: daemon
+    outputs:
+      shards: ${{ steps.count.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: daemon/.bun-version
+      - run: bun install --frozen-lockfile
+      - id: count
+        run: |
+          mutants=$(bun run --silent mutate --diff=HEAD^1 --count)
+          shards=$(( (mutants + 49) / 50 ))
+          shards=$(( shards > 10 ? 10 : shards ))
+          echo "$mutants mutants on changed daemon lines, split across $shards jobs"
+          echo "shards=$(jq -cn --argjson n "$shards" '[range(1; $n + 1)]')" >> "$GITHUB_OUTPUT"
+
+  mutation:
+    needs: plan
+    if: needs.plan.outputs.shards != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/daemon
+        with:
+          patch: "true"
+      - name: every mutant on a changed daemon line fails a test
+        run: bun run mutate --diff=HEAD^1 --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=4 --isolation
+
+  daemon:
+    if: always()
+    needs: [checks, unit, isolation, browser, plan, mutation]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: every job it waits on passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
 
   desktop:
     runs-on: ubuntu-24.04

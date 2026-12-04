@@ -145,7 +145,7 @@ jobs:
             echo "::error::verify never started on $sha."
             exit 1
           fi
-          failed='[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")]'
+          failed='[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | select(any(.steps[]; .name == "every job it waits on passed") | not)]'
           until gh run watch "$run" --exit-status --interval 30 >/dev/null; do
             if ! verify=$(gh run view "$run" --json status,conclusion,attempt,jobs) || [ "$(jq -r .status <<<"$verify")" != completed ]; then
               sleep 30

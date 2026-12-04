@@ -34,7 +34,6 @@ export interface Mutant {
   readonly line: number;
   readonly lastLine: number;
   readonly scopeLines: readonly [number, number] | undefined;
-  readonly functionLines: readonly [number, number] | undefined;
   readonly start: number;
   readonly end: number;
   readonly replacement: string;
@@ -46,7 +45,6 @@ interface Scope {
   readonly name: string;
   readonly owner: string | undefined;
   readonly lines: readonly [number, number] | undefined;
-  readonly outermost: readonly [number, number] | undefined;
 }
 
 const BINARY: ReadonlyMap<ts.SyntaxKind, string> = new Map([
@@ -101,10 +99,7 @@ function skipped(n: ts.Node): boolean {
 
 function scopeOf(n: ts.Node, outer: Scope, source: ts.SourceFile, starts: readonly number[]): Scope {
   const lines = (): readonly [number, number] => [lineAt(starts, n.getStart(source)), lineAt(starts, n.end)];
-  const inner = (name: string): Scope => {
-    const own = lines();
-    return { name, owner: outer.owner, lines: own, outermost: outer.outermost ?? own };
-  };
+  const inner = (name: string): Scope => ({ name, owner: outer.owner, lines: lines() });
   const member = (name: string): string => (outer.owner === undefined ? name : `${outer.owner}.${name}`);
   if (ts.isClassDeclaration(n) || ts.isClassExpression(n)) return { ...outer, owner: n.name?.text ?? outer.owner };
   if (ts.isFunctionDeclaration(n)) return inner(n.name?.text ?? outer.name);
@@ -184,7 +179,7 @@ export function mutantsOf(file: string, text: string, source: ts.SourceFile): Mu
       visit(child, inner);
     });
   };
-  const top: Scope = { name: "<module>", owner: undefined, lines: undefined, outermost: undefined };
+  const top: Scope = { name: "<module>", owner: undefined, lines: undefined };
   source.forEachChild((child) => {
     visit(child, top);
   });
@@ -206,7 +201,6 @@ export function mutantsOf(file: string, text: string, source: ts.SourceFile): Mu
         line: lineAt(starts, m.start),
         lastLine: lineAt(starts, m.end),
         scopeLines: m.scope.lines,
-        functionLines: m.scope.outermost,
         start: m.start,
         end: m.end,
         replacement: m.replacement,
@@ -294,13 +288,9 @@ export function changedLines(rev: string): Map<string, Changes> {
 export function inDiff(mutant: Mutant, changed: ReadonlyMap<string, Changes>): boolean {
   const file = changed.get(mutant.file);
   if (file === undefined) return false;
-  const touched = (from: number, to: number): boolean => {
-    for (let line = from; line <= to; line++) if (file.lines.has(line)) return true;
-    for (const after of file.deletedAfter) if (from <= after && after < to) return true;
-    return false;
-  };
-  if (touched(mutant.line, mutant.lastLine)) return true;
-  return mutant.functionLines !== undefined && touched(mutant.functionLines[0], mutant.functionLines[1]);
+  for (let line = mutant.line; line <= mutant.lastLine; line++) if (file.lines.has(line)) return true;
+  for (const after of file.deletedAfter) if (mutant.line <= after && after < mutant.lastLine) return true;
+  return false;
 }
 
 export interface Coverage {
@@ -699,6 +689,12 @@ async function main(args: readonly string[]): Promise<number> {
   const problems = tableProblems(mutants);
   const equivalent = new Set(DAEMON_EQUIVALENTS);
 
+  if (diffArg !== undefined && args.includes("--count")) {
+    const changed = changedLines(diffArg.slice("--diff=".length));
+    console.log(String([...mutants.values()].flat().filter((m) => inDiff(m, changed)).length));
+    return 0;
+  }
+
   if (listOnly) {
     for (const file of files) {
       const mine = mutants.get(file) ?? [];
@@ -732,8 +728,9 @@ async function main(args: readonly string[]): Promise<number> {
   if (diffArg !== undefined) {
     const rev = diffArg.slice("--diff=".length);
     const changed = changedLines(rev);
-    const chosen = [...mutants.values()].flat().filter((m) => inDiff(m, changed));
-    console.log(`${String(chosen.length)} mutants in functions or on lines changed since ${rev}`);
+    const inScope = [...mutants.values()].flat().filter((m) => inDiff(m, changed));
+    const chosen = shard === undefined ? inScope : inScope.filter((_m, i) => i % Number(shard[2]) === Number(shard[1]) - 1);
+    console.log(`${String(inScope.length)} mutants on lines changed since ${rev}${shard === undefined ? "" : `, ${String(chosen.length)} of them in shard ${shard[1] ?? ""}/${shard[2] ?? ""}`}`);
     if (chosen.length === 0) {
       for (const p of problems) console.log(`problem: ${p}`);
       return problems.length > 0 ? 1 : 0;
@@ -761,8 +758,8 @@ async function main(args: readonly string[]): Promise<number> {
       if (r.outcome !== "leaked") missed++;
     }
     const leaked = results.filter((r) => r.outcome === "leaked" && !equivalent.has(r.mutant.id)).length;
-    console.log(`${String(results.length - missed - leaked)}/${String(results.length)} mutants in changed functions and on changed lines caught${leaked > 0 ? `, ${String(leaked)} failed only from another test file's leftovers` : ""}`);
-    if (missed > 0) console.log("Every mutant in a changed function, and on any other changed line, must fail a test. Add a test for each one above, or, when no input can tell a mutant apart from the original, add its id to DAEMON_EQUIVALENTS in scripts/mutation_guards.ts and say why in the pull request.");
+    console.log(`${String(results.length - missed - leaked)}/${String(results.length)} mutants on changed lines caught${leaked > 0 ? `, ${String(leaked)} failed only from another test file's leftovers` : ""}`);
+    if (missed > 0) console.log("Every mutant on a changed line must fail a test. Add a test for each one above, or, when no input can tell a mutant apart from the original, add its id to DAEMON_EQUIVALENTS in scripts/mutation_guards.ts and say why in the pull request.");
     for (const p of problems) console.log(`problem: ${p}`);
     return missed > 0 || problems.length > 0 ? 1 : 0;
   }

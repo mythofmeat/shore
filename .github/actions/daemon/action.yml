@@ -1,0 +1,48 @@
+name: daemon setup
+description: Bun, the Rust toolchain the generated wire types are built with, the daemon's packages and, when asked, the apply_patch helper in daemon/dist
+
+inputs:
+  patch:
+    description: Build the apply_patch helper
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version-file: daemon/.bun-version
+    - shell: bash
+      run: rustup update stable --no-self-update
+    - id: rust
+      if: inputs.patch == 'true'
+      shell: bash
+      run: echo "version=$(rustc +stable --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+    - id: patch-cache
+      if: inputs.patch == 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cache/shore/codex-apply-patch
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+        key: codex-apply-patch-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('daemon/vendor/codex-apply-patch/**', 'daemon/scripts/build_patch.ts') }}
+    - if: inputs.patch == 'true'
+      shell: bash
+      working-directory: daemon
+      run: bun run build:patch
+    - if: inputs.patch == 'true' && steps.patch-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ~/.cache/shore/codex-apply-patch
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+        key: ${{ steps.patch-cache.outputs.cache-primary-key }}
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: client
+        shared-key: daemon
+    - shell: bash
+      working-directory: daemon
+      run: bun install --frozen-lockfile
