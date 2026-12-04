@@ -1,11 +1,12 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
+import { join } from "node:path";
 
 import { changePresence, lastSeen, noteSeen, presence, presenceState, unshownPresence, type Presence } from "../src/autonomy/presence.ts";
 import { presenceCommand } from "../src/commands/presence.ts";
 import { assemblePrompt, presenceText, wakeRunningText } from "../src/engine/prompt.ts";
 import type { Message } from "../src/engine/types.ts";
-import { readState, writeState } from "../src/storage/store.ts";
+import { readDocument, writeDocument } from "../src/storage/documents.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -77,14 +78,14 @@ test("each status turned on goes to the front of the history, which keeps it aft
 test("stored statuses or a last-seen time that can't be read count as none, and an unreadable entry drops only itself", async () => {
   const dir = await data();
   for (const state of ["{not json", "null", "[]", JSON.stringify({ status: "asleep", set_at: AT })]) {
-    writeState(dir, "presence.json", state);
+    writeDocument(join(dir, "presence.json"), state);
     expect(presenceState(dir), state).toEqual({ presence: undefined, history: [] });
   }
-  writeState(dir, "presence.json", JSON.stringify({ statuses: [{ status: "home", set_at: AT }], changed_at: "then", history: ["home"] }));
+  writeDocument(join(dir, "presence.json"), JSON.stringify({ statuses: [{ status: "home", set_at: AT }], changed_at: "then", history: ["home"] }));
   expect(presenceState(dir)).toEqual({ presence: undefined, history: ["home"] });
-  writeState(dir, "presence.json", JSON.stringify({ statuses: "home", changed_at: AT, history: "home" }));
+  writeDocument(join(dir, "presence.json"), JSON.stringify({ statuses: "home", changed_at: AT, history: "home" }));
   expect(presenceState(dir)).toEqual({ presence: { statuses: [], changed_at: AT }, history: [] });
-  writeState(dir, "presence.json", JSON.stringify({
+  writeDocument(join(dir, "presence.json"), JSON.stringify({
     statuses: [null, 5, { status: 5, set_at: AT }, { status: "a" }, { status: "b", set_at: "then" }, { status: "c", set_at: T0 }, { status: "d", set_at: AT }],
     changed_at: AT,
     history: ["d", 5, null],
@@ -92,7 +93,7 @@ test("stored statuses or a last-seen time that can't be read count as none, and 
   expect(presenceState(dir)).toEqual({ presence: { statuses: [{ status: "d", set_at: AT }], changed_at: AT }, history: ["d"] });
 
   for (const state of ["{not json", "null", JSON.stringify({ at: T0 }), JSON.stringify({ at: "then" }), "{}"]) {
-    writeState(dir, "last_seen.json", state);
+    writeDocument(join(dir, "last_seen.json"), state);
     expect(lastSeen(dir), state).toBeUndefined();
   }
 });
@@ -111,7 +112,7 @@ test("the presence command turns statuses on and off by their trimmed names, sho
   let told = 0;
   const ctx = { dataDir: dir, changed: async () => { told += 1; } };
   expect(await presenceCommand(ctx, {})).toEqual({ statuses: [], history: [] });
-  expect(readState(dir, "presence.json")).toBeUndefined();
+  expect(readDocument(join(dir, "presence.json"))).toBeUndefined();
 
   setSystemTime(new Date(T0));
   expect(await presenceCommand(ctx, { on: ["  home ", "sick"] })).toEqual({ statuses: [{ status: "home", set_at: AT }, { status: "sick", set_at: AT }], history: ["home", "sick"] });

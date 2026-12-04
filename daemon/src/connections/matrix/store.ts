@@ -1,28 +1,20 @@
-import { readState, writeState, deleteState } from "../../storage/store.ts";
-import { basename, dirname, relative } from "node:path";
+import { renameSync } from "node:fs";
 
 import { shoreLog } from "../../log.ts";
+import { readDocument, writeDocument } from "../../storage/documents.ts";
 
 export interface Sidecar<T> {
   read(): T;
   write(value: T): void;
 }
 
-function isMissing(e: unknown): boolean {
-  return (e as { code?: string } | null)?.code === "ENOENT";
-}
-
-function quarantine(data: string, key: string, reason: string): void {
-  const aside = `${key}.corrupt.${new Date().toISOString().replace(/[:.]/g, "-")}`;
+function quarantine(path: string, reason: string): void {
+  const aside = `${path}.corrupt.${new Date().toISOString().replace(/[:.]/g, "-")}`;
   try {
-    const content = readState(data, key);
-    if (content !== undefined) {
-      writeState(data, aside, content);
-      deleteState(data, key);
-    }
-    shoreLog.warn(`shore: ${key} was unreadable (${reason}); preserved as ${aside} in shore.db`);
+    renameSync(path, aside);
+    shoreLog.warn(`shore: ${path} was unreadable (${reason}); set aside as ${aside}`);
   } catch (e) {
-    shoreLog.warn(`shore: could not quarantine ${key}: ${String(e)}`);
+    shoreLog.warn(`shore: could not set ${path} aside: ${String(e)}`);
   }
 }
 
@@ -37,28 +29,26 @@ export function jsonSidecar<T>(path: string | undefined, fallback: () => T): Sid
     };
   }
 
-  const data = basename(dirname(path)) === "matrix" ? dirname(dirname(path)) : dirname(path);
-  const key = relative(data, path);
   return {
     read: () => {
       let raw: string;
       try {
-        const stored = readState(data, key);
+        const stored = readDocument(path);
         if (stored === undefined) return fallback();
         raw = stored;
       } catch (e) {
-        if (!isMissing(e)) quarantine(data, key, String(e));
+        quarantine(path, String(e));
         return fallback();
       }
       try {
         return JSON.parse(raw) as T;
       } catch (e) {
-        quarantine(data, key, String(e));
+        quarantine(path, String(e));
         return fallback();
       }
     },
     write: (value) => {
-      writeState(data, key, JSON.stringify(value));
+      writeDocument(path, JSON.stringify(value));
     },
   };
 }
