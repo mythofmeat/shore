@@ -2,7 +2,6 @@ import { Database } from "bun:sqlite";
 import { existsSync, rmSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { CallStore } from "../call_store.ts";
 import { CHARACTER_ARCHIVES_SQL, HistoryStore } from "../engine/history_store.ts";
 import { Ledger } from "../ledger/store.ts";
 import { copyArchiveTables, HISTORY_TABLES } from "./archive_rows.ts";
@@ -19,7 +18,6 @@ export function exportUnifiedDatabase(path: string, character: string, output: s
       source.query("VACUUM INTO ?1").run(draft);
     }
     finally { source.close(); }
-    CallStore.open(draft).close();
     Ledger.create(draft, undefined, false).close();
     HistoryStore.open(draft).close();
     const copy = new Database(draft);
@@ -30,16 +28,13 @@ export function exportUnifiedDatabase(path: string, character: string, output: s
       for (const table of HISTORY_TABLES.filter((name) => !["history_blobs", "history_alternatives"].includes(name))) {
         copy.query(`DELETE FROM ${table} WHERE NOT ${CHARACTER_ARCHIVES_SQL}`).run(character);
       }
-      for (const table of ["calls", "call_attempts", "capture_calls", "capture_http_calls", "capture_transcripts", "state_files", "events"]) {
+      for (const table of ["calls", "call_attempts", "state_files", "events"]) {
         copy.query(`DELETE FROM ${table} WHERE character IS NOT ?1`).run(character);
       }
       copy.run(`DELETE FROM pricing; DELETE FROM pricing_catalog_checks; DELETE FROM usage_budget_warnings;
         DELETE FROM history_blobs WHERE hash NOT IN
           (SELECT blocks_hash FROM history_messages UNION SELECT blocks_hash FROM history_alternatives);`);
     } finally { copy.close(); }
-    const capture = CallStore.open(draft);
-    try { capture.collectUnusedPayloads(); }
-    finally { capture.close(); }
     const compacted = new Database(draft);
     try { compacted.query("VACUUM INTO ?1").run(output); }
     finally { compacted.close(); }
@@ -51,13 +46,12 @@ export function exportUnifiedDatabase(path: string, character: string, output: s
 
 export function importUnifiedDatabase(path: string, sourcePath: string, character: string, sourceData?: string, destinationData?: string): void {
   openStorage(dirname(path)).close();
-  CallStore.open(path).close();
   Ledger.create(path, undefined, false).close();
   HistoryStore.open(path).close();
   const source = new Database(sourcePath, { readonly: true });
   const destination = new Database(path);
   try {
-    const scoped = ["calls", "call_attempts", "capture_calls", "capture_http_calls", "capture_transcripts", "state_files", "events"];
+    const scoped = ["calls", "call_attempts", "state_files", "events"];
     for (const table of scoped) {
       if (source.query(`SELECT 1 FROM ${table} WHERE character IS NOT ?1 LIMIT 1`).get(character) !== null) {
         throw new Error("the export's database holds another character");
@@ -76,7 +70,7 @@ export function importUnifiedDatabase(path: string, sourcePath: string, characte
       if (destination.query(`SELECT 1 FROM ${table} WHERE character = ?1 LIMIT 1`).get(character) !== null) throw new Error(`stored data already exists for ${character}`);
     }
     destination.transaction(() => {
-      for (const kind of ["history", "ledger", "capture"] as const) {
+      for (const kind of ["history", "ledger"] as const) {
         copyArchiveTables(source, destination, kind);
       }
       for (const row of source.query("SELECT path, character, content FROM state_files").iterate() as Iterable<{ path: string; character: string; content: Uint8Array }>) {
@@ -157,7 +151,4 @@ export function removeStoredCharacter(path: string, character: string): void {
       db.query("DELETE FROM events WHERE character = ?1").run(character);
     })();
   } finally { db.close(); }
-  const capture = CallStore.open(path);
-  try { capture.forgetCharacter(character); }
-  finally { capture.close(); }
 }

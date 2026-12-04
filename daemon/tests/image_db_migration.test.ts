@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CallStore } from "../src/call_store.ts";
+import { HistoryStore } from "../src/engine/history_store.ts";
 import { shoreLog } from "../src/log.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { imageBlobDir } from "../src/storage/image_blobs.ts";
@@ -87,7 +87,7 @@ test("moves inline pictures out of SDK transcripts into the image cache once, sa
   expect(after).toBeLessThan(before / 2);
   expect(said).toEqual([
     `shore: moving image data out of ${path} into the image cache; this happens once`,
-    `shore: moved image data out of 31 SDK transcript entries, 0 captures and 0 archived message bodies in 2.3 s: ${(before / 1_048_576).toFixed(1)} MB -> ${(after / 1_048_576).toFixed(1)} MB`,
+    `shore: moved image data out of 31 SDK transcript entries and 0 archived message bodies in 2.3 s: ${(before / 1_048_576).toFixed(1)} MB -> ${(after / 1_048_576).toFixed(1)} MB`,
   ]);
   const lines = transcriptLines(data);
   expect(lines[2]).toBe("not json");
@@ -140,7 +140,7 @@ test.skipIf(process.getuid?.() === 0)("an image cache that can't be written to l
 test("a move that fails partway keeps what it moved and does the rest on a later start", () => {
   const { data, cache } = install();
   transcript(data, [JSON.stringify(picture(ONE_PIXEL_GIF))]);
-  const failing = spyOn(CallStore.prototype, "referenceInlineImages").mockImplementation(() => {
+  const failing = spyOn(HistoryStore.prototype, "referenceInlineImages").mockImplementation(() => {
     throw new Error("the disk went away");
   });
   let said: string[];

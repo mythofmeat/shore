@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, statSync } from "nod
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { CallStore, ZERO_USAGE } from "../src/call_store.ts";
+import { CallStore, capturesPath, ZERO_USAGE } from "../src/call_store.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { closeStorageConnections, databasePath, insertEvent, pack, withStorage } from "../src/storage/store.ts";
 import { appendDurableLine, readDurable, writeDurable } from "../src/storage/files.ts";
@@ -28,13 +28,13 @@ function capture(path: string, ...ids: string[]) {
   store.close();
 }
 
-test("unified exports include a character's diagnostics and state, never another character's", async () => {
+test("unified exports include a character's diagnostics and state, never another character's, and leave captured traffic behind", async () => {
   const source = dirs();
   initializeDatabase(source.data);
   for (const character of ["ada", "adam"]) {
     await appendSubagentTrace(join(source.data, character), { subagent: "helper", parent_tool_use_id: character, model: "model", messages: [] });
   }
-  capture(databasePath(source.data), "ada-call");
+  capture(capturesPath(source.cache), "ada-call");
   withStorage(source.data, db => {
     db.query("INSERT INTO pricing_catalog_checks (url, fetched_at) VALUES (?1, ?2)")
       .run("https://openrouter.ai/api/v1/models", Date.now());
@@ -43,14 +43,15 @@ test("unified exports include a character's diagnostics and state, never another
   exportUnifiedDatabase(databasePath(source.data), "ada", archive);
   const exported = new Database(archive, { readonly: true });
   expect(exported.query("SELECT * FROM pricing_catalog_checks").all()).toEqual([]);
+  expect(exported.query("SELECT name FROM sqlite_master WHERE name GLOB 'capture_*'").all()).toEqual([]);
   exported.close();
   const target = dirs();
   importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data, target.data);
   expect(await readSubagentTraces(join(target.data, "ada"))).toHaveLength(1);
   expect(await readSubagentTraces(join(target.data, "adam"))).toEqual([]);
-  const store = CallStore.open(databasePath(target.data));
-  expect(store.callCount()).toBe(1);
-  store.close();
+  const db = new Database(databasePath(target.data), { readonly: true });
+  expect(db.query("SELECT name FROM sqlite_master WHERE name GLOB 'capture_*'").all()).toEqual([]);
+  db.close();
 });
 
 describe("one character's slice of the database", () => {
@@ -79,9 +80,6 @@ describe("one character's slice of the database", () => {
     ledger.record({ ...call, character, usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 }, finish_reason: "end_turn", thinking_enabled: false });
     ledger.beginAttempt({ ...call, character });
     ledger.close();
-    const captures = CallStore.open(path);
-    captures.recordCall({ call_id: `${character}-call`, ts: new Date(NOW), character, usage: ZERO_USAGE, request_body: JSON.stringify({ character, content: `a prompt from ${character} `.repeat(200) }) });
-    captures.close();
     writeDurable(join(data, character, "notes.json"), `{"for":"${character}"}`);
     appendDurableLine(join(data, character, "log.jsonl"), `{"line":"${character}"}`);
     withStorage(data, (db) => {
@@ -137,20 +135,17 @@ describe("one character's slice of the database", () => {
     expect(rows(archive, "SELECT count(*) FROM history_blobs")).toEqual([2]);
     expect(rows(archive, "SELECT character FROM calls")).toEqual(["ada"]);
     expect(rows(archive, "SELECT character, status FROM call_attempts")).toEqual([["ada", "pending"]]);
-    expect(rows(archive, "SELECT character FROM capture_calls")).toEqual(["ada"]);
-    expect(rows(archive, "SELECT count(*) FROM capture_payloads")).toEqual([1]);
     expect(rows(archive, "SELECT DISTINCT character FROM state_files")).toEqual(["ada"]);
     expect(rows(archive, "SELECT count(*) FROM state_lines")).toEqual([1]);
     expect(rows(archive, "SELECT character FROM events")).toEqual(["ada"]);
     expect(rows(archive, "SELECT count(*) FROM pricing_catalog_checks")).toEqual([0]);
   });
 
-  test("an export keeps attempts in flight pending, drops the payloads only another character's calls used, takes its draft away, and lets go of the database", () => {
+  test("an export keeps attempts in flight pending, takes its draft away, and lets go of the database", () => {
     const source = seeded();
     const archive = join(source.root, "settled.db");
     exportUnifiedDatabase(databasePath(source.data), "ada", archive);
     expect(rows(archive, "SELECT character, status FROM call_attempts")).toEqual([["ada", "pending"]]);
-    expect(rows(archive, "SELECT count(*) FROM capture_payloads")).toEqual([1]);
     expect(readdirSync(source.root).filter((name) => name.includes(".draft"))).toEqual([]);
     closeStorageConnections();
     expect(takenAlone(databasePath(source.data))).toBe("delete");
@@ -259,13 +254,12 @@ describe("one character's slice of the database", () => {
     expect(takenAlone(databasePath(target.data))).toBe("delete");
   });
 
-  test("an archive from when wakes were called heartbeats is imported with its calls, events and transcript entries under wake", () => {
+  test("an archive from when wakes were called heartbeats is imported with its calls and events under wake", () => {
     const source = seeded();
     const old = new Database(databasePath(source.data));
     old.run("UPDATE calls SET call_type = 'heartbeat_tool_loop' WHERE character = 'ada'");
     old.run("UPDATE call_attempts SET call_type = 'heartbeat' WHERE character = 'ada'");
     old.run("UPDATE events SET kind = 'heartbeat' WHERE character = 'ada'");
-    old.run("INSERT INTO capture_transcripts (ts, ts_unix, source, character, call_type, entry_zstd) VALUES ('2026-11-01T00:00:00.000Z', 1, 'heartbeat', 'ada', 'heartbeat', x'00')");
     old.close();
     const archive = join(source.root, "old-ada.db");
     exportUnifiedDatabase(databasePath(source.data), "ada", archive);
@@ -276,7 +270,6 @@ describe("one character's slice of the database", () => {
     expect(rows(databasePath(target.data), "SELECT character, call_type FROM calls ORDER BY character")).toEqual([["ada", "wake_tool_loop"], ["bea", "chat"]]);
     expect(rows(databasePath(target.data), "SELECT character, call_type FROM call_attempts ORDER BY character")).toEqual([["ada", "wake"], ["bea", "chat"]]);
     expect(rows(databasePath(target.data), "SELECT character, kind FROM events ORDER BY character")).toEqual([["ada", "wake"], ["bea", "test"]]);
-    expect(rows(databasePath(target.data), "SELECT character, source, call_type FROM capture_transcripts")).toEqual([["ada", "wake", "wake"]]);
   });
 
   function edited(archive: string, name: string, sql: string, ...values: (string | number | Uint8Array)[]): string {
@@ -298,28 +291,31 @@ describe("one character's slice of the database", () => {
     return target;
   }
 
-  test("an import points each attempt at its own call and each HTTP exchange at its own payloads, though the destination numbers them differently", () => {
-    const source = seeded();
-    const captures = CallStore.open(databasePath(source.data));
-    captures.recordHttpCall({ call_id: "ada-call", seq: 0, ts: new Date(NOW), character: "ada", method: "POST", url: "https://api.example/v1/messages", request_headers: [], request_body: new TextEncoder().encode("ada asked"), response_headers: [], response_body: new TextEncoder().encode("ada was answered") });
-    captures.close();
-    const archive = join(source.root, "linked.db");
-    exportUnifiedDatabase(databasePath(source.data), "ada", archive);
+  test("an import points each attempt at its own call, though the destination numbers them differently", () => {
+    const { archive } = exported("linked");
     const linked = edited(archive, "linked-attempt", "INSERT INTO call_attempts (id, started_at, status, character, provider, model, call_type, call_id) SELECT 'attempt-done', ?1, 'done', 'ada', 'openai', 'gpt-test', 'chat', id FROM calls", NOW);
     const target = importer();
-    const busier = CallStore.open(databasePath(target.data));
-    busier.recordCall({ call_id: "bea-again", ts: new Date(NOW), character: "bea", usage: ZERO_USAGE, request_body: JSON.stringify({ content: "bea asks again" }) });
-    busier.close();
 
     importUnifiedDatabase(databasePath(target.data), linked, "ada");
 
     expect(rows(databasePath(target.data), "SELECT a.id, c.character FROM call_attempts a JOIN calls c ON c.id = a.call_id")).toEqual([["attempt-done", "ada"]]);
-    const imported = CallStore.open(databasePath(target.data));
-    try {
-      expect(imported.httpCallsFor("ada-call").map((exchange) => [exchange.request_body, exchange.response_body])).toEqual([["ada asked", "ada was answered"]]);
-    } finally {
-      imported.close();
-    }
+    expect(rows(databasePath(target.data), "SELECT character FROM calls ORDER BY id")).toEqual(["bea", "ada"]);
+  });
+
+  test("an archive from when captured traffic was kept in the database is imported without it, whoever it was for", () => {
+    const { archive } = exported("with-captures");
+    const old = join(dirname(archive), "old-with-captures.db");
+    copyFileSync(archive, old);
+    const captures = CallStore.open(old);
+    captures.recordCall({ call_id: "ada-call", ts: new Date(NOW), character: "ada", usage: ZERO_USAGE, request_body: "ada asked" });
+    captures.recordCall({ call_id: "bea-call", ts: new Date(NOW), character: "bea", usage: ZERO_USAGE, request_body: "bea asked" });
+    captures.close();
+    const target = importer();
+
+    importUnifiedDatabase(databasePath(target.data), old, "ada");
+
+    expect(rows(databasePath(target.data), "SELECT name FROM sqlite_master WHERE name GLOB 'capture_*'")).toEqual([]);
+    expect(readDurable(join(target.data, "ada", "notes.json"))).toBe('{"for":"ada"}');
   });
 
   test("an import keeps the archive's history revision, or the destination's when it already counts a higher one for the character", () => {
@@ -384,7 +380,6 @@ describe("one character's slice of the database", () => {
     expect(rows(path, "SELECT count(*) FROM history_blobs")).toEqual([2]);
     expect(rows(path, "SELECT character, status FROM call_attempts")).toEqual([["bea", "pending"]]);
     expect(rows(path, "SELECT character FROM calls")).toEqual(["bea"]);
-    expect(rows(path, "SELECT DISTINCT character FROM capture_calls")).toEqual(["bea"]);
     const historyOnly = dirs();
     HistoryStore.open(databasePath(historyOnly.data)).close();
     removeStoredCharacter(databasePath(historyOnly.data), "ada");

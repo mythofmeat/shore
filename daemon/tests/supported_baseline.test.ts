@@ -10,7 +10,6 @@ import { loadConfig } from "../src/config/loader.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import { readThreadsIndex } from "../src/engine/threads.ts";
-import { CallStore } from "../src/call_store.ts";
 import { WakeLog } from "../src/autonomy/wake_log.ts";
 import { bookPathIn, readBook, sessionKey } from "../src/llm/providers/agent_sessions.ts";
 import { readSubagentTraces } from "../src/tools/subagent_trace.ts";
@@ -55,14 +54,9 @@ test("the oldest supported release's archive restores current data through the c
     expect(history.segmentDisplayBounds("ada", 0)).toEqual({ start: 0, end: 1 });
     expect(history.archiveKeys("bea")).toEqual([]);
   } finally { history.close(); }
-  const calls = CallStore.open(path);
-  try {
-    const rows = calls.queryCalls({ limit: 0 });
-    expect(rows.map(row => row.call_id)).toEqual(["ada-call"]);
-    expect(calls.getCall(rows[0]?.id ?? 0)).toMatchObject({ request: '{"request":"ada"}', response: '{"reply":"ada"}' });
-  } finally { calls.close(); }
   withStorage(dirs.data, db => {
     expect(db.query("SELECT character, total_cost FROM calls").all()).toEqual([{ character: "ada", total_cost: 0.01 }]);
+    expect(db.query("SELECT name FROM sqlite_master WHERE name GLOB 'capture_*'").all(), "the archive's captured traffic is left behind").toEqual([]);
   });
   expect(readBook(bookPathIn(dirs.data))[sessionKey("ada", path, "main")]?.sessionId).toBe("ada-session");
   const character = join(dirs.data, "ada");
@@ -96,9 +90,8 @@ test("the oldest supported release's archive restores current data through the c
   const installedImage = join(attachmentCacheDir(installedDirs.cache, "ada"), "pixel.png");
   expect(installed?.images[0]?.path).toBe(installedImage);
   expect((await readFile(installedImage)).subarray(1, 4).toString()).toBe("PNG");
-  const installedCalls = CallStore.open(installedPath);
-  try {
-    expect(installedCalls.getCall(installedCalls.queryCalls({ limit: 1 })[0]?.id ?? 0)?.request).toBe('{"request":"ada"}');
-  } finally { installedCalls.close(); }
+  withStorage(installedDirs.data, db => {
+    expect(db.query("SELECT character, total_cost FROM calls").all()).toEqual([{ character: "ada", total_cost: 0.01 }]);
+  });
 
 });

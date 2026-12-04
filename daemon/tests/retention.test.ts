@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, existsSync, mkdirSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CallStore, ZERO_USAGE, type HttpExchangeRecord } from "../src/call_store.ts";
+import { CallStore, capturesPath, ZERO_USAGE, type HttpExchangeRecord } from "../src/call_store.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { shoreLog } from "../src/log.ts";
@@ -46,7 +46,7 @@ test("only old wake events expire; history, state, ledger and malformed records 
     ]) insertEvent(db, { character: "ada", kind: kind ?? "", timestamp: timestamp ?? "", content: content ?? "" });
     db.run("INSERT INTO call_attempts(id,started_at,status,character,provider,model,call_type) VALUES ('old','2020','failed','ada','test','test','message')");
   });
-  expect(await pruneDiagnostics(data, NOW)).toEqual({ captures: 0, wakeEvents: 1, subagentTraces: 0, unreadableTraces: 1 });
+  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 1, subagentTraces: 0, unreadableTraces: 1 });
   expect(readEvents(data, "ada", "wake")).toEqual(["boundary wake", "undated wake"]);
   expect(readEvents(data, "ada", "subagent")).toEqual(["malformed trace"]);
   expect(readEvents(data, "ada", "legacy_invalid")).toEqual(["legacy record"]);
@@ -67,7 +67,7 @@ test("an old subagent trace keeps its result and loses its messages, and one mis
       insertEvent(db, { character: "ada", kind: "subagent", timestamp: old.toISOString(), content });
     }
   });
-  expect(await pruneDiagnostics(data, NOW)).toEqual({ captures: 0, wakeEvents: 0, subagentTraces: 2, unreadableTraces: kept.length });
+  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 0, subagentTraces: 2, unreadableTraces: kept.length });
   expect(readEvents(data, "ada", "subagent_result").map((content) => JSON.parse(content) as unknown)).toEqual([
     { ...trace, messages: [], messages_expired: true },
     { ...trace, parent_tool_use_id: "tu_2", messages: [], messages_expired: true },
@@ -89,21 +89,23 @@ function filesOpenIn(folder: string) {
 
 test("a data folder without a database yet is pruned without error, and no file is left open", async () => {
   const data = mkdtempSync(join(tmpdir(), "shore-retention-fresh-"));
-  expect(await pruneDiagnostics(data, NOW)).toEqual({ captures: 0, wakeEvents: 0, subagentTraces: 0, unreadableTraces: 0 });
+  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 0, subagentTraces: 0, unreadableTraces: 0 });
   expect(existsSync(databasePath(data))).toBe(true);
   expect(filesOpenIn(data)).toEqual([]);
 });
 
 test("a write failure while expiring traces undoes that step and stops before the captures", async () => {
   const data = dataDir();
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   store.recordCall({ call_id: "old", ts: old, usage: ZERO_USAGE, request_body: "preserve" });
   store.close();
   await appendSubagentTrace(join(data, "ada"), { ts: old.toISOString(), subagent: "helper", parent_tool_use_id: "id", model: "test", messages: [], result: "keep" });
   withStorage(data, (db) => db.run("CREATE TRIGGER reject_expiry BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'write failed'); END"));
-  expect(await outcomeOf(pruneDiagnostics(data, NOW))).toThrow("write failed");
+  expect(await outcomeOf(pruneDiagnostics(data, capturesPath(data), NOW))).toThrow("write failed");
+  const kept = CallStore.open(capturesPath(data));
+  try { expect(kept.callCount()).toBe(1); }
+  finally { kept.close(); }
   withStorage(data, (db) => {
-    expect(db.query("SELECT count(*) AS n FROM capture_calls").get()).toEqual({ n: 1 });
     const event = db.query("SELECT kind, content FROM events").get() as { kind: string; content: Uint8Array };
     expect(event.kind).toBe("subagent");
     expect(unpack(event.content)).not.toContain("messages_expired");
@@ -123,7 +125,7 @@ function noise(seed: string, length: number): string {
 interface Stored { rows: number; payloads: number; chunks: number; free: number }
 
 function captureCounts(data: string): Stored {
-  const db = new Database(databasePath(data), { readonly: true });
+  const db = new Database(capturesPath(data), { readonly: true });
   try {
     const n = (sql: string): number => (db.query(sql).get() as { n: number }).n;
     return {
@@ -138,7 +140,7 @@ function captureCounts(data: string): Stored {
 }
 
 function bodiesOf(data: string): Map<string, [string | null, string | null]> {
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   try {
     const text = (id: number | null): string | null => {
       if (id === null) return null;
@@ -153,7 +155,7 @@ function bodiesOf(data: string): Map<string, [string | null, string | null]> {
 }
 
 function unreadableExchanges(data: string): string[] {
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   try {
     const rows = store.database.query("SELECT call_id, seq, request_payload_id AS request, response_payload_id AS response FROM capture_http_calls").all() as { call_id: string; seq: number; request: number | null; response: number | null }[];
     return rows.filter((row) => [row.request, row.response].some((id) => id !== null && store.loadPayload(id) === null)).map((row) => `${row.call_id}#${row.seq}`);
@@ -183,7 +185,7 @@ function exchange(callId: string, ts: Date, request: string, response: string | 
 
 test("old captures go at most 256 rows, payloads, chunks or pages at a time, with a turn for everything else between batches, and every capture still in its window keeps all it points at", async () => {
   const data = dataDir();
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   const shared = "a prompt an old capture sent too";
   const kept = new Map<string, [string | null, string | null]>();
   for (let i = 0; i < 300; i++) {
@@ -204,7 +206,7 @@ test("old captures go at most 256 rows, payloads, chunks or pages at a time, wit
   store.close();
 
   const seen = [captureCounts(data)];
-  const stats = await whileSweeping(async () => await pruneDiagnostics(data, NOW), () => { seen.push(captureCounts(data)); });
+  const stats = await whileSweeping(async () => await pruneDiagnostics(data, capturesPath(data), NOW), () => { seen.push(captureCounts(data)); });
   seen.push(captureCounts(data));
   const largest = (key: keyof Stored): number => Math.max(...seen.slice(1).map((now, i) => (seen[i]?.[key] ?? 0) - now[key]));
 
@@ -217,7 +219,7 @@ test("old captures go at most 256 rows, payloads, chunks or pages at a time, wit
 
 test("captures saved while old ones are cleared, and imported rows that take up an old payload again, keep everything they point at", async () => {
   const data = dataDir();
-  const setup = CallStore.open(databasePath(data));
+  const setup = CallStore.open(capturesPath(data));
   for (let i = 0; i < 5; i++) setup.recordCall({ call_id: `live-${i}`, ts: recent, usage: ZERO_USAGE, request_body: noise(`live-${i}`, 512) });
   const chunkOf = new Map<string, string>();
   for (let i = 0; i < 400; i++) {
@@ -228,13 +230,13 @@ test("captures saved while old ones are cleared, and imported rows that take up 
   }
   setup.close();
 
-  const writer = CallStore.open(databasePath(data));
+  const writer = CallStore.open(capturesPath(data));
   const expected = new Map<string, [string | null, string | null]>();
   for (let i = 0; i < 5; i++) expected.set(`live-${i}`, [noise(`live-${i}`, 512), null]);
   const reused = new Set<string>();
   let turn = 0;
   try {
-    await whileSweeping(async () => await pruneDiagnostics(data, NOW), () => {
+    await whileSweeping(async () => await pruneDiagnostics(data, capturesPath(data), NOW), () => {
       turn += 1;
       const db = writer.database;
       const pending = [...chunkOf].find(([hash, body]) => !reused.has(body) && db.query("SELECT 1 FROM capture_blobs WHERE hash = ?1").get(hash) !== null);
@@ -263,62 +265,66 @@ test("captures saved while old ones are cleared, and imported rows that take up 
 
 test("one old capture goes with its payloads and chunks, and a sweep that finds nothing old leaves the stored captures alone", async () => {
   const data = dataDir();
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   store.recordCall({ call_id: "live", ts: recent, usage: ZERO_USAGE, request_body: "still in the window" });
   store.storePayload("a payload nothing points at");
   store.close();
-  expect((await pruneDiagnostics(data, NOW)).captures).toBe(0);
+  expect((await pruneDiagnostics(data, capturesPath(data), NOW)).captures).toBe(0);
   expect(captureCounts(data)).toMatchObject({ rows: 1, payloads: 2, chunks: 2 });
 
-  const later = CallStore.open(databasePath(data));
+  const later = CallStore.open(capturesPath(data));
   later.recordCall({ call_id: "old", ts: old, usage: ZERO_USAGE, request_body: "past the window", response_body: "its reply" });
   later.close();
-  expect((await pruneDiagnostics(data, NOW)).captures).toBe(1);
+  expect((await pruneDiagnostics(data, capturesPath(data), NOW)).captures).toBe(1);
   expect(captureCounts(data)).toMatchObject({ rows: 1, payloads: 1, chunks: 1 });
   expect(bodiesOf(data)).toEqual(new Map([["live", ["still in the window", null]]]));
 });
 
 test("a database that can't hand pages back to the disk still finishes its sweep", async () => {
   const data = mkdtempSync(join(tmpdir(), "shore-retention-fixed-size-"));
-  const fixed = new Database(databasePath(data), { create: true });
+  const fixed = new Database(capturesPath(data), { create: true });
   fixed.run("PRAGMA auto_vacuum = NONE; CREATE TABLE placeholder (x INTEGER);");
   fixed.close();
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   for (let i = 0; i < 300; i++) store.recordCall({ call_id: `old-${i}`, ts: old, usage: ZERO_USAGE, request_body: noise(`old-${i}`, 8192) });
   store.close();
-  expect((await pruneDiagnostics(data, NOW)).captures).toBe(300);
+  expect((await pruneDiagnostics(data, capturesPath(data), NOW)).captures).toBe(300);
   const after = captureCounts(data);
   expect({ ...after, free: after.free > BATCH }).toEqual({ rows: 0, payloads: 0, chunks: 0, free: true });
 });
 
 test("a write failure part-way through clearing captures leaves every capture readable, and the next sweep finishes the job", async () => {
   const data = dataDir();
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   for (let i = 0; i < 3; i++) store.recordCall({ call_id: `live-${i}`, ts: recent, usage: ZERO_USAGE, request_body: `live ${i}` });
   for (let i = 0; i < 300; i++) store.recordCall({ call_id: `old-${i}`, ts: old, usage: ZERO_USAGE, request_body: `old ${i}` });
   store.close();
-  withStorage(data, (db) => db.run("CREATE TRIGGER reject_chunk_removal BEFORE DELETE ON capture_blobs BEGIN SELECT RAISE(ABORT, 'write failed'); END"));
-  expect(await outcomeOf(pruneDiagnostics(data, NOW))).toThrow("write failed");
+  const blocking = new Database(capturesPath(data));
+  blocking.run("CREATE TRIGGER reject_chunk_removal BEFORE DELETE ON capture_blobs BEGIN SELECT RAISE(ABORT, 'write failed'); END");
+  blocking.close();
+  expect(await outcomeOf(pruneDiagnostics(data, capturesPath(data), NOW))).toThrow("write failed");
   expect(captureCounts(data)).toMatchObject({ rows: 3, payloads: 3, chunks: 303 });
   expect([...bodiesOf(data).values()]).toEqual([["live 0", null], ["live 1", null], ["live 2", null]]);
 
-  withStorage(data, (db) => db.run("DROP TRIGGER reject_chunk_removal"));
-  const later = CallStore.open(databasePath(data));
+  const unblocking = new Database(capturesPath(data));
+  unblocking.run("DROP TRIGGER reject_chunk_removal");
+  unblocking.close();
+  const later = CallStore.open(capturesPath(data));
   later.recordCall({ call_id: "old-later", ts: old, usage: ZERO_USAGE, request_body: "old later" });
   later.close();
-  expect((await pruneDiagnostics(data, NOW)).captures).toBe(1);
+  expect((await pruneDiagnostics(data, capturesPath(data), NOW)).captures).toBe(1);
   expect(captureCounts(data)).toEqual({ rows: 3, payloads: 3, chunks: 3, free: 0 });
 });
 
 test("a sweep told to stop finishes the batch it is on, stops there and closes the database", async () => {
   const data = dataDir();
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   for (let i = 0; i < 300; i++) store.recordCall({ call_id: `old-${i}`, ts: old, usage: ZERO_USAGE, request_body: `old ${i}` });
   store.close();
   closeStorageConnections();
   const open = handlesUnder(data);
   const stopping = new AbortController();
-  const stats = await whileSweeping(async () => await pruneDiagnostics(data, NOW, stopping.signal), () => { stopping.abort(); });
+  const stats = await whileSweeping(async () => await pruneDiagnostics(data, capturesPath(data), NOW, stopping.signal), () => { stopping.abort(); });
   expect(stats.captures).toBe(BATCH);
   expect(captureCounts(data).rows).toBe(300 - BATCH);
   expect(handlesUnder(data)).toBe(open);
@@ -336,7 +342,7 @@ test("the sweep the daemon starts says what it removed, whichever kinds those we
       said.mockClear();
       warned.mockClear();
       const gate = new SnapshotGate();
-      const sweeping = startDiagnosticRetention(data, gate, 3_600_000);
+      const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000);
       await gate.withSnapshot(async () => {});
       await sweeping.stop();
       return [...said.mock.calls, ...warned.mock.calls].map((call) => String(call[0]));
@@ -346,7 +352,7 @@ test("the sweep the daemon starts says what it removed, whichever kinds those we
       await appendSubagentTrace(join(data, "ada"), { ts: long, subagent: "helper", parent_tool_use_id: "id", model: "test", messages: [], result: "keep" });
     };
     const capture = (data: string): void => {
-      const store = CallStore.open(databasePath(data));
+      const store = CallStore.open(capturesPath(data));
       store.recordCall({ call_id: "old", ts: LONG_AGO, usage: ZERO_USAGE, request_body: "an old prompt" });
       store.close();
     };
@@ -369,7 +375,7 @@ test("the sweep the daemon starts says what it removed, whichever kinds those we
 
 test("a sweep that comes due while one is still running is skipped", async () => {
   const data = dataDir();
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   for (let i = 0; i < 300; i++) store.recordCall({ call_id: `old-${i}`, ts: LONG_AGO, usage: ZERO_USAGE, request_body: `old ${i}` });
   store.close();
   const said = spyOn(shoreLog, "info").mockImplementation(() => {});
@@ -378,7 +384,7 @@ test("a sweep that comes due while one is still running is skipped", async () =>
     let release = (): void => {};
     const holding = new Promise<void>((resolve) => { release = resolve; });
     const held = gate.withSnapshot(async () => { await holding; });
-    const sweeping = startDiagnosticRetention(data, gate, 1);
+    const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 1);
     await Bun.sleep(30);
     release();
     await held;
@@ -394,7 +400,7 @@ test("a sweep that comes due while one is still running is skipped", async () =>
 test("once a sweep is done, the next one runs when it comes due", async () => {
   const data = dataDir();
   const gate = new SnapshotGate();
-  const sweeping = startDiagnosticRetention(data, gate, 5);
+  const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 5);
   try {
     await gate.withSnapshot(async () => {});
     withStorage(data, (db) => { insertEvent(db, { character: "ada", kind: "wake", timestamp: LONG_AGO.toISOString(), content: "an old wake" }); });
@@ -412,7 +418,7 @@ test("a sweep stopped while it waits for a snapshot does nothing once the snapsh
   let release = (): void => {};
   const holding = new Promise<void>((resolve) => { release = resolve; });
   const held = gate.withSnapshot(async () => { await holding; });
-  const sweeping = startDiagnosticRetention(data, gate, 3_600_000);
+  const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000);
   const stopped = sweeping.stop();
   release();
   await held;
@@ -424,7 +430,7 @@ test("a sweep stopped while it waits for a snapshot does nothing once the snapsh
 test("stopping the daemon mid-sweep ends the sweep after the batch it is on, says what went, and leaves the SDK sessions for the next sweep", async () => {
   setTestEnv("CLAUDE_CONFIG_DIR", mkdtempSync(join(tmpdir(), "shore-retention-claude-")));
   const data = dataDir();
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   for (let i = 0; i < 300; i++) store.recordCall({ call_id: `old-${i}`, ts: LONG_AGO, usage: ZERO_USAGE, request_body: `old ${i}` });
   store.close();
   withStorage(data, (db) => { retireSession(db, randomUUID(), "ada", Date.now() - 2 * 24 * 3_600_000); });
@@ -434,7 +440,7 @@ test("stopping the daemon mid-sweep ends the sweep after the batch it is on, say
     const gate = new SnapshotGate();
     let sweeping: { stop(): void } | undefined;
     await whileSweeping(async () => {
-      sweeping = startDiagnosticRetention(data, gate, 3_600_000);
+      sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000);
       await gate.withSnapshot(async () => {});
     }, () => { sweeping?.stop(); });
     expect(captureCounts(data).rows).toBe(300 - BATCH);
@@ -450,7 +456,8 @@ test("the daily sweep's timer doesn't keep the daemon alive, and stopping releas
   const cleared = spyOn(globalThis, "clearInterval");
   try {
     const gate = new SnapshotGate();
-    const sweeping = startDiagnosticRetention(dataDir(), gate, 3_600_000);
+    const data = dataDir();
+    const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000);
     const index = set.mock.calls.findIndex((call) => call[1] === 3_600_000);
     const timer = set.mock.results[index]?.value as ReturnType<typeof setInterval>;
     expect(timer.hasRef()).toBe(false);
@@ -471,14 +478,15 @@ test("wake events are kept for thirty days to the second, and the sweep comes ro
     insertEvent(db, { character: "ada", kind: "wake", timestamp: new Date(NOW - thirtyDays).toISOString(), content: "thirty days old" });
     insertEvent(db, { character: "ada", kind: "wake", timestamp: new Date(NOW - thirtyDays - 500).toISOString(), content: "just older" });
   });
-  expect((await pruneDiagnostics(data, NOW)).wakeEvents).toBe(1);
+  expect((await pruneDiagnostics(data, capturesPath(data), NOW)).wakeEvents).toBe(1);
   expect(readEvents(data, "ada", "wake")).toEqual(["thirty days old"]);
 
   const set = spyOn(globalThis, "setInterval");
   try {
     const before = set.mock.calls.length;
     const gate = new SnapshotGate();
-    const sweeping = startDiagnosticRetention(dataDir(), gate);
+    const fresh = dataDir();
+    const sweeping = startDiagnosticRetention(fresh, capturesPath(fresh), gate);
     expect(set.mock.calls.slice(before).map((call) => call[1])).toEqual([24 * 3_600_000]);
     await sweeping.stop();
     await gate.withSnapshot(async () => {});
@@ -663,14 +671,14 @@ test("a sweep stopped before it reaches the sessions leaves them all, and never 
 
 test("stopping a sweep that is under way resolves only once the sweep has let go of the database", async () => {
   const data = dataDir();
-  const store = CallStore.open(databasePath(data));
+  const store = CallStore.open(capturesPath(data));
   for (let i = 0; i < 600; i++) store.recordCall({ call_id: `old-${i}`, ts: LONG_AGO, usage: ZERO_USAGE, request_body: `old ${i}` });
   store.close();
   closeStorageConnections();
   const said = spyOn(shoreLog, "info").mockImplementation(() => {});
   try {
     const gate = new SnapshotGate();
-    const sweeping = startDiagnosticRetention(data, gate, 3_600_000);
+    const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000);
     await Bun.sleep(0);
     await sweeping.stop();
     expect(handlesUnder(data)).toBe(0);

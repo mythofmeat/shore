@@ -231,7 +231,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/tools/workspace_names.ts:fitting: if (fits.length < 2) 「return fits; → {}」",
   "src/tools/workspace_turns.ts:ownSnapshot: if (own.length 「> → >=」 0) {",
   "src/tools/workspace_turns.ts:checkOut: if (writes.length 「> → >=」 0) {",
-  "src/storage/archive_rows.ts:copyArchiveTables: …rt.run(...values) : { changes: 「1 → 2」, lastInsertRowid: reused.id };",
   "src/storage/image_cache.ts:evictCachedImages: … a.usedAt - b.usedAt || (a.key 「< → <=」 b.key ? -1 : 1));",
   "src/storage/image_cache.ts:evictCachedImages: … b.usedAt || (a.key < b.key ? -「1 → 2」 : 1));",
   "src/storage/image_cache.ts:evictCachedImages: …sedAt || (a.key < b.key ? -1 : 「1 → 2」));",

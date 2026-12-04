@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { accessSync, constants, mkdirSync, statSync } from "node:fs";
 
-import { CallStore } from "../call_store.ts";
 import { HistoryStore } from "../engine/history_store.ts";
 import { shoreLog } from "../log.ts";
 import { imageBlobs, withImageReferences, type ImageBlobs } from "./image_blobs.ts";
@@ -12,7 +11,6 @@ const DONE = "shore/images-out-of-database";
 
 interface DatabaseImageMove {
   transcripts: number;
-  captures: number;
   history: number;
 }
 
@@ -33,7 +31,6 @@ export function moveImagesOutOfDatabase(data: string, cache: string): void {
   try {
     moved = {
       transcripts: referenceTranscriptImages(data, cache),
-      captures: referenceCaptureImages(path),
       history: referenceHistoryImages(path, cache),
     };
   } catch (error) {
@@ -46,7 +43,7 @@ export function moveImagesOutOfDatabase(data: string, cache: string): void {
     db.run("PRAGMA wal_checkpoint(TRUNCATE);");
   });
   shoreLog.info(
-    `shore: moved image data out of ${String(moved.transcripts)} SDK transcript entries, ${String(moved.captures)} captures ` +
+    `shore: moved image data out of ${String(moved.transcripts)} SDK transcript entries ` +
       `and ${String(moved.history)} archived message bodies in ${secondsSince(started)} s: ${megabytes(before)} MB -> ${megabytes(statSync(path).size)} MB`,
   );
 }
@@ -74,15 +71,6 @@ function referenceTranscript(db: Database, path: string, blobs: ImageBlobs): num
     changed += 1;
   }
   return changed;
-}
-
-function referenceCaptureImages(path: string): number {
-  const store = CallStore.open(path);
-  try {
-    return store.referenceInlineImages();
-  } finally {
-    store.close();
-  }
 }
 
 function referenceHistoryImages(path: string, cache: string): number {

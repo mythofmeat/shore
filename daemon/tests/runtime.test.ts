@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 
 import { registrationFor } from "../src/autonomy/registration.ts";
+import { capturesPath, ZERO_USAGE } from "../src/call_store.ts";
 import { characterCacheDir, characterWorkspaceDir, pluginsDir } from "../src/config/dirs.ts";
 import { historyIndexPath } from "../src/memory/history_index.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
@@ -231,6 +232,19 @@ describe("a runtime coming up", () => {
     }]);
     await start(config);
     expect(readdirSync(imageBlobDir(config.dirs.cache, "ada"))).toEqual([`${sha256Hex(picture)}.png`]);
+  });
+
+  test("keeps the API traffic it captures in its cache folder, not in its database", async () => {
+    const config = await install();
+    const runtime = await start(config);
+    runtime.callStore?.recordCall({ call_id: "kept", ts: new Date(), usage: ZERO_USAGE, request_body: "asked" });
+    const captures = new Database(capturesPath(config.dirs.cache), { readonly: true });
+    try {
+      expect(captures.query("SELECT call_id FROM capture_calls").values().flat()).toEqual(["kept"]);
+    } finally {
+      captures.close();
+    }
+    expect(query(config.dirs.data, "SELECT name FROM sqlite_master WHERE name GLOB 'capture_*'")).toEqual([]);
   });
 
   test("marks the calls its last run left pending as unresolved", async () => {

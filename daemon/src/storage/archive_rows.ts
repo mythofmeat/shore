@@ -1,6 +1,5 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 
-const CAPTURE_TABLES = ["capture_blobs", "capture_payloads", "capture_calls", "capture_transcripts", "capture_http_calls"];
 const LEDGER_TABLES = ["calls", "call_attempts", "pricing", "pricing_catalog_checks", "usage_budget_warnings"];
 export const HISTORY_TABLES = [
   "history_blobs", "history_segments", "history_messages", "history_alternatives", "history_pending",
@@ -10,8 +9,8 @@ export const HISTORY_TABLES = [
 type Row = Record<string, SQLQueryBindings>;
 type Column = { name: string; pk: number; type: string };
 
-export function copyArchiveTables(source: Database, destination: Database, kind: "history" | "ledger" | "capture"): void {
-  const tables = kind === "capture" ? CAPTURE_TABLES : kind === "ledger" ? LEDGER_TABLES : HISTORY_TABLES;
+export function copyArchiveTables(source: Database, destination: Database, kind: "history" | "ledger"): void {
+  const tables = kind === "ledger" ? LEDGER_TABLES : HISTORY_TABLES;
   const mappings = new Map<string, Map<number, number>>();
   for (const table of tables) {
     const sourceColumns = new Set((source.query(`PRAGMA table_info(${table})`).all() as Column[]).map(column => column.name));
@@ -38,10 +37,7 @@ export function copyArchiveTables(source: Database, destination: Database, kind:
           .run(row["character"] ?? null, row["revision"] ?? null);
         continue;
       }
-      const reused = table === "capture_payloads"
-        ? destination.query(`SELECT id FROM ${table} WHERE ${names.map(name => `${name} IS ?`).join(" AND ")}`).get(...values) as { id: number } | null
-        : null;
-      const result = reused === null ? insert.run(...values) : { changes: 1, lastInsertRowid: reused.id };
+      const result = insert.run(...values);
       if (result.changes === 0) {
         const keys = primary.map(column => column.name);
         const retained = destination.query(`SELECT ${names.join(",")} FROM ${table} WHERE ${keys.map(name => `${name} IS ?`).join(" AND ")}`)
@@ -58,6 +54,5 @@ export function copyArchiveTables(source: Database, destination: Database, kind:
 function referenceTable(table: string, column: string): string | undefined {
   if (table === "history_alternatives" && column === "message_id") return "history_messages";
   if (table === "call_attempts" && column === "call_id") return "calls";
-  if ((table === "capture_calls" || table === "capture_http_calls") && (column === "request_payload_id" || column === "response_payload_id")) return "capture_payloads";
   return undefined;
 }
