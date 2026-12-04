@@ -35,7 +35,7 @@ test("the daemon applies the patch itself, started from / with the workspace as 
   const run = spyOn(at, "run");
   try {
     expect(await handleApplyPatch({ patch }, at)).toEqual({ workdir: at.dir, exit_code: 0, stdout: "Success. Updated the following files:\nA new.txt\n", stderr: "" });
-    expect(run).toHaveBeenCalledWith(process.execPath, [join(import.meta.dir, "../src/daemon/main.ts"), "--apply-patch", at.dir], { cwd: "/", stdin: patch, signal: undefined });
+    expect(run).toHaveBeenCalledWith(process.execPath, [join(import.meta.dir, "../src/main.ts"), "--apply-patch", at.dir], { cwd: "/", stdin: patch, signal: undefined });
   } finally {
     run.mockRestore();
   }

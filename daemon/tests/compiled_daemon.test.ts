@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { link, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -15,14 +15,21 @@ beforeAll(async () => {
   bin = testTmp("compiled-daemon-bin");
   await mkdir(bin, { recursive: true });
   for (const argv of [
-    [process.execPath, "build", "src/daemon/main.ts", "--compile", "--outfile", join(bin, "shore-daemon")],
+    [process.execPath, "build", "src/main.ts", "--compile", "--splitting", "--outfile", join(bin, "shore")],
     [process.execPath, "run", "scripts/build_claude.ts", bin],
   ]) {
     const build = Bun.spawn(argv, { cwd: DAEMON_DIR, stdin: "ignore", stdout: "ignore", stderr: "inherit" });
     const code = await build.exited;
     if (code !== 0) throw new Error(`${argv.join(" ")} exited with ${code}`);
   }
+  await link(join(bin, "shore"), join(bin, "shore-daemon"));
 }, 120_000);
+
+async function cli(argv: readonly string[], env: Record<string, string>, input = ""): Promise<{ code: number; stdout: string; stderr: string }> {
+  const ran = Bun.spawn([join(bin, "shore"), ...argv], { env, stdin: new TextEncoder().encode(input), stdout: "pipe", stderr: "pipe" });
+  const [code, stdout, stderr] = await Promise.all([ran.exited, new Response(ran.stdout).text(), new Response(ran.stderr).text()]);
+  return { code, stdout, stderr };
+}
 
 test("a compiled daemon started away from daemon/ answers through the Claude Code built beside it", async () => {
   const root = testTmp("compiled-daemon-run");
@@ -75,6 +82,15 @@ test("a compiled daemon started away from daemon/ answers through the Claude Cod
     const reply = frames.filter((frame) => frame["type"] === "stream_end" && frame["rid"] === rid).map((frame) => frame["content"]);
     expect(reply).toEqual(["answered by the bundled Claude Code"]);
     expect(mock.requests).toHaveLength(1);
+
+    const cliEnv = { PATH: process.env["PATH"] ?? "", HOME: dirs.home, TZ: "UTC", SHORE_CONFIG_DIR: join(root, "cli-config"), SHORE_DATA_DIR: join(root, "cli-data"), SHORE_RUNTIME_DIR: join(root, "cli-runtime"), SHORE_CACHE_DIR: join(root, "cli-cache") };
+    const signed = await cli(["sign-in", address, "--name", "compiled", "--stdin"], cliEnv, "test password\n");
+    expect(signed).toMatchObject({ code: 0, stderr: "" });
+    expect(signed.stdout).toStartWith(`Signed in to ${address};`);
+    const listed = await cli(["--addr", address, "devices"], cliEnv);
+    expect(listed).toMatchObject({ code: 0, stderr: "" });
+    expect(listed.stdout).toMatch(/ {2}compiled · command line · used [\d -:]+ {2}\(this one\)\n/);
+    expect(await cli(["devices", "--addr", address], cliEnv)).toEqual({ code: 1, stdout: "", stderr: `error: --addr has to come before the command\n\n  shore --addr <value> <command>\n` });
   } catch (error) {
     throw new Error(`${String(error)}\n--- shore-daemon log ---\n${log}`, { cause: error });
   } finally {

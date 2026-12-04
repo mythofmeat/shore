@@ -437,14 +437,14 @@ export function exitIfStillRunning(log: Logger | undefined, afterMs: number = SH
   }, afterMs).unref();
 }
 
-export async function main(): Promise<void> {
+export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
   const log: Logger = {
     info: (msg, fields) => shoreLog.error(format("INFO", msg, fields)),
     warn: (msg, fields) => shoreLog.error(format("WARN", msg, fields)),
     error: (msg, fields) => shoreLog.error(format("ERROR", msg, fields)),
   };
   try {
-    await runDaemon({ argv: process.argv.slice(2), providers: DEFAULT_PROVIDERS, log });
+    await runDaemon({ argv, providers: DEFAULT_PROVIDERS, log });
   } catch (e) {
     shoreLog.error(e instanceof StartupError ? e.message : String(e));
     // eslint-disable-next-line unicorn/no-process-exit

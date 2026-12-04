@@ -1,0 +1,115 @@
+import { hostname } from "node:os";
+
+import type { WebDevice, WebDeviceList, WebLoginCode, WebSignInGranted, WebSignInState } from "../protocol/web.ts";
+import { baseUrl, originOf } from "./address.ts";
+import { answeredStatus, reach, type Fetch } from "./connection.ts";
+import { DaemonError } from "./failure.ts";
+import { connect } from "./session.ts";
+import { saveSignIn, signInsPath } from "./sign_ins.ts";
+import { flag, text, type Invocation } from "./spec.ts";
+import type { Terminal } from "./terminal.ts";
+
+type Check<T> = (value: unknown) => value is T;
+
+async function validators(): Promise<typeof import("../browser/validators.generated.js")> {
+  return await import("../browser/validators.generated.js");
+}
+
+function read<T>(value: unknown, valid: Check<T>, what: string): T {
+  if (!valid(value)) throw new DaemonError("protocol", `the daemon's ${what} could not be read`);
+  return value;
+}
+
+async function answered(response: Response): Promise<unknown> {
+  const body: unknown = await response.json().catch(() => undefined);
+  if (response.ok) return body;
+  const message = typeof body === "object" && body !== null ? (body as { message?: unknown }).message : undefined;
+  throw new DaemonError("refused", typeof message === "string" ? message : answeredStatus(response.status));
+}
+
+function posted(body: unknown): RequestInit {
+  return { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+}
+
+export function thisComputer(name: string = hostname()): string {
+  const trimmed = name.trim();
+  return trimmed === "" ? "command line" : trimmed;
+}
+
+async function password(terminal: Terminal, fromInput: boolean, prompt: string): Promise<string> {
+  if (fromInput) return (await terminal.readInput()).replace(/[\r\n]+$/, "");
+  if (!terminal.inIsTerminal) throw new Error("there's no terminal to ask for the password on; pipe it in with --stdin");
+  return await terminal.readSecret(prompt);
+}
+
+async function chosenPassword(terminal: Terminal, base: string, origin: string, fromInput: boolean, fetcher: Fetch): Promise<string> {
+  terminal.err(`${origin} has no password yet. Choose one; every browser and CLI signs in with it.\n`);
+  const chosen = await password(terminal, fromInput, "New password (not shown as you type): ");
+  if (!fromInput && (await password(terminal, false, "Type it again: ")) !== chosen) throw new Error("the two passwords differ; nothing changed");
+  await answered(await reach(fetcher, `${base}/api/password`, posted({ password: chosen })));
+  return chosen;
+}
+
+export async function signIn(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
+  const { terminal } = invocation;
+  const address = text(invocation, "address") ?? "";
+  const fromInput = flag(invocation, "stdin");
+  const base = baseUrl(address);
+  const origin = originOf(address);
+  const { validWebSignInState, validWebSignInGranted } = await validators();
+  const state: WebSignInState = read(await answered(await reach(fetcher, `${base}/api/sign-in`, {})), validWebSignInState, "sign-in state");
+  const given = state.password_set ? await password(terminal, fromInput, "Password (not shown as you type): ") : await chosenPassword(terminal, base, origin, fromInput, fetcher);
+  const called = text(invocation, "name") ?? thisComputer();
+  const granted: WebSignInGranted = read(await answered(await reach(fetcher, `${base}/api/sign-in`, posted({ name: called, password: given }))), validWebSignInGranted, "sign-in");
+  const path = signInsPath(terminal.env);
+  saveSignIn(path, origin, granted.token);
+  terminal.out(`Signed in to ${origin}; the credential is kept in ${path}.\nPoint the CLI there with --addr ${origin}, SHORE_ADDR, or default_address in client.toml.\n`);
+}
+
+const pad = (part: number): string => String(part).padStart(2, "0");
+
+export function usedAt(at: number | undefined): string {
+  if (at === undefined || at <= 0) return "not used yet";
+  const when = new Date(at);
+  if (Number.isNaN(when.getTime())) return "used at an unreadable time";
+  return `used ${String(when.getFullYear())}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}`;
+}
+
+function kindOf(device: WebDevice): string {
+  if (device.kind === "browser") return "browser";
+  if (device.kind === "cli") return "command line";
+  return `automation key for ${(device.operations ?? []).join(", ")}`;
+}
+
+export function deviceLines(list: WebDeviceList): string {
+  const rows = list.devices.map((device) => `  ${device.id}  ${device.name} · ${kindOf(device)} · ${usedAt(device.last_used_at)}${device.current ? "  (this one)" : ""}\n`);
+  return `Signed in:\n${rows.join("")}`;
+}
+
+const pretty = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+
+export async function devices(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
+  const { connection } = await connect(invocation, fetcher);
+  const { validWebDeviceList } = await validators();
+  const list = read(await connection.postWeb("/api/devices/list", {}), validWebDeviceList, "device list");
+  invocation.terminal.out(flag(invocation, "json") ? pretty(list) : deviceLines(list));
+}
+
+export async function signOut(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
+  const { connection } = await connect(invocation, fetcher);
+  const id = text(invocation, "id") ?? "";
+  await connection.postWeb("/api/devices/revoke", { id });
+  invocation.terminal.out(`Signed out ${id}.\n`);
+}
+
+export async function link(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
+  const { connection } = await connect(invocation, fetcher);
+  const { validWebLoginCode } = await validators();
+  const code: WebLoginCode = read(await connection.postWeb("/api/login-code", {}), validWebLoginCode, "sign-in code");
+  const given = text(invocation, "address");
+  const origin = given === undefined ? connection.origin : originOf(given);
+  const url = `${origin}/#login=${code.code}`;
+  invocation.terminal.out(flag(invocation, "json")
+    ? pretty({ link: url, code: code.code, expires_at: code.expires_at })
+    : `${url}\nOpen it in the browser within five minutes; it works once and saves typing the password there.\n`);
+}

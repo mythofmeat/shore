@@ -7,7 +7,7 @@ import { applyPatch, osError, patchedText, patchMain, seekSequence } from "../sr
 import { parsePatch, PatchFailure, trim, trimEnd, type Chunk } from "../src/tools/patch/parse.ts";
 import { testTmp } from "./support/tmp.ts";
 
-const MAIN = join(import.meta.dir, "..", "src", "daemon", "main.ts");
+const MAIN = join(import.meta.dir, "..", "src", "main.ts");
 
 async function dir(): Promise<string> {
   const path = testTmp(`patch-${crypto.randomUUID()}`);
@@ -280,6 +280,7 @@ describe("patchMain", () => {
       return true;
     });
     const before = process.exitCode;
+    process.exitCode = 0;
     try {
       await patchMain(cwd, patch);
       return { code: process.exitCode, ...written };
@@ -294,7 +295,7 @@ describe("patchMain", () => {
     const cwd = await dir();
     await mkdir(join(cwd, "real"));
     await symlink("real", join(cwd, "via"));
-    expect(await main(join(cwd, "via"), "*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch")).toEqual({ code: undefined, stdout: "Success. Updated the following files:\nA a.txt\n", stderr: "" });
+    expect(await main(join(cwd, "via"), "*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch")).toEqual({ code: 0, stdout: "Success. Updated the following files:\nA a.txt\n", stderr: "" });
     expect(await readFile(join(cwd, "real/a.txt"), "utf8")).toBe("hi\n");
     expect(await main(join(cwd, "via"), "*** Begin Patch\n*** Delete File: gone\n*** End Patch")).toEqual({ code: 1, stdout: "", stderr: `Failed to delete file ${cwd}/real/gone\n` });
   });
