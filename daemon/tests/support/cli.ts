@@ -21,6 +21,7 @@ export interface Typing {
   readonly inTerminal?: boolean;
   readonly outTerminal?: boolean;
   readonly errTerminal?: boolean;
+  readonly interrupt?: boolean;
 }
 
 export function cliHome(): Record<string, string> {
@@ -51,6 +52,7 @@ export function captured(env: Env, typing: Typing = {}): Captured {
     },
     readInput: async () => typing.input ?? "",
     readLine: async () => (typing.input ?? "").split("\n")[0] ?? "",
+    readInterruptible: async () => (typing.interrupt === true ? undefined : ((typing.input ?? "").split("\n")[0] ?? "")),
     readSecret: async (prompt) => {
       terminal.stderr += prompt;
       const next = secrets.shift();

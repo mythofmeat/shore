@@ -1,5 +1,5 @@
 import { required } from "../util/required.ts";
-import { asList, optionsIn, subcommand, type ArgSpec, type Check, type CommandSpec, type OptionSpec, type Path } from "./spec.ts";
+import { asList, optionsIn, subcommand, targeted, type ArgSpec, type Check, type CommandSpec, type OptionSpec, type Path } from "./spec.ts";
 import type { Env } from "./terminal.ts";
 
 export type Parsed =
@@ -10,7 +10,8 @@ export type Shape = "usage" | "plain" | "misplaced";
 
 export function valueLabel(option: OptionSpec): string {
   if (option.value === undefined) return "";
-  return option.missing === undefined ? ` <${option.value}>` : `[=<${option.value}>]`;
+  if (option.missing === undefined) return ` <${option.value}>`;
+  return option.spaced === true ? ` [<${option.value}>]` : `[=<${option.value}>]`;
 }
 
 export function spelled(option: OptionSpec): string {
@@ -106,10 +107,15 @@ class Parser {
       this.values.set(option.long, true);
       return;
     }
-    const value = inline ?? option.missing ?? this.#valueAfter(option);
+    const value = inline ?? this.#missing(option) ?? this.#valueAfter(option);
     checkValue(option, value, spelled(option));
     const before = this.values.get(option.long);
     this.values.set(option.long, option.repeats === true ? [...asList(before), value] : value);
+  }
+
+  #missing(option: OptionSpec): string | undefined {
+    const next = this.#tokens[this.#at];
+    return option.spaced === true && next !== undefined && !next.startsWith("-") ? undefined : option.missing;
   }
 
   #valueAfter(option: OptionSpec): string {
@@ -121,14 +127,25 @@ class Parser {
 
   #word(token: string): void {
     const command = this.#command;
-    const named = this.#position === 0 ? subcommand(command, token) : undefined;
+    const first = this.#position === 0;
+    const named = first ? subcommand(command, token) : undefined;
     if (named !== undefined) {
-      this.path.push(named);
-      this.#command = named;
+      this.#enter(named);
+      return;
+    }
+    const target = first ? command.target : undefined;
+    if (target !== undefined) {
+      this.values.set(target.arg.name.toLowerCase(), token);
+      this.#enter(targeted(target, token));
       return;
     }
     if (command.args === undefined && command.commands !== undefined) throw new Mistake(`unrecognized subcommand '${token}'`);
     this.#positional(token);
+  }
+
+  #enter(command: CommandSpec): void {
+    this.path.push(command);
+    this.#command = command;
   }
 
   #positional(token: string): void {
@@ -154,6 +171,10 @@ class Parser {
     for (const option of optionsIn(this.path)) {
       const clash = option.conflicts?.find((other) => this.values.has(option.long) && this.values.has(other));
       if (clash !== undefined) throw new Mistake(`the argument '${spelled(option)}' cannot be used with '${this.#label(clash)}'`);
+    }
+    for (const option of optionsIn(this.path)) {
+      const needed = option.requires;
+      if (needed !== undefined && this.values.has(option.long) && !this.values.has(needed)) throw new Mistake(`the following required arguments were not provided:\n  <${needed.toUpperCase()}>`);
     }
     for (const option of this.path.flatMap((command) => command.options ?? [])) {
       const fallback = option.env === undefined ? undefined : env[option.env];

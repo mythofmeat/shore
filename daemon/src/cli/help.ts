@@ -4,7 +4,7 @@ import type { Env } from "./terminal.ts";
 
 export const COMMAND_GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Conversation", ["msg", "log"]],
-  ["Configuration", ["character", "thread", "model"]],
+  ["Configuration", ["character", "thread", "model", "provider"]],
   ["Shell", ["completions"]],
   ["Signing in", ["sign-in", "devices"]],
 ];
@@ -73,5 +73,6 @@ export function renderHelp(path: Path, env: Env): string {
   const args = leaf.args ?? [];
   if (args.length > 0) sections.push(`Arguments:\n${rows(args.map((arg) => [`<${arg.name}>${arg.many === true ? "..." : ""}`, `${arg.help}${arg.choices === undefined ? "" : ` [possible values: ${arg.choices.join(", ")}]`}`]))}`);
   sections.push(...optionSections(visible(optionsIn(path)), env));
+  if (leaf.after !== undefined) sections.push(leaf.after);
   return `${sections.join("\n\n")}\n`;
 }
