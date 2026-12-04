@@ -283,7 +283,7 @@ describe("patchMain", () => {
       await patchMain(cwd, patch);
       return { code: process.exitCode, ...written };
     } finally {
-      process.exitCode = before;
+      process.exitCode = before ?? 0;
       stdout.mockRestore();
       stderr.mockRestore();
     }
