@@ -11,7 +11,7 @@ import { count, empty, fixed, hidden, Meter, note, Rows, section, Table, tinted,
 const DOT = " · ";
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
-function shortWhen(stamp: string): string {
+export function shortWhen(stamp: string): string {
   const date = parseTimestamp(stamp);
   if (date === undefined) return stamp;
   const hour = date.getHours();

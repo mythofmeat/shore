@@ -1,4 +1,5 @@
 import { painted, sectionHeader, type Screen, screenOf } from "./drawing.ts";
+import { decimal, field, isRecord, listed, natural, present, signed, text, whole } from "./fields.ts";
 import { connect } from "./session.ts";
 import { flag, list, optional, text as given, type CommandSpec, type Invocation } from "./spec.ts";
 import { printJson, type Tone } from "./terminal.ts";
@@ -36,46 +37,6 @@ const KIND_TONES: Readonly<Record<string, Tone>> = {
   timeout: "warn",
   budget_paused: "warn",
 };
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function field(data: unknown, key: string): unknown {
-  return isRecord(data) && Object.hasOwn(data, key) ? data[key] : undefined;
-}
-
-function present(data: unknown, key: string): unknown {
-  return field(data, key) ?? undefined;
-}
-
-function text(data: unknown, key: string): string {
-  const value = field(data, key);
-  return typeof value === "string" ? value : "";
-}
-
-function natural(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-}
-
-function whole(data: unknown, key: string): number {
-  return natural(field(data, key)) ?? 0;
-}
-
-function signed(data: unknown, key: string): number | undefined {
-  const value = field(data, key);
-  return typeof value === "number" && Number.isSafeInteger(value) ? value : undefined;
-}
-
-function decimal(data: unknown, key: string): number {
-  const value = field(data, key);
-  return typeof value === "number" ? value : 0;
-}
-
-function listed(data: unknown, key: string): readonly unknown[] {
-  const value = field(data, key);
-  return Array.isArray(value) ? value : [];
-}
 
 export function compactDuration(seconds: number): string {
   let left = Math.abs(seconds);

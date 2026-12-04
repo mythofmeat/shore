@@ -5,7 +5,7 @@ import zsh from "./completions/zsh.txt" with { type: "text" };
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
 import type { OperationInput } from "../operations/types.ts";
-import type { BackgroundModelTarget, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
+import type { BackgroundModelTarget, GroupedUsageRow, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
 import { textLines } from "./drawing.ts";
 import { modelsByProvider } from "./models.ts";
 import { leafOf, optional, optionsIn, subcommand, targeted, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
@@ -157,6 +157,7 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       if (completes === "sections") return (await connection.operation("status", {}, terminal)).sections.map((value) => ({ value }));
       if (completes === "statuses") return (await connection.operation("presence", {}, terminal)).history.map((value) => ({ value }));
       if (completes === "statuses-on") return (await connection.operation("presence", {}, terminal)).statuses.map((status) => ({ value: status.status }));
+      if (completes === "usage-providers" || completes === "usage-api-keys" || completes === "usage-models" || completes === "call-types") return await usageCandidates(connection, terminal, completes);
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
       if (completes === "folders") return (listing.folders ?? []).map((folder) => ({ value: folder.name }));
@@ -165,6 +166,24 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       return [];
     }
   };
+}
+
+const USAGE_GROUPS = { "usage-providers": "provider", "usage-api-keys": "api_key", "usage-models": "model", "call-types": "call_type" } as const;
+
+async function usageCandidates(connection: Connection, terminal: Terminal, completes: keyof typeof USAGE_GROUPS): Promise<Candidate[]> {
+  const report = await connection.operation("usage", { last: "all", group_by: USAGE_GROUPS[completes] }, terminal);
+  return report.mode === "summary_by" ? usageGroups(report.summary, completes === "usage-api-keys" || completes === "usage-models") : [];
+}
+
+function usageGroups(rows: readonly GroupedUsageRow[], underProvider: boolean): Candidate[] {
+  const seen = new Set<string>();
+  return rows.flatMap((row) => {
+    const space = row.group.indexOf(" ");
+    const candidate = underProvider && space !== -1 ? { value: row.group.slice(space + 1), help: row.group.slice(0, space) } : { value: row.group };
+    if (seen.has(candidate.value)) return [];
+    seen.add(candidate.value);
+    return [candidate];
+  });
 }
 
 function settingsTarget(given: ReadonlyMap<string, string>): OperationInput<"model_settings"> {
