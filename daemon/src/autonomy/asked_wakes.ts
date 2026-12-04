@@ -1,5 +1,7 @@
+import { join } from "node:path";
+
 import { shoreLog } from "../log.ts";
-import { readCharacterState, writeCharacterState } from "../storage/store.ts";
+import { readDocument, writeDocument } from "../storage/documents.ts";
 import type { TriggerFiring } from "./runner.ts";
 
 export const ASKED_STATE = "asked_wakes.json";
@@ -22,7 +24,7 @@ export class AskedWakes {
   constructor(characterDir: string) {
     this.#characterDir = characterDir;
     try {
-      const parsed: unknown = JSON.parse(readCharacterState(characterDir, ASKED_STATE) ?? "[]");
+      const parsed: unknown = JSON.parse(readDocument(join(characterDir, ASKED_STATE)) ?? "[]");
       for (const raw of Array.isArray(parsed) ? parsed : []) {
         const firing = askedWake(raw);
         if (firing !== undefined) this.#waiting.set(firing.thread ?? "", firing);
@@ -59,7 +61,7 @@ export class AskedWakes {
 
   #save(): void {
     try {
-      writeCharacterState(this.#characterDir, ASKED_STATE, JSON.stringify(this.list().map(saved)));
+      writeDocument(join(this.#characterDir, ASKED_STATE), JSON.stringify(this.list().map(saved)));
     } catch (error) {
       shoreLog.error(`shore: could not save the wakes asked for at ${this.#characterDir}: ${String(error)}`);
     }

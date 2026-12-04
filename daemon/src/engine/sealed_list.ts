@@ -1,5 +1,7 @@
+import { join } from "node:path";
+
 import { shoreLog } from "../log.ts";
-import { readCharacterState, writeCharacterState } from "../storage/store.ts";
+import { readDocument, writeDocument } from "../storage/documents.ts";
 
 const SEALED_STATE = "sealed.json";
 
@@ -19,7 +21,7 @@ function sealedThread(raw: unknown): SealedThread | undefined {
 
 export function sealedThreads(characterDir: string): SealedThread[] {
   try {
-    const parsed: unknown = JSON.parse(readCharacterState(characterDir, SEALED_STATE) ?? "[]");
+    const parsed: unknown = JSON.parse(readDocument(join(characterDir, SEALED_STATE)) ?? "[]");
     if (Array.isArray(parsed)) return parsed.flatMap((raw) => sealedThread(raw) ?? []);
   } catch (error) {
     shoreLog.error(`shore: could not read the sealed threads at ${characterDir}: ${String(error)}`);
@@ -28,7 +30,7 @@ export function sealedThreads(characterDir: string): SealedThread[] {
 }
 
 export function keepSealedThreads(characterDir: string, sealed: readonly SealedThread[]): void {
-  writeCharacterState(characterDir, SEALED_STATE, JSON.stringify(sealed));
+  writeDocument(join(characterDir, SEALED_STATE), JSON.stringify(sealed));
 }
 
 export function sealedIn(characterDir: string, id: string): SealedThread | undefined {

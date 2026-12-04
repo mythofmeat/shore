@@ -14,8 +14,8 @@ import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { shoreLog } from "../src/log.ts";
-import * as store from "../src/storage/store.ts";
-import { readCharacterState, writeCharacterState } from "../src/storage/store.ts";
+import * as documents from "../src/storage/documents.ts";
+import { readDocument, writeDocument } from "../src/storage/documents.ts";
 import type { KeepaliveService } from "../src/cache/keepalive.ts";
 import type { KeepaliveSnapshot } from "../src/cache/schedule.ts";
 import { outcomeOf } from "./support/outcome.ts";
@@ -426,14 +426,14 @@ test("each tick puts the character's keepalive schedule in its saved state", asy
 
   await service.runDue();
 
-  expect(decodeState(readCharacterState(dataDir, STATE_FILENAME) ?? "")?.keepalive).toEqual({ model: "claude-fixture", intervalMs: 4 * MINUTE, lastWarmAt: T0, lastActiveAt: T0 - MINUTE });
+  expect(decodeState(readDocument(join(dataDir, STATE_FILENAME)) ?? "")?.keepalive).toEqual({ model: "claude-fixture", intervalMs: 4 * MINUTE, lastWarmAt: T0, lastActiveAt: T0 - MINUTE });
 });
 
 test("a character's state is saved once the user is heard from, here or in another thread, and not before", async () => {
   const { service, dataDir, clock } = await world();
-  const saved = () => decodeState(readCharacterState(dataDir, STATE_FILENAME) ?? "");
+  const saved = () => decodeState(readDocument(join(dataDir, STATE_FILENAME)) ?? "");
   await service.runDue();
-  expect(readCharacterState(dataDir, STATE_FILENAME)).toBeUndefined();
+  expect(readDocument(join(dataDir, STATE_FILENAME))).toBeUndefined();
   clock.now = T0 + MINUTE;
   service.onUserActivityElsewhere("ada", clock.now);
   await service.runDue();
@@ -551,7 +551,7 @@ test("while a wake runs, the character counts as having one more wake without th
   const seen: unknown[] = [];
   during.run = (wake) => {
     seen.push(service.runningWake("ada"), service.runningWakes(), service.status("ada")?.wakes_without_user);
-    seen.push(decodeState(readCharacterState(dataDir, STATE_FILENAME) ?? "")?.wakesWithoutUser, wake.thread);
+    seen.push(decodeState(readDocument(join(dataDir, STATE_FILENAME)) ?? "")?.wakesWithoutUser, wake.thread);
     return { events: [] };
   };
   expect(service.runningWake("ada")).toBeUndefined();
@@ -792,10 +792,10 @@ test("a wake asked for is called off in its own thread only, stays off across a 
 
 test("a wake asked for still runs when Shore can't save it, the failure is logged, and the character's later wakes go on", async () => {
   const { service, ran, dataDir } = await world();
-  const write = store.writeCharacterState;
-  const failing = spyOn(store, "writeCharacterState").mockImplementation((dir, file, content) => {
-    if (file === ASKED_STATE) throw new Error("disk full");
-    write(dir, file, content);
+  const write = documents.writeDocument;
+  const failing = spyOn(documents, "writeDocument").mockImplementation((path, content) => {
+    if (path === join(dataDir, ASKED_STATE)) throw new Error("disk full");
+    write(path, content);
   });
   const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
   try {
@@ -814,7 +814,7 @@ test("a wake asked for still runs when Shore can't save it, the failure is logge
 
 test("wakes asked for are read back from what Shore saved, leaving out an entry it can't make sense of, and none from a file it can't read", async () => {
   const { service, dataDir, restart } = await world();
-  writeCharacterState(dataDir, ASKED_STATE, JSON.stringify([
+  writeDocument(join(dataDir, ASKED_STATE), JSON.stringify([
     { thread: "ring", from: "main", reason: "r", at: T0, startsAt: T0 + HOUR, limitMs: MINUTE },
     null, 5, "ring",
     { from: "main", reason: "r", at: T0 },
@@ -832,7 +832,7 @@ test("wakes asked for are read back from what Shore saved, leaving out an entry 
   const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
   try {
     for (const unreadable of ["{", "{}"]) {
-      writeCharacterState(dataDir, ASKED_STATE, unreadable);
+      writeDocument(join(dataDir, ASKED_STATE), unreadable);
       await restart();
       expect(service.askedWakes("ada")).toEqual([]);
     }
@@ -967,7 +967,7 @@ test("an idle compaction that archives counts only the turns it kept toward the 
   expect(compactions).toEqual(["idle"]);
 });
 
-const savedState = (dataDir: string) => decodeState(readCharacterState(dataDir, STATE_FILENAME) ?? "");
+const savedState = (dataDir: string) => decodeState(readDocument(join(dataDir, STATE_FILENAME)) ?? "");
 
 function keepaliveFrom(schedule: () => KeepaliveSnapshot | undefined, restored: unknown[][] = []): KeepaliveService {
   return {
@@ -1028,26 +1028,26 @@ test("each change to any part of the keepalive schedule is saved, its going away
 
 test("a state Shore couldn't save is saved at the next look, and one already saved isn't written again while nothing changes", async () => {
   const { service, dataDir } = await world();
-  const write = store.writeCharacterState;
+  const write = documents.writeDocument;
   let failing = true;
-  const writing = spyOn(store, "writeCharacterState").mockImplementation((dir, file, content) => {
-    if (failing && file === STATE_FILENAME) throw new Error("disk full");
-    write(dir, file, content);
+  const writing = spyOn(documents, "writeDocument").mockImplementation((path, content) => {
+    if (failing && path === join(dataDir, STATE_FILENAME)) throw new Error("disk full");
+    write(path, content);
   });
   const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
   try {
     service.onUserMessage("ada", 1, T0);
     await service.runDue();
-    expect(readCharacterState(dataDir, STATE_FILENAME)).toBeUndefined();
+    expect(readDocument(join(dataDir, STATE_FILENAME))).toBeUndefined();
     expect(errors.mock.calls.map((call) => String(call[0]))).toEqual([`shore: failed to save autonomy state at ${dataDir}/${STATE_FILENAME}: Error: disk full`]);
 
     failing = false;
     await service.runDue();
     expect(savedState(dataDir)?.lastUserAt).toBe(T0);
 
-    writeCharacterState(dataDir, STATE_FILENAME, "left alone");
+    writeDocument(join(dataDir, STATE_FILENAME), "left alone");
     await service.runDue();
-    expect(readCharacterState(dataDir, STATE_FILENAME)).toBe("left alone");
+    expect(readDocument(join(dataDir, STATE_FILENAME))).toBe("left alone");
   } finally {
     writing.mockRestore();
     errors.mockRestore();

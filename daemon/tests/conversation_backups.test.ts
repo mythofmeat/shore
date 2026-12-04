@@ -23,7 +23,7 @@ test("starting removes the copies of conversations older versions kept, and noth
     "ada/threads/main/backups/notes.json",
     `ada/threads/main/active.jsonl.${STAMP}`,
     `ada/threads/main/backups/active.jsonl.2026-11-24T12:00:00.000Z`,
-    "ada/diary.json",
+    "ada/notes.json",
   ];
   for (const path of [...gone, ...kept]) writeState(data, path, "a line\n", "ada");
 

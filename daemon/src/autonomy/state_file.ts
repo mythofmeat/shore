@@ -1,5 +1,4 @@
-import { basename, dirname } from "node:path";
-import { readCharacterState, writeCharacterState } from "../storage/store.ts";
+import { readDocument, writeDocument } from "../storage/documents.ts";
 import { shoreLog } from "../log.ts";
 
 export const STATE_VERSION = 4;
@@ -102,7 +101,7 @@ function keepaliveField(o: Record<string, unknown>): PersistedKeepalive | undefi
 
 export async function loadState(path: string): Promise<AutonomyStateFile | undefined> {
   try {
-    return decodeState(readCharacterState(dirname(path), basename(path)) ?? "");
+    return decodeState(readDocument(path) ?? "");
   } catch {
     return undefined;
   }
@@ -110,7 +109,7 @@ export async function loadState(path: string): Promise<AutonomyStateFile | undef
 
 export async function saveState(path: string, state: AutonomyStateFile): Promise<boolean> {
   try {
-    writeCharacterState(dirname(path), basename(path), encodeState(state));
+    writeDocument(path, encodeState(state));
   } catch (err) {
     shoreLog.error(`shore: failed to save autonomy state at ${path}: ${String(err)}`);
     return false;

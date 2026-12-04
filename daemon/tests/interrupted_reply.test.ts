@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CharacterRegistry } from "../src/characters.ts";
 
@@ -12,14 +12,15 @@ import { INTERRUPTED_REPLY_NOTE } from "../src/engine/interrupted_note.ts";
 import { markReplyRunning } from "../src/engine/interrupted_reply.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
-import { durableExists, threadFile, writeDurable } from "../src/storage/files.ts";
+import { threadDocument } from "../src/config/dirs.ts";
+import { writeDocument } from "../src/storage/documents.ts";
 import { reliabilityGeneration } from "./support/reliability_generation.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 
 const usage = { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 };
 const timing = { total_ms: 1, time_to_first_token_ms: 1 };
-const running = (data: string, thread = "main") => durableExists(threadFile(data, "ada", thread, "reply_running.json"));
+const running = (data: string, thread = "main") => existsSync(threadDocument(data, "ada", thread, "reply_running.json"));
 
 async function registryFor(data: string): Promise<CharacterRegistry> {
   const root = join(data, "..");
@@ -55,7 +56,7 @@ describe("a reply Shore was making when it stopped", () => {
   test("gets a note in its thread when the thread next loads, once, which the user can see and the model reads", async () => {
     const data = join(mkdtempSync(testTmp("shore-interrupted-")), "data");
     mkdirSync(data, { recursive: true });
-    writeDurable(threadFile(data, "ada", "main", "reply_running.json"), JSON.stringify({ instance: "an earlier daemon" }));
+    writeDocument(threadDocument(data, "ada", "main", "reply_running.json"), JSON.stringify({ instance: "an earlier daemon" }));
     const engine = await (await registryFor(data)).getOrCreate("ada");
     expect(engine.messages().map((message) => [message.role, message.content])).toEqual([["system", INTERRUPTED_REPLY_NOTE]]);
     expect(running(data)).toBe(false);
@@ -70,7 +71,7 @@ describe("a reply Shore was making when it stopped", () => {
     const at = new Date().toISOString();
     await before.appendMessage({ msg_id: "m_asked", role: "user", content: "Look it up.", images: [], content_blocks: [{ type: "text", text: "Look it up." }], timestamp: at });
     await before.appendMessage({ msg_id: "m_used", role: "assistant", content: "", images: [], content_blocks: [{ type: "tool_use", id: "call", name: "read", input: { path: "notes.md" } }], timestamp: at });
-    writeDurable(threadFile(data, "ada", "main", "reply_running.json"), JSON.stringify({ instance: "an earlier daemon" }));
+    writeDocument(threadDocument(data, "ada", "main", "reply_running.json"), JSON.stringify({ instance: "an earlier daemon" }));
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
       const engine = await (await registryFor(data)).getOrCreate("ada");

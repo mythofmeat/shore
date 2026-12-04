@@ -6,7 +6,7 @@ import type { TriggerFiring } from "../src/autonomy/runner.ts";
 import type { CheckOutcome } from "../src/autonomy/trigger_check.ts";
 import { CharacterTriggers, type TriggerSettings } from "../src/autonomy/trigger_loop.ts";
 import { triggerTimes } from "../src/autonomy/triggers.ts";
-import { writeCharacterState } from "../src/storage/store.ts";
+import { writeDocument } from "../src/storage/documents.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
 
@@ -199,7 +199,7 @@ test("when a check last ran is kept, whether it printed, stayed quiet or failed,
   expect(await checked()).toEqual([T0 + 3 * HOUR, undefined]);
   expect((await w.triggers.view()).triggers[0]?.problem).toBe("it exited with status 2");
 
-  writeCharacterState(w.dir, "triggers.json", JSON.stringify({ records: { tide: { since: T0 + 181 * MINUTE, fired: 1, checkedAt: "then", problem: 2 } } }));
+  writeDocument(join(w.dir, "triggers.json"), JSON.stringify({ records: { tide: { since: T0 + 181 * MINUTE, fired: 1, checkedAt: "then", problem: 2 } } }));
   await w.at(182);
   expect(await checked()).toEqual([undefined, undefined]);
   expect((await w.triggers.view()).triggers[0]?.problem).toBeUndefined();
@@ -389,7 +389,7 @@ test("a trigger for a status change waits for one, and for its own cooldown, wit
   const early = await world('[status]\nwhen = "status_changed"\nreason = "Their status changed."\n\n[missed]\nwhen = "user_quiet"\nafter = "2h"\nreason = "Gone a while."\n');
   await early.at(0);
   early.restart();
-  writeCharacterState(early.dir, "triggers.json", "{}");
+  writeDocument(join(early.dir, "triggers.json"), "{}");
   await early.triggers.statusChanged();
   expect((await early.triggers.view()).triggers.map((each) => each.fired)).toEqual([0, 0]);
   await early.at(1);
@@ -435,7 +435,7 @@ test("a check for a status change is handed the statuses on when its trigger las
   expect(w.handed.slice(3)).toEqual([["status", ["in bed"]], ["lamp", undefined]]);
 
   for (const [kept, handed] of [[["home", 5, null], ["home"]], ["home", ["out"]]] as const) {
-    writeCharacterState(w.dir, "triggers.json", JSON.stringify({ records: { status: { since: T0, fired: 0, pending: true, statusesSeen: kept } } }));
+    writeDocument(join(w.dir, "triggers.json"), JSON.stringify({ records: { status: { since: T0, fired: 0, pending: true, statusesSeen: kept } } }));
     w.handed.length = 0;
     await w.at(200);
     expect(w.handed.filter(([name]) => name === "status")).toEqual([["status", handed]]);
@@ -575,14 +575,14 @@ test("what is known about each trigger survives a restart, and state that can't 
   await w.at(61);
   expect((await w.triggers.view()).triggers[0]).toMatchObject({ fired: 1, lastFiredAt: T0 + HOUR, off: false, problem: undefined, nextAt: T0 + 2 * HOUR });
 
-  writeCharacterState(w.dir, "triggers.json", "{not json");
+  writeDocument(join(w.dir, "triggers.json"), "{not json");
   await w.at(120);
   expect(w.woke).toHaveLength(1);
   expect((await w.triggers.view()).triggers[0]).toMatchObject({ fired: 0, nextAt: T0 + 180 * MINUTE });
-  writeCharacterState(w.dir, "triggers.json", JSON.stringify({ records: { lamp: { since: "then", fired: 1 }, gone: 5 }, problems: "none" }));
+  writeDocument(join(w.dir, "triggers.json"), JSON.stringify({ records: { lamp: { since: "then", fired: 1 }, gone: 5 }, problems: "none" }));
   await w.at(121);
   expect((await w.triggers.view()).triggers[0]).toMatchObject({ fired: 0, nextAt: T0 + 181 * MINUTE });
-  writeCharacterState(w.dir, "triggers.json", JSON.stringify({ records: { gone: null, lamp: { since: T0 + 100 * MINUTE, fired: 7, lastFiredAt: T0 + 100 * MINUTE } } }));
+  writeDocument(join(w.dir, "triggers.json"), JSON.stringify({ records: { gone: null, lamp: { since: T0 + 100 * MINUTE, fired: 7, lastFiredAt: T0 + 100 * MINUTE } } }));
   await w.at(122);
   expect((await w.triggers.view()).triggers[0]).toMatchObject({ fired: 7, lastFiredAt: T0 + 100 * MINUTE, nextAt: T0 + 160 * MINUTE });
 });

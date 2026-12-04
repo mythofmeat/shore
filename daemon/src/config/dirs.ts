@@ -176,6 +176,9 @@ export const archiveKey = (character: string, thread: string): string =>
 export const threadDataDir = (data: string, name: string, thread: string): string =>
   rustJoin(characterThreadsDir(data, name), thread);
 
+export const threadDocument = (data: string, name: string, thread: string, file: string): string =>
+  rustJoin(threadDataDir(data, name, thread), file);
+
 export const threadDirIn = (characterDir: string, thread: string): string =>
   rustJoin(characterDir, THREADS_DIR, thread);
 

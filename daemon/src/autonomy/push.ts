@@ -1,4 +1,6 @@
-import { readCharacterState, writeCharacterState } from "../storage/store.ts";
+import { join } from "node:path";
+
+import { readDocument, writeDocument } from "../storage/documents.ts";
 import type { NtfyDelivery } from "../notifications.ts";
 
 const PUSH_STATE = "push.json";
@@ -19,7 +21,7 @@ export type PushSend = (delivery: NtfyDelivery, title: string, body: string) => 
 
 function lastPushAt(characterDir: string): number | undefined {
   try {
-    const { last } = JSON.parse(readCharacterState(characterDir, PUSH_STATE) ?? "{}") as Record<string, unknown>;
+    const { last } = JSON.parse(readDocument(join(characterDir, PUSH_STATE)) ?? "{}") as Record<string, unknown>;
     const at = typeof last === "string" ? Date.parse(last) : Number.NaN;
     return Number.isNaN(at) ? undefined : at;
   } catch {
@@ -38,6 +40,6 @@ export async function pushToUser(characterDir: string, title: string, message: s
   if (refused !== undefined) return refused;
   const chars = Array.from(message);
   await send({ url: settings.url, topic: settings.topic, token: settings.token }, title, chars.length > PUSH_CHARS ? `${chars.slice(0, PUSH_CHARS).join("")}…` : message);
-  writeCharacterState(characterDir, PUSH_STATE, JSON.stringify({ last: new Date(now).toISOString() }));
+  writeDocument(join(characterDir, PUSH_STATE), JSON.stringify({ last: new Date(now).toISOString() }));
   return { kind: "sent", nextAt: now + settings.everyMs };
 }

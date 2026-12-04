@@ -22,9 +22,10 @@ import { systemToText } from "../src/llm/types.ts";
 import { applyDeferredEdits, changedPromptFiles } from "../src/memory/deferred_edits.ts";
 import { exportUnifiedDatabase, importUnifiedDatabase } from "../src/storage/archive.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { readDurable, threadFile, writeDurable } from "../src/storage/files.ts";
+import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { shoreLog } from "../src/log.ts";
-import { databasePath, readCharacterState, writeCharacterState } from "../src/storage/store.ts";
+import { databasePath, readCharacterState, readState, writeCharacterState, writeState } from "../src/storage/store.ts";
+import { readDocument } from "../src/storage/documents.ts";
 import { CharacterWorkspace, characterWorkspace } from "../src/tools/character_workspace.ts";
 import { dispatchTool } from "../src/tools/dispatch.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
@@ -370,8 +371,8 @@ describe("threads from before pins", () => {
     const { dirs, system } = await setup({
       files: { "notes/plan.md": "Changed since." },
       beforeStart: async (data) => {
-        writeDurable(characterThreadsIndex(data, "gus"), "{ not json");
-        await writeThreadsIndex(data, "frank", OLD_INDEX);
+        writeState(data, "gus/threads.json", "{ not json", "gus");
+        writeState(data, "frank/threads.json", `${JSON.stringify(OLD_INDEX, null, 2)}\n`, "frank");
         writeCharacterState(characterDataDir(data, "frank"), "threads/story/active_prompt/.snapshot", "1");
         writeCharacterState(characterDataDir(data, "frank"), "threads/story/active_prompt/thread_files/notes/plan.md", "Chapter three next.");
       },
@@ -385,13 +386,13 @@ describe("threads from before pins", () => {
       "shore: gus/threads.json isn't a thread list Shore can read, so its thread files weren't moved to pins",
       "shore: these thread files were left out of their threads' pins, because a pin that starts with ! is a command: !odd.md",
     ]);
-    expect(readDurable(characterThreadsIndex(dirs.data, "gus"))).toBe("{ not json");
+    expect(readDocument(characterThreadsIndex(dirs.data, "gus"))).toBe("{ not json");
 
     const threads = (await readThreadsIndex(dirs.data, "frank"))?.threads;
     expect(threads?.map((thread) => [thread.id, thread.pins, "files" in thread])).toEqual([["main", undefined, false], ["story", ["notes/plan.md"], false], ["lamp", undefined, false]]);
-    const moved = readDurable(characterThreadsIndex(dirs.data, "frank"));
+    const moved = readDocument(characterThreadsIndex(dirs.data, "frank"));
     await writeThreadsIndex(dirs.data, "frank", required(await readThreadsIndex(dirs.data, "frank")));
-    expect(readDurable(characterThreadsIndex(dirs.data, "frank"))).toBe(moved);
+    expect(readDocument(characterThreadsIndex(dirs.data, "frank"))).toBe(moved);
     expect(readCharacterState(characterDir, "threads/story/active_prompt/thread_files/notes/plan.md")).toBeUndefined();
     expect(await system()).toContain("## notes/plan.md\n\nChapter three next.");
   });
@@ -414,11 +415,12 @@ describe("threads from before pins", () => {
   test("in an archive from before pins are imported with pins", async () => {
     const source = await setup();
     const target = await setup();
-    await writeThreadsIndex(source.dirs.data, "frank", OLD_INDEX);
+    writeState(source.dirs.data, "frank/threads.json", JSON.stringify(OLD_INDEX), "frank");
     const archive = join(source.dirs.cache, "frank.db");
     exportUnifiedDatabase(databasePath(source.dirs.data), "frank", archive);
 
     importUnifiedDatabase(databasePath(target.dirs.data), archive, "frank");
-    expect((await readThreadsIndex(target.dirs.data, "frank"))?.threads.find((thread) => thread.id === "story")?.pins).toEqual(["notes/plan.md"]);
+    const imported = JSON.parse(readState(target.dirs.data, "frank/threads.json") ?? "null") as ThreadsIndex;
+    expect(imported.threads.find((thread) => thread.id === "story")?.pins).toEqual(["notes/plan.md"]);
   });
 });

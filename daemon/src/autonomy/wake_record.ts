@@ -1,8 +1,10 @@
+import { join } from "node:path";
+
 import { formatWallClock } from "../engine/prompt.ts";
 import { budgetStopIn, describeError } from "../llm/errors.ts";
 import { shoreLog } from "../log.ts";
 import { truncateSummary } from "../notifications.ts";
-import { deleteCharacterState, readCharacterState, writeCharacterState } from "../storage/store.ts";
+import { deleteDocument, readDocument, writeDocument } from "../storage/documents.ts";
 import type { BackgroundLoopResult, LoopRound } from "./background_loop.ts";
 import { spanPhrase } from "./wake_shape.ts";
 import type { Texts } from "../texts/texts.ts";
@@ -32,7 +34,7 @@ export interface WakeRecord {
 
 function read(characterDir: string, file: string): Record<string, unknown> {
   try {
-    return JSON.parse(readCharacterState(characterDir, file) ?? "{}") as Record<string, unknown>;
+    return JSON.parse(readDocument(join(characterDir, file)) ?? "{}") as Record<string, unknown>;
   } catch (error) {
     shoreLog.error(`shore: could not read ${file} at ${characterDir}: ${String(error)}`);
     return {};
@@ -44,7 +46,7 @@ function recordFile(thread: string): string {
 }
 
 export function keepWakeRecord(characterDir: string, thread: string, record: WakeRecord): void {
-  writeCharacterState(characterDir, recordFile(thread), JSON.stringify(record));
+  writeDocument(join(characterDir, recordFile(thread)), JSON.stringify(record));
 }
 
 export function wakeRecord(characterDir: string, thread: string): WakeRecord {
@@ -65,12 +67,12 @@ function replacedRecords(characterDir: string, thread: string): Replaced[] {
 }
 
 function keepReplaced(characterDir: string, thread: string, replaced: readonly Replaced[]): void {
-  writeCharacterState(characterDir, replacedFile(thread), JSON.stringify({ replaced }));
+  writeDocument(join(characterDir, replacedFile(thread)), JSON.stringify({ replaced }));
 }
 
 function putBack(characterDir: string, thread: string, record: WakeRecord): void {
   if (record.through === undefined && record.stopped === undefined) {
-    deleteCharacterState(characterDir, recordFile(thread));
+    deleteDocument(join(characterDir, recordFile(thread)));
     return;
   }
   keepWakeRecord(characterDir, thread, record);

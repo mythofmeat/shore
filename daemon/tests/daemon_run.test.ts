@@ -25,7 +25,7 @@ import { shoreLog } from "../src/log.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { decodeState, STATE_FILENAME } from "../src/autonomy/state_file.ts";
 import { characterDataDir } from "../src/config/dirs.ts";
-import { readCharacterState } from "../src/storage/store.ts";
+import { readDocument } from "../src/storage/documents.ts";
 import * as matrixModule from "../src/connections/matrix/supervise.ts";
 import * as runtimeModule from "../src/runtime.ts";
 import * as turnModule from "../src/handler/turn.ts";
@@ -978,7 +978,7 @@ describe("a daemon going down", () => {
     running.length = 0;
     expect(() => daemon.runtime.callStore?.callCount()).toThrow();
     expect(handlesUnder(place.root)).toBe(0);
-    expect(decodeState(readCharacterState(characterDataDir(data, "ada"), STATE_FILENAME) ?? "")?.lastUserAt).toBeNumber();
+    expect(decodeState(readDocument(join(characterDataDir(data, "ada"), STATE_FILENAME)) ?? "")?.lastUserAt).toBeNumber();
     expect((await start(place)).web?.port).toBeGreaterThan(0);
   });
 });
