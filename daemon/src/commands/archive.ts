@@ -1,5 +1,4 @@
 import { exportUnifiedDatabase, importUnifiedDatabase, removeStoredCharacter } from "../storage/archive.ts";
-import { moveDocumentsOutOfDatabase } from "../storage/documents_migration.ts";
 import { databasePath, withStorage } from "../storage/store.ts";
 import { characterMediaDir } from "../storage/media.ts";
 import { attachmentCacheDir } from "../storage/image_cache.ts";
@@ -653,7 +652,6 @@ async function installCharacter(ctx: ArchiveContext, stage: string, character: s
     const manifest = await readManifest(stage);
     importUnifiedDatabase(historyPath, join(stage, "shore.db"), character, manifest.source_data, ctx.dirs.data);
     imported = true;
-    moveDocumentsOutOfDatabase(ctx.dirs.data);
     const media = characterMediaDir(ctx.dirs.data, character);
     if (await exists(join(stage, "media"))) {
       await cp(join(stage, "media"), media, copyOptions());

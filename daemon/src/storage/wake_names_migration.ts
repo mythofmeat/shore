@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 
 import { bookPathIn, readBook, SESSION_KEY_SEPARATOR, writeBook } from "../llm/providers/agent_sessions.ts";
 import { shoreLog } from "../log.ts";
-import { pack, withStorage } from "./store.ts";
+import { withStorage } from "./store.ts";
+import { markMigrationDone, migrationDone } from "./migrations.ts";
 
 const DONE = "shore/wake-calls-from-when-they-were-recorded-as-heartbeats";
 
@@ -21,12 +22,12 @@ export function renameHeartbeatCallTypes(db: Database): number {
 
 export function renameRecordedHeartbeatCalls(data: string): void {
   try {
-    if (withStorage(data, (db) => db.query("SELECT 1 FROM state_files WHERE path = ?1").get(DONE)) !== null) return;
+    if (withStorage(data, (db) => migrationDone(db, DONE))) return;
     const sessions = bookPathIn(data);
     writeBook(sessions, Object.fromEntries(Object.entries(readBook(sessions)).filter(([key]) => !ranOldWakes(key))));
     const renamed = withStorage(data, (db) => db.transaction(() => {
       const changed = renameHeartbeatCallTypes(db);
-      db.query("INSERT INTO state_files(path, character, content) VALUES (?1, '', ?2) ON CONFLICT(path) DO NOTHING").run(DONE, pack("done"));
+      markMigrationDone(db, DONE);
       return changed;
     })());
     if (renamed > 0) {
@@ -46,10 +47,10 @@ export function refileHeartbeatEvents(db: Database): number {
 export function refileRecordedHeartbeatEvents(data: string): void {
   try {
     const refiled = withStorage(data, (db) => {
-      if (db.query("SELECT 1 FROM state_files WHERE path = ?1").get(EVENTS_DONE) !== null) return 0;
+      if (migrationDone(db, EVENTS_DONE)) return 0;
       return db.transaction(() => {
         const changed = refileHeartbeatEvents(db);
-        db.query("INSERT INTO state_files(path, character, content) VALUES (?1, '', ?2) ON CONFLICT(path) DO NOTHING").run(EVENTS_DONE, pack("done"));
+        markMigrationDone(db, EVENTS_DONE);
         return changed;
       })();
     });

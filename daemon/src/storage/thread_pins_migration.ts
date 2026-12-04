@@ -2,6 +2,8 @@ import type { Database } from "bun:sqlite";
 
 import { shoreLog } from "../log.ts";
 import { pack, unpack, withStorage } from "./store.ts";
+import { hasLegacyState } from "./legacy_state.ts";
+import { markMigrationDone, migrationDone } from "./migrations.ts";
 
 const DONE = "shore/thread-files-became-pins";
 
@@ -19,6 +21,7 @@ function pinnedIndex(content: string, dropped: string[]): string {
 
 export function moveThreadFilesToPins(db: Database): string[] {
   const dropped: string[] = [];
+  if (!hasLegacyState(db)) return dropped;
   for (const row of db.query("SELECT path, content FROM state_files WHERE path GLOB '*/threads.json'").all() as { path: string; content: Uint8Array }[]) {
     try {
       db.query("UPDATE state_files SET content = ?1 WHERE path = ?2").run(pack(pinnedIndex(unpack(row.content), dropped)), row.path);
@@ -33,10 +36,10 @@ export function moveThreadFilesToPins(db: Database): string[] {
 export function moveStoredThreadFilesToPins(data: string): void {
   try {
     const dropped = withStorage(data, (db) => {
-      if (db.query("SELECT 1 FROM state_files WHERE path = ?1").get(DONE) !== null) return [];
+      if (migrationDone(db, DONE)) return [];
       return db.transaction(() => {
         const moved = moveThreadFilesToPins(db);
-        db.query("INSERT INTO state_files(path, character, content) VALUES (?1, '', ?2) ON CONFLICT(path) DO NOTHING").run(DONE, pack("done"));
+        markMigrationDone(db, DONE);
         return moved;
       })();
     });

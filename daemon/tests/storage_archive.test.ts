@@ -19,6 +19,7 @@ import { retireSession } from "../src/llm/providers/agent_session_retention.ts";
 import { bookPathIn, readBook, SESSION_BOOK_VERSION, sessionKey, writeBook } from "../src/llm/providers/agent_sessions.ts";
 import { nativeHistoryStore } from "../src/llm/providers/claude_agent_history.ts";
 import { appendConversationLine, conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
+import { createLegacyTables, leftover, legacyPaths, legacyRow } from "./support/legacy_state.ts";
 
 function dirs() {
   const root = mkdtempSync(join(tmpdir(), "shore-storage-"));
@@ -207,20 +208,22 @@ describe("one character's slice of the database", () => {
     const { archive } = exported("orphans");
     const target = dirs();
     initializeDatabase(target.data);
-    const before = rows(databasePath(target.data), "SELECT count(*) FROM state_files");
+    const before = rows(databasePath(target.data), "SELECT count(*) FROM conversations");
     const orphanCollection = join(target.root, "orphan-collection.db");
     copyFileSync(archive, orphanCollection);
     const collections = new Database(orphanCollection);
+    createLegacyTables(collections);
     collections.query("INSERT INTO state_collections VALUES ('nobody/list.jsonl', 'jsonl')").run();
     collections.close();
     expect(() => importUnifiedDatabase(databasePath(target.data), orphanCollection, "ada")).toThrow("the export has a collection with no state file of its own");
     const orphanLine = join(target.root, "orphan-line.db");
     copyFileSync(archive, orphanLine);
     const lines = new Database(orphanLine);
+    createLegacyTables(lines);
     lines.query("INSERT INTO state_lines VALUES ('nobody/list.jsonl', 0, NULL, ?1)").run(new Uint8Array([1]));
     lines.close();
     expect(() => importUnifiedDatabase(databasePath(target.data), orphanLine, "ada")).toThrow("the export has a row with no collection of its own");
-    expect(rows(databasePath(target.data), "SELECT count(*) FROM state_files")).toEqual(before);
+    expect(rows(databasePath(target.data), "SELECT count(*) FROM conversations")).toEqual(before);
   });
 
   test("an import brings the character's lines, keeps others' attempts pending, leaves nothing open, and moves media paths only between two known folders", () => {
@@ -432,20 +435,23 @@ describe("the Agent SDK's sessions in an archive", () => {
     initializeDatabase(source.data);
     const key = sessionKey("ada", databasePath(source.data), "main");
     const encoded = (text: string) => Buffer.from(text).toString("base64url");
-    withStorage(source.data, (db) => {
-      const insert = db.query("INSERT INTO state_files(path, character, content) VALUES (?1, 'ada', ?2)");
-      insert.run(`sdk_sessions/claude_agent_sessions.json/${encoded(key)}`, pack(JSON.stringify(record("s1"))));
-      insert.run(`sdk_transcripts/claude_agent_sessions.json/${encoded("ada")}/${encoded("s1")}/`, pack(JSON.stringify([{ type: "user", uuid: "u1" }])));
-    });
+    legacyRow(source.data, `sdk_sessions/claude_agent_sessions.json/${encoded(key)}`, JSON.stringify(record("s1")), "ada");
+    legacyRow(source.data, `sdk_transcripts/claude_agent_sessions.json/${encoded("ada")}/${encoded("s1")}/`, JSON.stringify([{ type: "user", uuid: "u1" }]), "ada");
+    legacyRow(source.data, "ada/notes.json", "nothing reads this", "ada");
+    legacyRow(source.data, "bea/notes.json", "bea's", "bea");
     const archive = join(source.root, "export.db");
     exportUnifiedDatabase(databasePath(source.data), "ada", archive);
+    const exported = new Database(archive, { readonly: true });
+    expect(exported.query("SELECT DISTINCT character FROM state_files").all()).toEqual([{ character: "ada" }]);
+    exported.close();
 
     const target = dirs();
     importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data, target.data);
     const targetBook = bookPathIn(target.data);
     expect(readBook(targetBook)).toEqual({ [sessionKey("ada", databasePath(target.data), "main")]: record("s1") });
     expect(await nativeHistoryStore(targetBook, sessionKey("ada", "", "main")).load({ projectKey: "", sessionId: "s1" })).toEqual([{ type: "user", uuid: "u1" }]);
-    expect(withStorage(target.data, (db) => db.query("SELECT path FROM state_files WHERE path GLOB 'sdk_*'").all())).toEqual([]);
+    expect(legacyPaths(target.data)).toEqual([]);
+    expect([leftover(target.data, "ada/notes.json"), leftover(target.data, "bea/notes.json")]).toEqual(["nothing reads this", undefined]);
   });
 });
 
@@ -474,13 +480,9 @@ describe("prompt snapshots and edit queues in an archive", () => {
   test("an archive from when they were kept as files is imported into the tables, its pins under their current name", async () => {
     const source = dirs();
     initializeDatabase(source.data);
-    withStorage(source.data, (db) => {
-      const insert = db.query("INSERT INTO state_files(path, character, content) VALUES (?1, 'ada', ?2)");
-      insert.run("ada/active_prompt/SOUL.md", pack("soul"));
-      insert.run("ada/active_prompt/.snapshot", pack("1"));
-      insert.run("ada/active_prompt/thread_files/notes/plan.md", pack("the plan"));
-      insert.run("ada/deferred_edits.jsonl", pack('{"path":"SOUL.md"}\n'));
-    });
+    for (const [path, content] of [["ada/active_prompt/SOUL.md", "soul"], ["ada/active_prompt/.snapshot", "1"], ["ada/active_prompt/thread_files/notes/plan.md", "the plan"], ["ada/deferred_edits.jsonl", '{"path":"SOUL.md"}\n']]) {
+      legacyRow(source.data, path ?? "", content ?? "", "ada");
+    }
     const archive = join(source.root, "export.db");
     exportUnifiedDatabase(databasePath(source.data), "ada", archive);
 
@@ -490,6 +492,6 @@ describe("prompt snapshots and edit queues in an archive", () => {
     expect(await loadActivePromptFile(ada, "SOUL.md")).toBe("soul");
     expect(readPromptSnapshotFile(ada, "thread_pins/notes/plan.md")).toBe("the plan");
     expect(await pendingDeferredEditPaths(ada)).toEqual(["SOUL.md"]);
-    expect(withStorage(target.data, (db) => db.query("SELECT path FROM state_files WHERE path GLOB '*active_prompt*' OR path GLOB '*deferred_edits*'").all())).toEqual([]);
+    expect(legacyPaths(target.data)).toEqual([]);
   });
 });

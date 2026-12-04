@@ -626,7 +626,7 @@ describe("thread activity", () => {
 
       forgetThreadState(data, "ada", "side");
       expect(activity()).toEqual({ turns: 0, user_turns: 0, unread: 0 });
-      withStorage(data, (db) => expect(db.query("SELECT count(*) AS n FROM state_revisions").get(), "a deleted file leaves no revision behind").toEqual({ n: 0 }));
+      withStorage(data, (db) => expect(db.query("SELECT count(*) AS n FROM conversations").get(), "a forgotten thread leaves no revision behind").toEqual({ n: 0 }));
     });
   });
 

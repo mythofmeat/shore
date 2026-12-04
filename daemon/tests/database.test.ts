@@ -5,9 +5,10 @@ import { join } from "node:path";
 
 import { shoreLog } from "../src/log.ts";
 import { autoVacuumMode, initializeDatabase, useIncrementalVacuum } from "../src/storage/database.ts";
-import { databasePath, readState, writeState } from "../src/storage/store.ts";
+import { databasePath } from "../src/storage/store.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
+import { leftover, legacyRow } from "./support/legacy_state.ts";
 
 function olderDatabase(): string {
   const dir = testTmp(`database-${crypto.randomUUID()}`);
@@ -92,7 +93,7 @@ test("starting drops the tables that imports from older releases left behind, ke
   const data = testTmp(`database-${crypto.randomUUID()}`);
   mkdirSync(data, { recursive: true });
   initializeDatabase(data);
-  writeState(data, "ada/notes.json", "{}", "ada");
+  legacyRow(data, "ada/notes.json", "{}", "ada");
   const path = databasePath(data);
   const old = new Database(path);
   try {
@@ -114,10 +115,10 @@ test("starting drops the tables that imports from older releases left behind, ke
   try {
     const tables = (after.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((row) => row.name);
     expect(tables.filter((name) => ["storage_imports", "storage_import_rows", "history_metadata"].includes(name))).toEqual([]);
-    expect(["state_files", "history_messages", "calls"].filter((name) => !tables.includes(name))).toEqual([]);
+    expect(["migrations", "history_messages", "calls"].filter((name) => !tables.includes(name))).toEqual([]);
     expect((after.query("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count).toBe(0);
   } finally {
     after.close();
   }
-  expect(readState(data, "ada/notes.json")).toBe("{}");
+  expect(leftover(data, "ada/notes.json")).toBe("{}");
 });

@@ -6,9 +6,9 @@ import { bookPathIn, sessionKey } from "../src/llm/providers/agent_sessions.ts";
 import { nativeHistoryStore } from "../src/llm/providers/claude_agent_history.ts";
 import { useImageCacheFor } from "../src/storage/image_blobs.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { writeState } from "../src/storage/store.ts";
 import { characterTexts, Texts, useCharacterTexts } from "../src/texts/texts.ts";
 import { testTmp } from "./support/tmp.ts";
+import { legacyRow } from "./support/legacy_state.ts";
 
 const GIF = "R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
 
@@ -39,7 +39,7 @@ test("a transcript never written is missing, and one written is read back in ord
 
 test("a transcript an older version kept as one file is read as it was once a start has moved it", async () => {
   const { data, store, path } = world();
-  writeState(data, path("old"), JSON.stringify([{ type: "user", uuid: "u1" }]), "ada");
+  legacyRow(data, path("old"), JSON.stringify([{ type: "user", uuid: "u1" }]), "ada");
   initializeDatabase(data);
   expect(await store.load({ projectKey: "p", sessionId: "old" })).toEqual([{ type: "user", uuid: "u1" }]);
 });

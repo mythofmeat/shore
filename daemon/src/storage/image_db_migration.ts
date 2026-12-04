@@ -6,6 +6,7 @@ import { shoreLog } from "../log.ts";
 import { imageBlobs, withImageReferences, type ImageBlobs } from "./image_blobs.ts";
 import { megabytes, secondsSince } from "./log_units.ts";
 import { databasePath, pack, unpack, withStorage } from "./store.ts";
+import { markMigrationDone, migrationDone } from "./migrations.ts";
 
 const DONE = "shore/images-out-of-database";
 
@@ -16,7 +17,7 @@ interface DatabaseImageMove {
 
 export function moveImagesOutOfDatabase(data: string, cache: string): void {
   const path = databasePath(data);
-  if (withStorage(data, (db) => db.query("SELECT 1 FROM state_files WHERE path = ?1").get(DONE)) !== null) return;
+  if (withStorage(data, (db) => migrationDone(db, DONE))) return;
   try {
     mkdirSync(cache, { recursive: true });
     accessSync(cache, constants.W_OK);
@@ -38,7 +39,7 @@ export function moveImagesOutOfDatabase(data: string, cache: string): void {
     return;
   }
   withStorage(data, (db) => {
-    db.query("INSERT INTO state_files(path, character, content) VALUES (?1, '', ?2) ON CONFLICT(path) DO NOTHING").run(DONE, pack("done"));
+    markMigrationDone(db, DONE);
     db.run("PRAGMA incremental_vacuum;");
     db.run("PRAGMA wal_checkpoint(TRUNCATE);");
   });

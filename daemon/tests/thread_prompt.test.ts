@@ -91,7 +91,7 @@ async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
     mcpRegistry: { toolDefsFiltered: () => [] },
   })).request.system?.map(({ label, text }) => ({ label, text }));
   const talking = (thread = "story") => { writeConversation(conversationOf(dirs.data, "frank", thread), serializeMessages(messages)); };
-  const stored = () => withStorage(dirs.data, (db) => db.query("SELECT path, hex(content) AS content FROM state_files ORDER BY path").all());
+  const stored = () => withStorage(dirs.data, (db) => db.query("SELECT thread, name, hex(content) AS content FROM prompt_snapshots ORDER BY thread, name").all());
   return { dirs, workspace, view, refresh, sent, talking, stored, clock };
 }
 
