@@ -255,25 +255,34 @@ describe("how a Gemini request thinks and carries a tool's picture", () => {
   };
 
   test("with no gemini_thinking_mode, or auto, the model's own generation decides: levels and pictures inside from Gemini 3 on", () => {
-    expect(built("gemini-3-pro", { reasoning_effort: "high" })).toEqual([{ thinkingLevel: "HIGH" }, "inside"]);
-    expect(built("gemini-2.5-flash", { reasoning_effort: "high" })).toEqual([{ thinkingBudget: -1 }, "beside"]);
-    expect(built("gemini-3-pro", { reasoning_effort: "high", gemini_thinking_mode: "auto" })).toEqual([{ thinkingLevel: "HIGH" }, "inside"]);
-    expect(built("gemini-2.5-flash", { reasoning_effort: "high", gemini_thinking_mode: "auto" })).toEqual([{ thinkingBudget: -1 }, "beside"]);
-    expect(built("tuned-model", { reasoning_effort: "high" })).toEqual([{ thinkingBudget: -1 }, "beside"]);
-    expect(built("gemini-4-pro", { reasoning_effort: "high" })).toEqual([{ thinkingLevel: "HIGH" }, "inside"]);
-    expect([built("gemini-3-pro"), built("gemini-2.5-flash")]).toEqual([[undefined, "inside"], [undefined, "beside"]]);
+    expect(built("gemini-3-pro", { reasoning_effort: "high" })).toEqual([{ thinkingLevel: "HIGH", includeThoughts: true }, "inside"]);
+    expect(built("gemini-2.5-flash", { reasoning_effort: "high" })).toEqual([{ thinkingBudget: -1, includeThoughts: true }, "beside"]);
+    expect(built("gemini-3-pro", { reasoning_effort: "high", gemini_thinking_mode: "auto" })).toEqual([{ thinkingLevel: "HIGH", includeThoughts: true }, "inside"]);
+    expect(built("gemini-2.5-flash", { reasoning_effort: "high", gemini_thinking_mode: "auto" })).toEqual([{ thinkingBudget: -1, includeThoughts: true }, "beside"]);
+    expect(built("tuned-model", { reasoning_effort: "high" })).toEqual([{ thinkingBudget: -1, includeThoughts: true }, "beside"]);
+    expect(built("gemini-4-pro", { reasoning_effort: "high" })).toEqual([{ thinkingLevel: "HIGH", includeThoughts: true }, "inside"]);
   });
 
   test("level and budget say which way to think whatever the model is called", () => {
-    expect(built("gemini-2.5-flash", { reasoning_effort: "low", gemini_thinking_mode: "level" })).toEqual([{ thinkingLevel: "LOW" }, "inside"]);
-    expect(built("gemini-3-pro", { reasoning_effort: "low", gemini_thinking_mode: "budget" })).toEqual([{ thinkingBudget: -1 }, "beside"]);
+    expect(built("gemini-2.5-flash", { reasoning_effort: "low", gemini_thinking_mode: "level" })).toEqual([{ thinkingLevel: "LOW", includeThoughts: true }, "inside"]);
+    expect(built("gemini-3-pro", { reasoning_effort: "low", gemini_thinking_mode: "budget" })).toEqual([{ thinkingBudget: -1, includeThoughts: true }, "beside"]);
   });
 
-  test("a reasoning budget is sent as it is, an effort that isn't a level leaves the amount to the model, and no effort sends nothing", () => {
-    expect(built("gemini-3-pro", { reasoning_effort: "high", reasoning_budget_tokens: 2048 })).toEqual([{ thinkingBudget: 2048 }, "inside"]);
-    expect(built("gemini-3-pro", { reasoning_effort: "enormous" })).toEqual([{ thinkingBudget: -1 }, "inside"]);
-    expect(built("gemini-3-pro", { reasoning_effort: "" })).toEqual([undefined, "inside"]);
-    expect(built("gemini-3-pro", { gemini_thinking_mode: "level" })).toEqual([undefined, "inside"]);
+  test("a reasoning budget is sent as it is, and an effort that isn't a level leaves the amount to the model", () => {
+    expect(built("gemini-3-pro", { reasoning_effort: "high", reasoning_budget_tokens: 2048 })).toEqual([{ thinkingBudget: 2048, includeThoughts: true }, "inside"]);
+    expect(built("gemini-3-pro", { reasoning_effort: "enormous" })).toEqual([{ thinkingBudget: -1, includeThoughts: true }, "inside"]);
+  });
+
+  test("whenever the model thinks it is asked to show its thoughts, but a budget of 0 turns thinking off and asks for none", () => {
+    expect(built("gemini-2.5-flash", { reasoning_budget_tokens: 0 })).toEqual([{ thinkingBudget: 0 }, "beside"]);
+    expect(built("gemini-3-pro", { reasoning_budget_tokens: 0 })).toEqual([{ thinkingBudget: 0 }, "inside"]);
+  });
+
+  test("with no effort or budget, a Gemini 3 or later model still thinks by default and is asked to show it, while an older one is sent nothing", () => {
+    expect([built("gemini-3-pro"), built("gemini-4-carbon"), built("gemini-2.5-flash")]).toEqual([[{ includeThoughts: true }, "inside"], [{ includeThoughts: true }, "inside"], [undefined, "beside"]]);
+    expect(built("gemini-3-pro", { reasoning_effort: "" })).toEqual([{ includeThoughts: true }, "inside"]);
+    expect(built("gemini-2.5-flash", { reasoning_effort: "" })).toEqual([undefined, "beside"]);
+    expect(built("gemini-2.5-flash", { gemini_thinking_mode: "level" })).toEqual([{ includeThoughts: true }, "inside"]);
   });
 });
 

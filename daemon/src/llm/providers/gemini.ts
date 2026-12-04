@@ -352,6 +352,12 @@ function translateTools(tools: ToolDefinition[] | undefined): Tool[] | undefined
 }
 
 function buildThinkingConfig(req: SidecarRequest): ThinkingConfig | undefined {
+  const amount = thinkingAmount(req);
+  if (amount === undefined) return isThirdGeneration(req) ? { includeThoughts: true } : undefined;
+  return amount.thinkingBudget === 0 ? amount : { ...amount, includeThoughts: true };
+}
+
+function thinkingAmount(req: SidecarRequest): ThinkingConfig | undefined {
   const opts = req.provider_options;
   if (opts === undefined) return undefined;
 
