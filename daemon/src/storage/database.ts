@@ -5,6 +5,7 @@ import { CallStore } from "../call_store.ts";
 import { HistoryStore } from "../engine/history_store.ts";
 import { Ledger } from "../ledger/store.ts";
 import { shoreLog } from "../log.ts";
+import { forgetConversationBackups } from "./conversation_backups.ts";
 import { megabytes, secondsSince } from "./log_units.ts";
 import { databasePath, openStorage } from "./store.ts";
 import { moveStoredThreadFilesToPins } from "./thread_pins_migration.ts";
@@ -19,6 +20,7 @@ export function initializeDatabase(data: string): void {
   HistoryStore.open(path).close();
   useIncrementalVacuum(path);
   moveStoredThreadFilesToPins(data);
+  forgetConversationBackups(data);
 }
 
 export function autoVacuumMode(db: Database): number {

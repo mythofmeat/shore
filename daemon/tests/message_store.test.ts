@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { backupDirFor, resetBackupThrottle } from "../src/engine/backup.ts";
 import { InvalidAlt, MessageNotFound, MessageStore, normalizeMessage, serializeMessages, withoutOrphanToolResults } from "../src/engine/message_store.ts";
+import { quarantineDirFor } from "../src/engine/quarantine.ts";
 import type { ContentBlock, ImageRef, Message, MessageAlternative, Role } from "../src/engine/types.ts";
 import { appendDurableLine, listDurableFiles, readDurable } from "../src/storage/files.ts";
 import { databasePath } from "../src/storage/store.ts";
@@ -15,7 +15,6 @@ const INTERRUPTED = "the tool was cut off";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
-  resetBackupThrottle();
   await Promise.all(cleanups.splice(0).map(async (cleanup) => await cleanup()));
 });
 
@@ -102,7 +101,7 @@ describe("recovering a tool loop a restart cut short", () => {
       const { store, path } = await storeWith(history);
       expect(await store.recoverInterruptedToolLoop("m", "2026-08-27T00:05:00Z", INTERRUPTED)).toBe(0);
       expect(store.messages()).toHaveLength(history.length);
-      expect(listDurableFiles(backupDirFor(path))).toEqual([]);
+      expect(listDurableFiles(quarantineDirFor(path))).toEqual([]);
     }
   });
 
@@ -209,7 +208,7 @@ describe("loading a conversation file", () => {
     expect([errors.said, warnings.said]).toEqual([[], []]);
     expect(errors.value.quarantinedLines).toBe(0);
     expect(errors.value.alternativeDefects).toEqual([]);
-    expect(listDurableFiles(backupDirFor(path))).toEqual([]);
+    expect(listDurableFiles(quarantineDirFor(path))).toEqual([]);
   });
 
   test("a reply whose alternatives are damaged is reported and its defects kept", async () => {
@@ -238,7 +237,6 @@ describe("loading a conversation file", () => {
 
 const thought: ContentBlock = { type: "thinking", thinking: "hmm", signature: "sig" };
 const ids = (messages: readonly Message[]): string[] => messages.map((m) => m.msg_id);
-const backups = (path: string): string[] => listDurableFiles(backupDirFor(path));
 
 function raw(id: string, role: Role, blocks: ContentBlock[], extra: Partial<Message> = {}): Message {
   return { msg_id: id, role, content: id, images: [], content_blocks: blocks, timestamp: "2026-08-27T00:00:00Z", ...extra };
@@ -275,7 +273,6 @@ describe("editing a message", () => {
     expect([asked?.version, said?.version]).not.toContain("mv_said");
     expect(said?.version).toStartWith("mv_");
     expect(await reloaded(path)).toEqual(store.messages());
-    expect(backups(path)).toHaveLength(1);
   });
 
   test("an assistant's message with no text gets the new words after its other blocks", async () => {
@@ -324,7 +321,7 @@ describe("when a conversation started", () => {
 });
 
 describe("replacing the reply in progress", () => {
-  test("everything after the last user turn is replaced, how many messages went is returned, and the old reply is backed up first", async () => {
+  test("everything after the last user turn is replaced, and how many messages went is returned", async () => {
     const { store, path } = await storeWith([
       message("q1", "user", [text("go")]),
       message("a1", "assistant", [text("hi")]),
@@ -335,22 +332,41 @@ describe("replacing the reply in progress", () => {
     expect(await store.replaceAfterLastUserTurn([message("b", "assistant", [text("better")])])).toBe(2);
     expect(ids(store.messages())).toEqual(["q1", "a1", "q2", "b"]);
     expect(ids(await reloaded(path))).toEqual(["q1", "a1", "q2", "b"]);
-    expect(backups(path)).toHaveLength(1);
   });
 
-  test("a reply given back the same but for its version keeps the version it had, and nothing is backed up", async () => {
+  test("a reply given back the same but for its version keeps the version it had", async () => {
     const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("hi")], { version: "mv_kept" })]);
     expect(await store.replaceAfterLastUserTurn([{ ...structuredClone(required(store.messages()[1])), version: "mv_other" }])).toBe(1);
     expect(store.messages()[1]?.version).toBe("mv_kept");
     expect((await reloaded(path))[1]?.version).toBe("mv_kept");
-    expect(backups(path)).toEqual([]);
   });
 
-  test("a reply given back with other words under the same id is backed up before it is replaced", async () => {
-    const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("hi")])]);
+  test("a reply given back with other words under the same id is replaced and gets a new version", async () => {
+    const { store } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("hi")], { version: "mv_said" })]);
     await store.replaceAfterLastUserTurn([message("a", "assistant", [text("hello")])]);
     expect(store.messages()[1]?.content).toBe("hello");
-    expect(backups(path)).toHaveLength(1);
+    expect(store.messages()[1]?.version).not.toBe("mv_said");
+    expect(store.messages()[1]?.version).toStartWith("mv_");
+  });
+
+  test("each message given back the same keeps its version whatever comes before it, one that had none gets one, and one left out goes", async () => {
+    const { store, path } = await storeWith([
+      message("q", "user", [text("go")]),
+      message("a", "assistant", [use("t1")]),
+      message("r", "user", [result("t1")], { version: "mv_answered" }),
+      message("b", "assistant", [text("done")], { version: "mv_said" }),
+      message("c", "assistant", [text("gone")], { version: "mv_gone" }),
+    ]);
+    const [, called, answered, said] = store.messages().map((each) => structuredClone(each));
+    const { version: _said, ...rewritten } = { ...required(said), content: "done better", content_blocks: [text("done better")] };
+    await store.replaceAfterLastUserTurn([required(called), required(answered), rewritten]);
+    const versions = store.messages().map((each) => each.version);
+    expect(ids(store.messages())).toEqual(["q", "a", "r", "b"]);
+    expect(versions[1]).toStartWith("mv_");
+    expect(versions[2]).toBe("mv_answered");
+    expect(versions[3]).not.toBe("mv_said");
+    expect(versions[3]).toStartWith("mv_");
+    expect((await reloaded(path)).map((each) => each.version)).toEqual(versions);
   });
 });
 
@@ -477,7 +493,6 @@ describe("choosing an alternative", () => {
     expect(second.alternatives?.[1]?.version).toBe(second.version);
     expect(second).not.toHaveProperty("attempt");
     expect(await reloaded(path)).toEqual(store.messages());
-    expect(backups(path)).toHaveLength(1);
 
     expect((await store.selectAlt("a2", 0)).content).toBe("first");
     const first = required(store.messages()[1]);
@@ -496,11 +511,10 @@ describe("choosing an alternative", () => {
   });
 
   test("choosing the alternative already shown changes nothing, and a reply that doesn't say which it shows is showing its first", async () => {
-    const { store, path } = await storeWith(toolLoop());
+    const { store } = await storeWith(toolLoop());
     const before = store.messages();
     expect(await store.selectAlt("a2", 0)).toEqual({ msg_id: "a2", alt_index: 0, alt_count: 2, content: "first" });
     expect(store.messages()).toBe(before);
-    expect(backups(path)).toEqual([]);
 
     const unsaid = await appended([raw("q", "user", [text("go")]), raw("a", "assistant", [text("shown now")], { alternatives: [option("x"), option("y")] })]);
     expect(await unsaid.store.selectAlt("a", 0)).toEqual({ msg_id: "a", alt_index: 0, alt_count: 2, content: "a" });

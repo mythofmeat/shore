@@ -10,8 +10,8 @@ import {
   describeAlternativeDefects,
   type AlternativeDefect,
 } from "./alt_audit.ts";
-import { backupBeforeWrite, quarantineLines } from "./backup.ts";
 import { mergeToolLoopMessages, toolLoopGroups } from "./merge";
+import { quarantineLines } from "./quarantine.ts";
 import type { ContentBlock, ImageRef, Message, MessageAlternative, MessageNote } from "./types";
 import { alternativeVersionOf, isRealUserTurn, newMessageVersion, versionOf } from "./versions.ts";
 
@@ -348,7 +348,7 @@ export class MessageStore {
     }
 
     if (unreadable.length > 0) {
-      const quarantined = await quarantineLines(path, unreadable);
+      const quarantined = quarantineLines(path, unreadable);
       shoreLog.error(
         `shore: ${String(unreadable.length)} unreadable line(s) in ${durablePath(path)} were quarantined` +
           `${quarantined === undefined ? "" : ` to ${quarantined}`}; ` +
@@ -466,7 +466,6 @@ export class MessageStore {
       msg.content = newContent;
       msg.content_blocks = msg.role === "assistant" ? editAssistantText(msg.content_blocks, newContent) : [{ type: "text", text: newContent }];
       msg.version = newMessageVersion();
-      await backupBeforeWrite(this.#file);
       this.#prepareRows();
       updateDurableLine(this.#file, index, `${serializeForStorage(msg)}\n`);
       this.#messages[index] = msg;
@@ -479,16 +478,13 @@ export class MessageStore {
       const keep = this.#keepIndex();
       const removed = this.#messages.length - keep;
       const candidates = new Map(replacements.map(message => [message.msg_id, message]));
-      const preserves = this.#messages.slice(keep).every(previous => {
+      for (const previous of this.#messages.slice(keep)) {
         const replacement = candidates.get(previous.msg_id);
-        if (replacement === undefined) return false;
+        if (replacement === undefined || previous.version === undefined) continue;
         const { version: _beforeVersion, ...before } = previous;
         const { version: _afterVersion, ...after } = replacement;
-        if (serializeForStorage(before) !== serializeForStorage(after)) return false;
-        if (previous.version !== undefined) replacement.version = previous.version;
-        return true;
-      });
-      if (!preserves) await backupBeforeWrite(this.#file);
+        if (serializeForStorage(before) === serializeForStorage(after)) replacement.version = previous.version;
+      }
       this.#prepareRows();
       replaceDurableSuffix(this.#file, keep, replacements.map(message => `${serializeForStorage(message)}\n`));
       this.#messages.length = keep;
@@ -628,7 +624,7 @@ export class MessageStore {
       const nextMessages = structuredClone(this.#messages);
       const { changed: didChange, result } = mutation(nextMessages);
       if (!didChange) return result;
-      await this.#persist(nextMessages);
+      writeDurable(this.#file, serializeMessages(nextMessages));
       this.#messages = nextMessages;
       return result;
     });
@@ -641,10 +637,5 @@ export class MessageStore {
     await predecessor;
     try { return await run(); }
     finally { gate.resolve(); }
-  }
-
-  async #persist(messages: readonly Message[]): Promise<void> {
-    await backupBeforeWrite(this.#file);
-    writeDurable(this.#file, serializeMessages(messages));
   }
 }
