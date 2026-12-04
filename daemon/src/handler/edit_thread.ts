@@ -1,6 +1,6 @@
 import type { CharacterRegistry } from "../characters.ts";
 import { threadRecord, type ThreadRecord } from "../engine/threads.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import type { EditThreadRequest } from "../tools/edit_thread.ts";
 
 export interface ThreadEditor {

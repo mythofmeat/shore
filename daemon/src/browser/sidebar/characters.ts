@@ -1,4 +1,4 @@
-import type { ThreadView } from "../../protocol/ThreadView.ts";
+import type { ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { totalUnread } from "./order.ts";
 

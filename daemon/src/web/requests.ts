@@ -1,9 +1,8 @@
-import type { ClientMessage } from "../protocol/ClientMessage.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ClientMessage } from "../protocol/client.ts";
+import type { OperationDescriptor } from "../protocol/operations.ts";
+import type { ServerMessage } from "../protocol/server.ts";
+import type { WebRequestInfo, WebRequestList } from "../protocol/web.ts";
 import type { SessionMeta } from "../swp/session.ts";
-import type { WebRequestInfo } from "../protocol/WebRequestInfo.ts";
-import type { WebRequestList } from "../protocol/WebRequestList.ts";
-import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
 import { commandCatalogue } from "../commands/registry.ts";
 import { changesState } from "../operations/policy.ts";
 import { validWebRequestInfo } from "./contracts.ts";

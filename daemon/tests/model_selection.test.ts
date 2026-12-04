@@ -14,7 +14,7 @@ import { Diagnostics } from "../src/diagnostics.ts";
 import { threadChatModel } from "../src/engine/threads.ts";
 import { dispatchCommand } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { createRuntime, type ShoreRuntime } from "../src/runtime.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";

@@ -102,7 +102,7 @@ const SWEEP_STEP = 256;
 const BLOB_RAW_UNDER = 256;
 const MAX_PAYLOAD_BYTES = 33_554_432;
 
-export type Usage = import("./protocol/DiagnosticUsage.ts").DiagnosticUsage;
+export type Usage = import("./protocol/operations.ts").DiagnosticUsage;
 
 export const ZERO_USAGE: Usage = {
   input_tokens: 0,
@@ -141,14 +141,14 @@ export interface TranscriptRecord {
   entry_json: string;
 }
 
-export type CallSummary = import("./protocol/CallSummary.ts").CallSummary;
+export type CallSummary = import("./protocol/operations.ts").CallSummary;
 
 export interface CallPayload extends CallSummary {
   request: string | null;
   response: string | null;
 }
 
-export type TranscriptRow = import("./protocol/TranscriptRow.ts").TranscriptRow;
+export type TranscriptRow = import("./protocol/operations.ts").TranscriptRow;
 
 export interface HttpExchangeRecord {
   call_id: string;
@@ -191,7 +191,7 @@ export interface HttpExchangeRow {
   response_bytes: number;
 }
 
-export type RateLimitReading = import("./protocol/UsageRateLimitReading.ts").UsageRateLimitReading;
+export type RateLimitReading = import("./protocol/operations.ts").UsageRateLimitReading;
 
 export interface PayloadChunk {
   hash: string;
@@ -199,9 +199,9 @@ export interface PayloadChunk {
   text: string | null;
 }
 
-type DiffOp = import("./protocol/PayloadDiffOperation.ts").PayloadDiffOperation;
+type DiffOp = import("./protocol/operations.ts").PayloadDiffOperation;
 
-type PayloadDiffEntry = import("./protocol/PayloadDiffEntry.ts").PayloadDiffEntry;
+type PayloadDiffEntry = import("./protocol/operations.ts").PayloadDiffEntry;
 
 export interface PayloadDiff {
   from_payload: number;
@@ -211,7 +211,7 @@ export interface PayloadDiff {
   entries: PayloadDiffEntry[];
 }
 
-export type CallDiff = import("./protocol/CallDiff.ts").CallDiff;
+export type CallDiff = import("./protocol/operations.ts").CallDiff;
 
 export interface CallFilter {
   call_type?: string | null;

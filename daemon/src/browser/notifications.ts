@@ -1,5 +1,5 @@
 import type { ConnectionUpdate } from "./connection.ts";
-import type { ThreadView } from "../protocol/ThreadView.ts";
+import type { ThreadView } from "../protocol/operations.ts";
 import { pictureText } from "../engine/embeds.ts";
 import { mediaSource } from "./media.ts";
 

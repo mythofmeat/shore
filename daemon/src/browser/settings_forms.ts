@@ -1,4 +1,4 @@
-import type { ConfigSchemaEntry } from "../protocol/ConfigSchemaEntry.ts";
+import type { ConfigSchemaEntry } from "../protocol/operations.ts";
 import type { Control } from "./forms.ts";
 
 export function settingControl(entry: ConfigSchemaEntry): Control {

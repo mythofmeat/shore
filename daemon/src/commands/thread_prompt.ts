@@ -1,5 +1,4 @@
-import type { ThreadPromptView } from "../protocol/ThreadPromptView.ts";
-import type { ThreadContextUse } from "../protocol/ThreadContextUse.ts";
+import type { ThreadContextUse, ThreadPromptView } from "../protocol/operations.ts";
 import type { Message } from "../engine/types.ts";
 import { withoutWakeWorking } from "../autonomy/wake_working.ts";
 import { COMPACT_BEFORE_TRIM_FRACTION, estimateHistoryTokens, messageBudgetFor } from "../engine/prompt.ts";

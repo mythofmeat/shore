@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { WebArchiveInfo } from "../../protocol/WebArchiveInfo.ts";
-import type { WebArchiveList } from "../../protocol/WebArchiveList.ts";
+import type { WebArchiveInfo, WebArchiveList } from "../../protocol/web.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { validWebArchiveInfo, validWebArchiveList } from "../validators.generated.js";
 import { Dialog } from "../ui/controls.tsx";

@@ -1,4 +1,4 @@
-import type { WebRequestInfo } from "../../protocol/WebRequestInfo.ts";
+import type { WebRequestInfo } from "../../protocol/web.ts";
 
 export type SentFate = "saved" | "waiting" | "unsent";
 

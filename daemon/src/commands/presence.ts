@@ -1,6 +1,5 @@
 import { changePresence, MAX_STATUS_CHARS, presenceState, type PresenceState } from "../autonomy/presence.ts";
-import type { PresenceArgs } from "../protocol/PresenceArgs.ts";
-import type { PresenceResult } from "../protocol/PresenceResult.ts";
+import type { PresenceArgs, PresenceResult } from "../protocol/operations.ts";
 import { invalidRequest } from "./errors.ts";
 
 export interface PresenceContext {

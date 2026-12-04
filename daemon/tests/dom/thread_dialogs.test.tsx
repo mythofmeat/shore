@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { ReactElement } from "react";
 
-import type { ThreadView } from "../../src/protocol/ThreadView.ts";
+import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
 import { LISTING } from "./daemon.ts";

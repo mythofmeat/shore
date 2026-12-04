@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { chordParts } from "../app/shortcuts.ts";
 import { useKeyBindings } from "../app/key_bindings.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
-import type { ThreadView } from "../../protocol/ThreadView.ts";
+import type { ThreadView } from "../../protocol/operations.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";

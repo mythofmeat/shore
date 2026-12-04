@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { ContentBlock } from "../../src/protocol/ContentBlock.ts";
-import type { ImageRef } from "../../src/protocol/ImageRef.ts";
-import type { ToolResultContent } from "../../src/protocol/ToolResultContent.ts";
+import type { ContentBlock, ImageRef, ToolResultContent } from "../../src/protocol/types.ts";
 import type { ViewValues } from "../../src/browser/preferences.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount } from "./dom.ts";

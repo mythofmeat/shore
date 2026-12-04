@@ -1,6 +1,5 @@
-import type { ContentBlock } from "../protocol/ContentBlock.ts";
-import type { Message } from "../protocol/Message.ts";
-import type { SendImage } from "../protocol/SendImage.ts";
+import type { SendImage } from "../protocol/server.ts";
+import type { ContentBlock, Message } from "../protocol/types.ts";
 import { isVideoFile } from "../engine/embeds.ts";
 import type { LiveTurn } from "./workspace.ts";
 import { replySaved } from "./chat/transcript.ts";

@@ -10,7 +10,7 @@ import { Diagnostics } from "../../src/diagnostics.ts";
 import { buildGenerationDeps } from "../../src/handler/deps.ts";
 import { runGeneration } from "../../src/handler/generation.ts";
 import type { SidecarProvider } from "../../src/llm/types.ts";
-import type { ServerMessage } from "../../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../../src/protocol/server.ts";
 import { createRuntime } from "../../src/runtime.ts";
 import { setTestEnv } from "./env.ts";
 import { testTmp } from "./tmp.ts";

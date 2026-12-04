@@ -8,7 +8,7 @@ import { loadConfig } from "../src/config/loader.ts";
 import { setTestEnv, restoreTestEnv } from "./support/env.ts";
 import { reliabilityGeneration } from "./support/reliability_generation.ts";
 import { runGeneration } from "../src/handler/generation.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { eventMatchesSession } from "../src/swp/routing.ts";
 import { parseToolArgs } from "../src/llm/tool_args.ts";
 import { type SidecarProvider, type StreamEvent } from "../src/llm/types.ts";

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 
-import type { ImageUpload } from "../../src/protocol/ImageUpload.ts";
+import type { ImageUpload } from "../../src/protocol/client.ts";
 import { useDom } from "./dom.ts";
 
 useDom();

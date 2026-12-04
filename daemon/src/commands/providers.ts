@@ -31,8 +31,7 @@ import { setNanoGptSubscription } from "../ledger/store.ts";
 import { discoverClaudeAgent, type ClaudeAgentModelQuery } from "../llm/providers/claude_agent_models.ts";
 
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { ProviderDiscoveredModel } from "../protocol/ProviderDiscoveredModel.ts";
-import type { ProviderStaticModel } from "../protocol/ProviderStaticModel.ts";
+import type { ProviderDiscoveredModel, ProviderStaticModel } from "../protocol/operations.ts";
 
 export interface ProvidersContext {
   config: LoadedConfig;

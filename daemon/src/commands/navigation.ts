@@ -10,11 +10,8 @@ import {
   rustJoin,
 } from "../config/dirs.ts";
 import { pendingDeferredEditPaths } from "../memory/deferred_edits.ts";
-import type { CharacterCreated } from "../protocol/CharacterCreated.ts";
-import type { CharacterDetails } from "../protocol/CharacterDetails.ts";
-import type { CharacterListing } from "../protocol/CharacterListing.ts";
-import type { CharacterSelection } from "../protocol/CharacterSelection.ts";
-import type { CharacterInfo } from "../protocol/CharacterInfo.ts";
+import type { CharacterCreated, CharacterDetails, CharacterListing, CharacterSelection } from "../protocol/operations.ts";
+import type { CharacterInfo } from "../protocol/types.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { invalidRequest, notFound } from "./errors.ts";
 

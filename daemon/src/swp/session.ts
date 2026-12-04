@@ -1,6 +1,5 @@
-import type { ClientMessage } from "../protocol/ClientMessage";
-import type { Command } from "../protocol/Command";
-import type { ServerMessage } from "../protocol/ServerMessage";
+import type { ClientMessage, Command } from "../protocol/client";
+import type { ServerMessage } from "../protocol/server";
 import type { ArchiveLimits } from "../commands/archive.ts";
 
 export type RequestKind = "message" | "regen" | "command" | "cancel";

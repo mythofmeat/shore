@@ -3,8 +3,8 @@ import { noteSeen } from "../autonomy/presence.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
 import { isUnreadReply, markThreadRead, readThreadsIndex, startReadMarkBefore, threadActivityNow, threadRecord } from "../engine/threads.ts";
 import type { ThreadReads } from "../commands/threads.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
-import type { ThreadUnread } from "../protocol/ThreadUnread.ts";
+import type { ThreadUnread } from "../protocol/operations.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 
 export interface ThreadUnreadOptions {
   dataDir: string;

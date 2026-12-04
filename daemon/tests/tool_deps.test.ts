@@ -9,7 +9,7 @@ import { ledgerFor } from "../src/ledger/record.ts";
 import type { CallStore } from "../src/call_store.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { sharedToolDeps, type SubagentToolDeps } from "../src/runtime.ts";
 import { Texts } from "../src/texts/texts.ts";
 import type { ToolContext } from "../src/tools/dispatch.ts";

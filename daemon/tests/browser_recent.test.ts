@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { ThreadView } from "../src/protocol/ThreadView.ts";
+import type { ThreadView } from "../src/protocol/operations.ts";
 
 type Recent = typeof import("../src/browser/app/recent.ts");
 let copies = 0;

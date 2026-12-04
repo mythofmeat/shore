@@ -676,7 +676,7 @@ function expectedList(known: readonly string[]): string {
   return `one of ${head}, \`${known[known.length - 1]}\``;
 }
 
-export function resolvedModelToWire(model: ResolvedModel): import("../protocol/ModelInfoResult.ts").ModelInfoResult {
+export function resolvedModelToWire(model: ResolvedModel): import("../protocol/operations.ts").ModelInfoResult {
   const or = <T>(v: T | undefined): T | null => v ?? null;
   return {
     name: model.name,

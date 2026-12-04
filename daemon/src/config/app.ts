@@ -42,9 +42,8 @@ function unknownField(key: string, known: readonly string[]): string {
 
 type Reader<T> = (value: TomlValue) => ParseResult<T>;
 
-export type { ConfigSource as ConfigValueSource } from "../protocol/ConfigSource.ts";
-import type { ConfigKind as ConfigTypeKind } from "../protocol/ConfigKind.ts";
-import type { ConfigSource as ConfigValueSource } from "../protocol/ConfigSource.ts";
+import type { ConfigKind as ConfigTypeKind, ConfigSource as ConfigValueSource } from "../protocol/operations.ts";
+export type { ConfigSource as ConfigValueSource } from "../protocol/operations.ts";
 
 export interface ConfigTypeInfo {
   kind: ConfigTypeKind;

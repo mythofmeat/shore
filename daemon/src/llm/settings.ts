@@ -11,10 +11,7 @@ import { acceptsCacheTtl } from "./cache_capability.ts";
 import type { DiscoveredModelSupport } from "./discovery.ts";
 import { GEMINI_THINKING_MODES, isGeminiThinkingMode, REASONING_OFF, SDK_VARIANTS, sdkFromWire, type Sdk } from "./types.ts";
 
-import type { ModelSettingKind as SettingKind } from "../protocol/ModelSettingKind.ts";
-import type { ModelSettingApplicability as SettingApplicability } from "../protocol/ModelSettingApplicability.ts";
-import type { ModelSettingEditor as SettingEditor } from "../protocol/ModelSettingEditor.ts";
-import type { ModelSettingSchemaEntry as SettingSchemaEntry } from "../protocol/ModelSettingSchemaEntry.ts";
+import type { ModelSettingApplicability as SettingApplicability, ModelSettingEditor as SettingEditor, ModelSettingKind as SettingKind, ModelSettingSchemaEntry as SettingSchemaEntry } from "../protocol/operations.ts";
 export type { SettingApplicability, SettingSchemaEntry };
 
 type Parsed = { value: unknown } | { error: string };

@@ -1,4 +1,4 @@
-import type { WebProblem } from "../protocol/WebProblem.ts";
+import type { WebProblem } from "../protocol/web.ts";
 import type { LoginFailures } from "./auth.ts";
 import { validWebPassword, validWebProblem, validWebSignInStart, validWebSignInState } from "./contracts.ts";
 import { DEVICE_NAME_RULE, deviceName, type DeviceStore } from "./devices.ts";

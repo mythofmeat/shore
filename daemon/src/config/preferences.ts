@@ -559,7 +559,7 @@ export interface LoadedConfigView {
   app: Pick<AppConfig, "chat" | "subagents" | "triggers" | "compaction">;
 }
 
-export type BackgroundTask = Exclude<import("../protocol/BackgroundModelTarget.ts").BackgroundModelTarget, "all">;
+export type BackgroundTask = Exclude<import("../protocol/operations.ts").BackgroundModelTarget, "all">;
 
 export const BACKGROUND_TASKS: readonly BackgroundTask[] = ["wake"];
 

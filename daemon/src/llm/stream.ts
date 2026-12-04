@@ -1,6 +1,6 @@
 import type { ContentBlock } from "../engine/types.ts";
-import type { ContentBlock as WireContentBlock } from "../protocol/ContentBlock.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
+import type { ContentBlock as WireContentBlock } from "../protocol/types.ts";
 import type { LlmError } from "./errors.ts";
 import type { StreamEvent, Timing, Usage } from "./types.ts";
 

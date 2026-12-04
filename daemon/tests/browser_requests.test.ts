@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test";
 import type { BrowserConnection, BrowserRequest, ConnectionUpdate } from "../src/browser/connection.ts";
 import { ConversationRequests } from "../src/browser/chat/requests.ts";
 import { checkAttachments, conversationRequest, imageUpload, remainingMessageOptions, restoredDraft } from "../src/browser/request_forms.ts";
-import type { ImageUpload } from "../src/protocol/ImageUpload.ts";
-import type { RequestFinished } from "../src/protocol/RequestFinished.ts";
+import type { ImageUpload } from "../src/protocol/client.ts";
+import type { RequestFinished } from "../src/protocol/server.ts";
 import { toasts } from "../src/browser/ui/toast.tsx";
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_FILENAME_BYTES, MAX_MIME_TYPE_BYTES, MAX_TOTAL_ATTACHMENT_BYTES } from "../src/swp/limits.ts";
 

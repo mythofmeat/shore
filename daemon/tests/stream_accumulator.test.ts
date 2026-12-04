@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ContentBlock } from "../src/engine/types.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { consumeStream, emitStreamEnd, type RegenStart, type StreamResult } from "../src/llm/stream.ts";
 import type { StreamEvent, Usage } from "../src/llm/types.ts";
 

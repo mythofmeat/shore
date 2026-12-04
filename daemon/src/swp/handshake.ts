@@ -1,7 +1,6 @@
-import type { CharacterInfo } from "../protocol/CharacterInfo";
-import type { Message } from "../protocol/Message";
-import type { SegmentSummary } from "../protocol/SegmentSummary";
-import type { ServerMessage } from "../protocol/ServerMessage";
+import type { SegmentSummary } from "../protocol/operations";
+import type { ServerMessage } from "../protocol/server";
+import type { CharacterInfo, Message } from "../protocol/types";
 import { EngineCharacterNotFound } from "../characters.ts";
 import { characterMetadata } from "../commands/navigation.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";

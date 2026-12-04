@@ -12,7 +12,7 @@ import { asCharacterWorkspace, type CharacterWorkspace } from "../tools/characte
 import { cutToBytes, MAX_THREAD_PINS_BYTES, byteSize, threadFilePromptText } from "../tools/thread_file_text.ts";
 import { pinnedCommandText } from "../tools/pinned_command.ts";
 import type { Texts } from "../texts/texts.ts";
-import type { PinShown } from "../protocol/PinShown.ts";
+import type { PinShown } from "../protocol/operations.ts";
 import { required } from "../util/required.ts";
 
 const THREAD_PINS_DIR = "thread_pins";

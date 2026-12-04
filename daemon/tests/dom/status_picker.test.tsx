@@ -1,7 +1,6 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 
-import type { PresenceArgs } from "../../src/protocol/PresenceArgs.ts";
-import type { PresenceResult } from "../../src/protocol/PresenceResult.ts";
+import type { PresenceArgs, PresenceResult } from "../../src/protocol/operations.ts";
 import { acting, button, mount, type, useDom } from "./dom.ts";
 
 useDom();

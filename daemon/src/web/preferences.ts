@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import type { WebPreferences } from "../protocol/WebPreferences.ts";
+import type { WebPreferences } from "../protocol/web.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
 
 export const PREFERENCE_LIMITS = { keys: 64, valueBytes: 16 * 1024, bodyBytes: 256 * 1024 } as const;

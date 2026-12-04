@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 
 import { BrowserConnection, InterruptedRequestError, type BrowserConnectionOptions, type BrowserRequest, type ConnectionUpdate } from "../src/browser/connection.ts";
-import type { WebSessionInfo } from "../src/protocol/WebSessionInfo.ts";
+import type { WebSessionInfo } from "../src/protocol/web.ts";
 
 const ORIGIN = "http://shore.test:7340";
 const HOUR = 60 * 60 * 1000;

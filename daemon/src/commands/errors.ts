@@ -1,5 +1,5 @@
 import { describeError } from "../llm/errors.ts";
-import type { ErrorCode } from "../protocol/ErrorCode.ts";
+import type { ErrorCode } from "../protocol/types.ts";
 import { InvalidAlt, MessageNotFound } from "../engine/message_store.ts";
 
 export class CommandError extends Error {

@@ -31,11 +31,7 @@ import { SECRET_STORE_FILE, secretStorePath } from "../llm/secret_store.ts";
 import { CommandError, internalError, invalidRequest, notFound } from "./errors.ts";
 import { required } from "../util/required.ts";
 import type { Args } from "./navigation.ts";
-import type { ExportCharacterResult } from "../protocol/ExportCharacterResult.ts";
-import type { ImportCharacterResult } from "../protocol/ImportCharacterResult.ts";
-import type { DeleteCharacterResult } from "../protocol/DeleteCharacterResult.ts";
-import type { BackupExported } from "../protocol/BackupExported.ts";
-import type { ArchiveImported } from "../protocol/ArchiveImported.ts";
+import type { ArchiveImported, BackupExported, DeleteCharacterResult, ExportCharacterResult, ImportCharacterResult } from "../protocol/operations.ts";
 
 const FORMAT = "shore-character";
 const VERSION = 2;

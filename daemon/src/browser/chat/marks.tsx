@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import type { AttemptMarks } from "../../protocol/AttemptMarks.ts";
-import type { MarkKind } from "../../protocol/MarkKind.ts";
-import type { MarkView } from "../../protocol/MarkView.ts";
+import type { AttemptMarks, MarkKind, MarkView } from "../../protocol/operations.ts";
 import { plainOf } from "../../util/phrase.ts";
 import { required } from "../../util/required.ts";
 import { errorText, replyMarks } from "../app/state.ts";

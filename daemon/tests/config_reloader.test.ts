@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { loadConfig } from "../src/config/loader.ts";
 import { configReloader, type ConfigReloadAssembly } from "../src/handler/deps.ts";
 import { shoreLog } from "../src/log.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { restoreTestEnv, unsetTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
 

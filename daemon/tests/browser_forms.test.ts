@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { OperationDescriptor } from "../src/protocol/OperationDescriptor.ts";
+import type { OperationDescriptor } from "../src/protocol/operations.ts";
 import { acceptsKind, actionControl, controlFor, initialValue, type Control } from "../src/browser/forms.ts";
 
 function operation(input: unknown, fields: string[]): OperationDescriptor {

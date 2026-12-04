@@ -1,10 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { CallLogResult } from "../../protocol/CallLogResult.ts";
-import type { ErrorLogResult } from "../../protocol/ErrorLogResult.ts";
-import type { ActivityStatusReport } from "../../protocol/ActivityStatusReport.ts";
-import type { HistoryIndexResult } from "../../protocol/HistoryIndexResult.ts";
-import type { StatusReport } from "../../protocol/StatusReport.ts";
-import type { WebRequestList } from "../../protocol/WebRequestList.ts";
+import type { ActivityStatusReport, CallLogResult, ErrorLogResult, HistoryIndexResult, StatusReport } from "../../protocol/operations.ts";
+import type { WebRequestList } from "../../protocol/web.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { listRequests, requestHistory } from "../request_history.ts";

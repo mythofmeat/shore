@@ -7,7 +7,7 @@ import { ALL_TOOLS } from "../src/tools/registry.ts";
 import { schemasFrom, schemaViolation } from "../src/tools/validate.ts";
 import { BUILTIN_TOOL_SCHEMAS } from "./support/builtin_tool_schemas.ts";
 import type { ToolContext } from "../src/tools/dispatch.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { Texts } from "../src/texts/texts.ts";
 
 const READ_SCHEMA = {

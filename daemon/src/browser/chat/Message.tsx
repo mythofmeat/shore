@@ -1,11 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { CharacterAvatar } from "../../protocol/CharacterAvatar.ts";
-import type { AlternativeListing } from "../../protocol/AlternativeListing.ts";
-import type { Message } from "../../protocol/Message.ts";
-import type { MessageCopy } from "../../protocol/MessageCopy.ts";
-import type { MessageNote } from "../../protocol/MessageNote.ts";
-import type { NotePlace } from "../../protocol/NotePlace.ts";
-import type { StreamMetadata } from "../../protocol/StreamMetadata.ts";
+import type { AlternativeListing, MessageCopy } from "../../protocol/operations.ts";
+import type { CharacterAvatar, Message, MessageNote, NotePlace, StreamMetadata } from "../../protocol/types.ts";
 import type { ViewValues } from "../preferences.ts";
 import { copyText } from "../clipboard.ts";
 import { mediaSource } from "../media.ts";

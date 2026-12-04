@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { ThreadView } from "../../src/protocol/ThreadView.ts";
+import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";

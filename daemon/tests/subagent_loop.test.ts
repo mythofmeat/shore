@@ -9,7 +9,7 @@ import { defaultAppConfig, type SubagentConfig } from "../src/config/app.ts";
 import { emptyCatalog, type ModelCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import type {
   SidecarProvider,
   SidecarRequest,

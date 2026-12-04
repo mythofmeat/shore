@@ -5,13 +5,12 @@ import { CharacterConfigError } from "../src/characters.ts";
 import { ArchivedThreadError, ImagesUnsupportedError, NoModelError, WakesThreadError, WakeTurnError } from "../src/handler/setup.ts";
 import { NothingToReplaceError, UnknownTagError } from "../src/handler/attempts.ts";
 import { MessageHandler, withRid, type GenerationParams, type HandlerRegistry, type MessageHandlerDeps } from "../src/handler/router.ts";
-import type { ErrorCode } from "../src/protocol/ErrorCode.ts";
+import type { ClientMessage, Command } from "../src/protocol/client.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
+import type { ErrorCode } from "../src/protocol/types.ts";
 import { REQUEST_LIFECYCLE_CAPABILITY, SessionRouter, type RequestMeta, type RoutedMessage } from "../src/swp/session.ts";
-import type { ClientMessage } from "../src/protocol/ClientMessage.ts";
-import type { Command } from "../src/protocol/Command.ts";
 import { required } from "../src/util/required.ts";
 import { HALTED_MESSAGE } from "../src/halt.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
 
 function registryOf(characters: readonly string[]): HandlerRegistry {
   return {

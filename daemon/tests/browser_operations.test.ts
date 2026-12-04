@@ -3,10 +3,8 @@ import { describe, expect, test } from "bun:test";
 import type { BrowserConnection, BrowserRequest, ConnectionUpdate } from "../src/browser/connection.ts";
 import { OperationClient, OperationFailure } from "../src/browser/operations.ts";
 import { archiveStatus, parsePairs, requestStatus, sourceLabel } from "../src/browser/settings/format.ts";
-import type { RequestFinished } from "../src/protocol/RequestFinished.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
-import type { WebArchiveInfo } from "../src/protocol/WebArchiveInfo.ts";
-import type { WebRequestInfo } from "../src/protocol/WebRequestInfo.ts";
+import type { RequestFinished, ServerMessage } from "../src/protocol/server.ts";
+import type { WebArchiveInfo, WebRequestInfo } from "../src/protocol/web.ts";
 
 function daemon(answer: (request: BrowserRequest, rid: string) => { frames: Record<string, unknown>[]; finished: RequestFinished["outcome"]; error?: string }) {
   const listeners = new Set<(update: ConnectionUpdate) => void>();

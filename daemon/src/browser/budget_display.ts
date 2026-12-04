@@ -1,6 +1,4 @@
-import type { ClaudePlanWindow } from "../protocol/ClaudePlanWindow.ts";
-import type { UsageBudget } from "../protocol/UsageBudget.ts";
-import type { UsagePace } from "../protocol/UsagePace.ts";
+import type { ClaudePlanWindow, UsageBudget, UsagePace } from "../protocol/operations.ts";
 import { budgetFocus, type BudgetScope } from "./preferences.ts";
 
 export type DisplayLevel = Pick<UsageBudget, "percent_used" | "over_limit" | "crossed_warn_at">;

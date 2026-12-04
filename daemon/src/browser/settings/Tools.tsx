@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ToolDescription } from "../../protocol/ToolDescription.ts";
-import type { ToolRunReport } from "../../protocol/ToolRunReport.ts";
+import type { ToolDescription, ToolRunReport } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { initialValue } from "../forms.ts";
 import { mediaSource } from "../media.ts";

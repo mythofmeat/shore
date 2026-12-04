@@ -4,7 +4,7 @@ import { shoreLog } from "../log.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import type { Message } from "../engine/types.ts";
 import type { PendingAlt } from "../engine/message_store.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import type { StreamResult } from "../llm/stream.ts";
 import { emitStreamEnd } from "../llm/stream.ts";
 import type { Usage } from "../llm/types.ts";

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import type { ImageUpload } from "../../protocol/ImageUpload.ts";
-import type { RequestFinished } from "../../protocol/RequestFinished.ts";
+import type { ImageUpload } from "../../protocol/client.ts";
+import type { RequestFinished } from "../../protocol/server.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { InterruptedRequestError } from "../connection.ts";
 import { browserDraft, forgetSending, handOverSending, type DraftContent } from "../drafts.ts";

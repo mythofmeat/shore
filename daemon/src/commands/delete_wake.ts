@@ -7,7 +7,7 @@ import { isWakeOpener } from "../engine/threads.ts";
 import type { Message } from "../engine/types.ts";
 import { shoreLog } from "../log.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { WakeThreadDeleted } from "../protocol/WakeThreadDeleted.ts";
+import type { WakeThreadDeleted } from "../protocol/operations.ts";
 import type { Texts } from "../texts/texts.ts";
 import type { WorkspaceTurns } from "../tools/workspace_turns.ts";
 import { resolveRef, rewindDeleted } from "./conversation.ts";

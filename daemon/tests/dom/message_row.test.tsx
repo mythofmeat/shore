@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import { StrictMode } from "react";
 
-import type { Message } from "../../src/protocol/Message.ts";
-import type { StreamMetadata } from "../../src/protocol/StreamMetadata.ts";
+import type { Message, StreamMetadata } from "../../src/protocol/types.ts";
 import type { ViewValues } from "../../src/browser/preferences.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";

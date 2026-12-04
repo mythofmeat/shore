@@ -1,5 +1,6 @@
-import type { Command } from "../protocol/Command.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { Command } from "../protocol/client.ts";
+import type { OperationDescriptor } from "../protocol/operations.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { configView, savedModelForCharacter } from "../config/preferences.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
@@ -17,7 +18,6 @@ import { internalError, invalidRequest } from "../commands/errors.ts";
 import type { ConfigRuntime } from "../commands/config.ts";
 import { runRegisteredOperation, isRegisteredOperation, commandOperations, commandCatalogue } from "../commands/registry.ts";
 import { operationPolicy } from "../operations/policy.ts";
-import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
 import { HALTED_MESSAGE, type Halt } from "../halt.ts";
 import { parseOperationInput, parseOperationResult } from "../operations/contracts.ts";
 import { threadModelOf, type ThreadRecord } from "../engine/threads.ts";

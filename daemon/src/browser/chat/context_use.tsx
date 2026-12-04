@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ThreadContextUse } from "../../protocol/ThreadContextUse.ts";
+import type { ThreadContextUse } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { useConversationActive, workspace } from "../app/state.ts";
 

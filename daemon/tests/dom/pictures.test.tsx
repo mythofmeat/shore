@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { ImageRef } from "../../src/protocol/ImageRef.ts";
+import type { ImageRef } from "../../src/protocol/types.ts";
 import { acting, click, mount, useDom } from "./dom.ts";
 
 useDom();

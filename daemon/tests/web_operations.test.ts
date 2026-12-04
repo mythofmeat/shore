@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { CommandError } from "../src/commands/errors.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { Server } from "../src/swp/server.ts";
 import { commandRefusal, eventResponse, operationExists, operationResponse, runRequest } from "../src/web/operations.ts";
 import { required } from "../src/util/required.ts";

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { SyncState } from "../src/browser/sync.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 
 const history = (revision: number, extra: Record<string, unknown> = {}) => ({ type: "history", messages: [], config: {}, revision, selected_character: "ada", selected_thread: "main", ...extra }) as ServerMessage;
 const delta = (revision: number, base: number, extra: Record<string, unknown> = {}) => history(revision, { delta: { base_revision: base, after: null }, ...extra });

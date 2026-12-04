@@ -20,9 +20,9 @@ export class RingBuffer<T> {
   }
 }
 
-export type ErrorEntry = import("./protocol/DiagnosticErrorEntry.ts").DiagnosticErrorEntry;
+export type ErrorEntry = import("./protocol/operations.ts").DiagnosticErrorEntry;
 
-export type KeyFallbackEntry = import("./protocol/DiagnosticKeyFallbackEntry.ts").DiagnosticKeyFallbackEntry;
+export type KeyFallbackEntry = import("./protocol/operations.ts").DiagnosticKeyFallbackEntry;
 
 const DEFAULT_CAPACITY = 100;
 
@@ -31,7 +31,7 @@ interface Ring<T> {
   recent: T[];
 }
 
-export type DiagnosticsJson = import("./protocol/ErrorLogResult.ts").ErrorLogResult;
+export type DiagnosticsJson = import("./protocol/operations.ts").ErrorLogResult;
 
 export class Diagnostics {
   readonly errors = new RingBuffer<ErrorEntry>(DEFAULT_CAPACITY);

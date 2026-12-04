@@ -1,4 +1,4 @@
-import type { WorkspaceRewind } from "../../protocol/WorkspaceRewind.ts";
+import type { WorkspaceRewind } from "../../protocol/operations.ts";
 
 export function workspaceNote(rewind: WorkspaceRewind | undefined): string | undefined {
   if (rewind === undefined) return undefined;

@@ -1,23 +1,6 @@
 import type { ValidateFunction } from "ajv/dist/2020.js";
 import { contractValidator } from "../operations/validation.ts";
-import type { WebLogin } from "../protocol/WebLogin.ts";
-import type { WebLoginCode } from "../protocol/WebLoginCode.ts";
-import type { WebSessionInfo } from "../protocol/WebSessionInfo.ts";
-import type { WebProblem } from "../protocol/WebProblem.ts";
-import type { WebArchiveExport } from "../protocol/WebArchiveExport.ts";
-import type { WebArchiveInfo } from "../protocol/WebArchiveInfo.ts";
-import type { WebArchiveList } from "../protocol/WebArchiveList.ts";
-import type { WebRequestInfo } from "../protocol/WebRequestInfo.ts";
-import type { WebRequestList } from "../protocol/WebRequestList.ts";
-import type { WebPreferences } from "../protocol/WebPreferences.ts";
-import type { WebAutomationKey } from "../protocol/WebAutomationKey.ts";
-import type { WebDeviceChoice } from "../protocol/WebDeviceChoice.ts";
-import type { WebDeviceList } from "../protocol/WebDeviceList.ts";
-import type { WebNewDevice } from "../protocol/WebNewDevice.ts";
-import type { WebPassword } from "../protocol/WebPassword.ts";
-import type { WebSignInGranted } from "../protocol/WebSignInGranted.ts";
-import type { WebSignInStart } from "../protocol/WebSignInStart.ts";
-import type { WebSignInState } from "../protocol/WebSignInState.ts";
+import type { WebArchiveExport, WebArchiveInfo, WebArchiveList, WebAutomationKey, WebDeviceChoice, WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebPassword, WebPreferences, WebProblem, WebRequestInfo, WebRequestList, WebSessionInfo, WebSignInGranted, WebSignInStart, WebSignInState } from "../protocol/web.ts";
 import schemas from "./schemas.generated.json" with { type: "json" };
 
 let validator: ReturnType<typeof contractValidator> | undefined;

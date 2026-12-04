@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 
-import type { MarkView } from "../../src/protocol/MarkView.ts";
-import type { Message } from "../../src/protocol/Message.ts";
+import type { MarkView } from "../../src/protocol/operations.ts";
+import type { Message } from "../../src/protocol/types.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 

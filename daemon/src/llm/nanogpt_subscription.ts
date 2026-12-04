@@ -11,9 +11,9 @@ import { NANOGPT_PROVIDER } from "./providers/nanogpt_config.ts";
 
 export const NANOGPT_SUBSCRIPTION_TTL_MS = 5 * 60 * 1000;
 
-type NanoGptWeeklyInputTokens = import("../protocol/NanoGptWeeklyInputTokens.ts").NanoGptWeeklyInputTokens;
+type NanoGptWeeklyInputTokens = import("../protocol/operations.ts").NanoGptWeeklyInputTokens;
 
-export type NanoGptSubscriptionState = import("../protocol/NanoGptSubscriptionState.ts").NanoGptSubscriptionState;
+export type NanoGptSubscriptionState = import("../protocol/operations.ts").NanoGptSubscriptionState;
 
 export function nanoGptSubscriptionPath(cacheDir: string): string {
   return join(providerCacheDir(cacheDir, NANOGPT_PROVIDER), "subscription.json");

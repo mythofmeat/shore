@@ -1,4 +1,4 @@
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import wire from "../protocol/wire.generated.json" with { type: "json" };
 import { validServerMessage } from "./validators.generated.js";
 

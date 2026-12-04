@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import type { ImageRef } from "../protocol/ImageRef.ts";
+import type { ImageRef } from "../protocol/types.ts";
 import { embedName, embedsIn, isVideoFile, sentFor, type Embed } from "../engine/embeds.ts";
 import { mediaSource, pictureUrl } from "./media.ts";
 import { Icon } from "./ui/icons.tsx";

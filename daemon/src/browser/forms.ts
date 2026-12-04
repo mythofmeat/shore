@@ -1,4 +1,4 @@
-import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
+import type { OperationDescriptor } from "../protocol/operations.ts";
 
 export type Control =
   | { kind: "json" }

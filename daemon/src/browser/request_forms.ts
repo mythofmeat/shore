@@ -1,5 +1,4 @@
-import type { ClientMessage } from "../protocol/ClientMessage.ts";
-import type { ImageUpload } from "../protocol/ImageUpload.ts";
+import type { ClientMessage, ImageUpload } from "../protocol/client.ts";
 import { validClientMessage } from "./validators.generated.js";
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES, MAX_FILENAME_BYTES, MAX_MIME_TYPE_BYTES } from "../swp/limits.ts";
 

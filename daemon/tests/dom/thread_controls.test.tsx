@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 
-import type { ThreadView } from "../../src/protocol/ThreadView.ts";
+import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ThreadNeighbours } from "../../src/browser/sidebar/ThreadRow.tsx";
 import { HOLD, useApp } from "./app.ts";
 import { LISTING } from "./daemon.ts";

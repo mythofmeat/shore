@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import type { Message } from "../../src/protocol/Message.ts";
+import type { Message } from "../../src/protocol/types.ts";
 import { catalogue, connect, LISTING, type FakeSocket } from "./daemon.ts";
 import { useDom } from "./dom.ts";
 

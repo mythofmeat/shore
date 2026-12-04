@@ -11,13 +11,12 @@ import type {
 } from "../engine/conversation.ts";
 import { presentSegment, type SegmentRecord } from "../engine/segments.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
-import type { SegmentSummary } from "../protocol/SegmentSummary.ts";
+import type { SegmentSummary, WorkspaceRewind } from "../protocol/operations.ts";
 import type { ImageRef, Message, Role } from "../engine/types.ts";
 import { embedImageData, embedMessagesImageData } from "../engine/wire_images.ts";
 import { localRfc3339 } from "../util/time.ts";
 import { engineError, invalidRequest, notFound } from "./errors.ts";
 import { versionOf } from "../engine/versions.ts";
-import type { WorkspaceRewind } from "../protocol/WorkspaceRewind.ts";
 import { aliasTurn, recordedTurns, redoTurns, undoTurns, type WorkspaceTurns } from "../tools/workspace_turns.ts";
 
 const DEFAULT_LOG_TURNS = 64;

@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { readThreadsIndex } from "../src/engine/threads.ts";
 import { handleListThreads } from "../src/tools/list_threads.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { eventsForResponse } from "./support/stream.ts";
 import { afterFirstChat } from "./support/chat_world.ts";
 import { restoreTestEnv } from "./support/env.ts";

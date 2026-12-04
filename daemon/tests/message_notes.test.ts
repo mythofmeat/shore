@@ -14,7 +14,7 @@ import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { mergeToolLoopMessages } from "../src/engine/merge.ts";
 import { MessageStore } from "../src/engine/message_store.ts";
 import { assemblePrompt, formatWallClock, type PromptParams } from "../src/engine/prompt.ts";
-import type { History } from "../src/protocol/History.ts";
+import type { History } from "../src/protocol/server.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";

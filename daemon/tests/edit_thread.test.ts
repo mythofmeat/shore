@@ -15,7 +15,7 @@ import type { Message } from "../src/engine/types.ts";
 import { editCharacterThread } from "../src/handler/edit_thread.ts";
 import { buildGenerationRequest } from "../src/handler/setup.ts";
 import { buildToolContext } from "../src/handler/tool_context.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { dispatchTool } from "../src/tools/dispatch.ts";

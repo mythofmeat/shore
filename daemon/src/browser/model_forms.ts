@@ -1,4 +1,4 @@
-import type { ModelSettingSchemaEntry } from "../protocol/ModelSettingSchemaEntry.ts";
+import type { ModelSettingSchemaEntry } from "../protocol/operations.ts";
 import type { Control } from "./forms.ts";
 
 export function modelSettingControl(entry: ModelSettingSchemaEntry): Control {

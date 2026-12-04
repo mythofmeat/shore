@@ -7,7 +7,7 @@ import { defaultImagesConfig, type ImagesConfig } from "../src/config/app.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
 import { base64ImageDimensions } from "../src/llm/image_dimensions.ts";
 import { DEFAULT_IMAGE_CACHE_BYTES, setImageCacheLimit, toolImageCacheDir } from "../src/storage/image_cache.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { Texts } from "../src/texts/texts.ts";
 import type { ToolContext } from "../src/tools/dispatch.ts";
 import { runToolUse, type ToolExecution } from "../src/tools/execute.ts";

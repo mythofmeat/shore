@@ -4,7 +4,7 @@ import { askedFor, locatePhrase, marksOf, removeMark, setMark, type AttemptScope
 import { mergeToolLoopMessages } from "../engine/merge.ts";
 import { checkTags } from "../handler/attempts.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { MarkView } from "../protocol/MarkView.ts";
+import type { MarkView } from "../protocol/operations.ts";
 import { invalidRequest, notFound } from "./errors.ts";
 import { resolveRef } from "./conversation.ts";
 

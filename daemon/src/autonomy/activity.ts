@@ -43,7 +43,7 @@ export function localWallClock(instant: number, zone: string = hostZone()): numb
   return instant + (naiveInZone(instant, zone) - wholeSecond);
 }
 
-export type HourClassification = import("../protocol/ActivityHourClass.ts").ActivityHourClass;
+export type HourClassification = import("../protocol/operations.ts").ActivityHourClass;
 
 interface Recorded {
   readonly at: number;

@@ -1,5 +1,4 @@
-import type { ThreadFolderView } from "../../protocol/ThreadFolderView.ts";
-import type { ThreadView } from "../../protocol/ThreadView.ts";
+import type { ThreadFolderView, ThreadView } from "../../protocol/operations.ts";
 
 export interface FolderSection { name: string; byActivity: boolean; threads: ThreadView[] }
 export interface ThreadSections { pinned: ThreadView[]; loose: ThreadView[]; folders: FolderSection[]; wakes: ThreadView[]; archived: ThreadView[] }

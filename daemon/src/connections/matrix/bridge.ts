@@ -1,4 +1,4 @@
-import type { ServerMessage } from "../../protocol/ServerMessage";
+import type { ServerMessage } from "../../protocol/server";
 
 import { parseInput } from "./commands.ts";
 import { EventMap } from "./event_map.ts";

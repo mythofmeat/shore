@@ -1,8 +1,6 @@
 import type { OperationInput, OperationName, OperationResult } from "./contracts.ts";
 import { assertContractBindings, operationSchema, parseOperationInput, parseOperationResult } from "./contracts.ts";
-import type { OperationDescriptor } from "../protocol/OperationDescriptor.ts";
-import type { OperationField } from "../protocol/OperationField.ts";
-import type { OperationPolicy } from "../protocol/OperationPolicy.ts";
+import type { OperationDescriptor, OperationField, OperationPolicy } from "../protocol/operations.ts";
 
 type FieldPresentation = OperationField;
 

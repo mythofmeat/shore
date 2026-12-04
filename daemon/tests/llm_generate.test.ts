@@ -147,7 +147,7 @@ describe("shared generation contract", () => {
     test(`does not replay or rotate credentials after a ${effect} effect`, async () => {
       let attempts = 0;
       const provider = recordingProvider([]);
-      let effectSink: (message: import("../src/protocol/ServerMessage.ts").ServerMessage) => void = () => {};
+      let effectSink: (message: import("../src/protocol/server.ts").ServerMessage) => void = () => {};
       provider.stream = async function* () {
         attempts += 1;
         if (effect === "text") yield { type: "text", text: "visible" };
@@ -597,7 +597,7 @@ describe("cancelling and retrying", () => {
   test("a tool result shown to the user ends any replay or key rotation", async () => {
     let attempts = 0;
     const provider = recordingProvider([]);
-    let effectSink: (message: import("../src/protocol/ServerMessage.ts").ServerMessage) => void = () => {};
+    let effectSink: (message: import("../src/protocol/server.ts").ServerMessage) => void = () => {};
     provider.stream = async function* () {
       attempts += 1;
       effectSink({ type: "tool_result" } as never);

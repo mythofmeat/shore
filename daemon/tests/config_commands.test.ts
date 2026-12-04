@@ -16,7 +16,7 @@ import { Texts } from "../src/texts/texts.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { shoreLog } from "../src/log.ts";
 import { characterPreferencesPath, globalPreferencesPath } from "../src/config/preferences.ts";
-import type { ModelSettingsDetail } from "../src/protocol/ModelSettingsDetail.ts";
+import type { ModelSettingsDetail } from "../src/protocol/operations.ts";
 import { testTmp } from "./support/tmp.ts";
 import { restoreTestEnv, unsetTestEnv } from "./support/env.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";

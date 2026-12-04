@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { encodeServerMessage, OutboundQueue } from "../src/swp/outbound.ts";
 import { required } from "../src/util/required.ts";
 

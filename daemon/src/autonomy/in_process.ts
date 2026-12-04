@@ -31,8 +31,8 @@ import { schemasFrom } from "../tools/validate.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
 import type { CompactionRunner } from "../handler/turn.ts";
 import { compactionRunner } from "../memory/compaction/run.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
-import type { TranscriptSource } from "../protocol/TranscriptSource.ts";
+import type { TranscriptSource } from "../protocol/operations.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 
 export interface InProcessExecutorDeps {
   registry: CharacterRegistry;

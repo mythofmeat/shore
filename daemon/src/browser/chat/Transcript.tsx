@@ -1,6 +1,6 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
-import type { Message } from "../../protocol/Message.ts";
-import type { SegmentSummary } from "../../protocol/SegmentSummary.ts";
+import type { SegmentSummary } from "../../protocol/operations.ts";
+import type { Message } from "../../protocol/types.ts";
 import { liveTurn, type LiveTurn, type SegmentView, type WorkspaceSnapshot } from "../workspace.ts";
 import { mediaSource } from "../media.ts";
 import { Avatar } from "../ui/avatar.tsx";

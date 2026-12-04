@@ -16,7 +16,7 @@ import { MessageNotFound, MessageStore, type AltSelection, type PendingAlt } fro
 import { attemptsIn, forgetAttempts, newAttemptId, replyIn, type Reply } from "./marks.ts";
 import { SegmentReader, presentSegment, type SegmentRecord } from "./segments";
 import type { Message, MessageNote } from "./types";
-import type { SegmentSummary } from "../protocol/SegmentSummary.ts";
+import type { SegmentSummary } from "../protocol/operations.ts";
 import { imageDataFor, embedMessagesImageData } from "./wire_images";
 
 

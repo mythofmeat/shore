@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     User,
@@ -9,8 +8,7 @@ pub enum Role {
     System,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Default, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct ImageRef {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,8 +90,7 @@ impl<'de> Deserialize<'de> for ThinkingSignature {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(untagged)]
 pub enum ToolResultContent {
     Text(String),
@@ -112,15 +109,13 @@ impl From<&str> for ToolResultContent {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ImageSource {
     Base64 { media_type: String, data: String },
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentBlock {
     Text {
@@ -129,17 +124,13 @@ pub enum ContentBlock {
     Thinking {
         thinking: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(as = "Option<String>")]
-        #[schemars(with = "Option<String>")]
         signature: Option<ThinkingSignature>,
     },
     ToolUse {
         id: String,
         name: String,
-        #[ts(type = "unknown")]
         input: serde_json::Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         thought_signature: Option<String>,
     },
     RedactedThinking {
@@ -156,10 +147,7 @@ pub enum ContentBlock {
     },
 }
 
-#[derive(
-    Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, schemars::JsonSchema, ts_rs::TS,
-)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum MessageOrigin {
     UserInput,
@@ -167,8 +155,7 @@ pub enum MessageOrigin {
     Autonomous,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Message {
     pub msg_id: String,
     pub role: Role,
@@ -194,10 +181,7 @@ pub struct Message {
     pub notes: Vec<MessageNote>,
 }
 
-#[derive(
-    Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, schemars::JsonSchema, ts_rs::TS,
-)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum NotePlace {
     Before,
@@ -207,15 +191,13 @@ pub enum NotePlace {
     After,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct MessageNote {
     pub place: NotePlace,
     pub text: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct MessageAlternative {
     #[serde(default)]
     pub content: String,
@@ -243,43 +225,34 @@ impl Message {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct TokenCounts {
-    #[ts(type = "number")]
     pub input: u64,
-    #[ts(type = "number")]
     pub output: u64,
-    #[ts(type = "number")]
     pub cache_read: u64,
-    #[ts(type = "number")]
     pub cache_write: u64,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct TimingInfo {
     pub total_ms: u32,
     pub ttft_ms: u32,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct StreamMetadata {
     pub tokens: TokenCounts,
     pub timing: TimingInfo,
     pub model: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CharacterAvatar {
     pub mime_type: String,
     pub data: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CharacterInfo {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

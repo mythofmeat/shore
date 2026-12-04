@@ -13,7 +13,7 @@ import { ConversationEngine } from "../src/engine/conversation.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { writeThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { appendUserTurn, archiveTrimmedTurns, bodyHasContent, contextTokensFor, emitPostPersistStreamEnd, ensureAndBackfillAutonomy, notifyUserMessageIfFresh, threadShouldCompact, type TurnAutonomy, type TurnContext } from "../src/handler/turn.ts";
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";

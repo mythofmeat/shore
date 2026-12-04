@@ -1,7 +1,6 @@
-import type { CharacterInfo } from "../../src/protocol/CharacterInfo";
-import type { ClientMessage } from "../../src/protocol/ClientMessage";
-import type { NewMessage } from "../../src/protocol/NewMessage";
-import type { ServerMessage } from "../../src/protocol/ServerMessage";
+import type { ClientMessage } from "../../src/protocol/client";
+import type { NewMessage, ServerMessage } from "../../src/protocol/server";
+import type { CharacterInfo } from "../../src/protocol/types";
 import type { MediaDownloadResult } from "../../src/connections/matrix/bot.ts";
 import { Bridge, type BridgeBot } from "../../src/connections/matrix/bridge.ts";
 import { EventMap } from "../../src/connections/matrix/event_map.ts";

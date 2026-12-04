@@ -1,5 +1,5 @@
 import type { BrowserConnection } from "../connection.ts";
-import type { RequestFinished } from "../../protocol/RequestFinished.ts";
+import type { RequestFinished } from "../../protocol/server.ts";
 import { conversationRequest } from "../request_forms.ts";
 import { toasts } from "../ui/toast.tsx";
 

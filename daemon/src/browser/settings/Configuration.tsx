@@ -1,8 +1,5 @@
 import { useMemo, useState } from "react";
-import type { ConfigSchemaEntry } from "../../protocol/ConfigSchemaEntry.ts";
-import type { ConfigSources } from "../../protocol/ConfigSources.ts";
-import type { ConfigCheckResult } from "../../protocol/ConfigCheckResult.ts";
-import type { ConfigReloadResult } from "../../protocol/ConfigReloadResult.ts";
+import type { ConfigCheckResult, ConfigReloadResult, ConfigSchemaEntry, ConfigSources } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import type { Control } from "../forms.ts";
 import { configAt, settingControl, settingText } from "../settings_forms.ts";

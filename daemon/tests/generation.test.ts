@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { MAIN_THREAD } from "../src/config/dirs.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 
 import { emptyCatalog, NO_CHAT_MODELS_MESSAGE } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";

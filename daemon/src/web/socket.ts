@@ -1,8 +1,8 @@
 import { parseOperationResult } from "../operations/contracts.ts";
 import { encodeServerMessage } from "../swp/outbound.ts";
 import type { ServerWebSocket } from "bun";
-import type { ClientMessage } from "../protocol/ClientMessage.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ClientMessage } from "../protocol/client.ts";
+import type { ServerMessage } from "../protocol/server.ts";
 import { admitClientMessage, sanitiseRid } from "../swp/admission.ts";
 import { SWP_V1 } from "../swp/handshake.ts";
 import { decodeClientMessage, rustTrim } from "../swp/framing.ts";

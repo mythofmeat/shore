@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { WebDevice } from "../../protocol/WebDevice.ts";
-import type { WebDeviceList } from "../../protocol/WebDeviceList.ts";
-import type { WebLoginCode } from "../../protocol/WebLoginCode.ts";
-import type { WebNewDevice } from "../../protocol/WebNewDevice.ts";
+import type { WebDevice, WebDeviceList, WebLoginCode, WebNewDevice } from "../../protocol/web.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { copyText } from "../clipboard.ts";
 import { deviceOrigin, loginLink, loopbackOrigin } from "../login_link.ts";

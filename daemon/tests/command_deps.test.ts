@@ -27,9 +27,9 @@ import { isSubscriptionProvider, Ledger, setSubscriptionProviders } from "../src
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { McpTransportError, type McpClient, type McpServerSpec, type McpTool } from "../src/mcp/client.ts";
-import type { Command } from "../src/protocol/Command.ts";
+import type { Command } from "../src/protocol/client.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { createRuntime, type ShoreRuntime } from "../src/runtime.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
 import { DEFAULT_HANDSHAKE, type HandshakeProvider, type HistorySnapshot } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";

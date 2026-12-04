@@ -35,9 +35,8 @@ import { isCredentialBudget } from "../config/providers.ts";
 import { describeCandidateSource, isKeylessSdk, readCandidateEnv, resolveKeyCandidates } from "../llm/credentials.ts";
 import { formatConfigPath, parseConfigPath } from "../config/surface.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { ConfigSources } from "../protocol/ConfigSources.ts";
-import type { ConfigSetResult } from "../protocol/ConfigSetResult.ts";
-export type { ConfigSetResult } from "../protocol/ConfigSetResult.ts";
+import type { ConfigSetResult, ConfigSources } from "../protocol/operations.ts";
+export type { ConfigSetResult } from "../protocol/operations.ts";
 
 export interface ConfigRuntime {
   globalConfig?(): LoadedConfig;

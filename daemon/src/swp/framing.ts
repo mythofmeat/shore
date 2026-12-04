@@ -1,5 +1,4 @@
-import type { ClientMessage } from "../protocol/ClientMessage";
-import type { ImageUpload } from "../protocol/ImageUpload";
+import type { ClientMessage, ImageUpload } from "../protocol/client";
 
 const WIRE_TRIM_RE = /^\p{White_Space}+|\p{White_Space}+$/gu;
 

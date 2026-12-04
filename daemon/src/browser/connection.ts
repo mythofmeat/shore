@@ -1,12 +1,6 @@
-import type { ClientMessage } from "../protocol/ClientMessage.ts";
-import type { RequestFinished } from "../protocol/RequestFinished.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
-import type { WebDeviceList } from "../protocol/WebDeviceList.ts";
-import type { WebLogin } from "../protocol/WebLogin.ts";
-import type { WebLoginCode } from "../protocol/WebLoginCode.ts";
-import type { WebNewDevice } from "../protocol/WebNewDevice.ts";
-import type { WebSessionInfo } from "../protocol/WebSessionInfo.ts";
-import type { WebSignInState } from "../protocol/WebSignInState.ts";
+import type { ClientMessage } from "../protocol/client.ts";
+import type { RequestFinished, ServerMessage } from "../protocol/server.ts";
+import type { WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebSessionInfo, WebSignInState } from "../protocol/web.ts";
 import { validClientMessage, validWebDeviceList, validWebLoginCode, validWebNewDevice, validWebProblem, validWebSessionInfo, validWebSignInState } from "./validators.generated.js";
 import { SyncState, type SyncSnapshot } from "./sync.ts";
 import { parseServerFrame } from "./wire.ts";

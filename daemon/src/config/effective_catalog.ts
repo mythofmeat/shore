@@ -52,7 +52,7 @@ export class EffectiveCatalogError extends Error {
   }
 }
 
-import type { ModelSource as EffectiveSource } from "../protocol/ModelSource.ts";
+import type { ModelSource as EffectiveSource } from "../protocol/operations.ts";
 
 export interface EffectiveModel {
   source: EffectiveSource;

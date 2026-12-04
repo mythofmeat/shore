@@ -1,9 +1,7 @@
 import type { RunningView } from "../autonomy/service.ts";
 import { rfc3339 } from "../commands/status.ts";
 import type { GenerationView } from "../handler/router.ts";
-import type { RunningStatusReport } from "../protocol/RunningStatusReport.ts";
-import type { RunningWork } from "../protocol/RunningWork.ts";
-import type { RunningWorkKind } from "../protocol/RunningWorkKind.ts";
+import type { RunningStatusReport, RunningWork, RunningWorkKind } from "../protocol/operations.ts";
 
 export interface ShutdownWindowState {
   readonly requestedAt: number;

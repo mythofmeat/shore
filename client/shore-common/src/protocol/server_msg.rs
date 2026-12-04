@@ -4,8 +4,7 @@ use crate::protocol::error::ErrorCode;
 use crate::protocol::operations::{ClaudePlanWindow, HaltState, SegmentSummary, ThreadUnread};
 use crate::protocol::types::{CharacterInfo, ContentBlock, ImageRef, Message, StreamMetadata};
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ServerHello {
     pub v: u32,
     pub server_name: String,
@@ -15,8 +14,7 @@ pub struct ServerHello {
     pub characters: Vec<CharacterInfo>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct History {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delta: Option<HistoryDelta>,
@@ -26,64 +24,52 @@ pub struct History {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_segment: Option<SegmentSummary>,
     #[serde(default)]
-    #[ts(type = "unknown")]
     pub config: serde_json::Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_character: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_thread: Option<String>,
     #[serde(default)]
-    #[ts(type = "number")]
     pub revision: u64,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct HistoryDelta {
-    #[ts(type = "number")]
     pub base_revision: u64,
     pub after: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Shutdown {}
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Ping {}
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CommandOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
     pub name: String,
-    #[ts(type = "unknown")]
     pub data: serde_json::Value,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Error {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
     pub code: ErrorCode,
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(type = "number | null")]
     pub retry_after_ms: Option<u64>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct StreamStart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
     #[serde(default)]
     pub regen: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<String>>", optional)]
     pub replaces: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent: Option<String>,
@@ -91,8 +77,7 @@ pub struct StreamStart {
     pub task_id: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct StreamChunk {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
@@ -109,15 +94,13 @@ fn default_content_type() -> String {
     "text".to_owned()
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct StreamEnd {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub msg_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(type = "number")]
     pub revision: Option<u64>,
     pub content: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -137,8 +120,7 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Phase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
@@ -149,11 +131,9 @@ pub struct Phase {
 
 pub use crate::protocol::types::MessageOrigin;
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct NewMessage {
     #[serde(default)]
-    #[ts(type = "number")]
     pub revision: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub character: Option<String>,
@@ -165,14 +145,12 @@ pub struct NewMessage {
     pub message: Message,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ToolCall {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
     pub tool_id: String,
     pub tool_name: String,
-    #[ts(type = "unknown")]
     pub input: serde_json::Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent: Option<String>,
@@ -180,8 +158,7 @@ pub struct ToolCall {
     pub task_id: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ToolResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
@@ -189,7 +166,6 @@ pub struct ToolResult {
     pub tool_name: String,
     pub output: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<ImageRef>>", optional)]
     pub images: Vec<ImageRef>,
     #[serde(default)]
     pub is_error: bool,
@@ -199,8 +175,7 @@ pub struct ToolResult {
     pub task_id: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SendImage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
@@ -215,30 +190,26 @@ pub struct SendImage {
     pub task_id: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CacheWarning {
     pub expected_tokens: u32,
     pub message: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ThreadsChanged {
     pub character: String,
     pub thread: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ProviderWarning {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
     pub message: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ProviderFallbackWarning {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
@@ -251,8 +222,7 @@ pub struct ProviderFallbackWarning {
     pub message: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct UsageWarning {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
@@ -271,8 +241,7 @@ pub struct UsageWarning {
     pub scope: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct PlanLimitWarning {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
@@ -288,8 +257,7 @@ pub struct PlanLimitWarning {
     pub resets_at_display: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ConfigWarning {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rid: Option<String>,
@@ -299,8 +267,7 @@ pub struct ConfigWarning {
     pub message: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RequestOutcome {
     Completed,
@@ -309,14 +276,12 @@ pub enum RequestOutcome {
     Superseded,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RequestAccepted {
     pub rid: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RequestFinished {
     pub rid: String,
     pub outcome: RequestOutcome,
@@ -324,8 +289,7 @@ pub struct RequestFinished {
     pub error: Option<Error>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema, ts_rs::TS)]
-#[ts(export, export_to = "../../../daemon/src/protocol/")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
     Hello(ServerHello),
@@ -354,8 +318,6 @@ pub enum ServerMessage {
     ThreadUnread(ThreadUnread),
     HaltChanged(HaltState),
     #[serde(other)]
-    #[ts(skip)]
-    #[schemars(skip)]
     Unknown,
 }
 

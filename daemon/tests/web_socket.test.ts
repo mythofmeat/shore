@@ -1,6 +1,6 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { getEventListeners } from "node:events";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import type { HandshakeProvider } from "../src/swp/handshake.ts";
 import { Server, type LocalClientOptions, type LocalPeer, type ServerConfig } from "../src/swp/server.ts";
 import type { RoutedMessage } from "../src/swp/session.ts";

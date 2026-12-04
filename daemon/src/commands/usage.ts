@@ -4,7 +4,7 @@ import { usageReport, UsageArgumentError } from "../ledger/usage.ts";
 import { internalError, invalidRequest } from "./errors.ts";
 import type { Args } from "./conversation.ts";
 import type { NanoGptSubscriptionState } from "../llm/nanogpt_subscription.ts";
-import type { UsageResult } from "../protocol/UsageResult.ts";
+import type { UsageResult } from "../protocol/operations.ts";
 
 export interface UsageContext {
   ledger: string;

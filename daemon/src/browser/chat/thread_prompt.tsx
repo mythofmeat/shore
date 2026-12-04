@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ThreadPinStatus } from "../../protocol/ThreadPinStatus.ts";
-import type { ThreadPromptView } from "../../protocol/ThreadPromptView.ts";
-import type { ThreadView } from "../../protocol/ThreadView.ts";
+import type { ThreadPinStatus, ThreadPromptView, ThreadView } from "../../protocol/operations.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { Dialog, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";

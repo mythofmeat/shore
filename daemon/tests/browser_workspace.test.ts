@@ -2,16 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import type { BrowserConnection, BrowserRequest, ConnectionStatus, ConnectionUpdate } from "../src/browser/connection.ts";
 import { SEGMENT_PAGE_TURNS, Workspace, applyThreadUnread, inspectableRequest, mergeHistory, touchThread } from "../src/browser/workspace.ts";
-import type { History } from "../src/protocol/History.ts";
-import type { Message } from "../src/protocol/Message.ts";
-import type { OperationDescriptor } from "../src/protocol/OperationDescriptor.ts";
-import type { RequestFinished } from "../src/protocol/RequestFinished.ts";
-import type { SegmentSummary } from "../src/protocol/SegmentSummary.ts";
-import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
-import type { ThreadListing } from "../src/protocol/ThreadListing.ts";
-import type { ThreadView } from "../src/protocol/ThreadView.ts";
-import type { WebRequestInfo } from "../src/protocol/WebRequestInfo.ts";
-import type { WebRequestList } from "../src/protocol/WebRequestList.ts";
+import type { OperationDescriptor, SegmentSummary, ThreadListing, ThreadView } from "../src/protocol/operations.ts";
+import type { History, RequestFinished, ServerMessage } from "../src/protocol/server.ts";
+import type { Message } from "../src/protocol/types.ts";
+import type { WebRequestInfo, WebRequestList } from "../src/protocol/web.ts";
 import { required } from "../src/util/required.ts";
 
 const message = (id: string, extra: Partial<Message> = {}): Message => ({ msg_id: id, role: "assistant", content: id, images: [], content_blocks: [], timestamp: "2026-11-10T00:00:00Z", ...extra });

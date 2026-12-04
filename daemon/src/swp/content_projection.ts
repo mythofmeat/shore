@@ -1,6 +1,5 @@
-import type { ContentBlock } from "../protocol/ContentBlock.ts";
-import type { MessageAlternative } from "../protocol/MessageAlternative.ts";
-import type { ServerMessage } from "../protocol/ServerMessage.ts";
+import type { ServerMessage } from "../protocol/server.ts";
+import type { ContentBlock, MessageAlternative } from "../protocol/types.ts";
 
 export const MULTIMODAL_TOOL_RESULTS = "multimodal-tool-results";
 
