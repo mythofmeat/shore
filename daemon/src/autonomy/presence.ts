@@ -1,5 +1,7 @@
+import { join } from "node:path";
+
 import type { Message } from "../engine/types.ts";
-import { readState, writeState } from "../storage/store.ts";
+import { readDocument, writeDocument } from "../storage/documents.ts";
 
 const PRESENCE_STATE = "presence.json";
 
@@ -29,7 +31,7 @@ export interface ChangedPresence extends PresenceState {
 
 function stored(dataDir: string, file: string): Record<string, unknown> {
   try {
-    const parsed: unknown = JSON.parse(readState(dataDir, file) ?? "{}");
+    const parsed: unknown = JSON.parse(readDocument(join(dataDir, file)) ?? "{}");
     return typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {};
   } catch {
     return {};
@@ -79,7 +81,7 @@ export function changePresence(dataDir: string, change: StatusChange, now: numbe
   const next = changed ? { statuses: [...kept, ...added.map((status) => ({ status, set_at: at }))], changed_at: at } : current;
   const forgotten = new Set(change.forget);
   const remembered = [...on, ...history.filter((name) => !on.includes(name))].filter((name) => !forgotten.has(name));
-  writeState(dataDir, PRESENCE_STATE, JSON.stringify({ ...next, history: remembered }));
+  writeDocument(join(dataDir, PRESENCE_STATE), JSON.stringify({ ...next, history: remembered }));
   return { presence: next, history: remembered, changed };
 }
 
@@ -88,7 +90,7 @@ export function lastSeen(dataDir: string): number | undefined {
 }
 
 export function noteSeen(dataDir: string, now: number): void {
-  writeState(dataDir, SEEN_STATE, JSON.stringify({ at: new Date(now).toISOString() }));
+  writeDocument(join(dataDir, SEEN_STATE), JSON.stringify({ at: new Date(now).toISOString() }));
 }
 
 function same(shown: readonly Status[], current: readonly Status[]): boolean {

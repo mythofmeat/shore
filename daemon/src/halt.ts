@@ -1,8 +1,10 @@
+import { join } from "node:path";
+
 import { AbortError } from "./llm/abort.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent } from "./llm/types.ts";
 import { shoreLog } from "./log.ts";
 import type { HaltState } from "./protocol/HaltState.ts";
-import { deleteState, readState, writeState } from "./storage/store.ts";
+import { deleteDocument, readDocument, writeDocument } from "./storage/documents.ts";
 
 export const HALT_STATE = "halt.json";
 
@@ -18,7 +20,7 @@ export class HaltedError extends AbortError {
 function storedSince(dataDir: string): string | undefined {
   let raw: string | undefined;
   try {
-    raw = readState(dataDir, HALT_STATE);
+    raw = readDocument(join(dataDir, HALT_STATE));
   } catch (error) {
     shoreLog.error(`shore: could not read whether Shore was stopped, so it starts stopped: ${String(error)}`);
     return new Date().toISOString();
@@ -76,11 +78,11 @@ export class Halt {
     if (on) {
       const since = new Date(now).toISOString();
       this.#since = since;
-      this.#persist(() => { if (this.#dataDir !== undefined) writeState(this.#dataDir, HALT_STATE, JSON.stringify({ since })); });
+      this.#persist(() => { if (this.#dataDir !== undefined) writeDocument(join(this.#dataDir, HALT_STATE), JSON.stringify({ since })); });
       this.#controller.abort(new HaltedError());
       shoreLog.warn("shore: STOPPED; every model call in flight was cut off, and none, nor any wake or trigger check, starts until Shore is resumed");
     } else {
-      this.#persist(() => { if (this.#dataDir !== undefined) deleteState(this.#dataDir, HALT_STATE); });
+      this.#persist(() => { if (this.#dataDir !== undefined) deleteDocument(join(this.#dataDir, HALT_STATE)); });
       this.#since = undefined;
       this.#controller = new AbortController();
       shoreLog.info("shore: resumed; model calls, wakes and trigger checks may start again");

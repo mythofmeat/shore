@@ -12,7 +12,7 @@ import { ALL_TOOLS, renderedTools } from "../src/tools/registry.ts";
 import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 import { markTextsSeen, noteFirstTexts, seenWordings } from "../src/texts/seen.ts";
-import { writeState } from "../src/storage/store.ts";
+import { writeDocument } from "../src/storage/documents.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 
 const render = (template: string, values: Record<string, string> = {}): string => renderTemplate(template, new Map(Object.entries(values)));
@@ -163,7 +163,7 @@ test("Shore keeps the wording it first runs with, keeps it until the user marks 
   const data = await mkdtemp(testTmp("texts-seen-data-"));
   initializeDatabase(data);
   expect(seenWordings(data)).toBeUndefined();
-  writeState(data, "texts_seen.json", JSON.stringify({ wake: "Wake up." }));
+  writeDocument(join(data, "texts_seen.json"), JSON.stringify({ wake: "Wake up." }));
   noteFirstTexts(data);
   expect(seenWordings(data)).toEqual({ wake: "Wake up." });
   markTextsSeen(data);

@@ -1,5 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
+import { mkdirSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
+import { join } from "node:path";
 
 import { TriggerService } from "../src/autonomy/trigger_service.ts";
 import { haltCommand } from "../src/commands/halt.ts";
@@ -9,8 +11,7 @@ import { toLlmError } from "../src/llm/errors.ts";
 import { shouldRetryError } from "../src/llm/retry.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import type { HaltState } from "../src/protocol/HaltState.ts";
-import * as store from "../src/storage/store.ts";
-import { readState, writeState } from "../src/storage/store.ts";
+import { readDocument, writeDocument } from "../src/storage/documents.ts";
 import { commandCallsProvider } from "../src/handler/commands.ts";
 import { required } from "../src/util/required.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -78,7 +79,7 @@ test("Shore runs until it is stopped, and stays stopped from the same moment thr
 
   expect(restarted.set(false)).toEqual({ halted: false });
   expect(restarted.signal.aborted).toBe(false);
-  expect(readState(dir, HALT_STATE)).toBeUndefined();
+  expect(readDocument(join(dir, HALT_STATE))).toBeUndefined();
   expect(Halt.load(dir).state()).toEqual({ halted: false });
   expect(heard).toEqual([{ halted: true, since: AT }]);
 });
@@ -86,7 +87,7 @@ test("Shore runs until it is stopped, and stays stopped from the same moment thr
 test("a stop Shore can't make sense of on disk still starts it stopped, rather than letting it run", async () => {
   for (const kept of ["not json", "{}", JSON.stringify({ since: "yesterday" })]) {
     const dir = await data();
-    writeState(dir, HALT_STATE, kept);
+    writeDocument(join(dir, HALT_STATE), kept);
     const halt = Halt.load(dir);
     expect(halt.halted).toBe(true);
     expect(Number.isNaN(Date.parse(halt.state().since ?? ""))).toBe(false);
@@ -95,13 +96,17 @@ test("a stop Shore can't make sense of on disk still starts it stopped, rather t
 
 test("when Shore can't read whether it was stopped, it starts stopped", async () => {
   const dir = await data();
-  const broken = spyOn(store, "readState").mockImplementation(() => { throw new Error("the database is locked"); });
+  mkdirSync(join(dir, HALT_STATE));
+  const said = spyOn(console, "error").mockImplementation(() => {});
   try {
     const halt = Halt.load(dir);
     expect(halt.halted).toBe(true);
     expect(halt.signal.aborted).toBe(true);
+    const lines = said.mock.calls.map((call) => String(call[0]));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("could not read whether Shore was stopped, so it starts stopped: Error: EISDIR");
   } finally {
-    broken.mockRestore();
+    said.mockRestore();
   }
 });
 

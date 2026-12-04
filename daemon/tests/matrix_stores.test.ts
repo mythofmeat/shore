@@ -7,7 +7,7 @@ import { ViewPrefs } from "../src/connections/matrix/prefs.ts";
 import { RoomBindings } from "../src/connections/matrix/rooms.ts";
 import { jsonSidecar } from "../src/connections/matrix/store.ts";
 import { shoreLog } from "../src/log.ts";
-import { readState, writeState } from "../src/storage/store.ts";
+import { readDocument, writeDocument } from "../src/storage/documents.ts";
 import { testTmp } from "./support/tmp.ts";
 
 afterEach(() => {
@@ -85,7 +85,7 @@ describe("room bindings", () => {
     expect([rooms.characterForRoom("!a"), rooms.isBound("!a"), rooms.entries()]).toEqual([undefined, false, [["bee", "!b"]]]);
   });
 
-  test("bindings are kept in the data directory's database and survive a restart", () => {
+  test("bindings are kept in a file in the data directory and survive a restart", () => {
     const data = dataDir();
     const path = join(data, "matrix", "rooms.json");
     const rooms = new RoomBindings(path);
@@ -93,13 +93,13 @@ describe("room bindings", () => {
     rooms.bind("!b", "bee");
     rooms.unbindRoom("!b");
     expect(new RoomBindings(path).entries()).toEqual([["ada", "!a"]]);
-    expect(JSON.parse(readState(data, "matrix/rooms.json") ?? "null")).toEqual({ bindings: [["ada", "!a"]] });
+    expect(JSON.parse(readDocument(join(data, "matrix", "rooms.json")) ?? "null")).toEqual({ bindings: [["ada", "!a"]] });
   });
 
   test("stored bindings that aren't a character and a room are skipped", () => {
     const data = dataDir();
     const bindings = [["ada", "!a"], ["bee", 5], [7, "!c"], "junk", ["cat"]];
-    writeState(data, "matrix/rooms.json", JSON.stringify({ bindings }));
+    writeDocument(join(data, "matrix", "rooms.json"), JSON.stringify({ bindings }));
     expect(new RoomBindings(join(data, "matrix", "rooms.json")).entries()).toEqual([["ada", "!a"]]);
   });
 
@@ -199,7 +199,7 @@ describe("the map from daemon messages to Matrix events", () => {
       ["content of m1", "edited"],
       [undefined, "edited"],
     ]);
-    expect(JSON.parse(readState(data, "matrix/events.json") ?? "null")).toEqual({
+    expect(JSON.parse(readDocument(join(data, "matrix", "events.json")) ?? "null")).toEqual({
       entries: [{ ...mapped("m2", "$e2"), content: "edited" }],
     });
   });
@@ -215,7 +215,7 @@ describe("the map from daemon messages to Matrix events", () => {
       { ...mapped("m6", "$e6"), origin: "bot" },
       { ...mapped("m7", "$e7"), content: 7 },
     ];
-    writeState(data, "matrix/events.json", JSON.stringify({ entries }));
+    writeDocument(join(data, "matrix", "events.json"), JSON.stringify({ entries }));
     const events = new EventMap(join(data, "matrix", "events.json"));
     expect(["$e1", "$e2", "$e3", "$e6", "$e7"].map((id) => events.byEventId(id)?.msgId)).toEqual([
       "m1",
@@ -261,14 +261,14 @@ describe("what a room shows alongside replies", () => {
     const path = join(data, "matrix", "prefs.json");
     new ViewPrefs(path).set("!a", "tools", true);
     expect(new ViewPrefs(path).room("!a")).toEqual({ thinking: false, tools: true, usage: false });
-    expect(JSON.parse(readState(data, "matrix/prefs.json") ?? "null")).toEqual({
+    expect(JSON.parse(readDocument(join(data, "matrix", "prefs.json")) ?? "null")).toEqual({
       "!a": { thinking: false, tools: true, usage: false },
     });
   });
 
   test("stored views that aren't on or off fall back to off", () => {
     const data = dataDir();
-    writeState(data, "matrix/prefs.json", JSON.stringify({ "!a": { thinking: true, tools: "yes" }, "!b": null, "!c": 5 }));
+    writeDocument(join(data, "matrix", "prefs.json"), JSON.stringify({ "!a": { thinking: true, tools: "yes" }, "!b": null, "!c": 5 }));
     const prefs = new ViewPrefs(join(data, "matrix", "prefs.json"));
     expect([prefs.room("!a"), prefs.room("!b"), prefs.room("!c")]).toEqual([
       { thinking: true, tools: false, usage: false },
@@ -286,11 +286,11 @@ describe("where the bridge keeps its state", () => {
     expect([fresh, sidecar.read()]).toEqual([{ count: 0 }, { count: 1 }]);
   });
 
-  test("state beside a matrix directory is kept under matrix/ in its parent's database, and other state in its own directory's", () => {
+  test("state is kept in the file at its path", () => {
     const data = dataDir();
     jsonSidecar(join(data, "matrix", "rooms.json"), () => ({})).write({ kept: "under matrix" });
     jsonSidecar(join(data, "plain.json"), () => ({})).write({ kept: "plainly" });
-    expect([readState(data, "matrix/rooms.json"), readState(data, "plain.json")]).toEqual([
+    expect([readDocument(join(data, "matrix", "rooms.json")), readDocument(join(data, "plain.json"))]).toEqual([
       '{"kept":"under matrix"}',
       '{"kept":"plainly"}',
     ]);
@@ -305,20 +305,23 @@ describe("where the bridge keeps its state", () => {
     const said = warnings();
     const data = dataDir();
     setSystemTime(new Date("2026-08-08T01:02:03.456Z"));
-    writeState(data, "matrix/rooms.json", "{not json");
+    writeDocument(join(data, "matrix", "rooms.json"), "{not json");
     const rooms = new RoomBindings(join(data, "matrix", "rooms.json"));
-    const aside = "matrix/rooms.json.corrupt.2026-08-08T01-02-03-456Z";
-    expect([rooms.entries(), readState(data, "matrix/rooms.json"), readState(data, aside)]).toEqual([[], undefined, "{not json"]);
+    const path = join(data, "matrix", "rooms.json");
+    const aside = `${path}.corrupt.2026-08-08T01-02-03-456Z`;
+    expect([rooms.entries(), readDocument(path), readDocument(aside)]).toEqual([[], undefined, "{not json"]);
     expect(said.length).toBe(1);
-    expect(said[0]).toMatch(/^shore: matrix\/rooms\.json was unreadable \(SyntaxError: .+\); preserved as matrix\/rooms\.json\.corrupt\.2026-08-08T01-02-03-456Z in shore\.db$/);
+    expect(said[0]).toStartWith(`shore: ${path} was unreadable (SyntaxError: `);
+    expect(said[0]).toEndWith(`); set aside as ${aside}`);
   });
 
-  test("state whose database cannot be opened reads as empty, and says it could not be set aside", () => {
+  test("state whose file cannot be read reads as empty, and says it could not be set aside", () => {
     const said = warnings();
-    const rooms = new RoomBindings(join(unopenable(), "matrix", "rooms.json"));
+    const path = join(unopenable(), "matrix", "rooms.json");
+    const rooms = new RoomBindings(path);
     expect(rooms.entries()).toEqual([]);
     expect(said.length).toBe(1);
-    expect(said[0]).toStartWith("shore: could not quarantine matrix/rooms.json: Error: ENOTDIR");
+    expect(said[0]).toStartWith(`shore: could not set ${path} aside: Error: ENOTDIR`);
   });
 
   test("state whose directory has vanished reads as empty without complaint", () => {

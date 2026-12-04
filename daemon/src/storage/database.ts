@@ -6,6 +6,7 @@ import { Ledger } from "../ledger/store.ts";
 import { shoreLog } from "../log.ts";
 import { moveCapturesOutOfDatabase } from "./captures_db_migration.ts";
 import { forgetConversationBackups } from "./conversation_backups.ts";
+import { moveDocumentsOutOfDatabase } from "./documents_migration.ts";
 import { megabytes, secondsSince } from "./log_units.ts";
 import { databasePath, withStorage } from "./store.ts";
 import { moveStoredThreadFilesToPins } from "./thread_pins_migration.ts";
@@ -20,6 +21,7 @@ export function initializeDatabase(data: string): void {
   useIncrementalVacuum(path);
   moveStoredThreadFilesToPins(data);
   forgetConversationBackups(data);
+  moveDocumentsOutOfDatabase(data);
   withStorage(data, (db) => db.run("PRAGMA incremental_vacuum;"));
 }
 
