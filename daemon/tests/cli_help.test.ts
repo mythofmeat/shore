@@ -65,6 +65,9 @@ Signing in:
   sign-in      Sign this CLI in to a daemon with its password
   devices      List the browsers, CLIs and automation keys signed in, sign one out, or make a sign-in link
 
+Advanced:
+  debug        Start a wake, make the character dormant or awake, or run a tool, by hand
+
 Options:
   -V, --version  Print version, plus the version of the daemon it connects to
   -h, --help     Print help

@@ -2,6 +2,7 @@ import { devices, link, signIn, signOut } from "./access.ts";
 import { CHARACTER } from "./characters.ts";
 import { CONFIG } from "./config.ts";
 import { registration, SHELLS, type Shell } from "./completion.ts";
+import { DEBUG } from "./debug.ts";
 import { LOG } from "./log.ts";
 import { MSG } from "./msg.ts";
 import { text, type CommandSpec } from "./spec.ts";
@@ -39,6 +40,7 @@ export const ROOT: CommandSpec = {
     ...STATUS_COMMANDS,
     USAGE,
     TRACE,
+    DEBUG,
     {
       name: "completions",
       about: "Generate shell completions",

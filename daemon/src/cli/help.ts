@@ -10,6 +10,7 @@ export const COMMAND_GROUPS: readonly (readonly [string, readonly string[]])[] =
   ["Control", ["presence", "stop", "resume"]],
   ["Shell", ["completions"]],
   ["Signing in", ["sign-in", "devices"]],
+  ["Advanced", ["debug"]],
 ];
 
 const GLOSSARY = `Words Shore uses:
