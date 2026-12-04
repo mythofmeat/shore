@@ -258,6 +258,7 @@ describe("setting one value", () => {
     expect(shown(configView(PLAIN, setResult({ previous: "6h" }), false))).toEqual(["── config set · compaction.idle_after", "unchanged 6h", "written to /home/eve/.config/shore/config.toml"]);
     expect(shown(configView(PLAIN, setResult(), false))).toEqual(["── config set · compaction.idle_after", "was 12h", "now 6h", "written to /home/eve/.config/shore/config.toml"]);
     expect(shown(configView(PLAIN, setResult({ value: ["a", "b"], previous: ["a", "b"] }), false))[1]).toBe("unchanged a, b");
+    expect(shown(configView(PLAIN, setResult({ value: [], previous: { every: "1h" } }), false)).slice(1, 3)).toEqual(["was (table)", "now (none)"]);
     const coloured = configView(COLOURED, setResult(), false);
     expect(coloured).toContain(`${ESC}[38;5;8m12h${ESC}[0m`);
     expect(coloured).toContain(`${ESC}[38;5;10m6h${ESC}[0m`);
