@@ -40,6 +40,6 @@ export function moveDocumentsOutOfDatabase(data: string): boolean {
     return true;
   } catch (error) {
     shoreLog.warn(`shore: could not move the files Shore keeps for itself out of ${databasePath(data)}, so they are kept there until a later start succeeds: ${String(error)}`);
-    return false;
   }
+  return false;
 }

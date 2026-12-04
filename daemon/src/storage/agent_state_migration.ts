@@ -40,6 +40,6 @@ export function moveAgentStateOutOfFiles(data: string): boolean {
     return true;
   } catch (error) {
     shoreLog.warn(`shore: could not move the Agent SDK's sessions in ${databasePath(data)} into their tables, so they are kept as they were until a later start succeeds: ${String(error)}`);
-    return false;
   }
+  return false;
 }
