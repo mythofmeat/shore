@@ -115,6 +115,7 @@ describe("tool display", () => {
     expect(formatToolInput({})).toBeUndefined();
     expect(formatToolInput({ query: "cache" }, 5)).toBe("query\n... truncated, 12 bytes total");
     expect(formatToolInput("text")).toBe("text");
+    expect([formatToolInput(42), formatToolInput(null), formatToolInput(false)]).toEqual(["42", "null", "false"]);
   });
 });
 
