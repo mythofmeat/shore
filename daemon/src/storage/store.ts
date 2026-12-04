@@ -83,6 +83,9 @@ CREATE TABLE IF NOT EXISTS reply_marks (
   updated_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS reply_marks_slot ON reply_marks(character, thread, attempt, coalesce(phrase, ''));
+
+DROP TABLE IF EXISTS storage_imports;
+DROP TABLE IF EXISTS storage_import_rows;
 `;
 
 export function openStorage(data: string): Database {

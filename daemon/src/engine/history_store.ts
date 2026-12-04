@@ -128,6 +128,8 @@ DROP TABLE IF EXISTS memory_coverage;
 
 DROP TABLE IF EXISTS history_character_stats;
 
+DROP TABLE IF EXISTS history_metadata;
+
 CREATE TABLE IF NOT EXISTS history_archive_revision (
     character TEXT PRIMARY KEY,
     revision  INTEGER NOT NULL
