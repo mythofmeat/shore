@@ -6,6 +6,7 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/cli/archives.ts:download: 「closeSync(file); → {}」",
   "src/cli/vocab.ts:Rows.drawn: const notes = Math.max(「0 → 1」, ...this.#entries.filter((entr…",
   "src/cli/vocab.ts:Meter.isOver: return this.over > 「0 → 1」 || this.percent >= 100;",
+  "src/cli/completion.ts:settingCandidates: …\"setting_schema\" in settings)) 「return []; → {}」",
   "src/tools/read.ts:readText: const buffer = Buffer.alloc(「32_768 → 32769」);",
   "src/tools/history.ts:rowsThatFit: …(let page = range.offset; page 「< → <=」 range.total; page += RANGE_BAT…",
   "src/tools/file_access.ts:readBoundedFile: …st bytes = Buffer.alloc(size + 「1 → 2」);",

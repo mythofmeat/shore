@@ -220,6 +220,7 @@ describe("the model list", () => {
 
   test("with nothing outside favorites it says why, and hides nothing it was asked to show", () => {
     expect(shown(modelList(PLAIN, listing({})))).toEqual(["── models", "(no models available)"]);
+    expect(shown(modelList(PLAIN, listing({ models: { openrouter: [summary("llama", "openrouter", false)] }, hidden_count: 1 })))).toEqual(["── models", "llama openrouter", "", "1 hidden · --all to include"]);
     expect(shown(modelList(PLAIN, listing({ models: { anthropic: [summary("opus", "anthropic", true)] }, include_hidden: true, hidden_count: 4 })))).toEqual(["── favorites", "opus anthropic", "", "── models", "(nothing outside favorites)"]);
   });
 
@@ -241,8 +242,9 @@ describe("model info", () => {
 
   test("shows unset values as unset and only the token limits it knows", () => {
     expect(shown(modelInfo(PLAIN, info({ api_key_env: "", max_output_tokens: 0 })))).toEqual(["── anthropic:opus", "provider anthropic", "model id claude-opus-4", "sdk anthropic", "base url (unset)", "api key env (unset)", "context 200.0K"]);
-    expect(shown(modelInfo(PLAIN, info({ max_context_tokens: null, max_output_tokens: 8192 }))).slice(-1)).toEqual(["max output 8.2K"]);
+    expect(shown(modelInfo(PLAIN, info({ max_context_tokens: null, max_output_tokens: 8192 }))).slice(-2)).toEqual(["api key env ANTHROPIC_API_KEY", "max output 8.2K"]);
     expect(shown(modelInfo(PLAIN, info({ max_context_tokens: 1.5, max_output_tokens: -3 }))).slice(-1)).toEqual(["api key env ANTHROPIC_API_KEY"]);
+    expect(shown(modelInfo(PLAIN, info({ max_context_tokens: 1, max_output_tokens: 1 }))).slice(-2)).toEqual(["context 1", "max output 1"]);
   });
 
   test("the hidden --info flag describes the model in use, as JSON when asked", async () => {
@@ -284,6 +286,7 @@ describe("model settings", () => {
     ]);
     expect(modelSettings(PLAIN, data)).toContain("\n      temperature  0.7        character\n");
     expect(modelSettings(PLAIN, data)).toContain("\n    target      shore model setting --wake\n");
+    expect(shown(modelSettings(PLAIN, { ...data, inherited_count: 1 })).at(-2)).toBe("1 more role(s) inherit and are tuned by nothing, not shown");
   });
 
   test("in the overview a role tuned by nothing is muted, its target is muted and a problem is red", () => {

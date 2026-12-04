@@ -31,7 +31,8 @@ function scalar(value: unknown): string {
 }
 
 function tokens(value: number | null): number {
-  return value !== null && Number.isSafeInteger(value) && value > 0 ? value : 0;
+  const whole = value ?? 0;
+  return Number.isSafeInteger(whole) ? Math.max(whole, 0) : 0;
 }
 
 function roles(screen: Screen, data: ModelListing): string {
