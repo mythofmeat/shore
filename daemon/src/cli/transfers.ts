@@ -81,19 +81,11 @@ async function uploadFolder(connection: Connection, terminal: Terminal, folder: 
   }
 }
 
-function isFolder(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 async function importArchive(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const archive = text(invocation, "file") ?? "";
   const { connection } = await connect(invocation);
-  const transfer = isFolder(archive) ? await uploadFolder(connection, terminal, archive) : await uploadFile(connection, terminal, archive);
+  const transfer = statSync(archive).isDirectory() ? await uploadFolder(connection, terminal, archive) : await uploadFile(connection, terminal, archive);
   const data = await connection.operation("import_archive", { transfer }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(importText(data, archive));

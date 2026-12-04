@@ -208,16 +208,19 @@ describe("shore export and import", () => {
 
   test("export needs a character or --all, and --full and --include-secrets need --all", async () => {
     const stand = transferring(ARCHIVE, ARCHIVE.length);
+    const dir = home();
     const refused = async (argv: readonly string[]): Promise<[number, string]> => {
       const ran = await stand.run(argv);
       return [ran.code, ran.stderr.split("\n\n")[0] ?? ""];
     };
-    expect(await refused(["export"])).toEqual([2, "error: the following required arguments were not provided:\n  <CHARACTER>"]);
-    expect(await refused(["export", "ada", "--all"])).toEqual([2, "error: the argument '--all' cannot be used with '[CHARACTER]'"]);
-    expect(await refused(["export", "ada", "--full"])).toEqual([2, "error: the following required arguments were not provided:\n  --all"]);
-    expect(await refused(["export", "ada", "--include-secrets"])).toEqual([2, "error: the following required arguments were not provided:\n  --all"]);
+    const out = ["--output", join(dir, "out")];
+    expect(await refused(["export", ...out])).toEqual([2, "error: the following required arguments were not provided:\n  <CHARACTER>"]);
+    expect(await refused(["export", "ada", "--all", ...out])).toEqual([2, "error: the argument '--all' cannot be used with '[CHARACTER]'"]);
+    expect(await refused(["export", "ada", "--full", ...out])).toEqual([2, "error: the following required arguments were not provided:\n  --all"]);
+    expect(await refused(["export", "ada", "--include-secrets", ...out])).toEqual([2, "error: the following required arguments were not provided:\n  --all"]);
     expect(await refused(["import"])).toEqual([2, "error: the following required arguments were not provided:\n  <FILE>"]);
     expect(sent(stand)).toEqual([]);
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   test("an import names what arrived, what was left alone and what the backup lacked", () => {

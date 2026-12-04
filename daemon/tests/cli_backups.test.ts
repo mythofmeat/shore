@@ -293,6 +293,9 @@ describe("a backup folder", () => {
     touched[10] = (touched[10] ?? 0) + 1;
     writeFileSync(join(folder, "data/shore.db"), touched);
     expect(base(prepareFolder(folder, false))["database"]).toEqual(manifest([], touched)["database"]);
+    const whole = database(8192, 3);
+    writeFileSync(join(folder, "data/shore.db"), whole);
+    expect(base(prepareFolder(folder, false))["database"]).toEqual(manifest([], whole)["database"]);
   });
 
   test("a database with the backup's own size and time is taken as unchanged without reading it", () => {
@@ -382,6 +385,9 @@ describe("a backup folder", () => {
     const whole = database(8192, 5);
     commitUpdate(folder, delta(folder, [["shore.db.blocks/0", whole.subarray(0, 4096)], ["shore.db.blocks/4096", whole.subarray(4096)]], manifest(laterEntries(), whole)));
     expect(onDisk(join(folder, "data/shore.db"))).toEqual(whole);
+    const sentWhole = database(8192, 7);
+    commitUpdate(folder, delta(folder, [["data/shore.db", sentWhole]], manifest(laterEntries(), sentWhole)));
+    expect(onDisk(join(folder, "data/shore.db"))).toEqual(sentWhole);
   });
 
   test("a folder lacking its database, or holding one of the wrong size, needs a full export", () => {
