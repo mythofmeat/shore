@@ -1,6 +1,7 @@
 import { shoreLog } from "../log.ts";
 
 import { NANOGPT_MODELS_URL, NANOGPT_PROVIDER } from "../llm/providers/nanogpt_config.ts";
+import { ZAI_API_PROVIDER, ZAI_SUB_PROVIDER } from "../llm/providers/zai_config.ts";
 
 const ANTHROPIC_1H_CACHE_WRITE_MULTIPLIER = 1.6;
 
@@ -41,11 +42,20 @@ export interface CostRequest {
   cache_ttl?: string | undefined;
 }
 
+const OPENROUTER_VENDOR: Readonly<Record<string, string>> = {
+  gemini: "google",
+  xai: "x-ai",
+  zhipuai: "z-ai",
+  [ZAI_API_PROVIDER]: "z-ai",
+  [ZAI_SUB_PROVIDER]: "z-ai",
+  moonshot: "moonshotai",
+};
+
 export function catalogId(provider: string, model: string): string {
   if (provider === NANOGPT_PROVIDER) return `${NANOGPT_PROVIDER}/${model}`;
   if (provider === "openrouter" || model.includes("/")) return model;
   if (provider === "anthropic") return `anthropic/${normalizeAnthropicModel(model)}`;
-  return `${provider}/${model}`;
+  return `${Object.hasOwn(OPENROUTER_VENDOR, provider) ? OPENROUTER_VENDOR[provider] : provider}/${model}`;
 }
 
 export function isAnthropicPricing(provider: string, model: string): boolean {

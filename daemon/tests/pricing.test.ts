@@ -511,6 +511,14 @@ describe("a model's catalog id", () => {
     expect(catalogId("deepseek", "deepseek-chat")).toBe("deepseek/deepseek-chat");
   });
 
+  test("for a provider OpenRouter files under another vendor name, is under that name", () => {
+    expect(catalogId("gemini", "gemini-4-carbon")).toBe("google/gemini-4-carbon");
+    expect(catalogId("xai", "grok-4.7")).toBe("x-ai/grok-4.7");
+    expect(["zhipuai", "zai-api", "zai-sub"].map((provider) => catalogId(provider, "glm-5.3"))).toEqual(["z-ai/glm-5.3", "z-ai/glm-5.3", "z-ai/glm-5.3"]);
+    expect([catalogId("moonshot", "kimi-k3"), catalogId("moonshotai", "kimi-k3")]).toEqual(["moonshotai/kimi-k3", "moonshotai/kimi-k3"]);
+    expect([catalogId("google", "gemini-4-carbon"), catalogId("constructor", "m"), catalogId("toString", "m")]).toEqual(["google/gemini-4-carbon", "constructor/m", "toString/m"]);
+  });
+
   test("for Anthropic, drops a snapshot date and writes only the last dash between two digits as a dot", () => {
     const ids = {
       "claude-opus-4-6": "claude-opus-4.6",
