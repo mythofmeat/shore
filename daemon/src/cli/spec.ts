@@ -1,6 +1,6 @@
 import type { Terminal } from "./terminal.ts";
 
-export type Completes = "characters" | "threads" | "folders" | "models" | "favorite-models" | "setting-keys" | "setting-values" | "subagents" | "workspace-files" | "messages" | "like-tags" | "dislike-tags" | "segments";
+export type Completes = "characters" | "threads" | "folders" | "models" | "favorite-models" | "setting-keys" | "setting-values" | "subagents" | "workspace-files" | "messages" | "like-tags" | "dislike-tags" | "segments" | "providers" | "credentials" | "provider-presets" | "sdks" | "provider-settings" | "provider-setting-values";
 
 export type Check = (value: string) => string | undefined;
 
@@ -18,6 +18,8 @@ export interface OptionSpec extends Valued {
   readonly aliases?: readonly string[];
   readonly value?: string;
   readonly missing?: string;
+  readonly spaced?: boolean;
+  readonly requires?: string;
   readonly help: string;
   readonly env?: string;
   readonly default?: string;
@@ -56,12 +58,23 @@ export interface CommandSpec {
   readonly aliases?: readonly string[];
   readonly about: string;
   readonly more?: string;
+  readonly after?: string;
   readonly options?: readonly OptionSpec[];
   readonly args?: readonly ArgSpec[];
   readonly commands?: readonly CommandSpec[];
+  readonly target?: Target;
   readonly hidden?: boolean;
   readonly readsThread?: boolean;
   readonly run?: (invocation: Invocation) => Promise<void>;
+}
+
+export interface Target {
+  readonly arg: ArgSpec;
+  readonly command: CommandSpec;
+}
+
+export function targeted(target: Target, word: string): CommandSpec {
+  return { ...target.command, name: word };
 }
 
 export const HELP_OPTION: OptionSpec = { long: "help", short: "h", help: "Print help" };

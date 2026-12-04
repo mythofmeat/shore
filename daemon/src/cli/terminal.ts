@@ -14,6 +14,7 @@ export interface Terminal {
   err(text: string): void;
   readInput(): Promise<string>;
   readLine(): Promise<string>;
+  readInterruptible(): Promise<string | undefined>;
   readSecret(prompt: string): Promise<string>;
 }
 
@@ -103,7 +104,7 @@ export function readSecret(input: KeyInput, write: (text: string) => void, promp
   });
 }
 
-export function readLine(input: NodeJS.ReadableStream): Promise<string> {
+export function readLine(input: NodeJS.ReadableStream, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve) => {
     const lines = createInterface({ input });
     lines.once("line", (line) => {
@@ -113,7 +114,24 @@ export function readLine(input: NodeJS.ReadableStream): Promise<string> {
     lines.once("close", () => {
       resolve("");
     });
+    signal?.addEventListener("abort", () => {
+      lines.close();
+    }, { once: true });
   });
+}
+
+export async function readInterruptibly(signals: Pick<NodeJS.EventEmitter, "once" | "off">, input: NodeJS.ReadableStream): Promise<string | undefined> {
+  const stop = new AbortController();
+  const interrupted = (): void => {
+    stop.abort();
+  };
+  signals.once("SIGINT", interrupted);
+  try {
+    const line = await readLine(input, stop.signal);
+    return stop.signal.aborted ? undefined : line;
+  } finally {
+    signals.off("SIGINT", interrupted);
+  }
 }
 
 export function watchOutput(stream: Pick<NodeJS.EventEmitter, "on">, terminal: Terminal): () => boolean {
@@ -143,6 +161,7 @@ export function processTerminal(): Terminal {
     err,
     readInput: () => Bun.stdin.text(),
     readLine: () => readLine(process.stdin),
+    readInterruptible: () => readInterruptibly(process, process.stdin),
     readSecret: (prompt) => readSecret(process.stdin, err, prompt),
   };
 }

@@ -5,10 +5,10 @@ import zsh from "./completions/zsh.txt" with { type: "text" };
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
 import type { OperationInput } from "../operations/types.ts";
-import type { BackgroundModelTarget, ConversationPage, ModelSettingsResult } from "../protocol/operations.ts";
+import type { BackgroundModelTarget, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
 import { textLines } from "./drawing.ts";
 import { modelsByProvider } from "./models.ts";
-import { leafOf, optional, optionsIn, subcommand, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
+import { leafOf, optional, optionsIn, subcommand, targeted, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
 import { readActiveCharacter, readActiveThread } from "./state.ts";
 import { turns } from "./transcript.ts";
 import type { Terminal } from "./terminal.ts";
@@ -47,10 +47,15 @@ function walk(root: CommandSpec, words: readonly string[]): Line {
       line.given.set(line.pending.long, word);
       line.pending = undefined;
     } else if (rest || !word.startsWith("-") || word === "-") {
-      const named = rest || line.position !== 0 ? undefined : subcommand(leaf, word);
+      const first = !rest && line.position === 0;
+      const named = first ? subcommand(leaf, word) : undefined;
+      const target = first ? leaf.target : undefined;
       const arg = leaf.args?.[line.position];
       if (named !== undefined) line.path.push(named);
-      else {
+      else if (target !== undefined) {
+        line.given.set(`<${target.arg.name}>`, word);
+        line.path.push(targeted(target, word));
+      } else {
         if (arg !== undefined) line.given.set(`<${arg.name}>`, word);
         line.position += arg?.many === true ? 0 : 1;
       }
@@ -100,8 +105,9 @@ export async function candidates(root: CommandSpec, words: readonly string[], cu
   else if (current.startsWith("-")) offered = await flags(optionsIn(line.path), current, line, lookup);
   else {
     const commands = line.position === 0 ? (leaf.commands ?? []).filter((command) => command.hidden !== true).map((command) => ({ value: command.name, help: command.about })) : [];
+    const named = line.position === 0 ? leaf.target?.arg : undefined;
     const arg: ArgSpec | undefined = leaf.args?.[line.position];
-    const offers = [...commands, ...(arg === undefined ? [] : await values(arg, line, lookup))];
+    const offers = [...commands, ...(named === undefined ? [] : await values(named, line, lookup)), ...(arg === undefined ? [] : await values(arg, line, lookup))];
     offered = offers.length > 0 ? offers : await flags(optionsIn(line.path), current, line, lookup);
   }
   return offered.filter((candidate) => candidate.value.startsWith(current));
@@ -143,6 +149,9 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       }
       if (completes === "setting-keys" || completes === "setting-values") return settingCandidates(completes, await connection.operation("model_settings", settingsTarget(line.given), terminal), line.given);
       if (completes === "subagents") return (await connection.operation("tools", {}, terminal)).subagents.map((subagent) => ({ value: subagent.name }));
+      if (completes === "providers" || completes === "credentials") return providerCandidates(completes, await connection.operation("list_providers", {}, terminal), line.given);
+      if (completes === "provider-presets" || completes === "sdks" || (completes === "provider-setting-values" && settingKey(line.given) === "sdk")) return presetCandidates(completes, await connection.operation("provider_presets", {}, terminal));
+      if (completes === "provider-settings" || completes === "provider-setting-values") return providerSettingCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
       if (completes === "folders") return (listing.folders ?? []).map((folder) => ({ value: folder.name }));
@@ -167,6 +176,43 @@ function settingCandidates(completes: "setting-keys" | "setting-values", setting
     const current = settings.effective_sampler[entry.key];
     return { value: entry.key, help: current === undefined || current === null ? "unset" : typeof current === "string" ? current : JSON.stringify(current) };
   });
+}
+
+function providerCandidates(completes: "providers" | "credentials", listing: ProviderListing, given: ReadonlyMap<string, string>): Candidate[] {
+  if (completes === "providers") return listing.providers.map((provider) => ({ value: provider.name, help: provider.sdk }));
+  const named = given.get("<NAME>")?.toLowerCase();
+  const provider = listing.providers.find((candidate) => candidate.name.toLowerCase() === named);
+  return (provider?.credentials ?? []).map((credential) => ({ value: credential.name, help: `${credential.kind} · ${credential.standing}` }));
+}
+
+function presetCandidates(completes: Completes, listing: ProviderPresetListing): Candidate[] {
+  if (completes === "provider-presets") return listing.presets.filter((preset) => !preset.configured).map((preset) => ({ value: preset.name, help: preset.sdk }));
+  return listing.sdks.map((value) => ({ value }));
+}
+
+function settingKey(given: ReadonlyMap<string, string>): string {
+  return (given.get("<SETTING>") ?? "").trim().replaceAll("-", "_");
+}
+
+export function configValues(schema: ConfigSchemaResult, key: string): readonly string[] {
+  const entry = schema.schema.find((candidate) => candidate.key === key);
+  if (entry === undefined) return [];
+  const sourced = entry.source === undefined || entry.source === null ? [] : schema.sources[entry.source];
+  return sourced.length > 0 ? sourced : entry.values;
+}
+
+function providerSettingCandidates(completes: "provider-settings" | "provider-setting-values", schema: ConfigSchemaResult, given: ReadonlyMap<string, string>): Candidate[] {
+  const provider = given.get("<NAME>") ?? "";
+  if (completes === "provider-settings") {
+    const under = (prefix: string): Candidate[] => schema.schema
+      .filter((entry) => entry.settable && entry.key.startsWith(prefix) && !entry.key.slice(prefix.length).includes("."))
+      .map((entry) => ({ value: entry.key.slice(prefix.length).replaceAll("_", "-"), help: entry.type }));
+    const named = under(`providers.${provider}.`);
+    return named.length > 0 ? named : under("providers.<name>.");
+  }
+  const key = settingKey(given);
+  const named = configValues(schema, `providers.${provider}.${key}`);
+  return (named.length > 0 ? named : configValues(schema, `providers.<name>.${key}`)).map((value) => ({ value }));
 }
 
 type Listed = ConversationPage["messages"][number];

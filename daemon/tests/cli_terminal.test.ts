@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 
 import { typed } from "../src/cli/keys.ts";
-import { colourFor, paint, printConfigWarning, printError, printServerError, printJson, printWarning, processTerminal, readLine, readSecret, type KeyInput } from "../src/cli/terminal.ts";
+import { colourFor, paint, printConfigWarning, printError, printServerError, printJson, printWarning, processTerminal, readInterruptibly, readLine, readSecret, type KeyInput } from "../src/cli/terminal.ts";
 import { captured } from "./support/cli.ts";
 import { rejectionOf } from "./support/outcome.ts";
 
@@ -136,6 +136,21 @@ describe("reading a line", () => {
     const partial = readLine(cut);
     cut.end("b");
     expect(await partial).toBe("b");
+  });
+
+  test("an interrupt gives no line at all, and either way stops listening for it and to the input", async () => {
+    const signals = new EventEmitter();
+    const pasted = new PassThrough();
+    const line = readInterruptibly(signals, pasted);
+    expect(signals.listenerCount("SIGINT")).toBe(1);
+    pasted.write("code\n");
+    expect(await line).toBe("code");
+    expect(signals.listenerCount("SIGINT")).toBe(0);
+    const waiting = new PassThrough();
+    const stopped = readInterruptibly(signals, waiting);
+    signals.emit("SIGINT");
+    expect(await stopped).toBeUndefined();
+    expect([signals.listenerCount("SIGINT"), waiting.listenerCount("data")]).toEqual([0, 0]);
   });
 });
 

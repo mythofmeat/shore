@@ -41,6 +41,7 @@ Configuration:
   character    List characters, or switch to another one
   thread       List conversation threads, or switch to another one
   model        List models, switch the one in use, or change its settings
+  provider     List providers with their keys and logins; add, change or remove one
 
 Shell:
   completions  Generate shell completions
