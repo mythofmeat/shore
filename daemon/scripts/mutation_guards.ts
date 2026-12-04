@@ -2,8 +2,17 @@ export const DAEMON_FLOORS: Readonly<Record<string, number>> = {
 };
 
 export const DAEMON_EQUIVALENTS: readonly string[] = [
-  "src/cli/archives.ts:download: 「fsyncSync(file); → {}」",
-  "src/cli/archives.ts:download: 「closeSync(file); → {}」",
+  "src/cli/archives.ts:fetched: 「fsyncSync(file); → {}」",
+  "src/cli/archives.ts:fetched: 「closeSync(file); → {}」",
+  "src/cli/backups.ts:syncFolder: 「withFile(path, fsyncSync); → {}」",
+  "src/cli/backups.ts:withFile: 「closeSync(fd); → {}」",
+  "src/cli/backups.ts:commitUpdate: 「syncFolder(root); → {}」",
+  "src/cli/backups.ts:place: 「fsyncSync(fd); → {}」",
+  "src/cli/backups.ts:place: 「closeSync(fd); → {}」",
+  "src/cli/backups.ts:receive: 「fsyncSync(database); → {}」",
+  "src/cli/backups.ts:receive: if (database !== undefined) 「closeSync(database); → {}」",
+  "src/cli/backups.ts:applyPending: 「syncFolder(root); → {}」",
+  "src/cli/backups.ts:writeRestoreArchive: 「await writer.abort(); → {}」",
   "src/cli/vocab.ts:Rows.drawn: const notes = Math.max(「0 → 1」, ...this.#entries.filter((entr…",
   "src/cli/vocab.ts:Meter.isOver: return this.over > 「0 → 1」 || this.percent >= 100;",
   "src/cli/completion.ts:settingCandidates: …\"setting_schema\" in settings)) 「return []; → {}」",

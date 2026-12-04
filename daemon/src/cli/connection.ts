@@ -6,6 +6,7 @@ import type { WebHello } from "../protocol/web.ts";
 import { required } from "../util/required.ts";
 import { baseUrl, DEFAULT_WEB_PORT, originOf } from "./address.ts";
 import { DaemonError } from "./failure.ts";
+import { field } from "./fields.ts";
 import { credentialFor, signInsPath } from "./sign_ins.ts";
 import { UnreadableResult } from "./skew.ts";
 import { printConfigWarning, printServerError, Reported, type Terminal } from "./terminal.ts";
@@ -193,6 +194,17 @@ export class Connection {
   async download(transfer: string): Promise<ReadableStream<Uint8Array>> {
     const response = await checked(await reach(this.#fetch, `${this.base}/api/transfers/${transfer}`, { headers: this.#headers() }), this.origin);
     return required(response.body);
+  }
+
+  async upload(body: ReadableStream<Uint8Array>): Promise<string> {
+    const response = await checked(await reach(this.#fetch, `${this.base}/api/transfers`, {
+      method: "POST",
+      headers: this.#headers({ "content-type": "application/octet-stream" }),
+      body,
+    }), this.origin);
+    const transfer = field(await response.json().catch(() => undefined), "transfer");
+    if (typeof transfer !== "string") throw new Error("the daemon's answer to an upload could not be read");
+    return transfer;
   }
 
   async postWeb(path: string, body: unknown): Promise<unknown> {

@@ -11,6 +11,7 @@ import { PROVIDER } from "./providers.ts";
 import { COMPACT, SEGMENTS } from "./segments.ts";
 import { STATUS_COMMANDS } from "./status.ts";
 import { TRACE } from "./trace.ts";
+import { EXPORT, IMPORT } from "./transfers.ts";
 import { USAGE } from "./usage.ts";
 import { THREADS } from "./threads.ts";
 
@@ -37,6 +38,8 @@ export const ROOT: CommandSpec = {
     PROVIDER,
     CONFIG,
     LOG,
+    EXPORT,
+    IMPORT,
     ...STATUS_COMMANDS,
     USAGE,
     TRACE,

@@ -40,6 +40,8 @@ Conversation:
 Maintenance:
   compact      Compact the conversation now, moving its older turns into a segment
   segments     List the segments of compacted turns, or label, note or exclude one
+  export       Export one character to a file, or back everything up into a folder with --all
+  import       Import a character's export file or a backup; existing characters and files are never overwritten
 
 Configuration:
   character    List characters, or switch to another one

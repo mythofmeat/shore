@@ -14,6 +14,7 @@ export interface StandIn {
   readonly env: Record<string, string>;
   readonly calls: Call[];
   readonly opened: string[];
+  readonly uploads: Uint8Array[];
   run(argv: readonly string[], typing?: Typing, more?: Env): Promise<{ code: number; stdout: string; stderr: string }>;
   stop(): Promise<void>;
 }
@@ -28,7 +29,8 @@ export interface Serving {
   readonly thread?: string | null;
   readonly events?: readonly unknown[];
   readonly hello?: (asked: Asked) => { readonly character: string | null; readonly thread: string | null };
-  readonly transfers?: Readonly<Record<string, string>>;
+  readonly transfers?: Readonly<Record<string, string | Uint8Array>>;
+  readonly upload?: Response;
 }
 
 export function output(call: Call, data: unknown): unknown[] {
@@ -47,6 +49,7 @@ function ndjson(frames: readonly unknown[]): Response {
 export function standIn(answer: Answer, serving: Serving = {}): StandIn {
   const calls: Call[] = [];
   const opened: string[] = [];
+  const uploads: Uint8Array[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -56,6 +59,11 @@ export function standIn(answer: Answer, serving: Serving = {}): StandIn {
       if (url.pathname === "/api/hello") {
         const chosen = serving.hello?.(query) ?? { character: serving.character === undefined ? "ada" : serving.character, thread: serving.thread === undefined ? "main" : serving.thread };
         return Response.json({ server_name: "shore", server_version: CLIENT_VERSION, characters: [], selected_character: chosen.character, selected_thread: chosen.thread });
+      }
+      if (url.pathname === "/api/transfers" && request.method === "POST") {
+        const content = new Uint8Array(await request.arrayBuffer());
+        uploads.push(content);
+        return serving.upload ?? Response.json({ transfer: "t-up", bytes: content.length });
       }
       const transfer = /^\/api\/transfers\/(.+)$/.exec(url.pathname)?.[1];
       if (transfer !== undefined) {
@@ -77,7 +85,7 @@ export function standIn(answer: Answer, serving: Serving = {}): StandIn {
   const env = { ...cliHome(), SHORE_ADDR: origin };
   signInFile(env, origin, "tok");
   return {
-    env, calls, opened,
+    env, calls, opened, uploads,
     run: (argv, typing = {}, more = {}) => shore(argv, { ...env, ...more }, typing),
     stop: async () => {
       await server.stop(true);
