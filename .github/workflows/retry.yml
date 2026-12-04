@@ -31,7 +31,7 @@ jobs:
           NAME: ${{ github.event.workflow_run.name }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
-          failed='[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")]'
+          failed='[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | select(any(.steps[]; .name == "every job it waits on passed") | not)]'
           while :; do
             if ! state=$(gh run view "$RUN" --json status,conclusion,attempt,jobs); then
               sleep 30
