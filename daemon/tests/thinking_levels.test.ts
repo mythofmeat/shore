@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -111,19 +111,26 @@ describe("telling a refused thinking level from other errors", () => {
     expect(refusedThinkingLevel(null)).toBeUndefined();
   });
 
-  test("a refusal is recorded against the request's provider and model, or its sdk when it names no provider, and only for Gemini", () => {
+  test("a refusal is recorded against the request's provider and model, or its sdk when it names no provider, and only for Gemini; any other error records nothing", () => {
     const cache = freshCache();
     const request = (over: Partial<SidecarRequest>): SidecarRequest =>
       ({ sdk: "gemini", model: "gemini-4-carbon", api_key: "k", max_tokens: 1, reasoning_replay: "off", messages: [], ...over }) as SidecarRequest;
-    quietly(() => {
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
       noteRefusedThinkingLevel(cache, request({ provider_key: "google" }), new Error(GEMINI_SAYS));
       noteRefusedThinkingLevel(cache, request({}), new Error("Thinking level LOW is not supported for this model."));
       noteRefusedThinkingLevel(cache, request({ sdk: "openai", provider_key: "openai" }), new Error(GEMINI_SAYS));
-      noteRefusedThinkingLevel(cache, request({ provider_key: "google", model: "gemini-4-argon" }), new Error("quota exhausted"));
-    });
+      noteRefusedThinkingLevel(cache, request({ provider_key: "quiet", model: "gemini-4-argon" }), new Error("quota exhausted"));
+      expect(warned.mock.calls.map(([message]) => String(message).split(";")[0])).toEqual([
+        "shore: google/gemini-4-carbon refused thinking level xhigh",
+        "shore: gemini/gemini-4-carbon refused thinking level low",
+      ]);
+    } finally {
+      warned.mockRestore();
+    }
     expect(readRefusedThinkingLevels(cache, "google")).toStrictEqual({ "gemini-4-carbon": ["xhigh"] });
     expect(readRefusedThinkingLevels(cache, "gemini")).toStrictEqual({ "gemini-4-carbon": ["low"] });
-    expect(readRefusedThinkingLevels(cache, "openai")).toStrictEqual({});
+    expect([existsSync(refusedThinkingLevelsPath(cache, "openai")), existsSync(refusedThinkingLevelsPath(cache, "quiet"))]).toEqual([false, false]);
   });
 });
 
