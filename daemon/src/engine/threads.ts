@@ -1,6 +1,7 @@
 import { withConversation } from "./lifecycle.ts";
 import { required } from "../util/required.ts";
-import { threadFile, readDurable, writeDurable, deleteDurable, deleteThreadState, durableLinesAfter, durableMark } from "../storage/files.ts";
+import { threadFile, readDurable, deleteThreadState, durableLinesAfter, durableMark } from "../storage/files.ts";
+import { deleteDocument, readDocument, writeDocument } from "../storage/documents.ts";
 import type { StateMark } from "../storage/store.ts";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import {
   characterDataDir,
   characterThreadsIndex,
   threadDataDir,
+  threadDocument,
   threadsIndexIn,
 } from "../config/dirs.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "./history_store.ts";
@@ -204,7 +206,7 @@ const READ_MARK_FILE = "read.json";
 export function threadReadMark(data: string, character: string, id: string): number | undefined {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readDurable(threadFile(data, character, id, READ_MARK_FILE)));
+    parsed = JSON.parse(readDocument(threadDocument(data, character, id, READ_MARK_FILE)) ?? "");
   } catch {}
   const through = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["through"] : undefined;
   const time = typeof through === "string" ? Date.parse(through) : Number.NaN;
@@ -212,7 +214,7 @@ export function threadReadMark(data: string, character: string, id: string): num
 }
 
 function writeReadMark(data: string, character: string, id: string, through: number): void {
-  writeDurable(threadFile(data, character, id, READ_MARK_FILE), `${JSON.stringify({ through: new Date(through).toISOString() })}\n`);
+  writeDocument(threadDocument(data, character, id, READ_MARK_FILE), `${JSON.stringify({ through: new Date(through).toISOString() })}\n`);
 }
 
 export function markThreadRead(data: string, character: string, id: string, through: number): void {
@@ -225,7 +227,7 @@ const CONTEXT_TOKENS_FILE = "context_tokens";
 
 export function threadContextTokens(data: string, character: string, id: string): number | undefined {
   try {
-    const tokens = Number(readDurable(threadFile(data, character, id, CONTEXT_TOKENS_FILE)));
+    const tokens = Number(readDocument(threadDocument(data, character, id, CONTEXT_TOKENS_FILE)));
     return Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : undefined;
   } catch {
     return undefined;
@@ -233,12 +235,12 @@ export function threadContextTokens(data: string, character: string, id: string)
 }
 
 export function noteContextTokens(data: string, character: string, id: string, tokens: number): void {
-  writeDurable(threadFile(data, character, id, CONTEXT_TOKENS_FILE), `${String(tokens)}\n`);
+  writeDocument(threadDocument(data, character, id, CONTEXT_TOKENS_FILE), `${String(tokens)}\n`);
 }
 
 export function threadLaterMark(data: string, character: string, id: string): string | undefined {
   try {
-    return readDurable(threadFile(data, character, id, LATER_FILE)).trim() || undefined;
+    return readDocument(threadDocument(data, character, id, LATER_FILE))?.trim() || undefined;
   } catch {
     return undefined;
   }
@@ -246,14 +248,14 @@ export function threadLaterMark(data: string, character: string, id: string): st
 
 export async function setThreadLater(data: string, character: string, id: string, later: boolean, now: string): Promise<void> {
   requireThread(await ensureThreads(data, character, now), character, id);
-  const file = threadFile(data, character, id, LATER_FILE);
-  if (later) writeDurable(file, `${now}\n`);
-  else deleteDurable(file);
+  const file = threadDocument(data, character, id, LATER_FILE);
+  if (later) writeDocument(file, `${now}\n`);
+  else deleteDocument(file);
 }
 
 export function clearThreadLater(data: string, character: string, id: string): boolean {
   if (threadLaterMark(data, character, id) === undefined) return false;
-  deleteDurable(threadFile(data, character, id, LATER_FILE));
+  deleteDocument(threadDocument(data, character, id, LATER_FILE));
   return true;
 }
 
@@ -456,7 +458,7 @@ export async function readThreadsIndexIn(
 ): Promise<ThreadsIndex | undefined> {
   let raw: unknown;
   try {
-    raw = JSON.parse(readDurable(threadsIndexIn(characterDir)));
+    raw = JSON.parse(readDocument(threadsIndexIn(characterDir)) ?? "");
   } catch {}
   return isThreadsIndex(raw) ? { ...raw, threads: raw.threads.map(withForkTurnsOnly) } : undefined;
 }
@@ -481,7 +483,7 @@ export async function writeThreadsIndex(
   character: string,
   index: ThreadsIndex,
 ): Promise<void> {
-  writeDurable(characterThreadsIndex(data, character), `${JSON.stringify(index, null, 2)}\n`);
+  writeDocument(characterThreadsIndex(data, character), `${JSON.stringify(index, null, 2)}\n`);
 }
 
 export async function ensureThreads(

@@ -6,7 +6,7 @@ import { pushToUser, type PushSettings } from "../src/autonomy/push.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { configSchema } from "../src/config/schema.ts";
 import type { NtfyDelivery } from "../src/notifications.ts";
-import { writeCharacterState } from "../src/storage/store.ts";
+import { writeDocument } from "../src/storage/documents.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -65,10 +65,10 @@ test("a record of the last push that can't be read counts as never having pushed
   const dir = await character();
   const sent: Sent[] = [];
   for (const state of ["{not json", JSON.stringify({ last: "last Tuesday" }), JSON.stringify({ last: T0 }), "[]"]) {
-    writeCharacterState(dir, "push.json", state);
+    writeDocument(join(dir, "push.json"), state);
     expect(await pushToUser(dir, "t", "hello", PHONE, T0 + 1, sender(sent)), state).toEqual({ kind: "sent", nextAt: T0 + 1 + DAY });
   }
-  writeCharacterState(dir, "push.json", JSON.stringify({ last: new Date(T0).toISOString() }));
+  writeDocument(join(dir, "push.json"), JSON.stringify({ last: new Date(T0).toISOString() }));
   expect(await pushToUser(dir, "t", "hello", PHONE, T0 + 1, sender(sent))).toEqual({ kind: "too_soon", lastAt: T0, nextAt: T0 + DAY });
 });
 

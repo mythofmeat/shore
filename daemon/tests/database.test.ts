@@ -92,7 +92,7 @@ test("starting drops the tables that imports from older releases left behind, ke
   const data = testTmp(`database-${crypto.randomUUID()}`);
   mkdirSync(data, { recursive: true });
   initializeDatabase(data);
-  writeState(data, "ada/diary.json", "{}", "ada");
+  writeState(data, "ada/notes.json", "{}", "ada");
   const path = databasePath(data);
   const old = new Database(path);
   try {
@@ -119,5 +119,5 @@ test("starting drops the tables that imports from older releases left behind, ke
   } finally {
     after.close();
   }
-  expect(readState(data, "ada/diary.json")).toBe("{}");
+  expect(readState(data, "ada/notes.json")).toBe("{}");
 });

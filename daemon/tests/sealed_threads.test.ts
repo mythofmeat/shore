@@ -13,7 +13,7 @@ import { keepSealedThreads, sealedIn, sealedThreads } from "../src/engine/sealed
 import { createThread, readThreadsIndex, ThreadError, threadReadMark } from "../src/engine/threads.ts";
 import { withCallCapture } from "../src/llm/capture.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
-import { writeCharacterState } from "../src/storage/store.ts";
+import { writeDocument } from "../src/storage/documents.ts";
 import { handleListThreads } from "../src/tools/list_threads.ts";
 import { handleStartSealedThread, sealedThreadRequest } from "../src/tools/start_sealed_thread.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -91,7 +91,7 @@ test("a seal comes off at its time and not before, and the thread joins the list
 test("a damaged list of sealed threads is read as far as it makes sense", async () => {
   const { characterDir } = await world();
   const read = (content: string): string[] => {
-    writeCharacterState(characterDir, "sealed.json", content);
+    writeDocument(join(characterDir, "sealed.json"), content);
     return sealedThreads(characterDir).map((sealed) => sealed.id);
   };
   const good = { id: "gift", label: "A", unseal_at: "2026-10-31T08:00:00.000Z", created_at: "2026-10-30T12:00:00.000Z" };

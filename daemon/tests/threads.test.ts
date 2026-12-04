@@ -7,14 +7,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CharacterRegistry } from "../src/characters.ts";
 import { defaultAppConfig } from "../src/config/app.ts";
-import { MAIN_THREAD, archiveKey, characterThreadsIndex, threadDataDir } from "../src/config/dirs.ts";
+import { MAIN_THREAD, archiveKey, characterThreadsIndex, threadDataDir, threadDocument } from "../src/config/dirs.ts";
+import { readDocument, writeDocument } from "../src/storage/documents.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { bookPathIn, readBook, sessionKey, SESSION_BOOK_VERSION, writeBook, type SessionRecord } from "../src/llm/providers/agent_sessions.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { type LoadedConfig } from "../src/config/loader.ts";
-import { appendDurableLine, deleteThreadState, initializeDurableLines, readDurable, replaceDurableSuffix, threadFile, updateDurableLine, writeDurable } from "../src/storage/files.ts";
+import { appendDurableLine, deleteThreadState, initializeDurableLines, readDurable, replaceDurableSuffix, updateDurableLine, writeDurable } from "../src/storage/files.ts";
 import { closeStorageConnections, pack, withStorage } from "../src/storage/store.ts";
 import * as files from "../src/storage/files.ts";
 import { mkdir, rm } from "node:fs/promises";
@@ -551,7 +552,7 @@ describe("thread activity", () => {
       noteContextTokens(data, "ada", "side", 0);
       expect(threadContextTokens(data, "ada", "side")).toBe(0);
       for (const stored of ["lots", "-5", "1.5", "1e400"]) {
-        writeDurable(threadFile(data, "ada", "side", "context_tokens"), stored);
+        writeDocument(threadDocument(data, "ada", "side", "context_tokens"), stored);
         expect(threadContextTokens(data, "ada", "side"), stored).toBeUndefined();
       }
     });
@@ -570,7 +571,7 @@ describe("thread activity", () => {
       expect(mark()).toBeUndefined();
       expect(await outcomeOf(setThreadLater(data, "ada", "nowhere", true, "2026-10-01T10:00:00.000Z"))).toThrow('no thread "nowhere" for ada');
       for (const stored of ["", " \n"]) {
-        writeDurable(threadFile(data, "ada", "side", "later"), stored);
+        writeDocument(threadDocument(data, "ada", "side", "later"), stored);
         expect(mark(), JSON.stringify(stored)).toBeUndefined();
       }
     });
@@ -694,15 +695,15 @@ describe("thread activity", () => {
 
   test("a read mark that holds no time reads as none, and marking a thread read through the time it is already marked leaves the mark as it was", async () => {
     await scanned(async (data) => {
-      const mark = threadFile(data, "ada", "side", "read.json");
-      writeDurable(mark, "null\n");
+      const mark = threadDocument(data, "ada", "side", "read.json");
+      writeDocument(mark, "null\n");
       expect(threadReadMark(data, "ada", "side")).toBeUndefined();
       const older = '{"through":"2026-10-01T10:00:00Z","by":"an older Shore"}\n';
-      writeDurable(mark, older);
+      writeDocument(mark, older);
       markThreadRead(data, "ada", "side", Date.parse(at(0)));
-      expect(readDurable(mark)).toBe(older);
+      expect(readDocument(mark)).toBe(older);
       markThreadRead(data, "ada", "side", Date.parse(at(1)));
-      expect(readDurable(mark)).toBe(`{"through":"${at(1)}"}\n`);
+      expect(readDocument(mark)).toBe(`{"through":"${at(1)}"}\n`);
     });
   });
 
@@ -724,7 +725,7 @@ describe("reading a character's thread index", () => {
     const data = await freshDataDir();
     const valid = { version: 1, home: "main", threads: [{ id: "main", created_at: NOW, compaction: true }] };
     const read = async (raw: unknown): Promise<ThreadsIndex | undefined> => {
-      writeDurable(characterThreadsIndex(data, "ada"), JSON.stringify(raw));
+      writeDocument(characterThreadsIndex(data, "ada"), JSON.stringify(raw));
       return await readThreadsIndex(data, "ada");
     };
     expect(await read(valid)).toEqual(valid as ThreadsIndex);

@@ -1,5 +1,7 @@
+import { join } from "node:path";
+
 import { shoreLog } from "../log.ts";
-import { readCharacterState, writeCharacterState } from "../storage/store.ts";
+import { readDocument, writeDocument } from "../storage/documents.ts";
 import type { TriggerFiring } from "./runner.ts";
 import type { CheckOutcome } from "./trigger_check.ts";
 import { coolingDown, inItsHours, nextFiring, parseTriggers, scheduledAt, triggerTimes, TRIGGERS_FILE, type ParsedTriggers, type Trigger } from "./triggers.ts";
@@ -202,7 +204,7 @@ export class CharacterTriggers {
 
   #state(): TriggerState {
     try {
-      const parsed = JSON.parse(readCharacterState(this.#deps.characterDir, TRIGGER_STATE) ?? "{}") as Record<string, unknown>;
+      const parsed = JSON.parse(readDocument(join(this.#deps.characterDir, TRIGGER_STATE)) ?? "{}") as Record<string, unknown>;
       const records = Object.entries((parsed["records"] ?? {}) as Record<string, unknown>).flatMap(([name, raw]) => {
         const known = record(raw);
         return known === undefined ? [] : [[name, known] as const];
@@ -215,7 +217,7 @@ export class CharacterTriggers {
   }
 
   #save(state: TriggerState): void {
-    writeCharacterState(this.#deps.characterDir, TRIGGER_STATE, JSON.stringify(state));
+    writeDocument(join(this.#deps.characterDir, TRIGGER_STATE), JSON.stringify(state));
   }
 
   #due(trigger: Trigger, known: TriggerRecord, now: number): boolean {
