@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { basename, dirname } from "node:path";
+import { dirname } from "node:path";
+import type { Database } from "bun:sqlite";
 import type { SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import type { ContentBlock } from "../../engine/types.ts";
-import { withStorage, ensureCollection, collectionText, appendCollection } from "../../storage/store.ts";
+import { pack, unpack, withStorage } from "../../storage/store.ts";
 import { imageBlobs, imageCacheFor, withImageData, withImageReferences } from "../../storage/image_blobs.ts";
 import type { SidecarRequest } from "../types.ts";
 import { ToolNames } from "./claude_agent_tools.ts";
@@ -16,28 +17,28 @@ import { characterTexts } from "../../texts/texts.ts";
 export function nativeHistoryStore(book: string, conversation: string): SessionStore {
   const data = dirname(book);
   const character = sessionKeyOwner(conversation) ?? "";
-  const prefix = `sdk_transcripts/${basename(book)}/${Buffer.from(character).toString("base64url")}/`;
-  const pathOf = (key: SessionKey) => prefix + [key.sessionId, key.subpath ?? ""]
-    .map((part) => Buffer.from(part).toString("base64url")).join("/");
   const cache = imageCacheFor(data);
   const blobs = cache === undefined ? undefined : imageBlobs(cache, character, true);
   return {
-    load: (key) => Promise.resolve(withStorage(data, (db) => db.transaction(() => {
-      const path = pathOf(key);
-      if (db.query("SELECT 1 FROM state_files WHERE path = ?1").get(path) === null) return null;
-      ensureCollection(db, path, character, "array");
-      const entries = JSON.parse(collectionText(db, path) ?? "[]") as SessionStoreEntry[];
-      return withImageData(entries, blobs, () => characterTexts(character));
-    })())),
+    load: (key) => Promise.resolve(withStorage(data, (db) => {
+      const rows = db.query("SELECT entry FROM agent_transcripts WHERE character = ?1 AND session_id = ?2 AND subpath = ?3 ORDER BY seq")
+        .all(character, key.sessionId, key.subpath ?? "") as { entry: Uint8Array }[];
+      if (rows.length === 0) return null;
+      return withImageData(rows.map((row) => JSON.parse(unpack(row.entry)) as SessionStoreEntry), blobs, () => characterTexts(character));
+    })),
     append: async (key, added) => {
       const stored = blobs === undefined ? added : added.map((entry) => withImageReferences(entry, blobs));
-      withStorage(data, (db) => db.transaction(() => {
-        const path = pathOf(key);
-        ensureCollection(db, path, character, "array");
-        appendCollection(db, path, stored.map(entry => ({ text: JSON.stringify(entry), ...(entry.uuid === undefined ? {} : { key: entry.uuid }) })));
-      })());
+      withStorage(data, (db) => db.transaction(() => appendTranscript(db, character, key.sessionId, key.subpath ?? "", stored))());
     },
   };
+}
+
+export function appendTranscript(db: Database, character: string, sessionId: string, subpath: string, entries: readonly SessionStoreEntry[]): void {
+  let seq = (db.query("SELECT coalesce(max(seq) + 1, 0) AS seq FROM agent_transcripts WHERE character = ?1 AND session_id = ?2 AND subpath = ?3")
+    .get(character, sessionId, subpath) as { seq: number }).seq;
+  const insert = db.query(`INSERT INTO agent_transcripts(character, session_id, subpath, seq, uuid, entry) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+    ON CONFLICT(character, session_id, subpath, uuid) DO UPDATE SET entry = excluded.entry`);
+  for (const entry of entries) insert.run(character, sessionId, subpath, seq++, entry.uuid ?? null, pack(JSON.stringify(entry)));
 }
 
 export function throwawayHistoryStore(): SessionStore {

@@ -37,8 +37,7 @@ function dataDir(name: string): string {
 }
 
 function retired(data: string): string[] {
-  return withStorage(data, db => (db.query("SELECT path FROM state_files WHERE path GLOB 'sdk_retired/*'").all() as { path: string }[])
-    .map(row => Buffer.from(row.path.slice("sdk_retired/".length), "base64url").toString()));
+  return withStorage(data, db => (db.query("SELECT session_id FROM agent_retired_sessions").all() as { session_id: string }[]).map(row => row.session_id));
 }
 
 test("a session key names its character and thread, and a key of any other shape has neither", () => {

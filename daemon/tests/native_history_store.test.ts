@@ -37,9 +37,10 @@ test("a transcript never written is missing, and one written is read back in ord
   expect(await store.load({ ...key, subpath: "subagents/a" })).toBeNull();
 });
 
-test("a transcript an older version kept as one file is read as it was", async () => {
+test("a transcript an older version kept as one file is read as it was once a start has moved it", async () => {
   const { data, store, path } = world();
   writeState(data, path("old"), JSON.stringify([{ type: "user", uuid: "u1" }]), "ada");
+  initializeDatabase(data);
   expect(await store.load({ projectKey: "p", sessionId: "old" })).toEqual([{ type: "user", uuid: "u1" }]);
 });
 

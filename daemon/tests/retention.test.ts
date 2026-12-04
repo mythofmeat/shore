@@ -434,7 +434,7 @@ test("stopping the daemon mid-sweep ends the sweep after the batch it is on, say
   for (let i = 0; i < 300; i++) store.recordCall({ call_id: `old-${i}`, ts: LONG_AGO, usage: ZERO_USAGE, request_body: `old ${i}` });
   store.close();
   withStorage(data, (db) => { retireSession(db, randomUUID(), "ada", Date.now() - 2 * 24 * 3_600_000); });
-  const retired = (): number => withStorage(data, (db) => (db.query("SELECT count(*) AS n FROM state_files WHERE path GLOB 'sdk_retired/*'").get() as { n: number }).n);
+  const retired = (): number => withStorage(data, (db) => (db.query("SELECT count(*) AS n FROM agent_retired_sessions").get() as { n: number }).n);
   const said = spyOn(shoreLog, "info").mockImplementation(() => {});
   try {
     const gate = new SnapshotGate();
@@ -518,8 +518,7 @@ function fixture() {
     await mirror.append({ projectKey: "-tmp", sessionId: id, subpath: "subagents/agent" }, [{ type: "assistant", uuid: randomUUID() }]);
   };
   const prune = async (now: number) => await pruneSdkSessions(data, now, [config]);
-  const stored = () => withStorage(data, db => [...new Set((db.query("SELECT path FROM state_files WHERE path GLOB 'sdk_transcripts/*'").all() as { path: string }[])
-    .map(row => Buffer.from(row.path.split("/")[3] ?? "", "base64url").toString()))].sort());
+  const stored = () => withStorage(data, db => (db.query("SELECT DISTINCT session_id FROM agent_transcripts").all() as { session_id: string }[]).map(row => row.session_id).sort());
   return { data, config, project, book, key, local, mirror, add, prune, stored };
 }
 
@@ -541,7 +540,6 @@ test("retired transcripts last a day; fork ancestors and other threads remain li
   expect(await f.prune(start + DAY * 7 + 1)).toBe(2);
   expect(f.stored()).toEqual([other]);
   expect([parent, child, other].map(id => existsSync(f.local(id)))).toEqual([false, false, true]);
-  withStorage(f.data, db => expect(db.query("SELECT count(*) AS n FROM state_lines WHERE path NOT IN (SELECT path FROM state_files)").get()).toEqual({ n: 0 }));
 });
 
 test("a transcript no book names is retired when first seen and expires a day later, along with its local copies, once", async () => {
@@ -560,7 +558,7 @@ test("a session dropped from a thread's book is retired under its character", ()
   const f = fixture();
   writeBook(f.book, { [f.key]: record(randomUUID()) }, start);
   writeBook(f.book, {}, start + 1);
-  withStorage(f.data, (db) => expect(db.query("SELECT character FROM state_files WHERE path GLOB 'sdk_retired/*'").all()).toEqual([{ character: "ada" }]));
+  withStorage(f.data, (db) => expect(db.query("SELECT character FROM agent_retired_sessions").all()).toEqual([{ character: "ada" }]));
 });
 
 test("expiry clears every project's copies, past stray files, projects without a copy and config folders without projects", async () => {
@@ -587,18 +585,6 @@ test("a retired session whose id isn't a UUID never names a file to delete", asy
   expect(existsSync(outside)).toBe(true);
 });
 
-test("retired markers without a session id or a time, and transcript rows without one, are left alone", async () => {
-  const f = fixture();
-  withStorage(f.data, (db) => {
-    const insert = db.query("INSERT INTO state_files(path, character, content) VALUES (?1, 'ada', ?2)");
-    insert.run("sdk_retired/numbered", pack(JSON.stringify({ sessionId: 5, retiredAt: start })));
-    insert.run("sdk_retired/timeless", pack(JSON.stringify({ sessionId: randomUUID(), retiredAt: "soon" })));
-    insert.run("sdk_transcripts/short", pack("x"));
-  });
-  expect(await f.prune(start + DAY * 2)).toBe(0);
-  withStorage(f.data, (db) => expect((db.query("SELECT path FROM state_files WHERE path GLOB 'sdk_retired/*' ORDER BY path").all() as { path: string }[]).map((row) => row.path)).toEqual(["sdk_retired/numbered", "sdk_retired/timeless"]));
-});
-
 test("a session book that doesn't name its session or list its entries, or names a parent that isn't an id, prevents transcript deletion", async () => {
   for (const [content, failure] of [
     [{ sessionId: "s" }, "Invalid SDK session references; preserving transcripts"],
@@ -609,7 +595,7 @@ test("a session book that doesn't name its session or list its entries, or names
     const id = randomUUID();
     await f.add(id);
     expect(await f.prune(start)).toBe(0);
-    withStorage(f.data, (db) => db.query("INSERT INTO state_files VALUES ('sdk_sessions/broken/key', 'ada', ?1)").run(pack(JSON.stringify(content))));
+    withStorage(f.data, (db) => db.query("INSERT INTO agent_sessions VALUES ('broken-key', 'ada', ?1)").run(pack(JSON.stringify(content))));
     expect(await outcomeOf(f.prune(start + DAY + 1))).toThrow(failure);
     expect(existsSync(f.local(id))).toBe(true);
   }
@@ -620,7 +606,7 @@ test("an unreadable session book prevents transcript deletion", async () => {
   const id = randomUUID();
   await f.add(id);
   expect(await f.prune(start)).toBe(0);
-  withStorage(f.data, db => db.query("INSERT INTO state_files VALUES ('sdk_sessions/broken/key', 'ada', ?1)").run(pack("{}")));
+  withStorage(f.data, db => db.query("INSERT INTO agent_sessions VALUES ('broken-key', 'ada', ?1)").run(pack("{}")));
   expect(await outcomeOf(f.prune(start + DAY + 1))).toThrow("Invalid SDK session references");
   expect(existsSync(f.local(id))).toBe(true);
 });

@@ -50,24 +50,24 @@ export function moveImagesOutOfDatabase(data: string, cache: string): void {
 
 function referenceTranscriptImages(data: string, cache: string): number {
   return withStorage(data, (db) => {
-    const transcripts = db.query("SELECT path, character FROM state_files WHERE path GLOB 'sdk_transcripts/*' ORDER BY path").all() as { path: string; character: string }[];
-    const reference = db.transaction((path: string, blobs: ImageBlobs) => referenceTranscript(db, path, blobs));
-    return transcripts.reduce((changed, transcript) => changed + reference(transcript.path, imageBlobs(cache, transcript.character, false)), 0);
+    const characters = db.query("SELECT DISTINCT character FROM agent_transcripts ORDER BY character").all() as { character: string }[];
+    const reference = db.transaction((character: string, blobs: ImageBlobs) => referenceTranscripts(db, character, blobs));
+    return characters.reduce((changed, row) => changed + reference(row.character, imageBlobs(cache, row.character, false)), 0);
   });
 }
 
-function referenceTranscript(db: Database, path: string, blobs: ImageBlobs): number {
-  const update = db.query("UPDATE state_lines SET content = ?1 WHERE path = ?2 AND seq = ?3");
-  const lines = db.query("SELECT seq, content FROM state_lines WHERE path = ?1 ORDER BY seq").all(path) as { seq: number; content: Uint8Array }[];
+function referenceTranscripts(db: Database, character: string, blobs: ImageBlobs): number {
+  const update = db.query("UPDATE agent_transcripts SET entry = ?1 WHERE character = ?2 AND session_id = ?3 AND subpath = ?4 AND seq = ?5");
+  const lines = db.query("SELECT session_id, subpath, seq, entry FROM agent_transcripts WHERE character = ?1 ORDER BY session_id, subpath, seq").all(character) as { session_id: string; subpath: string; seq: number; entry: Uint8Array }[];
   let changed = 0;
   for (const line of lines) {
     let entry: unknown;
     try {
-      entry = JSON.parse(unpack(line.content));
+      entry = JSON.parse(unpack(line.entry));
     } catch {}
     const referenced = withImageReferences(entry, blobs);
     if (referenced === entry) continue;
-    update.run(pack(JSON.stringify(referenced)), path, line.seq);
+    update.run(pack(JSON.stringify(referenced)), character, line.session_id, line.subpath, line.seq);
     changed += 1;
   }
   return changed;

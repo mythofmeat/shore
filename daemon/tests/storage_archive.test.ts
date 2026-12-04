@@ -14,6 +14,9 @@ import type { Message } from "../src/engine/types.ts";
 import { appendSubagentTrace, readSubagentTraces } from "../src/tools/subagent_trace.ts";
 import { exportUnifiedDatabase, importUnifiedDatabase, removeStoredCharacter } from "../src/storage/archive.ts";
 import { handlesUnder } from "./support/handles.ts";
+import { retireSession } from "../src/llm/providers/agent_session_retention.ts";
+import { bookPathIn, readBook, SESSION_BOOK_VERSION, sessionKey, writeBook } from "../src/llm/providers/agent_sessions.ts";
+import { nativeHistoryStore } from "../src/llm/providers/claude_agent_history.ts";
 
 function dirs() {
   const root = mkdtempSync(join(tmpdir(), "shore-storage-"));
@@ -384,5 +387,62 @@ describe("one character's slice of the database", () => {
     HistoryStore.open(databasePath(historyOnly.data)).close();
     removeStoredCharacter(databasePath(historyOnly.data), "ada");
     expect(rows(databasePath(historyOnly.data), "SELECT count(*) FROM call_attempts")).toEqual([0]);
+  });
+});
+
+describe("the Agent SDK's sessions in an archive", () => {
+  const record = (sessionId: string, note = "") => ({ version: SESSION_BOOK_VERSION, sessionId, entries: [], ...(note === "" ? {} : { systemNotes: [{ anchor: "a", text: note }] }) });
+  const agentRows = (data: string, table: string): unknown[] => withStorage(data, (db) => db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all());
+
+  test("a character's sessions, retired sessions and transcripts go with it into an export, come back pointing at the new data folder, and go when it is removed", async () => {
+    const source = dirs();
+    initializeDatabase(source.data);
+    const sourceBook = bookPathIn(source.data);
+    const picture = (data: string) => `${data}/media/ada/sent/pic.png`;
+    writeBook(sourceBook, {
+      [sessionKey("ada", databasePath(source.data), "main")]: record("s1", picture(source.data)),
+      [sessionKey("bea", databasePath(source.data), "main")]: record("s2"),
+    });
+    withStorage(source.data, (db) => { retireSession(db, "old-ada", "ada", 1); retireSession(db, "old-bea", "bea", 2); });
+    await nativeHistoryStore(sourceBook, sessionKey("ada", "", "main")).append({ projectKey: "", sessionId: "s1" }, [{ type: "user", uuid: "u1", path: picture(source.data) }]);
+    await nativeHistoryStore(sourceBook, sessionKey("bea", "", "main")).append({ projectKey: "", sessionId: "s2" }, [{ type: "user", uuid: "u2" }]);
+
+    const archive = join(source.root, "export.db");
+    exportUnifiedDatabase(databasePath(source.data), "ada", archive);
+    const exported = new Database(archive, { readonly: true });
+    expect(["agent_sessions", "agent_retired_sessions", "agent_transcripts"].map((table) => exported.query(`SELECT DISTINCT character FROM ${table}`).all())).toEqual([[{ character: "ada" }], [{ character: "ada" }], [{ character: "ada" }]]);
+    exported.close();
+
+    const target = dirs();
+    importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data, target.data);
+    const targetBook = bookPathIn(target.data);
+    expect(readBook(targetBook)).toEqual({ [sessionKey("ada", databasePath(target.data), "main")]: record("s1", picture(target.data)) });
+    expect(agentRows(target.data, "agent_retired_sessions")).toEqual([{ session_id: "old-ada", character: "ada", retired_at: 1 }]);
+    expect(await nativeHistoryStore(targetBook, sessionKey("ada", "", "main")).load({ projectKey: "", sessionId: "s1" })).toEqual([{ type: "user", uuid: "u1", path: picture(target.data) }]);
+    expect(() => { importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data, target.data); }).toThrow("stored data already exists for ada");
+
+    removeStoredCharacter(databasePath(target.data), "ada");
+    expect(["agent_sessions", "agent_retired_sessions", "agent_transcripts"].map((table) => agentRows(target.data, table))).toEqual([[], [], []]);
+  });
+
+  test("an archive from when the sessions were kept as files is imported into the tables", async () => {
+    const source = dirs();
+    initializeDatabase(source.data);
+    const key = sessionKey("ada", databasePath(source.data), "main");
+    const encoded = (text: string) => Buffer.from(text).toString("base64url");
+    withStorage(source.data, (db) => {
+      const insert = db.query("INSERT INTO state_files(path, character, content) VALUES (?1, 'ada', ?2)");
+      insert.run(`sdk_sessions/claude_agent_sessions.json/${encoded(key)}`, pack(JSON.stringify(record("s1"))));
+      insert.run(`sdk_transcripts/claude_agent_sessions.json/${encoded("ada")}/${encoded("s1")}/`, pack(JSON.stringify([{ type: "user", uuid: "u1" }])));
+    });
+    const archive = join(source.root, "export.db");
+    exportUnifiedDatabase(databasePath(source.data), "ada", archive);
+
+    const target = dirs();
+    importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data, target.data);
+    const targetBook = bookPathIn(target.data);
+    expect(readBook(targetBook)).toEqual({ [sessionKey("ada", databasePath(target.data), "main")]: record("s1") });
+    expect(await nativeHistoryStore(targetBook, sessionKey("ada", "", "main")).load({ projectKey: "", sessionId: "s1" })).toEqual([{ type: "user", uuid: "u1" }]);
+    expect(withStorage(target.data, (db) => db.query("SELECT path FROM state_files WHERE path GLOB 'sdk_*'").all())).toEqual([]);
   });
 });
