@@ -5,8 +5,9 @@ import zsh from "./completions/zsh.txt" with { type: "text" };
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
 import type { OperationInput } from "../operations/types.ts";
-import type { BackgroundModelTarget, CallLogResult, GroupedUsageRow, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
+import type { BackgroundModelTarget, CallLogResult, GroupedUsageRow, RunToolResult, ToolAccessResult, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
 import { textLines } from "./drawing.ts";
+import { field, isRecord, listed } from "./fields.ts";
 import { modelsByProvider } from "./models.ts";
 import { leafOf, optional, optionsIn, subcommand, targeted, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
 import { readActiveCharacter, readActiveThread } from "./state.ts";
@@ -35,12 +36,13 @@ export interface Candidate {
 interface Line {
   readonly path: [CommandSpec, ...CommandSpec[]];
   readonly given: Map<string, string>;
+  readonly gathered: Map<string, string[]>;
   pending: OptionSpec | undefined;
   position: number;
 }
 
 function walk(root: CommandSpec, words: readonly string[]): Line {
-  const line: Line = { path: [root], given: new Map(), pending: undefined, position: 0 };
+  const line: Line = { path: [root], given: new Map(), gathered: new Map(), pending: undefined, position: 0 };
   const option = (matches: (candidate: OptionSpec) => boolean): OptionSpec | undefined => optionsIn(line.path).find(matches);
   let rest = false;
   for (const word of words) {
@@ -59,7 +61,8 @@ function walk(root: CommandSpec, words: readonly string[]): Line {
         line.path.push(targeted(target, word));
       } else {
         if (arg !== undefined) line.given.set(`<${arg.name}>`, word);
-        line.position += arg?.many === true ? 0 : 1;
+        if (arg?.many === true) line.gathered.set(`<${arg.name}>`, [...(line.gathered.get(`<${arg.name}>`) ?? []), word]);
+        else line.position += 1;
       }
     } else if (word === "--") rest = true;
     else {
@@ -75,7 +78,7 @@ function walk(root: CommandSpec, words: readonly string[]): Line {
   return line;
 }
 
-export type Lookup = (completes: Completes, line: { readonly given: ReadonlyMap<string, string> }) => Promise<readonly Candidate[]>;
+export type Lookup = (completes: Completes, line: { readonly given: ReadonlyMap<string, string>; readonly gathered?: ReadonlyMap<string, readonly string[]> }) => Promise<readonly Candidate[]>;
 
 async function values(source: { readonly choices?: readonly string[]; readonly suggests?: readonly string[]; readonly completes?: Completes }, line: Line, lookup: Lookup): Promise<readonly Candidate[]> {
   if (source.choices !== undefined) return source.choices.map((value) => ({ value }));
@@ -160,6 +163,11 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       if (completes === "statuses") return (await connection.operation("presence", {}, terminal)).history.map((value) => ({ value }));
       if (completes === "statuses-on") return (await connection.operation("presence", {}, terminal)).statuses.map((status) => ({ value: status.status }));
       if (completes === "usage-providers" || completes === "usage-api-keys" || completes === "usage-models" || completes === "call-types") return await usageCandidates(connection, terminal, completes);
+      if (completes === "tools") return toolCandidates(await connection.operation("tools", {}, terminal));
+      if (completes === "tool-arguments") {
+        const tool = line.given.get("<NAME>");
+        return tool === undefined ? [] : toolArguments(await connection.operation("run_tool", { tool, describe: true }, terminal), line.gathered?.get("<ARGS>") ?? []);
+      }
       if (completes === "calls") return callCandidates(await connection.operation("call_log", { count: RECENT_CALLS }, terminal));
       if (completes === "subagent-runs") return (await connection.operation("subagent_trace", { count: RECENT_RUNS }, terminal)).entries.map((run) => ({ value: run.parent_tool_use_id, help: `${run.subagent} · ${run.ts}` }));
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
@@ -170,6 +178,30 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       return [];
     }
   };
+}
+
+function toolCandidates(access: ToolAccessResult): Candidate[] {
+  const names = [...access.tools.map((tool) => tool.tool), ...access.mcp, ...access.subagents.map((subagent) => `ask_${subagent.name}`)];
+  return [...new Set(names)].toSorted().map((value) => ({ value }));
+}
+
+function toolArguments(described: RunToolResult, used: readonly string[]): Candidate[] {
+  return "mode" in described ? schemaArguments(described.input_schema, used) : [];
+}
+
+function schemaArguments(schema: Readonly<Record<string, unknown>>, used: readonly string[]): Candidate[] {
+  const properties = isRecord(schema["properties"]) ? schema["properties"] : {};
+  const required = new Set(Array.isArray(schema["required"]) ? schema["required"] : []);
+  const taken = new Set(used.map((pair) => pair.split("=")[0]));
+  const names = Object.keys(properties).toSorted((left, right) => Number(required.has(right)) - Number(required.has(left)));
+  return names.filter((name) => !taken.has(name)).flatMap((name) => {
+    const property = properties[name];
+    const description = field(property, "description");
+    const help = typeof description === "string" ? description.split("\n")[0] : undefined;
+    const choices = listed(property, "enum").filter((choice) => typeof choice === "string");
+    const spelled = choices.length > 0 ? choices : field(property, "type") === "boolean" ? ["true", "false"] : [""];
+    return spelled.map((value) => ({ value: `${name}=${value}`, help }));
+  });
 }
 
 function callCandidates(listing: CallLogResult): Candidate[] {
