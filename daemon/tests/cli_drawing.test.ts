@@ -325,6 +325,14 @@ describe("reply pieces", () => {
     expect(shown().slice(before.length)).toBe(" │ ◌ Thinking\n │   x\n │ → read\n │\n │ ◌ Thinking\n │   z\n");
   });
 
+  test("a reset in the middle of reasoning starts the next reply's reasoning from its first line", () => {
+    const { reply, shown } = writer();
+    reply.chunk({ text: "x\ny", content_type: "thinking" });
+    reply.reset();
+    reply.chunk({ text: "p\nq", content_type: "thinking" });
+    expect(shown()).toBe(" │ ◌ Thinking\n │   x\n │ ◌ Thinking\n │   p\n");
+  });
+
   test("an empty text chunk leaves the line as it was", () => {
     const { reply, shown } = writer();
     reply.chunk({ text: "Line\n", content_type: "text" });

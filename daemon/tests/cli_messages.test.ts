@@ -189,7 +189,8 @@ describe("marks", () => {
     const raw = await asked(changed([]), ["msg", "unmark", "m_1", "--phrase", "the sea", "--json"]);
     expect(JSON.parse(raw.stdout)).toEqual(changed([]));
     expect(raw.sent).toEqual([["unmark", { ref: "m_1", phrase: "the sea" }]]);
-    expect((await asked(changed([]), ["msg", "unmark"])).sent).toEqual([["unmark", {}]]);
+    const unmarked = await asked(changed([]), ["msg", "unmark"]);
+    expect([unmarked.stdout, unmarked.sent]).toEqual(["Attempt 2 of m_1 has no marks now.\n", [["unmark", {}]]]);
     const liked = await asked(changed([]), ["msg", "like", "--json"]);
     expect(liked.stdout).toBe(`${JSON.stringify(changed([]), null, 2)}\n`);
     const listing = { like_tags: [], dislike_tags: ["too long"], replies: [{ ref: "m_1", attempts: [{ position: 1, shown: true, attempt: "at_1", asked: "with_reason", marks: [] }] }] };
