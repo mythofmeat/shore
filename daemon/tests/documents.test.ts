@@ -6,6 +6,7 @@ import { initializeDatabase } from "../src/storage/database.ts";
 import { deleteDocument, readDocument, writeDocument } from "../src/storage/documents.ts";
 import { databasePath, readState, writeState } from "../src/storage/store.ts";
 import { handlesUnder } from "./support/handles.ts";
+import { readPromptSnapshotFile } from "./support/storage.ts";
 import { testTmp } from "./support/tmp.ts";
 
 function folder(): string {
@@ -59,14 +60,14 @@ test("starting moves the files Shore keeps for itself and for each character out
   writeFileSync(join(data, "matrix", "prefs.json"), '{"newer":true}');
   const kept: [string, string][] = [
     ["ada/halt.json", "ada"],
-    ["ada/threads/main/active_prompt/later", "ada"],
-    ["ada/threads/main/active_prompt/thread_pins/threads.json", "ada"],
     ["bea/threads.json", "ada"],
     ["cat/threads.json", ""],
     ["shore/images-out-of-database", ""],
     ["claude_agent_sessions.json", ""],
   ];
   for (const [path, character] of kept) writeState(data, path, "untouched", character);
+  const snapshots = ["ada/threads/side/active_prompt/later", "ada/threads/side/active_prompt/thread_pins/threads.json"];
+  for (const path of snapshots) writeState(data, path, "a snapshot", "ada");
 
   const said = spyOn(console, "info").mockImplementation(() => {});
   try {
@@ -76,6 +77,7 @@ test("starting moves the files Shore keeps for itself and for each character out
     initializeDatabase(data);
     expect(said.mock.calls.map((call) => String(call[0]))).toEqual([
       `shore: moved 12 files Shore keeps for itself out of ${databasePath(data)} into ${data}`,
+      `shore: moved 2 prompt snapshot files and edit queues in ${databasePath(data)} into tables of their own`,
       `shore: moved 1 files Shore keeps for itself out of ${databasePath(data)} into ${data}`,
     ]);
   } finally {
@@ -88,4 +90,6 @@ test("starting moves the files Shore keeps for itself and for each character out
   expect(gone.map((path) => readState(data, path))).toEqual(gone.map(() => undefined));
   expect(kept.map(([path]) => readState(data, path))).toEqual(kept.map(() => "untouched"));
   expect(kept.filter(([path]) => existsSync(join(data, path)))).toEqual([]);
+  expect(snapshots.filter((path) => existsSync(join(data, path)))).toEqual([]);
+  expect([readPromptSnapshotFile(join(data, "ada"), "later", "side"), readPromptSnapshotFile(join(data, "ada"), "thread_pins/threads.json", "side")]).toEqual(["a snapshot", "a snapshot"]);
 });

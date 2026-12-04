@@ -13,7 +13,7 @@ import { createThread, ensureThreads, readThreadsIndex, writeThreadsIndex } from
 import type { Message } from "../src/engine/types.ts";
 import { loadActivePromptFile } from "../src/memory/deferred_edits.ts";
 import { durableExists, threadFile } from "../src/storage/files.ts";
-import { writeCharacterState } from "../src/storage/store.ts";
+import { writePromptSnapshotFile } from "./support/storage.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -56,9 +56,7 @@ function forksOf(root: string): string[] {
 }
 
 function snapshot(root: string, soul: string): void {
-  const dir = characterDataDir(root, "ada");
-  writeCharacterState(dir, "active_prompt/SOUL.md", soul);
-  writeCharacterState(dir, "active_prompt/.snapshot", "1");
+  writePromptSnapshotFile(characterDataDir(root, "ada"), "SOUL.md", soul);
 }
 
 describe("forking a thread", () => {

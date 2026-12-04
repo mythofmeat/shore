@@ -104,6 +104,19 @@ CREATE TABLE IF NOT EXISTS agent_transcripts (
   PRIMARY KEY(character, session_id, subpath, seq),
   UNIQUE(character, session_id, subpath, uuid)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS prompt_snapshots (
+  character TEXT NOT NULL,
+  thread TEXT NOT NULL,
+  name TEXT NOT NULL,
+  content BLOB NOT NULL,
+  PRIMARY KEY(character, thread, name)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS deferred_edits (
+  character TEXT NOT NULL,
+  thread TEXT NOT NULL,
+  path TEXT NOT NULL,
+  PRIMARY KEY(character, thread, path)
+) WITHOUT ROWID;
 
 DROP TABLE IF EXISTS storage_imports;
 DROP TABLE IF EXISTS storage_import_rows;

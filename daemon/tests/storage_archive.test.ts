@@ -14,6 +14,8 @@ import type { Message } from "../src/engine/types.ts";
 import { appendSubagentTrace, readSubagentTraces } from "../src/tools/subagent_trace.ts";
 import { exportUnifiedDatabase, importUnifiedDatabase, removeStoredCharacter } from "../src/storage/archive.ts";
 import { handlesUnder } from "./support/handles.ts";
+import { loadActivePromptFile, pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
+import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/storage.ts";
 import { retireSession } from "../src/llm/providers/agent_session_retention.ts";
 import { bookPathIn, readBook, SESSION_BOOK_VERSION, sessionKey, writeBook } from "../src/llm/providers/agent_sessions.ts";
 import { nativeHistoryStore } from "../src/llm/providers/claude_agent_history.ts";
@@ -444,5 +446,50 @@ describe("the Agent SDK's sessions in an archive", () => {
     expect(readBook(targetBook)).toEqual({ [sessionKey("ada", databasePath(target.data), "main")]: record("s1") });
     expect(await nativeHistoryStore(targetBook, sessionKey("ada", "", "main")).load({ projectKey: "", sessionId: "s1" })).toEqual([{ type: "user", uuid: "u1" }]);
     expect(withStorage(target.data, (db) => db.query("SELECT path FROM state_files WHERE path GLOB 'sdk_*'").all())).toEqual([]);
+  });
+});
+
+describe("prompt snapshots and edit queues in an archive", () => {
+  test("go with their character into an export, come back pointing at the new data folder, and go when it is removed", async () => {
+    const source = dirs();
+    initializeDatabase(source.data);
+    const picture = (data: string) => `${data}/media/ada/sent/pic.png`;
+    writePromptSnapshotFile(join(source.data, "ada"), "SOUL.md", `soul with ${picture(source.data)}`, "side");
+    await queueDeferredEdit(join(source.data, "ada"), "SOUL.md", "side");
+    writePromptSnapshotFile(join(source.data, "bea"), "SOUL.md", "bea's soul");
+    const archive = join(source.root, "export.db");
+    exportUnifiedDatabase(databasePath(source.data), "ada", archive);
+
+    const target = dirs();
+    importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data, target.data);
+    const ada = join(target.data, "ada");
+    expect(await loadActivePromptFile(ada, "SOUL.md", "side")).toBe(`soul with ${picture(target.data)}`);
+    expect(await pendingDeferredEditPaths(ada, "side")).toEqual(["SOUL.md"]);
+    expect(readPromptSnapshotFile(join(target.data, "bea"), "SOUL.md")).toBeUndefined();
+
+    removeStoredCharacter(databasePath(target.data), "ada");
+    expect([await loadActivePromptFile(ada, "SOUL.md", "side"), await pendingDeferredEditPaths(ada, "side")]).toEqual([undefined, []]);
+  });
+
+  test("an archive from when they were kept as files is imported into the tables, its pins under their current name", async () => {
+    const source = dirs();
+    initializeDatabase(source.data);
+    withStorage(source.data, (db) => {
+      const insert = db.query("INSERT INTO state_files(path, character, content) VALUES (?1, 'ada', ?2)");
+      insert.run("ada/active_prompt/SOUL.md", pack("soul"));
+      insert.run("ada/active_prompt/.snapshot", pack("1"));
+      insert.run("ada/active_prompt/thread_files/notes/plan.md", pack("the plan"));
+      insert.run("ada/deferred_edits.jsonl", pack('{"path":"SOUL.md"}\n'));
+    });
+    const archive = join(source.root, "export.db");
+    exportUnifiedDatabase(databasePath(source.data), "ada", archive);
+
+    const target = dirs();
+    importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data, target.data);
+    const ada = join(target.data, "ada");
+    expect(await loadActivePromptFile(ada, "SOUL.md")).toBe("soul");
+    expect(readPromptSnapshotFile(ada, "thread_pins/notes/plan.md")).toBe("the plan");
+    expect(await pendingDeferredEditPaths(ada)).toEqual(["SOUL.md"]);
+    expect(withStorage(target.data, (db) => db.query("SELECT path FROM state_files WHERE path GLOB '*active_prompt*' OR path GLOB '*deferred_edits*'").all())).toEqual([]);
   });
 });

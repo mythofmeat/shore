@@ -6,12 +6,13 @@ import { CHARACTER_ARCHIVES_SQL, HistoryStore } from "../engine/history_store.ts
 import { Ledger } from "../ledger/store.ts";
 import { copyArchiveTables, HISTORY_TABLES } from "./archive_rows.ts";
 import { adoptAgentState } from "./agent_state_migration.ts";
+import { adoptPromptSnapshots } from "./prompt_snapshot_migration.ts";
 import { openStorage, pack, unpack, STORAGE_SCHEMA } from "./store.ts";
 import { refileHeartbeatEvents, renameHeartbeatCallTypes } from "./wake_names_migration.ts";
 import { moveThreadFilesToPins } from "./thread_pins_migration.ts";
 
-const AGENT_TABLES = ["agent_sessions", "agent_retired_sessions", "agent_transcripts"];
-const SCOPED_TABLES = ["call_attempts", "calls", "state_files", "events", ...AGENT_TABLES];
+const CHARACTER_TABLES = ["agent_sessions", "agent_retired_sessions", "agent_transcripts", "prompt_snapshots", "deferred_edits"];
+const SCOPED_TABLES = ["call_attempts", "calls", "state_files", "events", ...CHARACTER_TABLES];
 
 export function exportUnifiedDatabase(path: string, character: string, output: string, maxBytes?: number): void {
   if (!existsSync(path)) openStorage(dirname(path)).close();
@@ -92,7 +93,7 @@ export function importUnifiedDatabase(path: string, sourcePath: string, characte
         destination.query("INSERT INTO events(character, kind, event_key, timestamp, content) VALUES (?1, ?2, ?3, ?4, ?5)")
           .run(row.character, row.kind, row.event_key, row.timestamp, row.content);
       }
-      for (const table of AGENT_TABLES.filter(present)) {
+      for (const table of CHARACTER_TABLES.filter(present)) {
         for (const row of source.query(`SELECT * FROM ${table}`).iterate() as Iterable<Record<string, SQLQueryBindings>>) {
           const columns = Object.keys(row);
           destination.query(`INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`).run(...columns.map((column) => row[column] ?? null));
@@ -105,6 +106,7 @@ export function importUnifiedDatabase(path: string, sourcePath: string, characte
       renameHeartbeatCallTypes(destination);
       refileHeartbeatEvents(destination);
       moveThreadFilesToPins(destination);
+      adoptPromptSnapshots(destination);
     })();
   } finally { source.close(); destination.close(); }
 }
@@ -125,6 +127,11 @@ function relocateMediaReferences(db: Database, character: string, from: string, 
     const old = unpack(row.entry);
     const entry = rewrite(old);
     if (old !== entry) db.query("UPDATE agent_transcripts SET entry = ?1 WHERE character = ?2 AND session_id = ?3 AND subpath = ?4 AND seq = ?5").run(pack(entry), character, row.session_id, row.subpath, row.seq);
+  }
+  for (const row of db.query("SELECT thread, name, content FROM prompt_snapshots WHERE character = ?1").all(character) as { thread: string; name: string; content: Uint8Array }[]) {
+    const old = unpack(row.content);
+    const content = rewrite(old);
+    if (old !== content) db.query("UPDATE prompt_snapshots SET content = ?1 WHERE character = ?2 AND thread = ?3 AND name = ?4").run(pack(content), character, row.thread, row.name);
   }
   for (const [table, key, column] of [["state_files", "path", "content"], ["events", "id", "content"], ["agent_sessions", "session_key", "record"]] as const) {
     for (const row of db.query(`SELECT ${key} AS key, ${column} AS content FROM ${table} WHERE character = ?1`).all(character) as { key: string | number; content: Uint8Array }[]) {

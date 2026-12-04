@@ -65,7 +65,11 @@ export function durableExists(path: DurableFile): boolean {
 
 export function deleteThreadState(data: string, character: string, thread: string): void {
   const prefix = `${character}/threads/${thread}/`;
-  withStorage(data, (db) => db.query("DELETE FROM state_files WHERE character = ?1 AND substr(path, 1, length(?2)) = ?2").run(character, prefix));
+  withStorage(data, (db) => db.transaction(() => {
+    db.query("DELETE FROM state_files WHERE character = ?1 AND substr(path, 1, length(?2)) = ?2").run(character, prefix);
+    db.query("DELETE FROM prompt_snapshots WHERE character = ?1 AND thread = ?2").run(character, thread);
+    db.query("DELETE FROM deferred_edits WHERE character = ?1 AND thread = ?2").run(character, thread);
+  })());
 }
 
 export function listDurableFiles(directory: DurableFile): string[] {

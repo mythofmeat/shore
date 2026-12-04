@@ -322,7 +322,7 @@ describe("asking a sub-agent", () => {
     const workspaceDir = join(root, "config", "characters", "ada", "workspace");
     await mkdir(workspaceDir, { recursive: true });
     await writeFile(join(workspaceDir, "SOUL.md"), "WORKSPACE SOUL");
-    writePromptSnapshotFile(join(root, "data", "ada", "active_prompt", "SOUL.md"), "SNAPSHOT SOUL");
+    writePromptSnapshotFile(join(root, "data", "ada"), "SOUL.md", "SNAPSHOT SOUL");
     const seen: SidecarRequest[] = [];
     const system = async (workspace?: CharacterWorkspace): Promise<string | undefined> => {
       await runSubagent({ config, ctx: { ...contextIn(root), ...(workspace === undefined ? {} : { workspace }) }, providers: { openrouter: scriptedProvider("ok", seen) }, sendDirect: () => {}, conversation: [], env: { [KEY_ENV]: "sk-test" } }, "scout", "q");

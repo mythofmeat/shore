@@ -13,7 +13,7 @@ import { rejectionOf } from "./support/outcome.ts";
 import { discoverCharacters } from "../src/config/dirs.ts";
 import { CharacterWorkspace, characterWorkspace, workspaceTexts } from "../src/tools/character_workspace.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { readCharacterState, writeCharacterState } from "../src/storage/store.ts";
+import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/storage.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 
 function makeRoot(): string {
@@ -229,14 +229,13 @@ test("starting drops a prompt snapshot left by a home conversation with nothing 
   const config = loadFrom(join(configDir, "config.toml"));
   mkdirSync(join(dataDir, "ada"), { recursive: true });
   initializeDatabase(dataDir);
-  writeCharacterState(join(dataDir, "ada"), "active_prompt/.snapshot", "1");
-  writeCharacterState(join(dataDir, "ada"), "active_prompt/SOUL.md", "left over");
+  writePromptSnapshotFile(join(dataDir, "ada"), "SOUL.md", "left over");
 
   await CharacterRegistry.create(configDir, dataDir, config);
 
   expect(existsSync(join(configDir, "characters", "ada", "workspace"))).toBe(false);
-  expect(readCharacterState(join(dataDir, "ada"), "active_prompt/.snapshot")).toBeUndefined();
-  expect(readCharacterState(join(dataDir, "ada"), "active_prompt/SOUL.md")).toBeUndefined();
+  expect(readPromptSnapshotFile(join(dataDir, "ada"), ".snapshot")).toBeUndefined();
+  expect(readPromptSnapshotFile(join(dataDir, "ada"), "SOUL.md")).toBeUndefined();
 });
 
 test("a character that is gone after a reload is no longer the one picked, and the reload says the characters changed", async () => {
