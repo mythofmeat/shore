@@ -173,8 +173,7 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
 }
 
 function callCandidates(listing: CallLogResult): Candidate[] {
-  if (!("entries" in listing)) return [];
-  return listing.entries.map((call) => ({ value: String(call.id), help: [call.call_type, call.model, call.ts].filter((part) => part !== null).join(" · ") }));
+  return "entries" in listing ? listing.entries.map((call) => ({ value: String(call.id), help: [call.call_type, call.model, call.ts].filter((part) => part !== null).join(" · ") })) : [];
 }
 
 const USAGE_GROUPS = { "usage-providers": "provider", "usage-api-keys": "api_key", "usage-models": "model", "call-types": "call_type" } as const;
