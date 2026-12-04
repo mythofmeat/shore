@@ -234,7 +234,7 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/storage/image_cache.ts:evictCachedImages: … a.usedAt - b.usedAt || (a.key 「< → <=」 b.key ? -1 : 1));",
   "src/storage/image_cache.ts:evictCachedImages: … b.usedAt || (a.key < b.key ? -「1 → 2」 : 1));",
   "src/storage/image_cache.ts:evictCachedImages: …sedAt || (a.key < b.key ? -1 : 「1 → 2」));",
-  "src/storage/image_db_migration.ts:referenceTranscriptImages: …s(cache, transcript.character, 「false → true」)), 0);",
+  "src/storage/image_db_migration.ts:referenceTranscriptImages: …ageBlobs(cache, row.character, 「false → true」)), 0);",
   "src/storage/sent_pictures.ts:isAnimatedPng: 「return false; → {}」",
   "src/storage/sent_pictures.ts:isAnimatedWebp: …) === \"VP8X\" && ((bytes[20] ?? 「0 → 1」) & WEBP_ANIMATION_FLAG) !== 0;",
   "src/storage/store.ts:readEvents: …fy(kind), count > 0 ? count : -「1 → 2」];",
