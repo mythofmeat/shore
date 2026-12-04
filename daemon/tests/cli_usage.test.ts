@@ -98,7 +98,7 @@ const LIMITS = {
     requests_remaining: 40, requests_limit: 50,
     input_tokens_remaining: 0, input_tokens_limit: 0,
     output_tokens_remaining: 1000, output_tokens_limit: 8000,
-  }],
+  }, { host: "api.openai.com", resets_at: "later", input_tokens_remaining: 5000, input_tokens_limit: 10_000 }],
 };
 
 describe("the usage summary", () => {
@@ -285,7 +285,7 @@ describe("the anomalies view", () => {
 
 describe("the provider limits view", () => {
   test("shows what is left of each limit the provider reported", () => {
-    expect(shown(limitsView(PLAIN, LIMITS))).toEqual(["── provider limits", "api.anthropic.com resets soon", "requests 40 left of 50", "output 1.0K left of 8.0K", ""]);
+    expect(shown(limitsView(PLAIN, LIMITS))).toEqual(["── provider limits", "api.anthropic.com resets soon", "requests 40 left of 50", "output 1.0K left of 8.0K", "", "api.openai.com resets later", "input 5.0K left of 10.0K", ""]);
     expect(shown(limitsView(PLAIN, { rate_limits: [] }))).toEqual(["── provider limits", "(no provider has reported a rate limit yet)"]);
     const tones = limitsView(COLOURED, LIMITS);
     expect(tones).toContain(toned("good", "40 left of 50"));

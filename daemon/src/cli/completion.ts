@@ -5,7 +5,7 @@ import zsh from "./completions/zsh.txt" with { type: "text" };
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
 import type { OperationInput } from "../operations/types.ts";
-import type { BackgroundModelTarget, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
+import type { BackgroundModelTarget, GroupedUsageRow, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
 import { textLines } from "./drawing.ts";
 import { modelsByProvider } from "./models.ts";
 import { leafOf, optional, optionsIn, subcommand, targeted, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
@@ -172,10 +172,12 @@ const USAGE_GROUPS = { "usage-providers": "provider", "usage-api-keys": "api_key
 
 async function usageCandidates(connection: Connection, terminal: Terminal, completes: keyof typeof USAGE_GROUPS): Promise<Candidate[]> {
   const report = await connection.operation("usage", { last: "all", group_by: USAGE_GROUPS[completes] }, terminal);
-  if (report.mode !== "summary_by") return [];
-  const underProvider = completes === "usage-api-keys" || completes === "usage-models";
+  return report.mode === "summary_by" ? usageGroups(report.summary, completes === "usage-api-keys" || completes === "usage-models") : [];
+}
+
+function usageGroups(rows: readonly GroupedUsageRow[], underProvider: boolean): Candidate[] {
   const seen = new Set<string>();
-  return report.summary.flatMap((row) => {
+  return rows.flatMap((row) => {
     const space = row.group.indexOf(" ");
     const candidate = underProvider && space !== -1 ? { value: row.group.slice(space + 1), help: row.group.slice(0, space) } : { value: row.group };
     if (seen.has(candidate.value)) return [];
