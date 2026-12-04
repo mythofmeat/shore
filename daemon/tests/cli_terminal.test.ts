@@ -1,8 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 
 import { typed } from "../src/cli/keys.ts";
-import { colourFor, paint, printConfigWarning, printError, printServerError, printWarning, processTerminal, readSecret, type KeyInput } from "../src/cli/terminal.ts";
+import { colourFor, paint, printConfigWarning, printError, printServerError, printJson, printWarning, processTerminal, readLine, readSecret, type KeyInput } from "../src/cli/terminal.ts";
 import { captured } from "./support/cli.ts";
 import { rejectionOf } from "./support/outcome.ts";
 
@@ -114,6 +115,34 @@ describe("typing a password", () => {
       expect((await rejectionOf(reading) as Error).message).toBe("cancelled; nothing changed");
       expect([written, keys.raw, keys.paused, keys.listenerCount("data"), keys.listenerCount("end")]).toEqual(["> \n", [true, false], true, 0, 0]);
     }
+  });
+});
+
+describe("reading a line", () => {
+  test("gives the first line typed, without its ending", async () => {
+    const input = new PassThrough();
+    const line = readLine(input);
+    input.write("bo\r\nnot this\n");
+    expect(await line).toBe("bo");
+  });
+
+  test("gives an empty line when the input ends first, and the start of a line cut off", async () => {
+    const closed = new PassThrough();
+    const nothing = readLine(closed);
+    closed.end();
+    expect(await nothing).toBe("");
+    const cut = new PassThrough();
+    const partial = readLine(cut);
+    cut.end("b");
+    expect(await partial).toBe("b");
+  });
+});
+
+describe("JSON", () => {
+  test("is printed indented by two spaces, on its own line", () => {
+    const terminal = captured({});
+    printJson(terminal, { a: [1] });
+    expect(terminal.stdout).toBe('{\n  "a": [\n    1\n  ]\n}\n');
   });
 });
 

@@ -50,6 +50,7 @@ export function captured(env: Env, typing: Typing = {}): Captured {
       terminal.stderr += text;
     },
     readInput: async () => typing.input ?? "",
+    readLine: async () => (typing.input ?? "").split("\n")[0] ?? "",
     readSecret: async (prompt) => {
       terminal.stderr += prompt;
       const next = secrets.shift();

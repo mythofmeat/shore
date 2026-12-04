@@ -18,10 +18,17 @@ export interface StandIn {
   stop(): Promise<void>;
 }
 
+export interface Asked {
+  readonly character?: string;
+  readonly thread?: string;
+}
+
 export interface Serving {
   readonly character?: string | null;
   readonly thread?: string | null;
   readonly events?: readonly unknown[];
+  readonly hello?: (asked: Asked) => { readonly character: string | null; readonly thread: string | null };
+  readonly transfers?: Readonly<Record<string, string>>;
 }
 
 export function output(call: Call, data: unknown): unknown[] {
@@ -47,7 +54,14 @@ export function standIn(answer: Answer, serving: Serving = {}): StandIn {
       const url = new URL(request.url);
       const query = Object.fromEntries(url.searchParams);
       if (url.pathname === "/api/hello") {
-        return Response.json({ server_name: "shore", server_version: CLIENT_VERSION, characters: [], selected_character: serving.character === undefined ? "ada" : serving.character, selected_thread: serving.thread === undefined ? "main" : serving.thread });
+        const chosen = serving.hello?.(query) ?? { character: serving.character === undefined ? "ada" : serving.character, thread: serving.thread === undefined ? "main" : serving.thread };
+        return Response.json({ server_name: "shore", server_version: CLIENT_VERSION, characters: [], selected_character: chosen.character, selected_thread: chosen.thread });
+      }
+      const transfer = /^\/api\/transfers\/(.+)$/.exec(url.pathname)?.[1];
+      if (transfer !== undefined) {
+        opened.push(`transfer ${transfer}`);
+        const bytes = serving.transfers?.[transfer];
+        return bytes === undefined ? new Response("gone", { status: 404 }) : new Response(bytes);
       }
       if (url.pathname === "/api/events") {
         opened.push(`events ${String(calls.length)}`);

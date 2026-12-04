@@ -37,6 +37,10 @@ Conversation:
   msg          Send or change messages
   log          Show the conversation
 
+Configuration:
+  character    List characters, or switch to another one
+  thread       List conversation threads, or switch to another one
+
 Shell:
   completions  Generate shell completions
 

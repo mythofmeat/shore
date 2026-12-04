@@ -1,0 +1,256 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import type { Screen } from "../src/cli/drawing.ts";
+import { threadFacts, threadList, threadNote, threadPrompt } from "../src/cli/threads.ts";
+import type { ThreadPromptView, ThreadView } from "../src/protocol/operations.ts";
+import { output, standIn, type Call, type Serving, type StandIn } from "./support/cli_stand_in.ts";
+
+const running: StandIn[] = [];
+const PLAIN: Screen = { coloured: false, decorated: false, width: 80 };
+const ESC = String.fromCharCode(27);
+
+afterEach(async () => {
+  await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
+});
+
+function answering(data: (call: Call) => unknown, serving: Serving = {}): StandIn {
+  const daemon = standIn((call) => output(call, data(call)), serving);
+  running.push(daemon);
+  return daemon;
+}
+
+function save(daemon: StandIn, file: string, value: string): void {
+  const path = join(daemon.env["SHORE_DATA_DIR"] ?? "", file);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, value);
+}
+
+function saved(daemon: StandIn, file: string): string | undefined {
+  const path = join(daemon.env["SHORE_DATA_DIR"] ?? "", file);
+  return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+}
+
+function thread(id: string, more: Partial<ThreadView> = {}): ThreadView {
+  return { id, created_at: "2026-11-12T00:00:00Z", compaction: false, home: false, current: false, ...more };
+}
+
+const LISTING = { character: "ada", home: "main", current: "main", threads: [thread("main", { compaction: true, home: true, current: true })] };
+
+function shown(text: string): string[] {
+  return text.split("\n").map((line) => line.split(/\s+/).filter((word) => word !== "").join(" ").replace(/─+$/, "").trimEnd());
+}
+
+describe("each thread command line sends the daemon exactly this command", () => {
+  const cases: [readonly string[], string, unknown][] = [
+    [["thread"], "list_threads", {}],
+    [["thread", "new", "eval", "--label", "Agent SDK eval", "--model", "claude-agent:opus5", "--compaction"], "create_thread", { name: "eval", label: "Agent SDK eval", model: "claude-agent:opus5", compaction: true }],
+    [["thread", "new", "lighthouse", "--purpose", "The lighthouse story", "--pin", "stories/lighthouse.md", "--pin", "!git log --oneline -5"], "create_thread", { name: "lighthouse", label: null, model: null, compaction: false, purpose: "The lighthouse story", pins: ["stories/lighthouse.md", "!git log --oneline -5"] }],
+    [["thread", "new", "lighthouse", "--file", "stories/lighthouse.md", "--pin", "!date"], "create_thread", { name: "lighthouse", label: null, model: null, compaction: false, pins: ["stories/lighthouse.md", "!date"] }],
+    [["thread", "label", "lighthouse", "The lighthouse"], "thread_label", { name: "lighthouse", label: "The lighthouse" }],
+    [["thread", "label", "lighthouse"], "thread_label", { name: "lighthouse", label: null }],
+    [["thread", "purpose", "lighthouse"], "thread_purpose", { name: "lighthouse", purpose: null }],
+    [["thread", "purpose", "lighthouse", "A story"], "thread_purpose", { name: "lighthouse", purpose: "A story" }],
+    [["thread", "pins", "lighthouse", "stories/lighthouse.md", "!date"], "thread_pins", { name: "lighthouse", pins: ["stories/lighthouse.md", "!date"] }],
+    [["thread", "files", "lighthouse", "stories/lighthouse.md", "!date"], "thread_pins", { name: "lighthouse", pins: ["stories/lighthouse.md", "!date"] }],
+    [["thread", "pins", "garden"], "thread_pins", { name: "garden", pins: [] }],
+    [["thread", "lock", "lighthouse"], "thread_lock", { name: "lighthouse", locked: true }],
+    [["thread", "unlock", "lighthouse"], "thread_lock", { name: "lighthouse", locked: false }],
+    [["thread", "hold", "lighthouse"], "thread_hold", { name: "lighthouse", on_hold: true }],
+    [["thread", "resume", "lighthouse"], "thread_hold", { name: "lighthouse", on_hold: false }],
+    [["thread", "archive", "lighthouse"], "archive_thread", { name: "lighthouse" }],
+    [["thread", "unarchive", "lighthouse"], "unarchive_thread", { name: "lighthouse" }],
+    [["thread", "home", "lighthouse"], "thread_home", { name: "lighthouse" }],
+    [["thread", "compaction", "lighthouse", "on"], "thread_compaction", { name: "lighthouse", compaction: true }],
+    [["thread", "compaction", "lighthouse", "off"], "thread_compaction", { name: "lighthouse", compaction: false }],
+    [["thread", "move", "lighthouse", "--folder", "Stories", "--before", "tide"], "thread_move", { name: "lighthouse", folder: "Stories", before: "tide" }],
+    [["thread", "move", "lighthouse", "--no-folder"], "thread_move", { name: "lighthouse", folder: "", before: null }],
+    [["thread", "move", "lighthouse"], "thread_move", { name: "lighthouse", folder: null, before: null }],
+    [["thread", "sort", "activity"], "thread_sort", { by_activity: true }],
+    [["thread", "sort", "manual"], "thread_sort", { by_activity: false }],
+    [["thread", "folder", "new", "Stories"], "thread_folder_create", { name: "Stories" }],
+    [["thread", "folder", "rename", "Stories", "Tales"], "thread_folder_rename", { name: "Stories", to: "Tales" }],
+    [["thread", "folder", "delete", "Stories"], "thread_folder_delete", { name: "Stories" }],
+    [["thread", "folder", "move", "Stories", "--before", "Work"], "thread_folder_move", { name: "Stories", before: "Work" }],
+    [["thread", "folder", "move", "Stories"], "thread_folder_move", { name: "Stories", before: null }],
+    [["thread", "folder", "sort", "Stories", "manual"], "thread_folder_sort", { name: "Stories", by_activity: false }],
+    [["thread", "folder", "sort", "Stories", "activity"], "thread_folder_sort", { name: "Stories", by_activity: true }],
+    [["thread", "model", "lighthouse", "anthropic:opus"], "thread_model", { name: "lighthouse", model: "anthropic:opus" }],
+    [["thread", "model", "lighthouse"], "thread_model", { name: "lighthouse", model: null }],
+    [["thread", "fork", "draft"], "fork_thread", { name: "draft", from: null, turns: null }],
+    [["thread", "fork", "draft", "--from", "main", "--turns", "3"], "fork_thread", { name: "draft", from: "main", turns: 3 }],
+  ];
+  for (const [argv, name, body] of cases) {
+    test(argv.join(" "), async () => {
+      const fork = { fork: { fork_id: "f_1", thread: "draft", source: "main", created_at: "2026-11-12T00:00:00Z", turns: 3, scope: "full" } };
+      const daemon = answering(() => (name === "fork_thread" ? { ...LISTING, ...fork } : LISTING));
+      const ran = await daemon.run(argv);
+      expect([ran.code, ran.stderr]).toEqual([0, ""]);
+      expect(daemon.calls.map((call): unknown[] => [call.name, call.body])).toEqual([[name, body]]);
+    });
+  }
+
+  test("a thread's prompt is asked for as it is, or refreshed first", async () => {
+    const view = { thread: "story", parts: [], pins: [] };
+    const daemon = answering(() => view);
+    await daemon.run(["thread", "prompt", "story"]);
+    await daemon.run(["thread", "prompt", "story", "--refresh"]);
+    expect(daemon.calls.map((call) => [call.name, call.body])).toEqual([["thread_prompt", { name: "story" }], ["thread_prompt_refresh", { name: "story" }]]);
+  });
+
+  test("a fork's turns must be a count, and a folder and --no-folder can't go together", async () => {
+    const daemon = answering(() => LISTING);
+    const turns = await daemon.run(["thread", "fork", "x", "--turns", "-1"]);
+    expect(turns.code).toBe(2);
+    const both = await daemon.run(["thread", "move", "x", "--folder", "A", "--no-folder"]);
+    expect(both.stderr).toStartWith("error: the argument '--folder <FOLDER>' cannot be used with '--no-folder'");
+    const mode = await daemon.run(["thread", "compaction", "x", "sometimes"]);
+    expect(mode.stderr).toContain("[possible values: on, off]");
+    expect(daemon.calls).toEqual([]);
+  });
+});
+
+describe("thread listings", () => {
+  test("a thread list shows unread counts, labels and purposes, and folders with nothing in them", () => {
+    const lines = shown(threadList(PLAIN, {
+      character: "ada", home: "main", current: "main",
+      threads: [
+        thread("main", { current: true, home: true, unread: 0, compaction: true, label: "daily", purpose: "" }),
+        thread("side", { folder: "work", unread: 2, label: "", purpose: "planning" }),
+        thread("trip", { folder: "work", label: "Lisbon", purpose: "the june trip" }),
+      ],
+      folders: [{ name: "work" }, { name: "someday" }],
+    }));
+    expect(lines.slice(0, 5)).toEqual([
+      "── threads · ada",
+      "* main home · compacts at limits daily",
+      "side in work · 2 new · compacts when full planning",
+      "trip in work · compacts when full Lisbon — the june trip",
+      "",
+    ]);
+    expect(lines).toContain("empty folders: someday");
+  });
+
+  test("a thread list ends with what each kind of thread in it means", () => {
+    const listing = {
+      character: "", home: "main", current: "main",
+      threads: [thread("main", { home: true, current: true, warm: true }), thread("old", { archived: "2026-11-01T00:00:00Z" }), thread("quiet", { locked: true, on_hold: true })],
+    };
+    expect(threadList(PLAIN, listing)).toBe([
+      `── threads ${"─".repeat(69)}`,
+      "  * main   home · warm · compacts when full",
+      "    old    compacts when full · archived",
+      "    quiet  compacts when full · locked · on hold",
+      "",
+      "  a wake runs in home, unless its trigger names another thread",
+      "  warm is the thread holding the cache slot; a turn anywhere else pays to rebuild it",
+      "  a locked thread's label, purpose and prompt files change only when you change them",
+      "  the character doesn't see a thread on hold; writing in it, or `shore thread resume`, brings it back",
+      "  an archived thread can be read but not written in; `shore thread unarchive` brings it back",
+      "",
+    ].join("\n"));
+    expect(threadList(PLAIN, { ...listing, threads: [] })).toBe(`── threads ${"─".repeat(69)}\n  (no threads)\n`);
+    expect(threadList({ coloured: true, decorated: true, width: 30 }, { ...listing, threads: [thread("main", { current: true })] })).toContain(`${ESC}[38;5;14m*${ESC}[0m ${ESC}[38;5;14mmain${ESC}[0m`);
+  });
+
+  test("a thread's facts say how far it has got, what it runs on, where it came from and what it keeps", () => {
+    expect(threadFacts(thread("a"))).toBe("compacts when full");
+    expect(threadFacts(thread("a", { turns: 0 }))).toBe("empty · compacts when full");
+    expect(threadFacts(thread("a", { turns: 0, last_active: "2026-11-12T00:00:00Z" }))).toBe("0 turns · compacts when full");
+    expect(threadFacts(thread("a", { turns: 1, unread: 1 }))).toBe("1 new · 1 turn · compacts when full");
+    expect(threadFacts(thread("a", { turns: 7 }))).toBe("7 turns · compacts when full");
+    expect(threadFacts(thread("a", { chat_model: "anthropic:opus", forked_from: { fork_id: "f", source: "main", created_at: "x", turns: 2 }, pins: ["a.md"] }))).toBe("compacts when full · anthropic:opus · forked from main · 1 prompt file");
+    expect(threadFacts(thread("a", { chat_model: "", forked_from: { fork_id: "f", source: "", created_at: "x", turns: 2 }, pins: ["a.md", "b.md"], folder: "" }))).toBe("compacts when full · 2 prompt files");
+    expect(threadNote({ label: "L", purpose: "P" })).toBe("L — P");
+    expect(threadNote({ purpose: "P" })).toBe("P");
+    expect(threadNote({ label: "L" })).toBe("L");
+    expect(threadNote({})).toBe("");
+  });
+
+  test("a fork is noted as a snapshot of what it copied", () => {
+    const fork = (scope: string, turns: number): string => threadList(PLAIN, { ...LISTING, fork: { fork_id: "f_1", thread: "draft", source: "main", created_at: "x", turns, scope: scope as "full" } });
+    expect(fork("full", 4)).toContain("\n  draft is a snapshot of main: the whole active context, 4 turns. Each side is edited and compacted on its own from here\n  a wake runs");
+    expect(fork("last_turns", 1)).toContain("draft is a snapshot of main: the last 1 turn. Each side");
+  });
+
+  test("the bare listing starts at its heading, a change starts with a blank line, and both print JSON when asked", async () => {
+    const daemon = answering(() => LISTING);
+    const listed = await daemon.run(["thread"]);
+    expect(listed.stdout).toStartWith("── threads · ada");
+    const changed = await daemon.run(["thread", "home", "main"]);
+    expect(changed.stdout).toBe(`\n${listed.stdout}`);
+    expect(JSON.parse((await daemon.run(["thread", "--json"])).stdout)).toEqual(LISTING);
+    expect(JSON.parse((await daemon.run(["thread", "lock", "main", "--json"])).stdout)).toEqual(LISTING);
+  });
+});
+
+describe("choosing and archiving threads", () => {
+  test("switching thread saves it once the daemon serves it, and refuses one it doesn't", async () => {
+    const daemon = answering(() => ({}), { hello: (asked) => ({ character: "ada", thread: asked.thread === "garden" ? "garden" : "main" }) });
+    expect(await daemon.run(["thread", "use", "garden"])).toEqual({ code: 0, stderr: "", stdout: "Talking in thread: garden\nTo override per-terminal: export SHORE_THREAD=garden\n" });
+    expect(saved(daemon, "active_thread/ada")).toBe("garden");
+    expect(await daemon.run(["thread", "use", "nowhere"])).toEqual({ code: 1, stdout: "", stderr: "error: no thread named \"nowhere\" for ada; run `shore thread` to list them\n" });
+    expect(saved(daemon, "active_thread/ada")).toBe("garden");
+    expect(daemon.calls).toEqual([]);
+  });
+
+  test("archiving the saved thread forgets it, and warns when the shell still names it", async () => {
+    const daemon = answering(() => LISTING, { hello: (asked) => ({ character: "ada", thread: asked.thread ?? "main" }) });
+    save(daemon, "active_thread/ada", "lighthouse");
+    const archived = await daemon.run(["thread", "archive", "lighthouse"]);
+    expect(archived.stdout).toStartWith("\n");
+    expect(archived.stdout).toEndWith("\nlighthouse was your saved thread; back to the home thread\n");
+    expect([archived.stderr, saved(daemon, "active_thread/ada")]).toEqual(["", undefined]);
+    const named = await daemon.run(["thread", "archive", "lighthouse"], {}, { SHORE_THREAD: "lighthouse" });
+    expect(named.stderr).toEndWith("SHORE_THREAD still names lighthouse in this shell — unset it\n");
+    expect(named.stdout).not.toContain("was your saved thread");
+    save(daemon, "active_thread/ada", "garden");
+    const json = await daemon.run(["thread", "archive", "garden", "--json"]);
+    expect(json.stdout).toEndWith("}\ngarden was your saved thread; back to the home thread\n");
+    expect(saved(daemon, "active_thread/ada")).toBeUndefined();
+    save(daemon, "active_thread/ada", "garden");
+    await daemon.run(["thread", "archive", "other"]);
+    expect(saved(daemon, "active_thread/ada")).toBe("garden");
+  });
+});
+
+describe("a thread's prompt", () => {
+  const PROMPT: ThreadPromptView = {
+    thread: "story",
+    parts: [
+      { label: "SOUL.md", text: "Frank keeps the lighthouse.\nHe writes at night.", changed: true },
+      { label: "thread_pins", text: "Pinned here.\n\n## notes/plan.md\n\nChapter three.", changed: false },
+    ],
+    pins: [
+      { pin: "notes/plan.md", bytes: 14, shown: "whole", changed: true },
+      { pin: "stories/long.md", bytes: 33_280, shown: "cut", changed: false },
+      { pin: "stories/longer.md", bytes: 1024, shown: "left_out", changed: false },
+      { pin: "notes/gone.md", bytes: 0, shown: "nothing", changed: false },
+      { pin: "!git log --oneline -5", bytes: 0, shown: "nothing", changed: false },
+    ],
+  };
+
+  test("it shows each part of the system prompt and what each prompt file shows", async () => {
+    const ran = await answering(() => PROMPT).run(["thread", "prompt", "story"]);
+    expect(ran.stdout).toBe("── SOUL.md · changed in the workspace since; --refresh shows the new version ────────\n  Frank keeps the lighthouse.\n  He writes at night.\n\n── thread_pins ─────────────────────────────────────────────────────────────────\n  Pinned here.\n\n  ## notes/plan.md\n\n  Chapter three.\n\n── prompt files ────────────────────────────────────────────────────────────────\n  notes/plan.md          14 B  changed in the workspace since; --refresh shows the new version\n  stories/long.md        32.5 KB, cut: past what a thread's prompt files can take together\n  stories/longer.md      1 KB, left out: past what a thread's prompt files can take together\n  notes/gone.md          empty, or not in the workspace\n  !git log --oneline -5  hasn't run yet; it runs with the next message\n");
+    expect(JSON.parse((await answering(() => PROMPT).run(["thread", "prompt", "story", "--json"])).stdout)).toEqual(PROMPT);
+  });
+
+  test("a thread without prompt files lists none, and one without a prompt says so", async () => {
+    const bare = await answering(() => ({ thread: "bare", parts: [{ label: "SOUL.md", text: "Frank.", changed: false }], pins: [] })).run(["thread", "prompt", "bare", "--refresh"]);
+    expect(bare.stdout).toBe("── SOUL.md ─────────────────────────────────────────────────────────────────────\n  Frank.\n");
+    expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [] })).toBe("  (no system prompt)\n");
+    expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [{ pin: "a.md", bytes: 1023, shown: "whole", changed: false }] })).toBe(`  (no system prompt)\n\n── prompt files ${"─".repeat(64)}\n  a.md  1023 B\n`);
+  });
+
+  test("a prompt file's state is coloured by whether the character sees it", () => {
+    const coloured = threadPrompt({ coloured: true, decorated: true, width: 80 }, PROMPT);
+    expect(coloured).toContain(`${ESC}[38;5;11m32.5 KB, cut`);
+    expect(coloured).toContain(`${ESC}[38;5;9m1 KB, left out`);
+    expect(coloured).toContain(`${ESC}[38;5;9mempty, or not in the workspace`);
+    expect(coloured).toContain(`${ESC}[38;5;8mhasn't run yet`);
+    expect(coloured).toContain(`  ${ESC}[38;5;8mnotes/plan.md${ESC}[0m          14 B  ${ESC}[38;5;8mchanged`);
+    expect(threadPrompt(PLAIN, { thread: "t", parts: [], pins: [{ pin: "big", bytes: 2047, shown: "whole", changed: false }, { pin: "two", bytes: 2048, shown: "whole", changed: false }] })).toContain("  big  1.9 KB\n  two  2 KB\n");
+  });
+});

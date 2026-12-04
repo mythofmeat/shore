@@ -1,8 +1,10 @@
 import { devices, link, signIn, signOut } from "./access.ts";
+import { CHARACTER } from "./characters.ts";
 import { registration, SHELLS, type Shell } from "./completion.ts";
 import { LOG } from "./log.ts";
 import { MSG } from "./msg.ts";
 import { text, type CommandSpec } from "./spec.ts";
+import { THREADS } from "./threads.ts";
 
 const LEADING = "Options — must come before the command";
 
@@ -19,6 +21,8 @@ export const ROOT: CommandSpec = {
   ],
   commands: [
     MSG,
+    CHARACTER,
+    THREADS,
     LOG,
     {
       name: "completions",

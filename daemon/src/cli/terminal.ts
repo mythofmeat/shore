@@ -1,3 +1,5 @@
+import { createInterface } from "node:readline";
+
 import { typed } from "./keys.ts";
 
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -11,6 +13,7 @@ export interface Terminal {
   out(text: string): void;
   err(text: string): void;
   readInput(): Promise<string>;
+  readLine(): Promise<string>;
   readSecret(prompt: string): Promise<string>;
 }
 
@@ -50,6 +53,10 @@ export function printServerError(terminal: Terminal, code: string, message: stri
 export function printConfigWarning(terminal: Terminal, warning: { readonly path: string; readonly character?: string | null | undefined; readonly message: string }): void {
   const who = warning.character === undefined || warning.character === null ? "" : ` (${warning.character})`;
   terminal.err(`${paint(colourFor(terminal.env, terminal.errIsTerminal), "warn", "config not applied")}${who} ${warning.path}: ${warning.message}\nthe daemon is still running the last config that loaded\n`);
+}
+
+export function printJson(terminal: Terminal, data: unknown): void {
+  terminal.out(`${JSON.stringify(data, null, 2)}\n`);
 }
 
 export class Reported extends Error {}
@@ -96,6 +103,19 @@ export function readSecret(input: KeyInput, write: (text: string) => void, promp
   });
 }
 
+export function readLine(input: NodeJS.ReadableStream): Promise<string> {
+  return new Promise((resolve) => {
+    const lines = createInterface({ input });
+    lines.once("line", (line) => {
+      resolve(line);
+      lines.close();
+    });
+    lines.once("close", () => {
+      resolve("");
+    });
+  });
+}
+
 export function watchOutput(stream: Pick<NodeJS.EventEmitter, "on">, terminal: Terminal): () => boolean {
   let failed = false;
   stream.on("error", (error: NodeJS.ErrnoException) => {
@@ -122,6 +142,7 @@ export function processTerminal(): Terminal {
     },
     err,
     readInput: () => Bun.stdin.text(),
+    readLine: () => readLine(process.stdin),
     readSecret: (prompt) => readSecret(process.stdin, err, prompt),
   };
 }

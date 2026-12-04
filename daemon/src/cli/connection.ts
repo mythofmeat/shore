@@ -3,6 +3,7 @@ import { STATUS_CODES } from "node:http";
 import type { OperationInput, OperationName, OperationResult } from "../operations/types.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 import type { WebHello } from "../protocol/web.ts";
+import { required } from "../util/required.ts";
 import { baseUrl, DEFAULT_WEB_PORT, originOf } from "./address.ts";
 import { DaemonError } from "./failure.ts";
 import { credentialFor, signInsPath } from "./sign_ins.ts";
@@ -183,6 +184,11 @@ export class Connection {
     const { validOperationResult } = await import("../browser/operation_validators.generated.js");
     if (!validOperationResult(name, data)) throw new UnreadableResult(name, this.daemonVersion);
     return data;
+  }
+
+  async download(transfer: string): Promise<ReadableStream<Uint8Array>> {
+    const response = await checked(await reach(this.#fetch, `${this.base}/api/transfers/${transfer}`, { headers: this.#headers() }), this.origin);
+    return required(response.body);
   }
 
   async postWeb(path: string, body: unknown): Promise<unknown> {

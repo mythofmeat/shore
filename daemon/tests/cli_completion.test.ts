@@ -45,7 +45,7 @@ describe("registering with a shell", () => {
 
 describe("what is offered", () => {
   test("an empty word offers the commands, an argument's choices, and nothing hidden", async () => {
-    expect(await offered([], "")).toEqual(["msg", "log", "completions", "sign-in", "devices"]);
+    expect(await offered([], "")).toEqual(["msg", "character", "thread", "log", "completions", "sign-in", "devices"]);
     expect(await offered([], "d")).toEqual(["devices"]);
     expect(await offered(["completions"], "")).toEqual(["bash", "fish", "zsh"]);
     expect(await offered(["completions"], "z")).toEqual(["zsh"]);
@@ -249,6 +249,27 @@ describe("one lookup per completion", () => {
     const hello = { server_name: "shore", server_version: "1", characters: [], selected_character: "ada", selected_thread: "main" };
     const name = new URL(url).pathname.replace("/api/op/", "");
     return url.includes("/api/hello") ? Response.json(hello) : new Response(`${JSON.stringify({ type: "command_output", name, data: answers[name] })}\n`);
+  });
+
+  test("models are offered favourites first, described by their provider, and folders and workspace files by name", async () => {
+    const summary = (name: string, favorite: boolean): Record<string, unknown> => ({ name, qualified_name: `x:${name}`, sdk: "x", model_id: name, source: "static", hidden: false, favorite });
+    const models = { models: { anthropic: [summary("sonnet", false), summary("opus", true)], openrouter: [summary("qwen", false), summary("kimi", true)] }, active: null, roles: [], include_hidden: false, favorites_only: false, favorite_count: 2, hidden_count: 0 };
+    const threads = { character: "ada", home: "main", current: "main", threads: [], folders: [{ name: "fiction" }, { name: "notes", by_activity: true }] };
+    const { fetcher, asked } = conversing({ list_models: models, workspace_files: { files: ["notes/plan.md", "SOUL.md"] }, list_threads: threads });
+    const lookup = daemonLookup(captured(home()), fetcher);
+    expect(await lookup("models", { given: new Map() })).toEqual([{ value: "opus", help: "anthropic" }, { value: "kimi", help: "openrouter" }, { value: "sonnet", help: "anthropic" }, { value: "qwen", help: "openrouter" }]);
+    expect(await lookup("workspace-files", { given: new Map() })).toEqual([{ value: "notes/plan.md" }, { value: "SOUL.md" }]);
+    expect(await lookup("folders", { given: new Map() })).toEqual([{ value: "fiction" }, { value: "notes" }]);
+    expect(asked).toEqual(["/api/hello", "/api/op/list_models", "/api/op/workspace_files", "/api/op/list_threads"]);
+    const unfoldered = conversing({ list_threads: { ...threads, folders: undefined } });
+    expect(await daemonLookup(captured(home()), unfoldered.fetcher)("folders", { given: new Map() })).toEqual([]);
+  });
+
+  test("a command's alias completes as the command does", async () => {
+    const lookup: Lookup = async (completes) => (completes === "workspace-files" ? [{ value: "SOUL.md" }] : [{ value: "main" }]);
+    expect(await offered(["thread", "pins", "main"], "", ROOT, lookup)).toEqual(await offered(["thread", "files", "main"], "", ROOT, lookup));
+    expect(await offered(["thread", "pins", "main"], "", ROOT, lookup)).toContain("SOUL.md");
+    expect(await offered(["thread", "pins"], "", ROOT, lookup)).toContain("main");
   });
 
   test("messages are offered newest first by id, described by their role and first line", async () => {

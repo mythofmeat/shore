@@ -4,7 +4,7 @@ import zsh from "./completions/zsh.txt" with { type: "text" };
 
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
-import type { ConversationPage } from "../protocol/operations.ts";
+import type { ConversationPage, ModelListing, ModelSummary } from "../protocol/operations.ts";
 import { textLines } from "./drawing.ts";
 import { leafOf, optionsIn, subcommand, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
 import { readActiveCharacter, readActiveThread } from "./state.ts";
@@ -120,12 +120,19 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
         const listing = await connection.operation("segments", {}, terminal);
         return "segments" in listing ? listing.segments.toSorted((a, b) => b.index - a.index).map((segment) => ({ value: String(segment.index), help: segment.label ?? turns(segment.turn_count) })) : [];
       }
+      if (completes === "models") return modelsByProvider(await connection.operation("list_models", {}, terminal)).map((model) => ({ value: model.name, help: model.provider }));
+      if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
+      if (completes === "folders") return (listing.folders ?? []).map((folder) => ({ value: folder.name }));
       return listing.threads.map((thread) => ({ value: thread.id, help: thread.label ?? undefined }));
     } catch {
       return [];
     }
   };
+}
+
+export function modelsByProvider(listing: Pick<ModelListing, "models">): (ModelSummary & { readonly provider: string })[] {
+  return Object.entries(listing.models).flatMap(([provider, models]) => models.map((model) => ({ ...model, provider }))).toSorted((a, b) => Number(!a.favorite) - Number(!b.favorite));
 }
 
 type Listed = ConversationPage["messages"][number];

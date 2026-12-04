@@ -1,6 +1,6 @@
 import type { Terminal } from "./terminal.ts";
 
-export type Completes = "characters" | "threads" | "messages" | "like-tags" | "dislike-tags" | "segments";
+export type Completes = "characters" | "threads" | "folders" | "models" | "workspace-files" | "messages" | "like-tags" | "dislike-tags" | "segments";
 
 export type Check = (value: string) => string | undefined;
 
@@ -52,6 +52,7 @@ export interface Leading {
 
 export interface CommandSpec {
   readonly name: string;
+  readonly aliases?: readonly string[];
   readonly about: string;
   readonly more?: string;
   readonly options?: readonly OptionSpec[];
@@ -84,7 +85,7 @@ export function list(invocation: Given, name: string): readonly string[] {
 }
 
 export function subcommand(command: CommandSpec, name: string): CommandSpec | undefined {
-  return command.commands?.find((candidate) => candidate.name === name);
+  return command.commands?.find((candidate) => candidate.name === name || candidate.aliases?.includes(name) === true);
 }
 
 export function leafOf(path: Path): CommandSpec {
