@@ -7,6 +7,7 @@ import { MSG } from "./msg.ts";
 import { text, type CommandSpec } from "./spec.ts";
 import { MODEL } from "./models.ts";
 import { PROVIDER } from "./providers.ts";
+import { COMPACT, SEGMENTS } from "./segments.ts";
 import { STATUS_COMMANDS } from "./status.ts";
 import { USAGE } from "./usage.ts";
 import { THREADS } from "./threads.ts";
@@ -26,6 +27,8 @@ export const ROOT: CommandSpec = {
   ],
   commands: [
     MSG,
+    COMPACT,
+    SEGMENTS,
     CHARACTER,
     THREADS,
     MODEL,

@@ -37,6 +37,10 @@ Conversation:
   msg          Send or change messages
   log          Show the conversation
 
+Maintenance:
+  compact      Compact the conversation now, moving its older turns into a segment
+  segments     List the segments of compacted turns, or label, note or exclude one
+
 Configuration:
   character    List characters, or switch to another one
   thread       List conversation threads, or switch to another one
