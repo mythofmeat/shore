@@ -107,6 +107,7 @@ describe("patchedText", () => {
   test("an addition with nothing removed goes at the end, before a trailing blank line", () => {
     expect(updated("a\nb\n", "@@\n+c")).toBe("a\nb\nc\n");
     expect(updated("a\n\n", "@@\n+new")).toBe("a\nnew\n");
+    expect(updated("a\n\n", "@@\n+X\n+")).toBe("a\nX\n\n");
   });
 
   test("changes are made in file order whatever order the chunks come in", () => {
