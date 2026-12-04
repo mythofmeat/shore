@@ -393,7 +393,7 @@ test("deleting a wake asks first, can be called off, and says which other thread
   expect([asks(held), confirm()?.disabled, confirm()?.textContent]).toEqual([[["delete_wake", { ref: "m1" }]], true, "Deleting…"]);
   await held[0]?.finish({ threads: [
     { thread: "story", deleted: ["m1", "m2"], workspace: { restored: ["notes.md"], skipped: [] } },
-    { thread: "wakes", deleted: ["m8", "m9"], workspace: { restored: ["tale.md", "todo.md"], skipped: [] } },
+    { thread: "wakes", deleted: ["m8"], workspace: { restored: ["tale.md", "todo.md"], skipped: [] } },
     { thread: "side", deleted: [] },
   ] });
   expect(await said()).toEqual([["Wake deleted here and in “wakes”", "info"], ["Restored 1 workspace file", "info"], ["Restored 2 workspace files", "info"]]);

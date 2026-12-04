@@ -29,6 +29,8 @@ import { ThreadUnreadTracker } from "../src/handler/thread_unread.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
+import { serializeMessages } from "../src/engine/message_store.ts";
+import { threadFile, writeDurable } from "../src/storage/files.ts";
 import { archiveKey } from "../src/config/dirs.ts";
 import { runCompactionPass } from "../src/memory/compaction/run.ts";
 import type { ServerMessage } from "../src/protocol/ServerMessage.ts";
@@ -3632,6 +3634,26 @@ test("deleting a wake from the wakes thread takes everything it wrote out of the
     expect(next).toContain("she keeps a cat too");
     expect(next).not.toContain("Pip");
   }, (app) => { app.tools.enabled = [...app.tools.enabled, "bash"]; });
+});
+
+test("a wake from before wakes were marked is deleted from the wakes thread out of the thread its opening names, from its opening up to the user's next message", async () => {
+  await withCharacter(async ({ runtime, data, say, wakeNow, thread, command }) => {
+    await say("hello");
+    const before = structuredClone(await thread("main"));
+    at(10);
+    await wakeNow();
+    for (const id of ["main", "wakes"]) {
+      writeDurable(threadFile(data, "ada", id, "active.jsonl"), serializeMessages((await thread(id)).map(({ wake: _marked, ...unmarked }) => unmarked)));
+      await (await runtime.registry.getOrCreate("ada", id)).reload();
+    }
+    expect([...await thread("main"), ...await thread("wakes")].filter((message) => message.wake !== undefined)).toEqual([]);
+    const opening = required((await thread("wakes")).filter(isWakeOpener).at(-1));
+    expect(await command("delete_wake", { ref: opening.msg_id }, "wakes")).toMatchObject({ type: "command_output", data: { threads: [
+      { thread: "main", deleted: [expect.any(String), expect.any(String), expect.any(String)] },
+      { thread: "wakes", deleted: [opening.msg_id, expect.any(String), expect.any(String), expect.any(String)] },
+    ] } });
+    expect([(await thread("main")).map((message) => message.msg_id), await thread("wakes")]).toEqual([before.map((message) => message.msg_id), []]);
+  });
 });
 
 test("a message another thread sent to where a wake ran, after it and before the user wrote there again, stays when the wake is deleted, and so do the files the wake changed, since a reply after it may rest on them", async () => {

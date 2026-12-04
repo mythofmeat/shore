@@ -76,20 +76,19 @@ function putBack(characterDir: string, thread: string, record: WakeRecord): void
   keepWakeRecord(characterDir, thread, record);
 }
 
+function rolledBack(record: WakeRecord, startedAt: number, openedSince: readonly number[]): WakeRecord {
+  const earlier = openedSince.filter((at) => at < startedAt).at(-1);
+  const through = record.through === undefined || record.through < startedAt ? record.through : earlier;
+  const stopped = record.stopped === undefined || record.stopped.at < startedAt ? record.stopped : undefined;
+  return { ...(through === undefined ? {} : { through }), ...(stopped === undefined ? {} : { stopped }) };
+}
+
 export function forgetWake(characterDir: string, thread: string, startedAt: number, openedSince: readonly number[]): void {
   if (openedSince.some((at) => at > startedAt)) return;
   const kept = replacedRecords(characterDir, thread);
   const replaced = kept.find((each) => each.started === startedAt);
-  if (replaced !== undefined) {
-    keepReplaced(characterDir, thread, kept.filter((each) => each.started < startedAt));
-    putBack(characterDir, thread, replaced.record);
-    return;
-  }
-  const record = wakeRecord(characterDir, thread);
-  const earlier = openedSince.filter((at) => at < startedAt).at(-1);
-  const through = record.through === undefined || record.through < startedAt ? record.through : earlier;
-  const stopped = record.stopped === undefined || record.stopped.at < startedAt ? record.stopped : undefined;
-  putBack(characterDir, thread, { ...(through === undefined ? {} : { through }), ...(stopped === undefined ? {} : { stopped }) });
+  if (replaced !== undefined) keepReplaced(characterDir, thread, kept.filter((each) => each.started < startedAt));
+  putBack(characterDir, thread, replaced?.record ?? rolledBack(wakeRecord(characterDir, thread), startedAt, openedSince));
 }
 
 export class WakeWords {
