@@ -1,6 +1,7 @@
 import { ROOT } from "./commands.ts";
 import { candidates, daemonLookup, SHELLS, shellOutput, wordsAtCursor, type Shell } from "./completion.ts";
 import { renderHelp, usage } from "./help.ts";
+import { flagProblem } from "./mistakes.ts";
 import { parse } from "./parse.ts";
 import { leafOf, text, type CommandSpec, type Invocation } from "./spec.ts";
 import { printError, Reported, type Terminal } from "./terminal.ts";
@@ -25,6 +26,12 @@ async function answerShell(shell: string, argv: readonly string[], terminal: Ter
 export async function runCli(argv: readonly string[], terminal: Terminal, root: CommandSpec = ROOT): Promise<number> {
   const shell = terminal.env["SHORE_COMPLETE"];
   if (shell !== undefined && shell !== "" && shell !== "0") return await answerShell(shell, argv, terminal, root);
+  const problem = flagProblem(root, argv);
+  if (problem !== undefined) {
+    printError(terminal, problem.message);
+    terminal.err(`\n${problem.lines.join("\n")}\n`);
+    return 1;
+  }
   const parsed = parse(root, argv, terminal.env);
   if (parsed.kind === "mistake") {
     printError(terminal, parsed.message);

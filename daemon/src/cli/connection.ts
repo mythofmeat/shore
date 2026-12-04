@@ -3,6 +3,7 @@ import { STATUS_CODES } from "node:http";
 import type { OperationInput, OperationName, OperationResult } from "../operations/types.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 import type { WebHello } from "../protocol/web.ts";
+import { required } from "../util/required.ts";
 import { baseUrl, DEFAULT_WEB_PORT, originOf } from "./address.ts";
 import { DaemonError } from "./failure.ts";
 import { credentialFor, signInsPath } from "./sign_ins.ts";
@@ -116,6 +117,10 @@ export function helloFrom(value: unknown): Promise<WebHello> {
   });
 }
 
+export function helloDeadline(): AbortSignal {
+  return AbortSignal.timeout(HELLO_DEADLINE_MS);
+}
+
 export class Connection {
   readonly base: string;
   readonly origin: string;
@@ -134,7 +139,7 @@ export class Connection {
 
   static async open(addr: string, terminal: Terminal, character?: string, thread?: string, fetcher: Fetch = fetch): Promise<{ connection: Connection; hello: WebHello }> {
     const connection = new Connection(addr, credentialFor(signInsPath(terminal.env), originOf(addr)), fetcher);
-    const hello = await connection.hello(character, thread, AbortSignal.timeout(HELLO_DEADLINE_MS));
+    const hello = await connection.hello(character, thread, helloDeadline());
     connection.character = hello.selected_character ?? undefined;
     connection.thread = hello.selected_thread ?? undefined;
     return { connection, hello };
@@ -183,6 +188,11 @@ export class Connection {
     const { validOperationResult } = await import("../browser/operation_validators.generated.js");
     if (!validOperationResult(name, data)) throw new UnreadableResult(name, this.daemonVersion);
     return data;
+  }
+
+  async download(transfer: string): Promise<ReadableStream<Uint8Array>> {
+    const response = await checked(await reach(this.#fetch, `${this.base}/api/transfers/${transfer}`, { headers: this.#headers() }), this.origin);
+    return required(response.body);
   }
 
   async postWeb(path: string, body: unknown): Promise<unknown> {

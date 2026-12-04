@@ -9,7 +9,7 @@ import { chosenEditor, editedText, editText } from "./editor.ts";
 import { streamReply } from "./reply.ts";
 import { connect } from "./session.ts";
 import { flag, list, messageRef, text, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
-import type { Terminal } from "./terminal.ts";
+import { printJson } from "./terminal.ts";
 
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 const REPLY_REF = "Reply reference (last, -1, 3, or a message id, compacted ones included); defaults to the latest reply";
@@ -20,10 +20,6 @@ const RECENT_REFS = ["last", "-1", "-2", "-3"];
 
 function refArg(name: string, help: string, shape: Pick<ArgSpec, "optional" | "many">): ArgSpec {
   return { name, help, ...shape, hyphens: true, check: messageRef, suggests: RECENT_REFS, completes: "messages" };
-}
-
-function printJson(terminal: Terminal, data: unknown): void {
-  terminal.out(`${JSON.stringify(data, null, 2)}\n`);
 }
 
 function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
