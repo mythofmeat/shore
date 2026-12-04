@@ -4,6 +4,7 @@ import { statSync } from "node:fs";
 import { HistoryStore } from "../engine/history_store.ts";
 import { Ledger } from "../ledger/store.ts";
 import { shoreLog } from "../log.ts";
+import { moveAgentStateOutOfFiles } from "./agent_state_migration.ts";
 import { moveCapturesOutOfDatabase } from "./captures_db_migration.ts";
 import { forgetConversationBackups } from "./conversation_backups.ts";
 import { moveDocumentsOutOfDatabase } from "./documents_migration.ts";
@@ -22,6 +23,7 @@ export function initializeDatabase(data: string): void {
   moveStoredThreadFilesToPins(data);
   forgetConversationBackups(data);
   moveDocumentsOutOfDatabase(data);
+  moveAgentStateOutOfFiles(data);
   withStorage(data, (db) => db.run("PRAGMA incremental_vacuum;"));
 }
 

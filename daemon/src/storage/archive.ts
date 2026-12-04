@@ -1,13 +1,17 @@
-import { Database } from "bun:sqlite";
+import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { existsSync, rmSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { CHARACTER_ARCHIVES_SQL, HistoryStore } from "../engine/history_store.ts";
 import { Ledger } from "../ledger/store.ts";
 import { copyArchiveTables, HISTORY_TABLES } from "./archive_rows.ts";
+import { adoptAgentState } from "./agent_state_migration.ts";
 import { openStorage, pack, unpack, STORAGE_SCHEMA } from "./store.ts";
 import { refileHeartbeatEvents, renameHeartbeatCallTypes } from "./wake_names_migration.ts";
 import { moveThreadFilesToPins } from "./thread_pins_migration.ts";
+
+const AGENT_TABLES = ["agent_sessions", "agent_retired_sessions", "agent_transcripts"];
+const SCOPED_TABLES = ["call_attempts", "calls", "state_files", "events", ...AGENT_TABLES];
 
 export function exportUnifiedDatabase(path: string, character: string, output: string, maxBytes?: number): void {
   if (!existsSync(path)) openStorage(dirname(path)).close();
@@ -28,7 +32,7 @@ export function exportUnifiedDatabase(path: string, character: string, output: s
       for (const table of HISTORY_TABLES.filter((name) => !["history_blobs", "history_alternatives"].includes(name))) {
         copy.query(`DELETE FROM ${table} WHERE NOT ${CHARACTER_ARCHIVES_SQL}`).run(character);
       }
-      for (const table of ["calls", "call_attempts", "state_files", "events"]) {
+      for (const table of SCOPED_TABLES) {
         copy.query(`DELETE FROM ${table} WHERE character IS NOT ?1`).run(character);
       }
       copy.run(`DELETE FROM pricing; DELETE FROM pricing_catalog_checks; DELETE FROM usage_budget_warnings;
@@ -51,8 +55,8 @@ export function importUnifiedDatabase(path: string, sourcePath: string, characte
   const source = new Database(sourcePath, { readonly: true });
   const destination = new Database(path);
   try {
-    const scoped = ["calls", "call_attempts", "state_files", "events"];
-    for (const table of scoped) {
+    const present = (table: string) => source.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1").get(table) !== null;
+    for (const table of SCOPED_TABLES.filter(present)) {
       if (source.query(`SELECT 1 FROM ${table} WHERE character IS NOT ?1 LIMIT 1`).get(character) !== null) {
         throw new Error("the export's database holds another character");
       }
@@ -66,7 +70,7 @@ export function importUnifiedDatabase(path: string, sourcePath: string, characte
     for (const table of ["history_segments", "history_messages"]) {
       if (destination.query(`SELECT 1 FROM ${table} WHERE ${CHARACTER_ARCHIVES_SQL} LIMIT 1`).get(character) !== null) throw new Error(`history already exists for ${character}`);
     }
-    for (const table of scoped) {
+    for (const table of SCOPED_TABLES) {
       if (destination.query(`SELECT 1 FROM ${table} WHERE character = ?1 LIMIT 1`).get(character) !== null) throw new Error(`stored data already exists for ${character}`);
     }
     destination.transaction(() => {
@@ -88,6 +92,13 @@ export function importUnifiedDatabase(path: string, sourcePath: string, characte
         destination.query("INSERT INTO events(character, kind, event_key, timestamp, content) VALUES (?1, ?2, ?3, ?4, ?5)")
           .run(row.character, row.kind, row.event_key, row.timestamp, row.content);
       }
+      for (const table of AGENT_TABLES.filter(present)) {
+        for (const row of source.query(`SELECT * FROM ${table}`).iterate() as Iterable<Record<string, SQLQueryBindings>>) {
+          const columns = Object.keys(row);
+          destination.query(`INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`).run(...columns.map((column) => row[column] ?? null));
+        }
+      }
+      adoptAgentState(destination);
       if (sourceData !== undefined && destinationData !== undefined) {
         relocateMediaReferences(destination, character, sourceData, destinationData);
       }
@@ -103,20 +114,23 @@ function relocateMediaReferences(db: Database, character: string, from: string, 
     JSON.stringify(`${from}/media/${character}`).slice(1, -1),
     JSON.stringify(`${to}/media/${character}`).slice(1, -1),
   );
-  for (const row of db.query("SELECT path FROM state_files WHERE character = ?1 AND path LIKE 'sdk_sessions/%'").all(character) as { path: string }[]) {
-    const at = row.path.lastIndexOf("/") + 1;
-    const parts = Buffer.from(row.path.slice(at), "base64url").toString().split("\u0000");
+  for (const row of db.query("SELECT session_key FROM agent_sessions WHERE character = ?1").all(character) as { session_key: string }[]) {
+    const parts = row.session_key.split("\u0000");
     if (parts[1] === `${from}/shore.db`) {
       parts[1] = `${to}/shore.db`;
-      db.query("UPDATE state_files SET path = ?1 WHERE path = ?2").run(row.path.slice(0, at) + Buffer.from(parts.join("\u0000")).toString("base64url"), row.path);
+      db.query("UPDATE agent_sessions SET session_key = ?1 WHERE session_key = ?2").run(parts.join("\u0000"), row.session_key);
     }
   }
-  for (const table of ["state_files", "events"]) {
-    const key = table === "state_files" ? "path" : "id";
-    for (const row of db.query(`SELECT ${key} AS key, content FROM ${table} WHERE character = ?1`).all(character) as { key: string | number; content: Uint8Array }[]) {
+  for (const row of db.query("SELECT session_id, subpath, seq, entry FROM agent_transcripts WHERE character = ?1").all(character) as { session_id: string; subpath: string; seq: number; entry: Uint8Array }[]) {
+    const old = unpack(row.entry);
+    const entry = rewrite(old);
+    if (old !== entry) db.query("UPDATE agent_transcripts SET entry = ?1 WHERE character = ?2 AND session_id = ?3 AND subpath = ?4 AND seq = ?5").run(pack(entry), character, row.session_id, row.subpath, row.seq);
+  }
+  for (const [table, key, column] of [["state_files", "path", "content"], ["events", "id", "content"], ["agent_sessions", "session_key", "record"]] as const) {
+    for (const row of db.query(`SELECT ${key} AS key, ${column} AS content FROM ${table} WHERE character = ?1`).all(character) as { key: string | number; content: Uint8Array }[]) {
       const old = unpack(row.content);
       const content = rewrite(old);
-      if (old !== content) db.query(`UPDATE ${table} SET content = ?1 WHERE ${key} = ?2`).run(pack(content), row.key);
+      if (old !== content) db.query(`UPDATE ${table} SET ${column} = ?1 WHERE ${key} = ?2`).run(pack(content), row.key);
     }
   }
   for (const row of db.query("SELECT path, seq, content FROM state_lines WHERE path IN (SELECT path FROM state_files WHERE character = ?1)").iterate(character) as Iterable<{ path: string; seq: number; content: Uint8Array }>) {
@@ -147,8 +161,7 @@ export function removeStoredCharacter(path: string, character: string): void {
         (SELECT blocks_hash FROM history_messages UNION SELECT blocks_hash FROM history_alternatives)`);
       db.query("DELETE FROM call_attempts WHERE character = ?1").run(character);
       db.query("DELETE FROM calls WHERE character = ?1").run(character);
-      db.query("DELETE FROM state_files WHERE character = ?1").run(character);
-      db.query("DELETE FROM events WHERE character = ?1").run(character);
+      for (const table of SCOPED_TABLES) db.query(`DELETE FROM ${table} WHERE character = ?1`).run(character);
     })();
   } finally { db.close(); }
 }

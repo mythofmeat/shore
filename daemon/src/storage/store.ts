@@ -84,6 +84,27 @@ CREATE TABLE IF NOT EXISTS reply_marks (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS reply_marks_slot ON reply_marks(character, thread, attempt, coalesce(phrase, ''));
 
+CREATE TABLE IF NOT EXISTS agent_sessions (
+  session_key TEXT PRIMARY KEY,
+  character TEXT NOT NULL,
+  record BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_retired_sessions (
+  session_id TEXT PRIMARY KEY,
+  character TEXT NOT NULL,
+  retired_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_transcripts (
+  character TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  subpath TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  uuid TEXT,
+  entry BLOB NOT NULL,
+  PRIMARY KEY(character, session_id, subpath, seq),
+  UNIQUE(character, session_id, subpath, uuid)
+) WITHOUT ROWID;
+
 DROP TABLE IF EXISTS storage_imports;
 DROP TABLE IF EXISTS storage_import_rows;
 `;

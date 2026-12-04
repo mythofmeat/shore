@@ -8,11 +8,10 @@ import { shoreLog } from "../src/log.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { imageBlobDir } from "../src/storage/image_blobs.ts";
 import { moveImagesOutOfDatabase } from "../src/storage/image_db_migration.ts";
-import { appendCollection, closeStorageConnections, databasePath, ensureCollection, unpack, withStorage } from "../src/storage/store.ts";
+import { closeStorageConnections, databasePath, pack, unpack, withStorage } from "../src/storage/store.ts";
 import { ONE_PIXEL_GIF } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
 
-const TRANSCRIPT = "sdk_transcripts/shore.db/ada/session";
 const REFERENCED = { type: "image", source: { type: "shore_image", sha256: createHash("sha256").update(Buffer.from(ONE_PIXEL_GIF, "base64")).digest("hex"), media_type: "image/gif", bytes: 43 } };
 
 afterEach(() => {
@@ -32,14 +31,15 @@ function picture(data: string): unknown {
 
 function transcript(data: string, entries: string[]): void {
   withStorage(data, (db) => db.transaction(() => {
-    ensureCollection(db, TRANSCRIPT, "ada", "array");
-    appendCollection(db, TRANSCRIPT, entries.map((text) => ({ text })));
+    const next = (db.query("SELECT coalesce(max(seq), -1) + 1 AS seq FROM agent_transcripts WHERE character = 'ada' AND session_id = 'session'").get() as { seq: number }).seq;
+    const insert = db.query("INSERT INTO agent_transcripts(character, session_id, subpath, seq, uuid, entry) VALUES ('ada', 'session', '', ?1, NULL, ?2)");
+    entries.forEach((text, index) => insert.run(next + index, pack(text)));
   })());
   withStorage(data, (db) => db.run("PRAGMA wal_checkpoint(TRUNCATE)"));
 }
 
 function transcriptLines(data: string): string[] {
-  return withStorage(data, (db) => (db.query("SELECT content FROM state_lines WHERE path = ?1 ORDER BY seq").all(TRANSCRIPT) as { content: Uint8Array }[]).map((row) => unpack(row.content)));
+  return withStorage(data, (db) => (db.query("SELECT entry FROM agent_transcripts WHERE character = 'ada' AND session_id = 'session' ORDER BY seq").all() as { entry: Uint8Array }[]).map((row) => unpack(row.entry)));
 }
 
 function transcriptEntries(data: string): unknown[] {

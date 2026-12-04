@@ -112,7 +112,7 @@ test("the Claude sessions that old wakes ran in are let go of, so their transcri
   expect(Object.values(readBook(bookPathIn(data))).map((kept) => kept.sessionId).toSorted((a, b) => a.localeCompare(b))).toEqual(["dream", "dream-there", "home", "thread", "thread-named-heartbeat"]);
   const db = new Database(path, { readonly: true });
   try {
-    const retired = db.query("SELECT path FROM state_files WHERE path GLOB 'sdk_retired/*'").values().flat().map((name) => Buffer.from(String(name).slice("sdk_retired/".length), "base64url").toString());
+    const retired = db.query("SELECT session_id FROM agent_retired_sessions").values().flat().map(String);
     expect(retired).toEqual(["old-wake"]);
   } finally {
     db.close();

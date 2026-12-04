@@ -3,12 +3,16 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { shoreLog } from "../../log.ts";
-import { openStorage, pack, unpack } from "../../storage/store.ts";
+import { openStorage, unpack } from "../../storage/store.ts";
 import { letOthersRun } from "../../util/let_others_run.ts";
 import type { SessionBook, SessionRecord } from "./agent_sessions.ts";
 
-const RETIRED_PREFIX = "sdk_retired/";
 const RETIRED_SESSION_RETENTION_MS = 24 * 3_600_000;
+
+export function storedBook(db: Database): SessionBook {
+  const rows = db.query("SELECT session_key, record FROM agent_sessions").all() as { session_key: string; record: Uint8Array }[];
+  return Object.fromEntries(rows.map((row) => [row.session_key, JSON.parse(unpack(row.record)) as SessionRecord]));
+}
 
 function sessionReferences(book: SessionBook): Map<string, string> {
   const refs = new Map<string, string>();
@@ -25,9 +29,7 @@ function sessionReferences(book: SessionBook): Map<string, string> {
 }
 
 export function retireSession(db: Database, sessionId: string, character: string, nowMs: number): void {
-  db.query("INSERT OR IGNORE INTO state_files(path, character, content) VALUES (?1, ?2, ?3)")
-    .run(RETIRED_PREFIX + Buffer.from(sessionId).toString("base64url"), character,
-      pack(JSON.stringify({ sessionId, retiredAt: nowMs })));
+  db.query("INSERT OR IGNORE INTO agent_retired_sessions(session_id, character, retired_at) VALUES (?1, ?2, ?3)").run(sessionId, character, nowMs);
 }
 
 export function reconcileSessions(db: Database, before: SessionBook, after: SessionBook, nowMs: number): void {
@@ -49,10 +51,7 @@ function removeLocalSession(sessionId: string, configDir: string): void {
 }
 
 function sessionsInUse(db: Database): Map<string, string> {
-  const book: SessionBook = {};
-  const records = db.query("SELECT path, content FROM state_files WHERE path GLOB 'sdk_sessions/*'").all() as { path: string; content: Uint8Array }[];
-  for (const row of records) book[row.path] = JSON.parse(unpack(row.content)) as SessionRecord;
-  return sessionReferences(book);
+  return sessionReferences(storedBook(db));
 }
 
 export async function pruneSdkSessions(data: string, nowMs: number, configDirs: readonly string[] = [process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")], stop?: AbortSignal): Promise<number> {
@@ -61,36 +60,26 @@ export async function pruneSdkSessions(data: string, nowMs: number, configDirs: 
   const db = openStorage(data);
   try {
     let active = sessionsInUse(db);
-    for (const id of active.keys()) db.query("DELETE FROM state_files WHERE path = ?1").run(RETIRED_PREFIX + Buffer.from(id).toString("base64url"));
-    const transcripts = db.query("SELECT path, character FROM state_files WHERE path GLOB 'sdk_transcripts/*'").all() as { path: string; character: string }[];
-    const paths = new Map<string, string[]>();
-    for (const row of transcripts) {
-      const encodedId = row.path.split("/")[3];
-      if (encodedId === undefined) continue;
-      const id = Buffer.from(encodedId, "base64url").toString();
-      const group = paths.get(id) ?? [];
-      group.push(row.path);
-      paths.set(id, group);
-      if (!active.has(id)) retireSession(db, id, row.character, nowMs);
-    }
+    for (const id of active.keys()) db.query("DELETE FROM agent_retired_sessions WHERE session_id = ?1").run(id);
+    const transcripts = db.query("SELECT DISTINCT session_id, character FROM agent_transcripts").all() as { session_id: string; character: string }[];
+    for (const row of transcripts) if (!active.has(row.session_id)) retireSession(db, row.session_id, row.character, nowMs);
     const cutoffMs = nowMs - RETIRED_SESSION_RETENTION_MS;
     let removed = 0;
-    const retired = db.query("SELECT path, content FROM state_files WHERE path GLOB 'sdk_retired/*'").all() as { path: string; content: Uint8Array }[];
+    const retired = db.query("SELECT session_id, retired_at FROM agent_retired_sessions").all() as { session_id: string; retired_at: number }[];
     for (const row of retired) {
       await letOthersRun();
       if (stopped()) break;
       active = sessionsInUse(db);
+      if (active.has(row.session_id) || row.retired_at >= cutoffMs) continue;
       try {
-        const record = JSON.parse(unpack(row.content)) as { sessionId: string; retiredAt: number };
-        if (typeof record.sessionId !== "string" || !Number.isFinite(record.retiredAt) || active.has(record.sessionId) || record.retiredAt >= cutoffMs) continue;
-        for (const configDir of configDirs) removeLocalSession(record.sessionId, configDir);
+        for (const configDir of configDirs) removeLocalSession(row.session_id, configDir);
         db.transaction(() => {
-          for (const path of paths.get(record.sessionId) ?? []) db.query("DELETE FROM state_files WHERE path = ?1").run(path);
-          db.query("DELETE FROM state_files WHERE path = ?1").run(row.path);
+          db.query("DELETE FROM agent_transcripts WHERE session_id = ?1").run(row.session_id);
+          db.query("DELETE FROM agent_retired_sessions WHERE session_id = ?1").run(row.session_id);
         })();
         removed += 1;
       } catch (error) {
-        shoreLog.warn(`shore: could not expire SDK session ${row.path}: ${String(error)}`);
+        shoreLog.warn(`shore: could not expire SDK session ${row.session_id}: ${String(error)}`);
       }
     }
     return removed;

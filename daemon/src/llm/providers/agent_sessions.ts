@@ -1,9 +1,9 @@
-import { pack, unpack, withStorage } from "../../storage/store.ts";
-import { basename, dirname } from "node:path";
+import { dirname } from "node:path";
 
 import { MAIN_THREAD, resolveShoreDirs, rustJoin } from "../../config/dirs.ts";
 import { shoreLog } from "../../log.ts";
-import { reconcileSessions, retireSession } from "./agent_session_retention.ts";
+import { pack, withStorage } from "../../storage/store.ts";
+import { reconcileSessions, retireSession, storedBook } from "./agent_session_retention.ts";
 
 export const SESSION_KEY_SEPARATOR = "\u0000";
 
@@ -55,29 +55,16 @@ export function bookPath(): string {
   return bookPathIn(resolveShoreDirs().data);
 }
 
-function bookPrefix(path: string): string {
-  return `sdk_sessions/${basename(path)}/`;
-}
-
 export function readBook(path: string): SessionBook {
-  const prefix = bookPrefix(path);
-  return withStorage(dirname(path), (db) => {
-    const rows = db.query("SELECT path, content FROM state_files WHERE substr(path, 1, length(?1)) = ?1").all(prefix) as { path: string; content: Uint8Array }[];
-    return Object.fromEntries(rows.map((row) => [Buffer.from(row.path.slice(prefix.length), "base64url").toString(), JSON.parse(unpack(row.content)) as SessionRecord]));
-  });
+  return withStorage(dirname(path), storedBook);
 }
 
 export function writeBook(path: string, book: SessionBook, nowMs = Date.now()): void {
-  const prefix = bookPrefix(path);
   withStorage(dirname(path), (db) => db.transaction(() => {
-    const previous = db.query("SELECT path, content FROM state_files WHERE substr(path, 1, length(?1)) = ?1").all(prefix) as { path: string; content: Uint8Array }[];
-    const before = Object.fromEntries(previous.map(row => [Buffer.from(row.path.slice(prefix.length), "base64url").toString(), JSON.parse(unpack(row.content)) as SessionRecord]));
-    reconcileSessions(db, before, book, nowMs);
-    db.query("DELETE FROM state_files WHERE substr(path, 1, length(?1)) = ?1").run(prefix);
-    const insert = db.query("INSERT INTO state_files(path, character, content) VALUES (?1, ?2, ?3)");
-    for (const [key, record] of Object.entries(book)) {
-      insert.run(prefix + Buffer.from(key).toString("base64url"), sessionKeyOwner(key) ?? "", pack(JSON.stringify(record)));
-    }
+    reconcileSessions(db, storedBook(db), book, nowMs);
+    db.run("DELETE FROM agent_sessions");
+    const insert = db.query("INSERT INTO agent_sessions(session_key, character, record) VALUES (?1, ?2, ?3)");
+    for (const [key, record] of Object.entries(book)) insert.run(key, sessionKeyOwner(key) ?? "", pack(JSON.stringify(record)));
   })());
 }
 
