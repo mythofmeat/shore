@@ -192,12 +192,12 @@ function toolArguments(described: RunToolResult, used: readonly string[]): Candi
 function schemaArguments(schema: Readonly<Record<string, unknown>>, used: readonly string[]): Candidate[] {
   const properties = isRecord(schema["properties"]) ? schema["properties"] : {};
   const required = new Set(Array.isArray(schema["required"]) ? schema["required"] : []);
-  const taken = new Set(used.map((pair) => pair.split("=", 1)[0]));
+  const taken = new Set(used.map((pair) => pair.split("=")[0]));
   const names = Object.keys(properties).toSorted((left, right) => Number(required.has(right)) - Number(required.has(left)));
   return names.filter((name) => !taken.has(name)).flatMap((name) => {
     const property = properties[name];
     const description = field(property, "description");
-    const help = typeof description === "string" ? description.split("\n", 1)[0] : undefined;
+    const help = typeof description === "string" ? description.split("\n")[0] : undefined;
     const choices = listed(property, "enum").filter((choice) => typeof choice === "string");
     const spelled = choices.length > 0 ? choices : field(property, "type") === "boolean" ? ["true", "false"] : [""];
     return spelled.map((value) => ({ value: `${name}=${value}`, help }));

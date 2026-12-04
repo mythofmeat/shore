@@ -232,9 +232,8 @@ describe("running a tool by hand", () => {
     const calls = [{ tool: "read", subagent: "librarian", ok: true, input: "path=a", output: "" }, { tool: "bash", subagent: null, ok: false, input: "ls", output: "" }];
     const failed = runToolText(COLOURED, report({ ok: false, calls }));
     expect(failed).toContain(toned("bad", "  failed"));
-    expect(failed).toContain(toned("good", "  • "));
-    expect(failed).toContain(toned("bad", "  • "));
-    expect(failed).toContain(toned("active", "read"));
+    expect(failed).toContain(`${toned("good", "  • ")}${toned("active", "read")}`);
+    expect(failed).toContain(`${toned("bad", "  • ")}${toned("active", "bash")}`);
     expect(failed).toContain(toned("muted", "  (ask_librarian)"));
     expect(failed).toContain(toned("muted", "  in 3ms  •  8 chars"));
     expect(runToolText(COLOURED, report())).toContain(toned("good", "  ok"));
