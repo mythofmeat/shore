@@ -166,11 +166,12 @@ test("a set of transfers that has closed, or a sign-in that has ended, can't sta
 test("an upload that stops sending is cut off as stalled, and one whose request has already ended stops at once", async () => {
   const f = await archiveFixture(cleanups, { requestMs: 100 }); const a = owner();
   expect(await refusal(f.transfers.upload(a.session, upload(new ReadableStream({ start(controller) { controller.enqueue(bytes(5)); } }))))).toBe("The transfer stalled");
-  expect(await refusal(f.transfers.upload(a.session, upload(new ReadableStream({}), {}, AbortSignal.abort(new Error("the browser went away")))))).toBe("the browser went away");
+  const ended = AbortSignal.abort(new Error("the browser went away"));
+  expect(await rejectionOf(f.transfers.upload(a.session, upload(new ReadableStream({}), {}, ended)))).toBe(ended.reason);
   expect(f.transfers.list(a.session).archives).toEqual([]);
 });
 
-test("an upload is not cut off while its bytes keep coming, one at a time, but empty pieces are no progress", async () => {
+test("an upload is not cut off while its bytes keep coming, one at a time, but empty pieces are no progress, from the first one on", async () => {
   const f = await archiveFixture(cleanups, { requestMs: 400 }); const a = owner();
   jest.useFakeTimers();
   try {
@@ -183,7 +184,7 @@ test("an upload is not cut off while its bytes keep coming, one at a time, but e
     const empty = handFed();
     let outcome: unknown = "sending";
     void refusal(f.transfers.upload(a.session, upload(empty.body))).then((reason) => { outcome = reason; });
-    await empty.send(bytes(1));
+    await empty.send(bytes(0));
     for (const gap of [100, 100, 100, 99]) { jest.advanceTimersByTime(gap); await empty.send(bytes(0)); }
     const before = outcome;
     jest.advanceTimersByTime(1);
