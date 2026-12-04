@@ -1,10 +1,5 @@
 name: daemon setup
-description: Bun, the daemon's packages and, when asked, the apply_patch helper in daemon/dist with the Rust toolchain it is built with
-
-inputs:
-  patch:
-    description: Build the apply_patch helper
-    default: "false"
+description: Bun and the daemon's packages
 
 runs:
   using: composite
@@ -12,34 +7,6 @@ runs:
     - uses: oven-sh/setup-bun@v2
       with:
         bun-version-file: daemon/.bun-version
-    - if: inputs.patch == 'true'
-      shell: bash
-      run: rustup update stable --no-self-update
-    - id: rust
-      if: inputs.patch == 'true'
-      shell: bash
-      run: echo "version=$(rustc +stable --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-    - id: patch-cache
-      if: inputs.patch == 'true'
-      uses: actions/cache/restore@v6
-      with:
-        path: |
-          ~/.cache/shore/codex-apply-patch
-          ~/.cargo/registry/index
-          ~/.cargo/registry/cache
-        key: codex-apply-patch-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('daemon/vendor/codex-apply-patch/**', 'daemon/scripts/build_patch.ts') }}
-    - if: inputs.patch == 'true'
-      shell: bash
-      working-directory: daemon
-      run: bun run build:patch
-    - if: inputs.patch == 'true' && steps.patch-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
-      with:
-        path: |
-          ~/.cache/shore/codex-apply-patch
-          ~/.cargo/registry/index
-          ~/.cargo/registry/cache
-        key: ${{ steps.patch-cache.outputs.cache-primary-key }}
     - shell: bash
       working-directory: daemon
       run: bun install --frozen-lockfile

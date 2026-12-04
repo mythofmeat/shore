@@ -52,8 +52,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/daemon
-        with:
-          patch: "true"
       - run: bun test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   isolation:
@@ -65,8 +63,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/daemon
-        with:
-          patch: "true"
       - name: tools run as each character's own user
         run: scripts/isolation_tests.sh
 
@@ -135,8 +131,6 @@ jobs:
         with:
           fetch-depth: 2
       - uses: ./.github/actions/daemon
-        with:
-          patch: "true"
       - uses: actions/cache/restore@v6
         with:
           path: coverage-map.json
@@ -155,8 +149,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/daemon
-        with:
-          patch: "true"
       - run: bun run mutate --write-map=../coverage-map.json --workers=4
       - uses: actions/cache/save@v6
         with:

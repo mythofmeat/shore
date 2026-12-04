@@ -22,10 +22,10 @@ interface Pending {
   reject: (error: unknown) => void;
 }
 
-export function helperCommand(compiled: boolean = isCompiledDaemon()): string[] {
+export function helperCommand(compiled: boolean = isCompiledDaemon(), flag: string = WORKSPACE_HELPER_FLAG): string[] {
   return compiled
-    ? [process.execPath, WORKSPACE_HELPER_FLAG]
-    : [process.execPath, join(import.meta.dir, "../daemon/main.ts"), WORKSPACE_HELPER_FLAG];
+    ? [process.execPath, flag]
+    : [process.execPath, join(import.meta.dir, "../daemon/main.ts"), flag];
 }
 
 export class WorkspaceHelper {

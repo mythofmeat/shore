@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readFile, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,14 +95,8 @@ test("edit rejects overlapping ambiguity and preserves BOM", async () => {
   expect(await readFile(path, "utf8")).toBe("\uFEFFok");
 });
 
-describe("the native patch helper", () => {
-  beforeAll(async () => {
-    const build = Bun.spawn([process.execPath, "run", "scripts/build_patch.ts"], { cwd: join(import.meta.dir, ".."), stdin: "ignore", stdout: "inherit", stderr: "inherit" });
-    const code = await build.exited;
-    if (code !== 0) throw new Error(`scripts/build_patch.ts exited with ${code}`);
-  }, 1_800_000);
-
-  test("patch failures use native validation and report sequential partial application", async () => {
+describe("the patch helper", () => {
+  test("patch failures use Codex's validation and report sequential partial application", async () => {
     const { put, run, ctx } = await world();
     const path = await put("note", "original\n");
     const invalid = await run("apply_patch", { patch: "--- a/note\n+++ b/note\n@@\n-original\n+other" });

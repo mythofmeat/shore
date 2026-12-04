@@ -1,0 +1,4 @@
+*** Begin Patch
+*** Add File: bar.txt
++This is a new file
+*** End Patch

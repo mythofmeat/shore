@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CharacterRegistry } from "../src/characters.ts";
@@ -13,7 +13,7 @@ import { handleApplyPatch } from "../src/tools/apply_patch.ts";
 import { handleBash } from "../src/tools/bash.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { afterFirstChat } from "./support/chat_world.ts";
-import { restoreTestEnv, setTestEnv } from "./support/env.ts";
+import { restoreTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { StandInWorkspace } from "./support/stand_in_workspace.ts";
 import { eventsForResponse } from "./support/stream.ts";
@@ -121,13 +121,12 @@ test("a generation for Claude Agent runs in its character's workspace once there
 test("bash and apply_patch make a workspace that isn't there yet before running in it", async () => {
   const forBash = new CharacterWorkspace(testTmp(`light-bash-${crypto.randomUUID()}`));
   expect((await handleBash({ command: "pwd" }, forBash, "Ada")).stdout.trim()).toBe(forBash.dir);
-  setTestEnv("SHORE_APPLY_PATCH_PATH", "/bin/cat");
   const forPatch = new CharacterWorkspace(testTmp(`light-patch-${crypto.randomUUID()}`));
-  expect(await handleApplyPatch({ patch: "*** Begin Patch" }, forPatch)).toEqual({ workdir: forPatch.dir, exit_code: 0, stdout: "*** Begin Patch", stderr: "" });
+  expect(await handleApplyPatch({ patch: "*** Begin Patch\n*** Add File: made.txt\n+here\n*** End Patch" }, forPatch)).toEqual({ workdir: forPatch.dir, exit_code: 0, stdout: "Success. Updated the following files:\nA made.txt\n", stderr: "" });
+  expect(readFileSync(join(forPatch.dir, "made.txt"), "utf8")).toBe("here\n");
 });
 
 test("a workspace that can't be made stops bash and apply_patch with where, as whom, and why", async () => {
-  setTestEnv("SHORE_APPLY_PATCH_PATH", "/bin/cat");
   const refusing = <W extends CharacterWorkspace>(workspace: W): W => Object.assign(workspace, { call: async () => { throw new Error("EACCES: permission denied"); } });
   const own = refusing(new CharacterWorkspace(testTmp(`light-own-${crypto.randomUUID()}`)));
   const ownWords = `ToolIoError: io: Could not make the workspace at ${own.dir}: EACCES: permission denied.`;
