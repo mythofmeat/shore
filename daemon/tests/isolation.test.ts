@@ -46,7 +46,6 @@ const USER = process.env["SHORE_ISOLATION_USER"] ?? "";
 const OTHER = process.env["SHORE_ISOLATION_OTHER_USER"] ?? "";
 const READY = ROOT !== "" && USER !== "" && OTHER !== "" && canSwitchUser();
 const SECRET = join(ROOT, "config", "token");
-const PATCH_HELPER = join(import.meta.dir, "..", "dist", "shore-apply-patch");
 const OWN_USER: CharacterTools = { user: USER, passEnv: [], noNewPrivs: true, checkLimitMs: 60_000 };
 
 afterAll(() => {
@@ -286,15 +285,15 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
     expect(await loadPromptFileFromWorkspace(data, workspace, "SOUL.md")).toBe("You are Ada.\n");
   });
 
-  test.skipIf(!existsSync(PATCH_HELPER))("applies patches as the character", async () => {
+  test("applies patches as the character", async () => {
     const user = await ownUser();
     const workspace = await freshWorkspace();
     const ctx = await context(workspace);
     const added = await dispatchTool("apply_patch", { patch: "*** Begin Patch\n*** Add File: patched.txt\n+hello\n*** End Patch" }, ctx);
-    expect(added).toMatchObject({ exit_code: 0 });
+    expect(added).toMatchObject({ exit_code: 0, stdout: "Success. Updated the following files:\nA patched.txt\n", stderr: "" });
     expect(statSync(join(workspace.dir, "patched.txt")).uid).toBe(user.uid);
     const refused = await dispatchTool("apply_patch", { patch: `*** Begin Patch\n*** Update File: ${SECRET}\n@@\n-isolation-secret\n+changed\n*** End Patch` }, ctx);
-    expect(refused).toMatchObject({ exit_code: 1 });
+    expect(refused).toMatchObject({ exit_code: 1, stdout: "", stderr: `Failed to read file to update ${SECRET}: Permission denied (os error 13)\n` });
     expect(readFileSync(SECRET, "utf8")).toBe("isolation-secret\n");
   });
 

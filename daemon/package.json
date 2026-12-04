@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "bun run generate && bun run src/daemon/run.ts",
-    "build": "bun run build:patch && bun run build:daemon",
+    "build": "bun run build:daemon",
     "build:daemon": "bun run generate && bun build src/daemon/main.ts --compile --outfile dist/shore-daemon && bun run build:claude",
     "build:claude": "bun run scripts/build_claude.ts",
     "generate": "bun run scripts/generate.ts",
@@ -15,7 +15,6 @@
     "test": "bun test",
     "lint:test-env": "bun run scripts/check_test_env.ts",
     "mutate": "bun run scripts/mutate.ts",
-    "build:patch": "bun run scripts/build_patch.ts",
     "test:browser": "bun run build && playwright test"
   },
   "dependencies": {

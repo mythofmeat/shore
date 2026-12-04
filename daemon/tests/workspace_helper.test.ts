@@ -78,6 +78,7 @@ function running(pid: number): boolean {
 describe("a workspace helper", () => {
   test("the daemon's own entry point serves workspace operations when started as the helper", async () => {
     expect(helperCommand(true)).toEqual([process.execPath, "--workspace-helper"]);
+    expect(helperCommand(true, "--apply-patch")).toEqual([process.execPath, "--apply-patch"]);
     const [command = "", ...args] = helperCommand(false);
     const helper = helperFor(() => Promise.resolve({ command, args, env: process.env }));
     const dir = await mkdtemp(testTmp("workspace-helper-"));

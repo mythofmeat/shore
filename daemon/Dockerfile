@@ -1,14 +1,3 @@
-FROM rust:slim AS patch-builder
-RUN apt-get update && apt-get install -y --no-install-recommends libssl-dev pkg-config
-COPY --from=oven/bun:debian /usr/local/bin/bun /usr/local/bin/bun
-WORKDIR /build/daemon
-COPY daemon/scripts/build_patch.ts scripts/build_patch.ts
-COPY daemon/vendor/codex-apply-patch vendor/codex-apply-patch
-RUN --mount=type=cache,target=/root/.cache/shore \
-    --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    bun run scripts/build_patch.ts
-
 FROM oven/bun:debian AS daemon-builder
 WORKDIR /build/daemon
 COPY daemon/package.json daemon/bun.lock ./
@@ -94,9 +83,9 @@ RUN ln -sf /usr/local/bin/bun /usr/local/bin/bunx \
 
 ###################
 
-COPY --from=patch-builder /build/daemon/dist/shore-apply-patch /opt/shore/
 COPY --from=daemon-builder /build/daemon/dist/shore-daemon /build/daemon/dist/shore-claude /opt/shore/
-COPY --from=patch-builder /build/daemon/dist/codex-apply-patch.LICENSE /build/daemon/dist/codex-apply-patch.NOTICE /usr/local/share/licenses/shore/
+COPY daemon/src/tools/patch/LICENSE /usr/local/share/licenses/shore/codex-apply-patch.LICENSE
+COPY daemon/src/tools/patch/NOTICE /usr/local/share/licenses/shore/codex-apply-patch.NOTICE
 COPY --from=daemon-builder /build/daemon/dist/claude-code.LICENSE.md /usr/local/share/licenses/shore/
 
 ARG SHORE_UID=1000

@@ -95,9 +95,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: daemon/.bun-version
-      - run: |
-          curl --proto '=https' -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
       - run: contrib/debian/build.sh "$PWD/debs"
       - uses: actions/upload-artifact@v7
         with:

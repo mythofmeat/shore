@@ -1,0 +1,20 @@
+parse.ts and apply.ts in this folder are a TypeScript port of the apply-patch
+crate in OpenAI Codex (codex-rs/apply-patch, release rust-v0.155.1, revision
+be2951ea34f0d295ed0becf97079f92fa5f6950e), licensed under the Apache License,
+Version 2.0, a copy of which is in LICENSE in this folder.
+
+Shore changed it: the parser, the line matcher and the file operations are
+translated from Rust to TypeScript, and only the mode that writes LF line
+endings is kept. The scenarios in tests/fixtures/codex_apply_patch/scenarios
+are copied from codex-rs/apply-patch/tests/fixtures/scenarios, leaving out
+the two that test the mode that keeps CRLF line endings and the README, and
+with 001_add_file adding bar.txt instead of bar.md.
+
+Codex's NOTICE file follows.
+
+OpenAI Codex
+Copyright 2025 OpenAI
+
+This project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.
+Copyright (c) 2016-2022 Florian Dehau
+Copyright (c) 2023-2025 The Ratatui Developers

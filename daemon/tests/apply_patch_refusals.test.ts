@@ -1,15 +1,11 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
-import * as fsPromises from "node:fs/promises";
-import { mkdir } from "node:fs/promises";
+import { expect, spyOn, test } from "bun:test";
+import { mkdir, readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import { handleApplyPatch } from "../src/tools/apply_patch.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { rejectionOf } from "./support/outcome.ts";
-import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
-
-afterEach(() => { restoreTestEnv(); });
 
 async function workspace(): Promise<CharacterWorkspace> {
   const dir = testTmp(`apply-patch-${crypto.randomUUID()}`);
@@ -32,28 +28,26 @@ test("a stop before the patch starts is passed on as it is", async () => {
   expect(await rejectionOf(handleApplyPatch({ patch: "*** Begin Patch" }, await workspace(), AbortSignal.abort(stop)))).toBe(stop);
 });
 
-test("the patch helper named by SHORE_APPLY_PATCH_PATH is run with the patch, and one given as a relative path is refused", async () => {
-  setTestEnv("SHORE_APPLY_PATCH_PATH", "/bin/cat");
+test("the daemon applies the patch itself, started from / with the workspace as its argument", async () => {
   const at = await workspace();
-  expect(await handleApplyPatch({ patch: "*** Begin Patch" }, at)).toEqual({ workdir: at.dir, exit_code: 0, stdout: "*** Begin Patch", stderr: "" });
-  setTestEnv("SHORE_APPLY_PATCH_PATH", "/bin/false");
-  expect(await handleApplyPatch({ patch: "*** Begin Patch" }, at)).toEqual({
-    workdir: at.dir, exit_code: 1, stdout: "", stderr: "",
+  const dir = await realpath(at.dir);
+  const patch = "*** Begin Patch\n*** Add File: new.txt\n+hi\n*** End Patch";
+  const run = spyOn(at, "run");
+  try {
+    expect(await handleApplyPatch({ patch }, at)).toEqual({ workdir: at.dir, exit_code: 0, stdout: "Success. Updated the following files:\nA new.txt\n", stderr: "" });
+    expect(run).toHaveBeenCalledWith(process.execPath, [join(import.meta.dir, "../src/daemon/main.ts"), "--apply-patch", at.dir], { cwd: "/", stdin: patch, signal: undefined });
+  } finally {
+    run.mockRestore();
+  }
+  expect(await readFile(join(dir, "new.txt"), "utf8")).toBe("hi\n");
+  expect(await handleApplyPatch({ patch: "*** Begin Patch\n*** Delete File: absent\n*** End Patch" }, at)).toEqual({
+    workdir: at.dir, exit_code: 1, stdout: "", stderr: `Failed to delete file ${dir}/absent\n`,
     warning: "Patch failed. Native patch application is sequential: earlier changes may remain. Inspect affected files before retrying.",
   });
-  setTestEnv("SHORE_APPLY_PATCH_PATH", "bin/apply");
-  expect(await message(handleApplyPatch({ patch: "*** Begin Patch" }, at))).toBe("InvalidArgs: invalid args: SHORE_APPLY_PATCH_PATH must be an absolute executable path");
 });
 
-test("a patch helper that can't be found, or can't be started, is refused saying what to do", async () => {
+test("a patch helper that can't be started is refused saying so", async () => {
   const at = await workspace();
-  const access = spyOn(fsPromises, "access").mockRejectedValue(new Error("EACCES"));
-  try {
-    expect(await message(handleApplyPatch({ patch: "*** Begin Patch" }, at))).toBe("ToolIoError: io: Codex patch helper is unavailable. Run bun run build:patch in daemon/ or set SHORE_APPLY_PATCH_PATH to its absolute executable path. No files changed.");
-  } finally {
-    access.mockRestore();
-  }
-  setTestEnv("SHORE_APPLY_PATCH_PATH", "/bin/cat");
   const run = spyOn(at, "run").mockRejectedValueOnce(new Error("spawn failed"));
   try {
     expect(await message(handleApplyPatch({ patch: "*** Begin Patch" }, at))).toBe("ToolIoError: io: Patch helper failed: Error: spawn failed. Earlier changes may remain if application started; inspect affected files before retrying.");
@@ -63,7 +57,6 @@ test("a patch helper that can't be found, or can't be started, is refused saying
 });
 
 test("a patch for a character whose tools user can't be found changes nothing and says why, and any other failure to look the user up is passed on", async () => {
-  setTestEnv("SHORE_APPLY_PATCH_PATH", "/bin/cat");
   const dir = (await workspace()).dir;
   const elsewhere = new CharacterWorkspace(dir, { user: "no-such-user-shore-test", passEnv: [], noNewPrivs: true, checkLimitMs: 1000 });
   expect(await message(handleApplyPatch({ patch: "*** Begin Patch" }, elsewhere))).toBe("ToolIoError: io: tools.user names no-such-user-shore-test, but this system has no user by that name No files changed.");

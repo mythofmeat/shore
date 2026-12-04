@@ -15,16 +15,16 @@ stage=$(mktemp -d)
 pkg="$stage/debian/shore-daemon"
 lib="$pkg/usr/lib/shore-daemon"
 doc="$pkg/usr/share/doc/shore-daemon"
-install -Dm755 -t "$lib" dist/shore-daemon dist/shore-apply-patch
-strip "$lib/shore-apply-patch"
+install -Dm755 -t "$lib" dist/shore-daemon
 install -Dm644 "$here/shore-daemon.service" "$pkg/usr/lib/systemd/system/shore-daemon.service"
 install -Dm644 "$here/shore-daemon.tmpfiles" "$pkg/usr/lib/tmpfiles.d/shore-daemon.conf"
-install -Dm644 -t "$doc" "$root/LICENSE-MIT" "$root/LICENSE-APACHE-2.0" \
-	dist/codex-apply-patch.LICENSE dist/codex-apply-patch.NOTICE
+install -Dm644 -t "$doc" "$root/LICENSE-MIT" "$root/LICENSE-APACHE-2.0"
+install -Dm644 src/tools/patch/LICENSE "$doc/codex-apply-patch.LICENSE"
+install -Dm644 src/tools/patch/NOTICE "$doc/codex-apply-patch.NOTICE"
 install -Dm755 -t "$pkg/DEBIAN" "$here/postinst" "$here/prerm" "$here/postrm"
 
 printf 'Source: shore\n\nPackage: shore-daemon\nArchitecture: any\n' >"$stage/debian/control"
-depends=$(cd "$stage" && dpkg-shlibdeps -O -e "${lib#"$stage/"}/shore-daemon" -e "${lib#"$stage/"}/shore-apply-patch" |
+depends=$(cd "$stage" && dpkg-shlibdeps -O -e "${lib#"$stage/"}/shore-daemon" |
 	sed -n 's/^shlibs:Depends=//p')
 size=$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)
 sed -e "s/@VERSION@/$version/" -e "s/@ARCH@/$arch/" -e "s/@DEPENDS@/$depends/" -e "s/@SIZE@/$size/" \
