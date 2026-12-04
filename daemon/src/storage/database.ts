@@ -7,13 +7,12 @@ import { shoreLog } from "../log.ts";
 import { moveCapturesOutOfDatabase } from "./captures_db_migration.ts";
 import { forgetConversationBackups } from "./conversation_backups.ts";
 import { megabytes, secondsSince } from "./log_units.ts";
-import { databasePath, openStorage } from "./store.ts";
+import { databasePath } from "./store.ts";
 import { moveStoredThreadFilesToPins } from "./thread_pins_migration.ts";
 
 const INCREMENTAL = 2;
 
 export function initializeDatabase(data: string): void {
-  openStorage(data).close();
   const path = databasePath(data);
   moveCapturesOutOfDatabase(data);
   Ledger.create(path).close();
