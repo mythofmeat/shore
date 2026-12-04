@@ -5,7 +5,7 @@ import zsh from "./completions/zsh.txt" with { type: "text" };
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
 import type { OperationInput } from "../operations/types.ts";
-import type { BackgroundModelTarget, GroupedUsageRow, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
+import type { BackgroundModelTarget, CallLogResult, GroupedUsageRow, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
 import { textLines } from "./drawing.ts";
 import { modelsByProvider } from "./models.ts";
 import { leafOf, optional, optionsIn, subcommand, targeted, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
@@ -19,6 +19,8 @@ export type Shell = (typeof SHELLS)[number];
 const SCRIPTS: Readonly<Record<Shell, string>> = { bash, fish, zsh };
 const LOOKUP_DEADLINE_MS = 4000;
 const RECENT_MESSAGES = 20;
+const RECENT_CALLS = 20;
+const RECENT_RUNS = 10;
 const SNIPPET_CHARS = 48;
 
 export function registration(shell: Shell): string {
@@ -158,6 +160,8 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       if (completes === "statuses") return (await connection.operation("presence", {}, terminal)).history.map((value) => ({ value }));
       if (completes === "statuses-on") return (await connection.operation("presence", {}, terminal)).statuses.map((status) => ({ value: status.status }));
       if (completes === "usage-providers" || completes === "usage-api-keys" || completes === "usage-models" || completes === "call-types") return await usageCandidates(connection, terminal, completes);
+      if (completes === "calls") return callCandidates(await connection.operation("call_log", { count: RECENT_CALLS }, terminal));
+      if (completes === "subagent-runs") return (await connection.operation("subagent_trace", { count: RECENT_RUNS }, terminal)).entries.map((run) => ({ value: run.parent_tool_use_id, help: `${run.subagent} · ${run.ts}` }));
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
       if (completes === "folders") return (listing.folders ?? []).map((folder) => ({ value: folder.name }));
@@ -166,6 +170,11 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       return [];
     }
   };
+}
+
+function callCandidates(listing: CallLogResult): Candidate[] {
+  if (!("entries" in listing)) return [];
+  return listing.entries.map((call) => ({ value: String(call.id), help: [call.call_type, call.model, call.ts].filter((part) => part !== null).join(" · ") }));
 }
 
 const USAGE_GROUPS = { "usage-providers": "provider", "usage-api-keys": "api_key", "usage-models": "model", "call-types": "call_type" } as const;
