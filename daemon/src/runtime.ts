@@ -58,7 +58,7 @@ import type { SidecarProvider, SidecarRequest } from "./llm/types.ts";
 import { installWireCapture } from "./llm/wire_capture.ts";
 import { prefixFingerprint } from "./cache/keepalive.ts";
 import { McpClient, type McpServerSpec } from "./mcp/client.ts";
-import { NotificationService, realSink, type NotificationPicture } from "./notifications.ts";
+import { NotificationService, realSink, type BrowserPushes, type NotificationPicture } from "./notifications.ts";
 import { pushToUser } from "./autonomy/push.ts";
 import {
   McpRegistry,
@@ -92,6 +92,7 @@ export interface RuntimeOptions {
   connectMcp?: ((spec: McpServerSpec) => Promise<McpClient>) | undefined;
   mcpRegistryOptions?: Omit<McpRegistryOptions, "onToolsChanged"> | undefined;
   diagnostics?: Diagnostics | undefined;
+  pushes?: BrowserPushes | undefined;
 }
 
 export interface ShoreRuntime {
@@ -127,7 +128,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   useWorkspacesFor(config.dirs.data, (character) => characterWorkspaceDir(config.dirs.config, character, config.dirs.workspace));
   evictCachedImages(config.dirs.cache);
 
-  const notifier = new NotificationService(config.app.notifications);
+  const notifier = new NotificationService(config.app.notifications, realSink, options.pushes);
   const snapshotGate = new SnapshotGate();
   const callStore = openCallStore(config);
   const halt = Halt.load(config.dirs.data);

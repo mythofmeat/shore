@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { WebArchiveInfo, WebRequestInfo } from "../protocol/web.ts";
 import { shoreLog } from "../log.ts";
 import type { SavedSession } from "./auth.ts";
+import type { PushTarget } from "./push.ts";
 import { validWebArchiveInfo, validWebRequestInfo } from "./contracts.ts";
 
 export interface WebRecoveryOptions {
@@ -54,7 +55,8 @@ export class WebRecovery {
         CREATE TABLE IF NOT EXISTS identity (id INTEGER PRIMARY KEY CHECK(id = 1), fingerprint TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, name TEXT NOT NULL DEFAULT 'Browser', created_at INTEGER NOT NULL DEFAULT 0, last_used_at INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS archives (id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, info TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, info TEXT NOT NULL);`);
+        CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, info TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS push_targets (endpoint TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, p256dh TEXT NOT NULL, auth TEXT NOT NULL);`);
       const columns = new Set(this.#db.query<{ name: string }, []>("PRAGMA table_info(sessions)").all().map((column) => column.name));
       if (!columns.has("name")) this.#db.run("ALTER TABLE sessions ADD COLUMN name TEXT NOT NULL DEFAULT 'Browser'; ALTER TABLE sessions ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0; ALTER TABLE sessions ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0;");
       const fingerprint = sessionDigest(JSON.stringify([2, origin]));
@@ -126,6 +128,21 @@ export class WebRecovery {
   }
 
   removeRequest(id: string): void { this.#db.query("DELETE FROM requests WHERE id = ?").run(id); }
+
+  pushTargets(): PushTarget[] {
+    return this.#db.query<{ endpoint: string; p256dh: string; auth: string }, []>("SELECT endpoint, p256dh, auth FROM push_targets ORDER BY endpoint").all()
+      .map((row) => ({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }));
+  }
+
+  savePushTarget(owner: string, target: PushTarget): void {
+    this.#db.query("INSERT INTO push_targets VALUES (?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET owner = excluded.owner, p256dh = excluded.p256dh, auth = excluded.auth")
+      .run(target.endpoint, owner, target.keys.p256dh, target.keys.auth);
+  }
+
+  forgetPushTarget(endpoint: string, owner?: string): void {
+    if (owner === undefined) this.#db.query("DELETE FROM push_targets WHERE endpoint = ?").run(endpoint);
+    else this.#db.query("DELETE FROM push_targets WHERE endpoint = ? AND owner = ?").run(endpoint, owner);
+  }
 
   close(): void { this.#db.close(); }
 }

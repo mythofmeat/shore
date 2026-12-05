@@ -1,10 +1,11 @@
 import type { ChromeSnapshot } from "../workspace.ts";
 import { VIEW_CONTROLS, type ViewKey } from "../preferences.ts";
 import type { NotifyPermission } from "../notifications.ts";
+import type { PushStatus } from "../web_push.ts";
 import { FONT_SIZES } from "../font_size.ts";
 import { THEMES } from "../theme.ts";
 import { Switch } from "../ui/controls.tsx";
-import { display, fontSizes, notifier, perform, STREAM_KEY, themes, useDisplay, useFontSize, useNotifications, useTheme } from "../app/state.ts";
+import { browserPush, display, fontSizes, notifier, perform, STREAM_KEY, themes, useDisplay, useFontSize, useNotifications, usePush, useTheme } from "../app/state.ts";
 import { useStoredFlag } from "../ui/hooks.ts";
 import { SettingRow, SettingsSection } from "./layout.tsx";
 
@@ -23,6 +24,11 @@ const NOTIFY_NOTES: Partial<Record<NotifyPermission, string>> = {
   unavailable: "This browser only allows desktop notifications over HTTPS or localhost, so only the tab title count is shown.",
   denied: "Notifications are blocked for this site in the browser’s settings, so only the tab title count is shown.",
 };
+const PUSH_DESCRIPTION = "Have the daemon push replies, messages sent from wakes and errors to this browser even when Shore isn’t open, through the browser’s own push service, encrypted so only this browser can read them. Signing this browser out stops them. While this is on, it stands in for the notification above.";
+const PUSH_NOTES: Partial<Record<PushStatus, string>> = {
+  unavailable: "This browser can’t take pushes here: it needs HTTPS or localhost, and on an iPhone or iPad, Shore added to the Home Screen.",
+  blocked: "Notifications are blocked for this site in the browser’s settings.",
+};
 const NOTIFY_UNDECIDED = "The browser hasn’t allowed desktop notifications for this site yet, so only the tab title count is shown. Turn this off and on again to be asked.";
 
 export function AppearancePage(_: { state: ChromeSnapshot }) {
@@ -32,6 +38,7 @@ export function AppearancePage(_: { state: ChromeSnapshot }) {
   const store = themes;
   const [stream, setStream] = useStoredFlag(STREAM_KEY, true);
   const notify = useNotifications();
+  const push = usePush();
   const note = notify.permission === "default" ? notify.enabled ? NOTIFY_UNDECIDED : undefined : NOTIFY_NOTES[notify.permission];
   return <>
     <p className="settings-description">The daemon keeps the theme, text size and thread display, so every browser and device shows the same. Notifications are chosen for each browser.</p>
@@ -66,6 +73,9 @@ export function AppearancePage(_: { state: ChromeSnapshot }) {
       <div className="rows">
         <SettingRow label="Notify when unfocused" description={note === undefined ? NOTIFY_DESCRIPTION : `${NOTIFY_DESCRIPTION} ${note}`}>
           <Switch label="Notify when unfocused" checked={notify.enabled} change={(checked) => { perform(async () => { if (checked) await notifier.enable(); else notifier.disable(); }); }} />
+        </SettingRow>
+        <SettingRow label="Push to this browser" description={push.status in PUSH_NOTES ? `${PUSH_DESCRIPTION} ${PUSH_NOTES[push.status] ?? ""}` : PUSH_DESCRIPTION}>
+          <Switch label="Push to this browser" checked={push.status === "on"} disabled={push.busy || push.status === "unavailable"} change={(checked) => { perform(async () => { if (checked) await browserPush.enable(); else await browserPush.disable(); }); }} />
         </SettingRow>
       </div>
     </SettingsSection>

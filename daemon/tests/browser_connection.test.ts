@@ -852,6 +852,29 @@ describe("managing devices from the page", () => {
   });
 });
 
+describe("pushes from the page", () => {
+  test("gets the daemon's push key, checked, and hands over and takes back this browser's subscription", async () => {
+    const link = rig();
+    const key = "BPushKeyFromTheDaemon";
+    link.answer("/api/push/key", () => Response.json({ public_key: key }), () => Response.json({ public_key: 5 }), () => problem(503, "This daemon can’t send pushes"));
+    link.answer("/api/push/subscribe", () => new Response(null, { status: 204 }), () => problem(500));
+    link.answer("/api/push/unsubscribe", () => new Response(null, { status: 204 }), () => problem(500));
+    const failure = async (work: () => Promise<unknown>) => await work().then(() => "", (error: unknown) => (error as Error).message);
+    const target = { endpoint: "https://push.example/a", keys: { p256dh: "p", auth: "a" } };
+
+    expect(await link.connection.pushKey()).toBe(key);
+    expect(await failure(() => link.connection.pushKey())).toBe("The daemon sent an unexpected push key. Reload the page.");
+    expect(await failure(() => link.connection.pushKey())).toBe("This daemon can’t send pushes");
+    await link.connection.subscribePush(target);
+    expect(await failure(() => link.connection.subscribePush(target))).toBe("Could not give the daemon this browser’s push subscription");
+    await link.connection.unsubscribePush(target.endpoint);
+    expect(await failure(() => link.connection.unsubscribePush(target.endpoint))).toBe("Could not tell the daemon to stop pushing to this browser");
+
+    const sent = (path: string) => link.calls.filter((call) => call.path === path).map((call) => JSON.parse(typeof call.init.body === "string" ? call.init.body : "null") as unknown);
+    expect([sent("/api/push/key"), sent("/api/push/subscribe"), sent("/api/push/unsubscribe")]).toEqual([[null, null, null], [target, target], [{ endpoint: target.endpoint }, { endpoint: target.endpoint }]]);
+  });
+});
+
 describe("what a connection keeps between attempts", () => {
   test("a refresh asked for before any connection starts as a first one, and a refresh after stopping connects again", async () => {
     jest.useFakeTimers();

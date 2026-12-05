@@ -228,6 +228,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       providers: options.providers,
       env,
       diagnostics,
+      pushes: web?.pushes,
       onHistory: (history) => server.broadcast({ type: "history", ...history }),
       emitEvent: broadcast,
       emit: (character, revision, msg, thread) =>

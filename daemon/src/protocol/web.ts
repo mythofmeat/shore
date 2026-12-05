@@ -84,6 +84,18 @@ export type WebRequestList = Static<typeof WebRequestList>;
 export const WebPreferences = Type.Object({ values: Dict(Type.String()) }, { additionalProperties: false });
 export type WebPreferences = Static<typeof WebPreferences>;
 
+export const WebPushKeys = Type.Object({ p256dh: Type.String({ maxLength: 128 }), auth: Type.String({ maxLength: 64 }) }, { additionalProperties: false });
+export type WebPushKeys = Static<typeof WebPushKeys>;
+
+export const WebPushTarget = Type.Object({ endpoint: Type.String({ maxLength: 2048 }), keys: Ref(WebPushKeys) }, { additionalProperties: false });
+export type WebPushTarget = Static<typeof WebPushTarget>;
+
+export const WebPushEndpoint = Type.Object({ endpoint: Type.String({ maxLength: 2048 }) }, { additionalProperties: false });
+export type WebPushEndpoint = Static<typeof WebPushEndpoint>;
+
+export const WebPushKey = Type.Object({ public_key: Type.String() }, { additionalProperties: false });
+export type WebPushKey = Static<typeof WebPushKey>;
+
 export const WebDeviceKind = Enum(["browser", "cli", "automation"]);
 export type WebDeviceKind = Static<typeof WebDeviceKind>;
 
@@ -146,6 +158,9 @@ export const webContracts = {
   request_info: WebRequestInfo,
   request_list: WebRequestList,
   preferences: WebPreferences,
+  push_target: WebPushTarget,
+  push_endpoint: WebPushEndpoint,
+  push_key: WebPushKey,
   device_list: WebDeviceList,
   automation_key: WebAutomationKey,
   new_device: WebNewDevice,

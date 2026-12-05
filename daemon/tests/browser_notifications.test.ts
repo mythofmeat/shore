@@ -285,3 +285,15 @@ describe("what gets a notification", () => {
     expect(heard).toBe(1);
   });
 });
+
+describe("while this browser takes pushes", () => {
+  test("the page shows no notification of its own, so a reply isn't announced twice, and shows them again once pushes stop", () => {
+    const browser = notifications();
+    let pushing = true;
+    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false, quiet: () => pushing });
+    notifier.observe(reply("first"), selection);
+    pushing = false;
+    notifier.observe(reply("second"), selection);
+    expect(browser.shown.map((shown) => shown.options.body)).toEqual(["second"]);
+  });
+});

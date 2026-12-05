@@ -104,21 +104,32 @@ export const realSink: NotificationSink = {
 
 type Delivery = Exclude<NotificationVia, "off">;
 
+export interface BrowserPushes {
+  push(title: string, body: string): Promise<void>;
+}
+
 export class NotificationService {
   readonly #config: NotificationsConfig;
   readonly #sink: NotificationSink;
+  readonly #pushes: BrowserPushes | undefined;
 
-  constructor(config: NotificationsConfig, sink: NotificationSink = realSink) {
+  constructor(config: NotificationsConfig, sink: NotificationSink = realSink, pushes?: BrowserPushes) {
     this.#config = config;
     this.#sink = sink;
+    this.#pushes = pushes;
   }
 
   notify(event: NotificationEvent, title: string, body: string, picture?: NotificationPicture): void {
+    if (!this.#config.events.includes(event)) return;
     const via = this.#config.via;
-    if (via === "off" || !this.#config.events.includes(event)) return;
     const summary = truncateSummary(body, SUMMARY_MAX_BYTES);
-    void this.#dispatch(via, title, summary, picture).catch((e: unknown) => {
-      shoreLog.warn(`shore: notification dispatch failed: ${String(e)}`);
+    if (via !== "off") {
+      void this.#dispatch(via, title, summary, picture).catch((e: unknown) => {
+        shoreLog.warn(`shore: notification dispatch failed: ${String(e)}`);
+      });
+    }
+    this.#pushes?.push(title, summary).catch((e: unknown) => {
+      shoreLog.warn(`shore: browser pushes failed: ${String(e)}`);
     });
   }
 
