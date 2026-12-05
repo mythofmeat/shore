@@ -10,6 +10,7 @@ import { accumulateMetadata, metadataLabel } from "../src/browser/metadata.ts";
 import { assertModelSettingsCoverage, modelSettingControl } from "../src/browser/model_forms.ts";
 import { randomUUID } from "../src/browser/platform.ts";
 import { listRequests, requestHistory } from "../src/browser/request_history.ts";
+import { validWebRequestList } from "../src/browser/validators.generated.js";
 import { DEFAULT_THEME, THEME_STORAGE_KEY, ThemeStore, isThemeId, storedTheme } from "../src/browser/theme.ts";
 import { fieldLabel } from "../src/browser/ui/labels.ts";
 import { parseServerFrame } from "../src/browser/wire.ts";
@@ -17,6 +18,8 @@ import type { Workspace } from "../src/browser/workspace.ts";
 import type { ModelSettingSchemaEntry } from "../src/protocol/operations.ts";
 import type { StreamMetadata } from "../src/protocol/types.ts";
 import type { WebRequestInfo } from "../src/protocol/web.ts";
+import { contractValidator } from "../src/operations/validation.ts";
+import webSchemas from "../src/web/schemas.generated.json" with { type: "json" };
 
 const restores: (() => void)[] = [];
 afterEach(() => { for (const restore of restores.splice(0)) restore(); });
@@ -231,6 +234,26 @@ describe("small pieces of the page", () => {
     answer = new Response("", { status: 401 });
     expect(await requestHistory("/clear").then(() => "", (error: unknown) => String(error))).toBe("Error: Couldn’t load request history. Try again after reconnecting.");
   });
+});
+
+test("a request's result passes the browser's check exactly when it passes the daemon's own contract for request history", () => {
+  const contract = contractValidator().compile(webSchemas.request_list);
+  const request = { id: "1", rid: "r", operation: "edit", label: "Edit", character: "ada", thread: "main", started_at: 1, expires_at: 2, phase: "completed", result_omitted: false };
+  const lists = [
+    { result: { name: "edit", data: { ref: "1", edited: true } } },
+    { result: { name: "edit", data: { ref: 1, edited: true } } },
+    { result: { name: "edit", data: { edited: true } } },
+    { result: { name: "no_such_operation", data: {} } },
+    { result: { name: "edit" } },
+    { result: { data: { ref: "1", edited: true } } },
+    { result: "edit" },
+    { result: null },
+    {},
+    { result: { name: "export_character", data: { ref: "1", edited: true } } },
+  ].map((extra) => ({ requests: [{ ...request }, { ...request, ...extra }], max_records: 50, max_result_bytes: 1024 }));
+  const browser = lists.map((list) => validWebRequestList(list));
+  expect(browser).toEqual(lists.map((list) => contract(list)));
+  expect(browser).toEqual([true, false, false, false, false, false, false, true, true, false]);
 });
 
 describe("the frames a browser accepts", () => {
