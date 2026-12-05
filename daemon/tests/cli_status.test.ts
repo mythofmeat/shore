@@ -15,7 +15,7 @@ const ESC = String.fromCharCode(27);
 const TONES = { muted: 8, heading: 15, active: 14, good: 10, warn: 11, bad: 9, thinking: 13 } as const;
 const NOW = new Date(1_795_521_600_000);
 const SPREAD = Array.from({ length: 24 }, (_, hour) => [0, 1, 2, 4, 8][hour] ?? 0);
-const STOPPED = "Stopped since this morning. Shore calls no model and starts no wake or trigger check until `shore resume`.\n";
+const STOPPED = "Stopped since this morning: no model calls, wakes or trigger checks until `shore resume`\n";
 
 afterEach(async () => {
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
@@ -124,7 +124,7 @@ describe("the status view", () => {
 
   test("leaves out the parts the daemon sent nothing for", () => {
     expect(statusShown({ character: "ada", autonomy: { state: "Dormant", recent_events: [{ timestamp: "t", kind: "tool_use", detail: "read" }] }, keepalive_halts: [] })).toEqual([
-      rule("ada"), "model (none set)", "session 0 turns in history", "wakes dormant — waiting for you",
+      rule("ada"), "model (none set)", "session 0 turns in history", "wakes dormant until you write",
     ]);
   });
 
@@ -232,7 +232,7 @@ describe("status sections", () => {
     const data = { character: "ada", autonomy: { state: "Dormant", recent_events: [] }, triggers: { enabled: true, triggers: [{ name: "lamp", does: "every 1h", status: "never fired" }], not_running: [] } };
     expect(sectionShown(data, "triggers")[0]).toBe("! ada is dormant, so nothing fires until you write");
     expect(sectionShown({ ...data, autonomy: { state: "Active" } }, "triggers")[0]).toBe("lamp every 1h");
-    expect(words(statusSection(PLAIN, data, "autonomy") ?? "")).toEqual([rule("autonomy"), "wakes dormant — waiting for you"]);
+    expect(words(statusSection(PLAIN, data, "autonomy") ?? "")).toEqual([rule("autonomy"), "wakes dormant until you write"]);
     expect(words(statusSection(NARROW, { activity: activity(SPREAD, day("normal"), 3) }, "activity") ?? "")[0]).toBe(rule("activity", 40));
   });
 });
@@ -251,25 +251,25 @@ describe("autonomy", () => {
     expect(rows({ seconds_since_user: 60, last_user_at: stamp, state: "Dormant" })[0]).toBe("last active 1m ago (2026-11-17 09:05)");
     expect(autonomySection(PLAIN, { seconds_since_user: 60, last_user_at: "later", state: "Dormant" })).toContain("1m ago  (later)\n");
     expect(rows({ seconds_since_user: 60, last_user_at: "", state: "Dormant" })[0]).toBe("last active 1m ago");
-    expect(rows({ seconds_since_user: 1.5, state: "Dormant" })[0]).toBe("wakes dormant — waiting for you");
+    expect(rows({ seconds_since_user: 1.5, state: "Dormant" })[0]).toBe("wakes dormant until you write");
   });
 
   test("an active character shows how many wakes it has left before going dormant", () => {
     expect(rows({ state: "Active", wakes_without_user: 1, dormant_after_wakes: 3, recent_events: [] })).toEqual(["wakes 2 of 3 left before going dormant"]);
     expect(rows({ state: "Active", wakes_without_user: 5, dormant_after_wakes: 3, recent_events: [] })).toEqual(["wakes 0 of 3 left before going dormant"]);
     expect(rows({ wakes_without_user: 1, dormant_after_wakes: 1 })).toEqual(["wakes 0 of 1 left before going dormant"]);
-    expect(rows({ state: "dormant" })).toEqual(["wakes dormant — waiting for you"]);
+    expect(rows({ state: "dormant" })).toEqual(["wakes dormant until you write"]);
   });
 
   test("a dormant character is shown as waiting for the user", () => {
-    expect(rows({ state: "Dormant", wakes_without_user: 3, dormant_after_wakes: 3, recent_events: [] })).toEqual(["wakes dormant — waiting for you"]);
+    expect(rows({ state: "Dormant", wakes_without_user: 3, dormant_after_wakes: 3, recent_events: [] })).toEqual(["wakes dormant until you write"]);
   });
 
   test("recent events are listed after the rows, newest last, without tool uses", () => {
     expect(rows({ state: "Dormant", recent_events: [{ timestamp: "earlier", kind: "wake", detail: "woke up" }, { timestamp: "earlier", kind: "tool_use", detail: "read a file" }] })).toEqual([
-      "wakes dormant — waiting for you", "", "Recent events:", "earlier wake woke up",
+      "wakes dormant until you write", "", "Recent events:", "earlier wake woke up",
     ]);
-    expect(rows({ state: "Dormant", recent_events: [{ timestamp: "earlier", kind: "tool_use", detail: "read a file" }] })).toEqual(["wakes dormant — waiting for you"]);
+    expect(rows({ state: "Dormant", recent_events: [{ timestamp: "earlier", kind: "tool_use", detail: "read a file" }] })).toEqual(["wakes dormant until you write"]);
     expect(autonomyEvents(PLAIN, { recent_events: [{ timestamp: "2026-11-17T09:00:00Z, long", kind: "wake" }, { kind: 3 }] })).toBe(
       `  Recent events:\n    ${" ".repeat(16)}?${" ".repeat(16)}\n    2026-11-        wake             \n`,
     );
@@ -322,7 +322,7 @@ describe("the activity heatmap", () => {
   });
 
   test("a heatmap with too little behind it says it is sparse", () => {
-    expect(lines(NARROW, { ...activity(SPREAD, normal, 3), has_sufficient_heatmap: false })[0]).toBe(`── activity (sparse) ${"─".repeat(19)}`);
+    expect(lines(NARROW, { ...activity(SPREAD, normal, 3), has_sufficient_heatmap: false })[0]).toBe(`── activity · sparse ${"─".repeat(19)}`);
     expect(lines(NARROW, { ...activity(SPREAD, normal, 3), engagement_score: "high", sessions_per_day: null })[3]).toBe("  engagement   0.00 · 0.0 sessions/day · 3 messages");
   });
 
@@ -420,13 +420,13 @@ describe("stop and resume", () => {
     const daemon = answering(() => ({ halted: true, since: "this morning" }));
     expect(await daemon.run(["stop"])).toEqual({ code: 0, stdout: STOPPED, stderr: "" });
     expect(sent(daemon)).toEqual([["halt", { on: true }]]);
-    expect(haltText({ halted: true, since: new Date(2026, 10, 17, 9, 5).toISOString() })).toStartWith("Stopped since 2026-11-17 09:05. ");
+    expect(haltText({ halted: true, since: new Date(2026, 10, 17, 9, 5).toISOString() })).toStartWith("Stopped since 2026-11-17 09:05: ");
     expect(haltText({ halted: true })).toBe(STOPPED.replace(" since this morning", "").trimEnd());
   });
 
   test("resume asks the daemon to start again, and JSON prints what it answered", async () => {
     const daemon = answering(() => ({ halted: false }));
-    expect(await daemon.run(["resume"])).toEqual({ code: 0, stdout: "Running. Shore may call models and start wakes and trigger checks again.\n", stderr: "" });
+    expect(await daemon.run(["resume"])).toEqual({ code: 0, stdout: "Running: Shore can call models and start wakes and trigger checks again\n", stderr: "" });
     expect(sent(daemon)).toEqual([["halt", { on: false }]]);
     const raw = answering(() => ({ halted: true, since: "this morning" }));
     expect(JSON.parse((await raw.run(["stop", "--json"])).stdout)).toEqual({ halted: true, since: "this morning" });
@@ -437,18 +437,18 @@ describe("stop and resume", () => {
 describe("presence", () => {
   test("turning statuses on sends them, and prints each one on with the others used before", async () => {
     const daemon = answering(() => ({ statuses: [{ status: "at work", set_at: "this morning" }, { status: "tired", set_at: "noon" }], history: ["tired", "at work", "asleep", "out"] }));
-    expect(await daemon.run(["presence", "at work", "tired"])).toEqual({ code: 0, stdout: "On: \"at work\" since this morning, \"tired\" since noon.\nUsed before: asleep, out.\n", stderr: "" });
+    expect(await daemon.run(["presence", "at work", "tired"])).toEqual({ code: 0, stdout: "On: \"at work\" since this morning, \"tired\" since noon\nUsed before: asleep, out\n", stderr: "" });
     expect(sent(daemon)).toEqual([["presence", { on: ["at work", "tired"] }]]);
   });
 
   test("off, clear and forget are sent together, and asking sends nothing", async () => {
     const swapped = answering(() => ({ statuses: [], history: ["asleep"] }));
-    expect((await swapped.run(["presence", "in bed", "--off", "on the couch", "--clear", "--forget", "slep"])).stdout).toBe("No status is on.\nUsed before: asleep.\n");
+    expect((await swapped.run(["presence", "in bed", "--off", "on the couch", "--clear", "--forget", "slep"])).stdout).toBe("No status is on\nUsed before: asleep\n");
     expect(sent(swapped)).toEqual([["presence", { on: ["in bed"], off: ["on the couch"], clear: true, forget: ["slep"] }]]);
     const shown = answering(() => ({ statuses: [{ status: "asleep", set_at: "last night" }], history: ["asleep"] }));
-    expect((await shown.run(["presence"])).stdout).toBe("On: \"asleep\" since last night.\n");
+    expect((await shown.run(["presence"])).stdout).toBe("On: \"asleep\" since last night\n");
     expect(sent(shown)).toEqual([["presence", {}]]);
-    expect((await answering(() => ({ statuses: [], history: [] })).run(["presence"])).stdout).toBe("No status is on.\n");
+    expect((await answering(() => ({ statuses: [], history: [] })).run(["presence"])).stdout).toBe("No status is on\n");
     expect(JSON.parse((await answering(() => ({ statuses: [], history: ["asleep"] })).run(["presence", "--json"])).stdout)).toEqual({ statuses: [], history: ["asleep"] });
   });
 
@@ -468,7 +468,7 @@ describe("presence", () => {
 
   test("a status set at a readable time shows it in local time, and a malformed entry is skipped", () => {
     const stamp = new Date(2026, 10, 17, 9, 5).toISOString();
-    expect(presenceText({ statuses: [{ status: "out", set_at: stamp }, { status: "half" }, { set_at: stamp }], history: ["out", 4, "in"] })).toBe("On: \"out\" since 2026-11-17 09:05.\nUsed before: in.");
+    expect(presenceText({ statuses: [{ status: "out", set_at: stamp }, { status: "half" }, { set_at: stamp }], history: ["out", 4, "in"] })).toBe("On: \"out\" since 2026-11-17 09:05\nUsed before: in");
   });
 
   test("a thread asked for with --thread isn't needed, so presence doesn't refuse it", async () => {
@@ -491,13 +491,13 @@ describe("the status command", () => {
   test("a daemon's error is reported and nothing is printed", async () => {
     const daemon = standIn(() => [{ type: "error", code: "not_found", message: "no such thing" }]);
     running.push(daemon);
-    expect(await daemon.run(["status"])).toEqual({ code: 1, stdout: "", stderr: "server error [not_found]: no such thing\n" });
+    expect(await daemon.run(["status"])).toEqual({ code: 1, stdout: "", stderr: "error: no such thing\n" });
   });
 
   test("a character the daemon is not serving is refused before anything is asked", async () => {
     const daemon = answering(() => report());
     const ran = await daemon.run(["--character", "bo", "status"]);
-    expect([ran.code, ran.stderr]).toEqual([1, "error: no character named \"bo\"; the daemon is serving \"ada\". Run `shore character` to list them.\n"]);
+    expect([ran.code, ran.stderr]).toEqual([1, "error: no character named \"bo\"; `shore character` lists them\n"]);
     expect(daemon.calls).toEqual([]);
   });
 
@@ -515,9 +515,9 @@ describe("the status command", () => {
 
   test("a section the daemon doesn't have is refused, and so is any section from a daemon that names none", async () => {
     const daemon = answering(() => report({ sections: ["activity", "mcp"] }));
-    expect(await daemon.run(["status", "--section", "nope"])).toEqual({ code: 1, stdout: "", stderr: "error: no status section named \"nope\"; shore has activity, mcp\n" });
+    expect(await daemon.run(["status", "--section", "nope"])).toEqual({ code: 1, stdout: "", stderr: "error: no status section named \"nope\"; the sections are activity, mcp\n" });
     const old = answering(() => report());
-    expect((await old.run(["status", "--section", "activity"])).stderr).toBe("error: this daemon does not report status sections; it is older than the client\n");
+    expect((await old.run(["status", "--section", "activity"])).stderr).toBe("error: this daemon doesn't report status sections; it is older than this CLI\n");
   });
 });
 

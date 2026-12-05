@@ -8,6 +8,7 @@ import type { Connection } from "./connection.ts";
 import { connect } from "./session.ts";
 import { flag, optional, text, type CommandSpec, type Invocation } from "./spec.ts";
 import { printJson, type Terminal } from "./terminal.ts";
+import { bytes } from "./vocab.ts";
 
 const BACKUP_FOLDER = "shore-backup";
 
@@ -16,28 +17,28 @@ function saved(data: object, archive: string): Record<string, unknown> {
 }
 
 export function backupSummary(data: BackupExported, incremental: boolean): string {
-  const megabytes = String(Math.floor(data.bytes / 1_000_000));
-  if (!incremental) return `Downloaded everything (${megabytes} MB); exporting to this folder again only sends what changed.`;
-  return `Changed since the last export: ${String(data.files_sent)} of ${String(data.files)} files and ${String(data.blocks_sent)} of ${String(data.blocks)} database blocks (${megabytes} MB downloaded).`;
+  if (!incremental) return `Downloaded everything (${bytes(data.bytes)}); exporting to this folder again only sends what changed`;
+  return `Changed since the last export: ${String(data.files_sent)} of ${String(data.files)} files and ${String(data.blocks_sent)} of ${String(data.blocks)} database blocks (${bytes(data.bytes)} downloaded)`;
 }
 
 export function importText(data: ArchiveImported, archive: string): string {
-  const lines = data.characters.map((character) => `Imported character ${character}.`);
-  if (data.skipped.length > 0) lines.push(`Left alone, already here: ${data.skipped.join(", ")}.`);
+  const lines = data.characters.map((character) => `Imported character ${character}`);
+  if (data.skipped.length > 0) lines.push(`Left alone, already here: ${data.skipped.join(", ")}`);
   if (data.restored.length > 0) lines.push("Restored:", ...data.restored.map((path) => `  ${path}`));
   if (data.kept.length > 0) lines.push("Kept the daemon's own copy of:", ...data.kept.map((path) => `  ${path}`));
-  if (data.secrets_left_out === true) lines.push("This backup left out the provider keys that were stored on the daemon; add them again with `shore provider <name> auth --add`.");
-  if (data.characters.length === 0 && data.restored.length === 0) lines.push(`Nothing to import: everything in ${archive} is already here.`);
+  if (data.secrets_left_out === true) lines.push("This backup left out the provider keys stored on the daemon; add them again with `shore provider <name> auth --add`");
+  if (data.characters.length === 0 && data.restored.length === 0) lines.push(`Nothing to import: everything in ${archive} is already here`);
   return lines.map((line) => `${line}\n`).join("");
 }
 
-async function exportCharacter(invocation: Invocation, name: string): Promise<void> {
+async function exportCharacter(invocation: Invocation, asked: string | undefined): Promise<void> {
   const { terminal } = invocation;
-  const { connection } = await connect(invocation);
+  const { connection, character } = await connect(invocation);
+  const name = asked ?? character;
   const target = archiveTarget(text(invocation, "output"), name);
   const data = await exportTo(connection, terminal, name, target);
   if (flag(invocation, "json")) printJson(terminal, saved(data, target));
-  else terminal.out(`Exported ${name} to ${target} (${String(data.bytes)} bytes).\n`);
+  else terminal.out(`Exported ${name} to ${target} (${bytes(data.bytes)})\n`);
 }
 
 async function backUp(invocation: Invocation): Promise<void> {
@@ -59,8 +60,8 @@ async function backUp(invocation: Invocation): Promise<void> {
     return;
   }
   const names = manifest.characters.length === 0 ? "no characters" : manifest.characters.join(", ");
-  terminal.out(`Backed up ${names} and the global configuration to ${folder}.\n${backupSummary(data, previous !== undefined)}\n`);
-  if (data.secrets_left_out === true) terminal.out("The provider keys stored on the daemon were left out; --include-secrets backs them up too, in plain text.\n");
+  terminal.out(`Backed up ${names} and the global configuration to ${folder}\n${backupSummary(data, previous !== undefined)}\n`);
+  if (data.secrets_left_out === true) terminal.out("The provider keys stored on the daemon were left out; --include-secrets backs them up too, in plain text\n");
 }
 
 async function uploadFile(connection: Connection, terminal: Terminal, path: string): Promise<string> {
@@ -93,25 +94,27 @@ async function importArchive(invocation: Invocation): Promise<void> {
 
 export const EXPORT: CommandSpec = {
   name: "export",
-  about: "Export one character to a file, or back everything up into a folder with --all",
-  args: [{ name: "CHARACTER", optional: true, unless: "all", completes: "characters", help: "Character to export" }],
+  about: "Export a character to a file, or back up everything",
+  more: "A backup holds every character and the global configuration. Backing up into the same folder again only sends what changed.",
+  examples: ["shore export", "shore export aria -o aria.tar", "shore export --all -o ~/shore-backup"],
+  args: [{ name: "CHARACTER", optional: true, completes: "characters", help: "The character to export; defaults to the one you're talking to" }],
   options: [
-    { long: "all", conflicts: ["character"], help: "Back up every character and the global configuration into a folder; exporting into the same folder again only sends what changed" },
+    { long: "all", conflicts: ["character"], help: "Back up everything into a folder" },
     { long: "full", requires: "all", help: "With --all, send everything again instead of only what changed" },
     { long: "include-secrets", requires: "all", help: "With --all, also back up the provider keys stored on the daemon; the backup then holds them in plain text" },
-    { long: "output", short: "o", value: "OUTPUT", help: "Where to save it on this machine (defaults to `<character>.shore.tar`, or the folder `shore-backup` with --all)" },
+    { long: "output", short: "o", value: "PATH", help: "Where to save it on this machine; defaults to <character>.shore.tar, or the folder shore-backup with --all" },
     { long: "json", help: "Output raw JSON" },
   ],
   run: async (invocation) => {
-    const name = text(invocation, "character");
-    await (name === undefined ? backUp(invocation) : exportCharacter(invocation, name));
+    await (flag(invocation, "all") ? backUp(invocation) : exportCharacter(invocation, text(invocation, "character")));
   },
 };
 
 export const IMPORT: CommandSpec = {
   name: "import",
-  about: "Import a character's export file or a backup; existing characters and files are never overwritten",
-  args: [{ name: "FILE", help: "An export file or backup folder made by `shore export`, on this machine" }],
+  about: "Import a character's export, or a backup",
+  more: "Characters and files that are already on the daemon are never overwritten.",
+  args: [{ name: "FILE", help: "An export file or backup folder that `shore export` made, on this machine" }],
   options: [{ long: "json", help: "Output raw JSON" }],
   run: importArchive,
 };

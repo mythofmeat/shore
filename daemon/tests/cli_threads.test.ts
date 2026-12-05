@@ -132,8 +132,8 @@ describe("thread listings", () => {
     expect(lines).toContain("empty folders: someday");
   });
 
-  test("a thread list explains only the kinds of thread it has", () => {
-    expect(threadList(PLAIN, LISTING).split("\n").slice(-3)).toEqual(["", "  a wake runs in home, unless its trigger names another thread", ""]);
+  test("a thread list carries no legend; the thread commands' help explains each mark", () => {
+    expect(threadList(PLAIN, LISTING).split("\n").slice(-2)).toEqual(["  * main  home · compacts at limits", ""]);
   });
 
   test("a thread's own model is set from the model command, so thread help leaves it out", async () => {
@@ -141,22 +141,16 @@ describe("thread listings", () => {
     expect((await daemon.run(["thread", "--help"])).stdout).not.toContain("Give a thread its own chat model");
   });
 
-  test("a thread list ends with what each kind of thread in it means", () => {
+  test("a thread list marks each kind of thread in its row", () => {
     const listing = {
       character: "", home: "main", current: "main",
       threads: [thread("main", { home: true, current: true, warm: true }), thread("old", { archived: "2026-11-01T00:00:00Z" }), thread("quiet", { locked: true, on_hold: true })],
     };
     expect(threadList(PLAIN, listing)).toBe([
       `── threads ${"─".repeat(69)}`,
-      "  * main   home · warm · compacts when full",
+      "  * main   home · cache warm · compacts when full",
       "    old    compacts when full · archived",
       "    quiet  compacts when full · locked · on hold",
-      "",
-      "  a wake runs in home, unless its trigger names another thread",
-      "  warm is the thread holding the cache slot; a turn anywhere else pays to rebuild it",
-      "  a locked thread's label, purpose and prompt files change only when you change them",
-      "  the character doesn't see a thread on hold; writing in it, or `shore thread resume`, brings it back",
-      "  an archived thread can be read but not written in; `shore thread unarchive` brings it back",
       "",
     ].join("\n"));
     expect(threadList(PLAIN, { ...listing, threads: [] })).toBe(`── threads ${"─".repeat(69)}\n  (no threads)\n`);
@@ -179,16 +173,16 @@ describe("thread listings", () => {
 
   test("a fork is noted as a snapshot of what it copied", () => {
     const fork = (scope: string, turns: number): string => threadList(PLAIN, { ...LISTING, fork: { fork_id: "f_1", thread: "draft", source: "main", created_at: "x", turns, scope: scope as "full" } });
-    expect(fork("full", 4)).toContain("\n  draft is a snapshot of main: the whole active context, 4 turns. Each side is edited and compacted on its own from here\n  a wake runs");
-    expect(fork("last_turns", 1)).toContain("draft is a snapshot of main: the last 1 turn. Each side");
+    expect(fork("full", 4)).toEndWith("\n\n  draft started as a copy of main: the whole active context, 4 turns. From here, each changes on its own\n");
+    expect(fork("last_turns", 1)).toContain("draft started as a copy of main: the last 1 turn. From here");
   });
 
-  test("the bare listing starts at its heading, a change starts with a blank line, and both print JSON when asked", async () => {
+  test("the bare listing and a change both start at the heading, and both print JSON when asked", async () => {
     const daemon = answering(() => LISTING);
     const listed = await daemon.run(["thread"]);
     expect(listed.stdout).toStartWith("── threads · ada");
     const changed = await daemon.run(["thread", "home", "main"]);
-    expect(changed.stdout).toBe(`\n${listed.stdout}`);
+    expect(changed.stdout).toBe(listed.stdout);
     expect(JSON.parse((await daemon.run(["thread", "--json"])).stdout)).toEqual(LISTING);
     expect(JSON.parse((await daemon.run(["thread", "lock", "main", "--json"])).stdout)).toEqual(LISTING);
   });
@@ -197,9 +191,11 @@ describe("thread listings", () => {
 describe("choosing and archiving threads", () => {
   test("switching thread saves it once the daemon serves it, and refuses one it doesn't", async () => {
     const daemon = answering(() => ({}), { hello: (asked) => ({ character: "ada", thread: asked.thread === "garden" ? "garden" : "main" }) });
-    expect(await daemon.run(["thread", "use", "garden"])).toEqual({ code: 0, stderr: "", stdout: "Talking in thread: garden\nTo override per-terminal: export SHORE_THREAD=garden\n" });
+    expect(await daemon.run(["thread", "use", "garden"])).toEqual({ code: 0, stderr: "", stdout: "Talking in thread garden\n" });
+    const shadowed = await daemon.run(["thread", "use", "garden"], {}, { SHORE_THREAD: "main" });
+    expect([shadowed.stdout, shadowed.stderr]).toEqual(["Talking in thread garden\n", "warning: SHORE_THREAD names main in this shell, so commands here still talk in main; unset it to use garden\n"]);
     expect(saved(daemon, "active_thread/ada")).toBe("garden");
-    expect(await daemon.run(["thread", "use", "nowhere"])).toEqual({ code: 1, stdout: "", stderr: "error: no thread named \"nowhere\" for ada; run `shore thread` to list them\n" });
+    expect(await daemon.run(["thread", "use", "nowhere"])).toEqual({ code: 1, stdout: "", stderr: "error: no thread named \"nowhere\" for ada; `shore thread` lists them\n" });
     expect(saved(daemon, "active_thread/ada")).toBe("garden");
     expect(daemon.calls).toEqual([]);
   });
@@ -223,15 +219,14 @@ describe("choosing and archiving threads", () => {
     const daemon = answering(() => LISTING, { hello: (asked) => ({ character: "ada", thread: asked.thread ?? "main" }) });
     save(daemon, "active_thread/ada", "lighthouse");
     const archived = await daemon.run(["thread", "archive", "lighthouse"]);
-    expect(archived.stdout).toStartWith("\n");
-    expect(archived.stdout).toEndWith("\nlighthouse was your saved thread; back to the home thread\n");
-    expect([archived.stderr, saved(daemon, "active_thread/ada")]).toEqual(["", undefined]);
+    expect(archived.stdout).toStartWith("── threads · ada");
+    expect([archived.stderr, saved(daemon, "active_thread/ada")]).toEqual(["lighthouse was the thread you talked in; back to the home thread\n", undefined]);
     const named = await daemon.run(["thread", "archive", "lighthouse"], {}, { SHORE_THREAD: "lighthouse" });
-    expect(named.stderr).toEndWith("SHORE_THREAD still names lighthouse in this shell — unset it\n");
-    expect(named.stdout).not.toContain("was your saved thread");
+    expect(named.stderr).toBe("warning: SHORE_THREAD still names lighthouse in this shell; unset it\n");
     save(daemon, "active_thread/ada", "garden");
     const json = await daemon.run(["thread", "archive", "garden", "--json"]);
-    expect(json.stdout).toEndWith("}\ngarden was your saved thread; back to the home thread\n");
+    expect(JSON.parse(json.stdout)).toEqual(LISTING);
+    expect(json.stderr).toBe("garden was the thread you talked in; back to the home thread\n");
     expect(saved(daemon, "active_thread/ada")).toBeUndefined();
     save(daemon, "active_thread/ada", "garden");
     await daemon.run(["thread", "archive", "other"]);

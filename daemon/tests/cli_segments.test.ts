@@ -4,6 +4,7 @@ import { ROOT } from "../src/cli/commands.ts";
 import { candidates } from "../src/cli/completion.ts";
 import type { Screen } from "../src/cli/drawing.ts";
 import { compactText, segmentRow, segmentsText } from "../src/cli/segments.ts";
+import { span } from "../src/cli/transcript.ts";
 import type { SegmentSummary } from "../src/protocol/operations.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 
@@ -43,10 +44,6 @@ function listing(segments: readonly SegmentSummary[]): Record<string, unknown> {
   return { character: "ada", thread: "main", count: segments.length, segments };
 }
 
-function words(text: string): string {
-  return text.split(/\s+/).filter((word) => word !== "").join(" ");
-}
-
 function rotated(dry: boolean): Record<string, unknown> {
   return { status: "rotated", character: "ada", compacted_turns: 30, retained_turns: 8, dry_run: dry, memory_files_written: [] };
 }
@@ -55,7 +52,7 @@ describe("segments label", () => {
   test("--auto asks the daemon to write the label, and shows the segment with it", async () => {
     const daemon = answering(() => changed("Lighting the lamp", false));
     const ran = await daemon.run(["segments", "label", "3", "--auto"]);
-    expect(ran).toEqual({ code: 0, stdout: "#3    2026-11-01T08:00:00Z → 2026-11-01T09:00:00Z  4 turns  Lighting the lamp\n", stderr: "" });
+    expect(ran).toEqual({ code: 0, stdout: "  3  Lighting the lamp  Nov 1 08:00 – 09:00 · 4 turns\n", stderr: "" });
     expect(sent(daemon)).toEqual([["segments", { action: "label", index: 3, auto: true }]]);
   });
 
@@ -67,9 +64,9 @@ describe("segments label", () => {
 
   test("a segment that already has a label is reported as skipped, and is not a failure", async () => {
     const daemon = answering(() => changed("By hand", true));
-    expect(await daemon.run(["segments", "label", "3", "--auto"])).toEqual({ code: 0, stdout: "Segment 3 already has a label: By hand. Use --replace to write a new one.\n", stderr: "" });
+    expect(await daemon.run(["segments", "label", "3", "--auto"])).toEqual({ code: 0, stdout: "Segment 3 already has a label: By hand; add --replace to write a new one\n", stderr: "" });
     const unlabelled = { ...changed("x", true), segment: segment(5) };
-    expect(segmentsText(PLAIN, unlabelled as never)).toBe("Segment 5 already has a label: ?. Use --replace to write a new one.\n");
+    expect(segmentsText(PLAIN, unlabelled as never)).toBe("Segment 5 already has a label: ?; add --replace to write a new one\n");
   });
 
   test("a label typed by hand is sent as before, and a bare label command still clears it", async () => {
@@ -125,29 +122,40 @@ describe("the segments listing", () => {
     const ran = await daemon.run(["segments"]);
     expect(sent(daemon)).toEqual([["segments", { action: "list" }]]);
     expect(ran.stdout).toBe([
-      "#0    ? → ?  2 turns",
-      "      memory: root..a1",
-      "#1    ? → ?  2 turns",
-      "      memory: a1..b2",
-      "#2    ? → ?  2 turns",
-      "      memory: unchanged b2",
-      "#3    ? → ?  2 turns",
-      "#4    ? → ?  2 turns",
+      `── segments · main ${"─".repeat(61)}`,
+      "  0  2 turns",
+      "     memory: root..a1",
+      "  1  2 turns",
+      "     memory: a1..b2",
+      "  2  2 turns",
+      "     memory: unchanged b2",
+      "  3  2 turns",
+      "  4  2 turns",
       "",
     ].join("\n"));
   });
 
   test("segments are listed by how many turns they hold", async () => {
     const daemon = answering(() => listing([segment(0, { turn_count: 1 }), segment(1, { turn_count: 30, label: "the storm" })]));
-    expect((await daemon.run(["segments"])).stdout).toBe("#0    ? → ?  1 turn\n#1    ? → ?  30 turns  the storm\n");
+    expect((await daemon.run(["segments"])).stdout).toBe(`── segments · main ${"─".repeat(61)}\n  0  1 turn\n  1  the storm  30 turns\n`);
+  });
+
+  test("a segment's time is one moment, a stretch of one day, or a run over days, with the year only when it isn't this one", () => {
+    const now = new Date(2026, 11, 5, 12, 0);
+    const at = (year: number, month: number, day: number, hour: number): Date => new Date(year, month, day, hour, 0);
+    expect(span(at(2026, 10, 1, 8), at(2026, 10, 1, 8), now)).toBe("Nov 1 08:00");
+    expect(span(at(2026, 10, 1, 8), at(2026, 10, 1, 9), now)).toBe("Nov 1 08:00 – 09:00");
+    expect(span(at(2026, 10, 1, 8), at(2026, 10, 3, 9), now)).toBe("Nov 1 08:00 – Nov 3 09:00");
+    expect(span(at(2025, 11, 31, 22), at(2026, 0, 1, 1), now)).toBe("Dec 31 2025 22:00 – Jan 1 01:00");
   });
 
   test("an excluded segment says so, and a note goes under it", () => {
-    expect(segmentRow(segment(12345, { excluded: true, label: "the storm", note: "keep for later" }))).toBe("#12345 ? → ?  2 turns  excluded  the storm\n      keep for later\n");
+    expect(segmentRow(segment(2, { last_message_at: "2026-11-01T09:00:00Z" }))).toBe("  2  2 turns\n");
+    expect(segmentRow(segment(12345, { excluded: true, label: "the storm", note: "keep for later" }))).toBe("  12345  the storm  2 turns · excluded from search\n         keep for later\n");
   });
 
-  test("with none, it says none are recorded", () => {
-    expect(segmentsText(PLAIN, listing([]) as never)).toBe("  (no segments recorded)\n");
+  test("with none, it says nothing is compacted yet", () => {
+    expect(segmentsText(PLAIN, listing([]) as never)).toBe(`── segments · main ${"─".repeat(61)}\n  (nothing compacted yet)\n`);
   });
 
   test("--json prints what the daemon sent", async () => {
@@ -185,9 +193,9 @@ describe("segments show, exclude, include and note", () => {
 
   test("show prints the segment, then its messages as the log does", () => {
     const shown = { character: "ada", thread: "main", segment: segment(4), messages: [MESSAGE] };
-    expect(segmentsText(PLAIN, shown as never)).toBe("#4    ? → ?  2 turns\n\nyou [08:00]:\nLight the lamp.\n\n");
+    expect(segmentsText(PLAIN, shown as never)).toBe("  4  2 turns\n\nyou [08:00]:\nLight the lamp.\n\n");
     const drawn = segmentsText(DRAWN, shown as never);
-    expect(drawn.startsWith("#4    ? → ?  2 turns\n\n")).toBe(true);
+    expect(drawn.startsWith("  4  2 turns\n\n")).toBe(true);
     expect(drawn).toContain("Light the lamp.");
     expect(drawn).not.toContain("you [08:00]:");
   });
@@ -211,19 +219,15 @@ describe("segments show, exclude, include and note", () => {
   });
 
   test("show says when a segment kept no messages", () => {
-    expect(segmentsText(PLAIN, { character: "ada", thread: "main", segment: segment(4), messages: [] })).toBe("#4    ? → ?  2 turns\n  (no messages recorded)\n");
+    expect(segmentsText(PLAIN, { character: "ada", thread: "main", segment: segment(4), messages: [] })).toBe("  4  2 turns\n  (no messages recorded)\n");
   });
 });
 
 describe("compact", () => {
   test("says what it archived and kept, in turns", async () => {
     const daemon = answering((call) => rotated(call.body["keep_turns"] === 0));
-    const told = words((await daemon.run(["compact"])).stdout);
-    expect(told.startsWith("── Compaction ─")).toBe(true);
-    expect(told.endsWith("─ Character ada Turns 30 compacted, 8 kept")).toBe(true);
-    const planned = words((await daemon.run(["compact", "0"])).stdout);
-    expect(planned.startsWith("── Compaction (dry run) ─")).toBe(true);
-    expect(planned.endsWith("─ Character ada Turns 30 would be compacted, 8 kept")).toBe(true);
+    expect((await daemon.run(["compact"])).stdout).toBe("Compacted 30 turns and kept the last 8 turns\n");
+    expect((await daemon.run(["compact", "0"])).stdout).toBe("Would compact 30 turns and keep the last 8 turns\n");
   });
 
   test("sends how many turns to keep, when given", async () => {
@@ -232,8 +236,8 @@ describe("compact", () => {
     expect(sent(daemon)).toEqual([["compact", {}], ["compact", { keep_turns: 0 }], ["compact", { keep_turns: 8 }]]);
   });
 
-  test("ends with a blank line, and --json prints what the daemon sent", async () => {
-    expect(compactText(PLAIN, rotated(false) as never).endsWith("kept\n\n")).toBe(true);
+  test("is one line, and --json prints what the daemon sent", async () => {
+    expect(compactText(rotated(false) as never)).toBe("Compacted 30 turns and kept the last 8 turns\n");
     const daemon = answering(() => rotated(true));
     const ran = await daemon.run(["compact", "--json"]);
     expect([ran.code, JSON.parse(ran.stdout)]).toEqual([0, rotated(true)]);
@@ -258,7 +262,7 @@ describe("completing segment command lines", () => {
       const current = parts.pop() ?? "";
       return (await candidates(ROOT, parts.filter((word) => word !== ""), current, async (completes) => [{ value: completes }])).map((candidate) => candidate.value);
     };
-    expect(await offered("segments ")).toEqual(["show", "find", "exclude", "include", "label", "note"]);
+    expect(await offered("segments ")).toEqual(["find", "exclude", "include", "label", "note"]);
     for (const command of ["show", "exclude", "include", "label", "note"]) expect(await offered(`segments ${command} `)).toEqual(["segments"]);
     expect(await offered("segments label 3 --auto --model ")).toEqual(["models"]);
   });

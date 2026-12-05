@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ROOT } from "../src/cli/commands.ts";
 import { COMMAND_GROUPS, renderHelp, usage } from "../src/cli/help.ts";
-import { subcommand, type CommandSpec, type Path } from "../src/cli/spec.ts";
+import { optionsIn, subcommand, type CommandSpec, type Path } from "../src/cli/spec.ts";
 import { FIXTURE } from "./support/cli_fixture.ts";
 
 function at(root: CommandSpec, ...names: string[]): Path {
@@ -15,81 +15,63 @@ function at(root: CommandSpec, ...names: string[]): Path {
   return path;
 }
 
-const GLOSSARY = `Words Shore uses:
-  compact, segment  Compacting moves a thread's older turns out of the model's
-                    context into a segment. You can still open a segment, and
-                    the character can still search it.
-  wake              A turn the character takes on its own, without a message
-                    from you. Its triggers decide when.
-  dormant           Not waking on its own. After a run of wakes without you, a
-                    character goes dormant until you write again.
-  prompt files      Files, and the output of commands, kept in a thread's
-                    prompt.
-  subagent          A separate model the character can hand a task to.`;
+function everyPath(path: Path): Path[] {
+  const leaf = path[path.length - 1] ?? path[0];
+  const below = [...(leaf.commands ?? []), ...(leaf.target === undefined ? [] : [leaf.target.command])].filter((command) => command.hidden !== true);
+  return [path, ...below.flatMap((command) => everyPath([...path, command]))];
+}
 
 describe("help", () => {
-  test("shore's own help lists its commands in groups, aligned across them, then its options and the words it uses", () => {
-    expect(renderHelp([ROOT], { SHORE_CHARACTER: "ada", SHORE_ADDR: "http://x" })).toBe(`Shore chat client
+  test("shore's own help lists its commands in groups, aligned across them, then every option, with no glossary", () => {
+    expect(renderHelp([ROOT], { SHORE_CHARACTER: "ada", SHORE_ADDR: "http://x" })).toBe(`Talk to your characters, set them up, and run the Shore daemon
 
-Usage: shore [OPTIONS] [COMMAND]
+Usage: shore [OPTIONS] <COMMAND>
 
 Conversation:
-  msg          Send or change messages
+  msg          Send, regenerate, edit, delete or mark messages
   log          Show the conversation
+  compact      Compact the conversation now
+  segments     List compacted segments, or label, note or exclude one
 
-Maintenance:
-  compact      Compact the conversation now, moving its older turns into a segment
-  segments     List the segments of compacted turns, or label, note or exclude one
-  export       Export one character to a file, or back everything up into a folder with --all
-  import       Import a character's export file or a backup; existing characters and files are never overwritten
-
-Configuration:
-  character    List characters, or switch to another one
-  thread       List conversation threads, or switch to another one
+Setup:
+  character    List, switch, create or delete characters
+  thread       List threads, switch to one, or change one
   model        List models, switch the one in use, or change its settings
-  provider     List providers with their keys and logins; add, change or remove one
-  config       Show or modify configuration
+  provider     List, add or change providers and their keys
+  config       Show or change the configuration
+  presence     Show or change the statuses your characters see for you
+  completions  Print the script that sets up completions for your shell
 
 Inspection:
-  status       Show daemon and session status
-  usage        Show token usage statistics and costs
-  trace        See what the daemon did behind the conversation: model calls, wakes, subagent runs and errors
+  status       Show what the character and the daemon are doing
+  usage        Show token usage and costs
+  trace        Show model calls, wakes, subagent runs and errors
+  debug        Start a wake, make the character dormant or awake, or run a tool by hand
 
 Control:
-  presence     Show the statuses your characters see for you, and turn them on or off
-  stop         Stop everything at once: cut off every model call in flight and start none, nor any wake or trigger check, until \`shore resume\`
-  resume       Let Shore call models and start wakes and trigger checks again after \`shore stop\`
-
-Shell:
-  completions  Generate shell completions
-
-Signing in:
-  sign-in      Sign this CLI in to a daemon with its password
-  devices      List the browsers, CLIs and automation keys signed in, sign one out, or make a sign-in link
+  stop         Stop all model calls, wakes and trigger checks until \`shore resume\`
+  resume       Start model calls, wakes and trigger checks again after \`shore stop\`
 
 Daemon:
-  daemon       Run the daemon in the foreground, as its systemd service and Docker image do
-
-Advanced:
-  debug        Start a wake, make the character dormant or awake, or run a tool, by hand
+  daemon       Run the daemon in the foreground
+  sign-in      Sign this CLI in to a daemon
+  devices      List what's signed in to the daemon, or sign one out
+  export       Export a character to a file, or back up everything
+  import       Import a character's export, or a backup
 
 Options:
-  -V, --version  Print version, plus the version of the daemon it connects to
-  -h, --help     Print help
-
-Options — must come before the command:
   -c, --character <CHARACTER>  Character to talk to [env: SHORE_CHARACTER=ada]
-  -t, --thread <THREAD>        Thread to talk in [env: SHORE_THREAD=]
-      --addr <ADDR>            The daemon's address, such as https://shore.example or my-computer (port 7340 unless given); overrides discovery [env: SHORE_ADDR=http://x]
-
-${GLOSSARY}
+  -t, --thread <THREAD>        Thread to talk in [env: SHORE_THREAD]
+      --addr <ADDR>            The daemon's address, such as https://shore.example or my-computer (port 7340 unless given) [env: SHORE_ADDR=http://x]
+  -V, --version                Print this CLI's version and the daemon's
+  -h, --help                   Print help
 `);
   });
 
   test("the daemon's help names its folders, and the options and environment it starts with", () => {
-    expect(renderHelp(at(ROOT, "daemon"), { SHORE_WEB_ADDR: "0.0.0.0:7340" })).toBe(`Run the daemon in the foreground, as its systemd service and Docker image do
+    expect(renderHelp(at(ROOT, "daemon"), { SHORE_WEB_ADDR: "0.0.0.0:7340" })).toBe(`Run the daemon in the foreground
 
-Its folders come from SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR and SHORE_WORKSPACE_DIR. Whatever runs it starts and stops it: systemctl, docker compose, or Ctrl-C here.
+This is what the systemd service and the Docker image run. Its folders come from SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR and SHORE_WORKSPACE_DIR. Stop it with Ctrl-C, or with whatever started it.
 
 Usage: shore daemon [OPTIONS]
 
@@ -100,6 +82,17 @@ Options:
 `);
   });
 
+  test("every command's help is written the same way: one short line, then paragraphs that are not wrapped by hand", () => {
+    for (const path of everyPath([ROOT])) {
+      const leaf = path[path.length - 1] ?? ROOT;
+      const where = path.map((command) => command.name).join(" ");
+      expect({ where, about: leaf.about.includes("\n") || leaf.about.endsWith(".") }).toEqual({ where, about: false });
+      for (const paragraph of (leaf.more ?? "").split("\n\n")) expect({ where, paragraph: paragraph.includes("\n") }).toEqual({ where, paragraph: false });
+      const unexplained = [...(leaf.args ?? []).filter((arg) => arg.help === "").map((arg) => arg.name), ...optionsIn(path).filter((option) => option.hidden !== true && option.help === "").map((option) => option.long)];
+      expect({ where, unexplained }).toEqual({ where, unexplained: [] });
+    }
+  });
+
   test("every command shore has is in exactly one group, and every group names commands it has", () => {
     const grouped = COMMAND_GROUPS.flatMap(([, names]) => names);
     expect([...grouped].sort()).toEqual((ROOT.commands ?? []).filter((command) => command.hidden !== true).map((command) => command.name).sort());
@@ -107,9 +100,9 @@ Options:
   });
 
   test("a command's help says what it does, more if there is more, how to call it, then its arguments and options", () => {
-    expect(renderHelp(at(ROOT, "sign-in"), {})).toBe(`Sign this CLI in to a daemon with its password
+    expect(renderHelp(at(ROOT, "sign-in"), {})).toBe(`Sign this CLI in to a daemon
 
-The CLI then keeps its own sign-in for that address. A daemon with no password yet asks you to choose one.
+Asks for the daemon's password, or for a new one if it has none yet. The CLI keeps its own sign-in for that address.
 
 Usage: shore sign-in [OPTIONS] <ADDRESS>
 
@@ -121,20 +114,26 @@ Options:
       --stdin        Read the password from standard input, e.g. piped from a password manager
   -h, --help         Print help
 `);
-    expect(renderHelp(at(ROOT, "completions"), {})).toBe(`Generate shell completions
+    expect(renderHelp(at(ROOT, "completions"), {})).toBe(`Print the script that sets up completions for your shell
 
 Usage: shore completions <SHELL>
 
 Arguments:
-  <SHELL>  Shell to generate completions for [possible values: bash, fish, zsh]
+  <SHELL>  Your shell [possible values: bash, fish, zsh]
 
 Options:
   -h, --help  Print help
+
+Examples:
+  shore completions fish > ~/.config/fish/completions/shore.fish
+  echo 'source <(shore completions bash)' >> ~/.bashrc
 `);
   });
 
   test("a command with subcommands lists them, and a subcommand's help leaves out what only its parent takes", () => {
-    expect(renderHelp(at(ROOT, "devices"), {})).toBe(`List the browsers, CLIs and automation keys signed in, sign one out, or make a sign-in link
+    expect(renderHelp(at(ROOT, "devices"), {})).toBe(`List what's signed in to the daemon, or sign one out
+
+Browsers, CLIs and automation keys each have their own sign-in.
 
 Usage: shore devices [OPTIONS] [COMMAND]
 
@@ -165,19 +164,25 @@ Options:
     expect(renderHelp(at(withHidden, "group", "inner"), {})).toContain("Options:\n      --json  JSON\n  -h, --help  Print help\n");
     const say = renderHelp(at(withHidden, "say"), { SHORE_CHARACTER: "ada" });
     expect(say).toContain("Usage: shore say [OPTIONS] <WHO> [WORDS]...\n");
-    expect(say).toContain("Arguments:\n  <WHO>       Who hears it\n  <WORDS>...  What\n");
+    expect(say).toContain("Arguments:\n  <WHO>       Who hears it\n  [WORDS]...  What\n");
     expect(say).toContain("  -m, --mode <MODE>  How [possible values: loud, soft]\n");
     expect(say).not.toContain("--secret");
     expect(say).not.toContain("SHORE_CHARACTER");
     const parent: CommandSpec = { ...withHidden, name: "top", commands: [{ name: "only", about: "Only", commands: [{ name: "shown", about: "Shown" }, { name: "ghost", about: "Unseen", hidden: true }] }] };
-    expect(renderHelp(at(parent, "only"), {})).toBe("Only\n\nUsage: top only [COMMAND]\n\nCommands:\n  shown  Shown\n\nOptions:\n  -h, --help  Print help\n");
+    expect(renderHelp(at(parent, "only"), {})).toBe("Only\n\nUsage: top only <COMMAND>\n\nCommands:\n  shown  Shown\n\nOptions:\n  -h, --help  Print help\n");
+    const named: CommandSpec = { name: "top", about: "Top", commands: [{ name: "named", about: "Named", target: { arg: { name: "NAME", help: "A name" }, command: { name: "one", about: "Show it", commands: [{ name: "seen", about: "Seen" }, { name: "ghost", about: "Unseen", hidden: true }] } } }] };
+    expect(renderHelp(at(named, "named"), {})).toContain("Commands for <NAME>:\n  (none)  Show it\n  seen    Seen\n\n");
   });
 
-  test("usage names the options only when there are some besides help and the leading ones", () => {
-    expect(usage([ROOT])).toBe("shore [OPTIONS] [COMMAND]");
+  test("usage names the options only when there are some besides help, global ones count only at the top, and a group with nothing of its own to do needs a command", () => {
+    expect(usage([ROOT])).toBe("shore [OPTIONS] <COMMAND>");
+    expect(usage(at(ROOT, "msg"))).toBe("shore msg <COMMAND>");
+    expect(usage(at(ROOT, "thread"))).toBe("shore thread [OPTIONS] [COMMAND]");
     expect(usage(at(ROOT, "devices", "link"))).toBe("shore devices link [OPTIONS]");
     expect(usage(at(ROOT, "devices", "sign-out"))).toBe("shore devices sign-out <ID>");
-    expect(usage(at({ name: "shore", about: "", options: [{ long: "addr", value: "ADDR", help: "", heading: "Leading" }], commands: [] }))).toBe("shore [COMMAND]");
+    const global: CommandSpec = { name: "shore", about: "", options: [{ long: "addr", value: "ADDR", help: "", global: true }], commands: [{ name: "go", about: "" }] };
+    expect(usage(at(global))).toBe("shore [OPTIONS] <COMMAND>");
+    expect(usage(at(global, "go"))).toBe("shore go");
     expect(usage(at({ name: "shore", about: "", options: [{ long: "secret", help: "", hidden: true }] }))).toBe("shore");
   });
 });

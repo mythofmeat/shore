@@ -4,7 +4,7 @@ import { renderHelp, usage } from "./help.ts";
 import { flagProblem } from "./mistakes.ts";
 import { parse } from "./parse.ts";
 import { leafOf, text, type CommandSpec, type Invocation } from "./spec.ts";
-import { printError, Reported, type Terminal } from "./terminal.ts";
+import { printError, printServerError, Reported, type Terminal } from "./terminal.ts";
 import { printVersion } from "./version.ts";
 
 function aShell(name: string): name is Shell {
@@ -35,7 +35,6 @@ export async function runCli(argv: readonly string[], terminal: Terminal, root: 
   const parsed = parse(root, argv, terminal.env);
   if (parsed.kind === "mistake") {
     printError(terminal, parsed.message);
-    if (parsed.shape === "misplaced") return 1;
     terminal.err(`${parsed.shape === "usage" ? `\nUsage: ${usage(parsed.path)}\n` : ""}\nFor more information, try '--help'.\n`);
     return 2;
   }
@@ -56,7 +55,7 @@ export async function runCli(argv: readonly string[], terminal: Terminal, root: 
     else await leaf.run(invocation);
     return 0;
   } catch (error) {
-    if (!(error instanceof Reported)) printError(terminal, error instanceof Error ? error.message : String(error));
+    if (!(error instanceof Reported)) printServerError(terminal, error instanceof Error ? error.message : String(error));
     return 1;
   }
 }

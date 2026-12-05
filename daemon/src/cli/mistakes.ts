@@ -40,7 +40,7 @@ function bareName(root: CommandSpec, words: readonly string[]): FlagProblem | un
   if (name === undefined || !NAMED_BY_USE.includes(command)) return undefined;
   const parent = subcommand(root, command);
   if (parent === undefined || subcommand(parent, name) !== undefined) return undefined;
-  if (LISTING_VERBS.includes(name)) return { message: `\`shore ${command}\` has no \`${name}\` — it is already the listing`, lines: [`  shore ${command}`] };
+  if (LISTING_VERBS.includes(name)) return { message: `\`shore ${command}\` has no \`${name}\`; on its own, it lists them`, lines: [`  shore ${command}`] };
   return { message: `select a name with \`shore ${command} use\``, lines: [`  shore ${command} use ${name}`] };
 }
 

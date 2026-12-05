@@ -32,11 +32,10 @@ describe("parsing a command line", () => {
     expect(run(["say", "bo"], { SHORE_CHARACTER: "" })).toEqual({ path: ["shore", "say"], values: { who: "bo" }, fromEnv: [] });
   });
 
-  test("a leading option after the command says it has to come first, in either spelling", () => {
-    const misplaced = { message: "--addr has to come before the command\n\n  shore --addr <value> <command>", shape: "misplaced", path: ["shore", "say"] };
-    expect(wrong(["say", "bo", "--addr", "x"])).toEqual(misplaced);
-    expect(wrong(["say", "--addr=x"])).toEqual(misplaced);
-    expect(wrong(["say", "-c", "ada"])).toMatchObject({ message: "--character has to come before the command\n\n  shore --character <value> <command>", shape: "misplaced" });
+  test("a global option after the command is taken as if it came first, in any spelling", () => {
+    expect(run(["say", "bo", "--addr", "x"])).toEqual({ path: ["shore", "say"], values: { who: "bo", addr: "x" }, fromEnv: [] });
+    expect(run(["say", "--addr=x", "bo"]).values).toEqual({ addr: "x", who: "bo" });
+    expect(run(["group", "inner", "-c", "ada"]).values).toEqual({ character: "ada" });
   });
 
   test("an option the command doesn't have is unexpected, and so is one only its parent has", () => {
@@ -127,11 +126,12 @@ describe("reading what was parsed", () => {
     expect(asList(undefined)).toEqual([]);
   });
 
-  test("options below a command are its own, then those passed down to it, then help", () => {
+  test("options below a command are its own, then those passed down to it, then the global ones, then help", () => {
     const group = FIXTURE.commands?.[1] as CommandSpec;
     const inner = group.commands?.[0] as CommandSpec;
-    expect(optionsIn([FIXTURE, group, inner]).map((option) => option.long)).toEqual(["json", "help"]);
-    expect(optionsIn([FIXTURE, group]).map((option) => option.long)).toEqual(["json", "plain", "help"]);
+    expect(optionsIn([FIXTURE, group, inner]).map((option) => option.long)).toEqual(["json", "character", "addr", "help"]);
+    expect(optionsIn([FIXTURE, group]).map((option) => option.long)).toEqual(["json", "plain", "character", "addr", "help"]);
+    expect(optionsIn([FIXTURE]).map((option) => option.long)).toEqual(["character", "addr", "version", "help"]);
     const option = (long: string, inherited?: true): { long: string; help: string; inherited?: true } => ({ long, help: "", ...(inherited === undefined ? {} : { inherited }) });
     const leaf: CommandSpec = { name: "leaf", about: "", options: [option("own")] };
     const middle: CommandSpec = { name: "middle", about: "", options: [option("kept", true), option("local")], commands: [leaf] };

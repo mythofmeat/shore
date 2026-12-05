@@ -3,6 +3,7 @@ import { screenOf } from "./drawing.ts";
 import { followEvents } from "./reply.ts";
 import { connect } from "./session.ts";
 import { flag, messageRef, text, U32_MAX, wholeNumber, type CommandSpec, type Invocation } from "./spec.ts";
+import { MESSAGE_REFS } from "./msg.ts";
 import { printJson } from "./terminal.ts";
 import { drawnLog, messageWords, plainLog, segmentFrame, type LogFilter } from "./transcript.ts";
 
@@ -36,18 +37,19 @@ async function log(invocation: Invocation): Promise<void> {
 export const LOG: CommandSpec = {
   name: "log",
   about: "Show the conversation",
+  examples: ["shore log", "shore log -n 5 --tools", "shore log -f", "shore log --segment 3"],
   readsThread: true,
-  args: [{ name: "MSG_REF", help: "Message reference — show a single message (last, -1, 3, etc.)", optional: true, hyphens: true, check: messageRef, suggests: ["last", "-1", "-2", "-3"], completes: "messages" }],
+  args: [{ name: "MSG_REF", help: `Show only this message: ${MESSAGE_REFS}`, optional: true, hyphens: true, check: messageRef, suggests: ["last", "-1", "-2", "-3"], completes: "messages" }],
   options: [
-    { long: "turns", short: "n", value: "COUNT", help: "Number of turns to show", default: "64", check: wholeNumber(U32_MAX) },
-    { long: "segment", short: "s", value: "SEGMENT", help: "Read a segment of compacted turns instead of the current context", conflicts: ["msg_ref", "follow"], check: wholeNumber(U32_MAX), completes: "segments" },
-    { long: "role", value: "ROLE", help: "Show only messages from one role", choices: Object.keys(ROLES) },
-    { long: "follow", short: "f", help: "Follow mode: keep listening for new messages" },
+    { long: "turns", short: "n", value: "COUNT", help: "How many turns to show", default: "64", check: wholeNumber(U32_MAX) },
+    { long: "segment", short: "s", value: "INDEX", help: "Show this segment of compacted turns instead of the current context", conflicts: ["msg_ref", "follow"], check: wholeNumber(U32_MAX), completes: "segments" },
+    { long: "role", value: "ROLE", help: "Show only this speaker's messages", choices: Object.keys(ROLES) },
+    { long: "follow", short: "f", help: "Keep showing new messages as they come" },
     { long: "json", help: "Output raw JSON" },
-    { long: "content", help: "Output only message content (no metadata)" },
-    { long: "reasoning", help: "Also show reasoning/thinking blocks (hidden by default)" },
-    { long: "tools", help: "Also show tool calls and their results (hidden by default)" },
-    { long: "subagent-tools", help: "Also show the tools subagents call, in --follow (hidden by default)" },
+    { long: "content", help: "Print only the messages' text" },
+    { long: "reasoning", help: "Also show the model's reasoning" },
+    { long: "tools", help: "Also show tool calls and their results" },
+    { long: "subagent-tools", help: "With --follow, also show the tools subagents call" },
   ],
   run: log,
 };

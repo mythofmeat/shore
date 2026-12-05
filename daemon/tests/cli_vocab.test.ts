@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Screen } from "../src/cli/drawing.ts";
-import { count, empty, fixed, hidden, index, indentTo, keyLine, Meter, money, note, padEnd, padStart, row, Rows, section, Table, tinted, warning } from "../src/cli/vocab.ts";
+import { bytes, count, empty, fixed, hidden, index, indentTo, keyLine, Meter, money, note, padEnd, padStart, row, Rows, section, Table, tinted, warning } from "../src/cli/vocab.ts";
 
 const PLAIN: Screen = { coloured: false, decorated: false, width: 80 };
 const COLOURED: Screen = { coloured: true, decorated: true, width: 80 };
@@ -128,6 +128,10 @@ describe("output vocabulary", () => {
   test("counts are a dash for none and shortened past a thousand", () => {
     expect([count(0), count(999), count(1_000), count(1_250), count(1_350), count(999_999), count(1_000_000), count(2_250_000)]).toEqual(["—", "999", "1.0K", "1.2K", "1.4K", "1000.0K", "1.0M", "2.2M"]);
     expect(count(1_050_000)).toBe("1.1M");
+  });
+
+  test("sizes are whole bytes below a kilobyte, then kilobytes and megabytes of 1024 to one decimal", () => {
+    expect([bytes(0), bytes(1_023), bytes(1_024), bytes(1_076), bytes(1_048_575), bytes(1_048_576), bytes(1_101_005)]).toEqual(["0 B", "1023 B", "1.0 KB", "1.1 KB", "1024.0 KB", "1.0 MB", "1.1 MB"]);
   });
 
   test("money shows cents and says less than a cent for a sliver", () => {

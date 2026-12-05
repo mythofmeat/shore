@@ -12,10 +12,11 @@ import { required } from "../src/util/required.ts";
 import { captured, cliDaemon, cliHome, shore, signInFile, type CliDaemon } from "./support/cli.ts";
 import { rejectionOf } from "./support/outcome.ts";
 
-const CHOOSE = (origin: string): string => `${origin} has no password yet. Choose one; every browser and CLI signs in with it.\n`;
+const PLAIN = { coloured: false, decorated: false, width: 80 };
+const CHOOSE = (origin: string): string => `${origin} has no password yet; choose one, and every browser and CLI signs in with it\n`;
 
 function signedInSaying(origin: string, env: Record<string, string>): string {
-  return `Signed in to ${origin}; the credential is kept in ${signInsPath(env)}.\nPoint the CLI there with --addr ${origin}, SHORE_ADDR, or default_address in client.toml.\n`;
+  return `Signed in to ${origin}; the sign-in is kept in ${signInsPath(env)}\nTo use this daemon without --addr, set SHORE_ADDR=${origin} or default_address in client.toml\n`;
 }
 
 function kept(env: Record<string, string>): string | undefined {
@@ -54,7 +55,7 @@ describe("signing in to a daemon with no password yet", () => {
     expect(kept(home)).toMatch(new RegExp(`^"${daemon.origin}" = "[^"]+"\\n$`));
     const listed = await shore(["--addr", daemon.origin, "devices"], home);
     expect(listed.code).toBe(0);
-    expect(listed.stdout).toMatch(/^Signed in:\n {2}\S+ {2}desk · command line · used \d{4}-\d\d-\d\d \d\d:\d\d {2}\(this one\)\n$/);
+    expect(listed.stdout).toMatch(/^── signed in ─+\n {2}\* \S+ {2}desk · command line · used \d{4}-\d\d-\d\d \d\d:\d\d {2}this one\n$/);
   });
 });
 
@@ -110,12 +111,12 @@ describe("devices", () => {
   test("the list shows who is signed in, and as JSON is the list the daemon sent", async () => {
     const listed = await shore(["devices"], daemon.env);
     expect(listed.code).toBe(0);
-    expect(listed.stdout).toMatch(/^Signed in:\n(?: {2}\S+ {2}.+ · (?:command line|browser) · .+\n)+$/);
-    expect(listed.stdout).toMatch(/ {2}Test CLI · command line · used [\d -:]+ {2}\(this one\)\n/);
+    expect(listed.stdout).toMatch(/^── signed in ─+\n(?: {2}[* ] \S+ {2}.+ · (?:command line|browser) · .+\n)+$/);
+    expect(listed.stdout).toMatch(/ {2}\* \S+ +Test CLI · command line · used [\d -:]+ {2}this one\n/);
     const raw = await shore(["devices", "--json"], daemon.env);
     const list = JSON.parse(raw.stdout) as WebDeviceList;
     expect(raw.stdout).toBe(`${JSON.stringify(list, null, 2)}\n`);
-    expect(deviceLines(list)).toBe(listed.stdout);
+    expect(deviceLines(PLAIN, list)).toBe(listed.stdout);
   });
 
   test("a device is signed out by its id, and can't be used after", async () => {
@@ -123,16 +124,16 @@ describe("devices", () => {
     expect((await shore(["sign-in", daemon.origin, "--name", "spare", "--stdin"], other, { input: "test password" })).code).toBe(0);
     const list = JSON.parse((await shore(["devices", "--json"], daemon.env)).stdout) as WebDeviceList;
     const spare = required(list.devices.find((device) => device.name === "spare"));
-    expect(await shore(["devices", "sign-out", spare.id], daemon.env)).toEqual({ code: 0, stdout: `Signed out ${spare.id}.\n`, stderr: "" });
+    expect(await shore(["devices", "sign-out", spare.id], daemon.env)).toEqual({ code: 0, stdout: `Signed out ${spare.id}\n`, stderr: "" });
     const refused = await shore(["--addr", daemon.origin, "devices"], other);
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toEndWith(`. Sign in with \`shore sign-in ${daemon.origin}\`\n`);
-    expect(await shore(["devices", "sign-out", "nobody"], daemon.env)).toEqual({ code: 1, stdout: "", stderr: "error: No device has that id\n" });
+    expect(refused.stderr).toBe(`error: this credential isn’t signed in to this daemon; run \`shore sign-in ${daemon.origin}\`\n`);
+    expect(await shore(["devices", "sign-out", "nobody"], daemon.env)).toEqual({ code: 1, stdout: "", stderr: "error: no device has that id\n" });
   });
 
   test("a sign-in link names the address a browser opens", async () => {
     const here = await shore(["devices", "link"], daemon.env);
-    expect(here.stdout).toMatch(new RegExp(`^${daemon.origin}/#login=\\S+\\nOpen it in the browser within five minutes; it works once and saves typing the password there\\.\\n$`));
+    expect(here.stdout).toMatch(new RegExp(`^${daemon.origin}/#login=\\S+\\nOpen it in a browser within five minutes; it works once, and saves typing the password there\\n$`));
     const there = await shore(["devices", "link", "--address", "phone.example:7340"], daemon.env);
     expect(there.stdout).toStartWith("http://phone.example:7340/#login=");
     const raw = await shore(["devices", "--json", "link", "--address", "https://shore.example/x"], daemon.env);
@@ -144,7 +145,7 @@ describe("devices", () => {
 
   test("a CLI that isn't signed in is told how, and sends nothing", async () => {
     const home = { ...cliHome(), SHORE_ADDR: daemon.origin };
-    expect(await shore(["devices"], home)).toEqual({ code: 1, stdout: "", stderr: `error: this CLI isn't signed in to ${daemon.origin}. Run \`shore sign-in ${daemon.origin}\` and give the daemon's password.\n` });
+    expect(await shore(["devices"], home)).toEqual({ code: 1, stdout: "", stderr: `error: this CLI isn't signed in to ${daemon.origin}; run \`shore sign-in ${daemon.origin}\`\n` });
   });
 });
 
@@ -233,15 +234,22 @@ describe("describing devices", () => {
   });
 
   test("each device is a line with its id, name, kind and last use, and which one this is", () => {
-    expect(deviceLines({
+    expect(deviceLines(PLAIN, {
       devices: [
         { id: "b1", kind: "browser", name: "Firefox on Linux", created_at: 0, last_used_at: 0, current: false },
         { id: "c1", kind: "cli", name: "desk", created_at: 0, last_used_at: 1_700_000_000_000, current: true },
         { id: "k1", kind: "automation", name: "Phone", created_at: 0, operations: ["presence", "status"], current: false },
         { id: "k2", kind: "automation", name: "Bare", created_at: 0, current: false },
       ],
-    })).toBe("Signed in:\n  b1  Firefox on Linux · browser · not used yet\n  c1  desk · command line · used 2023-11-14 22:13  (this one)\n  k1  Phone · automation key for presence, status · not used yet\n  k2  Bare · automation key for  · not used yet\n");
-    expect(deviceLines({ devices: [] })).toBe("Signed in:\n");
+    })).toBe([
+      `── signed in ${"─".repeat(67)}`,
+      "    b1  Firefox on Linux · browser · not used yet",
+      `  * c1  desk · command line · ${usedAt(1_700_000_000_000)}  this one`,
+      "    k1  Phone · automation key for presence, status · not used yet",
+      "    k2  Bare · automation key · not used yet",
+      "",
+    ].join("\n"));
+    expect(deviceLines(PLAIN, { devices: [] })).toBe(`── signed in ${"─".repeat(67)}\n  (nothing)\n`);
   });
 
   test("this computer's name is its host name, or the command line when it has none", () => {

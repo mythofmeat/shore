@@ -113,8 +113,8 @@ describe("the usage summary", () => {
     expect(shown(summaryView(PLAIN, data))).toEqual([
       "── usage · 7d",
       "MODEL CALLS IN OUT CACHE R CACHE W COST",
-      "anthropic opus 12 1.5K 300 — 1.0M $1.25",
-      "openrouter llama 3 1.5K 300 — 1.0M $0.50",
+      "anthropic:opus 12 1.5K 300 — 1.0M $1.25",
+      "openrouter:llama 3 1.5K 300 — 1.0M $0.50",
       "total 15 3.0K 600 — 2.0M $1.75",
       "",
       "cache ada warm · bo cold",
@@ -250,7 +250,7 @@ describe("the budgets view", () => {
     const plan = { subscription_type: "max", windows: [] };
     expect(shown(budgetsView(PLAIN, { budgets: [{ name: "beats", period: "month", action: "warn" }], claude_plan_limits: plan })).slice(1, 4)).toEqual(["Claude plan max", "", "beats warns at limit"]);
     expect(shown(budgetsView(PLAIN, { budgets: [] }))).toEqual(["── budgets", "(no budgets configured)"]);
-    expect(shown(budgetsView(PLAIN, { budgets: [{ name: "a", period: "day" }, { name: "b", period: "day" }] })).filter((line) => line === "")).toHaveLength(2);
+    expect(shown(budgetsView(PLAIN, { budgets: [{ name: "a", period: "day" }, { name: "b", period: "day" }] })).filter((line) => line === "")).toHaveLength(1);
   });
 });
 
@@ -285,7 +285,7 @@ describe("the anomalies view", () => {
 
 describe("the provider limits view", () => {
   test("shows what is left of each limit the provider reported", () => {
-    expect(shown(limitsView(PLAIN, LIMITS))).toEqual(["── provider limits", "api.anthropic.com resets soon", "requests 40 left of 50", "output 1.0K left of 8.0K", "", "api.openai.com resets later", "input 5.0K left of 10.0K", ""]);
+    expect(shown(limitsView(PLAIN, LIMITS))).toEqual(["── provider limits", "api.anthropic.com resets soon", "requests 40 left of 50", "output 1.0K left of 8.0K", "", "api.openai.com resets later", "input 5.0K left of 10.0K"]);
     expect(shown(limitsView(PLAIN, { rate_limits: [] }))).toEqual(["── provider limits", "(no provider has reported a rate limit yet)"]);
     const tones = limitsView(COLOURED, LIMITS);
     expect(tones).toContain(toned("good", "40 left of 50"));

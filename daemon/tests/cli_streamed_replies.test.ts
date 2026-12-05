@@ -32,23 +32,23 @@ const toolResult = (id: string, name: string, out: string, is_error: boolean): R
 const bySubagent = (frame: Record<string, unknown>): Record<string, unknown> => ({ ...frame, subagent: "researcher" });
 const lines = (...shown: string[]): string => shown.map((line) => `${line}\n`).join("");
 
-const METADATA = "[claude-opus-4 | in:1200 out:34 cache_r:1000 cache_w:5 | ttft:400ms total:2.5s]";
+const SUMMARY = "claude-opus-4 · in 1.2K · out 34 · cache read 1.0K · cache write 5 · 2.5s, first token 400ms\n";
+const TRUNCATED = "warning: the reply reached max_output_tokens and stops mid-sentence\n";
 
 async function replying(args: readonly string[], frames: readonly unknown[], typing: Typing = {}, env: Env = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   return await started(() => frames).run(args, typing, env);
 }
 
-async function printed(args: readonly string[], frames: readonly unknown[]): Promise<string> {
+async function printed(args: readonly string[], frames: readonly unknown[], noted = SUMMARY): Promise<string> {
   const ran = await replying(args, frames);
-  expect(ran.stderr).toBe("");
-  expect(ran.code).toBe(0);
+  expect([ran.code, ran.stderr]).toEqual([0, noted]);
   return ran.stdout;
 }
 
-async function following(env: Env, flags: readonly string[], events: readonly unknown[]): Promise<string> {
+async function following(env: Env, flags: readonly string[], events: readonly unknown[], noted = ""): Promise<string> {
   const daemon = started((call) => output(call, EMPTY_PAGE), { events });
   const ran = await daemon.run(["log", "--follow", ...flags], {}, env);
-  expect([ran.code, ran.stderr]).toEqual([0, ""]);
+  expect([ran.code, ran.stderr]).toEqual([0, noted]);
   return ran.stdout;
 }
 
@@ -93,12 +93,10 @@ describe("a streamed reply", () => {
       " │   five",
       "",
       "Done.",
-      METADATA,
-      "",
     ));
   });
 
-  test("that opens with reasoning starts without a gap, and a regenerated one says so", async () => {
+  test("that opens with reasoning starts without a gap, and a regenerated one is printed like any other", async () => {
     expect(await printed(["msg", "regen"], [
       { type: "stream_start", regen: true },
       chunk("Again.", "thinking"),
@@ -107,16 +105,13 @@ describe("a streamed reply", () => {
       chunk("Really.", "thinking"),
       end("end_turn"),
     ])).toBe(lines(
-      "(regenerating...)  │ ◌ Thinking",
+      " │ ◌ Thinking",
       " │   Again.",
       "",
       "Fine.",
       "",
       " │ ◌ Thinking",
       " │   Really.",
-      "",
-      METADATA,
-      "",
     ));
   });
 
@@ -130,7 +125,7 @@ describe("a streamed reply", () => {
       bySubagent(end("end_turn")),
       toolCall("t4", "note", {}),
       end("max_tokens"),
-    ])).toBe(lines(
+    ], SUMMARY + TRUNCATED)).toBe(lines(
       "Let me ask.",
       "",
       " │ » researcher (subagent)",
@@ -146,26 +141,19 @@ describe("a streamed reply", () => {
       " │ » researcher done",
       " │",
       " │ → note",
-      "",
-      METADATA,
-      "[reply truncated: it reached the max_tokens ceiling and stops mid-sentence]",
-      "",
     ));
   });
 
-  test("shows what the daemon is doing and the pictures it sends inline", async () => {
+  test("shows the pictures it sends inline, and leaves what the daemon is doing to the spinner", async () => {
     expect(await printed(["msg", "send", "hi"], [
       { type: "phase", phase: "thinking" },
       { type: "phase", phase: "tool" },
       { type: "send_image", path: "sea.png", caption: "the sea" },
       chunk("Here.", "text"),
       end("length"),
-    ])).toBe(lines(
-      "(thinking...) (tool) [img: the sea]",
+    ], SUMMARY + TRUNCATED)).toBe(lines(
+      "[img: the sea]",
       "Here.",
-      METADATA,
-      "[reply truncated: it reached the max_tokens ceiling and stops mid-sentence]",
-      "",
     ));
   });
 
@@ -187,28 +175,26 @@ describe("a streamed reply", () => {
       "warning: main is rate limited; using spare",
       "warning: 80% of the daily budget is spent",
       "warning: the session window is 90% used",
-      "config not applied (ada) chat.model: unknown model",
-      "the daemon is still running the last config that loaded",
-      "config not applied ui.theme: unknown theme",
-      "the daemon is still running the last config that loaded",
-      "server error [provider_error]: the provider hung up",
+      "warning: chat.model for ada wasn't applied: unknown model; the daemon keeps the last config that loaded",
+      "warning: ui.theme wasn't applied: unknown theme; the daemon keeps the last config that loaded",
+      "error: the provider hung up",
     ));
   });
 
   test("that the daemon finishes with an error, or gives up on, is a failure; one finished after its end is not", async () => {
     const refused = await replying(["msg", "send", "hi"], [chunk("Half", "text"), { type: "request_finished", rid: "r1", outcome: "failed", error: { code: "provider_error", message: "gone quiet" } }]);
-    expect([refused.code, refused.stdout, refused.stderr]).toEqual([1, "Half", "server error [provider_error]: gone quiet\n"]);
+    expect([refused.code, refused.stdout, refused.stderr]).toEqual([1, "Half", "error: gone quiet\n"]);
     const cancelled = await replying(["msg", "send", "hi"], [chunk("Half", "text"), { type: "request_finished", rid: "r1", outcome: "cancelled" }]);
     expect([cancelled.code, cancelled.stderr]).toEqual([1, "error: the reply was cancelled before it finished\n"]);
-    expect(await printed(["msg", "send", "hi"], [chunk("All.", "text"), ENDED, chunk("late", "text"), { type: "request_finished", rid: "r1", outcome: "superseded" }, chunk("later", "text")])).toBe("All.\n[opus | in:1 out:2 cache_r:0 cache_w:0 | ttft:0ms total:0ms]\n\n");
-    expect(await printed(["msg", "send", "hi"], [{ type: "request_finished", rid: "r1", outcome: "completed" }])).toBe("");
-    expect(await printed(["msg", "send", "hi"], [{ type: "request_finished", rid: "r1", outcome: "completed", error: null }])).toBe("");
+    expect(await printed(["msg", "send", "hi"], [chunk("All.", "text"), ENDED, chunk("late", "text"), { type: "request_finished", rid: "r1", outcome: "superseded" }, chunk("later", "text")], "opus · in 1 · out 2 · 0ms, first token 0ms\n")).toBe("All.\n");
+    expect(await printed(["msg", "send", "hi"], [{ type: "request_finished", rid: "r1", outcome: "completed" }], "")).toBe("");
+    expect(await printed(["msg", "send", "hi"], [{ type: "request_finished", rid: "r1", outcome: "completed", error: null }], "")).toBe("");
   });
 
   test("whose stream stops before it ends has lost the daemon", async () => {
     const ran = await replying(["msg", "send", "hi"], [chunk("Half", "text")]);
     expect([ran.code, ran.stdout]).toEqual([1, "Half"]);
-    expect(ran.stderr).toContain("disconnected from server");
+    expect(ran.stderr).toContain("lost the connection to the daemon");
   });
 });
 
@@ -230,7 +216,7 @@ describe("following the conversation", () => {
       end("end_turn"),
       { type: "shutdown" },
       chunk("after the end", "text"),
-    ]))).toEqual(["ada", "One.", METADATA, "", "ada", " │ ◌ Thinking", " │   Hm.", "", "Two.", METADATA, "", ""]);
+    ], SUMMARY + SUMMARY))).toEqual(["ada", "One.", "", "ada", " │ ◌ Thinking", " │   Hm.", "", "Two.", "", ""]);
   });
 
   const pictured = async (env: Env): Promise<string> => await following(env, [], [
@@ -261,8 +247,7 @@ describe("sending", () => {
   test("a message piped in is sent, trimmed, and the reply streams back", async () => {
     const daemon = started(() => [{ type: "stream_start" }, chunk("Lighting it now.", "text"), ENDED]);
     const ran = await daemon.run(["msg", "send"], { input: "  the lamp is out \n" }, { EDITOR: "true" });
-    expect(ran.code).toBe(0);
-    expect(ran.stdout).toStartWith("Lighting it now.\n[opus | in:1 out:2");
+    expect([ran.code, ran.stdout, ran.stderr]).toEqual([0, "Lighting it now.\n", "opus · in 1 · out 2 · 0ms, first token 0ms\n"]);
     expect(daemon.calls.map(({ name, body }) => [name, body])).toEqual([["message", { text: "the lamp is out", stream: true, images: [], image_data: [] }]]);
   });
 
@@ -273,7 +258,7 @@ describe("sending", () => {
       { type: "stream_chunk", text: "looking", subagent: "scout" },
       chunk("Found it.\n", "text"),
       ENDED,
-    ]);
+    ], "opus · in 1 · out 2 · 0ms, first token 0ms\n");
     const begun = shown.indexOf(" │ » scout (subagent)\n");
     const done = shown.indexOf(" │ » scout done\n");
     expect([shown.indexOf("Let me ask.") < begun, begun < done, done < shown.indexOf("Found it.")]).toEqual([true, true, true]);
@@ -307,15 +292,15 @@ describe("on the screen", () => {
 
   test("forced colour paints errors on stderr too", async () => {
     const refused = await logging().run(["msg", "edit", "-2", " "], {}, { FORCE_COLOR: "1" });
-    expect(refused.stderr).toStartWith("\u001B[38;5;9merror\u001B[0m: `msg edit -2`");
+    expect(refused.stderr).toBe("\u001B[38;5;9merror\u001B[0m: an empty message can't replace -2; to remove it, run `shore msg delete -2`\n");
   });
 
-  test("a regeneration notice reaches the screen before a warning that follows it", async () => {
+  test("a warning, the reply and its summary reach the screen in the order they came", async () => {
     const daemon = started(() => [{ type: "stream_start", regen: true }, { type: "provider_warning", message: "slow provider" }, chunk("Hello\n", "text"), ENDED]);
     let shown = "";
     const terminal = { ...captured(daemon.env), out: (text: string) => { shown += text; }, err: (text: string) => { shown += text; } };
     expect(await runCli(["msg", "regen"], terminal)).toBe(0);
-    expect(shown).toStartWith("(regenerating...) warning: slow provider\nHello\n");
+    expect(shown).toBe("warning: slow provider\nHello\nopus · in 1 · out 2 · 0ms, first token 0ms\n");
   });
 
   test("on a terminal a spinner stands in for the daemon's phases, and is cleared before text and before an error", async () => {
@@ -338,7 +323,7 @@ describe("on the screen", () => {
     expect(shown).toContain("\r\u001B[2KHello");
     expect(shown).not.toContain("(thinking...) ");
     expect(shown).not.toContain("(tool) ");
-    expect(shown).toEndWith("\r\u001B[2K\n\u001B[38;5;8m[opus | in:1 out:2 cache_r:0 cache_w:0 | ttft:4ms total:5ms]\u001B[0m\n\n");
+    expect(shown).toEndWith("\r\u001B[2K\n[err]opus · in 1 · out 2 · 5ms, first token 4ms\n");
     const around = await onScreen([
       { ...end("tool_use"), metadata: timing },
       { type: "phase", phase: "tool" },
@@ -365,8 +350,8 @@ describe("on the screen", () => {
     expect([quiet.code, quiet.shown]).toEqual([0, "\r\u001B[2K\u001B[38;5;8m(generating... Ts) \u001B[0m\r\u001B[2K"]);
     const failed = await onScreen([{ type: "phase", phase: "thinking" }, { type: "error", code: "provider_error", message: "gone" }]);
     expect(failed.code).toBe(1);
-    expect(failed.shown).toEndWith("\r\u001B[2K[err]server error [provider_error]: gone\n");
+    expect(failed.shown).toEndWith("\r\u001B[2K[err]error: gone\n");
     const finished = await onScreen([{ type: "request_finished", rid: "r1", outcome: "failed", error: { code: "provider_error", message: "gone" } }]);
-    expect(finished.shown).toEndWith("\r\u001B[2K[err]server error [provider_error]: gone\n");
+    expect(finished.shown).toEndWith("\r\u001B[2K[err]error: gone\n");
   });
 });

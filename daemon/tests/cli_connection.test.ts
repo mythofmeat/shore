@@ -97,7 +97,7 @@ describe("reaching the daemon", () => {
   test("a refusal becomes the error its code names", async () => {
     const refused = (status: number, body: string): Promise<DaemonError> => failure(() => checked(new Response(body, { status }), "https://shore.example"));
     const unauthorized = await refused(401, JSON.stringify({ code: "unauthorized", message: "Not signed in." }));
-    expect([unauthorized.kind, unauthorized.message]).toEqual(["unauthorized", "Not signed in. Sign in with `shore sign-in https://shore.example`"]);
+    expect([unauthorized.kind, unauthorized.message]).toEqual(["unauthorized", "not signed in; run `shore sign-in https://shore.example`"]);
     const provider = await refused(502, JSON.stringify({ code: "provider_error", message: "down", retry_after_ms: 5 }));
     expect([provider.kind, provider.detail, provider.retryAfterMs]).toEqual(["provider", "down", 5]);
     const timeout = await refused(504, JSON.stringify({ code: "timeout", message: "slow", retry_after_ms: 7 }));
@@ -134,15 +134,15 @@ describe("reading the daemon's lines", () => {
     expect(await all(lines(stream(["12345\n"]), 6))).toEqual(["12345\n"]);
     expect(await all(lines(stream(["123", "45\n", "6789\n"]), 6))).toEqual(["12345\n", "6789\n"]);
     const over = await failure(() => all(lines(stream(["123456\n"]), 6)));
-    expect([over.kind, over.message]).toEqual(["protocol", "protocol error: server message exceeds maximum size of 6 bytes"]);
-    expect((await failure(() => all(lines(stream(["1234", "567"]), 6)))).message).toContain("maximum size of 6 bytes");
+    expect([over.kind, over.message]).toEqual(["protocol", "protocol error: the daemon sent a message over 6 bytes"]);
+    expect((await failure(() => all(lines(stream(["1234", "567"]), 6)))).message).toContain("a message over 6 bytes");
   });
 
   test("bytes that aren't UTF-8 are refused, in a line or at the end", async () => {
     for (const chunks of [[Uint8Array.of(0xFF, 10)], [Uint8Array.of(0xFF)]]) {
       const broken = await failure(() => all(lines(stream(chunks), 6)));
       expect(broken.kind).toBe("protocol");
-      expect(broken.message).toStartWith("protocol error: server sent invalid UTF-8 framing: TypeError");
+      expect(broken.message).toStartWith("protocol error: the daemon sent text that isn't UTF-8: TypeError");
     }
   });
 });
@@ -192,7 +192,7 @@ describe("a connection", () => {
     const unread = await failure(() => Connection.open("desk", captured(signedIn()), undefined, undefined, fetcher));
     expect([unread.kind, unread.message]).toEqual(["protocol", "protocol error: the daemon's hello could not be read"]);
     const refused = fake(() => Response.json({ code: "unauthorized", message: "Signed out." }, { status: 401 }));
-    expect((await failure(() => Connection.open("desk", captured(signedIn()), undefined, undefined, refused.fetcher))).message).toBe(`Signed out. Sign in with \`shore sign-in ${ORIGIN}\``);
+    expect((await failure(() => Connection.open("desk", captured(signedIn()), undefined, undefined, refused.fetcher))).message).toBe(`signed out; run \`shore sign-in ${ORIGIN}\``);
   });
 
   test("an operation is posted for streamed lines in the chosen character and thread, and its own output is its answer", async () => {
@@ -208,16 +208,16 @@ describe("a connection", () => {
       headers: { authorization: "Bearer tok", accept: "application/x-ndjson", "content-type": "application/json" },
       body: "{}",
     });
-    expect(terminal.stderr).toBe("config not applied shore.toml: odd\nthe daemon is still running the last config that loaded\n");
+    expect(terminal.stderr).toBe("warning: shore.toml wasn't applied: odd; the daemon keeps the last config that loaded\n");
   });
 
   test("an operation's error is printed and reported, and an ending without an answer is a disconnection", async () => {
     const refused = await opened(() => ndjson({ type: "error", code: "not_found", message: "No thread named x" }));
     expect(await rejectionOf(refused.connection.operation("list_threads", {}, refused.terminal))).toBeInstanceOf(Reported);
-    expect(refused.terminal.stderr).toStartWith("server error [not_found]: No thread named x\n");
+    expect(refused.terminal.stderr).toStartWith("error: no thread named x\n");
     const ended = await opened(() => ndjson({ type: "command_output", name: "other", data: 1 }));
     const disconnected = await failure(() => ended.connection.operation("list_threads", {}, ended.terminal));
-    expect([disconnected.kind, disconnected.message]).toEqual(["disconnected", "disconnected from server"]);
+    expect([disconnected.kind, disconnected.message]).toEqual(["disconnected", "lost the connection to the daemon"]);
   });
 
   test("an answer this CLI can't read says so, and which side to upgrade", async () => {

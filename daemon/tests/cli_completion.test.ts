@@ -376,7 +376,7 @@ describe("one lookup per completion", () => {
     const forms = await offered(["model", "setting"], "--", ROOT, catalog);
     expect(forms).toContain("--wake");
     expect(forms.filter((form) => form.includes("background") || form.startsWith("--model="))).toEqual([]);
-    expect(await offered(["model", "use"], "-", ROOT, catalog)).toEqual(["--chat", "--wake", "--subagent", "--subagent=memory", "--subagent=music", "-h"]);
+    expect(await offered(["model", "use"], "-", ROOT, catalog)).toEqual(["--chat", "--wake", "--subagent", "--subagent=memory", "--subagent=music", "--json", "-h"]);
     expect(await offered(["model", "use"], "--w", ROOT, catalog)).toEqual(["--wake"]);
   });
 

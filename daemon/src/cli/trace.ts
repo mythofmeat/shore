@@ -1,12 +1,12 @@
 import type { OperationInput, OperationName } from "../operations/types.ts";
-import { abbreviateModel, painted, primaryToolArg, processBody, screenOf, sectionHeader, SIGIL, sigilHeader, type Screen } from "./drawing.ts";
+import { abbreviateModel, formatDurationMs, painted, primaryToolArg, processBody, screenOf, SIGIL, sigilHeader, type Screen } from "./drawing.ts";
 import { field, listed, natural, present, signed, text, textOr, whole } from "./fields.ts";
 import { connect } from "./session.ts";
 import { flag, optional, text as given, U32_MAX, wholeNumber, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { printJson, type Tone } from "./terminal.ts";
 import { formatToolInput, formatToolOutput, MAX_TOOL_INPUT } from "./tool_display.ts";
 import { formatTime, parseTimestamp } from "./transcript.ts";
-import { index, note, padEnd } from "./vocab.ts";
+import { bytes, count, empty, note, padEnd, section } from "./vocab.ts";
 
 const CALL_BODY_PREVIEW = 4000;
 const DIFF_CHUNK_PREVIEW = 1200;
@@ -56,16 +56,23 @@ function stamper(raw: number): (stamp: string) => string {
 }
 
 function served(data: unknown): string {
-  return `${textOr(data, "provider", "?")}/${abbreviateModel(textOr(data, "model", "?"))}`;
+  return `${textOr(data, "provider", "?")}:${abbreviateModel(textOr(data, "model", "?"))}`;
 }
 
-function tokens(usage: unknown, cache: (read: number, write: number) => string): string {
-  return `in=${String(whole(usage, "input_tokens"))} out=${String(whole(usage, "output_tokens"))} ${cache(whole(usage, "cache_read_tokens"), whole(usage, "cache_write_tokens"))}`;
+function tokenCount(value: number): string {
+  return value === 0 ? "0" : count(value);
+}
+
+function tokens(usage: unknown): string {
+  const read = whole(usage, "cache_read_tokens");
+  const write = whole(usage, "cache_write_tokens");
+  const cache = [...(read > 0 ? [`cache read ${count(read)}`] : []), ...(write > 0 ? [`cache write ${count(write)}`] : [])];
+  return [`in ${tokenCount(whole(usage, "input_tokens"))}`, `out ${tokenCount(whole(usage, "output_tokens"))}`, ...cache].join(" · ");
 }
 
 function failure(data: unknown): string {
   const error = field(data, "error");
-  return typeof error === "string" ? `  ERROR: ${error}` : "";
+  return typeof error === "string" ? ` · failed: ${error}` : "";
 }
 
 function pretty(value: unknown): string {
@@ -106,17 +113,17 @@ function streamPayload(body: string): string {
 
 function callRow(screen: Screen, entry: unknown): string {
   const usage = field(entry, "usage");
-  const bytes = whole(entry, "request_bytes") + whole(entry, "response_bytes");
+  const size = whole(entry, "request_bytes") + whole(entry, "response_bytes");
   return `${painted(screen, "muted", `  #${padEnd(String(signed(entry, "id") ?? 0), 6)}`)}${painted(screen, "active", padEnd(textOr(entry, "call_type", "?"), 18))}${painted(screen, "thinking", served(entry))}\n`
-    + `${painted(screen, "muted", `          ${tokens(usage, (read, write) => `cache=${String(read)}/${String(write)}`)}  ${String(whole(entry, "duration_ms"))}ms  ${String(bytes)}B${failure(entry)}`)}\n`;
+    + `${painted(screen, "muted", `          ${tokens(usage)} · ${formatDurationMs(whole(entry, "duration_ms"))} · ${bytes(size)}${failure(entry)}`)}\n`;
 }
 
 function oneCall(screen: Screen, call: unknown): string {
   const usage = field(call, "usage");
-  const heading = `${sectionHeader(screen, "call payload", textOr(call, "call_id", "?"))}${painted(screen, "muted", `  ${textOr(call, "ts", "?")}  ${served(call)}  ${textOr(call, "call_type", "?")}  ${tokens(usage, (read, write) => `cache_read=${String(read)} cache_write=${String(write)}`)}  ${String(whole(call, "duration_ms"))}ms`)}\n`;
+  const heading = `${section(screen, "call", textOr(call, "call_id", "?"))}${painted(screen, "muted", `  ${textOr(call, "ts", "?")} · ${served(call)} · ${textOr(call, "call_type", "?")} · ${tokens(usage)} · ${formatDurationMs(whole(call, "duration_ms"))}`)}\n`;
   const request = jsonPayload(payloadBody(field(call, "request")));
   const response = streamPayload(payloadBody(field(call, "response")));
-  return `${heading}${painted(screen, "active", "  request:")}\n${cut(request, CALL_BODY_PREVIEW)}\n\n${painted(screen, "active", "  response:")}\n${cut(response, CALL_BODY_PREVIEW)}\n\n${note(screen, "(--json for the full, untruncated payload)")}`;
+  return `${heading}${painted(screen, "active", "  request:")}\n${cut(request, CALL_BODY_PREVIEW)}\n\n${painted(screen, "active", "  response:")}\n${cut(response, CALL_BODY_PREVIEW)}\n\n${note(screen, "--json prints the whole call, untruncated")}`;
 }
 
 function hasWireBody(exchange: unknown): boolean {
@@ -125,27 +132,27 @@ function hasWireBody(exchange: unknown): boolean {
 
 function wireExchanges(screen: Screen, wire: unknown): string {
   if (!Array.isArray(wire)) return "";
-  if (wire.length === 0) return note(screen, "(no raw HTTP exchange recorded for this call)");
+  if (wire.length === 0) return empty(screen, "no HTTP exchange recorded for this call");
   const drawn = wire.map((exchange: unknown) => {
     const status = natural(field(exchange, "status"));
-    const shown = status === undefined ? "-" : String(status);
-    const bodies = ([["wire request", "request_body"], ["wire response", "response_body"]] as const).map(([label, key]) => {
+    const shown = status === undefined ? "no response" : `${String(status)} ${text(exchange, "status_text")}`.trimEnd();
+    const bodies = ([["request body", "request_body"], ["response body", "response_body"]] as const).map(([label, key]) => {
       const body = payloadBody(field(exchange, key));
       return body === "" ? "" : `${painted(screen, "active", `  ${label}:`)}\n${body}\n`;
     }).join("");
     return `${painted(screen, "thinking", `  #${String(whole(exchange, "seq"))} ${textOr(exchange, "method", "?")} ${textOr(exchange, "url", "?")}`)}\n`
-      + `${painted(screen, "muted", `     -> ${shown} ${text(exchange, "status_text")}  ${String(whole(exchange, "duration_ms"))}ms  ${String(whole(exchange, "request_bytes"))}B up / ${String(whole(exchange, "response_bytes"))}B down${failure(exchange)}`)}\n${bodies}\n`;
+      + `${painted(screen, "muted", `     → ${shown} · ${formatDurationMs(whole(exchange, "duration_ms"))} · ${bytes(whole(exchange, "request_bytes"))} sent, ${bytes(whole(exchange, "response_bytes"))} received${failure(exchange)}`)}\n${bodies}`;
   }).join("");
-  const hint = wire.some(hasWireBody) ? "" : note(screen, "(--wire for the request and response bodies)");
-  return `${sectionHeader(screen, "wire", `${String(wire.length)} HTTP exchange(s)`)}${drawn}${hint}`;
+  const hint = wire.some(hasWireBody) ? "" : note(screen, "--wire adds the request and response bodies");
+  return `\n${section(screen, "HTTP", wire.length === 1 ? "1 exchange" : `${String(wire.length)} exchanges`)}${drawn}${hint}`;
 }
 
 function callDiff(screen: Screen, call: unknown, diff: unknown): string {
   const chunks = field(diff, "chunks");
-  const bytes = field(diff, "bytes");
-  let drawn = sectionHeader(screen, "call diff", `#${String(signed(diff, "from_call") ?? 0)} -> #${String(signed(diff, "to_call") ?? 0)}`)
-    + `${painted(screen, "muted", `  ${textOr(call, "ts", "?")}  ${textOr(call, "call_type", "?")}  source=${textOr(diff, "source", "?")}`)}\n`
-    + `${painted(screen, "muted", `  unchanged ${String(whole(chunks, "equal"))} chunks / ${String(whole(bytes, "equal"))}B   added ${String(whole(chunks, "added"))} / ${String(whole(bytes, "added"))}B   removed ${String(whole(chunks, "removed"))} / ${String(whole(bytes, "removed"))}B`)}\n\n`;
+  const sizes = field(diff, "bytes");
+  let drawn = section(screen, "call diff", `#${String(signed(diff, "from_call") ?? 0)} → #${String(signed(diff, "to_call") ?? 0)}`)
+    + `${painted(screen, "muted", `  ${textOr(call, "ts", "?")} · ${textOr(call, "call_type", "?")} · compared with ${textOr(diff, "source", "?")}`)}\n`
+    + `${painted(screen, "muted", `  ${String(whole(chunks, "equal"))} chunks unchanged (${bytes(whole(sizes, "equal"))}) · ${String(whole(chunks, "added"))} added (${bytes(whole(sizes, "added"))}) · ${String(whole(chunks, "removed"))} removed (${bytes(whole(sizes, "removed"))})`)}\n\n`;
   let unchanged = 0;
   const skipped = (): string => {
     const line = unchanged > 0 ? `${painted(screen, "muted", `   … ${String(unchanged)} unchanged`)}\n` : "";
@@ -161,27 +168,27 @@ function callDiff(screen: Screen, call: unknown, diff: unknown): string {
       drawn += `${skipped()}${painted(screen, tone, `  ${sign} ${flattened(body, DIFF_CHUNK_PREVIEW)}`)}\n`;
     }
   }
-  return `${drawn}${skipped()}\n${note(screen, "(shore trace calls <id> for the call in full; --json for the raw diff)")}`;
+  return `${drawn}${skipped()}\n${note(screen, "`shore trace calls <id>` shows the call in full; --json prints the diff as JSON")}`;
 }
 
 export function callLogText(screen: Screen, data: unknown): string {
-  if (field(data, "enabled") === false) return note(screen, "(call payload capture is disabled)");
+  if (field(data, "enabled") === false) return section(screen, "calls") + empty(screen, "call capture is turned off");
   const call = present(data, "call");
   if (call !== undefined) {
     const diff = present(data, "diff");
     return (diff === undefined ? oneCall(screen, call) : callDiff(screen, call, diff)) + wireExchanges(screen, field(data, "wire"));
   }
   const entries = listed(data, "entries");
-  if (entries.length === 0) return note(screen, "(no calls recorded)");
-  return sectionHeader(screen, "call log", `${String(entries.length)} ${entries.length === 1 ? "call" : "calls"}`)
+  if (entries.length === 0) return section(screen, "calls") + empty(screen, "no calls recorded");
+  return section(screen, "calls", `${String(entries.length)} ${entries.length === 1 ? "call" : "calls"}`)
     + entries.map((entry) => callRow(screen, entry)).join("")
-    + note(screen, "(shore trace calls <id> to dump one call; --json for raw)");
+    + note(screen, "`shore trace calls <id>` shows one in full");
 }
 
 function transcriptEntry(screen: Screen, entry: unknown, stamp: (stamp: string) => string): string {
   const inner = field(entry, "entry");
   let drawn = `${painted(screen, "muted", `  ${padEnd(stamp(text(entry, "ts")), 14)}`)}${painted(screen, "active", `${textOr(entry, "call_type", "?")}#${String(whole(entry, "iteration"))}`)}${painted(screen, "thinking", `  ${served(entry)}`)}\n`
-    + `${painted(screen, "muted", `${ENTRY}${text(entry, "finish_reason")}  ${tokens(field(entry, "usage"), (read, write) => `cache_read=${String(read)} cache_write=${String(write)}`)}`)}\n`;
+    + `${painted(screen, "muted", `${ENTRY}${text(entry, "finish_reason")} · ${tokens(field(entry, "usage"))}`)}\n`;
   for (const block of listed(inner, "reasoning")) {
     if (typeof block === "string") drawn += `${painted(screen, "active", `${ENTRY}reasoning: `)}${block.trim()}\n`;
   }
@@ -196,10 +203,10 @@ function transcriptEntry(screen: Screen, entry: unknown, stamp: (stamp: string) 
 }
 
 export function transcriptText(screen: Screen, data: unknown): string {
-  const heading = sectionHeader(screen, `${textOr(data, "source", "wake")} transcript`, textOr(data, "character", "?"));
-  if (field(data, "enabled") === false) return heading + note(screen, "(payload capture is disabled)");
+  const heading = section(screen, `${textOr(data, "source", "wake")} transcript`, textOr(data, "character", "?"));
+  if (field(data, "enabled") === false) return heading + empty(screen, "call capture is turned off");
   const entries = listed(data, "entries");
-  if (entries.length === 0) return heading + note(screen, "(no transcript entries yet)");
+  if (entries.length === 0) return heading + empty(screen, "no wakes recorded yet");
   const stamp = stamper(16);
   return heading + entries.map((entry) => transcriptEntry(screen, entry, stamp)).join("");
 }
@@ -236,11 +243,11 @@ function subagentRun(screen: Screen, entry: unknown, stamp: (stamp: string) => s
 }
 
 export function subagentTraceText(screen: Screen, data: unknown): string {
-  const heading = sectionHeader(screen, "subagent runs", textOr(data, "character", "?"));
+  const heading = section(screen, "subagent runs", textOr(data, "character", "?"));
   const entries = listed(data, "entries");
   if (entries.length === 0) {
     const [asked] = listed(data, "requested_ids");
-    return heading + note(screen, asked === undefined ? "(no subagent runs recorded yet)" : `(no subagent run with id ${typeof asked === "string" ? asked : "?"} — \`shore trace subagent\` lists what is stored)`);
+    return heading + empty(screen, asked === undefined ? "no subagent runs recorded yet" : `no subagent run with id ${typeof asked === "string" ? asked : "?"}; \`shore trace subagent\` lists them`);
   }
   const stamp = stamper(16);
   return heading + entries.map((entry) => subagentRun(screen, entry, stamp)).join("");
@@ -248,13 +255,13 @@ export function subagentTraceText(screen: Screen, data: unknown): string {
 
 export function wakeLogText(screen: Screen, data: unknown): string {
   const events = listed(data, "events");
-  if (events.length === 0) return sectionHeader(screen, "wake events", "") + note(screen, "(no wake events)");
+  if (events.length === 0) return section(screen, "wake events") + empty(screen, "no wake events");
   const stamp = stamper(8);
   const rows = events.map((event) => {
     const kind = textOr(event, "kind", "?");
     return `${painted(screen, "muted", `  ${padEnd(stamp(text(event, "timestamp")), 16)}`)}${painted(screen, EVENT_TONES[kind] ?? "heading", padEnd(kind, 18))}${text(event, "detail")}\n`;
   });
-  return `${sectionHeader(screen, "wake events", `${String(events.length)} events`)}${rows.join("")}\n`;
+  return `${section(screen, "wake events", events.length === 1 ? "1 event" : `${String(events.length)} events`)}${rows.join("")}`;
 }
 
 function clockTime(stamp: string): string {
@@ -263,26 +270,25 @@ function clockTime(stamp: string): string {
   return [date.getHours(), date.getMinutes(), date.getSeconds()].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-function errorSection(screen: Screen, title: string, section: unknown, row: (entry: unknown) => string): string {
-  const heading = sectionHeader(screen, title, `${String(whole(section, "count"))} total`);
-  const recent = field(section, "recent");
-  if (!Array.isArray(recent)) return `${heading}\n`;
-  const rows = recent.length === 0 ? note(screen, "(none)") : recent.map((entry: unknown) => `${painted(screen, "muted", `  ${clockTime(text(entry, "timestamp"))}  `)}${row(entry)}\n`).join("");
-  return `${heading}${rows}\n`;
+function errorSection(screen: Screen, title: string, part: unknown, row: (entry: unknown) => string): string {
+  const heading = section(screen, title, `${String(whole(part, "count"))} total`);
+  const recent = listed(part, "recent");
+  const rows = recent.length === 0 ? empty(screen, "none") : recent.map((entry: unknown) => `${painted(screen, "muted", `  ${clockTime(text(entry, "timestamp"))}  `)}${row(entry)}\n`).join("");
+  return `${heading}${rows}`;
 }
 
 export function errorLogText(screen: Screen, data: unknown): string {
-  const errors = errorSection(screen, "Errors", field(data, "errors"), (error) => {
+  const errors = errorSection(screen, "errors", field(data, "errors"), (error) => {
     const context = text(error, "context");
     return `${painted(screen, "bad", padEnd(textOr(error, "error_type", "?"), 12))}${textOr(error, "message", "?")}${context === "" ? "" : painted(screen, "muted", `  ${context}`)}`;
   });
-  const fallbacks = errorSection(screen, "Key fallbacks", field(data, "key_fallbacks"), (event) => {
+  const fallbacks = errorSection(screen, "key fallbacks", field(data, "key_fallbacks"), (event) => {
     const to = field(event, "to_key");
     const status = natural(field(event, "status"));
     const target = typeof to === "string" ? to : painted(screen, "bad", "nothing");
-    return `${textOr(event, "from_key", "?")} -> ${target}${painted(screen, "muted", `  ${textOr(event, "kind", "?")}`)}${status === undefined ? "" : painted(screen, "muted", ` ${String(status)}`)}${painted(screen, "muted", `  ${textOr(event, "reason", "?")}`)}`;
+    return `${textOr(event, "provider", "?")}: ${textOr(event, "from_key", "?")} → ${target}${painted(screen, "muted", `  ${textOr(event, "kind", "?")}`)}${status === undefined ? "" : painted(screen, "muted", ` ${String(status)}`)}${painted(screen, "muted", `  ${textOr(event, "reason", "?")}`)}`;
   });
-  return errors + fallbacks;
+  return `${errors}\n${fallbacks}`;
 }
 
 async function show<N extends OperationName>(invocation: Invocation, name: N, args: OperationInput<N>, render: (screen: Screen, data: unknown) => string): Promise<void> {
@@ -327,54 +333,47 @@ const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 
 export const TRACE: CommandSpec = {
   name: "trace",
-  about: "See what the daemon did behind the conversation: model calls, wakes, subagent runs and errors",
-  run: async ({ terminal }) => {
-    terminal.out(index(screenOf(terminal), "trace", "what the daemon did behind the conversation", [
-      ["trace calls", "raw model call payloads"],
-      ["trace wakes", "what each wake thought and did"],
-      ["trace events", "the wake timeline: fired, dormant, woke"],
-      ["trace errors", "errors hit since start, and key fallbacks"],
-      ["trace subagent", "stored subagent runs and their tools"],
-    ]));
-  },
+  about: "Show model calls, wakes, subagent runs and errors",
   commands: [
     {
       name: "calls",
-      about: "Raw model call payloads. Bare lists recent calls; pass an id to dump that call's full request and response",
-      args: [{ name: "ID", optional: true, completes: "calls", check: wholeNumber(ID_LIMIT), help: "Call id to dump (from the bare listing)" }],
+      about: "List recent model calls, or show one call's request and response",
+      examples: ["shore trace calls", "shore trace calls 42 --diff"],
+      args: [{ name: "ID", optional: true, completes: "calls", check: wholeNumber(ID_LIMIT), help: "The call to show, by its number in the list" }],
       options: [
-        countOption("Number of calls to list"),
-        { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Only calls made for this, such as message, wake or subagent; with an id, show that call only if it was made for this" },
-        { long: "diff", requires: "id", help: "Also show what changed since the previous call" },
-        { long: "against", value: "ID", requires: "diff", completes: "calls", check: wholeNumber(ID_LIMIT), help: "Compare against this call id instead of the previous one" },
-        { long: "wire", requires: "id", help: "Show the raw HTTP request and response bodies in full, untruncated" },
+        countOption("How many calls to list"),
+        { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Only calls made for this, such as message, wake or subagent" },
+        { long: "diff", requires: "id", help: "Also show what changed since the call before it" },
+        { long: "against", value: "ID", requires: "diff", completes: "calls", check: wholeNumber(ID_LIMIT), help: "With --diff, compare with this call instead" },
+        { long: "wire", requires: "id", help: "Also show the HTTP request and response bodies, untruncated" },
         JSON_OPTION,
       ],
       run: traceCalls,
     },
     {
       name: "wakes",
-      about: "The wake transcript: what each wake thought, the tools it called and their results, and the model that served it",
-      options: [countOption("Number of entries to show"), JSON_OPTION],
+      about: "Show what each wake thought and did, and the model it ran on",
+      options: [countOption("How many entries to show"), JSON_OPTION],
       run: (invocation) => show(invocation, "transcript", { source: "wake", count: counted(invocation) }, transcriptText),
     },
     {
       name: "events",
-      about: "The wake timeline: woken, dormant, user back, timeout",
-      options: [countOption("Number of events to show"), JSON_OPTION],
+      about: "Show when the character woke, went dormant, or saw you come back",
+      options: [countOption("How many events to show"), JSON_OPTION],
       run: (invocation) => show(invocation, "wake_log", { count: counted(invocation) }, wakeLogText),
     },
     {
       name: "errors",
-      about: "Errors since the daemon started, and each time a provider moved on from a key to another. A daemon restart clears them",
-      options: [countOption("Number of entries to show"), JSON_OPTION],
+      about: "Show errors, and each time a provider moved on to another key",
+      more: "These are kept from when the daemon started; restarting it clears them.",
+      options: [countOption("How many entries to show"), JSON_OPTION],
       run: (invocation) => show(invocation, "error_log", { count: counted(invocation) }, errorLogText),
     },
     {
       name: "subagent",
-      about: "Stored subagent runs: the tools each `ask_<name>` call used and what came back. Bare lists recent runs; give a run's id to show that one",
-      args: [{ name: "ID", optional: true, completes: "subagent-runs", help: "A run's id, as the listing shows it" }],
-      options: [countOption("Number of runs to list"), JSON_OPTION],
+      about: "List recent subagent runs, or show one's tools and answer",
+      args: [{ name: "ID", optional: true, completes: "subagent-runs", help: "The run to show, by its id in the list" }],
+      options: [countOption("How many runs to list"), JSON_OPTION],
       run: traceSubagent,
     },
   ],

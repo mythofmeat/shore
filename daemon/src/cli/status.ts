@@ -1,4 +1,4 @@
-import { painted, sectionHeader, type Screen, screenOf } from "./drawing.ts";
+import { painted, type Screen, screenOf } from "./drawing.ts";
 import { decimal, field, isRecord, listed, natural, present, signed, text, whole } from "./fields.ts";
 import { connect } from "./session.ts";
 import { flag, list, optional, text as given, type CommandSpec, type Invocation } from "./spec.ts";
@@ -74,7 +74,7 @@ export function activitySection(screen: Screen, activity: unknown): string {
   const classes = listed(activity, "hour_classifications").filter((name) => typeof name === "string");
   if (histogram.length !== HOURS || classes.length !== HOURS) return "";
   const messages = whole(activity, "message_count");
-  if (messages === 0) return `${sectionHeader(screen, "activity", "")}${note(screen, NOT_STARTED["activity"] ?? "")}\n`;
+  if (messages === 0) return `${section(screen, "activity")}${note(screen, NOT_STARTED["activity"] ?? "")}\n`;
   const busiest = Math.max(0, ...histogram);
   const blocks = histogram.map((density, hour) => {
     const linear = busiest > 0 ? density / busiest : 0;
@@ -83,7 +83,7 @@ export function activitySection(screen: Screen, activity: unknown): string {
   const engagement = decimal(activity, "engagement_score");
   const sessions = decimal(activity, "sessions_per_day");
   return [
-    sectionHeader(screen, "activity", field(activity, "has_sufficient_heatmap") === true ? "" : "sparse"),
+    section(screen, "activity", field(activity, "has_sufficient_heatmap") === true ? "" : "sparse"),
     `${painted(screen, "muted", " ".repeat(HOUR_COLUMN))}${blocks.join("")}\n`,
     `${painted(screen, "muted", `${" ".repeat(HOUR_COLUMN)}0  3  6  9  12 15 18 21`)}\n`,
     row(screen, "engagement", `${fixed(engagement, 2)} ${DOT} ${fixed(sessions, 1)} sessions/day ${DOT} ${String(messages)} ${messages === 1 ? "message" : "messages"}`),
@@ -101,7 +101,7 @@ export function autonomyRows(rows: Rows, autonomy: unknown): void {
   }
   const state = field(autonomy, "state");
   if (typeof state === "string" && state.toLowerCase() === "dormant") {
-    rows.add("wakes", "dormant — waiting for you");
+    rows.add("wakes", "dormant until you write");
     return;
   }
   const most = whole(autonomy, "dormant_after_wakes");
@@ -134,7 +134,7 @@ export function autonomySection(screen: Screen, autonomy: unknown): string {
   const rows = new Rows();
   autonomyRows(rows, autonomy);
   const events = autonomyEvents(screen, autonomy);
-  return `${sectionHeader(screen, "autonomy", "")}${rows.drawn(screen)}${events === "" ? "" : `\n${events}`}`;
+  return `${section(screen, "autonomy")}${rows.drawn(screen)}${events === "" ? "" : `\n${events}`}`;
 }
 
 function nextWake(next: unknown, now: Date): string {
@@ -331,9 +331,9 @@ export function statusSection(screen: Screen, data: unknown, name: string): stri
 }
 
 export function haltText(data: unknown): string {
-  if (field(data, "halted") !== true) return "Running. Shore may call models and start wakes and trigger checks again.";
+  if (field(data, "halted") !== true) return "Running: Shore can call models and start wakes and trigger checks again";
   const at = field(data, "since");
-  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}. Shore calls no model and starts no wake or trigger check until \`shore resume\`.`;
+  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: no model calls, wakes or trigger checks until \`shore resume\``;
 }
 
 export function presenceText(data: unknown): string {
@@ -343,8 +343,8 @@ export function presenceText(data: unknown): string {
     return typeof name === "string" && typeof at === "string" ? [[name, at] as const] : [];
   });
   const used = listed(data, "history").filter((name): name is string => typeof name === "string" && !on.some(([status]) => status === name));
-  const now = on.length === 0 ? "No status is on." : `On: ${on.map(([status, at]) => `"${status}" since ${localTimestamp(at)}`).join(", ")}.`;
-  return used.length === 0 ? now : `${now}\nUsed before: ${used.join(", ")}.`;
+  const now = on.length === 0 ? "No status is on" : `On: ${on.map(([status, at]) => `"${status}" since ${localTimestamp(at)}`).join(", ")}`;
+  return used.length === 0 ? now : `${now}\nUsed before: ${used.join(", ")}`;
 }
 
 async function showStatus(invocation: Invocation): Promise<void> {
@@ -359,8 +359,8 @@ async function showStatus(invocation: Invocation): Promise<void> {
     return;
   }
   const known = sectionsOf(data);
-  if (known.length === 0) throw new Error("this daemon does not report status sections; it is older than the client");
-  if (!known.includes(asked)) throw new Error(`no status section named ${JSON.stringify(asked)}; shore has ${known.join(", ")}`);
+  if (known.length === 0) throw new Error("this daemon doesn't report status sections; it is older than this CLI");
+  if (!known.includes(asked)) throw new Error(`no status section named ${JSON.stringify(asked)}; the sections are ${known.join(", ")}`);
   if (json) printJson(terminal, field(data, asked) ?? null);
   else terminal.out(statusSection(screenOf(terminal), data, asked) ?? "");
 }
@@ -391,19 +391,21 @@ const JSON_OPTION = { long: "json", help: "Output raw JSON" };
 
 export const STATUS: CommandSpec = {
   name: "status",
-  about: "Show daemon and session status",
-  options: [{ long: "section", value: "SECTION", help: "Show only one section; every section is shown by default", completes: "sections" }, JSON_OPTION],
+  about: "Show what the character and the daemon are doing",
+  options: [{ long: "section", value: "SECTION", help: "Show only this section", completes: "sections" }, JSON_OPTION],
   run: showStatus,
 };
 
 export const PRESENCE: CommandSpec = {
   name: "presence",
-  about: "Show the statuses your characters see for you, and turn them on or off",
-  args: [{ name: "STATUS", help: "Statuses to turn on, new or used before; one already on keeps its time", optional: true, many: true, completes: "statuses" }],
+  about: "Show or change the statuses your characters see for you",
+  more: "A status is a word or two about what you're up to, such as \"at work\". Your characters see the ones that are on.",
+  examples: ["shore presence", "shore presence 'at work'", "shore presence --off 'at work' asleep"],
+  args: [{ name: "STATUS", help: "Statuses to turn on; one already on keeps its time", optional: true, many: true, completes: "statuses" }],
   options: [
-    { long: "off", value: "STATUS", help: "A status to turn off; repeat it for more", repeats: true, completes: "statuses-on" },
+    { long: "off", value: "STATUS", help: "A status to turn off; repeat for more", repeats: true, completes: "statuses-on" },
     { long: "clear", help: "Turn every status off, apart from any this command turns on" },
-    { long: "forget", value: "STATUS", help: "A status to stop offering, for a typo; repeat it for more", repeats: true, completes: "statuses" },
+    { long: "forget", value: "STATUS", help: "A status to stop suggesting, such as a typo; repeat for more", repeats: true, completes: "statuses" },
     JSON_OPTION,
   ],
   run: setPresence,
@@ -411,14 +413,15 @@ export const PRESENCE: CommandSpec = {
 
 export const STOP: CommandSpec = {
   name: "stop",
-  about: "Stop everything at once: cut off every model call in flight and start none, nor any wake or trigger check, until `shore resume`",
+  about: "Stop all model calls, wakes and trigger checks until `shore resume`",
+  more: "Model calls in flight are cut off, and none starts until you resume.",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, true),
 };
 
 export const RESUME: CommandSpec = {
   name: "resume",
-  about: "Let Shore call models and start wakes and trigger checks again after `shore stop`",
+  about: "Start model calls, wakes and trigger checks again after `shore stop`",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, false),
 };

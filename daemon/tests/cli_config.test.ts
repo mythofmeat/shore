@@ -7,7 +7,7 @@ import { configCheck, configReloaded, configSchema, configToml, configView, text
 import type { Screen } from "../src/cli/drawing.ts";
 import { tomlDocument, tomlFrom, tomlKey, tomlNumber, tomlString, tomlValue, type TomlTable } from "../src/cli/toml_text.ts";
 import type { ConfigCheckResult, ConfigResult, ConfigSchemaEntry, ConfigSetResult, TextEntry, ToolAccessResult } from "../src/protocol/operations.ts";
-import { captured } from "./support/cli.ts";
+import { captured, cliHome, shore, signInFile } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 
 const running: StandIn[] = [];
@@ -147,12 +147,25 @@ describe("the config folder", () => {
     expect(await daemon.run(["config", "--path"])).toEqual({ code: 0, stdout: "/srv/shore/config\n", stderr: "" });
     expect(sent(daemon)).toEqual([["status", {}]]);
     expect((await daemon.run(["config", "--path", "--check", "--json"])).stdout).toBe("/srv/shore/config\n");
+    expect(await daemon.run(["config", "path"])).toEqual({ code: 0, stdout: "/srv/shore/config\n", stderr: "" });
+  });
+
+  test("a daemon that answers but refuses is an error, not a reason to show the local folder", async () => {
+    const refusing = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ code: "forbidden", message: "Not from here" }, { status: 403 }) });
+    try {
+      const origin = `http://127.0.0.1:${String(refusing.port)}`;
+      const env = { ...cliHome(), SHORE_ADDR: origin };
+      signInFile(env, origin, "tok");
+      expect(await shore(["config", "path"], env)).toEqual({ code: 1, stdout: "", stderr: "error: not from here\n" });
+    } finally {
+      await refusing.stop(true);
+    }
   });
 
   test("is the local one when no daemon answers or the daemon doesn't say", async () => {
     const daemon = answering(() => ({}));
     const local = join(daemon.env["SHORE_CONFIG_DIR"] ?? "", "");
-    expect(await daemon.run(["config", "--path"], {}, { SHORE_ADDR: "http://127.0.0.1:1" })).toEqual({ code: 0, stdout: `${local}\n`, stderr: "(no daemon running — showing local config dir)\n" });
+    expect(await daemon.run(["config", "--path"], {}, { SHORE_ADDR: "http://127.0.0.1:1" })).toEqual({ code: 0, stdout: `${local}\n`, stderr: "This CLI isn't signed in to the daemon; this is this machine's config folder\n" });
     expect(daemon.calls).toEqual([]);
     expect(await daemon.run(["config", "--path"])).toEqual({ code: 0, stdout: `${local}\n`, stderr: "" });
     const odd = answering(() => ({ config_dir: 7 }));
@@ -163,7 +176,7 @@ describe("the config folder", () => {
     const daemon = standIn(() => [{ type: "error", code: "internal", message: "no status" }]);
     running.push(daemon);
     const ran = await daemon.run(["config", "--path"]);
-    expect([ran.code, ran.stdout, ran.stderr]).toEqual([1, "", "server error [internal]: no status\n"]);
+    expect([ran.code, ran.stdout, ran.stderr]).toEqual([1, "", "error: no status\n"]);
   });
 });
 
@@ -427,13 +440,13 @@ describe("the TOML writer matches the toml crate", () => {
 
 describe("config keys", () => {
   const schema = { schema: [entry("chat.model"), entry("web.port", { type: "integer", restart_required: true }), entry("internal.state", { settable: false }), entry("chat.temperature", { type: "value" })], sources: { chat_models: [], tools: [], subagents: [], characters: [], providers: [] } };
-  const NOTE = "read one with `shore config get <key>` · write it with `shore config set <key> <value>`";
+  const NOTE = "`shore config get <key>` reads one, and `shore config set <key> <value>` changes it";
 
   test("lists the keys that can be set and which need a restart", () => {
     expect(shown(configSchema(PLAIN, schema, undefined))).toEqual(["── config keys", "chat.model string", "web.port integer needs restart", "chat.temperature value", "", NOTE]);
     expect(shown(configSchema(PLAIN, schema, "chat"))).toEqual(["── config keys · chat", "chat.model string", "chat.temperature value", "", NOTE]);
-    expect(shown(configSchema(PLAIN, schema, "nowhere"))).toEqual(["── config keys · nowhere", "(matching keys)"]);
-    expect(shown(configSchema(PLAIN, { ...schema, schema: [] }, undefined))).toEqual(["── config keys", "(matching keys)"]);
+    expect(shown(configSchema(PLAIN, schema, "nowhere"))).toEqual(["── config keys · nowhere", "(no key matches)"]);
+    expect(shown(configSchema(PLAIN, { ...schema, schema: [] }, undefined))).toEqual(["── config keys", "(no key matches)"]);
     const coloured = configSchema(COLOURED, schema, undefined);
     expect(coloured).toContain(`${ESC}[38;5;11minteger${ESC}[0m`);
     expect(coloured).toContain(`${ESC}[38;5;8mstring${ESC}[0m`);
@@ -449,15 +462,15 @@ describe("config keys", () => {
 describe("config check", () => {
   test("says where the models come from and lists any problems", () => {
     expect(shown(configCheck(PLAIN, checked(2, 3, [])))).toEqual(["── config check", "config dir /cfg", "data dir /data", "models 2 configured", "", "no problems found"]);
-    expect(shown(configCheck(PLAIN, checked(0, 3, ["no chat model", "web.port is taken"]))).slice(3)).toEqual(["models from 3 provider(s) by discovery", "", "! no chat model", "! web.port is taken"]);
+    expect(shown(configCheck(PLAIN, checked(0, 3, ["no chat model", "web.port is taken"]))).slice(3)).toEqual(["models discovered from 3 providers", "", "! no chat model", "! web.port is taken"]);
     expect(shown(configCheck(PLAIN, checked(0, 0, [])))[3]).toBe("models none");
     expect(shown(configCheck(PLAIN, checked(1, 1, [])))[3]).toBe("models 1 configured");
-    expect(shown(configCheck(PLAIN, checked(0, 1, [])))[3]).toBe("models from 1 provider(s) by discovery");
+    expect(shown(configCheck(PLAIN, checked(0, 1, [])))[3]).toBe("models discovered from 1 provider");
   });
 
   test("the daemon's check is drawn, or printed raw", async () => {
     const daemon = answering(() => checked(0, 2, []));
-    expect(shown((await daemon.run(["config", "--check"])).stdout)).toEqual(["── config check", "config dir /cfg", "data dir /data", "models from 2 provider(s) by discovery", "", "no problems found"]);
+    expect(shown((await daemon.run(["config", "--check"])).stdout)).toEqual(["── config check", "config dir /cfg", "data dir /data", "models discovered from 2 providers", "", "no problems found"]);
     expect(JSON.parse((await daemon.run(["config", "--check", "--json"])).stdout)).toEqual(checked(0, 2, []));
   });
 });
@@ -554,7 +567,7 @@ describe("config texts", () => {
 
   test("marks a text an update reworded or added, shows the wording before, and marks them seen with --seen", async () => {
     const daemon = answering(() => CHANGED_TEXTS);
-    expect((await daemon.run(["config", "texts"])).stdout).toBe(`${rule("changed in an update")}\n  wake       Shore's, changed  The end of a wake's opening.\n  wake_turn  Shore's, new      Before a message sent from a wake.\n  \`shore config texts --seen\` marks them seen.\n\n${rule("texts")}\n  time  Shore's  Before a user's message.\n`);
+    expect((await daemon.run(["config", "texts"])).stdout).toBe(`${rule("changed in an update")}\n  wake       Shore's, changed  The end of a wake's opening.\n  wake_turn  Shore's, new      Before a message sent from a wake.\n  \`shore config texts --seen\` marks them seen\n\n${rule("texts")}\n  time  Shore's  Before a user's message.\n`);
     expect((await daemon.run(["config", "texts", "wake"])).stdout).toBe(`${rule("wake · Shore's, changed")}\n  where  The end of a wake's opening.\n\n  wording in use:\n    Wake, please.\n\n  Shore's wording before an update changed it:\n    Wake up.\n`);
     const seen = answering(() => TEXTS);
     const ran = await seen.run(["config", "texts", "--seen"]);
@@ -570,7 +583,7 @@ describe("config texts", () => {
   });
 
   test("a text whose every entry changed leaves the unchanged list empty", () => {
-    expect(shown(textList(PLAIN, { texts: [textEntry("wake", "Wakes.", "yours", { changed: true, previous: "x" })] }))).toEqual(["── changed in an update", "wake yours, changed Wakes.", "`shore config texts --seen` marks them seen.", "", "── texts"]);
+    expect(shown(textList(PLAIN, { texts: [textEntry("wake", "Wakes.", "yours", { changed: true, previous: "x" })] }))).toEqual(["── changed in an update", "wake yours, changed Wakes.", "`shore config texts --seen` marks them seen", "", "── texts"]);
     expect(shown(textDetail(PLAIN, textEntry("w", "Where.", "shore", { wording: "a", shipped: "a", previous: "b", changed: false })))).toEqual(["── w · Shore's", "where Where.", "", "wording in use:", "a", "", "Shore's wording before an update changed it:", "b"]);
   });
 });
@@ -587,7 +600,7 @@ describe("config reload", () => {
     expect(ran).toEqual({
       code: 0,
       stdout: "Configuration reloaded from /config/config.toml\nEdited prompt files not in use yet: SOUL.md (`shore config reload --yes` uses them; so does the next compaction)\n",
-      stderr: "Prompt files were edited (SOUL.md); they aren't in use yet. Run again with --yes to use them.\n",
+      stderr: "Edited prompt files aren't in use yet: SOUL.md; add --yes to use them\n",
     });
     expect(sent(daemon)).toEqual([["config_reload", {}], ["config_reload", { apply: true, refresh_prompts: false }]]);
     const yes = answering(() => reloaded(true));
@@ -606,9 +619,9 @@ describe("config reload", () => {
 
   test("with nothing edited it asks nothing, and names what waits for a restart", async () => {
     const reload = async (restart: string[]): Promise<{ code: number; stdout: string; stderr: string }> => answering(() => reloaded(undefined, [], restart)).run(["config", "reload"], { inTerminal: true });
-    expect(await reload(["web.port", "web.host"])).toEqual({ code: 0, stdout: "Configuration reloaded from /config/config.toml\nRestart shore-daemon to apply startup-owned changes: web.port, web.host\n", stderr: "" });
+    expect(await reload(["web.port", "web.host"])).toEqual({ code: 0, stdout: "Configuration reloaded from /config/config.toml\nRestart the daemon for these to take effect: web.port, web.host\n", stderr: "" });
     expect((await reload([])).stdout).toBe("Configuration reloaded from /config/config.toml\n");
-    expect((await reload(["web.port"])).stdout).toBe("Configuration reloaded from /config/config.toml\nRestart shore-daemon to apply startup-owned changes: web.port\n");
+    expect((await reload(["web.port"])).stdout).toBe("Configuration reloaded from /config/config.toml\nRestart the daemon for these to take effect: web.port\n");
     expect(configReloaded({ applied: true, config_path: "/c", character: null, changed_prompt_files: [] })).toBe("Configuration reloaded from /c\n");
     for (const argv of [["config", "reload"], ["config", "reload", "--yes"]]) {
       const daemon = answering(() => reloaded(undefined, []));
@@ -627,11 +640,14 @@ describe("config help", () => {
   test("names both ways to call it and lists its commands", async () => {
     const daemon = answering(() => ({}));
     const help = (await daemon.run(["config", "--help"])).stdout;
-    expect(help).toStartWith("Show or modify configuration\n\nUsage: shore config [OPTIONS]\n       shore config <COMMAND>\n\nCommands:\n  get     Read one setting, or a whole section, by dotted key.\n  set     Write one setting to the config file and use it now.\n");
-    expect(help).toContain("      --toml   Output as TOML (suitable for pasting into a config file)\n  -a, --all    Include keys whose value matches the built-in default (shown dimmed)\n");
+    expect(help).toStartWith("Show or change the configuration\n\nWithout a command, it shows the settings that differ from the defaults.\n\nUsage: shore config [OPTIONS]\n       shore config <COMMAND>\n\nCommands:\n  get     Show one setting, or a whole section\n  set     Change one setting in config.toml and start using it\n");
+    expect(help).toContain("      --toml  Print TOML you can paste into config.toml\n  -a, --all   Also show keys left at their defaults\n");
+    expect(help).not.toContain("--path");
+    expect(help).not.toContain("--check");
     const get = (await daemon.run(["config", "get", "--help"])).stdout;
-    expect(get).toStartWith("Read one setting, or a whole section, by dotted key.\n\n`shore config get chat.model`\n`shore config get compaction`\n\nUsage: shore config get [OPTIONS] <KEY>\n");
-    expect((await daemon.run(["config", "reload", "--help"])).stdout).toContain("  -y, --yes   Use the edited prompt files without asking\n");
+    expect(get).toStartWith("Show one setting, or a whole section\n\nUsage: shore config get [OPTIONS] <KEY>\n");
+    expect(get).toEndWith("Examples:\n  shore config get chat.model\n  shore config get compaction\n");
+    expect((await daemon.run(["config", "reload", "--help"])).stdout).toContain("  -y, --yes   Use edited prompt files without asking\n");
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -669,7 +685,7 @@ describe("completing config command lines", () => {
       const lookup = async (completes: string, line: { given: ReadonlyMap<string, string> }): Promise<{ value: string }[]> => [{ value: `${completes}:${line.given.get("<KEY>") ?? ""}` }];
       return (await candidates(ROOT, words.filter((word) => word !== ""), current, lookup)).map((candidate) => candidate.value);
     };
-    expect(await offered("config ")).toEqual(["get", "set", "keys", "reload", "tools", "texts"]);
+    expect(await offered("config ")).toEqual(["get", "set", "keys", "check", "path", "reload", "tools", "texts"]);
     expect(await offered("config get ")).toEqual(["config-sections:"]);
     expect(await offered("config set ")).toEqual(["config-keys:"]);
     expect(await offered("config set chat.model ")).toEqual(["config-values:chat.model"]);

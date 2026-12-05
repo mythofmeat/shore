@@ -168,7 +168,7 @@ function budgetAction(budget: unknown): string {
 }
 
 export function summaryView(screen: Screen, data: unknown): string {
-  let drawn = section(screen, "usage", periodOf(data)) + spendTable(screen, data, "model", (row) => `${text(row, "provider")} ${text(row, "model")}`);
+  let drawn = section(screen, "usage", periodOf(data)) + spendTable(screen, data, "model", (row) => `${text(row, "provider")}:${text(row, "model")}`);
   const budgets = listed(data, "budgets");
   if (budgets.length > 0) drawn += `\n${budgets.map((budget) => budgetMeters(screen, budget)).join("")}`;
   const subscription = present(data, "nanogpt_subscription");
@@ -190,14 +190,12 @@ export function budgetsView(screen: Screen, data: unknown): string {
   let drawn = section(screen, "budgets", periodOf(data)) + (plan === undefined ? "" : `${claudePlan(screen, plan)}\n`);
   const budgets = listed(data, "budgets");
   if (budgets.length === 0) return plan === undefined ? drawn + empty(screen, "no budgets configured") : drawn;
-  for (const budget of budgets) {
+  return drawn + budgets.map((budget) => {
     const reset = text(budget, "reset_at");
     const pace = field(budget, "pace");
-    drawn += single(screen, text(budget, "name"), reset === "" ? budgetAction(budget) : `${budgetAction(budget)}${DOT}resets ${shortWhen(reset)}`) + budgetMeters(screen, budget);
-    if (pace !== undefined) drawn += note(screen, `allowance ${money(decimal(pace, "base_allowance"))} + ${money(decimal(pace, "rollover"))} rollover - ${money(Math.abs(decimal(pace, "debt_adjustment")))} debt`);
-    drawn += "\n";
-  }
-  return drawn;
+    const meters = single(screen, text(budget, "name"), reset === "" ? budgetAction(budget) : `${budgetAction(budget)}${DOT}resets ${shortWhen(reset)}`) + budgetMeters(screen, budget);
+    return pace === undefined ? meters : meters + note(screen, `allowance ${money(decimal(pace, "base_allowance"))} + ${money(decimal(pace, "rollover"))} rollover - ${money(Math.abs(decimal(pace, "debt_adjustment")))} debt`);
+  }).join("\n");
 }
 
 export function cacheView(screen: Screen, data: unknown): string {
@@ -241,8 +239,8 @@ export function limitsView(screen: Screen, data: unknown): string {
     quota(rows, row, "requests", "requests_remaining", "requests_limit");
     quota(rows, row, "input", "input_tokens_remaining", "input_tokens_limit");
     quota(rows, row, "output", "output_tokens_remaining", "output_tokens_limit");
-    return `${single(screen, text(row, "host"), `resets ${shortWhen(text(row, "resets_at"))}`)}${rows.drawn(screen)}\n`;
-  }).join("");
+    return `${single(screen, text(row, "host"), `resets ${shortWhen(text(row, "resets_at"))}`)}${rows.drawn(screen)}`;
+  }).join("\n");
 }
 
 const VIEWS: Readonly<Record<UsageView, (screen: Screen, data: unknown) => string>> = {
@@ -288,34 +286,37 @@ function showUsage(view: UsageView, choose: (invocation: Invocation) => { readon
 }
 
 const FILTERS: readonly OptionSpec[] = [
-  { long: "last", value: "LAST", inherited: true, suggests: ["today", "week", "month", "all"], help: "Time period: \"today\", \"week\", \"month\", \"all\", or a count back like \"4h\", \"7d\", \"2w\", \"1M\". Defaults to the current budget window when a budget is configured, else today" },
-  { long: "provider", value: "PROVIDER", inherited: true, completes: "usage-providers", help: "Filter by provider" },
-  { long: "api-key", value: "API_KEY", inherited: true, completes: "usage-api-keys", help: "Filter by configured API key name (\"unknown\" matches older rows)" },
-  { long: "model", value: "MODEL", inherited: true, completes: "usage-models", help: "Filter by model" },
-  { long: "call-type", value: "CALL_TYPE", inherited: true, completes: "call-types", help: "Only calls made for this, such as message (a reply), wake, subagent or compaction" },
-  { long: "json", inherited: true, help: "Output raw JSON" },
+  { long: "last", value: "PERIOD", suggests: ["today", "week", "month", "all"], help: "Period to count: today, week, month, all, or a span back such as 4h, 7d, 2w or 1M; defaults to the budget window if a budget is set, otherwise today" },
+  { long: "provider", value: "PROVIDER", completes: "usage-providers", help: "Only this provider" },
+  { long: "api-key", value: "NAME", completes: "usage-api-keys", help: "Only calls made with this key; \"unknown\" matches calls from before keys were recorded" },
+  { long: "model", value: "MODEL", completes: "usage-models", help: "Only this model" },
+  { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Only calls made for this, such as message, wake, subagent or compaction" },
 ];
+const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
+const FILTERED: readonly OptionSpec[] = [...FILTERS, JSON_OPTION];
 
 export const USAGE: CommandSpec = {
   name: "usage",
-  about: "Show token usage statistics and costs",
-  options: FILTERS,
+  about: "Show token usage and costs",
+  examples: ["shore usage", "shore usage by model --last 7d", "shore usage cache --provider anthropic"],
+  options: FILTERED,
   run: showUsage("summary"),
   commands: [
     {
       name: "by",
-      about: "Split spending by model, provider, call-type (what each call was for), kind, api-key, cost-source or trigger",
-      args: [{ name: "DIMENSION", help: "What to group by", choices: DIMENSIONS.map(kebab) }],
+      about: "Split usage by model, provider, key, or what the calls were for",
+      args: [{ name: "DIMENSION", help: "What to split by; call-type is what each call was for", choices: DIMENSIONS.map(kebab) }],
+      options: FILTERED,
       run: showUsage("by", (invocation) => optional("groupBy", DIMENSIONS.find((dimension) => kebab(dimension) === given(invocation, "dimension")))),
     },
-    { name: "budgets", about: "Budget meters, what they cover, and when they reset", run: showUsage("budgets") },
-    { name: "cache", about: "Cache health and coverage for the selected period", run: showUsage("cache") },
-    { name: "anomalies", about: "Every cache anomaly in the period, with when and which model", run: showUsage("anomalies") },
-    { name: "limits", about: "Provider rate limits as of each provider's last response", run: showUsage("limits") },
+    { name: "budgets", about: "Show budgets: how much is spent, what they cover, and when they reset", options: [JSON_OPTION], run: showUsage("budgets") },
+    { name: "cache", about: "Show how much of each call the prompt cache served", options: FILTERED, run: showUsage("cache") },
+    { name: "anomalies", about: "List the calls the cache unexpectedly missed", options: FILTERED, run: showUsage("anomalies") },
+    { name: "limits", about: "Show providers' rate limits, as of their last response", options: [JSON_OPTION], run: showUsage("limits") },
     {
       name: "export",
-      about: "Write every recorded call to stdout as CSV (or TSV with --tsv)",
-      options: [{ long: "tsv", help: "Use tab separators instead of commas" }],
+      about: "Print the recorded calls as CSV",
+      options: [...FILTERS, { long: "tsv", help: "Separate with tabs instead of commas" }],
       run: showUsage("summary", (invocation) => ({ tsv: flag(invocation, "tsv") })),
     },
   ],

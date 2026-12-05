@@ -339,7 +339,8 @@ const EVENTS = [
 async function followedWith(args: readonly string[], events: readonly unknown[] = EVENTS): Promise<string> {
   const daemon = answering(() => page([], false, { total_turns: 0, previous_segment: { ...segment(3, null, null, null, 4, false), compacted_at: "2026-11-23T09:00:00Z" } }), events);
   const ran = await daemon.run(["log", "--follow", ...args]);
-  expect([ran.code, ran.stderr]).toEqual([0, ""]);
+  expect(ran.code).toBe(0);
+  expect(ran.stderr.split("\n").filter((line) => line !== "" && !line.startsWith("opus · in "))).toEqual([]);
   return ran.stdout.split("(no messages in the current context yet)\n\n")[1] ?? "";
 }
 
@@ -358,8 +359,8 @@ describe("the log's command line", () => {
   test("a segment can't be read with a message reference or followed", async () => {
     const daemon = standIn(() => []);
     running.push(daemon);
-    expect((await daemon.run(["log", "3", "-s", "2"])).stderr.split("\n")[0]).toBe("error: the argument '--segment <SEGMENT>' cannot be used with '[MSG_REF]'");
-    expect((await daemon.run(["log", "-s", "2", "-f"])).stderr.split("\n")[0]).toBe("error: the argument '--segment <SEGMENT>' cannot be used with '--follow'");
+    expect((await daemon.run(["log", "3", "-s", "2"])).stderr.split("\n")[0]).toBe("error: the argument '--segment <INDEX>' cannot be used with '[MSG_REF]'");
+    expect((await daemon.run(["log", "-s", "2", "-f"])).stderr.split("\n")[0]).toBe("error: the argument '--segment <INDEX>' cannot be used with '--follow'");
   });
 
   test("its JSON is indented by two spaces", async () => {
@@ -393,13 +394,12 @@ describe("following the log", () => {
   test("shows the reply as it streams, and messages only once it is done", async () => {
     const shown = await followedWith(["--tools"]);
     const rows = shown.split("\n");
-    const started = rows[rows.indexOf("(thinking...) Streamed words.") - 1] ?? "";
+    const started = rows[rows.indexOf("Streamed words.") - 1] ?? "";
     expect(started).toMatch(/^ada \[\d\d:\d\d\]:$/);
     for (const part of [
       "you [10:00]:\nFrom you.\n",
       "system [10:00]:\nQuiet hours.\n",
       " │ → read · lamp.log\n │   path: lamp.log\n │\n │ ✓ result\n │   lit\n",
-      "[opus | in:1 out:2 cache_r:0 cache_w:0",
       "ada [10:00]:\nAfter the reply.\n",
       "ada [10:00]:\nA wake note.\n",
       "--- earlier messages are now segment 4 · new context starts here ---\n",
@@ -421,6 +421,12 @@ describe("following the log", () => {
     expect(await followedWith(["--role", "system"])).toBe("system [10:00]:\nQuiet hours.\n\n--- earlier messages are now segment 4 · new context starts here ---\n\n");
   });
 
+  test("a reply's rounds run on, and only its last round is followed by a blank line", async () => {
+    const chunk = (text: string): Record<string, unknown> => ({ type: "stream_chunk", content_type: "text", text });
+    const shown = await followedWith([], [{ type: "stream_start" }, chunk("Looking."), ended(false), chunk("Found it."), ended(true), said("user", "Thanks."), { type: "shutdown" }]);
+    expect(shown).toMatch(/^ada \[\d\d:\d\d\]:\nLooking\.\nFound it\.\n\nyou \[10:00\]:\nThanks\.\n/);
+  });
+
   test("a reply whose end doesn't say it is the last is the last, so the message that follows is shown", async () => {
     const shown = await followedWith([], [{ type: "stream_start" }, { ...ended(true), is_final: undefined }, said("assistant", "Shown after all."), { type: "shutdown" }]);
     expect(shown).toContain("ada [10:00]:\nShown after all.\n");
@@ -434,16 +440,17 @@ describe("following the log", () => {
   test("a reader that fell behind, or a daemon that went away, ends the follow as a failure", async () => {
     const daemon = answering(() => page([], false, { total_turns: 0 }), [{ type: "error", code: "busy", message: "This reader fell behind the daemon's events; follow again" }]);
     const behind = await daemon.run(["log", "-f"]);
-    expect([behind.code, behind.stderr]).toEqual([1, "server error [busy]: This reader fell behind the daemon's events; follow again\n"]);
+    expect([behind.code, behind.stderr]).toEqual([1, "error: this reader fell behind the daemon's events; follow again\n"]);
     const gone = answering(() => page([], false, { total_turns: 0 }), [said("user", "hi")]);
     const dropped = await gone.run(["log", "-f"]);
     expect(dropped.code).toBe(1);
-    expect(dropped.stderr).toContain("disconnected from server");
+    expect(dropped.stderr).toContain("lost the connection to the daemon");
   });
 
   test("a followed message from another character is named for it, drawn when the terminal is", async () => {
     const shown = await answering(() => page([], false, { total_turns: 0 }), [{ ...said("assistant", "Hello."), character: "bo" }, said("user", "Hi."), said("system", "Note."), { type: "stream_start", regen: true }, { type: "shutdown" }]).run(["log", "-f"], {}, DRAWN);
-    expect(shown.stdout).toContain(`${rule("── bo · 10:00 ")}\nHello.\n\n${rule("── You · 10:00 ")}\nHi.\n\n${rule("── system · 10:00 ")}\nNote.\n\n(regenerating...) `);
+    expect(shown.stdout).toContain(`${rule("── bo · 10:00 ")}\nHello.\n\n${rule("── You · 10:00 ")}\nHi.\n\n${rule("── system · 10:00 ")}\nNote.\n\n── ada · `);
+    expect(shown.stdout).toMatch(/── ada · \d\d:\d\d · new response ─+\n$/);
   });
 });
 

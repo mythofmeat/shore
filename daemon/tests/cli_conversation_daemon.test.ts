@@ -15,7 +15,7 @@ describe("the conversation commands against a daemon", () => {
 
   test("an instruction is injected, shown in the log, read back alone, edited and deleted", async () => {
     expect(await run(["log"])).toEqual({ code: 0, stdout: "--- current context · 0 turns ---\n\n(no messages in the current context yet)\n\n", stderr: "" });
-    expect(await run(["msg", "send", "--system", "be", "brief"])).toEqual({ code: 0, stdout: "System instruction injected.\n", stderr: "" });
+    expect(await run(["msg", "send", "--system", "be", "brief"])).toEqual({ code: 0, stdout: "Added a system instruction\n", stderr: "" });
     const listed = await run(["log", "--json", "--role", "system"]);
     const page = JSON.parse(listed.stdout) as { messages: { msg_id: string; content: string }[] };
     expect(page.messages.map((message) => message.content)).toEqual(["be brief"]);
@@ -32,7 +32,7 @@ describe("the conversation commands against a daemon", () => {
     for (const args of [["msg", "marks"], ["msg", "alt"], ["msg", "alt", "next"], ["msg", "like"], ["msg", "unmark", "-1"]]) {
       const ran = await run(args);
       expect([args, ran.code, ran.stdout]).toEqual([args, 1, ""]);
-      expect(ran.stderr).toStartWith("server error [");
+      expect(ran.stderr).toMatch(/^error: \S.*\n$/);
     }
   });
 });

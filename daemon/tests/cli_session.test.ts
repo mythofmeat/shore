@@ -89,7 +89,7 @@ describe("connecting for a command", () => {
 
   test("a character asked for on the line that the daemon doesn't serve is refused", async () => {
     const run = invoked(home(), { character: "zed" });
-    expect((await rejectionOf(connect(run, standIn().fetcher)) as Error).message).toBe("no character named \"zed\"; the daemon is serving \"ada\". Run `shore character` to list them.");
+    expect((await rejectionOf(connect(run, standIn().fetcher)) as Error).message).toBe("no character named \"zed\"; `shore character` lists them");
     expect((await connect(invoked(home(), { character: "" }), standIn().fetcher)).character).toBe("ada");
     expect((await connect(invoked(home({ character: "zed" }), {}), standIn().fetcher)).character).toBe("ada");
   });

@@ -101,7 +101,7 @@ describe("finding the daemon", () => {
     expect(discoverAddress(captured(home))).toBe("http://127.0.0.1:7341");
     writeFileSync(instancesPath(home), JSON.stringify([{ id: "work", addr: "http://127.0.0.1:7340" }, { addr: "http://127.0.0.1:7341" }]));
     const two = thrown(() => discoverAddress(captured(home)));
-    expect([two.kind, two.message]).toEqual(["discovery", "discovery error: 2 daemons are running (work at http://127.0.0.1:7340, http://127.0.0.1:7341) — name one with --addr or SHORE_ADDR, or set default_address in client.toml"]);
+    expect([two.kind, two.message]).toEqual(["discovery", "discovery error: 2 daemons are running (work at http://127.0.0.1:7340, http://127.0.0.1:7341); name one with --addr or SHORE_ADDR, or set default_address in client.toml"]);
     expect(chosenAddress("http://given", captured(home))).toBe("http://given");
   });
 
@@ -155,7 +155,7 @@ describe("sign-ins", () => {
     const home = cliHome();
     const path = signInsPath(home);
     const missing = thrown(() => credentialFor(path, ORIGIN));
-    expect([missing.kind, missing.message]).toEqual(["unauthorized", "this CLI isn't signed in to https://shore.example. Run `shore sign-in https://shore.example` and give the daemon's password."]);
+    expect([missing.kind, missing.message]).toEqual(["unauthorized", "this CLI isn't signed in to https://shore.example; run `shore sign-in https://shore.example`"]);
     saveSignIn(path, ORIGIN, "   ");
     expect(() => credentialFor(path, ORIGIN)).toThrow("isn't signed in");
     writeFileSync(path, "not = [toml");

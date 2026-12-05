@@ -117,7 +117,7 @@ export function discoverAddress(terminal: Terminal): string {
   if (only === undefined) return DEFAULT_ADDR;
   if (others.length === 0) return only.addr;
   const described = live.map((entry) => (entry.id === undefined ? entry.addr : `${entry.id} at ${entry.addr}`)).join(", ");
-  throw new DaemonError("discovery", `${String(live.length)} daemons are running (${described}) — name one with --addr or SHORE_ADDR, or set default_address in client.toml`);
+  throw new DaemonError("discovery", `${String(live.length)} daemons are running (${described}); name one with --addr or SHORE_ADDR, or set default_address in client.toml`);
 }
 
 export function chosenAddress(given: string | undefined, terminal: Terminal): string {

@@ -224,12 +224,15 @@ function buildOpenAICall(
   streaming: boolean,
 ): { client: OpenAI; params: ChatCompletionCreateParams } {
   const nanogpt = req.provider_key === NANOGPT_PROVIDER || req.sdk === NANOGPT_PROVIDER;
+  const keyless = req.api_key === "";
   const client = new OpenAI({
-    apiKey: req.api_key,
+    apiKey: keyless ? "none" : req.api_key,
     maxRetries: 0,
     ...(req.base_url ? { baseURL: req.base_url } : {}),
-    ...(streaming && nanogpt
-      ? { defaultHeaders: { Accept: "text/event-stream" } } : {}),
+    defaultHeaders: {
+      ...(keyless ? { Authorization: null } : {}),
+      ...(streaming && nanogpt ? { Accept: "text/event-stream" } : {}),
+    },
   });
 
   const { messages, transientTail } = buildOpenAIMessagesWithTail(req);

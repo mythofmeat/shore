@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { ROOT } from "../src/cli/commands.ts";
 import { candidates, daemonLookup } from "../src/cli/completion.ts";
-import { keepaliveText, pingText, runToolText, sessionText, wakeNowText } from "../src/cli/debug.ts";
+import { DEBUG, keepaliveText, pingText, runToolText, sessionText, wakeNowText } from "../src/cli/debug.ts";
+import { renderHelp } from "../src/cli/help.ts";
 import type { Screen } from "../src/cli/drawing.ts";
 import type { KeepaliveActivation, RunToolResult } from "../src/protocol/operations.ts";
 import { captured } from "./support/cli.ts";
@@ -67,17 +68,17 @@ const SEARCH = definition({
 describe("waking, dormancy and triggers by hand", () => {
   test("starting a wake says so and passes on the daemon's warning", async () => {
     const daemon = answering(() => ({ status: "queued", character: "ada" }));
-    expect(lines((await daemon.run(["debug", "wake_now"])).stdout)).toEqual(["Started a wake for ada."]);
+    expect(lines((await daemon.run(["debug", "wake_now"])).stdout)).toEqual(["Started a wake for ada"]);
     expect(sent(daemon)).toEqual([["wake_now", {}]]);
     const warning = { status: "queued", character: "ada", warning: "ada is dormant, so the wake waits." } as const;
-    expect(lines(wakeNowText(PLAIN, warning))).toEqual(["Started a wake for ada.", "ada is dormant, so the wake waits."]);
+    expect(lines(wakeNowText(PLAIN, warning))).toEqual(["Started a wake for ada", "ada is dormant, so the wake waits."]);
     expect(wakeNowText(COLOURED, warning)).toContain(toned("warn", "ada is dormant, so the wake waits."));
   });
 
   test("making a character dormant or awake says which it now is", async () => {
     const daemon = answering((call) => ({ status: call.name === "set_dormant" ? "dormant" : "active", character: "ada" }));
-    expect(lines((await daemon.run(["debug", "set_dormant"])).stdout)).toEqual(["ada is now dormant."]);
-    expect(lines((await daemon.run(["debug", "set_active"])).stdout)).toEqual(["ada is now active."]);
+    expect(lines((await daemon.run(["debug", "set_dormant"])).stdout)).toEqual(["ada is now dormant"]);
+    expect(lines((await daemon.run(["debug", "set_active"])).stdout)).toEqual(["ada is now awake"]);
     expect(sent(daemon)).toEqual([["set_dormant", {}], ["set_active", {}]]);
   });
 
@@ -97,54 +98,44 @@ describe("waking, dormancy and triggers by hand", () => {
       character: "ada", registered: true, triggers: "Active",
       keepalive: { status: "resumed", interval_secs: 270, next_ping_at: "2026-11-12T00:04:00Z", seconds_until_ping: 240 },
     }));
-    expect(lines((await daemon.run(["debug", "session_activate"])).stdout)).toEqual(["Activated ada.", "Keepalive: already warm; next ping in 4m", "Triggers: active"]);
+    expect(lines((await daemon.run(["debug", "session_activate"])).stdout)).toEqual(["Started ada's triggers and cache keepalive", "keepalive already warm; next ping in 4m", "triggers active"]);
     expect(lines(sessionText({ character: "ada", registered: false, triggers: "Dormant", keepalive: { status: "off" } }))).toEqual([
-      "ada was already active.",
-      "Keepalive: off — this character's model sets cache_keepalive = off",
-      "Triggers: dormant",
+      "ada's triggers were already running",
+      "keepalive off; this character's model sets cache_keepalive = off",
+      "triggers dormant",
     ]);
-    expect(lines(sessionText({ character: "ada", registered: false, triggers: null, keepalive: { status: "off" } })).at(-1)).toBe("Triggers: no state (registration failed)");
+    expect(lines(sessionText({ character: "ada", registered: false, triggers: null, keepalive: { status: "off" } })).at(-1)).toBe("triggers couldn't start");
   });
 
   test("starting triggers says what priming the cache cost and when the next ping is", () => {
     const scheduled = { interval_secs: 270, next_ping_at: "later" };
     const primed = (written: number, seconds: number): KeepaliveActivation => ({ status: "primed", input_tokens: 1, cache_read_tokens: 3000, cache_creation_tokens: written, wrote_cache: written > 0, ...scheduled, seconds_until_ping: seconds });
     const resumed = (seconds: number): KeepaliveActivation => ({ status: "resumed", ...scheduled, seconds_until_ping: seconds });
-    expect(keepaliveText(primed(4000, 240))).toBe("primed — wrote 4000 cache tokens; next ping in 4m");
-    expect(keepaliveText(primed(0, 3660))).toBe("primed — read 3000 cache tokens, no write; next ping in 1h 1m");
-    expect(keepaliveText(primed(1, 60))).toBe("primed — wrote 1 cache tokens; next ping in 1m");
+    expect(keepaliveText(primed(4000, 240))).toBe("started: it wrote 4000 cache tokens; next ping in 4m");
+    expect(keepaliveText(primed(0, 3660))).toBe("started: it read 3000 cache tokens and wrote none; next ping in 1h 1m");
+    expect(keepaliveText(primed(1, 60))).toBe("started: it wrote 1 cache token; next ping in 1m");
     expect([90_061, 5, 0, -125].map((seconds) => keepaliveText(resumed(seconds)))).toEqual([
       "already warm; next ping in 1d 1h", "already warm; next ping in 5s", "already warm; next ping in 0s", "already warm; next ping in -2m",
     ]);
-    expect(keepaliveText({ status: "unavailable", detail: "no cached request" })).toBe("not armed — no cached request");
-    expect(keepaliveText({ status: "skipped", detail: "model is local" })).toBe("not armed — model is local");
-    expect(keepaliveText({ status: "failed", detail: "overloaded" })).toBe("priming call failed — overloaded");
+    expect(keepaliveText({ status: "unavailable", detail: "no cached request" })).toBe("not started: no cached request");
+    expect(keepaliveText({ status: "skipped", detail: "model is local" })).toBe("not started: model is local");
+    expect(keepaliveText({ status: "failed", detail: "overloaded" })).toBe("the first ping failed: overloaded");
   });
 
   test("a keepalive ping says whether it read the cache and where it was sent from", async () => {
     const warm = { status: "warm", character: "ada", source: "cached_last_request", input_tokens: 12, cache_read_tokens: 5000, cache_creation_tokens: 0, note: "the next ping is in 4m" } as const;
     const daemon = answering(() => warm);
-    expect(lines((await daemon.run(["debug", "keepalive-ping"])).stdout)).toEqual(["Ping for ada: warm — read 5000 cached tokens.", "Sent from: cached_last_request", "the next ping is in 4m"]);
+    expect(lines((await daemon.run(["debug", "keepalive-ping"])).stdout)).toEqual(["Keepalive ping for ada: the cache was warm; it read 5000 cache tokens", "sent from cached_last_request", "the next ping is in 4m"]);
     expect(sent(daemon)).toEqual([["keepalive_ping_now", {}]]);
     expect(lines(pingText({ ...warm, status: "cold", source: "rebuilt_from_disk", cache_creation_tokens: 4100 }))).toEqual([
-      "Ping for ada: COLD — read nothing, wrote 4100 cache tokens.", "Sent from: rebuilt_from_disk", "the next ping is in 4m",
+      "Keepalive ping for ada: the cache was cold; it read nothing and wrote 4100 cache tokens", "sent from rebuilt_from_disk", "the next ping is in 4m",
     ]);
-    expect(pingText({ status: "skipped", character: "ada", reason: "no request yet" })).toBe("Ping for ada: skipped.\n");
+    expect(pingText({ status: "skipped", character: "ada", reason: "no request yet" })).toBe("Keepalive ping for ada: skipped, no request yet\n");
   });
 
-  test("debug on its own lists what it can do, without asking the daemon", async () => {
+  test("debug on its own prints its help, which lists what it can do, without asking the daemon", async () => {
     const daemon = answering(() => ({}));
-    expect(lines((await daemon.run(["debug"])).stdout)).toEqual([
-      "── debug",
-      "make the daemon do something now, out of band",
-      "debug wake-now start a wake now",
-      "debug set-dormant make the character dormant",
-      "debug set-awake make the character awake again",
-      "debug keepalive-ping send a cache keepalive ping now",
-      "debug start-triggers start triggers and keepalive without a message",
-      "debug tool <name> run one tool by hand",
-      "debug subagent <name> ask one subagent directly",
-    ]);
+    expect((await daemon.run(["debug"])).stdout).toBe(renderHelp([ROOT, DEBUG], {}));
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -152,7 +143,7 @@ describe("waking, dormancy and triggers by hand", () => {
 describe("running a tool by hand", () => {
   test("shows how it went and what it returned", async () => {
     const daemon = answering(() => report());
-    expect(lines((await daemon.run(["debug", "tool", "read", "path=notes.md"])).stdout)).toEqual(["── read", "ok in 3ms • 8 chars", "the lamp"]);
+    expect(lines((await daemon.run(["debug", "tool", "read", "path=notes.md"])).stdout)).toEqual(["── read", "ok · 3ms · 8 characters", "the lamp"]);
     expect(sent(daemon)).toEqual([["run_tool", { tool: "read", input: {}, pairs: { path: "notes.md" }, raw: false, describe: false }]]);
   });
 
@@ -173,7 +164,7 @@ describe("running a tool by hand", () => {
       expect(ran.code).toBe(2);
       return ran.stderr;
     };
-    expect(await refused("oops")).toContain("expected key=value, got 'oops' — pass nested payloads with --input '{...}'");
+    expect(await refused("oops")).toContain("expected key=value, got 'oops'; pass nested values with --input '{...}'");
     expect(await refused("=x")).toContain("'=x' has no argument name before the '='");
     expect(await refused("--input", "[1, 2]")).toContain("must be a JSON object, e.g. '{\"path\":\"notes.md\"}'");
     const broken = "{\"path\":";
@@ -199,13 +190,13 @@ describe("running a tool by hand", () => {
       ],
     });
     expect(shown(runToolText(PLAIN, run))).toEqual([
-      "── search (mcp)",
-      "failed in 1.5s • 12 chars",
-      "refused before dispatch — nothing ran, nothing changed",
-      "truncated — the model would see 5 of 12 chars (--raw for the rest)",
-      "not on this character's tool surface — it ran here, but the model cannot call it (`shore tools`)",
+      "── search · mcp",
+      "failed · 1.5s · 12 characters",
+      "refused before it ran; nothing changed",
+      "cut short: the model would see 5 of 12 characters; --raw prints the rest",
+      "this tool is off for this character: it ran here, but the model can't call it (see `shore config tools`)",
       "",
-      "── nested calls (2)",
+      "── nested calls · 2",
       "• read (ask_librarian)",
       "path=a",
       "→ line1",
@@ -216,16 +207,16 @@ describe("running a tool by hand", () => {
       "hello",
     ]);
     expect(shown(runToolText(PLAIN, report({ duration_ms: 3, result_chars: 9, truncated: true, output: "", raw: "full text" })))).toEqual([
-      "── read", "ok in 3ms • 9 chars", "truncated — the model would see 0 of 9 chars (--raw shown below)", "", "full text",
+      "── read", "ok · 3ms · 9 characters", "cut short: the model would see 0 of 9 characters; the whole result is below", "", "full text",
     ]);
-    expect(shown(runToolText(PLAIN, report({ result_chars: 0, output: "" })))).toEqual(["── read", "ok in 3ms • 0 chars", "", "(the tool returned nothing)"]);
+    expect(shown(runToolText(PLAIN, report({ result_chars: 0, output: "" })))).toEqual(["── read", "ok · 3ms · 0 characters", "", "(the tool returned nothing)"]);
     expect(runToolText(PLAIN, report({ output: "one\ntwo" })).endsWith("\n\n  one\n  two\n")).toBe(true);
     const single = shown(runToolText(PLAIN, report({ calls: [{ tool: "grep", subagent: null, ok: true, input: "x", output: "y" }] })));
-    expect(single.slice(2, 8)).toEqual(["", "── nested calls (1)", "• grep", "x", "→ y", ""]);
+    expect(single.slice(2, 8)).toEqual(["", "── nested calls · 1", "• grep", "x", "→ y", ""]);
   });
 
   test("a result that is JSON is laid out, a subagent says so, and a duration that is not whole shows as 0ms", () => {
-    expect(shown(runToolText(PLAIN, report({ kind: "subagent", tool: "ask_librarian", output: "{\"hits\":2}\n", duration_ms: 2.5 })))).toEqual(["── ask_librarian (subagent)", "ok in 0ms • 8 chars", "", "hits: 2"]);
+    expect(shown(runToolText(PLAIN, report({ kind: "subagent", tool: "ask_librarian", output: "{\"hits\":2}\n", duration_ms: 2.5 })))).toEqual(["── ask_librarian · subagent", "ok · 0ms · 8 characters", "", "hits: 2"]);
   });
 
   test("how it went, and each nested call, has its own tone", () => {
@@ -235,15 +226,15 @@ describe("running a tool by hand", () => {
     expect(failed).toContain(`${toned("good", "  • ")}${toned("active", "read")}`);
     expect(failed).toContain(`${toned("bad", "  • ")}${toned("active", "bash")}`);
     expect(failed).toContain(toned("muted", "  (ask_librarian)"));
-    expect(failed).toContain(toned("muted", "  in 3ms  •  8 chars"));
+    expect(failed).toContain(toned("muted", " · 3ms · 8 characters"));
     expect(runToolText(COLOURED, report())).toContain(toned("good", "  ok"));
   });
 
   test("--describe shows whether the character has the tool, its description and its schema", async () => {
     const shownFor = (more: Record<string, unknown>): string[] => shown(runToolText(PLAIN, definition({ description: "Read a file.\n\nGive it a path.", ...more })));
     expect(shownFor({ enabled: false })).toEqual([
-      "── read (builtin)",
-      "(not enabled for this character — it is not on the wire)",
+      "── read · builtin",
+      "this tool is off for this character, so the model never sees it",
       "",
       "Read a file.",
       "",
@@ -263,7 +254,7 @@ describe("running a tool by hand", () => {
     expect(described.endsWith("─\n  {\n    \"type\": \"object\"\n  }\n")).toBe(true);
     const daemon = answering(() => definition());
     const ran = lines((await daemon.run(["debug", "tool", "read", "--describe"])).stdout);
-    expect(ran).toEqual(["── read (builtin)", "Read a file.", "── input schema", "{", "\"type\": \"object\"", "}"]);
+    expect(ran).toEqual(["── read · builtin", "Read a file.", "── input schema", "{", "\"type\": \"object\"", "}"]);
   });
 
   test("--json prints what the daemon sent, for a tool and a subagent", async () => {
@@ -278,7 +269,7 @@ describe("running a tool by hand", () => {
 describe("asking a subagent directly", () => {
   test("sends the words as one query to its ask_ tool", async () => {
     const daemon = answering(() => report({ tool: "ask_librarian", kind: "subagent" }));
-    expect(lines((await daemon.run(["debug", "subagent", "librarian", "what", "did", "we", "decide"])).stdout)[0]).toBe("── ask_librarian (subagent)");
+    expect(lines((await daemon.run(["debug", "subagent", "librarian", "what", "did", "we", "decide"])).stdout)[0]).toBe("── ask_librarian · subagent");
     await daemon.run(["debug", "subagent", "librarian", "again", "--raw"]);
     expect(sent(daemon).map(([, args]) => args)).toEqual([
       { tool: "ask_librarian", input: { query: "what did we decide" }, pairs: {}, raw: false },

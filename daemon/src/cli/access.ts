@@ -3,11 +3,13 @@ import { hostname } from "node:os";
 import type { WebDevice, WebDeviceList, WebLoginCode, WebSignInGranted, WebSignInState } from "../protocol/web.ts";
 import { baseUrl, originOf } from "./address.ts";
 import { answeredStatus, reach, type Fetch } from "./connection.ts";
+import { screenOf, type Screen } from "./drawing.ts";
 import { DaemonError } from "./failure.ts";
 import { connect } from "./session.ts";
 import { saveSignIn, signInsPath } from "./sign_ins.ts";
 import { flag, text, type Invocation } from "./spec.ts";
 import type { Terminal } from "./terminal.ts";
+import { empty, Rows, section } from "./vocab.ts";
 
 type Check<T> = (value: unknown) => value is T;
 
@@ -43,7 +45,7 @@ async function password(terminal: Terminal, fromInput: boolean, prompt: string):
 }
 
 async function chosenPassword(terminal: Terminal, base: string, origin: string, fromInput: boolean, fetcher: Fetch): Promise<string> {
-  terminal.err(`${origin} has no password yet. Choose one; every browser and CLI signs in with it.\n`);
+  terminal.err(`${origin} has no password yet; choose one, and every browser and CLI signs in with it\n`);
   const chosen = await password(terminal, fromInput, "New password (not shown as you type): ");
   if (!fromInput && (await password(terminal, false, "Type it again: ")) !== chosen) throw new Error("the two passwords differ; nothing changed");
   await answered(await reach(fetcher, `${base}/api/password`, posted({ password: chosen })));
@@ -63,7 +65,7 @@ export async function signIn(invocation: Invocation, fetcher: Fetch = fetch): Pr
   const granted: WebSignInGranted = read(await answered(await reach(fetcher, `${base}/api/sign-in`, posted({ name: called, password: given }))), validWebSignInGranted, "sign-in");
   const path = signInsPath(terminal.env);
   saveSignIn(path, origin, granted.token);
-  terminal.out(`Signed in to ${origin}; the credential is kept in ${path}.\nPoint the CLI there with --addr ${origin}, SHORE_ADDR, or default_address in client.toml.\n`);
+  terminal.out(`Signed in to ${origin}; the sign-in is kept in ${path}\nTo use this daemon without --addr, set SHORE_ADDR=${origin} or default_address in client.toml\n`);
 }
 
 const pad = (part: number): string => String(part).padStart(2, "0");
@@ -78,12 +80,14 @@ export function usedAt(at: number | undefined): string {
 function kindOf(device: WebDevice): string {
   if (device.kind === "browser") return "browser";
   if (device.kind === "cli") return "command line";
-  return `automation key for ${(device.operations ?? []).join(", ")}`;
+  const operations = device.operations ?? [];
+  return operations.length === 0 ? "automation key" : `automation key for ${operations.join(", ")}`;
 }
 
-export function deviceLines(list: WebDeviceList): string {
-  const rows = list.devices.map((device) => `  ${device.id}  ${device.name} · ${kindOf(device)} · ${usedAt(device.last_used_at)}${device.current ? "  (this one)" : ""}\n`);
-  return `Signed in:\n${rows.join("")}`;
+export function deviceLines(screen: Screen, list: WebDeviceList): string {
+  const rows = new Rows();
+  for (const device of list.devices) rows.add(device.id, `${device.name} · ${kindOf(device)} · ${usedAt(device.last_used_at)}`, device.current ? { mark: "active", note: "this one", tone: "active" } : {});
+  return `${section(screen, "signed in")}${rows.empty ? empty(screen, "nothing") : rows.drawn(screen)}`;
 }
 
 const pretty = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
@@ -92,14 +96,14 @@ export async function devices(invocation: Invocation, fetcher: Fetch = fetch): P
   const { connection } = await connect(invocation, fetcher);
   const { validWebDeviceList } = await validators();
   const list = read(await connection.postWeb("/api/devices/list", {}), validWebDeviceList, "device list");
-  invocation.terminal.out(flag(invocation, "json") ? pretty(list) : deviceLines(list));
+  invocation.terminal.out(flag(invocation, "json") ? pretty(list) : deviceLines(screenOf(invocation.terminal), list));
 }
 
 export async function signOut(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
   const { connection } = await connect(invocation, fetcher);
   const id = text(invocation, "id") ?? "";
   await connection.postWeb("/api/devices/revoke", { id });
-  invocation.terminal.out(`Signed out ${id}.\n`);
+  invocation.terminal.out(`Signed out ${id}\n`);
 }
 
 export async function link(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
@@ -111,5 +115,5 @@ export async function link(invocation: Invocation, fetcher: Fetch = fetch): Prom
   const url = `${origin}/#login=${code.code}`;
   invocation.terminal.out(flag(invocation, "json")
     ? pretty({ link: url, code: code.code, expires_at: code.expires_at })
-    : `${url}\nOpen it in the browser within five minutes; it works once and saves typing the password there.\n`);
+    : `${url}\nOpen it in a browser within five minutes; it works once, and saves typing the password there\n`);
 }

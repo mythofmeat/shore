@@ -6,7 +6,7 @@ export type Parsed =
   | { readonly kind: "run" | "help"; readonly path: Path; readonly values: ReadonlyMap<string, string | readonly string[] | true>; readonly fromEnv: ReadonlySet<string> }
   | { readonly kind: "mistake"; readonly path: Path; readonly message: string; readonly shape: Shape };
 
-export type Shape = "usage" | "plain" | "misplaced";
+export type Shape = "usage" | "plain";
 
 export function valueLabel(option: OptionSpec): string {
   if (option.value === undefined) return "";
@@ -30,10 +30,6 @@ class Mistake extends Error {
   constructor(message: string, readonly shape: Shape = "usage") {
     super(message);
   }
-}
-
-function leadingOption(root: CommandSpec, name: string): OptionSpec | undefined {
-  return root.options?.find((option) => option.heading !== undefined && (`--${option.long}` === name || `-${option.short ?? ""}` === name));
 }
 
 class Parser {
@@ -72,8 +68,6 @@ class Parser {
   #find(name: string, matches: (option: OptionSpec) => boolean): OptionSpec {
     const found = optionsIn(this.path).find(matches);
     if (found !== undefined) return found;
-    const leading = leadingOption(this.path[0], name);
-    if (leading !== undefined) throw new Mistake(`--${leading.long} has to come before the command\n\n  shore --${leading.long} <value> <command>`, "misplaced");
     throw new Mistake(`unexpected argument '${name}' found`);
   }
 
@@ -165,8 +159,9 @@ class Parser {
   }
 
   #label(key: string): string {
-    const option = optionsIn(this.path).find((candidate) => candidate.long === key);
-    return option === undefined ? argLabel(required(this.#command.args?.find((candidate) => candidate.name.toLowerCase() === key))) : spelled(option);
+    const arg = this.#command.args?.find((candidate) => candidate.name.toLowerCase() === key);
+    if (arg !== undefined) return argLabel(arg);
+    return spelled(required(optionsIn(this.path).find((candidate) => candidate.long === key)));
   }
 
   #needed(key: string): string {
@@ -192,7 +187,7 @@ class Parser {
     for (const option of optionsIn(this.path)) {
       if (option.default !== undefined && !this.values.has(option.long)) this.values.set(option.long, option.default);
     }
-    const missing = (this.#command.args ?? []).filter((arg) => (arg.optional !== true || (arg.unless !== undefined && !this.values.has(arg.unless))) && !this.values.has(arg.name.toLowerCase()));
+    const missing = (this.#command.args ?? []).filter((arg) => arg.optional !== true && !this.values.has(arg.name.toLowerCase()));
     if (missing.length > 0) throw new Mistake(`the following required arguments were not provided:\n${missing.map((arg) => `  ${argLabel({ ...arg, optional: false })}`).join("\n")}`);
   }
 }

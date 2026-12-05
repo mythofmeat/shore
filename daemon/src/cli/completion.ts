@@ -9,7 +9,7 @@ import type { BackgroundModelTarget, CallLogResult, GroupedUsageRow, RunToolResu
 import { textLines } from "./drawing.ts";
 import { field, isRecord, listed } from "./fields.ts";
 import { modelsByProvider } from "./models.ts";
-import { leafOf, optional, optionsIn, subcommand, targeted, type ArgSpec, type CommandSpec, type Completes, type OptionSpec } from "./spec.ts";
+import { leafOf, optional, optionsIn, subcommand, targeted, type ArgSpec, type CommandSpec, type Completes, type OptionSpec, type Path } from "./spec.ts";
 import { readActiveCharacter, readActiveThread } from "./state.ts";
 import { turns } from "./transcript.ts";
 import type { Terminal } from "./terminal.ts";
@@ -102,18 +102,22 @@ async function flags(options: readonly OptionSpec[], current: string, line: Line
   return forms.flat();
 }
 
+function offeredOptions(path: Path): OptionSpec[] {
+  return optionsIn(path).filter((option) => path.length === 1 || option.global !== true);
+}
+
 export async function candidates(root: CommandSpec, words: readonly string[], current: string, lookup: Lookup): Promise<Candidate[]> {
   const line = walk(root, words);
   const leaf = leafOf(line.path);
   let offered: readonly Candidate[];
   if (line.pending !== undefined) offered = await values(line.pending, line, lookup);
-  else if (current.startsWith("-")) offered = await flags(optionsIn(line.path), current, line, lookup);
+  else if (current.startsWith("-")) offered = await flags(offeredOptions(line.path), current, line, lookup);
   else {
     const commands = line.position === 0 ? (leaf.commands ?? []).filter((command) => command.hidden !== true).map((command) => ({ value: command.name, help: command.about })) : [];
     const named = line.position === 0 ? leaf.target?.arg : undefined;
     const arg: ArgSpec | undefined = leaf.args?.[line.position];
     const offers = [...commands, ...(named === undefined ? [] : await values(named, line, lookup)), ...(arg === undefined ? [] : await values(arg, line, lookup))];
-    offered = offers.length > 0 ? offers : await flags(optionsIn(line.path), current, line, lookup);
+    offered = offers.length > 0 ? offers : await flags(offeredOptions(line.path), current, line, lookup);
   }
   return offered.filter((candidate) => candidate.value.startsWith(current));
 }
