@@ -1,14 +1,19 @@
-Package: shore-daemon
+Package: shore
 Version: @VERSION@
 Architecture: @ARCH@
 Maintainer: eshen <mythofmeat>
 Installed-Size: @SIZE@
 Depends: @DEPENDS@, git, util-linux
 Recommends: cargo, curl, ffmpeg, file, git-lfs, jq, openssh-client, procps, python3, python3-pip, ripgrep
+Conflicts: shore-daemon
+Replaces: shore-daemon
+Provides: shore-daemon
 Section: net
 Priority: optional
 Homepage: https://github.com/mythofmeat/shore
-Description: Persistent AI character engine — daemon
- The shore daemon as a systemd service, running as its own shore user.
+Description: Persistent AI character engine
+ The shore command, which is both the CLI and the daemon. The daemon runs
+ as the shore-daemon systemd service under its own shore user, once you
+ enable it.
  Claude Code is not included: install it separately and set
  SHORE_CLAUDE_PATH to use the claude_agent provider.

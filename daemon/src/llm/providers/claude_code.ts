@@ -51,6 +51,6 @@ export function claudeCodeLaunchFailure(
   const launch = typeof errorClass === "string" && LAUNCH_FAILURES.has(errorClass);
   if (!launch && !error.message.startsWith("Native CLI binary for ")) return undefined;
   const detail = error.message.replaceAll("options.pathToClaudeCodeExecutable", CLAUDE_CODE_PATH_ENV);
-  const bundled = compiled ? ` shore-daemon runs the ${BUNDLED_CLAUDE_CODE} beside it, which bun run build puts in dist/.` : "";
+  const bundled = compiled ? ` The daemon runs the ${BUNDLED_CLAUDE_CODE} beside its own binary, which bun run build puts in dist/.` : "";
   return new ClaudeCodeLaunchFailed(`Claude Code could not start: ${detail}${bundled}`, { cause: error });
 }

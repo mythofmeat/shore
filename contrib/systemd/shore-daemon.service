@@ -13,7 +13,7 @@ Environment=SHORE_DATA_DIR=/var/lib/shore/data
 Environment=SHORE_CACHE_DIR=/var/cache/shore
 Environment=SHORE_WORKSPACE_DIR=/var/lib/shore/workspace
 #Environment=SHORE_CLAUDE_PATH=/var/lib/shore/home/.local/bin/claude
-ExecStart=/usr/lib/shore-daemon/shore-daemon
+ExecStart=/usr/bin/shore daemon
 AmbientCapabilities=CAP_SETUID CAP_SETGID CAP_KILL
 CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL
 NoNewPrivileges=yes

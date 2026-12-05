@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import { link, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -22,7 +22,6 @@ beforeAll(async () => {
     const code = await build.exited;
     if (code !== 0) throw new Error(`${argv.join(" ")} exited with ${code}`);
   }
-  await link(join(bin, "shore"), join(bin, "shore-daemon"));
 }, 120_000);
 
 async function cli(argv: readonly string[], env: Record<string, string>, input = ""): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -52,7 +51,7 @@ test("a compiled daemon started away from daemon/ answers through the Claude Cod
     "[tools]", 'enabled = ["bash"]', "", PROMPT_LIST_TOML,
   ].join("\n"));
 
-  const daemon = Bun.spawn([join(bin, "shore-daemon")], {
+  const daemon = Bun.spawn([join(bin, "shore"), "daemon"], {
     cwd: dirs.cwd,
     env: {
       PATH: process.env["PATH"] ?? "", HOME: dirs.home, TZ: "UTC",
@@ -92,7 +91,7 @@ test("a compiled daemon started away from daemon/ answers through the Claude Cod
     expect(listed.stdout).toMatch(/ {2}compiled · command line · used [\d -:]+ {2}\(this one\)\n/);
     expect(await cli(["devices", "--addr", address], cliEnv)).toEqual({ code: 1, stdout: "", stderr: `error: --addr has to come before the command\n\n  shore --addr <value> <command>\n` });
   } catch (error) {
-    throw new Error(`${String(error)}\n--- shore-daemon log ---\n${log}`, { cause: error });
+    throw new Error(`${String(error)}\n--- daemon log ---\n${log}`, { cause: error });
   } finally {
     daemon.kill("SIGTERM");
     await daemon.exited;

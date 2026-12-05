@@ -37,7 +37,7 @@ worktree/
 sweep.timestamp
 nohup.out
 __pycache__/
-contrib/arch/shore-cli/
+contrib/arch/shore/
 mutants.out/
 mutants.out.old/
 *.generated.*

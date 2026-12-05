@@ -20,14 +20,14 @@ function failure(message: string, errorClass?: unknown): Error {
 }
 
 test("a compiled daemon is one whose code lives in Bun's own file system, on Unix or Windows", () => {
-  expect(isCompiledDaemon("/$bunfs/root/shore-daemon")).toBe(true);
-  expect(isCompiledDaemon("B:\\~BUN\\root\\shore-daemon.exe")).toBe(true);
+  expect(isCompiledDaemon("/$bunfs/root/shore")).toBe(true);
+  expect(isCompiledDaemon("B:\\~BUN\\root\\shore.exe")).toBe(true);
   expect(isCompiledDaemon("/home/ada/shore/daemon/src/llm/providers/claude_code.ts")).toBe(false);
   expect(isCompiledDaemon("/srv/B:\\~BUN\\root")).toBe(false);
 });
 
 test("Claude Code runs from SHORE_CLAUDE_PATH when it is set, else from beside a compiled daemon, else from the SDK's own copy", () => {
-  const daemon = "/opt/shore/bin/shore-daemon";
+  const daemon = "/opt/shore/bin/shore";
   expect(BUNDLED_CLAUDE_CODE).toBe(process.platform === "win32" ? "shore-claude.exe" : "shore-claude");
   expect(claudeCodeExecutable({}, daemon, true)).toBe(join("/opt/shore/bin", BUNDLED_CLAUDE_CODE));
   expect(claudeCodeExecutable({ SHORE_CLAUDE_PATH: "" }, daemon, true)).toBe(join("/opt/shore/bin", BUNDLED_CLAUDE_CODE));
@@ -58,7 +58,7 @@ test("an SDK error that says Claude Code couldn't start becomes a launch failure
   expect(fromSource).toBeInstanceOf(ClaudeCodeLaunchFailed);
   expect([fromSource?.message, fromSource?.cause]).toEqual(["Claude Code could not start: Claude Code executable not found at /x. Is SHORE_CLAUDE_PATH set?", missing]);
   expect(claudeCodeLaunchFailure(failure("spawn EACCES", "executable_launch_failed"), true)?.message)
-    .toBe(`Claude Code could not start: spawn EACCES shore-daemon runs the ${BUNDLED_CLAUDE_CODE} beside it, which bun run build puts in dist/.`);
+    .toBe(`Claude Code could not start: spawn EACCES The daemon runs the ${BUNDLED_CLAUDE_CODE} beside its own binary, which bun run build puts in dist/.`);
   expect(claudeCodeLaunchFailure(failure("Native CLI binary for linux-arm64 not found"), false)?.message)
     .toBe("Claude Code could not start: Native CLI binary for linux-arm64 not found");
 

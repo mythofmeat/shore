@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 60
     container: fedora:43
     steps:
-      - run: dnf install -y --setopt=install_weak_deps=False git rpm-build unzip
+      - run: dnf install -y --setopt=install_weak_deps=False git rpm-build unzip systemd-rpm-macros
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}

@@ -6,7 +6,7 @@
   "scripts": {
     "start": "bun run generate && bun run src/daemon/run.ts",
     "build": "bun run build:daemon",
-    "build:daemon": "bun run build:shore && ln -f dist/shore dist/shore-daemon && bun run build:claude",
+    "build:daemon": "bun run build:shore && bun run build:claude",
     "build:shore": "bun run generate && bun build src/main.ts --compile --splitting --outfile dist/shore",
     "build:claude": "bun run scripts/build_claude.ts",
     "generate": "bun run scripts/generate.ts",

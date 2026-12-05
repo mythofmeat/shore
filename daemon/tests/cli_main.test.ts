@@ -14,7 +14,7 @@ import { Reported, watchOutput } from "../src/cli/terminal.ts";
 import { printVersion } from "../src/cli/version.ts";
 import { daemonProgram } from "../src/daemon/main.ts";
 import { shoreLog } from "../src/log.ts";
-import { DAEMON_NAME, route, shoreMain } from "../src/main.ts";
+import { route, shoreMain } from "../src/main.ts";
 import { APPLY_PATCH_FLAG, WORKSPACE_HELPER_FLAG } from "../src/tools/workspace_helper_flag.ts";
 import { required } from "../src/util/required.ts";
 import { captured, cliDaemon, cliHome, shore, type CliDaemon } from "./support/cli.ts";
@@ -138,20 +138,21 @@ describe("the version", () => {
 });
 
 describe("one program for the daemon and the CLI", () => {
-  test("the daemon runs when asked for by name, by its helper flags, or by the daemon command", () => {
-    expect(route(["--addr", "x"], "/usr/bin/shore-daemon")).toEqual({ program: "daemon", argv: ["--addr", "x"] });
-    expect(route([], DAEMON_NAME)).toEqual({ program: "daemon", argv: [] });
-    expect(route([WORKSPACE_HELPER_FLAG], "/usr/bin/shore")).toEqual({ program: "daemon", argv: [WORKSPACE_HELPER_FLAG] });
-    expect(route([APPLY_PATCH_FLAG, "/w"], "shore")).toEqual({ program: "daemon", argv: [APPLY_PATCH_FLAG, "/w"] });
-    expect(route(["daemon", "--config", "c"], "shore")).toEqual({ program: "daemon", argv: ["--config", "c"] });
-    expect(DAEMON_NAME).toBe("shore-daemon");
+  test("the daemon runs for the daemon command, or for its helper flags", () => {
+    expect(route(["daemon"])).toEqual({ program: "daemon", argv: [] });
+    expect(route(["daemon", "--config", "c", "--addr", "x"])).toEqual({ program: "daemon", argv: ["--config", "c", "--addr", "x"] });
+    expect(route([WORKSPACE_HELPER_FLAG])).toEqual({ program: "daemon", argv: [WORKSPACE_HELPER_FLAG] });
+    expect(route([APPLY_PATCH_FLAG, "/w"])).toEqual({ program: "daemon", argv: [APPLY_PATCH_FLAG, "/w"] });
   });
 
-  test("anything else is the CLI, including the helper flags or daemon anywhere but first", () => {
-    expect(route([], "shore")).toEqual({ program: "cli", argv: [] });
-    expect(route(["msg", "daemon"], "/usr/bin/shore")).toEqual({ program: "cli", argv: ["msg", "daemon"] });
-    expect(route(["x", APPLY_PATCH_FLAG], "bun")).toEqual({ program: "cli", argv: ["x", APPLY_PATCH_FLAG] });
-    expect(route(["--help"], "/opt/shore-daemon/shore")).toEqual({ program: "cli", argv: ["--help"] });
+  test("anything else is the CLI: the daemon's help, the helper flags or daemon anywhere but first, and a bare --addr", () => {
+    expect(route(["daemon", "--help"])).toEqual({ program: "cli", argv: ["daemon", "--help"] });
+    expect(route(["daemon", "--config", "c", "-h"])).toEqual({ program: "cli", argv: ["daemon", "--config", "c", "-h"] });
+    expect(route([])).toEqual({ program: "cli", argv: [] });
+    expect(route(["--addr", "x"])).toEqual({ program: "cli", argv: ["--addr", "x"] });
+    expect(route(["msg", "daemon"])).toEqual({ program: "cli", argv: ["msg", "daemon"] });
+    expect(route(["x", APPLY_PATCH_FLAG])).toEqual({ program: "cli", argv: ["x", APPLY_PATCH_FLAG] });
+    expect(route(["--help"])).toEqual({ program: "cli", argv: ["--help"] });
   });
 
   test("the CLI writes to the process's own output and sets its exit code", async () => {
@@ -159,12 +160,30 @@ describe("one program for the daemon and the CLI", () => {
     const out = spyOn(process.stdout, "write").mockImplementation(() => true);
     const err = spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
-      await shoreMain(["completions", "fish"], "/usr/bin/shore");
+      await shoreMain(["completions", "fish"]);
       expect(out.mock.calls).toEqual([[registration("fish")]]);
       expect(process.exitCode).toBe(0);
-      await shoreMain(["completions", "elvish"], "shore");
+      await shoreMain(["completions", "elvish"]);
       expect(process.exitCode).toBe(2);
       expect(String(err.mock.calls[0]?.[0])).toStartWith("error: invalid value 'elvish'");
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+      restore();
+    }
+  });
+
+  test("the CLI prints the daemon's help, and refuses daemon after another option", async () => {
+    const restore = keepingExitCode();
+    const out = spyOn(process.stdout, "write").mockImplementation(() => true);
+    const err = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await shoreMain(["daemon", "--help"]);
+      expect(process.exitCode).toBe(0);
+      expect(String(out.mock.calls[0]?.[0])).toStartWith("Run the daemon in the foreground, as its systemd service and Docker image do\n");
+      await shoreMain(["-c", "ada", "daemon"]);
+      expect(process.exitCode).toBe(1);
+      expect(err.mock.calls).toEqual([["error: daemon must come first, before any other option: shore daemon [OPTIONS]\n"]]);
     } finally {
       out.mockRestore();
       err.mockRestore();
@@ -180,7 +199,7 @@ describe("one program for the daemon and the CLI", () => {
     });
     const err = spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
-      await shoreMain(["completions", "fish"], "shore");
+      await shoreMain(["completions", "fish"]);
       expect(process.exitCode).toBe(1);
       expect(err.mock.calls).toEqual([["error: ENOSPC: no space left on device, write\n"]]);
     } finally {
@@ -215,7 +234,7 @@ describe("one program for the daemon and the CLI", () => {
     const restore = keepingExitCode();
     try {
       process.exitCode = 0;
-      await shoreMain([APPLY_PATCH_FLAG, workspace], "shore");
+      await shoreMain([APPLY_PATCH_FLAG, workspace]);
       expect(readFileSync(join(workspace, "made.txt"), "utf8")).toBe("hi\n");
       expect(out.mock.calls).toEqual([["Success. Updated the following files:\nA made.txt\n"]]);
       expect([err.mock.calls, process.exitCode]).toEqual([[], 0]);
@@ -232,7 +251,7 @@ describe("one program for the daemon and the CLI", () => {
     const said = spyOn(shoreLog, "error").mockImplementation((line: unknown) => { lines.push(String(line)); });
     const exit = spyOn(process, "exit").mockImplementation(() => { throw new Error("exited"); });
     try {
-      expect((await rejectionOf(shoreMain(["daemon", "--bogus"], "shore")) as Error).message).toBe("exited");
+      expect((await rejectionOf(shoreMain(["daemon", "--bogus"])) as Error).message).toBe("exited");
       expect((await rejectionOf(daemonProgram(["--bogus"])) as Error).message).toBe("exited");
       expect(lines.length).toBeGreaterThan(0);
       expect(new Set(lines).size).toBe(1);

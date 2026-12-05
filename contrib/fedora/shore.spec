@@ -14,15 +14,26 @@ URL:            https://github.com/mythofmeat/shore
 Source0:        %{name}-%{version}.tar.gz
 
 BuildRequires:  unzip
+BuildRequires:  systemd-rpm-macros
+Requires:       git
+Requires:       /usr/bin/setpriv
+Recommends:     cargo
+Recommends:     curl
+Recommends:     ffmpeg-free
+Recommends:     file
+Recommends:     git-lfs
+Recommends:     jq
+Recommends:     openssh-clients
+Recommends:     procps-ng
+Recommends:     python3
+Recommends:     python3-pip
+Recommends:     ripgrep
+Obsoletes:      shore-cli < %{version}-%{release}
+Provides:       shore-cli = %{version}-%{release}
 
 %description
-Persistent AI character engine.
-
-%package -n shore-cli
-Summary:        Persistent AI character engine — command-line client
-
-%description -n shore-cli
-The shore command-line client.
+The shore command, which is both the CLI and the daemon. The daemon runs as
+the shore-daemon systemd service under its own shore user, once you enable it.
 
 %package -n shore-desktop
 Summary:        Persistent AI character engine — desktop app for the daemon's browser client
@@ -46,6 +57,9 @@ bun run app:linux
 
 %install
 install -Dm755 daemon/dist/shore %{buildroot}%{_bindir}/shore
+install -Dm644 contrib/systemd/shore-daemon.service %{buildroot}%{_unitdir}/shore-daemon.service
+install -Dm644 contrib/systemd/shore.sysusers %{buildroot}%{_sysusersdir}/shore.conf
+install -Dm644 contrib/systemd/shore.tmpfiles %{buildroot}%{_tmpfilesdir}/shore.conf
 install -dm755 %{buildroot}%{_datadir}/fish/vendor_completions.d
 install -dm755 %{buildroot}%{_datadir}/bash-completion/completions
 install -dm755 %{buildroot}%{_datadir}/zsh/site-functions
@@ -62,9 +76,21 @@ install -Dm644 desktop/shore-desktop.desktop %{buildroot}%{_datadir}/application
 install -Dm644 desktop/assets/shore.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/shore-desktop.svg
 install -Dm644 desktop/assets/shore.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/shore-desktop.png
 
-%files -n shore-cli
+%post
+%systemd_post shore-daemon.service
+
+%preun
+%systemd_preun shore-daemon.service
+
+%postun
+%systemd_postun_with_restart shore-daemon.service
+
+%files
 %license LICENSE-MIT LICENSE-APACHE-2.0 daemon/src/tools/patch/NOTICE
 %{_bindir}/shore
+%{_unitdir}/shore-daemon.service
+%{_sysusersdir}/shore.conf
+%{_tmpfilesdir}/shore.conf
 %{_datadir}/fish/vendor_completions.d/shore.fish
 %{_datadir}/bash-completion/completions/shore
 %{_datadir}/zsh/site-functions/_shore

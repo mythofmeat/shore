@@ -30,22 +30,7 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  shore:
-    profiles: [cli]
-    build:
-      context: .
-      dockerfile: daemon/cli.Dockerfile
-    environment:
-      SHORE_ADDR: http://shore-daemon:7340
-    volumes:
-      - cli:/home/shore/.config/shore
-    depends_on:
-      - shore-daemon
-    stdin_open: true
-    tty: true
-
 volumes:
   data:
   cache:
-  cli:
   home:

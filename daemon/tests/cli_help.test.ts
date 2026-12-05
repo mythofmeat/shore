@@ -67,6 +67,9 @@ Signing in:
   sign-in      Sign this CLI in to a daemon with its password
   devices      List the browsers, CLIs and automation keys signed in, sign one out, or make a sign-in link
 
+Daemon:
+  daemon       Run the daemon in the foreground, as its systemd service and Docker image do
+
 Advanced:
   debug        Start a wake, make the character dormant or awake, or run a tool, by hand
 
@@ -80,6 +83,20 @@ Options — must come before the command:
       --addr <ADDR>            The daemon's address, such as https://shore.example or my-computer (port 7340 unless given); overrides discovery [env: SHORE_ADDR=http://x]
 
 ${GLOSSARY}
+`);
+  });
+
+  test("the daemon's help names its folders, and the options and environment it starts with", () => {
+    expect(renderHelp(at(ROOT, "daemon"), { SHORE_WEB_ADDR: "0.0.0.0:7340" })).toBe(`Run the daemon in the foreground, as its systemd service and Docker image do
+
+Its folders come from SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR and SHORE_WORKSPACE_DIR. Whatever runs it starts and stops it: systemctl, docker compose, or Ctrl-C here.
+
+Usage: shore daemon [OPTIONS]
+
+Options:
+      --config <FILE>  The config.toml to read instead of the one in the config folder
+      --addr <ADDR>    The address to listen on, such as 127.0.0.1:7340, instead of the config's [env: SHORE_WEB_ADDR=0.0.0.0:7340]
+  -h, --help           Print help
 `);
   });
 
