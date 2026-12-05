@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { testRunRoot } from "./support/tmp.ts";
 
-const SCRIPT = new URL("../healthcheck.sh", import.meta.url).pathname;
+const SCRIPT = new URL("../scripts/healthcheck.sh", import.meta.url).pathname;
 const TLS = { cert: readFileSync(new URL("./support/web-tls/cert.pem", import.meta.url)), key: readFileSync(new URL("./support/web-tls/key.pem", import.meta.url)) };
 
 const cleanups: (() => void)[] = [];
