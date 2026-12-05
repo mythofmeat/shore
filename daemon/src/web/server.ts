@@ -6,7 +6,7 @@ import type { ArchiveSpool } from "../commands/archive_spool.ts";
 import type { Server } from "../swp/server.ts";
 import { browserName, LoginCodes, LoginFailures, WebSessions, type WebSession } from "./auth.ts";
 import { WEB_CONTRACT, WEB_PROTOCOL, WEB_SUBPROTOCOL } from "./contract.ts";
-import { validWebLogin, validWebLoginCode, validWebSession, validWebArchiveExport, validWebArchiveInfo, validWebArchiveList, validWebRequestList, validWebPreferences, validWebAutomationKey, validWebDeviceChoice, validWebDeviceList, validWebNewDevice } from "./contracts.ts";
+import { validWebLogin, validWebLoginCode, validWebSession, validWebArchiveExport, validWebArchiveInfo, validWebArchiveList, validWebRequestList, validWebPreferences, validWebPushEndpoint, validWebPushTarget, validWebAutomationKey, validWebDeviceChoice, validWebDeviceList, validWebNewDevice } from "./contracts.ts";
 import { bearerToken, DEVICE_NAME_RULE, deviceName, DeviceStore, principalName, principalOwner, type Principal } from "./devices.ts";
 import { PasswordStore } from "./password.ts";
 import { BUSY, problem, SignInDoor } from "./sign_in.ts";
@@ -14,6 +14,7 @@ import { commandRefusal, CONNECTION_ONLY_OPERATIONS, eventResponse, operationExi
 import { checked, DAEMON_VERSION, pageOrigin, readSmallJson, securityHeaders, webBinding, WebBodyTooLarge, WEB_LIMITS } from "./policy.ts";
 import { socketState, WebSocketPeers, type WebSocketState } from "./socket.ts";
 import { browserAssets } from "./assets.generated.ts";
+import { usablePushTarget, WebPusher } from "./push.ts";
 import { chosenCoding, CONTENT_CODINGS } from "./encoding.ts";
 
 const servedAssets = new Map(Object.entries(browserAssets).map(([path, asset]) => [path, {
@@ -44,6 +45,7 @@ export interface RunningWebServer {
   readonly origin: string;
   readonly address: string;
   readonly port: number;
+  readonly pushes: WebPusher | undefined;
   activate(): void;
   stop(): Promise<void>;
 }
@@ -82,6 +84,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
   const codes = new LoginCodes(options.loginCodeMs ?? WEB_LIMITS.loginCodeMs, WEB_LIMITS.loginCodes);
   let archives: ArchiveTransfers;
   let recovery: WebRecovery | undefined;
+  let pushes: WebPusher | undefined;
   const preferences = new PreferenceStore(options.dataDir);
   const devices = new DeviceStore(options.dataDir);
   const door = new SignInDoor(new PasswordStore(options.dataDir), devices, loginFailures, config.max_connections);
@@ -183,6 +186,26 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
       return new Response(null, { status: 204, headers: securityHeaders() });
     }
     return undefined;
+  };
+  const push = async (path: string, request: Request, owner: string): Promise<Response> => {
+    if (pushes === undefined || recovery === undefined) return problem(503, "unavailable", "This daemon can’t send pushes");
+    if (path === "/api/push/key") {
+      try { return Response.json({ public_key: await pushes.publicKey() }, { headers: securityHeaders() }); } catch {
+        return problem(503, "unavailable", "The daemon couldn’t make its push key");
+      }
+    }
+    let body: unknown;
+    try { body = await readSmallJson(request, WEB_LIMITS.loginBytes); } catch (error) {
+      return error instanceof WebBodyTooLarge ? problem(413, "invalid_request", error.message) : problem(400, "invalid_request", "Invalid push request");
+    }
+    if (path === "/api/push/subscribe") {
+      if (!validWebPushTarget(body) || !usablePushTarget(body)) return problem(400, "invalid_request", "Give the subscription the browser’s push service made");
+      recovery.savePushTarget(owner, body);
+    } else if (path === "/api/push/unsubscribe") {
+      if (!validWebPushEndpoint(body)) return problem(400, "invalid_request", "Give the subscription’s endpoint");
+      recovery.forgetPushTarget(body.endpoint, owner);
+    } else return problem(404, "not_found", "Unknown push endpoint");
+    return new Response(null, { status: 204, headers: securityHeaders() });
   };
   const server = Bun.serve({
     hostname: binding.hostname,
@@ -307,6 +330,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
           return error instanceof PreferenceError ? problem(400, "invalid_request", error.message) : problem(503, "unavailable", "The daemon couldn’t save these settings");
         }
       }
+      if (url.pathname.startsWith("/api/push/") && request.method === "POST") return await push(url.pathname, request, session.id);
       if (url.pathname === "/api/logout" && request.method === "POST") {
         sessions.revoke(session);
         const headers = securityHeaders();
@@ -348,6 +372,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
   origin = config.public_origin ?? server.url.origin;
   try {
     recovery = options.recovery === undefined ? undefined : new WebRecovery(options.recovery, origin);
+    pushes = recovery === undefined ? undefined : new WebPusher(options.dataDir, recovery);
     sessions = new WebSessions(origin, config.max_connections * 2, options.sessionLifetimeMs ?? config.session_lifetime.asMillis(), recovery);
     closeSessions = () => sessions.close();
     archives = new ArchiveTransfers(options.server, () => active, options.archiveLimits, recovery);
@@ -362,6 +387,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     origin,
     address: server.url.origin,
     port: server.port ?? binding.port,
+    pushes,
     activate() { if (stopping === undefined) active = true; },
     stop() {
       if (stopping !== undefined) return stopping;

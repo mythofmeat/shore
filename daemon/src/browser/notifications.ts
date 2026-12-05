@@ -22,6 +22,7 @@ export interface NotifierOptions {
   storage?: NotifyStorage | null;
   api?: NotificationApi | null;
   focused?: () => boolean;
+  quiet?: () => boolean;
   focusWindow?: () => void;
   open?: (character: string, thread: string) => void;
 }
@@ -62,6 +63,7 @@ export class Notifier {
   readonly #storage: NotifyStorage | null;
   readonly #api: NotificationApi | null;
   readonly #focused: () => boolean;
+  readonly #quiet: () => boolean;
   readonly #focusWindow: () => void;
   readonly #open: (character: string, thread: string) => void;
   readonly #listeners = new Set<() => void>();
@@ -71,6 +73,7 @@ export class Notifier {
     this.#storage = options.storage ?? null;
     this.#api = options.api === undefined ? browserApi() : options.api;
     this.#focused = options.focused ?? browserFocused;
+    this.#quiet = options.quiet ?? (() => false);
     this.#focusWindow = options.focusWindow ?? focusBrowser;
     this.#open = options.open ?? (() => {});
     this.#snapshot = { enabled: this.#stored(), permission: this.#permission() };
@@ -132,7 +135,7 @@ export class Notifier {
     } else if (message.type === "error") this.#alert(selection.character, selection.thread ?? "main", selection, message.message);
   }
   #alert(character: string | null, thread: string, selection: NotifySelection, body: string, picture?: string): void {
-    if (!this.#snapshot.enabled || this.#focused()) return;
+    if (!this.#snapshot.enabled || this.#focused() || this.#quiet()) return;
     const tag = `shore:${character ?? ""}/${thread}`;
     const shown = this.#show(titleFor(character, thread, selection), { body: notificationBody(body), tag, renotify: true, ...(picture === undefined ? {} : { icon: picture, image: picture }) });
     if (shown === undefined) return;

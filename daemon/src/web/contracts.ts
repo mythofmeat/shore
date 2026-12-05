@@ -1,6 +1,6 @@
 import type { ValidateFunction } from "ajv/dist/2020.js";
 import { contractValidator } from "../operations/validation.ts";
-import type { WebArchiveExport, WebArchiveInfo, WebArchiveList, WebAutomationKey, WebDeviceChoice, WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebPassword, WebPreferences, WebProblem, WebRequestInfo, WebRequestList, WebSessionInfo, WebSignInGranted, WebSignInStart, WebSignInState } from "../protocol/web.ts";
+import type { WebArchiveExport, WebArchiveInfo, WebArchiveList, WebAutomationKey, WebDeviceChoice, WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebPassword, WebPreferences, WebProblem, WebPushEndpoint, WebPushTarget, WebRequestInfo, WebRequestList, WebSessionInfo, WebSignInGranted, WebSignInStart, WebSignInState } from "../protocol/web.ts";
 import schemas from "./schemas.generated.json" with { type: "json" };
 
 let validator: ReturnType<typeof contractValidator> | undefined;
@@ -20,6 +20,8 @@ export const validWebArchiveList = onFirstUse<WebArchiveList>(schemas.archive_li
 export const validWebRequestInfo = onFirstUse<WebRequestInfo>(schemas.request_info);
 export const validWebRequestList = onFirstUse<WebRequestList>(schemas.request_list);
 export const validWebPreferences = onFirstUse<WebPreferences>(schemas.preferences);
+export const validWebPushTarget = onFirstUse<WebPushTarget>(schemas.push_target);
+export const validWebPushEndpoint = onFirstUse<WebPushEndpoint>(schemas.push_endpoint);
 export const validWebDeviceList = onFirstUse<WebDeviceList>(schemas.device_list);
 export const validWebAutomationKey = onFirstUse<WebAutomationKey>(schemas.automation_key);
 export const validWebNewDevice = onFirstUse<WebNewDevice>(schemas.new_device);

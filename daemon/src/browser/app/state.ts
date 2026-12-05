@@ -8,6 +8,7 @@ import { conversationCharacter, droppedNotice } from "../chat/sending.ts";
 import { UnsentMessages } from "../chat/unsent.ts";
 import { daemonSettings, KeptSettings } from "../kept_settings.ts";
 import { Notifier, NOTIFY_KEY, type NotifySnapshot } from "../notifications.ts";
+import { BrowserPush, browserPushPlatform, type PushSnapshot } from "../web_push.ts";
 import { DisplayPreferences, PREFERENCE_STORAGE_KEY, VIEW_KEYS, type ViewValues } from "../preferences.ts";
 import { listRequests } from "../request_history.ts";
 import { followStoredWrites, readStored, storedChanged } from "../stored.ts";
@@ -57,7 +58,8 @@ followStoredWrites(kept.wrote);
 export const themes = new ThemeStore(kept);
 export const fontSizes = new FontSizeStore(kept);
 export const display = new DisplayPreferences(kept);
-export const notifier = new Notifier({ storage: kept, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
+export const browserPush = new BrowserPush(browserPushPlatform(), workspace.connection);
+export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
 
 function reloadStored(): void {
   themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); collapsedFolders.reload(); pinnedCharacters.reload();
@@ -66,9 +68,15 @@ function reloadStored(): void {
 
 function syncKept(): void { kept.sync().catch(() => {}); }
 
+let pushLoaded = false;
+
 workspace.connection.subscribe((update) => {
   notifier.observe(update, workspace.getSnapshot());
   if (update.kind === "status") syncKept();
+  if (update.kind === "status" && workspace.connection.status === "ready" && !pushLoaded) {
+    pushLoaded = true;
+    browserPush.load().catch(() => { pushLoaded = false; });
+  }
 });
 addEventListener("storage", reloadStored);
 addEventListener("focus", () => { notifier.pageFocused(); syncKept(); });
@@ -102,6 +110,10 @@ export function useFontSize(): FontSizeId {
 
 export function useNotifications(): NotifySnapshot {
   return useSyncExternalStore(notifier.subscribe, notifier.getSnapshot);
+}
+
+export function usePush(): PushSnapshot {
+  return useSyncExternalStore(browserPush.subscribe, browserPush.getSnapshot);
 }
 
 export function useDisplay(): ViewValues {

@@ -52,8 +52,11 @@ describe("the appearance page", () => {
     const state = app.state();
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     const labels = [...view.host.querySelectorAll("[role=switch]")].map((item) => item.getAttribute("aria-label"));
-    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Subagent activity", "Inline images", "Message metadata", "Notes for the model", "Notify when unfocused"]);
+    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Subagent activity", "Inline images", "Message metadata", "Notes for the model", "Notify when unfocused", "Push to this browser"]);
     expect([checked(view.host, "Stream replies"), checked(view.host, "Message metadata"), checked(view.host, "Timestamps")]).toEqual(["true", "false", "true"]);
+    const push = view.host.querySelector<HTMLButtonElement>("[aria-label='Push to this browser']");
+    expect([push?.disabled, checked(view.host, "Push to this browser")], "a page with no push support can't turn it on").toEqual([true, "false"]);
+    expect(view.host.textContent).toContain("This browser can’t take pushes here: it needs HTTPS or localhost, and on an iPhone or iPad, Shore added to the Home Screen.");
     await click(view.host.querySelector("[aria-label='Stream replies']"));
     await click(view.host.querySelector("[aria-label='Message metadata']"));
     await click(view.host.querySelector("[aria-label='Timestamps']"));

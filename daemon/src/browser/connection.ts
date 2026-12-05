@@ -1,7 +1,7 @@
 import type { ClientMessage } from "../protocol/client.ts";
 import type { RequestFinished, ServerMessage } from "../protocol/server.ts";
-import type { WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebSessionInfo, WebSignInState } from "../protocol/web.ts";
-import { validClientMessage, validWebDeviceList, validWebLoginCode, validWebNewDevice, validWebProblem, validWebSessionInfo, validWebSignInState } from "./validators.generated.js";
+import type { WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebPushTarget, WebSessionInfo, WebSignInState } from "../protocol/web.ts";
+import { validClientMessage, validWebDeviceList, validWebLoginCode, validWebNewDevice, validWebProblem, validWebPushKey, validWebSessionInfo, validWebSignInState } from "./validators.generated.js";
 import { SyncState, type SyncSnapshot } from "./sync.ts";
 import { parseServerFrame } from "./wire.ts";
 import { randomUUID } from "./platform.ts";
@@ -151,6 +151,20 @@ export class BrowserConnection {
     const body = await this.#answer("/api/devices/list", undefined, "Could not list the signed-in devices");
     if (!validWebDeviceList(body)) throw new Error("The daemon sent an unexpected device list. Reload the page.");
     return body;
+  }
+
+  async pushKey(): Promise<string> {
+    const body = await this.#answer("/api/push/key", undefined, "Could not get the daemon’s push key");
+    if (!validWebPushKey(body)) throw new Error("The daemon sent an unexpected push key. Reload the page.");
+    return body.public_key;
+  }
+
+  async subscribePush(target: WebPushTarget): Promise<void> {
+    await this.#answer("/api/push/subscribe", target, "Could not give the daemon this browser’s push subscription");
+  }
+
+  async unsubscribePush(endpoint: string): Promise<void> {
+    await this.#answer("/api/push/unsubscribe", { endpoint }, "Could not tell the daemon to stop pushing to this browser");
   }
 
   async revokeDevice(id: string): Promise<void> {
