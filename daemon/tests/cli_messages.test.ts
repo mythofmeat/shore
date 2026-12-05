@@ -178,19 +178,19 @@ function changed(marks: unknown[]): Record<string, unknown> {
 describe("marks", () => {
   test("liking words sends them with the reason and prints the attempt's marks", async () => {
     const { stdout, sent } = await asked(changed([{ kind: "like", phrase: "the sea", reason: "vivid", tags: ["too long"], at: "now" }]), ["msg", "like", "-1", "--attempt", "2", "--phrase", "the sea", "--reason", "vivid", "--tag", "too long"]);
-    expect(stdout).toBe("Response 2 of m_1: liked \"the sea\": too long; vivid\n");
+    expect(stdout).toBe("Response 2 to -1: liked \"the sea\": too long; vivid\n");
     expect(sent).toEqual([["mark", { ref: "-1", position: 2, kind: "like", phrase: "the sea", reason: "vivid", tags: ["too long"] }]]);
   });
 
   test("a dislike, an unmark and the listing print what the daemon holds or its raw answer", async () => {
     const disliked = await asked(changed([]), ["msg", "dislike"]);
-    expect(disliked.stdout).toBe("Response 2 of m_1 has no marks now\n");
+    expect(disliked.stdout).toBe("Response 2 to the latest reply has no marks now\n");
     expect(disliked.sent).toEqual([["mark", { kind: "dislike" }]]);
     const raw = await asked(changed([]), ["msg", "unmark", "m_1", "--phrase", "the sea", "--json"]);
     expect(JSON.parse(raw.stdout)).toEqual(changed([]));
     expect(raw.sent).toEqual([["unmark", { ref: "m_1", phrase: "the sea" }]]);
     const unmarked = await asked(changed([]), ["msg", "unmark"]);
-    expect([unmarked.stdout, unmarked.sent]).toEqual(["Response 2 of m_1 has no marks now\n", [["unmark", {}]]]);
+    expect([unmarked.stdout, unmarked.sent]).toEqual(["Response 2 to the latest reply has no marks now\n", [["unmark", {}]]]);
     const liked = await asked(changed([]), ["msg", "like", "--json"]);
     expect(liked.stdout).toBe(`${JSON.stringify(changed([]), null, 2)}\n`);
     const listing = { like_tags: [], dislike_tags: ["too long"], replies: [{ ref: "m_1", attempts: [{ position: 1, shown: true, attempt: "at_1", asked: "with_reason", marks: [] }] }] };
@@ -224,7 +224,7 @@ describe("marks", () => {
       "No dislike tags; set them in marks.dislike_tags",
       "",
     ].join("\n"));
-    expect((await asked(changed([mark("like", null, "kind", []), mark("dislike", "x", null, [])]), ["msg", "like", "-a", "2", "-p", "x"])).stdout).toBe("Response 2 of m_1: liked: kind; disliked \"x\"\n");
+    expect((await asked(changed([mark("like", null, "kind", []), mark("dislike", "x", null, [])]), ["msg", "like", "-a", "2", "-p", "x"])).stdout).toBe("Response 2 to the latest reply: liked: kind; disliked \"x\"\n");
   });
 });
 

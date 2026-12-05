@@ -51,8 +51,8 @@ export function marksListing(listing: MarkListing): string {
   return `${lines.join("\n")}\n`;
 }
 
-export function markChange(changed: MarkChanged): string {
-  const at = `Response ${String(changed.position)} of ${changed.ref}`;
+export function markChange(changed: MarkChanged, shown: string): string {
+  const at = `Response ${String(changed.position)} to ${shown}`;
   return changed.marks.length === 0 ? `${at} has no marks now\n` : `${at}: ${changed.marks.map(markLine).join("; ")}\n`;
 }
 
@@ -126,7 +126,7 @@ function marking(kind: "like" | "dislike"): (invocation: Invocation) => Promise<
       ...optional("phrase", text(invocation, "phrase")), ...optional("reason", text(invocation, "reason")), ...(tags.length === 0 ? {} : { tags: [...tags] }),
     }, terminal);
     if (flag(invocation, "json")) printJson(terminal, changed);
-    else terminal.out(markChange(changed));
+    else terminal.out(markChange(changed, text(invocation, "msg_ref") ?? "the latest reply"));
   };
 }
 
@@ -135,7 +135,7 @@ async function unmark(invocation: Invocation): Promise<void> {
   const { connection } = await connect(invocation);
   const changed = await connection.operation("unmark", { ...optional("ref", text(invocation, "msg_ref")), ...attemptOf(invocation), ...optional("phrase", text(invocation, "phrase")) }, terminal);
   if (flag(invocation, "json")) printJson(terminal, changed);
-  else terminal.out(markChange(changed));
+  else terminal.out(markChange(changed, text(invocation, "msg_ref") ?? "the latest reply"));
 }
 
 async function marks(invocation: Invocation): Promise<void> {
