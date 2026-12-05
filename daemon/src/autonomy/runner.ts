@@ -1,3 +1,4 @@
+import { withLogFields } from "../log.ts";
 import { dirname } from "node:path";
 
 import { ActivityTracker, weekdayOf, type ActivityStats } from "./activity.ts";
@@ -424,7 +425,7 @@ export class CharacterAutonomy {
         this.note("tick_fired", `Woken in "${thread}" by ${firedBy(kept)}`, started);
         const limitMs = Math.max(...kept.map((firing) => firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS));
         await this.#wake({ startedAt: started, thread, news: [], firings: [...kept], userTold: false }, async (hooks) =>
-          await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, interrupted: () => lastActive() >= started }, hooks));
+          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, interrupted: () => lastActive() >= started }, hooks)));
       }
 
       if (decision.compaction !== undefined) {

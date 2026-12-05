@@ -4,7 +4,7 @@ import type { LoadedConfig } from "../config/loader.ts";
 import { toolEnabled } from "../tools/registry.ts";
 import { characterDataDir } from "../config/dirs.ts";
 import { hostZone } from "../ledger/zoned.ts";
-import { shoreLog } from "../log.ts";
+import { shoreLog, withLogFields } from "../log.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { localWallClock } from "./activity.ts";
 import { lastSeen, presence, statusNames, type Status } from "./presence.ts";
@@ -146,7 +146,7 @@ export class TriggerService {
           share_of_messages_by_local_hour: stats.stats.pooledHourHistogram,
           median_secs_between_sessions: stats.stats.medianSessionGap ?? null,
         };
-        return await runCheck({
+        return await withLogFields({ character }, async () => await runCheck({
           workspace: characterWorkspace(config(), character),
           character,
           trigger: trigger.name,
@@ -154,7 +154,7 @@ export class TriggerService {
           ...checkFacts(now, { lastUserAt: autonomy.status(character)?.last_user_at, lastSeenAt: lastSeen(config().dirs.data), statuses: presence(config().dirs.data)?.statuses ?? [], statusesSeen }, activity),
           limitMs,
           signal: this.#checkSignal(),
-        });
+        }));
       },
       wake: (firing) => { autonomy.wakeFor(character, firing); },
     });

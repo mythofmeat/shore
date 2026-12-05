@@ -26,6 +26,7 @@ function keepShoreOutOfTheRealHome(): void {
 }
 
 process.env["USER"] = "peggy";
+process.env["SHORE_LOG_LEVEL"] ??= "warn";
 process.env["TMPDIR"] = testRunRoot();
 keepShoreOutOfTheRealHome();
 

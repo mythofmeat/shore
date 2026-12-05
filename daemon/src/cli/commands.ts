@@ -46,7 +46,7 @@ export const ROOT: CommandSpec = {
     {
       name: "daemon",
       about: "Run the daemon in the foreground",
-      more: "This is what the systemd service and the Docker image run. Its folders come from SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR and SHORE_WORKSPACE_DIR. Stop it with Ctrl-C, or with whatever started it.",
+      more: "This is what the systemd service and the Docker image run. Its folders come from SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR and SHORE_WORKSPACE_DIR. It logs at the level SHORE_LOG_LEVEL names (debug, info, warn or error; info if unset), and one JSON object per line if SHORE_LOG_FORMAT is json. Stop it with Ctrl-C, or with whatever started it.",
       options: [
         { long: "config", value: "FILE", help: "The config.toml to read instead of the one in the config folder" },
         { long: "addr", value: "ADDR", help: "The address to listen on, such as 127.0.0.1:7340, instead of the config's", env: "SHORE_WEB_ADDR" },

@@ -29,6 +29,7 @@ test("the daemon program runs the daemon until it is signalled", { timeout: 60_0
   await writeFile(configPath, "");
   for (const [name, dir] of [["XDG_CONFIG_HOME", "xdg-config"], ["XDG_DATA_HOME", "data"], ["XDG_CACHE_HOME", "cache"], ["XDG_RUNTIME_DIR", "runtime"]] as const) setTestEnv(name, join(root, dir));
   setTestEnv("HOME", root);
+  setTestEnv("SHORE_LOG_LEVEL", "info");
   const lines: string[] = [];
   const said = spyOn(shoreLog, "error").mockImplementation((line: unknown) => { lines.push(String(line)); });
   const exit = spyOn(process, "exit").mockImplementation(() => { throw new Error("the daemon program tried to exit"); });

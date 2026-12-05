@@ -590,7 +590,7 @@ async function startDaemonProcess(env: Record<string, string> = {}) {
   const daemon = Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "main.ts"), "daemon"], {
     env: {
       ...process.env, SHORE_CONFIG_DIR: join(base, "config"), SHORE_DATA_DIR: join(base, "data"), SHORE_CACHE_DIR: join(base, "cache"),
-      SHORE_RUNTIME_DIR: join(base, "runtime"), SHORE_WORKSPACE_DIR: root, SHORE_WEB_ADDR: "127.0.0.1:0", ...env,
+      SHORE_RUNTIME_DIR: join(base, "runtime"), SHORE_WORKSPACE_DIR: root, SHORE_WEB_ADDR: "127.0.0.1:0", SHORE_LOG_LEVEL: "info", ...env,
     },
     stdin: "ignore", stdout: "ignore", stderr: "pipe",
   });

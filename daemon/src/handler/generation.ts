@@ -1,3 +1,4 @@
+import { withLogFields } from "../log.ts";
 import { withConversation } from "../engine/lifecycle.ts";
 import { markReplyRunning } from "../engine/interrupted_reply.ts";
 import { noteSeen, presence, unshownPresence } from "../autonomy/presence.ts";
@@ -211,7 +212,7 @@ export async function runGeneration(
   }
   if (!params.regen && clearThreadLater(deps.dataDir, params.charName, engine.thread)) deps.emitEvent({ type: "threads_changed", character: params.charName, thread: engine.thread });
   deps.userActiveIn?.(params.charName, engine.thread);
-  return await withConversation(threadDataDir(deps.dataDir, params.charName, engine.thread), "turn", async (signal) => {
+  return await withLogFields({ character: params.charName, thread: engine.thread }, async () => await withConversation(threadDataDir(deps.dataDir, params.charName, engine.thread), "turn", async (signal) => {
   params = { ...params, signal };
   const delivery = new OrderedDelivery(params.send);
   const finished = markReplyRunning(deps.dataDir, params.charName, engine.thread);
@@ -229,7 +230,7 @@ export async function runGeneration(
   } finally {
     finished();
   }
-  }, params.signal);
+  }, params.signal));
 }
 
 async function runGenerationCore(
