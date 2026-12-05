@@ -1,0 +1,56 @@
+# Shore
+
+Persistent AI character engine. Shore is a daemon you run yourself. It keeps each character's conversations, threads and memory, wakes the character when its triggers fire, and serves a browser client. The `shore` command is both the daemon and a CLI, and a desktop app wraps the browser client.
+
+## Install
+
+Every [release](https://github.com/mythofmeat/shore/releases) has `shore` packages for Arch (`.pkg.tar.zst`), Fedora (`.rpm`) and Debian (`.deb`), and the desktop app for Arch, Fedora and macOS. The `shore` packages install the `shore-daemon` systemd service, which runs as its own `shore` user once you enable it:
+
+```sh
+sudo systemctl enable --now shore-daemon
+```
+
+With Homebrew:
+
+```sh
+brew install mythofmeat/shore/shore
+brew install --cask mythofmeat/shore/shore-desktop
+```
+
+With Docker, from a checkout of this repository:
+
+```sh
+docker compose up -d --build
+```
+
+`compose.yaml` keeps the config in `./config`, the characters' workspaces in `./workspace`, and the rest in volumes. Set `SHORE_CHARACTER_USERS` when building to run each character's tools as its own user.
+
+## First run
+
+Start the daemon with `shore daemon`, or through the service or compose, and open <http://127.0.0.1:7340>. The first visit asks you to choose a password. Add a provider and its key under Settings, then create a character.
+
+To talk to a character from the terminal, sign the CLI in to the daemon, then send a message, here to a character named ada:
+
+```sh
+shore sign-in 127.0.0.1
+shore --character ada msg send "Hello"
+```
+
+`shore --help` lists every command. `shore daemon --help` says which folders and environment variables the daemon reads.
+
+## Develop
+
+The daemon and CLI are TypeScript on [Bun](https://bun.sh), in `daemon/`. The desktop app is Electron, in `desktop/`.
+
+```sh
+cd daemon
+bun install
+bun run start
+bun test
+bun run typecheck
+bun run lint
+```
+
+## License
+
+MIT or Apache-2.0, at your option.

@@ -47,7 +47,7 @@ const PROMPTS = /^daemon\/prompts\//;
 let otherScanned = 0;
 for (const rel of tracked) {
   if (rel.endsWith(".md")) {
-    if (!PROMPTS.test(rel)) offenders.push(`${rel}  (markdown outside daemon/prompts)`);
+    if (!PROMPTS.test(rel) && rel !== "README.md") offenders.push(`${rel}  (markdown outside daemon/prompts and the root README.md)`);
     continue;
   }
   const hash = HASH_FILE.test(rel);
@@ -71,7 +71,7 @@ if (offenders.length > 0) {
   console.error(`Comments and markdown docs are not allowed. Found ${offenders.length}:\n`);
   for (const o of offenders) console.error(`  ${o}`);
   console.error(`\nRename something or write a test instead.`);
-  console.error(`Directives (@ts-expect-error, eslint-*, shebangs) and generated files are exempt.`);
+  console.error(`Directives (@ts-expect-error, eslint-*, shebangs), generated files, the prompts in daemon/prompts and the root README.md are exempt.`);
   process.exit(1);
 }
 
