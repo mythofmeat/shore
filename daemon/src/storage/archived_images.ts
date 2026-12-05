@@ -1,13 +1,7 @@
 import type { Database } from "bun:sqlite";
 
 import { CHARACTER_ARCHIVES_SQL } from "../engine/history_store.ts";
-import { shoreLog } from "../log.ts";
-import { imageCacheFor } from "./image_blobs.ts";
 import { ImageLocator, imageDirsFor, loadedImage, storedImage, type Location, type StoredImageRef } from "./image_locations.ts";
-import { withStorage } from "./store.ts";
-import { markMigrationDone, migrationDone } from "./migrations.ts";
-
-const DONE = "shore/archived-pictures-by-root-with-workspace";
 
 export type ArchivedImageCounts = Record<Location, number>;
 
@@ -78,19 +72,3 @@ export function repointArchivedImageRows(db: Database, data: string, character?:
   return counts;
 }
 
-export function repointArchivedImages(data: string): ArchivedImageCounts | undefined {
-  if (withStorage(data, (db) => migrationDone(db, DONE))) return undefined;
-  const counts = withStorage(data, (db) => db.transaction(() => {
-    const repointed = repointArchivedImageRows(db, data);
-    markMigrationDone(db, DONE);
-    return repointed;
-  })());
-  if (counts.kept + counts.repointed + counts.missing > 0) {
-    shoreLog.info(
-      `shore: archived pictures now point into the data, cache and workspace dirs relative to them, so moving those dirs keeps them working: ` +
-        `${String(counts.kept)} were where the archive said, ${String(counts.repointed)} were found under ${data} or ${imageCacheFor(data) ?? "the image cache"} and repointed, ` +
-        `${String(counts.missing)} can't be found there and keep their old path`,
-    );
-  }
-  return counts;
-}

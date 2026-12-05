@@ -4,11 +4,12 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { shoreLog } from "../src/log.ts";
-import { autoVacuumMode, initializeDatabase, useIncrementalVacuum } from "../src/storage/database.ts";
-import { databasePath } from "../src/storage/store.ts";
+import { autoVacuumMode, initializeDatabase, OutdatedDatabaseError, useIncrementalVacuum } from "../src/storage/database.ts";
+import { closeStorageConnections, databasePath, withStorage } from "../src/storage/store.ts";
+import { handlesUnder } from "./support/handles.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
-import { leftover, legacyRow } from "./support/legacy_state.ts";
+import { legacyRow, readLegacyRow } from "./support/legacy_state.ts";
 
 function olderDatabase(): string {
   const dir = testTmp(`database-${crypto.randomUUID()}`);
@@ -93,7 +94,6 @@ test("starting drops the tables that imports from older releases left behind, ke
   const data = testTmp(`database-${crypto.randomUUID()}`);
   mkdirSync(data, { recursive: true });
   initializeDatabase(data);
-  legacyRow(data, "ada/notes.json", "{}", "ada");
   const path = databasePath(data);
   const old = new Database(path);
   try {
@@ -120,5 +120,73 @@ test("starting drops the tables that imports from older releases left behind, ke
   } finally {
     after.close();
   }
-  expect(leftover(data, "ada/notes.json")).toBe("{}");
+});
+
+function convertedDatabase(): string {
+  const data = testTmp(`database-${crypto.randomUUID()}`);
+  mkdirSync(data, { recursive: true });
+  initializeDatabase(data);
+  return data;
+}
+
+test("a start refuses a database an older release hasn't finished converting, names each thing left and the release that converts it, and leaves those things as they were", () => {
+  const data = convertedDatabase();
+  legacyRow(data, "ada/notes.json", "{}", "ada");
+  withStorage(data, (db) => {
+    db.run("CREATE TABLE capture_requests (id INTEGER PRIMARY KEY)");
+    db.run("DELETE FROM migrations WHERE name IN ('shore/images-out-of-database', 'shore/thread-files-became-pins')");
+  });
+  mkdirSync(join(data, "media", "ada", "attachments"), { recursive: true });
+  mkdirSync(join(data, "media", "bea", "blobs"), { recursive: true });
+  mkdirSync(join(data, "media", "bea", "pictures"), { recursive: true });
+  closeStorageConnections();
+
+  let refused: unknown;
+  try { initializeDatabase(data); } catch (error) { refused = error; }
+
+  expect(handlesUnder(data), "the connection it checked with is closed").toBe(0);
+
+  expect(refused).toBeInstanceOf(OutdatedDatabaseError);
+  expect((refused as OutdatedDatabaseError).message).toBe(
+    `${databasePath(data)} holds data from before Shore 4.77 that this version no longer converts: ` +
+      "files kept in the database's imitation of a filesystem; captured API traffic; image data inside the database; thread files that aren't pins yet; " +
+      `pictures in ${join(data, "media", "ada", "attachments")}; pictures in ${join(data, "media", "bea", "blobs")}. ` +
+      "Start Shore 4.77.1 on these folders once so it brings them up to date, then start this version again.",
+  );
+  expect(readLegacyRow(data, "ada/notes.json")).toBe("{}");
+  expect(withStorage(data, (db) => db.query("SELECT name FROM migrations WHERE name GLOB 'shore/*' ORDER BY name").all())).toHaveLength(4);
+  expect(existsSync(join(data, "media", "ada", "attachments"))).toBe(true);
+});
+
+test("each conversion an older release left unfinished is enough on its own to refuse the start", () => {
+  const names = [
+    "shore/archived-pictures-by-root-with-workspace",
+    "shore/claude-agent-calls-from-before-its-subscription-default",
+    "shore/images-out-of-database",
+    "shore/thread-files-became-pins",
+    "shore/wake-calls-from-when-they-were-recorded-as-heartbeats",
+    "shore/wake-events-and-transcripts-from-when-they-were-filed-under-heartbeat",
+  ];
+  for (const name of names) {
+    const data = convertedDatabase();
+    withStorage(data, (db) => db.query("DELETE FROM migrations WHERE name = ?1").run(name));
+    expect(() => { initializeDatabase(data); }, name).toThrow(OutdatedDatabaseError);
+  }
+  for (const dir of ["attachments", "tools", "blobs"]) {
+    const data = convertedDatabase();
+    mkdirSync(join(data, "media", "ada", dir), { recursive: true });
+    expect(() => { initializeDatabase(data); }, dir).toThrow(`pictures in ${join(data, "media", "ada", dir)}`);
+  }
+});
+
+test("a database that is up to date starts again and again, and one with the imitated filesystem but no record of migrations is still refused", () => {
+  const data = convertedDatabase();
+  initializeDatabase(data);
+  initializeDatabase(data);
+  const bare = testTmp(`database-${crypto.randomUUID()}`);
+  mkdirSync(bare, { recursive: true });
+  const old = new Database(databasePath(bare));
+  old.run("CREATE TABLE state_files (path TEXT PRIMARY KEY, character TEXT NOT NULL, content BLOB NOT NULL)");
+  old.close();
+  expect(() => { initializeDatabase(bare); }).toThrow("files kept in the database's imitation of a filesystem");
 });

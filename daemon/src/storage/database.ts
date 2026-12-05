@@ -4,30 +4,27 @@ import { statSync } from "node:fs";
 import { HistoryStore } from "../engine/history_store.ts";
 import { Ledger } from "../ledger/store.ts";
 import { shoreLog } from "../log.ts";
-import { moveAgentStateOutOfFiles } from "./agent_state_migration.ts";
-import { moveCapturesOutOfDatabase } from "./captures_db_migration.ts";
-import { moveConversationsOutOfFiles } from "./conversation_migration.ts";
-import { movePromptSnapshotsOutOfFiles } from "./prompt_snapshot_migration.ts";
-import { forgetConversationBackups } from "./conversation_backups.ts";
-import { moveDocumentsOutOfDatabase } from "./documents_migration.ts";
-import { adoptMigrationMarks, retireLegacyState } from "./legacy_state.ts";
 import { megabytes, secondsSince } from "./log_units.ts";
-import { databasePath, withStorage } from "./store.ts";
-import { moveStoredThreadFilesToPins } from "./thread_pins_migration.ts";
+import { unfinishedMigrations } from "./migrations.ts";
+import { databasePath, openStorage, withStorage } from "./store.ts";
+
+export class OutdatedDatabaseError extends Error {
+  constructor(readonly path: string, readonly unfinished: readonly string[]) {
+    super(`${path} holds data from before Shore 4.77 that this version no longer converts: ${unfinished.join("; ")}. Start Shore 4.77.1 on these folders once so it brings them up to date, then start this version again.`);
+  }
+}
 
 const INCREMENTAL = 2;
 
 export function initializeDatabase(data: string): void {
   const path = databasePath(data);
-  moveCapturesOutOfDatabase(data);
-  adoptMigrationMarks(data);
+  const fresh = openStorage(data);
+  let unfinished: string[];
+  try { unfinished = unfinishedMigrations(fresh, data); } finally { fresh.close(); }
+  if (unfinished.length > 0) throw new OutdatedDatabaseError(path, unfinished);
   Ledger.create(path).close();
   HistoryStore.open(path).close();
   useIncrementalVacuum(path);
-  moveStoredThreadFilesToPins(data);
-  forgetConversationBackups(data);
-  const moved = [moveDocumentsOutOfDatabase, moveAgentStateOutOfFiles, movePromptSnapshotsOutOfFiles, moveConversationsOutOfFiles].map((move) => move(data));
-  if (!moved.includes(false)) retireLegacyState(data);
   withStorage(data, (db) => db.run("PRAGMA incremental_vacuum;"));
 }
 

@@ -23,7 +23,10 @@ import { applyDeferredEdits, changedPromptFiles } from "../src/memory/deferred_e
 import { exportUnifiedDatabase, importUnifiedDatabase } from "../src/storage/archive.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { shoreLog } from "../src/log.ts";
-import { databasePath } from "../src/storage/store.ts";
+import { adoptDocuments } from "../src/storage/documents_migration.ts";
+import { adoptPromptSnapshots } from "../src/storage/prompt_snapshot_migration.ts";
+import { databasePath, withStorage } from "../src/storage/store.ts";
+import { moveThreadFilesToPins } from "../src/storage/thread_pins_migration.ts";
 import { readDocument } from "../src/storage/documents.ts";
 import { CharacterWorkspace, characterWorkspace } from "../src/tools/character_workspace.ts";
 import { dispatchTool } from "../src/tools/dispatch.ts";
@@ -58,12 +61,11 @@ const resolved = {
   maxOutputTokens: 4096,
 } as unknown as ResolvedModel;
 
-async function setup(options: { files?: Record<string, string>; tools?: string[]; checkLimitMs?: number; beforeStart?: (data: string) => Promise<void> } = {}) {
+async function setup(options: { files?: Record<string, string>; tools?: string[]; checkLimitMs?: number } = {}) {
   const root = testTmp(`thread-pins-${crypto.randomUUID()}`);
   const dirs = { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"), runtime: join(root, "run") };
   for (const dir of Object.values(dirs)) await mkdir(dir, { recursive: true });
   await mkdir(join(dirs.data, "frank"), { recursive: true });
-  await options.beforeStart?.(dirs.data);
   initializeDatabase(dirs.data);
   const app = promptedAppConfig();
   app.chat.display_name = "Sam";
@@ -366,26 +368,29 @@ describe("threads from before pins", () => {
     ],
   } as unknown as ThreadsIndex;
 
-  test("have their files moved to pins at the first start, with what their prompts were showing, a file named with a leading ! dropped, and a list that can't be read left alone", async () => {
+  test("have their files moved to pins, with what their prompts were showing, a file named with a leading ! dropped, and a list that can't be read left alone", async () => {
+    const { dirs, system } = await setup({ files: { "notes/plan.md": "Changed since." } });
+    legacyRow(dirs.data, "gus/threads.json", "{ not json", "gus");
+    legacyRow(dirs.data, "frank/threads.json", `${JSON.stringify(OLD_INDEX, null, 2)}\n`, "frank");
+    legacyRow(dirs.data, "frank/threads/story/active_prompt/.snapshot", "1", "frank");
+    legacyRow(dirs.data, "frank/threads/story/active_prompt/thread_files/notes/plan.md", "Chapter three next.", "frank");
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
-    const said: string[] = [];
-    const { dirs, system } = await setup({
-      files: { "notes/plan.md": "Changed since." },
-      beforeStart: async (data) => {
-        legacyRow(data, "gus/threads.json", "{ not json", "gus");
-        legacyRow(data, "frank/threads.json", `${JSON.stringify(OLD_INDEX, null, 2)}\n`, "frank");
-        legacyRow(data, "frank/threads/story/active_prompt/.snapshot", "1", "frank");
-        legacyRow(data, "frank/threads/story/active_prompt/thread_files/notes/plan.md", "Chapter three next.", "frank");
-      },
-    }).finally(() => {
-      said.push(...warned.mock.calls.map((call) => String(call[0]).replace(/: SyntaxError.*$/, "")));
+    let dropped: string[] = [];
+    let said: string[] = [];
+    try {
+      dropped = withStorage(dirs.data, (db) => {
+        const left = moveThreadFilesToPins(db);
+        adoptPromptSnapshots(db);
+        adoptDocuments(db, dirs.data);
+        return left;
+      });
+    } finally {
+      said = warned.mock.calls.map((call) => String(call[0]).replace(/: SyntaxError.*$/, ""));
       warned.mockRestore();
-    });
+    }
 
-    expect(said).toEqual([
-      "shore: gus/threads.json isn't a thread list Shore can read, so its thread files weren't moved to pins",
-      "shore: these thread files were left out of their threads' pins, because a pin that starts with ! is a command: !odd.md",
-    ]);
+    expect(dropped).toEqual(["!odd.md"]);
+    expect(said).toEqual(["shore: gus/threads.json isn't a thread list Shore can read, so its thread files weren't moved to pins"]);
     expect(readDocument(characterThreadsIndex(dirs.data, "gus"))).toBe("{ not json");
 
     const threads = (await readThreadsIndex(dirs.data, "frank"))?.threads;
@@ -395,21 +400,6 @@ describe("threads from before pins", () => {
     expect(readDocument(characterThreadsIndex(dirs.data, "frank"))).toBe(moved);
     expect(readLegacyRow(dirs.data, "frank/threads/story/active_prompt/thread_files/notes/plan.md")).toBeUndefined();
     expect(await system()).toContain("## notes/plan.md\n\nChapter three next.");
-  });
-
-  test("are moved only once", async () => {
-    const { dirs } = await setup();
-    legacyRow(dirs.data, "frank/threads.json", `${JSON.stringify(OLD_INDEX, null, 2)}\n`, "frank");
-    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
-    let warnings: unknown[][] = [];
-    try {
-      initializeDatabase(dirs.data);
-    } finally {
-      warnings = [...warned.mock.calls];
-      warned.mockRestore();
-    }
-    expect(warnings).toEqual([]);
-    expect((await readThreadsIndex(dirs.data, "frank"))?.threads.find((thread) => thread.id === "story")).toMatchObject({ files: ["notes/plan.md"] });
   });
 
   test("in an archive from before pins are imported with pins", async () => {

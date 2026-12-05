@@ -34,6 +34,7 @@ import { acquireDataDirectoryLease } from "./data_directory_lease.ts";
 import { startConfigWatcher } from "./hot_reload.ts";
 import { describeWork, runningReport, type ShutdownWindowState } from "./running.ts";
 import { parseArgs, resolveStartup, StartupError } from "./startup.ts";
+import { OutdatedDatabaseError } from "../storage/database.ts";
 import { findSentPicture } from "../storage/sent_pictures.ts";
 import { startCharacterInits } from "../tools/character_init.ts";
 import { sharePictureFolders } from "../tools/picture_access.ts";
@@ -385,7 +386,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     await Promise.allSettled([web?.stop()]);
     await tearDown();
     dataLease.release();
-    throw new StartupError("server_run", `Failed to initialize shore-daemon: ${String(error)}`);
+    throw new StartupError("server_run", error instanceof OutdatedDatabaseError ? error.message : `Failed to initialize shore-daemon: ${String(error)}`);
   }
 }
 

@@ -3,6 +3,8 @@ import { chmodSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 
+import { markEveryMigrationDone } from "./migrations.ts";
+
 const DATABASE_FILE = "shore.db";
 export const databasePath = (data: string): string => join(data, DATABASE_FILE);
 
@@ -103,7 +105,9 @@ export function openStorage(data: string): Database {
   try {
     chmodSync(databasePath(data), 0o600);
     db.run("PRAGMA busy_timeout = 5000; PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
+    const brandNew = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('migrations', 'state_files')").get() === null;
     db.run(STORAGE_SCHEMA);
+    if (brandNew) markEveryMigrationDone(db);
     return db;
   } catch (error) {
     db.close();

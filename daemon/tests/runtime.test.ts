@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -28,12 +28,13 @@ import type { McpClient, McpServerSpec } from "../src/mcp/client.ts";
 import type { McpRegistry } from "../src/tools/mcp_registry.ts";
 import { shoreLog } from "../src/log.ts";
 import { createRuntime, mcpConfigView, startRuntimeClocks, type RuntimeOptions, type ShoreRuntime } from "../src/runtime.ts";
+import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import { characterTexts } from "../src/texts/texts.ts";
 import * as characterWorkspaceModule from "../src/tools/character_workspace.ts";
-import { imageBlobDir } from "../src/storage/image_blobs.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
 import { providerCacheDir } from "../src/storage/provider_cache.ts";
 import { noisePng } from "./support/test_images.ts";
+import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
 import { PROMPT_LIST_TOML } from "./support/prompt_list.ts";
@@ -179,25 +180,13 @@ describe("a runtime coming up", () => {
     expect([existsSync(older), existsSync(newer)]).toEqual([false, true]);
   });
 
-  test("moves an older version's attachments into the image cache, and archived messages show them from there", async () => {
+  test("won't come up on the attachments of a release before 4.77 that were never moved, and leaves them where they are", async () => {
     const config = await install();
-    const cat = await png(1);
-    const legacy = await put(join(config.dirs.data, "media", "ada", "attachments", "20260915_120000_cat.png"), cat);
+    const legacy = await put(join(config.dirs.data, "media", "ada", "attachments", "20260915_120000_cat.png"), await png(1));
     archive(config.dirs.data, [shown([{ path: legacy }])]);
-    await start(config);
-    expect(existsSync(legacy)).toBe(false);
-    const [image] = archivedImages(config.dirs.data);
-    expect(image?.path).toBe(join(attachmentCacheDir(config.dirs.cache, "ada"), "20260915_120000_cat.png"));
-    expect(readFileSync(image?.path ?? "")).toEqual(cat);
-  });
-
-  test("points pictures that archived messages show at paths from an older layout to where they are now", async () => {
-    const config = await install();
-    const cat = await png(2);
-    archive(config.dirs.data, [shown([{ path: "/home/someone/.local/share/shore/media/ada/attachments/20260901_090000_cat.png" }])]);
-    const now = await put(join(attachmentCacheDir(config.dirs.cache, "ada"), "20260901_090000_cat.png"), cat);
-    await start(config);
-    expect(archivedImages(config.dirs.data).map((image) => image.path)).toEqual([now]);
+    expect(await outcomeOf(start(config))).toThrow(new OutdatedDatabaseError(join(config.dirs.data, "shore.db"), [`pictures in ${join(config.dirs.data, "media", "ada", "attachments")}`]).message);
+    expect(existsSync(legacy)).toBe(true);
+    expect(archivedImages(config.dirs.data).map((image) => image.path)).toEqual([legacy]);
   });
 
   test("keeps the pictures it archives from the image cache and the workspace opening after both folders move", async () => {
@@ -221,17 +210,6 @@ describe("a runtime coming up", () => {
       join(characterWorkspaceDir(after.dirs.config, "ada", after.dirs.workspace), "art", "drawing.png"),
     ]);
     expect(images.map((image) => readFileSync(image.path))).toEqual([cat, drawing]);
-  });
-
-  test("moves the image data archived messages carry out of the database into the image cache", async () => {
-    const config = await install();
-    const picture = await png(5, 16);
-    archive(config.dirs.data, [{
-      ...shown([]),
-      content_blocks: [{ type: "image", source: { type: "base64", media_type: "image/png", data: picture.toString("base64") } }],
-    }]);
-    await start(config);
-    expect(readdirSync(imageBlobDir(config.dirs.cache, "ada"))).toEqual([`${sha256Hex(picture)}.png`]);
   });
 
   test("keeps the API traffic it captures in its cache folder, not in its database", async () => {
