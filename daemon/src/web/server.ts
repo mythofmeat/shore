@@ -188,6 +188,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     async fetch(request, http) {
       const url = new URL(request.url);
       if (!active) return problem(503, "unavailable", "The daemon is not ready");
+      if (url.pathname === "/api/health" && (request.method === "GET" || request.method === "HEAD")) return new Response(null, { status: 204, headers: securityHeaders() });
       if (request.method === "GET" || request.method === "HEAD") {
         const asset = servedAssets.get(url.pathname === "/workspace" || url.pathname.startsWith("/workspace/") ? "/" : url.pathname);
         if (asset !== undefined) {
