@@ -49,15 +49,17 @@ describe("running a command line", () => {
     });
   });
 
-  test("a leading option after the command says where it goes, and exits 1", async () => {
-    expect(await shore(["devices", "--addr", "x"], {})).toEqual({ code: 1, stdout: "", stderr: "error: --addr has to come before the command\n\n  shore --addr <value> <command>\n" });
+  test("a global option may come after the command", async () => {
+    const after = await shore(["completions", "fish", "--addr", "x"], {});
+    expect(after).toMatchObject({ code: 0, stderr: "" });
+    expect(after.stdout).toBe((await shore(["--addr", "x", "completions", "fish"], {})).stdout);
   });
 
   test("help asked for, or no command at all, prints help", async () => {
     const env = { SHORE_ADDR: "http://x" };
     expect(await shore(["--help"], env)).toEqual({ code: 0, stdout: renderHelp([ROOT], env), stderr: "" });
     expect(await shore([], env)).toEqual({ code: 0, stdout: renderHelp([ROOT], env), stderr: "" });
-    expect((await shore(["devices", "-h"], env)).stdout).toStartWith("List the browsers, CLIs and automation keys signed in");
+    expect((await shore(["devices", "-h"], env)).stdout).toStartWith("List what's signed in to the daemon");
   });
 
   test("a command that fails prints its error once and exits 1", async () => {
@@ -104,7 +106,7 @@ describe("the version", () => {
     const home = cliHome();
     mkdirSync(required(home["SHORE_RUNTIME_DIR"]), { recursive: true });
     writeFileSync(instancesPath(home), JSON.stringify([{ addr: "http://127.0.0.1:1" }, { addr: "http://127.0.0.1:2" }]));
-    expect((await shore(["--version"], home)).stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon: not found (discovery error: 2 daemons are running (http://127.0.0.1:1, http://127.0.0.1:2) — name one with --addr or SHORE_ADDR, or set default_address in client.toml)\n`);
+    expect((await shore(["--version"], home)).stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon: not found (discovery error: 2 daemons are running (http://127.0.0.1:1, http://127.0.0.1:2); name one with --addr or SHORE_ADDR, or set default_address in client.toml)\n`);
     writeFileSync(instancesPath(home), JSON.stringify([{ addr: "http://127.0.0.1:1" }]));
     const unreachable = await shore(["--version"], home);
     expect(unreachable.code).toBe(0);
@@ -180,10 +182,10 @@ describe("one program for the daemon and the CLI", () => {
     try {
       await shoreMain(["daemon", "--help"]);
       expect(process.exitCode).toBe(0);
-      expect(String(out.mock.calls[0]?.[0])).toStartWith("Run the daemon in the foreground, as its systemd service and Docker image do\n");
+      expect(String(out.mock.calls[0]?.[0])).toStartWith("Run the daemon in the foreground\n\nThis is what the systemd service");
       await shoreMain(["-c", "ada", "daemon"]);
       expect(process.exitCode).toBe(1);
-      expect(err.mock.calls).toEqual([["error: daemon must come first, before any other option: shore daemon [OPTIONS]\n"]]);
+      expect(err.mock.calls).toEqual([["error: `shore daemon` must come first, before any other option\n"]]);
     } finally {
       out.mockRestore();
       err.mockRestore();

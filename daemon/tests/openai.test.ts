@@ -142,6 +142,7 @@ describe("the prompt-cache helper nano-gpt reads", () => {
 interface Seen {
   readonly body: Record<string, unknown>;
   readonly accept: string | null;
+  readonly authorization: string | null;
 }
 
 const servers: Array<{ stop: (force: boolean) => unknown }> = [];
@@ -154,7 +155,7 @@ function fakeOpenAI(reply: (call: number) => Response | Promise<Response>) {
   const server = Bun.serve({
     port: 0,
     fetch: async (incoming) => {
-      seen.push({ body: (await incoming.json()) as Record<string, unknown>, accept: incoming.headers.get("accept") });
+      seen.push({ body: (await incoming.json()) as Record<string, unknown>, accept: incoming.headers.get("accept"), authorization: incoming.headers.get("authorization") });
       return reply(seen.length);
     },
   });
@@ -210,6 +211,15 @@ describe("what OpenAI-compatible endpoints are sent", () => {
     expect(tuned?.body).not.toHaveProperty("max_tokens");
     expect(tuned?.accept).not.toBe("text/event-stream");
     for (const key of ["temperature", "top_p", "tools", "reasoning_effort"]) expect(plain?.body).not.toHaveProperty(key);
+  });
+
+  test("a key is sent as a bearer token, and a provider with no key sends no Authorization header at all", async () => {
+    const server = fakeOpenAI(() => sse([{ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] }]));
+    await collect(new OpenAIProvider().stream(call(server.url)));
+    await collect(new OpenAIProvider().stream(call(server.url, { api_key: "" })));
+    const whole = fakeOpenAI(() => completion({ content: "ok" }));
+    await new OpenAIProvider().generate(call(whole.url, { api_key: "" }));
+    expect([...server.seen, ...whole.seen].map((seen) => seen.authorization)).toEqual(["Bearer k", null, null]);
   });
 
   test("nano-gpt is sent max_tokens, an event-stream Accept header when streaming, and reasoning off when thinking is", async () => {

@@ -268,6 +268,8 @@ describe("the spinner", () => {
   });
 });
 
+const NO_NOTES = { summary: () => {}, warn: () => {} };
+
 describe("reply pieces", () => {
   test("a frame's subagent and task are read only when they are names", () => {
     const frame = { type: "stream_chunk", text: "", subagent: "scout", task_id: 3 } as unknown as ServerMessage;
@@ -278,7 +280,7 @@ describe("reply pieces", () => {
     let shown = "";
     const reply = new ReplyWriter(PLAIN, (text) => {
       shown += text;
-    });
+    }, NO_NOTES);
     reply.chunk({ text: "Hi", content_type: "text" });
     reply.toolResult({ output: "fine", is_error: false }, "good");
     reply.reset();
@@ -287,20 +289,35 @@ describe("reply pieces", () => {
     expect(shown).toBe("Hi\n\n │ ✓ result\n │   fine\nAgain\n\n │ ◌ Thinking\n");
   });
 
-  const writer = (): { reply: ReplyWriter; shown: () => string } => {
+  const writer = (): { reply: ReplyWriter; shown: () => string; noted: () => string } => {
     let shown = "";
+    let noted = "";
+    const notes = {
+      summary: (text: string) => {
+        noted += `${text}\n`;
+      },
+      warn: (text: string) => {
+        noted += `warning: ${text}\n`;
+      },
+    };
     return { reply: new ReplyWriter(PLAIN, (text) => {
       shown += text;
-    }), shown: () => shown };
+    }, notes), shown: () => shown, noted: () => noted };
   };
   const ended = { metadata: { model: "opus", tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, timing: { total_ms: 0, ttft_ms: 0 } }, finish_reason: "end_turn" };
 
-  test("a reply that opens with a tool runs its next block down the same channel", () => {
-    const { reply, shown } = writer();
+  test("a reply that opens with a tool runs its next block down the same channel, and its summary is a note", () => {
+    const { reply, shown, noted } = writer();
     reply.toolCall({ tool_name: "read", input: {} }, "warn");
     reply.chunk({ text: "hm", content_type: "thinking" });
     reply.streamEnd(ended);
-    expect(shown()).toBe(" │ → read\n │\n │ ◌ Thinking\n │   hm\n\n[opus | in:1 out:2 cache_r:0 cache_w:0 | ttft:0ms total:0ms]\n\n");
+    expect(shown()).toBe(" │ → read\n │\n │ ◌ Thinking\n │   hm\n");
+    expect(noted()).toBe("opus · in 1 · out 2 · 0ms, first token 0ms\n");
+    reply.reset();
+    reply.chunk({ text: "cut", content_type: "text" });
+    reply.streamEnd({ ...ended, metadata: { ...ended.metadata, tokens: { input: 1200, output: 34, cache_read: 1000, cache_write: 0 } }, finish_reason: "max_tokens" });
+    expect(shown().endsWith("cut\n")).toBe(true);
+    expect(noted()).toEndWith("opus · in 1.2K · out 34 · cache read 1.0K · 0ms, first token 0ms\nwarning: the reply reached max_output_tokens and stops mid-sentence\n");
   });
 
   test("reasoning is shown a line at a time as each line settles", () => {

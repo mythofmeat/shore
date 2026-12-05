@@ -9,7 +9,7 @@ import { DaemonError } from "./failure.ts";
 import { field } from "./fields.ts";
 import { credentialFor, signInsPath } from "./sign_ins.ts";
 import { UnreadableResult } from "./skew.ts";
-import { printConfigWarning, printServerError, Reported, type Terminal } from "./terminal.ts";
+import { asClause, printConfigWarning, printServerError, Reported, type Terminal } from "./terminal.ts";
 
 const HELLO_DEADLINE_MS = 10_000;
 const STREAM_TYPE = "application/x-ndjson";
@@ -49,7 +49,7 @@ async function refusal(response: Response, origin: string): Promise<DaemonError>
   const { code, message, retry_after_ms: retry } = (typeof problem === "object" && problem !== null ? problem : {}) as Record<string, unknown>;
   if (typeof code !== "string" || typeof message !== "string") return new DaemonError("refused", answeredStatus(response.status));
   const retryAfterMs = typeof retry === "number" ? retry : undefined;
-  if (code === "unauthorized") return new DaemonError("unauthorized", `${message.replace(/\.+$/, "")}. Sign in with \`shore sign-in ${origin}\``);
+  if (code === "unauthorized") return new DaemonError("unauthorized", `${asClause(message.replace(/\.+$/, ""))}; run \`shore sign-in ${origin}\``);
   if (code === "provider_error") return new DaemonError("provider", message, retryAfterMs);
   if (code === "timeout") return new DaemonError("timeout", message, retryAfterMs);
   return new DaemonError("refused", message);
@@ -64,7 +64,7 @@ function decoded(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (error) {
-    throw new DaemonError("protocol", `server sent invalid UTF-8 framing: ${String(error)}`);
+    throw new DaemonError("protocol", `the daemon sent text that isn't UTF-8: ${String(error)}`);
   }
 }
 
@@ -78,7 +78,7 @@ function joined(pending: Uint8Array, chunk: Uint8Array): Uint8Array {
 export async function* lines(body: ReadableStream<Uint8Array> | null, limit: number = MAX_FRAME_BYTES): AsyncGenerator<string> {
   let pending: Uint8Array = new Uint8Array(0);
   for await (const chunk of body ?? []) {
-    if (pending.length + chunk.length > limit) throw new DaemonError("protocol", `server message exceeds maximum size of ${String(limit)} bytes`);
+    if (pending.length + chunk.length > limit) throw new DaemonError("protocol", `the daemon sent a message over ${String(limit)} bytes`);
     pending = joined(pending, chunk);
     let end = pending.indexOf(10);
     while (end !== -1) {
@@ -176,12 +176,12 @@ export class Connection {
     for await (const message of this.request(name, args)) {
       if (message.type === "command_output" && message.name === name) return message.data;
       if (message.type === "error") {
-        printServerError(terminal, message.code, message.message);
+        printServerError(terminal, message.message);
         throw new Reported(message.message);
       }
       if (message.type === "config_warning") printConfigWarning(terminal, message);
     }
-    throw new DaemonError("disconnected", "disconnected from server");
+    throw new DaemonError("disconnected", "lost the connection to the daemon");
   }
 
   async operation<N extends OperationName>(name: N, args: OperationInput<N>, terminal: Terminal): Promise<OperationResult<N>> {

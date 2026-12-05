@@ -33,7 +33,7 @@ function provider(name: string, more: Partial<ProviderStatus> = {}): ProviderSta
 }
 
 function changed(status: ProviderStatus = provider("openrouter")): Record<string, unknown> {
-  return { provider: status, message: "Changed openrouter.", file: "/cfg/providers.toml" };
+  return { provider: status, message: "Changed openrouter", file: "/cfg/providers.toml" };
 }
 
 const MODELS = { provider: "openrouter", discovered: [], hidden: [], static: [], include_hidden: false, cache: { fetched_at: null, model_count: 0 } };
@@ -218,7 +218,7 @@ describe("keys", () => {
     expect(ran.code).toBe(0);
     expect(ran.stderr).toBe("openrouter key work (not shown as you type): ");
     expect(sent(daemon)).toEqual([["provider_detail", { provider: "openrouter" }], ["add_credential", { provider: "openrouter", name: "work", secret: "sk-typed" }]]);
-    expect(ran.stdout).toStartWith("  Changed openrouter.\n\n── provider · openrouter ");
+    expect(ran.stdout).toStartWith("Changed openrouter\n\n── provider · openrouter ");
     const unnamed = answering();
     const bare = await unnamed.run(["provider", "openrouter", "auth", "--add"], { inTerminal: true, secrets: ["sk-1"] });
     expect(bare.stderr).toBe("openrouter API key (not shown as you type): ");
@@ -266,7 +266,7 @@ describe("signing in", () => {
     expect(ran.code).toBe(0);
     expect(ran.stderr).toBe("Open this link to sign in:\n\nhttps://claude.example/sign-in\n\nPaste the code here: ");
     expect(sent(daemon)).toEqual([["start_sign_in", { provider: "claude_agent", credential: "main" }], ["finish_sign_in", { provider: "claude_agent", credential: "main", code: "CODE-1" }]]);
-    expect(ran.stdout).toStartWith("  Changed openrouter.\n");
+    expect(ran.stdout).toStartWith("Changed openrouter\n");
     const json = await daemon.run(["provider", "claude_agent", "auth", "main", "--login", "--json"], { input: "CODE-2" });
     expect(JSON.parse(json.stdout)).toEqual(changed());
   });
@@ -297,7 +297,7 @@ describe("signing in", () => {
     const daemon = failing("finish_sign_in");
     const ran = await daemon.run(["provider", "claude_agent", "auth", "main", "--login"], { input: "CODE" });
     expect(ran.code).toBe(1);
-    expect(ran.stderr).toEndWith("server error [provider_error]: finish_sign_in failed\nRun the same command again to pick the sign-in back up.\n");
+    expect(ran.stderr).toEndWith("error: finish_sign_in failed\nRun the same command again to pick the sign-in back up\n");
   });
 });
 
@@ -306,15 +306,15 @@ describe("removing", () => {
     const daemon = answering();
     for (const answered of ["y", " YES "]) {
       const ran = await daemon.run(["provider", "openrouter", "remove"], { inTerminal: true, input: answered });
-      expect(ran).toEqual({ code: 0, stdout: "  Removed provider openrouter from /cfg/providers.toml.\n", stderr: "Remove provider openrouter, its stored keys and their limits? [y/N]\n" });
+      expect(ran).toEqual({ code: 0, stdout: "Removed provider openrouter from /cfg/providers.toml\n", stderr: "Remove provider openrouter, its stored keys and their limits? [y/N]\n" });
     }
-    expect(await daemon.run(["provider", "openrouter", "auth", "work", "--remove"], { inTerminal: true, input: "n" })).toEqual({ code: 0, stdout: "", stderr: "Remove work from openrouter? [y/N]\nLeft as it was.\n" });
+    expect(await daemon.run(["provider", "openrouter", "auth", "work", "--remove"], { inTerminal: true, input: "n" })).toEqual({ code: 0, stdout: "", stderr: "Remove work from openrouter? [y/N]\nLeft as it was\n" });
     expect(sent(daemon)).toEqual([["remove_provider", { provider: "openrouter" }], ["remove_provider", { provider: "openrouter" }]]);
   });
 
   test("without a terminal it needs --yes", async () => {
     const daemon = answering();
-    expect(await daemon.run(["provider", "openrouter", "remove"])).toEqual({ code: 1, stdout: "", stderr: "error: Remove provider openrouter, its stored keys and their limits? This can't be undone; re-run with --yes to go ahead.\n" });
+    expect(await daemon.run(["provider", "openrouter", "remove"])).toEqual({ code: 1, stdout: "", stderr: "error: removing provider openrouter can't be undone; run it again with --yes\n" });
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -325,7 +325,7 @@ describe("adding a provider", () => {
     const ran = await daemon.run(["provider", "add", "openrouter"], { inTerminal: true, secrets: ["sk-k"] });
     expect(ran.stderr).toBe("openrouter API key (not shown as you type): ");
     expect(ran.stdout).toContain("── keys");
-    expect(ran.stdout).toContain("(none)\n\n  Changed openrouter.");
+    expect(ran.stdout).toContain("(none)\n\nChanged openrouter\n");
     expect(sent(daemon)).toEqual([["add_provider", { name: "openrouter" }], ["add_credential", { provider: "openrouter", secret: "sk-k" }]]);
     const piped = answering();
     await piped.run(["provider", "add", "openrouter", "--stdin", "--no-check"], { input: "sk-p" });
@@ -335,20 +335,20 @@ describe("adding a provider", () => {
   test("without a terminal, or for JSON, it says how to add the key instead", async () => {
     const daemon = answering();
     const ran = await daemon.run(["provider", "add", "openrouter"]);
-    expect(ran.stdout).toEndWith("(none)\n\nAdd its key with `shore provider openrouter auth --add`, or pipe one in with --stdin.\n");
+    expect(ran.stdout).toEndWith("(none)\n\nAdd its key with `shore provider openrouter auth --add`, or pipe one in with --stdin\n");
     const json = await daemon.run(["provider", "add", "openrouter", "--json"], { inTerminal: true });
-    expect(json.stdout).toEndWith("}\n\nAdd its key with `shore provider openrouter auth --add`, or pipe one in with --stdin.\n");
+    expect(json.stdout).toEndWith("}\n\nAdd its key with `shore provider openrouter auth --add`, or pipe one in with --stdin\n");
     expect(sent(daemon).map(([name]) => name)).toEqual(["add_provider", "add_provider"]);
   });
 
   test("a key already found in the daemon's environment is used rather than asked for", async () => {
     const reading = (env: string | null): StandIn => answering(() => changed(provider("openrouter", { credentials: [credential("missing", "env", "missing"), credential("default", "env", "works", { env })] })));
     const found = await reading("OPENROUTER_API_KEY").run(["provider", "add", "openrouter"], { inTerminal: true });
-    expect(found.stdout).toEndWith("\n\nIt reads $OPENROUTER_API_KEY from the daemon's environment. Add another key with `shore provider openrouter auth --add`.\n");
+    expect(found.stdout).toEndWith("\n\nIt reads $OPENROUTER_API_KEY from the daemon's environment; add another key with `shore provider openrouter auth --add`\n");
     const piped = reading("OPENROUTER_API_KEY");
     await piped.run(["provider", "add", "openrouter", "--stdin"], { input: "sk-mine" });
     expect(sent(piped).at(-1)).toEqual(["add_credential", { provider: "openrouter", secret: "sk-mine" }]);
-    expect((await reading(null).run(["provider", "add", "openrouter"])).stdout).toEndWith("It reads $its key from the daemon's environment. Add another key with `shore provider openrouter auth --add`.\n");
+    expect((await reading(null).run(["provider", "add", "openrouter"])).stdout).toEndWith("It reads $its key from the daemon's environment; add another key with `shore provider openrouter auth --add`\n");
   });
 
   test("a provider without auth, signed in with logins, or told not to, asks for no key", async () => {
@@ -546,7 +546,7 @@ describe("provider output", () => {
       "claude claude-agent · Claude login",
       "odd openai · key in $",
       "",
-      "Add one with `shore provider add <name>`, or your own with `shore provider add <name> --sdk openai --base-url <url>`.",
+      "Add one with `shore provider add <name>`, or your own with `shore provider add <name> --sdk openai --base-url <url>`",
     ]);
     expect(providerPresets(COLOURED, data)).toContain(`${ESC}[38;5;8manthropic${ESC}[0m`);
     expect(providerPresets(COLOURED, data)).toContain(`claude${ESC}[0m     claude-agent · Claude login\n`);
@@ -560,8 +560,8 @@ describe("provider output", () => {
   });
 
   test("a changed provider says what changed and shows the provider", () => {
-    expect(shown(providerChanged(PLAIN, { message: "Added openrouter to /cfg/providers.toml.", provider: provider("openrouter"), file: "/cfg/providers.toml" })).slice(0, 4)).toEqual([
-      "Added openrouter to /cfg/providers.toml.",
+    expect(shown(providerChanged(PLAIN, { message: "Added openrouter to /cfg/providers.toml", provider: provider("openrouter"), file: "/cfg/providers.toml" })).slice(0, 4)).toEqual([
+      "Added openrouter to /cfg/providers.toml",
       "",
       "── provider · openrouter",
       "✓ openrouter openai",
@@ -570,9 +570,9 @@ describe("provider output", () => {
 
   test("removing a provider counts the keys and limits that went with it", () => {
     const removed = (keys: number, limits: number): string[] => shown(providerRemoved(PLAIN, { provider: "openrouter", keys_removed: keys, limits_removed: limits, file: "/cfg/providers.toml" }));
-    expect(removed(2, 1)).toEqual(["Removed provider openrouter with its 2 stored keys and 1 spend limit from /cfg/providers.toml."]);
-    expect(removed(1, 3)).toEqual(["Removed provider openrouter with its 1 stored key and 3 spend limits from /cfg/providers.toml."]);
-    expect(removed(0, 0)).toEqual(["Removed provider openrouter from /cfg/providers.toml."]);
+    expect(removed(2, 1)).toEqual(["Removed provider openrouter with its 2 stored keys and 1 spend limit from /cfg/providers.toml"]);
+    expect(removed(1, 3)).toEqual(["Removed provider openrouter with its 1 stored key and 3 spend limits from /cfg/providers.toml"]);
+    expect(removed(0, 0)).toEqual(["Removed provider openrouter from /cfg/providers.toml"]);
   });
 
   test("a provider's discovered models say whether the subscription covers them", () => {
@@ -582,7 +582,7 @@ describe("provider output", () => {
     });
     const data = { ...MODELS, discovered: [model("llama-3", "Llama 3", true), model("gpt-x", null, false), model("mistral", "Mistral")], hidden: [model("old-1", null), model("old-2", null)] };
     expect(shown(providerModels(PLAIN, data as never))).toEqual([
-      "── provider models · openrouter",
+      "── models · openrouter",
       "MODEL ID NAME SUBSCRIPTION",
       "llama-3 Llama 3 included",
       "gpt-x paid",
@@ -590,43 +590,36 @@ describe("provider output", () => {
       "",
       "2 hidden · --all to include",
     ]);
-    expect(shown(providerModels(PLAIN, MODELS as never))).toEqual(["── provider models · openrouter", "(nothing discovered yet)"]);
+    expect(shown(providerModels(PLAIN, MODELS as never))).toEqual(["── models · openrouter", "(nothing discovered yet)"]);
   });
 
   test("a refresh says how many models it found, and refreshing them all says which failed or were skipped", () => {
-    expect(providerRefreshed(REFRESHED)).toBe("Refreshed openrouter: 3 models (fetched 2026-12-01T00:00:00Z)\n");
+    expect(providerRefreshed(REFRESHED)).toBe("Refreshed openrouter: 3 models\n");
     const all = {
       results: [{ ...REFRESHED, ok: true as const }, { provider: "gone", ok: false as const, error: "401" }],
       skipped: [{ provider: "local", reason: "discovery disabled" as const }],
     };
     expect(providersRefreshed(PLAIN, all)).toBe([
-      `── Provider refresh (all) ${"─".repeat(54)}`,
-      "  ok  openrouter: 3 models (fetched 2026-12-01T00:00:00Z)",
-      "  FAIL gone: 401",
-      "",
-      `── Skipped ${"─".repeat(69)}`,
-      "  local: discovery disabled",
-      "",
-      "Refreshed 1 provider(s); 1 failed.",
+      `── refreshed providers ${"─".repeat(57)}`,
+      "  ✓ openrouter  3 models",
+      "  ! gone        401",
+      "  · local       skipped: discovery disabled",
       "",
     ].join("\n"));
-    expect(providersRefreshed(COLOURED, all)).toContain(`${ESC}[38;5;10m  ok  ${ESC}[0mopenrouter`);
-    expect(providersRefreshed(COLOURED, all)).toContain(`${ESC}[38;5;9m  FAIL${ESC}[0m gone`);
-    expect(providersRefreshed(COLOURED, all)).toContain(`${ESC}[38;5;8m  local: discovery disabled${ESC}[0m`);
-    expect(providersRefreshed(PLAIN, { results: [], skipped: [] })).toBe(`── Provider refresh (all) ${"─".repeat(54)}\n\nRefreshed 0 provider(s); 0 failed.\n`);
+    expect(providersRefreshed(PLAIN, { results: [], skipped: [] })).toBe(`── refreshed providers ${"─".repeat(57)}\n  (no provider finds its own models)\n`);
   });
 
   test("each command draws its answer, or prints it as JSON", async () => {
     const daemon = answering();
     for (const [argv, start] of [
       [["provider"], "── providers "],
-      [["provider", "models", "openrouter"], "── provider models · openrouter "],
+      [["provider", "openrouter", "models"], "── models · openrouter "],
       [["provider", "refresh", "openrouter"], "Refreshed openrouter: 3 models"],
-      [["provider", "refresh"], "── Provider refresh (all) "],
+      [["provider", "refresh"], "── refreshed providers "],
       [["provider", "add"], "── known providers "],
       [["provider", "openrouter"], "── provider · openrouter "],
       [["provider", "openrouter", "auth", "work"], "  ✓ openrouter work  works  3 models"],
-      [["provider", "openrouter", "remove", "-y"], "  Removed provider openrouter"],
+      [["provider", "openrouter", "remove", "-y"], "Removed provider openrouter"],
     ] as const) {
       expect([argv, (await daemon.run(argv)).stdout.slice(0, start.length)]).toEqual([argv, start]);
       expect(JSON.parse((await daemon.run([...argv, "--json"])).stdout)).toEqual(answer(required(daemon.calls.at(-1))));
@@ -640,22 +633,21 @@ function required<T>(value: T | undefined): T {
 }
 
 describe("provider help", () => {
-  test("the provider command ends its help with how to work on one provider", async () => {
+  test("the provider command's help lists what can be done to one provider, under its name", async () => {
     const daemon = answering();
     const help = (await daemon.run(["provider", "--help"])).stdout;
-    expect(help).toStartWith("List providers with their keys and logins; add, change or remove one\n\nUsage: shore provider [OPTIONS] [COMMAND]\n\nCommands:\n  models   List one provider's models\n  refresh  Fetch a provider's model list again\n  add      Add a provider; bare, lists the providers shore knows\n");
-    expect(help).toEndWith("  -h, --help  Print help\n\nOne provider:\n  shore provider <name>                      its transport, keys or logins, and catalog\n" + help.split("its transport, keys or logins, and catalog\n")[1]);
-    expect(help).toEndWith("`shore provider <name> --help` has the details.\n");
+    expect(help).toStartWith("List, add or change providers and their keys\n\nUsage: shore provider [OPTIONS] [COMMAND]\n       shore provider <NAME> [COMMAND]\n\nCommands:\n  refresh  Fetch every provider's model list again\n  add      Add a provider, or list the ones Shore knows\n\nCommands for <NAME>:\n  (none)   Show its transport, keys or logins, and models\n  set      Change one of its settings\n");
+    expect(help).toEndWith("Examples:\n  shore provider add openrouter\n  shore provider openrouter\n  shore provider openrouter auth work --test\n  shore provider openrouter limit work --spend 20/month\n");
   });
 
   test("one provider's help names it and lists what can be done to it", async () => {
     const daemon = answering();
     const help = (await daemon.run(["provider", "openrouter", "--help"])).stdout;
-    expect(help).toStartWith("Show or change one provider\n\nUsage: shore provider openrouter [OPTIONS] [COMMAND]\n\nCommands:\n  set      Change a setting");
+    expect(help).toStartWith("Show its transport, keys or logins, and models\n\nUsage: shore provider openrouter [OPTIONS] [COMMAND]\n\nCommands:\n  set      Change one of its settings\n");
     expect(help).toContain("      --json  Output raw JSON\n");
     const auth = (await daemon.run(["provider", "openrouter", "auth", "--help"])).stdout;
     expect(auth).toContain("Usage: shore provider openrouter auth [OPTIONS] [CREDENTIAL]\n");
-    expect(auth).toContain("      --add [<NAME>]   Add a key named NAME");
+    expect(auth).toContain("      --add [<NAME>]   Add a key or login; a key is named default, then key2 and so on");
     expect(auth).toContain("      --json           Output raw JSON\n");
     expect(daemon.calls).toEqual([]);
   });
@@ -681,7 +673,7 @@ describe("completing provider command lines", () => {
 
   test("each position offers the values it accepts", async () => {
     const cases: readonly (readonly [string, readonly string[]])[] = [
-      ["provider ", ["models", "refresh", "add", "openrouter", "anthropic"]],
+      ["provider ", ["refresh", "add", "openrouter", "anthropic"]],
       ["provider open", ["openrouter"]],
       ["provider openrouter ", ["set", "unset", "enable", "disable", "remove", "auth", "use", "limit", "models", "refresh"]],
       ["provider openrouter auth ", ["work", "personal"]],

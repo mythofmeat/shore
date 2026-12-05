@@ -34,9 +34,9 @@ describe("command line mistakes", () => {
   });
 
   test("a listing verb after a command that already lists says the bare command is the listing", async () => {
-    expect(await refused(["character", "ls"])).toEqual(["error: `shore character` has no `ls` — it is already the listing", "", "  shore character", ""]);
-    expect(await refused(["model", "ls"])).toEqual(["error: `shore model` has no `ls` — it is already the listing", "", "  shore model", ""]);
-    for (const verb of ["list", "all", "show"]) expect((await refused(["thread", verb]))[0]).toBe(`error: \`shore thread\` has no \`${verb}\` — it is already the listing`);
+    expect(await refused(["character", "ls"])).toEqual(["error: `shore character` has no `ls`; on its own, it lists them", "", "  shore character", ""]);
+    expect(await refused(["model", "ls"])).toEqual(["error: `shore model` has no `ls`; on its own, it lists them", "", "  shore model", ""]);
+    for (const verb of ["list", "all", "show"]) expect((await refused(["thread", verb]))[0]).toBe(`error: \`shore thread\` has no \`${verb}\`; on its own, it lists them`);
   });
 
   test("a model target whose value is separated by a space says to join it with an equals sign", async () => {

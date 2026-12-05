@@ -88,8 +88,8 @@ test("a compiled daemon started away from daemon/ answers through the Claude Cod
     expect(signed.stdout).toStartWith(`Signed in to ${address};`);
     const listed = await cli(["--addr", address, "devices"], cliEnv);
     expect(listed).toMatchObject({ code: 0, stderr: "" });
-    expect(listed.stdout).toMatch(/ {2}compiled · command line · used [\d -:]+ {2}\(this one\)\n/);
-    expect(await cli(["devices", "--addr", address], cliEnv)).toEqual({ code: 1, stdout: "", stderr: `error: --addr has to come before the command\n\n  shore --addr <value> <command>\n` });
+    expect(listed.stdout).toMatch(/ {2}\* \S+ +compiled · command line · used [\d -:]+ {2}this one\n/);
+    expect(await cli(["devices", "--addr", address], cliEnv)).toEqual(listed);
   } catch (error) {
     throw new Error(`${String(error)}\n--- daemon log ---\n${log}`, { cause: error });
   } finally {

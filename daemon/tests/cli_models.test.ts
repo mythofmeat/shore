@@ -157,18 +157,18 @@ describe("the model command line", () => {
   test("help shows a target's value as one it may leave off, and hides the old spelling", async () => {
     const daemon = answering(() => ({}));
     const help = (await daemon.run(["model", "use", "--help"])).stdout;
-    expect(help).toContain("--subagent[=<SUBAGENT>]  Subagents: bare means all of them, `--subagent=<name>` one");
+    expect(help).toContain("--subagent[=<SUBAGENT>]  Subagents: all of them, or one with --subagent=<name>");
     expect(help).toContain("  shore model use openrouter:glm-5 --wake");
     expect(help).not.toContain("background");
     const bare = (await daemon.run(["model", "--help"])).stdout;
-    expect(bare).toContain("-f, --favorites  List only favorited models");
+    expect(bare).toContain("-f, --favorites  List only favorites");
     expect(bare).not.toContain("--info");
     expect(bare).not.toContain("--reset");
   });
 
   test("a name given straight after model, or a listing verb, says what to type instead", async () => {
     const daemon = answering(() => ({}));
-    expect((await daemon.run(["model", "ls"])).stderr).toBe("error: `shore model` has no `ls` — it is already the listing\n\n  shore model\n");
+    expect((await daemon.run(["model", "ls"])).stderr).toBe("error: `shore model` has no `ls`; on its own, it lists them\n\n  shore model\n");
     expect((await daemon.run(["model", "opus"])).stderr).toBe("error: select a name with `shore model use`\n\n  shore model use opus\n");
     expect(daemon.calls).toEqual([]);
   });
@@ -215,11 +215,11 @@ describe("the model list", () => {
   test("listing only favorites leaves out the rest, and says when there are none", () => {
     const models = { anthropic: [summary("opus", "anthropic", true)], openrouter: [summary("llama", "openrouter", false)] };
     expect(shown(modelList(PLAIN, listing({ models, active: "openrouter:llama", favorites_only: true, hidden_count: 2 })))).toEqual(["── favorites", "opus anthropic"]);
-    expect(shown(modelList(PLAIN, listing({ models: { openrouter: [summary("llama", "openrouter", false)] }, favorites_only: true })))).toEqual(["── favorites", "(none yet · shore model fav <name>)"]);
+    expect(shown(modelList(PLAIN, listing({ models: { openrouter: [summary("llama", "openrouter", false)] }, favorites_only: true })))).toEqual(["── favorites", "(none yet; `shore model fav <name>` adds one)"]);
   });
 
   test("with nothing outside favorites it says why, and hides nothing it was asked to show", () => {
-    expect(shown(modelList(PLAIN, listing({})))).toEqual(["── models", "(no models available)"]);
+    expect(shown(modelList(PLAIN, listing({})))).toEqual(["── models", "(none yet; `shore provider add` adds a provider)"]);
     expect(shown(modelList(PLAIN, listing({ models: { openrouter: [summary("llama", "openrouter", false)] }, hidden_count: 1 })))).toEqual(["── models", "llama openrouter", "", "1 hidden · --all to include"]);
     expect(shown(modelList(PLAIN, listing({ models: { anthropic: [summary("opus", "anthropic", true)] }, include_hidden: true, hidden_count: 4 })))).toEqual(["── favorites", "opus anthropic", "", "── models", "(nothing outside favorites)"]);
   });
@@ -270,7 +270,7 @@ describe("model settings", () => {
       "── model settings · ada",
       "* chat anthropic:claude-opus-4",
       "from character",
-      "target shore model setting --chat",
+      "change with shore model setting --chat",
       "temperature 0.7 character",
       "stop END, STOP global",
       "seed (unset) global",
@@ -278,15 +278,14 @@ describe("model settings", () => {
       "flag true global",
       "",
       "· wakes anthropic:haiku",
-      "target shore model setting --wake",
+      "change with shore model setting --wake",
       "unresolved no such model",
       "",
-      "2 more role(s) inherit and are tuned by nothing, not shown",
-      "add a target flag to see or set just one of these",
+      "2 more roles have no settings of their own",
     ]);
     expect(modelSettings(PLAIN, data)).toContain("\n      temperature  0.7        character\n");
-    expect(modelSettings(PLAIN, data)).toContain("\n    target      shore model setting --wake\n");
-    expect(shown(modelSettings(PLAIN, { ...data, inherited_count: 1 })).at(-2)).toBe("1 more role(s) inherit and are tuned by nothing, not shown");
+    expect(modelSettings(PLAIN, data)).toContain("\n    change with  shore model setting --wake\n");
+    expect(shown(modelSettings(PLAIN, { ...data, inherited_count: 1 })).at(-1)).toBe("1 more role has no settings of its own");
   });
 
   test("in the overview a role tuned by nothing is muted, its target is muted and a problem is red", () => {
@@ -304,7 +303,7 @@ describe("model settings", () => {
 
   test("an overview with nothing inherited or nothing resolved says only that", () => {
     const one: ModelSettingsOverview = { overview: true, character: null, inherited_count: 0, roles: [{ role: "chat", flag: "--chat", model: null, source: "config", inherited: false, settings: [], error: null }] };
-    expect(shown(modelSettings(PLAIN, one))).toEqual(["── model settings", "· chat", "from config", "target shore model setting --chat", "", "add a target flag to see or set just one of these"]);
+    expect(shown(modelSettings(PLAIN, one))).toEqual(["── model settings", "· chat", "from config", "change with shore model setting --chat"]);
     expect(shown(modelSettings(PLAIN, { overview: true, character: "ada", inherited_count: 0, roles: [] }))).toEqual(["── model settings · ada", "(nothing resolves to a model yet)"]);
     expect(shown(modelSettings(PLAIN, { ...one, roles: [{ ...required(one.roles[0]), source: null }] }))).not.toContain("from");
   });
@@ -335,13 +334,13 @@ describe("model settings", () => {
       "stop END default",
       "max_tokens 4096 default",
       "",
-      "from: character beats global beats default",
-      "1 saved setting(s) this model's sdk ignores, not shown",
+      "a character's setting wins over a global one, and a global one over the default",
+      "1 saved setting isn't shown: this model's sdk ignores it",
     ]);
   });
 
   test("asking for one shows only that one, or why it is not shown", () => {
-    expect(shown(modelSettings(PLAIN, settings("temperature")))).toEqual(["── model settings · anthropic:opus", "SETTING VALUE FROM", "temperature 0.7 character", "", "from: character beats global beats default"]);
+    expect(shown(modelSettings(PLAIN, settings("temperature")))).toEqual(["── model settings · anthropic:opus", "SETTING VALUE FROM", "temperature 0.7 character", "", "a character's setting wins over a global one, and a global one over the default"]);
     expect(shown(modelSettings(PLAIN, settings("seed")))).toEqual(["── model settings · anthropic:opus", "(not set; this one is the built-in default)"]);
     expect(shown(modelSettings(PLAIN, settings("top_k")))).toEqual(["── model settings · anthropic:opus", "(set, but this model's sdk ignores it)"]);
     expect(shown(modelSettings(PLAIN, settings("min_p")))).toEqual(["── model settings · anthropic:opus", "(set, but this model's sdk ignores it)"]);
@@ -351,32 +350,33 @@ describe("model settings", () => {
 
   test("an unset setting the sdk ignores is not counted", () => {
     const quiet: ModelSettingsResult = { ...settings(), effective_sampler: { temperature: 0.7, min_p: null }, saved_global: null, saved_character: null };
-    expect(shown(modelSettings(PLAIN, quiet))).toEqual(["── model settings · anthropic:opus", "SETTING VALUE FROM", "temperature 0.7 default", "", "from: character beats global beats default"]);
+    expect(shown(modelSettings(PLAIN, quiet))).toEqual(["── model settings · anthropic:opus", "SETTING VALUE FROM", "temperature 0.7 default", "", "a character's setting wins over a global one, and a global one over the default"]);
   });
 
   test("print as JSON when asked", async () => {
     const daemon = answering(() => DETAIL);
     expect(JSON.parse((await daemon.run(["model", "setting", "--json"])).stdout)).toEqual(DETAIL);
-    expect(shown((await daemon.run(["model", "setting"])).stdout)).toEqual(["── model settings · anthropic:opus", "SETTING VALUE FROM", "temperature 0.7 character", "", "from: character beats global beats default"]);
+    expect(shown((await daemon.run(["model", "setting"])).stdout)).toEqual(["── model settings · anthropic:opus", "SETTING VALUE FROM", "temperature 0.7 character", "", "a character's setting wins over a global one, and a global one over the default"]);
   });
 });
 
 describe("changing the model", () => {
   test("setting the wakes model says which role changed and which overrides it cleared", async () => {
     const daemon = answering(() => switched(["wake", "dream", "recap"]));
-    expect(shown((await daemon.run(["model", "use", "haiku", "--background"])).stdout)).toEqual(["Model for wakes set to: anthropic:claude-haiku-4-5", "cleared wake, dream and recap"]);
-    expect(modelSwitched(switched(["wake"]) as never)).toBe("Model for wakes set to: anthropic:claude-haiku-4-5\n  cleared wake\n");
-    expect(modelSwitched(switched(["wake", "dream"]) as never)).toBe("Model for wakes set to: anthropic:claude-haiku-4-5\n  cleared wake and dream\n");
-    expect(modelSwitched(switched([]) as never)).toBe("Model for wakes set to: anthropic:claude-haiku-4-5\n");
+    expect(shown((await daemon.run(["model", "use", "haiku", "--background"])).stdout)).toEqual(["Wakes now run on anthropic:claude-haiku-4-5", "cleared wake, dream and recap"]);
+    expect(modelSwitched(switched(["wake"]) as never)).toBe("Wakes now run on anthropic:claude-haiku-4-5\n  cleared wake\n");
+    expect(modelSwitched(switched(["wake", "dream"]) as never)).toBe("Wakes now run on anthropic:claude-haiku-4-5\n  cleared wake and dream\n");
+    expect(modelSwitched(switched([]) as never)).toBe("Wakes now run on anthropic:claude-haiku-4-5\n");
   });
 
   test("switching the character's model says what it is, and when the thread keeps its own", () => {
     const selected = { active: "anthropic:opus", qualified_name: "anthropic:opus", provider: "anthropic", model_id: "opus", changed: true };
-    expect(modelSwitched({ target: "character", ...selected })).toBe("Switched to model: anthropic:opus\n");
-    expect(modelSwitched({ target: "character", ...selected, shadowed_by_thread: "story" })).toBe("Switched to model: anthropic:opus\n  this thread (story) has its own model, so it keeps using that\n");
-    expect(modelSwitched({ target: "character", ...selected, shadowed_by_thread: null })).toBe("Switched to model: anthropic:opus\n  this thread has its own model, so it keeps using that\n");
-    expect(modelSwitched({ target: "thread", ...selected })).toBe("Switched to model: anthropic:opus\n");
-    expect(modelSwitched({ target: "current", active: null })).toBe("Switched to model: (none)\n");
+    expect(modelSwitched({ target: "character", ...selected })).toBe("Switched the chat model to anthropic:opus\n");
+    expect(modelSwitched({ target: "character", ...selected, shadowed_by_thread: "story" })).toBe("Switched the chat model to anthropic:opus\n  this thread (story) has its own model, so it keeps using that\n");
+    expect(modelSwitched({ target: "character", ...selected, shadowed_by_thread: null })).toBe("Switched the chat model to anthropic:opus\n  this thread has its own model, so it keeps using that\n");
+    expect(modelSwitched({ target: "thread", ...selected })).toBe("This thread now uses anthropic:opus\n");
+    expect(modelSwitched({ target: "current", active: null })).toBe("No chat model is set\n");
+    expect(modelSwitched({ target: "current", active: "anthropic:opus" })).toBe("The chat model is anthropic:opus\n");
   });
 
   test("a role's label names wakes and subagents as the CLI does", () => {
@@ -385,34 +385,36 @@ describe("changing the model", () => {
 
   test("favoriting and unfavoriting says what changed", async () => {
     const daemon = answering((call) => ANSWERS[call.name]);
-    expect((await daemon.run(["model", "fav", "opus"])).stdout).toBe("Favorited anthropic:opus.\n");
+    expect((await daemon.run(["model", "fav", "opus"])).stdout).toBe("Favorited anthropic:opus\n");
     const favorite = (favored: boolean, changed: boolean): string => modelFavorited({ qualified_name: "anthropic:claude-opus-4-20250514", provider: "anthropic", model_id: "x", favorite: favored, changed, favorites: [] });
-    expect([favorite(true, false), favorite(false, true), favorite(false, false)]).toEqual(["anthropic:claude-opus-4 is already a favorite.\n", "Unfavorited anthropic:claude-opus-4.\n", "anthropic:claude-opus-4 was not a favorite.\n"]);
+    expect([favorite(true, false), favorite(false, true), favorite(false, false)]).toEqual(["anthropic:claude-opus-4 is already a favorite\n", "Unfavorited anthropic:claude-opus-4\n", "anthropic:claude-opus-4 wasn't a favorite\n"]);
   });
 
   test("resetting says what the model is now, or each role's own default", async () => {
     const daemon = answering((call) => ANSWERS[call.name]);
-    expect((await daemon.run(["model", "--reset"])).stdout).toBe("Model reset to: anthropic:opus\n");
+    expect((await daemon.run(["model", "--reset"])).stdout).toBe("The chat model is back to anthropic:opus\n");
     expect(JSON.parse((await daemon.run(["model", "--reset", "--json"])).stdout)).toEqual(ANSWERS["reset_model"]);
-    expect((await daemon.run(["model", "reset"])).stdout).toBe("Model reset to: anthropic:opus\n");
-    expect(modelReset({ target: "thread", active: null, reset_to: "character" })).toBe("Model reset to: (none)\n");
+    expect((await daemon.run(["model", "reset"])).stdout).toBe("The chat model is back to anthropic:opus\n");
+    expect(modelReset({ target: "thread", active: null, reset_to: "character" })).toBe("This thread is back to the character's model\n");
     const role = { target: "role" as const, active: "anthropic:opus", role: "sub-agents", cleared: [], file: null, reset_to: "config" };
-    expect(modelReset({ ...role, source: "chat.model", roles: [{ role: "sub-agent: a", model: "anthropic:opus", source: "chat.model" }] })).toBe("Cleared the model for subagents; now anthropic:opus (chat.model)\n");
-    expect(modelReset({ ...role, source: null, roles: [] })).toBe("Cleared the model for subagents; now anthropic:opus (config default)\n");
+    expect(modelReset({ ...role, source: "chat.model", roles: [{ role: "sub-agent: a", model: "anthropic:opus", source: "chat.model" }] })).toBe("Subagents are back to anthropic:opus (chat.model)\n");
+    expect(modelReset({ ...role, source: null, roles: [] })).toBe("Subagents are back to anthropic:opus (config default)\n");
     expect(modelReset({ ...role, source: "chat.model", roles: [{ role: "a", model: "anthropic:claude-haiku-4-5-20251001", source: "subagents.a.model" }, { role: "b", model: null, source: null }] })).toBe(
-      "Cleared the model for subagents; each now uses its own default:\n  a: anthropic:claude-haiku-4-5 (subagents.a.model)\n  b: (none) (config default)\n",
+      "Subagents are back to their defaults:\n  a: anthropic:claude-haiku-4-5 (subagents.a.model)\n  b: (none) (config default)\n",
     );
-    expect(modelReset({ ...role, source: "chat.model", roles: [{ role: "a", model: "anthropic:opus", source: "other" }] })).toContain("each now uses its own default");
+    expect(modelReset({ ...role, source: "chat.model", roles: [{ role: "a", model: "anthropic:opus", source: "other" }] })).toContain("back to their defaults");
   });
 
   test("setting a model setting says its scope, value and model, and passes on a warning", async () => {
     const daemon = answering(() => setting(0.8));
-    expect(shown((await daemon.run(["model", "setting", "temperature", "0.8"])).stdout)).toEqual(["[character] temperature = 0.8 (anthropic:opus)"]);
+    expect(shown((await daemon.run(["model", "setting", "temperature", "0.8"])).stdout)).toEqual(["temperature = 0.8 for anthropic:opus, in this character"]);
     expect(JSON.parse((await daemon.run(["model", "setting", "temperature", "0.8", "--json"])).stdout)).toEqual(setting(0.8));
-    expect(settingChanged(setting(null, { background_task: "all", warning: "wakes use another model" }))).toBe("[character] temperature = (cleared)  (wakes, anthropic:opus)\nwarning: wakes use another model\n");
-    expect(settingChanged(setting("low", { background_task: "wake", model: "anthropic:claude-opus-4-20250514" }))).toBe("[character] temperature = low  (wake, anthropic:claude-opus-4)\n");
-    expect(settingChanged(setting(undefined))).toBe("[character] temperature = (cleared)  (anthropic:opus)\n");
-    expect(settingChanged(setting({ sort: "price" }))).toBe("[character] temperature = {\"sort\":\"price\"}  (anthropic:opus)\n");
+    const warned = await answering(() => setting(0.8, { warning: "wakes use another model" })).run(["model", "setting", "temperature", "0.8"]);
+    expect([warned.stdout, warned.stderr]).toEqual(["temperature = 0.8 for anthropic:opus, in this character\n", "warning: wakes use another model\n"]);
+    expect(settingChanged(setting(null, { background_task: "all", warning: "wakes use another model" }))).toBe("Cleared temperature for wakes on anthropic:opus, in this character\n");
+    expect(settingChanged(setting("low", { background_task: "wake", model: "anthropic:claude-opus-4-20250514" }))).toBe("temperature = low for wakes on anthropic:claude-opus-4, in this character\n");
+    expect(settingChanged(setting(undefined))).toBe("Cleared temperature for anthropic:opus, in this character\n");
+    expect(settingChanged(setting({ sort: "price" }))).toBe("temperature = {\"sort\":\"price\"} for anthropic:opus, in this character\n");
   });
 });
 

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import type { ExportCharacterResult } from "../protocol/operations.ts";
 import type { Connection } from "./connection.ts";
 import type { Terminal } from "./terminal.ts";
+import { bytes } from "./vocab.ts";
 
 function stat(path: string, follow: boolean): Stats | undefined {
   try {
@@ -28,7 +29,7 @@ export function status(terminal: Terminal, text: string): void {
 export function progress(terminal: Terminal, verb: string, done: number, total: number): void {
   if (!terminal.errIsTerminal) return;
   const percent = total === 0 ? 100 : Math.min(Math.floor((done * 100) / total), 100);
-  terminal.err(`\r${verb} ${String(Math.floor(done / 1_000_000))} of ${String(Math.floor(total / 1_000_000))} MB (${String(percent)}%)${done >= total ? "\n" : ""}`);
+  terminal.err(`\r\u001B[2K${verb} ${bytes(done)} of ${bytes(total)} (${String(percent)}%)${done >= total ? "\n" : ""}`);
 }
 
 export async function fetched(connection: Connection, terminal: Terminal, transfer: string, total: number, directory: string): Promise<string> {

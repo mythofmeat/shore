@@ -3,6 +3,7 @@ import type { ConfigCheckResult, ConfigReloadResult, ConfigResult, ConfigSchemaR
 import { chosenAddress } from "./address.ts";
 import { Connection } from "./connection.ts";
 import { charCount, screenOf, textLines, type Screen } from "./drawing.ts";
+import { DaemonError } from "./failure.ts";
 import { connect } from "./session.ts";
 import { flag, text, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { readActiveCharacter } from "./state.ts";
@@ -152,15 +153,15 @@ export function configSchema(screen: Screen, data: ConfigSchemaResult, filter: s
     else rows.add(entry.key, entry.type, { tone: "muted" });
   }
   const head = section(screen, "config keys", filter);
-  if (rows.empty) return `${head}${empty(screen, "matching keys")}`;
-  return `${head}${rows.drawn(screen)}\n${note(screen, "read one with `shore config get <key>` · write it with `shore config set <key> <value>`")}`;
+  if (rows.empty) return `${head}${empty(screen, "no key matches")}`;
+  return `${head}${rows.drawn(screen)}\n${note(screen, "`shore config get <key>` reads one, and `shore config set <key> <value>` changes it")}`;
 }
 
 export function configCheck(screen: Screen, data: ConfigCheckResult): string {
   const rows = new Rows();
   rows.add("config dir", data.config_dir);
   rows.add("data dir", data.data_dir);
-  const models = data.chat_models > 0 ? `${String(data.chat_models)} configured` : data.providers > 0 ? `from ${String(data.providers)} provider(s) by discovery` : "none";
+  const models = data.chat_models > 0 ? `${String(data.chat_models)} configured` : data.providers > 0 ? `discovered from ${data.providers === 1 ? "1 provider" : `${String(data.providers)} providers`}` : "none";
   rows.add("models", models);
   const found = data.warnings.length === 0 ? note(screen, "no problems found") : data.warnings.map((problem) => warning(screen, problem)).join("");
   return `${section(screen, "config check")}${rows.drawn(screen)}\n${found}`;
@@ -219,7 +220,7 @@ export function textList(screen: Screen, listing: TextListing): string {
   return [
     section(screen, "changed in an update"),
     textRows(screen, changed, "warn"),
-    note(screen, "`shore config texts --seen` marks them seen."),
+    note(screen, "`shore config texts --seen` marks them seen"),
     "\n",
     section(screen, "texts"),
     textRows(screen, listing.texts.filter((entry) => !entry.changed), "plain"),
@@ -252,7 +253,7 @@ export function configReloaded(data: ConfigReloadResult): string {
   if (data.prompts_refreshed === true) shown += `Prompt files now in use: ${changed} (the next message misses the prompt cache)\n`;
   else if (changed !== "") shown += `Edited prompt files not in use yet: ${changed} (\`shore config reload --yes\` uses them; so does the next compaction)\n`;
   const restart = data.restart_required ?? [];
-  if (restart.length > 0) shown += `Restart shore-daemon to apply startup-owned changes: ${restart.join(", ")}\n`;
+  if (restart.length > 0) shown += `Restart the daemon for these to take effect: ${restart.join(", ")}\n`;
   return shown;
 }
 
@@ -266,13 +267,13 @@ function shownConfig(invocation: Invocation, data: ConfigResult): void {
 
 async function configPath(invocation: Invocation): Promise<void> {
   const { terminal, leading } = invocation;
-  const addr = chosenAddress(leading.addr, terminal);
   const local = resolveShoreDirs(terminal.env).config;
   let connection: Connection;
   try {
-    ({ connection } = await Connection.open(addr, terminal, leading.character ?? readActiveCharacter(terminal.env)));
-  } catch {
-    terminal.err("(no daemon running — showing local config dir)\n");
+    ({ connection } = await Connection.open(chosenAddress(leading.addr, terminal), terminal, leading.character ?? readActiveCharacter(terminal.env)));
+  } catch (error) {
+    if (!(error instanceof DaemonError) || !["connect", "timeout", "unauthorized"].includes(error.kind)) throw error;
+    terminal.err(`${error.kind === "unauthorized" ? "This CLI isn't signed in to the daemon" : "No daemon answered"}; this is this machine's config folder\n`);
     terminal.out(`${local}\n`);
     return;
   }
@@ -280,14 +281,19 @@ async function configPath(invocation: Invocation): Promise<void> {
   terminal.out(`${typeof reported === "string" ? reported : local}\n`);
 }
 
-async function showConfig(invocation: Invocation): Promise<void> {
-  if (flag(invocation, "path")) return configPath(invocation);
+async function configCheckCommand(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  if (!flag(invocation, "check")) return shownConfig(invocation, await connection.operation("config", {}, terminal));
   const data = await connection.operation("config_check", {}, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(configCheck(screenOf(terminal), data));
+}
+
+async function showConfig(invocation: Invocation): Promise<void> {
+  if (flag(invocation, "path")) return configPath(invocation);
+  if (flag(invocation, "check")) return configCheckCommand(invocation);
+  const { connection } = await connect(invocation);
+  shownConfig(invocation, await connection.operation("config", {}, invocation.terminal));
 }
 
 async function readSetting(invocation: Invocation, value: string | undefined): Promise<void> {
@@ -308,7 +314,7 @@ async function refreshing(invocation: Invocation, changed: readonly string[]): P
   if (changed.length === 0) return false;
   if (flag(invocation, "yes")) return true;
   if (!terminal.inIsTerminal) {
-    terminal.err(`Prompt files were edited (${changed.join(", ")}); they aren't in use yet. Run again with --yes to use them.\n`);
+    terminal.err(`Edited prompt files aren't in use yet: ${changed.join(", ")}; add --yes to use them\n`);
     return false;
   }
   terminal.err(["These prompt files were edited since the character last used them:", ...changed.map((file) => `  ${file}`), "If it uses them now, the next message misses the prompt cache.", "Use them now? [y/N]", ""].join("\n"));
@@ -342,16 +348,17 @@ async function texts(invocation: Invocation): Promise<void> {
 }
 
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
-const TOML_HELP = "Output as TOML (suitable for pasting into a config file)";
-const ALL_OPTION: OptionSpec = { long: "all", short: "a", help: "Include keys whose value matches the built-in default (shown dimmed)" };
+const TOML_HELP = "Print TOML you can paste into config.toml";
+const ALL_OPTION: OptionSpec = { long: "all", short: "a", help: "Also show keys left at their defaults" };
 
 export const CONFIG: CommandSpec = {
   name: "config",
-  about: "Show or modify configuration",
+  about: "Show or change the configuration",
+  more: "Without a command, it shows the settings that differ from the defaults.",
   exclusive: true,
   options: [
-    { long: "path", help: "Print the config directory path" },
-    { long: "check", help: "Validate configuration and show warnings" },
+    { long: "path", help: "Superseded by `shore config path`", hidden: true },
+    { long: "check", help: "Superseded by `shore config check`", hidden: true },
     JSON_OPTION,
     { long: "toml", help: TOML_HELP, conflicts: ["json", "check"] },
     ALL_OPTION,
@@ -360,45 +367,60 @@ export const CONFIG: CommandSpec = {
   commands: [
     {
       name: "get",
-      about: "Read one setting, or a whole section, by dotted key.",
-      more: "`shore config get chat.model`\n`shore config get compaction`",
-      args: [{ name: "KEY", help: "Dotted key, e.g. triggers.enabled, daemon.web.bind_addr, mcp.beets.command", completes: "config-sections" }],
+      about: "Show one setting, or a whole section",
+      examples: ["shore config get chat.model", "shore config get compaction"],
+      args: [{ name: "KEY", help: "A dotted key, such as triggers.enabled or daemon.web.bind_addr", completes: "config-sections" }],
       options: [JSON_OPTION, { long: "toml", help: TOML_HELP, conflicts: ["json"] }, ALL_OPTION],
       run: (invocation) => readSetting(invocation, undefined),
     },
     {
       name: "set",
-      about: "Write one setting to the config file and use it now.",
-      more: "A value of the wrong type is refused. Keys under [daemon],\n[notifications] and [matrix] take effect after a daemon restart.\n\n`shore config set chat.model anthropic:claude-opus-4-5`\n`shore config set compaction.idle_after 2h`\n`shore config set tools.enabled bash,search`",
+      about: "Change one setting in config.toml and start using it",
+      more: "A value of the wrong type is refused. Keys under [daemon], [notifications] and [matrix] take effect after the daemon restarts.",
+      examples: ["shore config set chat.model anthropic:claude-opus-4-5", "shore config set compaction.idle_after 2h", "shore config set tools.enabled bash,search"],
       args: [
-        { name: "KEY", help: "Dotted key, e.g. triggers.enabled, compaction.idle_after", completes: "config-keys" },
-        { name: "VALUE", help: "New value. Lists take a comma-separated string", completes: "config-values" },
+        { name: "KEY", help: "A dotted key, such as triggers.enabled or compaction.idle_after", completes: "config-keys" },
+        { name: "VALUE", help: "The new value; a list is written with commas", completes: "config-values" },
       ],
       options: [JSON_OPTION],
       run: (invocation) => readSetting(invocation, text(invocation, "value") ?? ""),
     },
     {
       name: "keys",
-      about: "List every settable key and the type it takes. `shore config` shows the current values; this shows what `set` will accept",
-      args: [{ name: "FILTER", help: "Only keys whose name contains this substring", optional: true, completes: "config-sections" }],
+      about: "List every key `shore config set` takes, and its type",
+      args: [{ name: "FILTER", help: "Only keys with this in their name", optional: true, completes: "config-sections" }],
       options: [JSON_OPTION],
       run: listKeys,
     },
     {
+      name: "check",
+      about: "Check the configuration and show any problems",
+      options: [JSON_OPTION],
+      run: configCheckCommand,
+    },
+    {
+      name: "path",
+      about: "Print the config folder's path",
+      run: configPath,
+    },
+    {
       name: "reload",
-      about: "Reload the config files, and after asking, start using prompt files that were edited since",
-      options: [{ long: "yes", short: "y", help: "Use the edited prompt files without asking" }, JSON_OPTION],
+      about: "Read the config files again",
+      more: "If prompt files were edited since the character last used them, it asks whether to use them now; that makes the next message miss the prompt cache.",
+      options: [{ long: "yes", short: "y", help: "Use edited prompt files without asking" }, JSON_OPTION],
       run: reload,
     },
     {
       name: "tools",
-      about: "Show which tools are on, which subagent each belongs to, and config entries that name a tool that doesn't exist",
+      about: "Show which tools are on, and which subagent each belongs to",
+      more: "It also warns about config entries that name a tool that doesn't exist.",
       options: [JSON_OPTION],
       run: listTools,
     },
     {
       name: "texts",
-      about: "List every text Shore writes for a model: its name, whose wording is in use, and where it goes. With a name, show that text's wording, the values it is given, and Shore's own wording when yours replaces it. A text whose wording an update changed is marked, with the wording before, until --seen. Point a name at a file of your own under [texts] in config.toml",
+      about: "List the texts Shore writes for a model, or show one",
+      more: "The list gives each text's name, whose wording is in use, and where it goes. With a name, it shows the text's wording, the values it's given, and Shore's own wording when yours replaces it. A text whose wording an update changed is marked, with its wording before, until you run it with --seen. To use your own wording, point the text's name at a file under [texts] in config.toml.",
       args: [{ name: "NAME", help: "The text to show in full", optional: true, completes: "texts" }],
       options: [{ long: "seen", help: "Mark Shore's changed wording as seen" }, JSON_OPTION],
       run: texts,

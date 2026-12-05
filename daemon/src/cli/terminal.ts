@@ -47,13 +47,17 @@ export function printWarning(terminal: Terminal, message: string): void {
   terminal.err(`${paint(colourFor(terminal.env, terminal.errIsTerminal), "warn", "warning")}: ${message}\n`);
 }
 
-export function printServerError(terminal: Terminal, code: string, message: string): void {
-  terminal.err(`${paint(colourFor(terminal.env, terminal.errIsTerminal), "bad", "server error")} [${code}]: ${message}\n`);
+export function asClause(message: string): string {
+  return /^[A-Z][a-z]/.test(message) ? `${message.charAt(0).toLowerCase()}${message.slice(1)}` : message;
+}
+
+export function printServerError(terminal: Terminal, message: string): void {
+  printError(terminal, asClause(message));
 }
 
 export function printConfigWarning(terminal: Terminal, warning: { readonly path: string; readonly character?: string | null | undefined; readonly message: string }): void {
-  const who = warning.character === undefined || warning.character === null ? "" : ` (${warning.character})`;
-  terminal.err(`${paint(colourFor(terminal.env, terminal.errIsTerminal), "warn", "config not applied")}${who} ${warning.path}: ${warning.message}\nthe daemon is still running the last config that loaded\n`);
+  const whose = warning.character === undefined || warning.character === null ? "" : ` for ${warning.character}`;
+  printWarning(terminal, `${warning.path}${whose} wasn't applied: ${asClause(warning.message)}; the daemon keeps the last config that loaded`);
 }
 
 export function printJson(terminal: Terminal, data: unknown): void {

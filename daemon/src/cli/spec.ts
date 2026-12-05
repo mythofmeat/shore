@@ -27,14 +27,13 @@ export interface OptionSpec extends Valued {
   readonly repeats?: boolean;
   readonly hidden?: boolean;
   readonly inherited?: boolean;
-  readonly heading?: string;
+  readonly global?: boolean;
 }
 
 export interface ArgSpec extends Valued {
   readonly name: string;
   readonly help: string;
   readonly optional?: boolean;
-  readonly unless?: string;
   readonly many?: boolean;
 }
 
@@ -59,7 +58,7 @@ export interface CommandSpec {
   readonly aliases?: readonly string[];
   readonly about: string;
   readonly more?: string;
-  readonly after?: string;
+  readonly examples?: readonly string[];
   readonly options?: readonly OptionSpec[];
   readonly args?: readonly ArgSpec[];
   readonly commands?: readonly CommandSpec[];
@@ -114,8 +113,10 @@ export function leafOf(path: Path): CommandSpec {
 }
 
 export function optionsIn(path: Path): OptionSpec[] {
+  const [root, ...below] = path;
   const inherited = path.slice(0, -1).flatMap((command) => (command.options ?? []).filter((option) => option.inherited === true));
-  return [...(leafOf(path).options ?? []), ...inherited, HELP_OPTION];
+  const global = below.length === 0 ? [] : (root.options ?? []).filter((option) => option.global === true);
+  return [...(leafOf(path).options ?? []), ...inherited, ...global, HELP_OPTION];
 }
 
 export const U32_MAX = 4_294_967_295;

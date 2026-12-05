@@ -30,7 +30,7 @@ describe("colour", () => {
     const plain = captured({});
     printError(plain, "it broke");
     printWarning(plain, "careful");
-    printServerError(plain, "not_found", "no such thing");
+    printServerError(plain, "No such thing");
     printConfigWarning(plain, { path: "shore.toml", message: "bad key" });
     printConfigWarning(plain, { path: "prompt.md", character: "ada", message: "too long" });
     printConfigWarning(plain, { path: "x.toml", character: null, message: "odd" });
@@ -38,21 +38,18 @@ describe("colour", () => {
     expect(plain.stderr).toBe([
       "error: it broke",
       "warning: careful",
-      "server error [not_found]: no such thing",
-      "config not applied shore.toml: bad key",
-      "the daemon is still running the last config that loaded",
-      "config not applied (ada) prompt.md: too long",
-      "the daemon is still running the last config that loaded",
-      "config not applied x.toml: odd",
-      "the daemon is still running the last config that loaded",
+      "error: no such thing",
+      "warning: shore.toml wasn't applied: bad key; the daemon keeps the last config that loaded",
+      "warning: prompt.md for ada wasn't applied: too long; the daemon keeps the last config that loaded",
+      "warning: x.toml wasn't applied: odd; the daemon keeps the last config that loaded",
       "",
     ].join("\n"));
     const coloured = captured({}, { errTerminal: true });
     printError(coloured, "it broke");
     printWarning(coloured, "careful");
-    printServerError(coloured, "x", "y");
+    printServerError(coloured, "y");
     printConfigWarning(coloured, { path: "p", message: "m" });
-    expect(coloured.stderr).toBe(`${ESC}[38;5;9merror${ESC}[0m: it broke\n${ESC}[38;5;11mwarning${ESC}[0m: careful\n${ESC}[38;5;9mserver error${ESC}[0m [x]: y\n${ESC}[38;5;11mconfig not applied${ESC}[0m p: m\nthe daemon is still running the last config that loaded\n`);
+    expect(coloured.stderr).toBe(`${ESC}[38;5;9merror${ESC}[0m: it broke\n${ESC}[38;5;11mwarning${ESC}[0m: careful\n${ESC}[38;5;9merror${ESC}[0m: y\n${ESC}[38;5;11mwarning${ESC}[0m: p wasn't applied: m; the daemon keeps the last config that loaded\n`);
   });
 });
 

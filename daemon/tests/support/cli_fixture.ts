@@ -4,8 +4,8 @@ export const FIXTURE: CommandSpec = {
   name: "shore",
   about: "A fixture",
   options: [
-    { long: "character", short: "c", value: "CHARACTER", help: "Who to talk to", env: "SHORE_CHARACTER", heading: "Leading" },
-    { long: "addr", value: "ADDR", help: "Where", env: "SHORE_ADDR", heading: "Leading" },
+    { long: "character", short: "c", value: "CHARACTER", help: "Who to talk to", env: "SHORE_CHARACTER", global: true },
+    { long: "addr", value: "ADDR", help: "Where", env: "SHORE_ADDR", global: true },
     { long: "version", short: "V", help: "Version" },
   ],
   commands: [

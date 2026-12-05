@@ -54,7 +54,7 @@ export function fixed(value: number, digits: number): string {
 }
 
 export function section(screen: Screen, title: string, qualifier?: string): string {
-  const label = qualifier === undefined ? `${RULE}${RULE} ${title} ` : `${RULE}${RULE} ${title} · ${qualifier} `;
+  const label = qualifier === undefined || qualifier === "" ? `${RULE}${RULE} ${title} ` : `${RULE}${RULE} ${title} · ${qualifier} `;
   return `${tinted(screen, "heading", label + RULE.repeat(Math.max(screen.width - charCount(label), MIN_RULE)))}\n`;
 }
 
@@ -223,6 +223,12 @@ export function count(value: number): string {
   if (value < 1_000) return String(value);
   if (value < 1_000_000) return `${fixed(value / 1_000, 1)}K`;
   return `${fixed(value / 1_000_000, 1)}M`;
+}
+
+export function bytes(value: number): string {
+  if (value < 1_024) return `${String(value)} B`;
+  if (value < 1_048_576) return `${fixed(value / 1_024, 1)} KB`;
+  return `${fixed(value / 1_048_576, 1)} MB`;
 }
 
 export function money(value: number): string {

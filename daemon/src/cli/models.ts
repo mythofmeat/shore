@@ -3,7 +3,7 @@ import type { BackgroundModelTarget, ModelFavorite, ModelInfoResult, ModelListin
 import { abbreviateModel, screenOf, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
 import { flag, optional, text, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
-import { printJson } from "./terminal.ts";
+import { printJson, printWarning } from "./terminal.ts";
 import { count, empty, hidden, note, Rows, section, Table } from "./vocab.ts";
 
 type Target = Pick<OperationInput<"reset_model">, "background_task" | "subagent">;
@@ -16,6 +16,10 @@ export function roleLabel(role: string): string {
   if (role === "background") return "wakes";
   if (role === "sub-agents") return "subagents";
   return role.startsWith("sub-agent: ") ? `subagent ${role.slice("sub-agent: ".length)}` : role;
+}
+
+function plural(label: string): boolean {
+  return label === "wakes" || label === "subagents";
 }
 
 function joinNames(names: readonly string[]): string {
@@ -61,9 +65,9 @@ export function modelList(screen: Screen, data: ModelListing): string {
   const rest = models.filter((model) => !model.favorite);
   let out = roles(screen, data);
   if (favorites.length > 0) out += `${section(screen, "favorites")}${modelRows(screen, favorites, active)}${data.favorites_only ? "" : "\n"}`;
-  if (data.favorites_only) return favorites.length > 0 ? out : `${out}${section(screen, "favorites")}${empty(screen, "none yet · shore model fav <name>")}`;
+  if (data.favorites_only) return favorites.length > 0 ? out : `${out}${section(screen, "favorites")}${empty(screen, "none yet; `shore model fav <name>` adds one")}`;
   out += section(screen, "models");
-  out += rest.length > 0 ? modelRows(screen, rest, active) : empty(screen, favorites.length === 0 ? "no models available" : "nothing outside favorites");
+  out += rest.length > 0 ? modelRows(screen, rest, active) : empty(screen, favorites.length === 0 ? "none yet; `shore provider add` adds a provider" : "nothing outside favorites");
   return !data.include_hidden && data.hidden_count > 0 ? `${out}\n${hidden(screen, data.hidden_count, "--all")}` : out;
 }
 
@@ -83,7 +87,7 @@ function overviewRole(screen: Screen, role: ModelOverviewRole): string {
   head.add(roleLabel(role.role), abbreviateModel(role.model ?? ""), { mark: tuned ? "active" : "off", tone: tuned ? "plain" : "muted" });
   const rows = new Rows(1);
   if ((role.source ?? "") !== "") rows.add("from", role.source ?? "");
-  rows.add("target", `shore model setting ${role.flag}`, { tone: "muted" });
+  rows.add("change with", `shore model setting ${role.flag}`, { tone: "muted" });
   if (role.error !== null) rows.add("unresolved", role.error, { tone: "bad" });
   const saved = new Rows(2);
   for (const setting of role.settings) saved.add(setting.key, scalar(setting.value), { note: setting.scope });
@@ -93,8 +97,9 @@ function overviewRole(screen: Screen, role: ModelOverviewRole): string {
 function settingsOverview(screen: Screen, data: ModelSettingsOverview): string {
   const heading = section(screen, "model settings", data.character ?? undefined);
   if (data.roles.length === 0) return `${heading}${empty(screen, "nothing resolves to a model yet")}`;
-  const inherited = data.inherited_count > 0 ? note(screen, `${String(data.inherited_count)} more role(s) inherit and are tuned by nothing, not shown`) : "";
-  return `${heading}${data.roles.map((role) => overviewRole(screen, role)).join("\n")}\n${inherited}${note(screen, "add a target flag to see or set just one of these")}`;
+  const others = data.inherited_count;
+  const inherited = others > 0 ? note(screen, others === 1 ? "1 more role has no settings of its own" : `${String(others)} more roles have no settings of their own`) : "";
+  return `${heading}${data.roles.map((role) => overviewRole(screen, role)).join("\n")}${inherited === "" ? "" : `\n${inherited}`}`;
 }
 
 function sourceOf(key: string, data: ModelSettingsDetail): string {
@@ -119,42 +124,50 @@ function settingsDetail(screen: Screen, data: ModelSettingsDetail): string {
     const why = data.key === undefined ? "nothing set; every value is the built-in default" : honored(data.key) ? "not set; this one is the built-in default" : "set, but this model's sdk ignores it";
     return `${heading}${empty(screen, why)}`;
   }
-  const unshown = ignored > 0 ? note(screen, `${String(ignored)} saved setting(s) this model's sdk ignores, not shown`) : "";
-  return `${heading}${table.drawn(screen)}\n${note(screen, "from: character beats global beats default")}${unshown}`;
+  const unshown = ignored > 0 ? note(screen, `${ignored === 1 ? "1 saved setting isn't" : `${String(ignored)} saved settings aren't`} shown: this model's sdk ignores ${ignored === 1 ? "it" : "them"}`) : "";
+  return `${heading}${table.drawn(screen)}\n${note(screen, "a character's setting wins over a global one, and a global one over the default")}${unshown}`;
 }
 
 export function modelSettings(screen: Screen, data: ModelSettingsResult): string {
   return "roles" in data ? settingsOverview(screen, data) : settingsDetail(screen, data);
 }
 
+function capitalized(words: string): string {
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
 export function modelSwitched(data: ModelSwitchResult): string {
   const model = abbreviateModel(data.active ?? "(none)");
-  if (data.target === "role") return `Model for ${roleLabel(data.role)} set to: ${model}\n${data.cleared.length > 0 ? `  cleared ${joinNames(data.cleared)}\n` : ""}`;
+  if (data.target === "current") return data.active === null ? "No chat model is set\n" : `The chat model is ${model}\n`;
+  if (data.target === "role") return `${capitalized(roleLabel(data.role))} now ${plural(roleLabel(data.role)) ? "run" : "runs"} on ${model}\n${data.cleared.length > 0 ? `  cleared ${joinNames(data.cleared)}\n` : ""}`;
   const shadowed = data.target === "character" ? data.shadowed_by_thread : undefined;
   const thread = shadowed === undefined ? "" : `  this thread${shadowed === null ? "" : ` (${shadowed})`} has its own model, so it keeps using that\n`;
-  return `Switched to model: ${model}\n${thread}`;
+  if (data.target === "thread") return `This thread now uses ${model}\n`;
+  return `Switched the chat model to ${model}\n${thread}`;
 }
 
 export function modelFavorited(data: ModelFavorite): string {
   const name = abbreviateModel(data.qualified_name);
-  if (data.favorite) return data.changed ? `Favorited ${name}.\n` : `${name} is already a favorite.\n`;
-  return data.changed ? `Unfavorited ${name}.\n` : `${name} was not a favorite.\n`;
+  if (data.favorite) return data.changed ? `Favorited ${name}\n` : `${name} is already a favorite\n`;
+  return data.changed ? `Unfavorited ${name}\n` : `${name} wasn't a favorite\n`;
 }
 
 export function modelReset(data: ModelResetResult): string {
   const model = abbreviateModel(data.active ?? "(none)");
-  if (data.target !== "role") return `Model reset to: ${model}\n`;
-  const role = roleLabel(data.role);
-  if (data.roles.every((each) => each.model === data.active && each.source === data.source)) return `Cleared the model for ${role}; now ${model} (${data.source ?? "config default"})\n`;
-  const each = data.roles.map((one) => `  ${one.role}: ${abbreviateModel(one.model ?? "(none)")} (${one.source ?? "config default"})\n`);
-  return `Cleared the model for ${role}; each now uses its own default:\n${each.join("")}`;
+  if (data.target === "thread") return `This thread is back to the character's model${data.active === null ? "" : `, ${model}`}\n`;
+  if (data.target === "character") return `The chat model is back to ${model}\n`;
+  const label = roleLabel(data.role);
+  const role = `${capitalized(label)} ${plural(label) ? "are" : "is"}`;
+  if (data.roles.every((each) => each.model === data.active && each.source === data.source)) return `${role} back to ${model} (${data.source ?? "config default"})\n`;
+  const each = data.roles.map((one) => `  ${roleLabel(one.role)}: ${abbreviateModel(one.model ?? "(none)")} (${one.source ?? "config default"})\n`);
+  return `${role} back to their defaults:\n${each.join("")}`;
 }
 
 export function settingChanged(data: ModelSettingChanged): string {
-  const value = data.value === null || data.value === undefined ? "(cleared)" : typeof data.value === "string" ? data.value : JSON.stringify(data.value);
   const model = abbreviateModel(data.model);
-  const task = data.background_task === undefined ? "" : `${roleLabel(data.background_task === "all" ? "background" : data.background_task)}, `;
-  return `[${data.scope}] ${data.key} = ${value}  (${task}${model})\n${data.warning === undefined ? "" : `warning: ${data.warning}\n`}`;
+  const where = `${data.background_task === undefined ? model : `wakes on ${model}`}, in ${data.scope === "global" ? "every character" : "this character"}`;
+  if (data.value === null || data.value === undefined) return `Cleared ${data.key} for ${where}\n`;
+  return `${data.key} = ${typeof data.value === "string" ? data.value : JSON.stringify(data.value)} for ${where}\n`;
 }
 
 function target(invocation: Invocation): Target & { readonly bare: boolean } {
@@ -215,7 +228,9 @@ async function use(invocation: Invocation): Promise<void> {
   if (thread !== undefined) return pinned(invocation, thread, name);
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  terminal.out(modelSwitched(await connection.operation("switch_model", { name, ...optional("background_task", chosen.background_task), ...optional("subagent", chosen.subagent) }, terminal)));
+  const data = await connection.operation("switch_model", { name, ...optional("background_task", chosen.background_task), ...optional("subagent", chosen.subagent) }, terminal);
+  if (flag(invocation, "json")) printJson(terminal, data);
+  else terminal.out(modelSwitched(data));
 }
 
 async function info(invocation: Invocation): Promise<void> {
@@ -223,7 +238,8 @@ async function info(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
   const data = await connection.operation("model_info", { name: text(invocation, "name") ?? "", ...optional("background_task", chosen.background_task), ...optional("subagent", chosen.subagent) }, terminal);
-  terminal.out(modelInfo(screenOf(terminal), data));
+  if (flag(invocation, "json")) printJson(terminal, data);
+  else terminal.out(modelInfo(screenOf(terminal), data));
 }
 
 async function threadEffort(invocation: Invocation, name: string, effort: string | undefined): Promise<void> {
@@ -252,6 +268,7 @@ async function changeSetting(invocation: Invocation): Promise<void> {
     const changed = await connection.operation("set_model_setting", { ...aimed, key, value: clearing ? null : value?.trim(), scope: flag(invocation, "global") ? "global" : "character" }, terminal);
     if (json) printJson(terminal, changed);
     else terminal.out(settingChanged(changed));
+    if (!json && changed.warning !== undefined) printWarning(terminal, changed.warning);
     return;
   }
   const overview = key === undefined && chosen.bare && model === undefined;
@@ -263,7 +280,9 @@ async function changeSetting(invocation: Invocation): Promise<void> {
 async function favorite(invocation: Invocation, favored: boolean): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  terminal.out(modelFavorited(await connection.operation("favorite_model", { name: text(invocation, "name") ?? "", favorite: favored }, terminal)));
+  const data = await connection.operation("favorite_model", { name: text(invocation, "name") ?? "", favorite: favored }, terminal);
+  if (flag(invocation, "json")) printJson(terminal, data);
+  else terminal.out(modelFavorited(data));
 }
 
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
@@ -271,16 +290,16 @@ const TARGET: readonly OptionSpec[] = [
   { long: "chat", help: "The chat model (the default)" },
   { long: "wake", help: "The model wakes run on", conflicts: ["chat", "background"] },
   { long: "background", value: "BACKGROUND", missing: "all", choices: ["all", "wake"], hidden: true, help: "The old spelling of --wake", conflicts: ["chat"] },
-  { long: "subagent", value: "SUBAGENT", missing: "all", help: "Subagents: bare means all of them, `--subagent=<name>` one", conflicts: ["chat", "wake", "background"], completes: "subagents" },
+  { long: "subagent", value: "SUBAGENT", missing: "all", help: "Subagents: all of them, or one with --subagent=<name>", conflicts: ["chat", "wake", "background"], completes: "subagents" },
 ];
-const MODEL_NAME: ArgSpec = { name: "NAME", help: "Model name or provider:model_id", completes: "models" };
+const MODEL_NAME: ArgSpec = { name: "NAME", help: "The model's name, or provider:model_id", completes: "models" };
 
 export const MODEL: CommandSpec = {
   name: "model",
   about: "List models, switch the one in use, or change its settings",
   options: [
-    { long: "all", help: "Include hidden discovered models in the list" },
-    { long: "favorites", short: "f", help: "List only favorited models", conflicts: ["all"] },
+    { long: "all", help: "Also list the models discovery.ignore hides" },
+    { long: "favorites", short: "f", help: "List only favorites", conflicts: ["all"] },
     JSON_OPTION,
     { long: "info", help: "Superseded by `shore model info`", hidden: true },
     { long: "reset", help: "Superseded by `shore model reset`", hidden: true },
@@ -290,30 +309,33 @@ export const MODEL: CommandSpec = {
     {
       name: "use",
       about: "Switch the model something runs on",
-      more: "Bare, it sets the character's chat model, which threads without a model\nof their own use. With --thread (or SHORE_THREAD) it gives just that\nthread its own model. --wake and --subagent set the model those run on,\nin the config file, for every character.\n\n  shore model use opus\n  shore model use openrouter:glm-5 --wake",
+      more: "Without a flag, it sets the character's chat model, which every thread without a model of its own uses. With -t it gives only that thread its own model. --wake and --subagent set what those run on, in the config file, for every character.",
+      examples: ["shore model use opus", "shore model use openrouter:glm-5 --wake", "shore -t side model use sonnet"],
       args: [MODEL_NAME],
-      options: TARGET,
+      options: [...TARGET, JSON_OPTION],
       run: use,
     },
     {
       name: "info",
-      about: "Describe a model: its provider, SDK, limits, and where the choice comes from",
-      more: "Bare, the chat model in use. With --wake or --subagent, the model that\nruns those.\n\n  shore model info --wake",
-      args: [{ name: "NAME", help: "Model to describe; omit for the one in use", optional: true, completes: "models" }],
-      options: TARGET,
+      about: "Describe a model: its provider, SDK and limits",
+      more: "Without a name, it describes the chat model in use, or with --wake or --subagent, the model those run on.",
+      examples: ["shore model info", "shore model info --wake"],
+      args: [{ name: "NAME", help: "The model to describe", optional: true, completes: "models" }],
+      options: [...TARGET, JSON_OPTION],
       run: info,
     },
     {
       name: "setting",
-      about: "Show or change a model's saved settings, such as temperature",
-      more: "Bare, it lists every role with settings of its own. With a key and a\nvalue it saves that setting; --reset with a key clears it. --wake and\n--subagent change only those, not chat. With --thread (or SHORE_THREAD),\nreasoning_effort is saved for just that thread, and --reset clears it.\n\n  shore model setting temperature 0.8\n  shore model setting reasoning_effort low --wake\n\nKeys: temperature, top_p, reasoning_effort, reasoning_budget_tokens,\nmax_output_tokens, cache_ttl, cache_keepalive (time between cache\npings, or off), cache_keepalive_pings, sdk, reasoning_replay,\nmax_tool_rounds and supports_images, and for their providers\nopenrouter_routing, gemini_thinking_mode and zai_clear_reasoning.",
+      about: "Show or change a model's settings, such as temperature",
+      more: "Without a key, it lists each role that has settings of its own. With a key and a value it saves that setting, and --reset with a key clears it. --wake and --subagent change only those. With -t, reasoning_effort is saved for that thread alone.\n\nKeys: temperature, top_p, reasoning_effort, reasoning_budget_tokens, max_output_tokens, cache_ttl, cache_keepalive (the time between cache pings, or off), cache_keepalive_pings, sdk, reasoning_replay, max_tool_rounds and supports_images, and for their providers openrouter_routing, gemini_thinking_mode and zai_clear_reasoning.",
+      examples: ["shore model setting temperature 0.8", "shore model setting reasoning_effort low --wake", "shore model setting temperature --reset"],
       args: [
-        { name: "KEY", help: "Setting key (temperature, top_p, reasoning_effort, sdk, ...)", optional: true, completes: "setting-keys" },
-        { name: "VALUE", help: "Value to save; true/false for booleans, off/none to stop reasoning", optional: true, completes: "setting-values" },
+        { name: "KEY", help: "The setting, such as temperature or reasoning_effort", optional: true, completes: "setting-keys" },
+        { name: "VALUE", help: "The value to save: true or false for switches, off or none to stop reasoning", optional: true, completes: "setting-values" },
       ],
       options: [
         { long: "global", help: "Save it for every character, not just this one" },
-        { long: "reset", help: "Clear the saved value for the named key" },
+        { long: "reset", help: "Clear the saved value for KEY" },
         ...TARGET,
         { long: "model", value: "MODEL", help: "Tune a named model without switching to it", conflicts: ["chat", "wake", "background", "subagent"], completes: "models" },
         JSON_OPTION,
@@ -322,22 +344,24 @@ export const MODEL: CommandSpec = {
     },
     {
       name: "fav",
-      about: "Mark a model as a favorite, for every character, so it sorts to the top of every list",
-      more: "A favorite stays listed even when discovery.ignore would hide it.",
+      about: "Mark a model as a favorite, so it sorts first in every list",
+      more: "Favorites are shared by every character. A favorite stays listed even when discovery.ignore would hide it.",
       args: [MODEL_NAME],
+      options: [JSON_OPTION],
       run: (invocation) => favorite(invocation, true),
     },
     {
       name: "unfav",
-      about: "Drop a model's favorite mark",
+      about: "Stop a model being a favorite",
       args: [{ ...MODEL_NAME, completes: "favorite-models" }],
+      options: [JSON_OPTION],
       run: (invocation) => favorite(invocation, false),
     },
     {
       name: "reset",
-      about: "Drop a model choice, so it goes back to the one it would otherwise use",
-      more: "Bare, it clears the character's chat model, so chat.model or the first configured model is used. With --thread (or SHORE_THREAD) it clears that thread's own model, so the thread uses the character's. --wake clears the model wakes run on, and bare --subagent every subagent's.",
-      options: TARGET,
+      about: "Go back to the model something would use if you hadn't chosen one",
+      more: "Without a flag, it clears the character's chat model, so chat.model in the config, or else the first model there is, is used. With -t it clears that thread's own model, so the thread uses the character's. --wake clears the model wakes run on, and --subagent every subagent's.",
+      options: [...TARGET, JSON_OPTION],
       run: (invocation) => reset(invocation, target(invocation)),
     },
   ],

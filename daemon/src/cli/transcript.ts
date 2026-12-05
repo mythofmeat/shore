@@ -45,6 +45,17 @@ export function formatTime(date: Date, previousDay: string | undefined): string 
   return `${monthDay(date, two(date.getDate()))} ${DOT} ${clock(date)}`;
 }
 
+function dated(date: Date, now: Date): string {
+  const day = monthDay(date, String(date.getDate()));
+  return date.getFullYear() === now.getFullYear() ? day : `${day} ${String(date.getFullYear())}`;
+}
+
+export function span(first: Date, last: Date, now: Date): string {
+  const start = `${dated(first, now)} ${clock(first)}`;
+  if (dayOf(first) === dayOf(last)) return clock(first) === clock(last) ? start : `${start} – ${clock(last)}`;
+  return `${start} – ${dated(last, now)} ${clock(last)}`;
+}
+
 export function turns(count: number): string {
   return count === 1 ? "1 turn" : `${String(count)} turns`;
 }
@@ -246,6 +257,6 @@ export function followedMessage(screen: Screen, env: Env, message: Pick<NewMessa
   return `${speakerLine(screen, message.role, name, at === undefined ? "" : clock(at))}${message.content}\n\n${pictures(env, message.images ?? [])}`;
 }
 
-export function followedReplyStart(screen: Screen, name: string, now: Date): string {
-  return speakerLine(screen, "assistant", name, clock(now));
+export function followedReplyStart(screen: Screen, name: string, now: Date, regenerated = false): string {
+  return speakerLine(screen, "assistant", name, regenerated ? `${clock(now)} ${DOT} new response` : clock(now));
 }

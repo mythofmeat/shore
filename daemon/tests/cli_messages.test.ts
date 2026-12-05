@@ -51,7 +51,7 @@ describe("changing messages", () => {
       expect([ran.code, ran.stderr]).toEqual([1, `error: ${emptyEditRefusal("-2")}\n`]);
       expect(daemon.calls).toEqual([]);
     }
-    expect(emptyEditRefusal("-2")).toBe("`msg edit -2` with empty replacement text would erase the message. Give it content, or run `shore msg delete -2` if removing it is what you meant.");
+    expect(emptyEditRefusal("-2")).toBe("an empty message can't replace -2; to remove it, run `shore msg delete -2`");
   });
 
   test("deleting messages names the one or counts the many", async () => {
@@ -70,7 +70,7 @@ describe("changing messages", () => {
 
   test("a system instruction says it was injected", async () => {
     const { shown, sent } = await asked({ injected: true }, ["msg", "send", "--system", "be", "brief"]);
-    expect(shown).toEqual(["System instruction injected."]);
+    expect(shown).toEqual(["Added a system instruction"]);
     expect(sent).toEqual([["inject_system", { text: "be brief" }]]);
   });
 
@@ -86,7 +86,7 @@ describe("changing messages", () => {
     const daemon = standIn(() => []);
     running.push(daemon);
     const ran = await daemon.run(["msg", "send", "look", "-i", path]);
-    expect(ran.stderr).toContain("disconnected from server");
+    expect(ran.stderr).toContain("lost the connection to the daemon");
     expect(daemon.calls.map(({ body }) => body)).toEqual([{ text: "look", stream: true, images: [path], image_data: [{ filename: "sea.png", data: "cG5nLWJ5dGVz" }] }]);
     const missing = await daemon.run(["msg", "send", "-i", join(folder, "gone.png")]);
     expect(missing.code).toBe(1);
@@ -119,11 +119,11 @@ function alternative(position: number, active: boolean, content: string): Record
 describe("alternates", () => {
   test("choosing one says which and previews its first line", async () => {
     const chosen = await asked(selected("\n   \n  The lamp is lit.  \nMore."), ["msg", "alt", "2"]);
-    expect(chosen.shown).toEqual(["Selected alternate 2/3 for last", "The lamp is lit."]);
+    expect(chosen.shown).toEqual(["Showing response 2 of 3 to the latest reply", "The lamp is lit."]);
     expect(chosen.sent).toEqual([["alt", { position: 2 }]]);
     expect((await asked(selected("word ".repeat(40)), ["msg", "alt", "2"])).shown[1]).toBe(`${Array.from({ length: 32 }, () => "word").join(" ")} …`);
     expect((await asked(selected("é".repeat(160)), ["msg", "alt", "2"])).shown[1]).toBe("é".repeat(160));
-    expect((await asked(selected(" \n "), ["msg", "alt", "2"])).shown).toEqual(["Selected alternate 2/3 for last"]);
+    expect((await asked(selected(" \n "), ["msg", "alt", "2"])).shown).toEqual(["Showing response 2 of 3 to the latest reply"]);
   });
 
   test("a direction or a reference is sent as given", async () => {
@@ -138,14 +138,14 @@ describe("alternates", () => {
   test("are listed with the chosen one marked and long ones cut short", async () => {
     const long = "word ".repeat(200);
     const { shown, sent, stdout } = await asked({ ref: "m_42", alt_index: 0, position: 1, alt_count: 2, alternatives: [alternative(1, true, "The lamp\n  is lit."), alternative(2, false, long)] }, ["msg", "alt"]);
-    expect(shown[0]).toStartWith("── Alternates (last) ─");
+    expect(shown[0]).toStartWith("── responses · the latest reply ─");
     expect(shown[1]).toBe("* 1/2 The lamp is lit.");
     expect(shown[2]).toStartWith("2/2 word word word");
     expect(stdout.split("\n")[2]).toBe(`    2/2  ${"word ".repeat(12)}word...`);
-    expect(shown.slice(3)).toEqual([""]);
+    expect(shown.slice(3)).toEqual([]);
     expect(sent).toEqual([["list_alternatives", {}]]);
     const none = await asked({ ref: "m_42", alt_index: null, position: null, alt_count: 0, alternatives: [] }, ["msg", "alt"]);
-    expect(none.shown).toEqual(["No alternate responses for last."]);
+    expect(none.shown).toEqual(["No responses to the latest reply"]);
   });
 
   test("a short one fits whole, and a wide terminal gives the previews more room", async () => {
@@ -178,24 +178,24 @@ function changed(marks: unknown[]): Record<string, unknown> {
 describe("marks", () => {
   test("liking words sends them with the reason and prints the attempt's marks", async () => {
     const { stdout, sent } = await asked(changed([{ kind: "like", phrase: "the sea", reason: "vivid", tags: ["too long"], at: "now" }]), ["msg", "like", "-1", "--attempt", "2", "--phrase", "the sea", "--reason", "vivid", "--tag", "too long"]);
-    expect(stdout).toBe("Attempt 2 of m_1: liked \"the sea\": too long; vivid.\n");
+    expect(stdout).toBe("Response 2 of m_1: liked \"the sea\": too long; vivid\n");
     expect(sent).toEqual([["mark", { ref: "-1", position: 2, kind: "like", phrase: "the sea", reason: "vivid", tags: ["too long"] }]]);
   });
 
   test("a dislike, an unmark and the listing print what the daemon holds or its raw answer", async () => {
     const disliked = await asked(changed([]), ["msg", "dislike"]);
-    expect(disliked.stdout).toBe("Attempt 2 of m_1 has no marks now.\n");
+    expect(disliked.stdout).toBe("Response 2 of m_1 has no marks now\n");
     expect(disliked.sent).toEqual([["mark", { kind: "dislike" }]]);
     const raw = await asked(changed([]), ["msg", "unmark", "m_1", "--phrase", "the sea", "--json"]);
     expect(JSON.parse(raw.stdout)).toEqual(changed([]));
     expect(raw.sent).toEqual([["unmark", { ref: "m_1", phrase: "the sea" }]]);
     const unmarked = await asked(changed([]), ["msg", "unmark"]);
-    expect([unmarked.stdout, unmarked.sent]).toEqual(["Attempt 2 of m_1 has no marks now.\n", [["unmark", {}]]]);
+    expect([unmarked.stdout, unmarked.sent]).toEqual(["Response 2 of m_1 has no marks now\n", [["unmark", {}]]]);
     const liked = await asked(changed([]), ["msg", "like", "--json"]);
     expect(liked.stdout).toBe(`${JSON.stringify(changed([]), null, 2)}\n`);
     const listing = { like_tags: [], dislike_tags: ["too long"], replies: [{ ref: "m_1", attempts: [{ position: 1, shown: true, attempt: "at_1", asked: "with_reason", marks: [] }] }] };
     const listed = await asked(listing, ["msg", "marks", "last"]);
-    expect(listed.stdout).toBe("m_1\n  1. shown, with a reason: no marks\nNo like tags are set in marks.like_tags.\nTags for a dislike: too long.\n");
+    expect(listed.stdout).toBe("reply m_1\n  response 1 (shown, another take, with a reason): no marks\nNo like tags; set them in marks.like_tags\nDislike tags: too long\n");
     expect(listed.sent).toEqual([["marks", { refs: ["last"] }]]);
   });
 
@@ -212,19 +212,19 @@ describe("marks", () => {
     };
     expect((await asked(listing, ["msg", "marks", "--json"])).stdout).toBe(`${JSON.stringify(listing, null, 2)}\n`);
     expect((await asked(listing, ["msg", "marks", "m_1", "-2"])).stdout).toBe([
-      "m_1",
-      "  1.:",
-      "     disliked",
-      "     liked \"the sea\": warm; vivid",
-      "  2. first: no marks",
-      "  3. shown, reroll: no marks",
-      "  4. another take: no marks",
-      "m_2",
-      "Tags for a like: warm.",
-      "No dislike tags are set in marks.dislike_tags.",
+      "reply m_1",
+      "  response 1:",
+      "    disliked",
+      "    liked \"the sea\": warm; vivid",
+      "  response 2 (first): no marks",
+      "  response 3 (shown, regenerated): no marks",
+      "  response 4 (another take): no marks",
+      "reply m_2",
+      "Like tags: warm",
+      "No dislike tags; set them in marks.dislike_tags",
       "",
     ].join("\n"));
-    expect((await asked(changed([mark("like", null, "kind", []), mark("dislike", "x", null, [])]), ["msg", "like", "-a", "2", "-p", "x"])).stdout).toBe("Attempt 2 of m_1: liked: kind; disliked \"x\".\n");
+    expect((await asked(changed([mark("like", null, "kind", []), mark("dislike", "x", null, [])]), ["msg", "like", "-a", "2", "-p", "x"])).stdout).toBe("Response 2 of m_1: liked: kind; disliked \"x\"\n");
   });
 });
 
@@ -241,7 +241,7 @@ describe("editing in a terminal", () => {
   test("saving it unchanged leaves the message alone", async () => {
     const daemon = answering(() => message);
     const ran = await daemon.run(["msg", "edit", "-1"], { inTerminal: true }, { VISUAL: "true" });
-    expect([ran.code, ran.stdout]).toEqual([0, "nothing to change, -1 left alone\n"]);
+    expect([ran.code, ran.stdout]).toEqual([0, "Left -1 as it was\n"]);
     expect(daemon.calls.map(({ name }) => name)).toEqual(["get"]);
   });
 

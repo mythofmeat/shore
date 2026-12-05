@@ -1,12 +1,12 @@
 import type { OperationInput, OperationName } from "../operations/types.ts";
 import type { CredentialStanding, CredentialStatus, CredentialTested, CredentialWindow, ProviderChanged, ProviderListing, ProviderModelListing, ProviderPresetListing, ProviderRefreshed, ProviderRemoved, ProvidersRefreshed, ProviderStatus, SignInStarted } from "../protocol/operations.ts";
 import { required } from "../util/required.ts";
-import { charCount, screenOf, sectionHeader, type Screen } from "./drawing.ts";
+import { charCount, screenOf, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
 import { flag, list, optional, text, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { printJson, type Terminal } from "./terminal.ts";
 import { parseTimestamp } from "./transcript.ts";
-import { count, empty, fixed, hidden, Meter, note, Rows, section, Table, tinted, type Tint } from "./vocab.ts";
+import { count, empty, fixed, hidden, Meter, note, Rows, section, Table, type Tint } from "./vocab.ts";
 
 const DOT = " · ";
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -140,7 +140,7 @@ export function providerDetail(screen: Screen, provider: ProviderStatus): string
 }
 
 export function providerChanged(screen: Screen, data: ProviderChanged): string {
-  return `${note(screen, data.message)}\n${providerDetail(screen, data.provider)}`;
+  return `${data.message}\n\n${providerDetail(screen, data.provider)}`;
 }
 
 export function providerPresets(screen: Screen, data: ProviderPresetListing): string {
@@ -149,7 +149,7 @@ export function providerPresets(screen: Screen, data: ProviderPresetListing): st
     const auth = preset.credential_kind === "login" ? "Claude login" : `key in $${preset.api_key_env ?? ""}`;
     rows.add(preset.name, `${preset.sdk}${DOT}${auth}`, { mark: preset.configured ? "on" : "none", note: preset.configured ? "added" : "", tone: preset.configured ? "muted" : "plain" });
   }
-  return `${section(screen, "known providers")}${rows.drawn(screen)}\n${note(screen, "Add one with `shore provider add <name>`, or your own with `shore provider add <name> --sdk openai --base-url <url>`.")}`;
+  return `${section(screen, "known providers")}${rows.drawn(screen)}\n${note(screen, "Add one with `shore provider add <name>`, or your own with `shore provider add <name> --sdk openai --base-url <url>`")}`;
 }
 
 export function credentialTested(screen: Screen, data: CredentialTested): string {
@@ -164,7 +164,7 @@ function counted(many: number, what: string): string[] {
 
 export function providerRemoved(screen: Screen, data: ProviderRemoved): string {
   const extra = [...counted(data.keys_removed, "stored key"), ...counted(data.limits_removed, "spend limit")];
-  return note(screen, `Removed provider ${data.provider}${extra.length === 0 ? "" : ` with its ${extra.join(" and ")}`} from ${data.file}.`);
+  return `Removed provider ${data.provider}${extra.length === 0 ? "" : ` with its ${extra.join(" and ")}`} from ${data.file}\n`;
 }
 
 function subscribed(included: boolean | null | undefined): string {
@@ -173,28 +173,31 @@ function subscribed(included: boolean | null | undefined): string {
 }
 
 export function providerModels(screen: Screen, data: ProviderModelListing): string {
-  let drawn = section(screen, "provider models", data.provider);
+  let drawn = section(screen, "models", data.provider);
   if (data.discovered.length === 0) drawn += empty(screen, "nothing discovered yet");
   else {
-    const table = new Table(["model id", "name", "subscription"], ["left", "left", "left"]);
-    for (const model of data.discovered) table.row([model.model_id, model.display_name ?? "", subscribed(model.subscription_included)]);
+    const named = data.discovered.some((model) => (model.display_name ?? "") !== "");
+    const billed = data.discovered.some((model) => subscribed(model.subscription_included) !== "");
+    const table = new Table(["model id", ...(named ? ["name"] : []), ...(billed ? ["subscription"] : [])], ["left", "left", "left"]);
+    for (const model of data.discovered) table.row([model.model_id, ...(named ? [model.display_name ?? ""] : []), ...(billed ? [subscribed(model.subscription_included)] : [])]);
     drawn += table.drawn(screen);
   }
   return data.hidden.length === 0 ? drawn : `${drawn}\n${hidden(screen, data.hidden.length, "--all")}`;
 }
 
+function models(many: number): string {
+  return many === 1 ? "1 model" : `${String(many)} models`;
+}
+
 export function providerRefreshed(data: ProviderRefreshed): string {
-  return `Refreshed ${data.provider}: ${String(data.model_count)} models (fetched ${data.fetched_at})\n`;
+  return `Refreshed ${data.provider}: ${models(data.model_count)}\n`;
 }
 
 export function providersRefreshed(screen: Screen, data: ProvidersRefreshed): string {
-  let drawn = sectionHeader(screen, "Provider refresh", "all");
-  for (const result of data.results) {
-    drawn += result.ok ? `${tinted(screen, "good", "  ok  ")}${result.provider}: ${String(result.model_count)} models (fetched ${result.fetched_at})\n` : `${tinted(screen, "bad", "  FAIL")} ${result.provider}: ${result.error}\n`;
-  }
-  if (data.skipped.length > 0) drawn += `\n${sectionHeader(screen, "Skipped", "")}${data.skipped.map((skip) => `${tinted(screen, "muted", `  ${skip.provider}: ${skip.reason}`)}\n`).join("")}`;
-  const good = data.results.filter((result) => result.ok).length;
-  return `${drawn}\nRefreshed ${String(good)} provider(s); ${String(data.results.length - good)} failed.\n`;
+  const rows = new Rows();
+  for (const result of data.results) rows.add(result.provider, result.ok ? models(result.model_count) : result.error, { mark: result.ok ? "on" : "warn", tone: result.ok ? "plain" : "bad" });
+  for (const skip of data.skipped) rows.add(skip.provider, `skipped: ${skip.reason}`, { mark: "off", tone: "muted" });
+  return `${section(screen, "refreshed providers")}${rows.empty ? empty(screen, "no provider finds its own models") : rows.drawn(screen)}`;
 }
 
 const DRAWN = {
@@ -246,7 +249,7 @@ export interface SignInRequest {
 
 export type Plan =
   | { readonly kind: "op"; readonly call: Call }
-  | { readonly kind: "confirm"; readonly prompt: string; readonly yes: boolean; readonly call: Call }
+  | { readonly kind: "confirm"; readonly prompt: string; readonly undoing: string; readonly yes: boolean; readonly call: Call }
   | { readonly kind: "key"; readonly request: KeyRequest }
   | { readonly kind: "sign-in"; readonly request: SignInRequest }
   | { readonly kind: "add"; readonly args: OperationInput<"add_provider">; readonly key: KeyRequest | undefined };
@@ -350,7 +353,7 @@ function authPlan(invocation: Invocation, provider: string): Plan {
     if (text(invocation, "env") !== undefined) throw new Error("--replace takes the new key itself; to read one from the environment, remove this key and add it with --env");
     return { kind: "key", request: keyRequest(invocation, provider, undefined, credential) };
   }
-  if (flag(invocation, "remove")) return { kind: "confirm", prompt: `Remove ${credential} from ${provider}?`, yes: flag(invocation, "yes"), call: call("remove_credential", { provider, credential }) };
+  if (flag(invocation, "remove")) return { kind: "confirm", prompt: `Remove ${credential} from ${provider}?`, undoing: `removing ${credential} from ${provider}`, yes: flag(invocation, "yes"), call: call("remove_credential", { provider, credential }) };
   if (flag(invocation, "disable") || flag(invocation, "enable")) return { kind: "op", call: call("update_credential", { provider, credential, enabled: flag(invocation, "enable") }) };
   if (rename !== undefined) return { kind: "op", call: call("update_credential", { provider, credential, rename }) };
   return { kind: "op", call: call("test_credential", { provider, credential }) };
@@ -380,7 +383,7 @@ const ACTIONS: Readonly<Record<string, Action>> = {
   unset: (invocation, provider) => ({ kind: "op", call: call("update_provider", providerSetting(provider, text(invocation, "setting") ?? "", undefined)) }),
   enable: (_invocation, provider) => ({ kind: "op", call: call("update_provider", { provider, enabled: true }) }),
   disable: (_invocation, provider) => ({ kind: "op", call: call("update_provider", { provider, enabled: false }) }),
-  remove: (invocation, provider) => ({ kind: "confirm", prompt: `Remove provider ${provider}, its stored keys and their limits?`, yes: flag(invocation, "yes"), call: call("remove_provider", { provider }) }),
+  remove: (invocation, provider) => ({ kind: "confirm", prompt: `Remove provider ${provider}, its stored keys and their limits?`, undoing: `removing provider ${provider}`, yes: flag(invocation, "yes"), call: call("remove_provider", { provider }) }),
   auth: authPlan,
   use: usePlan,
   limit: limitPlan,
@@ -420,9 +423,9 @@ async function performed(running: Running, chosen: Call): Promise<unknown> {
   return data;
 }
 
-async function confirmed(terminal: Terminal, prompt: string): Promise<boolean> {
-  if (!terminal.inIsTerminal) throw new Error(`${prompt} This can't be undone; re-run with --yes to go ahead.`);
-  terminal.err(`${prompt} [y/N]\n`);
+async function confirmed(terminal: Terminal, plan: { readonly prompt: string; readonly undoing: string }): Promise<boolean> {
+  if (!terminal.inIsTerminal) throw new Error(`${plan.undoing} can't be undone; run it again with --yes`);
+  terminal.err(`${plan.prompt} [y/N]\n`);
   const answer = (await terminal.readLine()).trim().toLowerCase();
   return answer === "y" || answer === "yes";
 }
@@ -452,7 +455,7 @@ async function signIn(running: Running, request: SignInRequest): Promise<void> {
   try {
     data = await running.perform("finish_sign_in", { provider, credential, code });
   } catch (error) {
-    terminal.err("Run the same command again to pick the sign-in back up.\n");
+    terminal.err("Run the same command again to pick the sign-in back up\n");
     throw error;
   }
   show(running, "finish_sign_in", data);
@@ -494,11 +497,11 @@ async function added(running: Running, args: OperationInput<"add_provider">, key
   if (key === undefined) return;
   const usable = data.provider.credentials.find((credential) => credential.standing !== "missing");
   if (key.source.kind === "prompt" && usable !== undefined) {
-    terminal.out(`\nIt reads $${usable.env ?? "its key"} from the daemon's environment. Add another key with \`shore provider ${key.provider} auth --add\`.\n`);
+    terminal.out(`\nIt reads $${usable.env ?? "its key"} from the daemon's environment; add another key with \`shore provider ${key.provider} auth --add\`\n`);
     return;
   }
   if (key.source.kind === "prompt" && (!terminal.inIsTerminal || running.json)) {
-    terminal.out(`\nAdd its key with \`shore provider ${key.provider} auth --add\`, or pipe one in with --stdin.\n`);
+    terminal.out(`\nAdd its key with \`shore provider ${key.provider} auth --add\`, or pipe one in with --stdin\n`);
     return;
   }
   terminal.out("\n");
@@ -508,8 +511,8 @@ async function added(running: Running, args: OperationInput<"add_provider">, key
 export async function runPlan(running: Running, plan: Plan): Promise<void> {
   if (plan.kind === "op") await performed(running, plan.call);
   else if (plan.kind === "confirm") {
-    if (!plan.yes && !(await confirmed(running.terminal, plan.prompt))) {
-      running.terminal.err("Left as it was.\n");
+    if (!plan.yes && !(await confirmed(running.terminal, plan))) {
+      running.terminal.err("Left as it was\n");
       return;
     }
     await performed(running, plan.call);
@@ -539,24 +542,28 @@ const KEY_SOURCE: readonly OptionSpec[] = [
   { long: "no-check", help: "Save the key without asking the provider whether it works" },
 ];
 
-const CREDENTIAL = { name: "CREDENTIAL", help: "", completes: "credentials" } as const;
+const CREDENTIAL = { name: "CREDENTIAL", help: "The key or login, by name; a login also goes by its email", completes: "credentials" } as const;
 
 const ACTION_COMMANDS: readonly CommandSpec[] = [
     {
       name: "set",
-      about: "Change a setting: base-url, sdk, discover, ignore-models, subscription, no-auth, or a default for its models such as max-output-tokens",
-      args: [{ name: "SETTING", help: "", completes: "provider-settings" }, { name: "VALUE", help: "", many: true, completes: "provider-setting-values" }],
+      about: "Change one of its settings",
+      more: "Settings: base-url, sdk, discover, ignore-models, subscription, no-auth, or a default for its models, such as max-output-tokens.",
+      examples: ["shore provider ollama set base-url http://localhost:11434/v1", "shore provider openrouter set ignore-models '*:free'"],
+      args: [{ name: "SETTING", help: "The setting to change", completes: "provider-settings" }, { name: "VALUE", help: "The new value", many: true, completes: "provider-setting-values" }],
     },
-    { name: "unset", about: "Return a setting to its default", args: [{ name: "SETTING", help: "", completes: "provider-settings" }] },
+    { name: "unset", about: "Return a setting to its default", args: [{ name: "SETTING", help: "The setting to reset", completes: "provider-settings" }] },
     { name: "enable", about: "Turn the provider on" },
     { name: "disable", about: "Turn the provider off without removing it" },
     { name: "remove", about: "Remove the provider with its keys and their limits", options: [{ long: "yes", short: "y", help: "Don't ask first" }] },
     {
       name: "auth",
       about: "List its keys or logins, or add, test, rename, reorder, disable or remove one",
-      args: [{ ...CREDENTIAL, help: "The key or login to act on, by name; a login also goes by its email", optional: true }],
+      more: "A new key is asked for without echoing it. A new login signs in through a link you open wherever you are.",
+      examples: ["shore provider openrouter auth", "shore provider openrouter auth --add work", "shore provider openrouter auth work --test", "shore provider openrouter auth --order work,personal"],
+      args: [{ ...CREDENTIAL, optional: true }],
       options: [
-        { long: "add", value: "NAME", missing: "", spaced: true, conflicts: ["credential"], help: "Add a key named NAME (default, then key2, ...), asked for without echoing, or a login named NAME, signed in through a link. A login left unnamed goes by its email" },
+        { long: "add", value: "NAME", missing: "", spaced: true, conflicts: ["credential"], help: "Add a key or login; a key is named default, then key2 and so on, and a login goes by its email, unless you name it" },
         { long: "login", requires: "credential", help: "Sign the login in again, through a link you open wherever you are" },
         ...KEY_SOURCE,
         { long: "test", requires: "credential", help: "Ask the provider whether the key or login works" },
@@ -571,13 +578,14 @@ const ACTION_COMMANDS: readonly CommandSpec[] = [
     },
     {
       name: "use",
-      about: "Use only this key or login, or --auto to go back to choosing",
+      about: "Use only one key or login, or go back to choosing",
       args: [{ ...CREDENTIAL, optional: true }],
-      options: [{ long: "auto", conflicts: ["credential"], help: "" }],
+      options: [{ long: "auto", conflicts: ["credential"], help: "Go back to trying them in order" }],
     },
     {
       name: "limit",
-      about: "Cap what one key may spend, or how much of its windows one login may use",
+      about: "Cap what a key may spend, or how much of its windows a login may use",
+      examples: ["shore provider openrouter limit work --spend 20/month", "shore provider claude_agent limit me@example.com --session 80% --weekly 50%"],
       args: [CREDENTIAL],
       options: [
         { long: "spend", value: "USD[/PERIOD]", conflicts: ["session", "weekly"], suggests: ["off"], help: "A key's spending: 20/month, 5/day, or off" },
@@ -585,31 +593,17 @@ const ACTION_COMMANDS: readonly CommandSpec[] = [
         { long: "weekly", value: "PERCENT", suggests: ["off"], help: "A login's share of its weekly window: 50%, or off for the default" },
       ],
     },
-    { name: "models", about: "List the provider's models", options: [{ long: "all", help: "Include hidden models" }] },
+    { name: "models", about: "List its models", options: [{ long: "all", help: "Also list the models ignore-models hides" }] },
     { name: "refresh", about: "Fetch its model list again" },
 ];
 
 const NAMED: CommandSpec = {
   name: "<name>",
-  about: "Show or change one provider",
+  about: "Show its transport, keys or logins, and models",
   options: [{ ...JSON_OPTION, inherited: true }],
   commands: ACTION_COMMANDS.map((command) => ({ ...command, run: (invocation) => planned(invocation, (given) => namedPlan(given, command.name)) })),
   run: (invocation) => planned(invocation, (given) => namedPlan(given, undefined)),
 };
-
-const AFTER = `One provider:
-  shore provider <name>                      its transport, keys or logins, and catalog
-  shore provider <name> auth [--add [NAME]]  list its keys or logins, or add one (a key is asked for without echo; a login signs in through a link)
-  shore provider <name> auth <key> --test | --disable | --enable | --rename NEW | --replace | --remove
-  shore provider <name> auth <login> --login  sign a login in again
-  shore provider <name> auth --order a,b     the order keys are tried in
-  shore provider <name> use <key> | --auto   use only this key or login, or go back to choosing
-  shore provider <name> limit <key> --spend 20/month | off
-  shore provider <name> limit <login> --session 80% --weekly 50% | off
-  shore provider <name> set <setting> <value>  base-url, sdk, discover, ignore-models, ...
-  shore provider <name> enable | disable | remove | models | refresh
-
-\`shore provider <name> --help\` has the details.`;
 
 async function listed(invocation: Invocation, chosen: Call): Promise<void> {
   await performed(await runningFor(invocation), chosen);
@@ -617,21 +611,22 @@ async function listed(invocation: Invocation, chosen: Call): Promise<void> {
 
 export const PROVIDER: CommandSpec = {
   name: "provider",
-  about: "List providers with their keys and logins; add, change or remove one",
-  after: AFTER,
+  about: "List, add or change providers and their keys",
+  examples: ["shore provider add openrouter", "shore provider openrouter", "shore provider openrouter auth work --test", "shore provider openrouter limit work --spend 20/month"],
   options: [JSON_OPTION],
   commands: [
     {
       name: "models",
-      about: "List one provider's models",
+      hidden: true,
+      about: "List one provider's models; `shore provider <name> models` does the same",
       args: [{ name: "NAME", help: "Provider name, such as openrouter or anthropic", completes: "providers" }],
       options: [{ long: "all", help: "Include hidden discovered models in the main list" }, JSON_OPTION],
       run: (invocation) => listed(invocation, call("list_provider_models", { provider: text(invocation, "name") ?? "", include_hidden: flag(invocation, "all") })),
     },
     {
       name: "refresh",
-      about: "Fetch a provider's model list again",
-      args: [{ name: "NAME", help: "Provider name; omit it for every provider that finds its models itself", optional: true, completes: "providers" }],
+      about: "Fetch every provider's model list again",
+      args: [{ name: "NAME", help: "Only this provider", optional: true, completes: "providers" }],
       options: [JSON_OPTION],
       run: (invocation) => {
         const name = text(invocation, "name");
@@ -640,12 +635,13 @@ export const PROVIDER: CommandSpec = {
     },
     {
       name: "add",
-      about: "Add a provider; bare, lists the providers shore knows",
-      more: "A known provider needs only its name, then asks for its key. A provider of your own needs --sdk and --base-url.",
+      about: "Add a provider, or list the ones Shore knows",
+      more: "Without a name, it lists the providers Shore knows. A known provider needs only its name, then asks for its key. A provider of your own needs --sdk and --base-url.",
+      examples: ["shore provider add", "shore provider add openrouter", "shore provider add ollama --sdk openai --base-url http://localhost:11434/v1 --no-auth"],
       args: [{ name: "NAME", help: "A known provider such as openrouter, or a name of your own", optional: true, completes: "provider-presets" }],
       options: [
-        { long: "sdk", value: "SDK", completes: "sdks", help: "SDK for a provider of your own: openai suits most OpenAI-compatible servers" },
-        { long: "base-url", value: "BASE_URL", help: "Endpoint for a provider of your own, e.g. http://localhost:11434/v1" },
+        { long: "sdk", value: "SDK", completes: "sdks", help: "The SDK for a provider of your own: openai suits most OpenAI-compatible servers" },
+        { long: "base-url", value: "URL", help: "The endpoint for a provider of your own, such as http://localhost:11434/v1" },
         { long: "no-auth", conflicts: ["env", "stdin", "no-key"], help: "The endpoint takes no API key" },
         { long: "no-discover", help: "Don't discover the provider's models" },
         { long: "no-key", conflicts: ["env", "stdin"], help: "Add the provider without asking for a key" },
@@ -655,6 +651,6 @@ export const PROVIDER: CommandSpec = {
       run: (invocation) => planned(invocation, addPlan),
     },
   ],
-  target: { arg: { name: "NAME", help: "A provider to show or change", completes: "providers" }, command: NAMED },
+  target: { arg: { name: "NAME", help: "The provider to show or change", completes: "providers" }, command: NAMED },
   run: (invocation) => listed(invocation, call("list_providers", {})),
 };

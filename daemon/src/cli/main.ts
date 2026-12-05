@@ -35,7 +35,6 @@ export async function runCli(argv: readonly string[], terminal: Terminal, root: 
   const parsed = parse(root, argv, terminal.env);
   if (parsed.kind === "mistake") {
     printError(terminal, parsed.message);
-    if (parsed.shape === "misplaced") return 1;
     terminal.err(`${parsed.shape === "usage" ? `\nUsage: ${usage(parsed.path)}\n` : ""}\nFor more information, try '--help'.\n`);
     return 2;
   }

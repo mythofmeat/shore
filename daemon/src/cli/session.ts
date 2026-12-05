@@ -43,7 +43,7 @@ export async function connect(invocation: Invocation, fetcher: Fetch = fetch): P
   const requested = filled(leading.character);
   const servingCharacter = filled(hello.selected_character);
   if (requested !== undefined && servingCharacter !== undefined && servingCharacter !== requested) {
-    throw new Error(`no character named ${quoted(requested)}; the daemon is serving ${quoted(servingCharacter)}. Run \`shore character\` to list them.`);
+    throw new Error(`no character named ${quoted(requested)}; \`shore character\` lists them`);
   }
   const wanted = filled(thread);
   const serving = filled(hello.selected_thread);

@@ -23,7 +23,7 @@ function readSignIns(path: string): Map<string, string> {
 
 export function credentialFor(path: string, origin: string): string {
   const token = readSignIns(path).get(origin)?.trim() ?? "";
-  if (token === "") throw new DaemonError("unauthorized", `this CLI isn't signed in to ${origin}. Run \`shore sign-in ${origin}\` and give the daemon's password.`);
+  if (token === "") throw new DaemonError("unauthorized", `this CLI isn't signed in to ${origin}; run \`shore sign-in ${origin}\``);
   return token;
 }
 

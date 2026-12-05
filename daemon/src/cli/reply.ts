@@ -4,8 +4,9 @@ import { DaemonError } from "./failure.ts";
 import { abbreviateModel, channelRule, formatDurationMs, painted, primaryToolArg, processBody, screenOf, sigilHeader, SIGIL, thinkingLine, type Screen } from "./drawing.ts";
 import { picture } from "./pictures.ts";
 import { settledReasoning } from "./reasoning.ts";
-import { printConfigWarning, printServerError, printWarning, Reported, type Terminal, type Tone } from "./terminal.ts";
+import { colourFor, paint, printConfigWarning, printServerError, printWarning, Reported, type Terminal, type Tone } from "./terminal.ts";
 import { formatToolInput, formatToolOutput, MAX_TOOL_INPUT } from "./tool_display.ts";
+import { count } from "./vocab.ts";
 import { followedMessage, followedReplyStart, segmentBoundary, type LogFilter } from "./transcript.ts";
 
 const SPIN_MS = 200;
@@ -79,17 +80,42 @@ export class Spinner {
 
 type Block = "text" | "thinking" | "process";
 
+export function replySummary(end: Pick<StreamEnd, "metadata">): string {
+  const { model, tokens, timing } = end.metadata;
+  const cache = [...(tokens.cache_read > 0 ? [`cache read ${count(tokens.cache_read)}`] : []), ...(tokens.cache_write > 0 ? [`cache write ${count(tokens.cache_write)}`] : [])];
+  const tokensOf = (value: number): string => (value === 0 ? "0" : count(value));
+  return [abbreviateModel(model), `in ${tokensOf(tokens.input)}`, `out ${tokensOf(tokens.output)}`, ...cache, `${formatDurationMs(timing.total_ms)}, first token ${formatDurationMs(timing.ttft_ms)}`].join(" · ");
+}
+
+export interface ReplyNotes {
+  summary(text: string): void;
+  warn(text: string): void;
+}
+
+export function replyNotes(terminal: Terminal): ReplyNotes {
+  return {
+    summary: (text) => {
+      terminal.err(`${paint(colourFor(terminal.env, terminal.errIsTerminal), "muted", text)}\n`);
+    },
+    warn: (text) => {
+      printWarning(terminal, text);
+    },
+  };
+}
+
 export class ReplyWriter {
   readonly #screen: Screen;
   readonly #write: (text: string) => void;
+  readonly #notes: ReplyNotes;
   #last: Block | undefined;
   #atLineStart = true;
   #thinking = "";
   #written = 0;
 
-  constructor(screen: Screen, write: (text: string) => void) {
+  constructor(screen: Screen, write: (text: string) => void, notes: ReplyNotes) {
     this.#screen = screen;
     this.#write = write;
+    this.#notes = notes;
   }
 
   reset(): void {
@@ -177,18 +203,11 @@ export class ReplyWriter {
 
   streamEnd(end: Pick<StreamEnd, "metadata" | "finish_reason">): void {
     this.#flush();
-    const { model, tokens, timing } = end.metadata;
-    const summary = `[${abbreviateModel(model)} | in:${String(tokens.input)} out:${String(tokens.output)} cache_r:${String(tokens.cache_read)} cache_w:${String(tokens.cache_write)} | ttft:${formatDurationMs(timing.ttft_ms)} total:${formatDurationMs(timing.total_ms)}]`;
+    if (!this.#atLineStart) this.#write("\n");
+    this.#atLineStart = true;
     const cut = end.finish_reason === "max_tokens" || end.finish_reason === "length";
-    this.#write(`\n${painted(this.#screen, "muted", summary)}\n${cut ? `${painted(this.#screen, "warn", "[reply truncated: it reached the max_tokens ceiling and stops mid-sentence]")}\n` : ""}\n`);
-  }
-
-  regenerating(): void {
-    this.#write(painted(this.#screen, "muted", "(regenerating...) "));
-  }
-
-  phase(phase: Pick<Phase, "phase">): void {
-    this.#write(painted(this.#screen, "muted", `(${phaseLabel(phase.phase)}) `));
+    this.#notes.summary(replySummary(end));
+    if (cut) this.#notes.warn("the reply reached max_output_tokens and stops mid-sentence");
   }
 }
 
@@ -204,8 +223,8 @@ function warn(terminal: Terminal, frame: Warning): void {
   else printWarning(terminal, frame.message);
 }
 
-function failed(terminal: Terminal, code: string, message: string): Reported {
-  printServerError(terminal, code, message);
+function failed(terminal: Terminal, message: string): Reported {
+  printServerError(terminal, message);
   return new Reported(message);
 }
 
@@ -214,7 +233,7 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
   const write = (text: string): void => {
     terminal.out(text);
   };
-  const reply = new ReplyWriter(screen, write);
+  const reply = new ReplyWriter(screen, write, replyNotes(terminal));
   const spinner = new Spinner(screen, terminal.outIsTerminal, write, now);
   let subagent: string | undefined;
   let done = false;
@@ -225,7 +244,7 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
         const { error, outcome } = frame;
         if (error !== undefined && error !== null) {
           spinner.clear();
-          throw failed(terminal, error.code, error.message);
+          throw failed(terminal, error.message);
         }
         if (done || outcome === "completed") return;
         throw new Error(`the reply was ${outcome} before it finished`);
@@ -240,13 +259,12 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
       }
       if (frame.type === "error") {
         spinner.clear();
-        throw failed(terminal, frame.code, frame.message);
+        throw failed(terminal, frame.message);
       }
       if (isWarning(frame)) {
         spinner.clear();
         warn(terminal, frame);
-      } else if (frame.type === "stream_start" && frame.regen) reply.regenerating();
-      else if (frame.type === "stream_chunk") {
+      } else if (frame.type === "stream_chunk") {
         spinner.clear();
         if (tag === undefined) reply.chunk(frame);
         else reply.subagentChunk(frame);
@@ -262,15 +280,12 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
         reply.toolCall(frame, tag === undefined ? "warn" : "active");
       } else if (frame.type === "tool_result") reply.toolResult(frame, tag === undefined ? "good" : "active");
       else if (frame.type === "send_image") write(picture(terminal.env, frame.path, frame.caption, frame.data));
-      else if (frame.type === "phase") {
-        if (spinner.active) spinner.setPhase(frame);
-        else reply.phase(frame);
-      }
+      else if (frame.type === "phase") spinner.setPhase(frame);
     }
   } finally {
     spinner.clear();
   }
-  if (!done) throw new DaemonError("disconnected", "disconnected from server");
+  if (!done) throw new DaemonError("disconnected", "lost the connection to the daemon");
 }
 
 function isFinal(end: StreamEnd): boolean {
@@ -289,7 +304,7 @@ export async function followEvents(events: AsyncIterable<ServerMessage>, termina
   const write = (text: string): void => {
     terminal.out(text);
   };
-  const reply = new ReplyWriter(screen, write);
+  const reply = new ReplyWriter(screen, write, replyNotes(terminal));
   const { filter, name } = following;
   const shows = (role: Role): boolean => following.role === undefined || following.role === role;
   let streaming = false;
@@ -301,7 +316,7 @@ export async function followEvents(events: AsyncIterable<ServerMessage>, termina
     else if (frame.type === "stream_end") streaming &&= !(main && isFinal(frame));
     else if (frame.type === "error") {
       streaming = false;
-      if (frame.code === "busy") throw failed(terminal, frame.code, frame.message);
+      if (frame.code === "busy") throw failed(terminal, frame.message);
     } else if (frame.type === "shutdown") return;
     else if (frame.type === "history" && (frame.delta ?? undefined) === undefined) {
       const latest = frame.previous_segment?.index;
@@ -311,13 +326,13 @@ export async function followEvents(events: AsyncIterable<ServerMessage>, termina
     if ((subagent !== undefined && !filter.subagentTools) || !shows("assistant")) continue;
     if (frame.type === "stream_start") {
       reply.reset();
-      if (frame.regen) reply.regenerating();
-      else write(followedReplyStart(screen, name, new Date()));
+      write(followedReplyStart(screen, name, new Date(), frame.regen));
     } else if (frame.type === "stream_chunk" && (frame.content_type !== "thinking" || filter.reasoning)) reply.chunk(frame);
-    else if (frame.type === "stream_end") reply.streamEnd(frame);
-    else if (frame.type === "tool_call" && filter.tools) reply.toolCall(frame, "warn");
+    else if (frame.type === "stream_end") {
+      reply.streamEnd(frame);
+      if (main && isFinal(frame)) write("\n");
+    } else if (frame.type === "tool_call" && filter.tools) reply.toolCall(frame, "warn");
     else if (frame.type === "tool_result" && filter.tools) reply.toolResult(frame, "good");
-    else if (frame.type === "phase") reply.phase(frame);
   }
-  throw new DaemonError("disconnected", "disconnected from server");
+  throw new DaemonError("disconnected", "lost the connection to the daemon");
 }

@@ -49,7 +49,7 @@ describe("characters", () => {
   test("a new character names its config folder and workspace and where its prompt is laid out", async () => {
     const daemon = answering(() => ({ character: "bo", config_dir: "/cfg/characters/bo", workspace_dir: "/ws/bo" }));
     const ran = await daemon.run(["character", "new", "bo"]);
-    expect(ran).toEqual({ code: 0, stderr: "", stdout: "Created bo\n  config     /cfg/characters/bo\n  workspace  /ws/bo\nIts prompt is the [[prompt]] list in config. Switch to it with: shore character bo\n" });
+    expect(ran).toEqual({ code: 0, stderr: "", stdout: "Created bo\n  config     /cfg/characters/bo\n  workspace  /ws/bo\nTalk to it with `shore character use bo`\n" });
     expect(sent(daemon)).toEqual([["create_character", { name: "bo" }]]);
   });
 
@@ -57,14 +57,14 @@ describe("characters", () => {
     const daemon = answering(() => DETAILS);
     const listed = await daemon.run(["character", "info"]);
     expect(listed.code).toBe(0);
-    expect(listed.stdout.split("\n").find((line) => line.includes("Prompt files"))).toEndWith("SOUL.md, notes/MAP.md");
+    expect(listed.stdout.split("\n").find((line) => line.includes("prompt files"))).toEndWith("SOUL.md, notes/MAP.md");
     expect(listed.stdout).not.toContain("Definition");
     expect(sent(daemon)).toEqual([["character_info", { name: "" }]]);
     const bare = await answering(() => ({ ...DETAILS, prompt_files: [] })).run(["character", "info"]);
     expect(bare.stdout).toContain("/data/ada");
-    expect(bare.stdout).not.toContain("Prompt files");
+    expect(bare.stdout).not.toContain("prompt files");
     const one = await answering(() => ({ ...DETAILS, prompt_files: ["SOUL.md"] })).run(["character", "info"]);
-    expect(one.stdout.split("\n").find((line) => line.includes("Prompt files"))).toEndWith("SOUL.md");
+    expect(one.stdout.split("\n").find((line) => line.includes("prompt files"))).toEndWith("SOUL.md");
   });
 
   test("the old --info spelling still works but help leaves it out", async () => {
@@ -74,21 +74,18 @@ describe("characters", () => {
 
   test("character info shows each fact on its own row, the override warned about", () => {
     expect(characterDetails(PLAIN, { ...DETAILS, has_config_override: true })).toBe([
-      `── Character ${"─".repeat(67)}`,
-      "  Name         ada",
-      "  Active       yes",
-      "  Config       /cfg/ada",
-      "  Config override yes",
-      "  Prompt files SOUL.md, notes/MAP.md",
-      "  Data         /data/ada",
-      "",
+      `── character · ada ${"─".repeat(61)}`,
+      "  in use       yes",
+      "  config       /cfg/ada",
+      "  own config   yes",
+      "  prompt files SOUL.md, notes/MAP.md",
+      "  data         /data/ada",
       "",
     ].join("\n"));
-    expect(characterDetails(PLAIN, { ...DETAILS, active: false, prompt_files: [] })).not.toMatch(/Active|Config override|Prompt files/);
+    expect(characterDetails(PLAIN, { ...DETAILS, active: false, prompt_files: [] })).not.toMatch(/in use|own config|prompt files/);
     const coloured = characterDetails({ coloured: true, decorated: true, width: 80 }, { ...DETAILS, has_config_override: true });
     expect(coloured).toContain(`${ESC}[38;5;10myes${ESC}[0m`);
     expect(coloured).toContain(`${ESC}[38;5;11myes${ESC}[0m`);
-    expect(coloured).toContain(`${ESC}[38;5;5mada${ESC}[0m`);
   });
 
   test("character info is printed as JSON when asked, and the old --info flag still shows it", async () => {
@@ -96,31 +93,33 @@ describe("characters", () => {
     expect(JSON.parse(json.stdout)).toEqual(DETAILS);
     const daemon = answering(() => DETAILS);
     const old = await daemon.run(["character", "--info"]);
-    expect(old.stdout).toContain("  Name         ada\n");
+    expect(old.stdout).toStartWith("── character · ada ");
     expect(sent(daemon)).toEqual([["character_info", { name: "" }]]);
     expect(JSON.parse((await answering(() => DETAILS).run(["character", "--info", "--json"])).stdout)).toEqual(DETAILS);
   });
 
   test("the character list names every character and marks the saved one", async () => {
     const listing = { characters: [{ name: "ada" }, { name: "bo" }] };
-    const daemon = answering(() => listing);
+    const daemon = answering(() => listing, { hello: (asked) => ({ character: asked.character === "bo" ? "bo" : "ada", thread: "main" }) });
     const ran = await daemon.run(["character"]);
-    expect(ran.stdout.split("\n").slice(1, -1).map((line) => line.trim())).toEqual(["ada", "bo"]);
+    expect(ran.stdout.split("\n").slice(1, -1).map((line) => line.trim())).toEqual(["* ada", "bo"]);
     expect(sent(daemon)).toEqual([["list_characters", {}]]);
     save(daemon, "active_character", "bo");
     expect((await daemon.run(["character"])).stdout).toBe(`── characters ${"─".repeat(66)}\n    ada\n  * bo\n`);
     expect(JSON.parse((await daemon.run(["character", "--json"])).stdout)).toEqual(listing);
-    expect(characterList(PLAIN, { characters: [] }, undefined)).toBe(`── characters ${"─".repeat(66)}\n  (no characters configured)\n`);
+    expect(characterList(PLAIN, { characters: [] }, undefined)).toBe(`── characters ${"─".repeat(66)}\n  (none yet; \`shore character new <name>\` makes one)\n`);
     expect(characterList({ coloured: true, decorated: true, width: 20 }, { characters: [{ name: "bo" }] }, "bo")).toContain(`${ESC}[38;5;14m*${ESC}[0m ${ESC}[38;5;14mbo${ESC}[0m`);
   });
 
   test("switching character saves it once the daemon serves it, and refuses one it doesn't", async () => {
     const daemon = answering(() => ({}), { hello: (asked) => ({ character: asked.character === "bo" ? "bo" : "ada", thread: "main" }) });
     const switched = await daemon.run(["character", "use", "bo"]);
-    expect(switched).toEqual({ code: 0, stderr: "", stdout: "Switched to character: bo\nTo override per-terminal: export SHORE_CHARACTER=bo\n" });
+    expect(switched).toEqual({ code: 0, stderr: "", stdout: "Talking to bo\n" });
+    const shadowed = await daemon.run(["character", "use", "bo"], {}, { SHORE_CHARACTER: "ada" });
+    expect([shadowed.stdout, shadowed.stderr]).toEqual(["Talking to bo\n", "warning: SHORE_CHARACTER names ada in this shell, so commands here still talk to ada; unset it to use bo\n"]);
     expect(saved(daemon, "active_character")).toBe("bo");
     const refused = await daemon.run(["character", "use", "cy"]);
-    expect(refused).toEqual({ code: 1, stdout: "", stderr: "error: no character named \"cy\"; run `shore character` to list them\n" });
+    expect(refused).toEqual({ code: 1, stdout: "", stderr: "error: no character named \"cy\"; `shore character` lists them\n" });
     expect(saved(daemon, "active_character")).toBe("bo");
     expect(daemon.calls).toEqual([]);
   });
@@ -130,7 +129,7 @@ describe("deleting a character", () => {
   test("without a terminal to confirm on, it asks for --yes and deletes nothing", async () => {
     const daemon = answering(() => deleted("ada"));
     const ran = await daemon.run(["character", "delete", "ada"]);
-    expect(ran).toEqual({ code: 1, stdout: "", stderr: "error: deleting ada cannot be undone; re-run with --yes (add --export FILE to save a copy first)\n" });
+    expect(ran).toEqual({ code: 1, stdout: "", stderr: "error: deleting ada can't be undone; run it again with --yes, and with --export FILE to save a copy first\n" });
     expect(daemon.calls).toEqual([]);
   });
 
@@ -138,12 +137,12 @@ describe("deleting a character", () => {
     const daemon = answering((call) => deleted(String(call.body["character"])));
     const typed: Typing = { inTerminal: true, input: " bo \n" };
     const yes = await daemon.run(["character", "delete", "bo"], typed);
-    expect(yes.stderr).toBe("Deleting bo removes, on the daemon host: its workspace,\nits config and avatar, its threads and data, its search indexes, and its rows in\nthe history and usage databases. This cannot be undone.\nType the character name to confirm:\n");
-    expect(yes.stdout).toBe("Deleted character: bo\n");
+    expect(yes.stderr).toBe("Deleting bo removes its workspace, config, avatar, threads, data, search indexes, history and usage from the daemon's machine. This can't be undone.\nType bo to confirm: ");
+    expect(yes.stdout).toBe("Deleted bo\n");
     expect(sent(daemon)).toEqual([["delete_character", { character: "bo", confirm: "bo" }]]);
     const no = await daemon.run(["character", "delete", "bo"], { inTerminal: true, input: "b\nbo\n" });
     expect([no.code, no.stdout]).toEqual([0, ""]);
-    expect(no.stderr).toEndWith("Type the character name to confirm:\nLeft bo alone.\n");
+    expect(no.stderr).toEndWith("Type bo to confirm: Left bo alone\n");
     expect(daemon.calls).toHaveLength(1);
   });
 
@@ -152,18 +151,18 @@ describe("deleting a character", () => {
     save(daemon, "active_character", "ada");
     save(daemon, "active_thread/ada", "lighthouse");
     const ran = await daemon.run(["character", "delete", "ada", "--yes"]);
-    expect(ran).toEqual({ code: 0, stderr: "", stdout: "Deleted character: ada\n  removed /cfg/ada\nada was your saved character; `shore character` lists what is left\n" });
+    expect(ran).toEqual({ code: 0, stdout: "Deleted ada\n  removed /cfg/ada\n", stderr: "ada was the character you talked to; `shore character` lists the others\n" });
     expect([saved(daemon, "active_character"), saved(daemon, "active_thread/ada")]).toEqual([undefined, undefined]);
     save(daemon, "active_character", "bo");
     const named = await daemon.run(["character", "delete", "ada", "-y"], {}, { SHORE_CHARACTER: "ada" });
-    expect(named).toEqual({ code: 0, stdout: "Deleted character: ada\n  removed /cfg/ada\n", stderr: "SHORE_CHARACTER still names ada in this shell — unset it\n" });
+    expect(named).toEqual({ code: 0, stdout: "Deleted ada\n  removed /cfg/ada\n", stderr: "warning: SHORE_CHARACTER still names ada in this shell; unset it\n" });
     expect(saved(daemon, "active_character")).toBe("bo");
   });
 
   test("deleting another character leaves the saved one, and a saved thread that can't be removed is reported after the delete", async () => {
     const daemon = answering((call) => deleted(String(call.body["character"])));
     save(daemon, "active_character", "ada");
-    expect(await daemon.run(["character", "delete", "bo", "--yes"])).toEqual({ code: 0, stderr: "", stdout: "Deleted character: bo\n" });
+    expect(await daemon.run(["character", "delete", "bo", "--yes"])).toEqual({ code: 0, stderr: "", stdout: "Deleted bo\n" });
     expect(saved(daemon, "active_character")).toBe("ada");
     mkdirSync(join(daemon.env["SHORE_DATA_DIR"] ?? "", "active_thread", "bo", "stuck"), { recursive: true });
     const stuck = await daemon.run(["character", "delete", "bo", "--yes"]);
@@ -178,7 +177,7 @@ describe("deleting a character", () => {
     chmodSync(data, 0o555);
     try {
       const ran = await daemon.run(["character", "delete", "ada", "--yes"]);
-      expect([ran.code, ran.stdout]).toEqual([0, "Deleted character: ada\n"]);
+      expect([ran.code, ran.stdout]).toEqual([0, "Deleted ada\n"]);
       expect(ran.stderr).toStartWith("error: could not forget character ada: ");
     } finally {
       chmodSync(data, 0o755);
@@ -197,7 +196,7 @@ describe("deleting a character", () => {
     const daemon = answering((call) => (call.name === "export_character" ? exported : deleted("ada")), { transfers: { "t-1": "tar!!" } });
     const target = join(folder, "ada.tar");
     const ran = await daemon.run(["character", "delete", "ada", "--yes", "--export", target]);
-    expect(ran).toEqual({ code: 0, stderr: "", stdout: `Backed up to ${target}\nDeleted character: ada\n` });
+    expect(ran).toEqual({ code: 0, stderr: "", stdout: `Exported to ${target}\nDeleted ada\n` });
     expect(readFileSync(target, "utf8")).toBe("tar!!");
     expect((statSync(target).mode & 0o777).toString(8)).toBe("600");
     expect(readdirSync(folder)).toEqual(["ada.tar"]);
@@ -208,7 +207,7 @@ describe("deleting a character", () => {
     const json = await daemon.run(["character", "delete", "ada", "--yes", "--json", "--export", join(folder, "two.tar")]);
     expect(JSON.parse(json.stdout)).toEqual({ ...deleted("ada"), archive: join(folder, "two.tar") });
     const watched = await daemon.run(["character", "delete", "ada", "--yes", "--export", join(folder, "watched.tar")], { errTerminal: true });
-    expect(watched.stderr).toBe("Packing ada on the daemon...\n\rDownloading 0 of 0 MB (100%)\n");
+    expect(watched.stderr).toBe("Packing ada on the daemon...\n\r\u001B[2KDownloading 5 B of 5 B (100%)\n");
   });
 
   test("an export the daemon keeps, or sends short, deletes nothing and leaves no file behind", async () => {
@@ -250,6 +249,6 @@ describe("deleting a character", () => {
     progress(shown, "Downloading", 0, 0);
     progress(shown, "Downloading", 9, 4);
     progress(shown, "Downloading", 50, 51);
-    expect(shown.stderr).toBe("Packing...\n\rDownloading 1 of 3 MB (50%)\rDownloading 3 of 3 MB (100%)\n\rDownloading 0 of 0 MB (100%)\n\rDownloading 0 of 0 MB (100%)\n\rDownloading 0 of 0 MB (98%)");
+    expect(shown.stderr).toBe("Packing...\n\r\u001B[2KDownloading 1.4 MB of 2.9 MB (50%)\r\u001B[2KDownloading 2.9 MB of 2.9 MB (100%)\n\r\u001B[2KDownloading 0 B of 0 B (100%)\n\r\u001B[2KDownloading 9 B of 4 B (100%)\n\r\u001B[2KDownloading 50 B of 51 B (98%)");
   });
 });

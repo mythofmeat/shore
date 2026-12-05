@@ -216,7 +216,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
       const bearer = bearerToken(request);
       if (bearer !== undefined) {
         const device = devices.authenticate(bearer);
-        if (device === undefined) return problem(401, "unauthorized", "This credential isn’t signed in to this daemon; sign in again");
+        if (device === undefined) return problem(401, "unauthorized", "This credential isn’t signed in to this daemon");
         try { return await shared(request, url, http, { kind: "device", device }) ?? problem(404, "not_found", "Unknown endpoint for a signed-in device"); } catch (error) {
           return error instanceof WebBodyTooLarge ? problem(413, "invalid_request", error.message) : problem(503, "unavailable", "The daemon couldn’t complete this request");
         }

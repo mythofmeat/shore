@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { ROOT } from "../src/cli/commands.ts";
 import { candidates, daemonLookup } from "../src/cli/completion.ts";
+import { renderHelp } from "../src/cli/help.ts";
+import { subcommand, type CommandSpec, type Path } from "../src/cli/spec.ts";
 import type { Screen } from "../src/cli/drawing.ts";
 import { callLogText, errorLogText, subagentTraceText, transcriptText, wakeLogText } from "../src/cli/trace.ts";
 import { captured } from "./support/cli.ts";
@@ -30,6 +32,12 @@ function sent(daemon: StandIn): unknown[][] {
 
 function toned(tone: keyof typeof TONES, text: string): string {
   return `${ESC}[38;5;${String(TONES[tone])}m${text}${ESC}[0m`;
+}
+
+function pathTo(root: CommandSpec, name: string): Path {
+  const found = subcommand(root, name);
+  if (found === undefined) throw new Error(`no command ${name}`);
+  return [root, found];
 }
 
 function shown(text: string): string[] {
@@ -63,7 +71,7 @@ function exchange(seq: number, more: Record<string, unknown> = {}): Record<strin
 
 function wire(exchanges: readonly unknown[]): string[] {
   const all = shown(callLogText(PLAIN, { enabled: true, call: oneCall("", ""), wire: exchanges }));
-  return all.slice(all.findIndex((line) => line.startsWith("── wire")));
+  return all.slice(all.findIndex((line) => line.startsWith("── HTTP")));
 }
 
 function diff(entries: readonly unknown[]): Record<string, unknown> {
@@ -86,36 +94,36 @@ describe("the call log", () => {
   test("lists each call with its tokens, time and size", async () => {
     const daemon = answering(() => ({ enabled: true, entries: [summary(7, { error: "overloaded" })] }));
     const ran = await daemon.run(["trace", "calls"]);
-    expect(under("call log (1 call)", ran.stdout)).toEqual([
-      "#7 message anthropic/claude-opus-4",
-      "in=10 out=4 cache=7/1 1200ms 1024B ERROR: overloaded",
-      "(shore trace calls <id> to dump one call; --json for raw)",
+    expect(under("calls · 1 call", ran.stdout)).toEqual([
+      "#7 message anthropic:claude-opus-4",
+      "in 10 · out 4 · cache read 7 · cache write 1 · 1.2s · 1.0 KB · failed: overloaded",
+      "`shore trace calls <id>` shows one in full",
     ]);
     expect(sent(daemon)).toEqual([["call_log", { count: 20 }]]);
   });
 
   test("lists each call, or says there are none, or that capture is off", () => {
     expect(shown(callLogText(PLAIN, { enabled: true, entries: [summary(7)] }))).toEqual([
-      "── call log (1 call)",
-      "#7 message anthropic/claude-opus-4",
-      "in=10 out=4 cache=7/1 1200ms 1024B",
-      "(shore trace calls <id> to dump one call; --json for raw)",
+      "── calls · 1 call",
+      "#7 message anthropic:claude-opus-4",
+      "in 10 · out 4 · cache read 7 · cache write 1 · 1.2s · 1.0 KB",
+      "`shore trace calls <id>` shows one in full",
     ]);
-    expect(shown(callLogText(PLAIN, { enabled: true, entries: [summary(7), summary(8)] }))[0]).toBe("── call log (2 calls)");
-    expect(shown(callLogText(PLAIN, { enabled: true, entries: [] }))).toEqual(["(no calls recorded)"]);
-    expect(shown(callLogText(PLAIN, { enabled: false, entries: [summary(7)] }))).toEqual(["(call payload capture is disabled)"]);
+    expect(shown(callLogText(PLAIN, { enabled: true, entries: [summary(7), summary(8)] }))[0]).toBe("── calls · 2 calls");
+    expect(shown(callLogText(PLAIN, { enabled: true, entries: [] }))).toEqual(["── calls", "(no calls recorded)"]);
+    expect(shown(callLogText(PLAIN, { enabled: false, entries: [summary(7)] }))).toEqual(["── calls", "(call capture is turned off)"]);
   });
 
   test("each part of a call's row has its own tone", () => {
     const drawn = callLogText(COLOURED, { enabled: true, entries: [summary(7)] });
     expect(drawn).toContain(toned("muted", "  #7     "));
     expect(drawn).toContain(toned("active", `message${" ".repeat(11)}`));
-    expect(drawn).toContain(toned("thinking", "anthropic/claude-opus-4"));
+    expect(drawn).toContain(toned("thinking", "anthropic:claude-opus-4"));
   });
 
   test("a call missing its type, provider and model shows question marks", () => {
-    expect(shown(callLogText(PLAIN, { entries: [{ id: 3, usage: {} }] })).slice(1, 3)).toEqual(["#3 ? ?/?", "in=0 out=0 cache=0/0 0ms 0B"]);
-    expect(shown(callLogText(PLAIN, { entries: [{}] }))[1]).toBe("#0 ? ?/?");
+    expect(shown(callLogText(PLAIN, { entries: [{ id: 3, usage: {} }] })).slice(1, 3)).toEqual(["#3 ? ?:?", "in 0 · out 0 · 0ms · 0 B"]);
+    expect(shown(callLogText(PLAIN, { entries: [{}] }))[1]).toBe("#0 ? ?:?");
   });
 });
 
@@ -130,8 +138,8 @@ describe("one call", () => {
       { type: "message_stop" },
     ].map((event) => JSON.stringify(event)).join("\n");
     expect(shown(callLogText(PLAIN, { enabled: true, call: oneCall("{\"model\":\"opus\",\"stream\":true}", response), diff: null, wire: [] }))).toEqual([
-      "── call payload (c_7)",
-      "2026-11-20T09:00:00Z anthropic/claude-opus-4 message in=10 out=4 cache_read=7 cache_write=1 1200ms",
+      "── call · c_7",
+      "2026-11-20T09:00:00Z · anthropic:claude-opus-4 · message · in 10 · out 4 · cache read 7 · cache write 1 · 1.2s",
       "request:",
       "{",
       "\"model\": \"opus\",",
@@ -155,8 +163,8 @@ describe("one call", () => {
       "\"type\": \"message_stop\"",
       "}",
       "",
-      "(--json for the full, untruncated payload)",
-      "(no raw HTTP exchange recorded for this call)",
+      "--json prints the whole call, untruncated",
+      "(no HTTP exchange recorded for this call)",
     ]);
   });
 
@@ -195,7 +203,7 @@ describe("one call", () => {
   test("a response of one event is shown pretty, and one of only blank lines as it is", () => {
     expect(shown(callLogText(PLAIN, { call: oneCall("", "{\"type\":\"message_stop\"}") })).slice(5, 9)).toEqual(["response:", "{", "\"type\": \"message_stop\"", "}"]);
     const drawn = callLogText(PLAIN, { call: oneCall("", "\n\n") });
-    expect(drawn.slice(drawn.indexOf("response:"), drawn.indexOf("  (--json"))).toBe("response:\n\n\n\n\n");
+    expect(drawn.slice(drawn.indexOf("response:"), drawn.indexOf("  --json"))).toBe("response:\n\n\n\n\n");
   });
 
   test("a payload stored as JSON is shown pretty, and a missing one as nothing", () => {
@@ -207,37 +215,33 @@ describe("one call", () => {
 describe("the wire exchanges", () => {
   test("show their bodies, or say how to get them", () => {
     expect(wire([exchange(1, { request_body: "{\"a\":1}" }), exchange(2, { status: null, status_text: null, error: "connection reset" })])).toEqual([
-      "── wire (2 HTTP exchange(s))",
+      "── HTTP · 2 exchanges",
       "#1 POST https://api.anthropic.com/v1/messages",
-      "-> 200 OK 900ms 512B up / 2048B down",
-      "wire request:",
+      "→ 200 OK · 900ms · 512 B sent, 2.0 KB received",
+      "request body:",
       "{\"a\":1}",
-      "",
       "#2 POST https://api.anthropic.com/v1/messages",
-      "-> - 900ms 512B up / 2048B down ERROR: connection reset",
-      "",
+      "→ no response · 900ms · 512 B sent, 2.0 KB received · failed: connection reset",
     ]);
     expect(wire([exchange(1, { response_body: { ok: true } })])).toEqual([
-      "── wire (1 HTTP exchange(s))",
+      "── HTTP · 1 exchange",
       "#1 POST https://api.anthropic.com/v1/messages",
-      "-> 200 OK 900ms 512B up / 2048B down",
-      "wire response:",
+      "→ 200 OK · 900ms · 512 B sent, 2.0 KB received",
+      "response body:",
       "{",
       "\"ok\": true",
       "}",
-      "",
     ]);
     expect(wire([exchange(1)])).toEqual([
-      "── wire (1 HTTP exchange(s))",
+      "── HTTP · 1 exchange",
       "#1 POST https://api.anthropic.com/v1/messages",
-      "-> 200 OK 900ms 512B up / 2048B down",
-      "",
-      "(--wire for the request and response bodies)",
+      "→ 200 OK · 900ms · 512 B sent, 2.0 KB received",
+      "--wire adds the request and response bodies",
     ]);
   });
 
   test("an exchange missing its details shows question marks and zeros", () => {
-    expect(wire([{ status: 200.5 }]).slice(1, 3)).toEqual(["#0 ? ?", "-> - 0ms 0B up / 0B down"]);
+    expect(wire([{ status: 200.5 }]).slice(1, 3)).toEqual(["#0 ? ?", "→ no response · 0ms · 0 B sent, 0 B received"]);
   });
 });
 
@@ -245,19 +249,19 @@ describe("a call diff", () => {
   test("shows what was added and removed, and counts the unchanged chunks between", () => {
     const equal = (text: string): Record<string, unknown> => ({ op: "equal", text });
     expect(shown(callLogText(PLAIN, diff([equal("a"), equal("b"), { op: "added", text: "line one\nline two" }, { op: "added", text: " ,\n]" }, { op: "removed", text: "old" }, equal("c"), equal("d")])))).toEqual([
-      "── call diff (#3 -> #5)",
-      "2026-11-20T09:00:00Z message source=wire",
-      "unchanged 4 chunks / 100B added 2 / 20B removed 1 / 3B",
+      "── call diff · #3 → #5",
+      "2026-11-20T09:00:00Z · message · compared with wire",
+      "4 chunks unchanged (100 B) · 2 added (20 B) · 1 removed (3 B)",
       "",
       "… 2 unchanged",
       "+ line one line two",
       "- old",
       "… 2 unchanged",
       "",
-      "(shore trace calls <id> for the call in full; --json for the raw diff)",
+      "`shore trace calls <id>` shows the call in full; --json prints the diff as JSON",
     ]);
     expect(shown(callLogText(PLAIN, diff([{ op: "removed", text: "x".repeat(1300) }])))[4]).toBe(`- ${"x".repeat(1200)}… (+100 chars)`);
-    expect(shown(callLogText(PLAIN, diff([{ op: "added", text: "new" }]))).slice(4)).toEqual(["+ new", "", "(shore trace calls <id> for the call in full; --json for the raw diff)"]);
+    expect(shown(callLogText(PLAIN, diff([{ op: "added", text: "new" }]))).slice(4)).toEqual(["+ new", "", "`shore trace calls <id>` shows the call in full; --json prints the diff as JSON"]);
   });
 
   test("an entry without an op counts as unchanged, and additions and removals have their tones", () => {
@@ -266,7 +270,7 @@ describe("a call diff", () => {
     expect(drawn).toContain(toned("good", "  + b"));
     expect(drawn).toContain(toned("bad", "  - c"));
     const bare = shown(callLogText(PLAIN, { call: {}, diff: {} }));
-    expect(bare.slice(0, 3)).toEqual(["── call diff (#0 -> #0)", "? ? source=?", "unchanged 0 chunks / 0B added 0 / 0B removed 0 / 0B"]);
+    expect(bare.slice(0, 3)).toEqual(["── call diff · #0 → #0", "? · ? · compared with ?", "0 chunks unchanged (0 B) · 0 added (0 B) · 0 removed (0 B)"]);
   });
 
   test("trace calls passes the id, the diff, the call it is against, and --wire on", async () => {
@@ -288,26 +292,26 @@ describe("the wake transcript", () => {
   test("shows each round, or says there is none, or that capture is off", async () => {
     const daemon = answering(() => ({ source: "wake", character: "ada", enabled: true, entries: [round()] }));
     const ran = await daemon.run(["trace", "wakes", "-n", "3"]);
-    expect(under("wake transcript (ada)", ran.stdout)).toEqual([
-      "dawn wake#2 anthropic/fixture",
-      "end_turn in=10 out=4 cache_read=7 cache_write=1",
+    expect(under("wake transcript · ada", ran.stdout)).toEqual([
+      "dawn wake#2 anthropic:fixture",
+      "end_turn · in 10 · out 4 · cache read 7 · cache write 1",
       "reasoning: Check the lamp.",
       "text: The lamp is lit.",
     ]);
     expect(sent(daemon)).toEqual([["transcript", { source: "wake", count: 3 }]]);
-    expect(under("wake transcript (ada)", transcriptText(PLAIN, { source: "wake", character: "ada", enabled: true, entries: [] }))).toEqual(["(no transcript entries yet)"]);
-    expect(under("wake transcript (ada)", transcriptText(PLAIN, { source: "wake", character: "ada", enabled: false, entries: [] }))).toEqual(["(payload capture is disabled)"]);
+    expect(under("wake transcript · ada", transcriptText(PLAIN, { source: "wake", character: "ada", enabled: true, entries: [] }))).toEqual(["(no wakes recorded yet)"]);
+    expect(under("wake transcript · ada", transcriptText(PLAIN, { source: "wake", character: "ada", enabled: false, entries: [] }))).toEqual(["(call capture is turned off)"]);
     expect(transcriptText(COLOURED, { entries: [round()] })).toContain(toned("muted", `  ${"dawn".padEnd(14)}`));
-    expect(lines(transcriptText(PLAIN, { entries: [round({ ts: "sometime in the afternoon" })] }))[1]).toBe("sometime in the wake#2 anthropic/fixture");
+    expect(lines(transcriptText(PLAIN, { entries: [round({ ts: "sometime in the afternoon" })] }))[1]).toBe("sometime in the wake#2 anthropic:fixture");
   });
 
   test("a round's tool calls show what went in and what came out, errors in their own tone", () => {
     const tools = [{ name: "read", input: { path: "a.md" }, output: "line one\nline two" }, { name: "bash", input: "x".repeat(250), output: "boom", is_error: true }, {}, { name: "edit", input: "y".repeat(198), output: "z".repeat(650) }];
     const entry = round({ ts: "2026-11-20T09:00:00Z", entry: { reasoning: ["  ", 3], text: "  ", tool_calls: tools } });
     expect(lines(transcriptText(PLAIN, { entries: [entry, round({ ts: "2026-11-21T09:00:00Z" })] })).slice(0, 9)).toEqual([
-      "── wake transcript (?)",
-      `${new Date("2026-11-20T09:00:00Z").getHours() < 10 ? "0" : ""}${String(new Date("2026-11-20T09:00:00Z").getHours())}:00 wake#2 anthropic/fixture`,
-      "end_turn in=10 out=4 cache_read=7 cache_write=1",
+      "── wake transcript · ?",
+      `${new Date("2026-11-20T09:00:00Z").getHours() < 10 ? "0" : ""}${String(new Date("2026-11-20T09:00:00Z").getHours())}:00 wake#2 anthropic:fixture`,
+      "end_turn · in 10 · out 4 · cache read 7 · cache write 1",
       "reasoning:",
       "tool read: {\"path\":\"a.md\"}",
       "→ line one line two",
@@ -326,11 +330,11 @@ describe("the wake transcript", () => {
 describe("stored subagent runs", () => {
   test("are listed, or said to be missing", async () => {
     const daemon = answering(() => ({ character: "ada", entries: [] }));
-    expect(under("subagent runs (ada)", (await daemon.run(["trace", "subagent"])).stdout)).toEqual(["(no subagent runs recorded yet)"]);
+    expect(under("subagent runs · ada", (await daemon.run(["trace", "subagent"])).stdout)).toEqual(["(no subagent runs recorded yet)"]);
     await daemon.run(["trace", "subagent", "tu_9"]);
     expect(sent(daemon)).toEqual([["subagent_trace", { count: 20 }], ["subagent_trace", { ids: ["tu_9"] }]]);
-    expect(under("subagent runs (ada)", subagentTraceText(PLAIN, { character: "ada", entries: [], requested_ids: ["tu_9"] }))).toEqual(["(no subagent run with id tu_9 — `shore trace subagent` lists what is stored)"]);
-    expect(under("subagent runs (?)", subagentTraceText(PLAIN, { entries: [], requested_ids: [9] }))).toEqual(["(no subagent run with id ? — `shore trace subagent` lists what is stored)"]);
+    expect(under("subagent runs · ada", subagentTraceText(PLAIN, { character: "ada", entries: [], requested_ids: ["tu_9"] }))).toEqual(["(no subagent run with id tu_9; `shore trace subagent` lists them)"]);
+    expect(under("subagent runs · ?", subagentTraceText(PLAIN, { entries: [], requested_ids: [9] }))).toEqual(["(no subagent run with id ?; `shore trace subagent` lists them)"]);
   });
 
   test("a run shows what it thought, called and answered", () => {
@@ -352,7 +356,7 @@ describe("stored subagent runs", () => {
       result: "Found it.",
     };
     expect(shown(subagentTraceText(PLAIN, { character: "ada", entries: [run] }))).toEqual([
-      "── subagent runs (ada)",
+      "── subagent runs · ada",
       "not-a-time ask_librarian claude-haiku-4-5",
       "tu_1",
       "│ ◌ Thinking",
@@ -391,7 +395,7 @@ describe("the wake events", () => {
   test("are listed with how many there are", async () => {
     const daemon = answering(() => ({ events: [{ timestamp: "dawn", kind: "tick_fired", detail: "lamp is due" }, { timestamp: "noon", kind: "message_sent", detail: "said hello" }] }));
     const ran = await daemon.run(["trace", "events", "-n", "2"]);
-    expect(under("wake events (2 events)", ran.stdout)).toEqual(["dawn tick_fired lamp is due", "noon message_sent said hello"]);
+    expect(under("wake events · 2 events", ran.stdout)).toEqual(["dawn tick_fired lamp is due", "noon message_sent said hello"]);
     expect(sent(daemon)).toEqual([["wake_log", { count: 2 }]]);
     expect(under("wake events", wakeLogText(PLAIN, { events: [] }))).toEqual(["(no wake events)"]);
   });
@@ -404,7 +408,7 @@ describe("the wake events", () => {
   });
 
   test("a time that can't be read is cut to eight characters, and a kind left out is a question mark", () => {
-    expect(under("wake events (1 events)", wakeLogText(PLAIN, { events: [{ timestamp: "yesterday evening" }] }))).toEqual(["yesterda ?"]);
+    expect(under("wake events · 1 event", wakeLogText(PLAIN, { events: [{ timestamp: "yesterday evening" }] }))).toEqual(["yesterda ?"]);
   });
 });
 
@@ -418,10 +422,10 @@ describe("the error log", () => {
     const daemon = answering(() => LOG);
     const all = lines((await daemon.run(["trace", "errors", "-n", "5"])).stdout);
     expect(all).toHaveLength(4);
-    expect(all[0]).toBe("── Errors (3 total)");
+    expect(all[0]).toBe("── errors · 3 total");
     expect(all[1]?.endsWith(" provider overloaded turn 4")).toBe(true);
-    expect(all[2]).toBe("── Key fallbacks (1 total)");
-    expect(all[3]?.endsWith(" main -> spare rate_limit 429 too many requests")).toBe(true);
+    expect(all[2]).toBe("── key fallbacks · 1 total");
+    expect(all[3]?.endsWith(" anthropic: main → spare rate_limit 429 too many requests")).toBe(true);
     expect(sent(daemon)).toEqual([["error_log", { count: 5 }]]);
   });
 
@@ -429,12 +433,12 @@ describe("the error log", () => {
     const at = new Date("2026-11-01T09:30:05Z");
     const clock = [at.getHours(), at.getMinutes(), at.getSeconds()].map((part) => String(part).padStart(2, "0")).join(":");
     expect(lines(errorLogText(PLAIN, LOG))[1]).toBe(`${clock} provider overloaded turn 4`);
-    expect(shown(errorLogText(PLAIN, { errors: { count: 0, recent: [] }, key_fallbacks: { count: 0 } }))).toEqual(["── Errors (0 total)", "(none)", "", "── Key fallbacks (0 total)", ""]);
+    expect(shown(errorLogText(PLAIN, { errors: { count: 0, recent: [] }, key_fallbacks: { count: 0 } }))).toEqual(["── errors · 0 total", "(none)", "", "── key fallbacks · 0 total", "(none)"]);
   });
 
   test("a fallback that went nowhere says so, and parts left out show as question marks", () => {
     const data = { errors: { recent: [{ timestamp: "late in the day" }] }, key_fallbacks: { recent: [{ timestamp: "x", status: 4.5 }, { from_key: "main", kind: "auth", reason: "revoked" }] } };
-    expect(lines(errorLogText(PLAIN, data))).toEqual(["── Errors (0 total)", "late in ? ?", "── Key fallbacks (0 total)", "x ? -> nothing ? ?", "main -> nothing auth revoked"]);
+    expect(lines(errorLogText(PLAIN, data))).toEqual(["── errors · 0 total", "late in ? ?", "── key fallbacks · 0 total", "x ?: ? → nothing ? ?", "?: main → nothing auth revoked"]);
     const drawn = errorLogText(COLOURED, data);
     expect(drawn).toContain(toned("bad", "nothing"));
     expect(drawn).toContain(toned("bad", "?".padEnd(12)));
@@ -443,18 +447,10 @@ describe("the error log", () => {
 });
 
 describe("trace on its own", () => {
-  test("lists what each trace shows", async () => {
+  test("prints its help, which lists what each trace shows, without asking the daemon", async () => {
     const daemon = answering(() => ({}));
     const ran = await daemon.run(["trace"]);
-    expect(lines(ran.stdout)).toEqual([
-      "── trace",
-      "what the daemon did behind the conversation",
-      "trace calls raw model call payloads",
-      "trace wakes what each wake thought and did",
-      "trace events the wake timeline: fired, dormant, woke",
-      "trace errors errors hit since start, and key fallbacks",
-      "trace subagent stored subagent runs and their tools",
-    ]);
+    expect([ran.code, ran.stdout]).toEqual([0, renderHelp(pathTo(ROOT, "trace"), {})]);
     expect(daemon.calls).toEqual([]);
   });
 
