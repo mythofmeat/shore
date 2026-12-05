@@ -773,6 +773,27 @@ describe("what the page itself is served", () => {
     expect(await sent(font, "gzip, br")).toEqual([null, "accept-encoding", Buffer.from(fontAsset.body, "base64")]);
   });
 
+  test("the page names an app manifest the browser may fetch, and every icon it and the manifest list is served as what it is, at the size it says", async () => {
+    const f = await fixture(); f.web.activate();
+    const page = await fetch(`${f.web.origin}/`);
+    const html = await page.text();
+    expect(page.headers.get("content-security-policy")).toContain("manifest-src 'self'");
+    const link = (rel: string) => required(new RegExp(`<link rel="${rel}" href="(/assets/[^"]+)"`).exec(html)?.[1]);
+    const listed = await fetch(`${f.web.origin}${link("manifest")}`);
+    expect([listed.status, listed.headers.get("content-type")]).toEqual([200, "application/manifest+json"]);
+    const manifest = await listed.json() as { id: string; start_url: string; scope: string; display: string; icons: { src: string; type: string; sizes: string }[] };
+    expect([manifest.id, manifest.start_url, manifest.scope, manifest.display]).toEqual(["/", "/", "/", "standalone"]);
+    const served = async (path: string) => {
+      const response = await fetch(`${f.web.origin}${path}`);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const size = response.headers.get("content-type") === "image/png" ? `${String(bytes.readUInt32BE(16))}x${String(bytes.readUInt32BE(20))}` : "any";
+      return { status: response.status, type: response.headers.get("content-type"), size };
+    };
+    expect(await Promise.all(manifest.icons.map(async (icon) => await served(icon.src)))).toEqual(manifest.icons.map((icon) => ({ status: 200, type: icon.type, size: icon.sizes })));
+    expect(manifest.icons.map((icon) => icon.sizes)).toEqual(["any", "192x192", "512x512"]);
+    expect([await served(link("icon")), await served(link("apple-touch-icon"))]).toEqual([{ status: 200, type: "image/svg+xml", size: "any" }, { status: 200, type: "image/png", size: "192x192" }]);
+  });
+
 });
 
 describe("the daemon's password", () => {
