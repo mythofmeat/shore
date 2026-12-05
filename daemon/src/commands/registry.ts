@@ -148,7 +148,7 @@ const providerPresentation = {
 } as const;
 const providerField = { label: "Provider", choices: "providers" } as const;
 const providerWrite = { ...providerPresentation, effects: ["config_write"] } as const;
-const credentialField = { label: "Key or login", hint: "Its name, as `shore provider <name> auth` lists it; a Claude login also goes by its email" } as const;
+const credentialField = { label: "Key or login", hint: "Its name, as `shore provider show <provider>` lists it; a Claude login also goes by its email" } as const;
 const secretField = { label: "API key", hint: "Sent to the daemon and saved in a file only it can read; never shown again", secret: true } as const;
 const noCheck = { label: "Skip the check", hint: "Save the key without asking the provider whether it works" } as const;
 const threadPresentation = {

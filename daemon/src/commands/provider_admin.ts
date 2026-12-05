@@ -49,8 +49,6 @@ export interface ProviderAdminContext {
   now?: () => number;
 }
 
-export const RESERVED_PROVIDER_NAMES: readonly string[] = ["add", "models", "refresh", "help"];
-
 const PRESETS: readonly string[] = [
   "anthropic", "openrouter", "openai", "deepseek", "moonshotai", "gemini", "xai", "zhipuai", "zai-api", "zai-sub", "nanogpt", "opencode-go", "claude_agent",
 ];
@@ -300,10 +298,9 @@ function requireUrl(raw: string): string {
 export function addProvider(ctx: ProviderAdminContext, args: OperationInput<"add_provider">): OperationResult<"add_provider"> {
   const name = args.name.trim();
   if (!NAME.test(name)) throw invalidRequest(`provider names use lowercase letters, digits, - and _, starting with a letter or digit: ${JSON.stringify(args.name)}`);
-  if (RESERVED_PROVIDER_NAMES.includes(name)) throw invalidRequest(`"${name}" can't name a provider: \`shore provider ${name}\` is a command`);
   const config = ctx.config.config;
   const existing = findProviderName(config.providers.entries().map(([n]) => n), name);
-  if (existing !== undefined) throw invalidRequest(`provider ${JSON.stringify(existing)} is already configured; change it with \`shore provider ${existing} set\``);
+  if (existing !== undefined) throw invalidRequest(`provider ${JSON.stringify(existing)} is already configured; change it with \`shore provider set ${existing}\``);
   const known = PRESETS.includes(name);
   if (!known && args.sdk === undefined) {
     throw invalidRequest(`shore has no preset for "${name}"; give its sdk (one of ${SDK_VARIANTS.join(", ")}) and base url, e.g. --sdk openai --base-url http://localhost:11434/v1`);
@@ -325,7 +322,7 @@ export function addProvider(ctx: ProviderAdminContext, args: OperationInput<"add
     file,
     edit: (before) => fields.reduce((text, [key, literal]) => setTomlValue(text, [...providerPath(name), key], literal).text, before),
   }], `adding provider ${name}`);
-  return changed(ctx, name, file, `Added provider ${name}${isKeylessSdk(effectiveSdk) ? `; sign a Claude login in with \`shore provider ${name} auth --add NAME\`` : ""}`);
+  return changed(ctx, name, file, `Added provider ${name}${isKeylessSdk(effectiveSdk) ? `; sign a Claude login in with \`shore provider auth add ${name}\`` : ""}`);
 }
 
 function settingLiteral(ctx: ProviderAdminContext, name: string, setting: string, value: string): { path: string[]; literal: string } {
@@ -475,7 +472,7 @@ function loginTarget(ctx: ProviderAdminContext, name: string, entry: ProviderEnt
 function requireLoginTarget(ctx: ProviderAdminContext, raw: string): LoginTarget {
   const { name, entry } = resolveProvider(ctx.config.config, raw);
   const target = loginTarget(ctx, name, entry);
-  if (target === undefined) throw invalidRequest(`${name} uses keys rather than signing in; add one with \`shore provider ${name} auth --add\``);
+  if (target === undefined) throw invalidRequest(`${name} uses keys rather than signing in; add one with \`shore provider auth add ${name}\``);
   return target;
 }
 
@@ -500,7 +497,7 @@ function keyIndex(name: string, entry: ProviderEntry, raw: string): number {
   const key = entry.keys.find((k) => k.name === raw) ?? entry.keys.find((k) => k.name.toLowerCase() === raw.toLowerCase());
   if (key !== undefined) return entry.keys.indexOf(key);
   if (entry.keys.length === 0) {
-    throw notFound(`${name} has no keys of its own yet; it reads ${keysOf(name, entry)[0]?.key.apiKeyEnv ?? "an environment variable"} from the daemon's environment. Add one with \`shore provider ${name} auth --add\``);
+    throw notFound(`${name} has no keys of its own yet; it reads ${keysOf(name, entry)[0]?.key.apiKeyEnv ?? "an environment variable"} from the daemon's environment. Add one with \`shore provider auth add ${name}\``);
   }
   throw notFound(`${name} has no key named ${JSON.stringify(raw)}; its keys are ${entry.keys.map((k) => k.name).join(", ")}`);
 }
@@ -584,8 +581,8 @@ function described(check: Check | undefined): string {
 
 export async function addCredential(ctx: ProviderAdminContext, args: OperationInput<"add_credential">): Promise<OperationResult<"add_credential">> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
-  if (signsIn(name, entry)) throw invalidRequest(`${name} signs in with Claude logins instead of keys; add one with \`shore provider ${name} auth --add NAME\``);
-  if (entry.noAuth) throw invalidRequest(`${name} is set to need no key; turn that off first with \`shore provider ${name} set no-auth false\``);
+  if (signsIn(name, entry)) throw invalidRequest(`${name} signs in with Claude logins instead of keys; add one with \`shore provider auth add ${name}\``);
+  if (entry.noAuth) throw invalidRequest(`${name} is set to need no key; turn that off first with \`shore provider set ${name} --auth\``);
   if ((args.secret === undefined) === (args.env === undefined)) throw invalidRequest("give the key itself or the name of an environment variable that holds it, not both");
   const implicit = entry.keys.length === 0 ? keysOf(name, entry)[0]?.key : undefined;
   const keepImplicit = implicit !== undefined && secretOf(ctx, name, implicit) !== undefined;
@@ -737,7 +734,7 @@ export async function testCredential(ctx: ProviderAdminContext, args: OperationI
 
 export function orderCredentials(ctx: ProviderAdminContext, args: OperationInput<"order_credentials">): OperationResult<"order_credentials"> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
-  if (signsIn(name, entry)) throw invalidRequest(`${name} has no order of logins: it uses one with room, preferring the one whose week resets soonest. To use only one, run \`shore provider ${name} use NAME\``);
+  if (signsIn(name, entry)) throw invalidRequest(`${name} has no order of logins: it uses one with room, preferring the one whose week resets soonest. To use only one, run \`shore provider auth use ${name} <login>\``);
   const wanted = args.order.map((raw) => keyIndex(name, entry, raw.trim()));
   if (new Set(wanted).size !== wanted.length) throw invalidRequest("each key can appear once in the order");
   const order = [...wanted, ...entry.keys.map((_, i) => i).filter((i) => !wanted.includes(i))];
@@ -766,7 +763,7 @@ export function setCredentialLimit(ctx: ProviderAdminContext, args: OperationInp
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return loginChanged(ctx, login, limitLogin(ctx, login, args));
-  if (args.windows !== undefined) throw invalidRequest(`only a Claude login has session and weekly windows; limit a key's spending instead, e.g. \`shore provider ${name} limit ${args.credential} --spend 20/month\``);
+  if (args.windows !== undefined) throw invalidRequest(`only a Claude login has session and weekly windows; limit a key's spending instead, e.g. \`shore provider auth set ${name} ${args.credential} --spend 20/month\``);
   if (args.cost_usd === undefined) throw invalidRequest("say how much this key may spend, or null to remove its limit");
   const index = keyIndex(name, entry, args.credential);
   const key = entry.keys[index] as ProviderKeyEntry;

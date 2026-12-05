@@ -227,7 +227,7 @@ describe("shore export and import", () => {
   test("an import names what arrived, what was left alone and what the backup lacked", () => {
     expect(importText({ characters: ["ada", "bo"], skipped: [], restored: ["config/shore.toml"], kept: ["config/prompts.toml"], secrets_left_out: true }, "b")).toBe(
       "Imported character ada\nImported character bo\nRestored:\n  config/shore.toml\nKept the daemon's own copy of:\n  config/prompts.toml\n"
-        + "This backup left out the provider keys stored on the daemon; add them again with `shore provider <name> auth --add`\n",
+        + "This backup left out the provider keys stored on the daemon; add them again with `shore provider auth add <provider>`\n",
     );
     expect(importText({ characters: [], skipped: ["ada", "bo"], restored: [], kept: [] }, "ada.tar")).toBe("Left alone, already here: ada, bo\nNothing to import: everything in ada.tar is already here\n");
     expect(importText({ characters: [], skipped: [], restored: ["config/shore.toml"], kept: [] }, "b")).toBe("Restored:\n  config/shore.toml\n");

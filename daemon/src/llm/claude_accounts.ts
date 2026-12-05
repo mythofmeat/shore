@@ -117,7 +117,7 @@ function shellWord(word: string): string {
 }
 
 export function claudeLoginCommand(account: ClaudeAccount, provider = "claude_agent"): string {
-  return `shore provider ${provider} auth ${shellWord(account.name)} --login`;
+  return `shore provider auth login ${provider} ${shellWord(account.name)}`;
 }
 
 export type ClaudeLogin = "ok" | "logged_out" | "unavailable" | "unchecked" | { error: string };

@@ -68,7 +68,7 @@ const SEARCH = definition({
 describe("waking, dormancy and triggers by hand", () => {
   test("starting a wake says so and passes on the daemon's warning", async () => {
     const daemon = answering(() => ({ status: "queued", character: "ada" }));
-    expect(lines((await daemon.run(["debug", "wake_now"])).stdout)).toEqual(["Started a wake for ada"]);
+    expect(lines((await daemon.run(["wake"])).stdout)).toEqual(["Started a wake for ada"]);
     expect(sent(daemon)).toEqual([["wake_now", {}]]);
     const warning = { status: "queued", character: "ada", warning: "ada is dormant, so the wake waits." } as const;
     expect(lines(wakeNowText(PLAIN, warning))).toEqual(["Started a wake for ada", "ada is dormant, so the wake waits."]);
@@ -77,20 +77,23 @@ describe("waking, dormancy and triggers by hand", () => {
 
   test("making a character dormant or awake says which it now is", async () => {
     const daemon = answering((call) => ({ status: call.name === "set_dormant" ? "dormant" : "active", character: "ada" }));
-    expect(lines((await daemon.run(["debug", "set_dormant"])).stdout)).toEqual(["ada is now dormant"]);
-    expect(lines((await daemon.run(["debug", "set_active"])).stdout)).toEqual(["ada is now awake"]);
+    expect(lines((await daemon.run(["dormant"])).stdout)).toEqual(["ada is now dormant"]);
+    expect(lines((await daemon.run(["dormant", "--off"])).stdout)).toEqual(["ada is now awake"]);
     expect(sent(daemon)).toEqual([["set_dormant", {}], ["set_active", {}]]);
   });
 
-  test("each subcommand sends its operation, by its name or its old one", async () => {
+  test("each command sends its operation, and the old debug spellings are gone", async () => {
     const daemon = answering((call) => {
       if (call.name === "keepalive_ping_now") return { status: "skipped", character: "ada", reason: "no request" };
       if (call.name === "session_activate") return { character: "ada", registered: true, triggers: "Active", keepalive: { status: "off" } };
       return { status: "active", character: "ada" };
     });
-    const argvs = [["wake-now"], ["set-dormant"], ["set-awake"], ["keepalive-ping"], ["keepalive_ping_now"], ["start-triggers"], ["session_activate"]];
-    for (const argv of argvs) expect((await daemon.run(["debug", ...argv])).code).toBe(0);
-    expect(daemon.calls.map((call) => call.name)).toEqual(["wake_now", "set_dormant", "set_active", "keepalive_ping_now", "keepalive_ping_now", "session_activate", "session_activate"]);
+    for (const argv of [["wake"], ["dormant"], ["dormant", "--off"], ["debug", "keepalive-ping"], ["start-triggers"]]) expect((await daemon.run(argv)).code).toBe(0);
+    expect(daemon.calls.map((call) => call.name)).toEqual(["wake_now", "set_dormant", "set_active", "keepalive_ping_now", "session_activate"]);
+    for (const old of ["wake-now", "wake_now", "set-dormant", "set-awake", "set_active", "keepalive_ping_now", "start-triggers", "session_activate"]) {
+      expect([old, (await daemon.run(["debug", old])).code]).toEqual([old, 2]);
+    }
+    expect(daemon.calls).toHaveLength(5);
   });
 
   test("starting triggers shows the keepalive and the state of the triggers", async () => {
@@ -98,7 +101,7 @@ describe("waking, dormancy and triggers by hand", () => {
       character: "ada", registered: true, triggers: "Active",
       keepalive: { status: "resumed", interval_secs: 270, next_ping_at: "2026-11-12T00:04:00Z", seconds_until_ping: 240 },
     }));
-    expect(lines((await daemon.run(["debug", "session_activate"])).stdout)).toEqual(["Started ada's triggers and cache keepalive", "keepalive already warm; next ping in 4m", "triggers active"]);
+    expect(lines((await daemon.run(["start-triggers"])).stdout)).toEqual(["Started ada's triggers and cache keepalive", "keepalive already warm; next ping in 4m", "triggers active"]);
     expect(lines(sessionText({ character: "ada", registered: false, triggers: "Dormant", keepalive: { status: "off" } }))).toEqual([
       "ada's triggers were already running",
       "keepalive off; this character's model sets cache_keepalive = off",

@@ -98,7 +98,7 @@ describe("changing messages", () => {
     const daemon = standIn(() => []);
     running.push(daemon);
     await daemon.run(["msg", "regen"]);
-    await daemon.run(["msg", "regen", "-g", "too long", "--tag", "verbose", "--tag", "flat"]);
+    await daemon.run(["msg", "regen", "-r", "too long", "--tag", "verbose", "--tag", "flat"]);
     await daemon.run(["msg", "regen", "--another-take"]);
     expect(daemon.calls.map(({ name, body }) => [name, body])).toEqual([
       ["regen", { stream: true, another_take: false, tags: [] }],
@@ -177,7 +177,7 @@ function changed(marks: unknown[]): Record<string, unknown> {
 
 describe("marks", () => {
   test("liking words sends them with the reason and prints the attempt's marks", async () => {
-    const { stdout, sent } = await asked(changed([{ kind: "like", phrase: "the sea", reason: "vivid", tags: ["too long"], at: "now" }]), ["msg", "like", "-1", "--attempt", "2", "--phrase", "the sea", "--reason", "vivid", "--tag", "too long"]);
+    const { stdout, sent } = await asked(changed([{ kind: "like", phrase: "the sea", reason: "vivid", tags: ["too long"], at: "now" }]), ["msg", "like", "-1", "--response", "2", "--phrase", "the sea", "--reason", "vivid", "--tag", "too long"]);
     expect(stdout).toBe("Response 2 to -1: liked \"the sea\": too long; vivid\n");
     expect(sent).toEqual([["mark", { ref: "-1", position: 2, kind: "like", phrase: "the sea", reason: "vivid", tags: ["too long"] }]]);
   });
@@ -224,7 +224,7 @@ describe("marks", () => {
       "No dislike tags; set them in marks.dislike_tags",
       "",
     ].join("\n"));
-    expect((await asked(changed([mark("like", null, "kind", []), mark("dislike", "x", null, [])]), ["msg", "like", "-a", "2", "-p", "x"])).stdout).toBe("Response 2 to the latest reply: liked: kind; disliked \"x\"\n");
+    expect((await asked(changed([mark("like", null, "kind", []), mark("dislike", "x", null, [])]), ["msg", "like", "--response", "2", "-p", "x"])).stdout).toBe("Response 2 to the latest reply: liked: kind; disliked \"x\"\n");
   });
 });
 

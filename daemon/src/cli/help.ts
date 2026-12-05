@@ -6,7 +6,7 @@ export const COMMAND_GROUPS: readonly (readonly [string, readonly string[]])[] =
   ["Conversation", ["msg", "log", "compact", "segments"]],
   ["Setup", ["character", "thread", "model", "provider", "config", "presence", "completions"]],
   ["Inspection", ["status", "usage", "trace", "debug"]],
-  ["Control", ["stop", "resume"]],
+  ["Control", ["stop", "resume", "wake", "dormant", "start-triggers"]],
   ["Daemon", ["daemon", "sign-in", "devices", "export", "import"]],
 ];
 
@@ -41,7 +41,6 @@ export function usage(path: Path): string {
   words.push(...(leaf.args ?? []).map(argLabel));
   if (leaf.commands === undefined) return words.join(" ");
   if (leaf.exclusive === true) return `${words.join(" ")}\n       ${path.map((command) => command.name).join(" ")} <COMMAND>`;
-  if (leaf.target !== undefined) return `${[...words, "[COMMAND]"].join(" ")}\n       ${path.map((command) => command.name).join(" ")} <${leaf.target.arg.name}> [COMMAND]`;
   return [...words, leaf.run === undefined ? "<COMMAND>" : "[COMMAND]"].join(" ");
 }
 
@@ -68,11 +67,6 @@ export function renderHelp(path: Path, env: Env): string {
   sections.push(`Usage: ${usage(path)}`);
   const commands = (leaf.commands ?? []).filter((command) => command.hidden !== true);
   if (commands.length > 0) sections.push(`Commands:\n${rows(commands.map((command) => [command.name, command.about]))}`);
-  const { target } = leaf;
-  if (target !== undefined) {
-    const each = (target.command.commands ?? []).filter((command) => command.hidden !== true);
-    sections.push(`Commands for <${target.arg.name}>:\n${rows([["(none)", target.command.about], ...each.map((command): Row => [command.name, command.about])])}`);
-  }
   const args = leaf.args ?? [];
   if (args.length > 0) sections.push(`Arguments:\n${rows(args.map((arg) => [argLabel(arg), `${arg.help}${arg.choices === undefined ? "" : ` [possible values: ${arg.choices.join(", ")}]`}`]))}`);
   sections.push(optionSection(shownIn(path), env));

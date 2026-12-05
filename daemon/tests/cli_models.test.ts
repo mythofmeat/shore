@@ -81,12 +81,8 @@ describe("each model command line sends the daemon exactly this command", () => 
     [["model"], "list_models", {}],
     [["model", "--all"], "list_models", { include_hidden: true }],
     [["model", "-f"], "list_models", { favorites_only: true }],
-    [["model", "--info"], "model_info", {}],
-    [["model", "--reset"], "reset_model", {}],
     [["model", "use", "opus"], "switch_model", { name: "opus" }],
     [["model", "use", "opus", "--chat"], "switch_model", { name: "opus" }],
-    [["model", "use", "haiku", "--background"], "switch_model", { name: "haiku", background_task: "all" }],
-    [["model", "use", "haiku", "--background=wake"], "switch_model", { name: "haiku", background_task: "wake" }],
     [["model", "use", "haiku", "--wake"], "switch_model", { name: "haiku", background_task: "wake" }],
     [["model", "use", "haiku", "--subagent"], "switch_model", { name: "haiku", subagent: "all" }],
     [["model", "use", "--subagent=researcher", "haiku"], "switch_model", { name: "haiku", subagent: "researcher" }],
@@ -105,16 +101,15 @@ describe("each model command line sends the daemon exactly this command", () => 
     [["model", "setting", "top_p", "1", "--model", "opus"], "set_model_setting", { name: "opus", key: "top_p", value: "1", scope: "character" }],
     [["model", "setting", "temperature", "low", "--wake"], "set_model_setting", { key: "temperature", value: "low", scope: "character", background_task: "wake" }],
     [["model", "fav", "opus"], "favorite_model", { name: "opus", favorite: true }],
-    [["model", "unfav", "opus"], "favorite_model", { name: "opus", favorite: false }],
+    [["model", "fav", "opus", "--off"], "favorite_model", { name: "opus", favorite: false }],
     [["model", "reset"], "reset_model", {}],
     [["model", "reset", "--subagent"], "reset_model", { subagent: "all" }],
-    [["model", "reset", "--background"], "reset_model", { background_task: "all" }],
+    [["model", "reset", "--wake"], "reset_model", { background_task: "wake" }],
     [["--thread", "lighthouse", "model", "use", "openrouter:glm"], "thread_model", { name: "lighthouse", model: "openrouter:glm" }],
     [["--thread", "lighthouse", "model", "use", "x", "--wake"], "switch_model", { name: "x", background_task: "wake" }],
     [["--thread", "lighthouse", "model", "use", "x", "--subagent=r"], "switch_model", { name: "x", subagent: "r" }],
     [["--thread", "lighthouse", "model", "reset"], "thread_model", { name: "lighthouse" }],
     [["--thread", "lighthouse", "model", "reset", "--subagent"], "reset_model", { subagent: "all" }],
-    [["--thread", "lighthouse", "model", "--reset"], "thread_model", { name: "lighthouse" }],
     [["--thread", "lighthouse", "model", "setting", "reasoning_effort", "high"], "thread_effort", { name: "lighthouse", effort: "high" }],
     [["--thread", "lighthouse", "model", "setting", " reasoning_effort ", "--reset"], "thread_effort", { name: "lighthouse" }],
     [["--thread", "lighthouse", "model", "setting", "reasoning_effort"], "model_settings", { key: "reasoning_effort" }],
@@ -146,7 +141,7 @@ describe("the model command line", () => {
   test("a target's value is joined by an equals sign, and the targets rule each other out", async () => {
     const daemon = answering((call) => ANSWERS[call.name]);
     const first = async (argv: readonly string[]): Promise<string> => (await daemon.run(argv)).stderr.split("\n")[0] ?? "";
-    expect(await first(["model", "use", "x", "--background=never"])).toBe("error: invalid value 'never' for '--background[=<BACKGROUND>]'");
+    expect(await first(["model", "use", "x", "--background"])).toBe("error: unexpected argument '--background' found");
     expect(await first(["model", "use", "x", "--wake", "--subagent"])).toBe("error: the argument '--subagent[=<SUBAGENT>]' cannot be used with '--wake'");
     expect(await first(["model", "use", "x", "--chat", "--subagent=r"])).toBe("error: the argument '--subagent[=<SUBAGENT>]' cannot be used with '--chat'");
     expect(await first(["model", "setting", "--model", "x", "--wake"])).toBe("error: the argument '--model <MODEL>' cannot be used with '--wake'");
@@ -154,7 +149,7 @@ describe("the model command line", () => {
     expect(daemon.calls).toEqual([]);
   });
 
-  test("help shows a target's value as one it may leave off, and hides the old spelling", async () => {
+  test("help shows a target's value as one it may leave off", async () => {
     const daemon = answering(() => ({}));
     const help = (await daemon.run(["model", "use", "--help"])).stdout;
     expect(help).toContain("--subagent[=<SUBAGENT>]  Subagents: all of them, or one with --subagent=<name>");
@@ -247,10 +242,10 @@ describe("model info", () => {
     expect(shown(modelInfo(PLAIN, info({ max_context_tokens: 1, max_output_tokens: 1 }))).slice(-2)).toEqual(["context 1", "max output 1"]);
   });
 
-  test("the hidden --info flag describes the model in use, as JSON when asked", async () => {
+  test("info alone describes the model in use, as JSON when asked", async () => {
     const daemon = answering(() => info({}));
-    expect(shown((await daemon.run(["model", "--info"])).stdout)[0]).toBe("── anthropic:opus");
-    expect(JSON.parse((await daemon.run(["model", "--info", "--json"])).stdout)).toEqual(info({}));
+    expect(shown((await daemon.run(["model", "info"])).stdout)[0]).toBe("── anthropic:opus");
+    expect(JSON.parse((await daemon.run(["model", "info", "--json"])).stdout)).toEqual(info({}));
   });
 });
 
@@ -363,7 +358,7 @@ describe("model settings", () => {
 describe("changing the model", () => {
   test("setting the wakes model says which role changed and which overrides it cleared", async () => {
     const daemon = answering(() => switched(["wake", "dream", "recap"]));
-    expect(shown((await daemon.run(["model", "use", "haiku", "--background"])).stdout)).toEqual(["Wakes now run on anthropic:claude-haiku-4-5", "cleared wake, dream and recap"]);
+    expect(shown((await daemon.run(["model", "use", "haiku", "--wake"])).stdout)).toEqual(["Wakes now run on anthropic:claude-haiku-4-5", "cleared wake, dream and recap"]);
     expect(modelSwitched(switched(["wake"]) as never)).toBe("Wakes now run on anthropic:claude-haiku-4-5\n  cleared wake\n");
     expect(modelSwitched(switched(["wake", "dream"]) as never)).toBe("Wakes now run on anthropic:claude-haiku-4-5\n  cleared wake and dream\n");
     expect(modelSwitched(switched([]) as never)).toBe("Wakes now run on anthropic:claude-haiku-4-5\n");
@@ -386,6 +381,7 @@ describe("changing the model", () => {
   test("favoriting and unfavoriting says what changed", async () => {
     const daemon = answering((call) => ANSWERS[call.name]);
     expect((await daemon.run(["model", "fav", "opus"])).stdout).toBe("Favorited anthropic:opus\n");
+    expect(daemon.calls.map((call) => call.body)).toEqual([{ name: "opus", favorite: true }]);
     const favorite = (favored: boolean, changed: boolean): string => modelFavorited({ qualified_name: "anthropic:claude-opus-4-20250514", provider: "anthropic", model_id: "x", favorite: favored, changed, favorites: [] });
     expect([favorite(true, false), favorite(false, true), favorite(false, false)]).toEqual(["anthropic:claude-opus-4 is already a favorite\n", "Unfavorited anthropic:claude-opus-4\n", "anthropic:claude-opus-4 wasn't a favorite\n"]);
   });
@@ -399,9 +395,8 @@ describe("changing the model", () => {
 
   test("resetting says what the model is now, or each role's own default", async () => {
     const daemon = answering((call) => ANSWERS[call.name]);
-    expect((await daemon.run(["model", "--reset"])).stdout).toBe("The chat model is back to anthropic:opus\n");
-    expect(JSON.parse((await daemon.run(["model", "--reset", "--json"])).stdout)).toEqual(ANSWERS["reset_model"]);
     expect((await daemon.run(["model", "reset"])).stdout).toBe("The chat model is back to anthropic:opus\n");
+    expect(JSON.parse((await daemon.run(["model", "reset", "--json"])).stdout)).toEqual(ANSWERS["reset_model"]);
     expect(modelReset({ target: "thread", active: null, reset_to: "character" })).toBe("This thread is back to the character's model\n");
     const role = { target: "role" as const, active: "anthropic:opus", role: "sub-agents", cleared: [], file: null, reset_to: "config" };
     expect(modelReset({ ...role, source: "chat.model", roles: [{ role: "sub-agent: a", model: "anthropic:opus", source: "chat.model" }] })).toBe("Subagents are back to anthropic:opus (chat.model)\n");
@@ -431,7 +426,7 @@ describe("a model or reasoning effort for one thread", () => {
     expect((await pinned.run(["--thread", "lighthouse", "model", "use", "openrouter:glm"])).stdout).toBe("Thread lighthouse now has its own model: openrouter:glm\n");
     const unpinned = answering(() => threads({ chat_model: null }));
     expect((await unpinned.run(["--thread", "lighthouse", "model", "reset"])).stdout).toBe("Thread lighthouse now uses the character's model\n");
-    expect(JSON.parse((await unpinned.run(["--thread", "lighthouse", "model", "--reset", "--json"])).stdout)).toEqual(threads({ chat_model: null }));
+    expect(JSON.parse((await unpinned.run(["--thread", "lighthouse", "model", "reset", "--json"])).stdout)).toEqual(threads({ chat_model: null }));
     const missing = answering(() => ({ character: "ada", home: "main", current: "main", threads: [] }));
     expect((await missing.run(["-t", "story", "model", "use", "haiku"])).stdout).toBe("Thread story now uses the character's model\n");
   });

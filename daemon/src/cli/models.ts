@@ -171,8 +171,7 @@ export function settingChanged(data: ModelSettingChanged): string {
 }
 
 function target(invocation: Invocation): Target & { readonly bare: boolean } {
-  const background = text(invocation, "background") as BackgroundModelTarget | undefined;
-  const wakes = flag(invocation, "wake") ? "wake" : background;
+  const wakes: BackgroundModelTarget | undefined = flag(invocation, "wake") ? "wake" : undefined;
   const subagent = text(invocation, "subagent");
   return { ...optional("background_task", wakes), ...optional("subagent", subagent), bare: !flag(invocation, "chat") && wakes === undefined && subagent === undefined };
 }
@@ -206,16 +205,9 @@ async function reset(invocation: Invocation, chosen: Target): Promise<void> {
 }
 
 async function listModels(invocation: Invocation): Promise<void> {
-  if (flag(invocation, "reset")) return reset(invocation, {});
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
   const json = flag(invocation, "json");
-  if (flag(invocation, "info")) {
-    const data = await connection.operation("model_info", {}, terminal);
-    if (json) printJson(terminal, data);
-    else terminal.out(modelInfo(screenOf(terminal), data));
-    return;
-  }
   const data = await connection.operation("list_models", { ...optional("include_hidden", flag(invocation, "all") || undefined), ...optional("favorites_only", flag(invocation, "favorites") || undefined) }, terminal);
   if (json) printJson(terminal, data);
   else terminal.out(modelList(screenOf(terminal), data));
@@ -277,10 +269,10 @@ async function changeSetting(invocation: Invocation): Promise<void> {
   else terminal.out(modelSettings(screenOf(terminal), data));
 }
 
-async function favorite(invocation: Invocation, favored: boolean): Promise<void> {
+async function favorite(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  const data = await connection.operation("favorite_model", { name: text(invocation, "name") ?? "", favorite: favored }, terminal);
+  const data = await connection.operation("favorite_model", { name: text(invocation, "name") ?? "", favorite: !flag(invocation, "off") }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(modelFavorited(data));
 }
@@ -288,9 +280,8 @@ async function favorite(invocation: Invocation, favored: boolean): Promise<void>
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 const TARGET: readonly OptionSpec[] = [
   { long: "chat", help: "The chat model (the default)" },
-  { long: "wake", help: "The model wakes run on", conflicts: ["chat", "background"] },
-  { long: "background", value: "BACKGROUND", missing: "all", choices: ["all", "wake"], hidden: true, help: "The old spelling of --wake", conflicts: ["chat"] },
-  { long: "subagent", value: "SUBAGENT", missing: "all", help: "Subagents: all of them, or one with --subagent=<name>", conflicts: ["chat", "wake", "background"], completes: "subagents" },
+  { long: "wake", help: "The model wakes run on", conflicts: ["chat"] },
+  { long: "subagent", value: "SUBAGENT", missing: "all", help: "Subagents: all of them, or one with --subagent=<name>", conflicts: ["chat", "wake"], completes: "subagents" },
 ];
 const MODEL_NAME: ArgSpec = { name: "NAME", help: "The model's name, or provider:model_id", completes: "models" };
 
@@ -301,8 +292,6 @@ export const MODEL: CommandSpec = {
     { long: "all", help: "Also list the models discovery.ignore hides" },
     { long: "favorites", short: "f", help: "List only favorites", conflicts: ["all"] },
     JSON_OPTION,
-    { long: "info", help: "Superseded by `shore model info`", hidden: true },
-    { long: "reset", help: "Superseded by `shore model reset`", hidden: true },
   ],
   run: listModels,
   commands: [
@@ -337,25 +326,19 @@ export const MODEL: CommandSpec = {
         { long: "global", help: "Save it for every character, not just this one" },
         { long: "reset", help: "Clear the saved value for KEY" },
         ...TARGET,
-        { long: "model", value: "MODEL", help: "Tune a named model without switching to it", conflicts: ["chat", "wake", "background", "subagent"], completes: "models" },
+        { long: "model", value: "MODEL", help: "Tune a named model without switching to it", conflicts: ["chat", "wake", "subagent"], completes: "models" },
         JSON_OPTION,
       ],
       run: changeSetting,
     },
     {
       name: "fav",
-      about: "Mark a model as a favorite, so it sorts first in every list",
+      about: "Mark a model as a favorite, so it sorts first in every list, or stop it being one",
       more: "Favorites are shared by every character. A favorite stays listed even when discovery.ignore would hide it.",
+      examples: ["shore model fav opus", "shore model fav opus --off"],
       args: [MODEL_NAME],
-      options: [JSON_OPTION],
-      run: (invocation) => favorite(invocation, true),
-    },
-    {
-      name: "unfav",
-      about: "Stop a model being a favorite",
-      args: [{ ...MODEL_NAME, completes: "favorite-models" }],
-      options: [JSON_OPTION],
-      run: (invocation) => favorite(invocation, false),
+      options: [{ long: "off", help: "Stop it being a favorite" }, JSON_OPTION],
+      run: favorite,
     },
     {
       name: "reset",

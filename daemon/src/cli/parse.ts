@@ -1,5 +1,5 @@
 import { required } from "../util/required.ts";
-import { asList, optionsIn, subcommand, targeted, type ArgSpec, type Check, type CommandSpec, type OptionSpec, type Path } from "./spec.ts";
+import { asList, optionsIn, subcommand, type ArgSpec, type Check, type CommandSpec, type OptionSpec, type Path } from "./spec.ts";
 import type { Env } from "./terminal.ts";
 
 export type Parsed =
@@ -74,7 +74,7 @@ class Parser {
   #long(token: string): void {
     const equals = token.indexOf("=");
     const name = equals === -1 ? token : token.slice(0, equals);
-    const option = this.#find(name, (candidate) => `--${candidate.long}` === name || candidate.aliases?.includes(name) === true);
+    const option = this.#find(name, (candidate) => `--${candidate.long}` === name);
     if (equals !== -1 && option.value === undefined) throw new Mistake(`unexpected value '${token.slice(equals + 1)}' for '${name}' found; no more were expected`, "plain");
     this.#set(option, equals === -1 ? undefined : token.slice(equals + 1));
   }
@@ -82,7 +82,7 @@ class Parser {
   #shorts(token: string): void {
     for (let index = 1; index < token.length; index++) {
       const letter = token.charAt(index);
-      const option = this.#find(`-${letter}`, (candidate) => candidate.short === letter || candidate.aliases?.includes(`-${letter}`) === true);
+      const option = this.#find(`-${letter}`, (candidate) => candidate.short === letter);
       if (option.value !== undefined) {
         const attached = token.slice(index + 1);
         this.#set(option, attached === "" ? undefined : attached.replace(/^=/, ""));
@@ -127,12 +127,6 @@ class Parser {
       const given = command.exclusive === true ? command.options?.find((option) => this.values.has(option.long)) : undefined;
       if (given !== undefined) throw new Mistake(`the subcommand '${token}' cannot be used with '${spelled(given)}'`);
       this.#enter(named);
-      return;
-    }
-    const target = first ? command.target : undefined;
-    if (target !== undefined) {
-      this.values.set(target.arg.name.toLowerCase(), token);
-      this.#enter(targeted(target, token));
       return;
     }
     if (command.args === undefined && command.commands !== undefined) throw new Mistake(`unrecognized subcommand '${token}'`);

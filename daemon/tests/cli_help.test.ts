@@ -17,7 +17,7 @@ function at(root: CommandSpec, ...names: string[]): Path {
 
 function everyPath(path: Path): Path[] {
   const leaf = path[path.length - 1] ?? path[0];
-  const below = [...(leaf.commands ?? []), ...(leaf.target === undefined ? [] : [leaf.target.command])].filter((command) => command.hidden !== true);
+  const below = (leaf.commands ?? []).filter((command) => command.hidden !== true);
   return [path, ...below.flatMap((command) => everyPath([...path, command]))];
 }
 
@@ -28,36 +28,39 @@ describe("help", () => {
 Usage: shore [OPTIONS] <COMMAND>
 
 Conversation:
-  msg          Send, regenerate, edit, delete or mark messages
-  log          Show the conversation
-  compact      Compact the conversation now
-  segments     List compacted segments, or label, note or exclude one
+  msg             Send, regenerate, edit, delete or mark messages
+  log             Show the conversation
+  compact         Compact the conversation now
+  segments        List compacted segments, find messages in them, or change one
 
 Setup:
-  character    List, switch, create or delete characters
-  thread       List threads, switch to one, or change one
-  model        List models, switch the one in use, or change its settings
-  provider     List, add or change providers and their keys
-  config       Show or change the configuration
-  presence     Show or change the statuses your characters see for you
-  completions  Print the script that sets up completions for your shell
+  character       List, switch, create or delete characters
+  thread          List threads, switch to one, or change one
+  model           List models, switch the one in use, or change its settings
+  provider        List, add or change providers and their keys
+  config          Show or change the configuration
+  presence        Show or change the statuses your characters see for you
+  completions     Print the script that sets up completions for your shell
 
 Inspection:
-  status       Show what the character and the daemon are doing
-  usage        Show token usage and costs
-  trace        Show model calls, wakes, subagent runs and errors
-  debug        Start a wake, make the character dormant or awake, or run a tool by hand
+  status          Show what the character and the daemon are doing
+  usage           Show token usage and costs
+  trace           Show model calls, wakes, subagent runs and errors
+  debug           Run a tool or ask a subagent by hand, or ping the cache
 
 Control:
-  stop         Stop all model calls, wakes and trigger checks until \`shore resume\`
-  resume       Start model calls, wakes and trigger checks again after \`shore stop\`
+  stop            Stop all model calls, wakes and trigger checks until \`shore resume\`
+  resume          Start model calls, wakes and trigger checks again after \`shore stop\`
+  wake            Start a wake in the character's home thread now
+  dormant         Make the character dormant, so nothing wakes it until your next message, or awake again
+  start-triggers  Start the character's triggers and cache keepalive without sending a message
 
 Daemon:
-  daemon       Run the daemon in the foreground
-  sign-in      Sign this CLI in to a daemon
-  devices      List what's signed in to the daemon, or sign one out
-  export       Export a character to a file, or back up everything
-  import       Import a character's export, or a backup
+  daemon          Run the daemon in the foreground
+  sign-in         Sign this CLI in to a daemon
+  devices         List what's signed in to the daemon, or sign one out
+  export          Export a character to a file, or back up everything
+  import          Import a character's export, or a backup
 
 Options:
   -c, --character <CHARACTER>  Character to talk to [env: SHORE_CHARACTER=ada]
@@ -170,8 +173,6 @@ Options:
     expect(say).not.toContain("SHORE_CHARACTER");
     const parent: CommandSpec = { ...withHidden, name: "top", commands: [{ name: "only", about: "Only", commands: [{ name: "shown", about: "Shown" }, { name: "ghost", about: "Unseen", hidden: true }] }] };
     expect(renderHelp(at(parent, "only"), {})).toBe("Only\n\nUsage: top only <COMMAND>\n\nCommands:\n  shown  Shown\n\nOptions:\n  -h, --help  Print help\n");
-    const named: CommandSpec = { name: "top", about: "Top", commands: [{ name: "named", about: "Named", target: { arg: { name: "NAME", help: "A name" }, command: { name: "one", about: "Show it", commands: [{ name: "seen", about: "Seen" }, { name: "ghost", about: "Unseen", hidden: true }] } } }] };
-    expect(renderHelp(at(named, "named"), {})).toContain("Commands for <NAME>:\n  (none)  Show it\n  seen    Seen\n\n");
   });
 
   test("usage names the options only when there are some besides help, global ones count only at the top, and a group with nothing of its own to do needs a command", () => {

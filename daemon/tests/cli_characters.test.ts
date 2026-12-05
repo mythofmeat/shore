@@ -67,9 +67,10 @@ describe("characters", () => {
     expect(one.stdout.split("\n").find((line) => line.includes("prompt files"))).toEndWith("SOUL.md");
   });
 
-  test("the old --info spelling still works but help leaves it out", async () => {
+  test("info is a command, not a flag", async () => {
     const daemon = answering(() => DETAILS);
-    expect((await daemon.run(["character", "--help"])).stdout).not.toContain("--info");
+    expect((await daemon.run(["character", "--info"])).stderr).toStartWith("error: unexpected argument '--info' found");
+    expect(daemon.calls).toEqual([]);
   });
 
   test("character info shows each fact on its own row, the override warned about", () => {
@@ -88,14 +89,11 @@ describe("characters", () => {
     expect(coloured).toContain(`${ESC}[38;5;11myes${ESC}[0m`);
   });
 
-  test("character info is printed as JSON when asked, and the old --info flag still shows it", async () => {
-    const json = await answering(() => DETAILS).run(["character", "info", "--json"]);
-    expect(JSON.parse(json.stdout)).toEqual(DETAILS);
+  test("character info is printed as JSON when asked", async () => {
     const daemon = answering(() => DETAILS);
-    const old = await daemon.run(["character", "--info"]);
-    expect(old.stdout).toStartWith("── character · ada ");
+    const json = await daemon.run(["character", "info", "--json"]);
+    expect(JSON.parse(json.stdout)).toEqual(DETAILS);
     expect(sent(daemon)).toEqual([["character_info", { name: "" }]]);
-    expect(JSON.parse((await answering(() => DETAILS).run(["character", "--info", "--json"])).stdout)).toEqual(DETAILS);
   });
 
   test("the character list names every character and marks the saved one", async () => {
@@ -202,7 +200,7 @@ describe("deleting a character", () => {
     expect(readdirSync(folder)).toEqual(["ada.tar"]);
     expect(sent(daemon)).toEqual([["export_character", { character: "ada" }], ["delete_character", { character: "ada", confirm: "ada" }]]);
     expect(daemon.opened).toEqual(["transfer t-1"]);
-    const again = await daemon.run(["character", "delete", "ada", "--yes", "--archive", target]);
+    const again = await daemon.run(["character", "delete", "ada", "--yes", "--export", target]);
     expect(again).toEqual({ code: 1, stdout: "", stderr: `error: refusing to overwrite ${target}\n` });
     const json = await daemon.run(["character", "delete", "ada", "--yes", "--json", "--export", join(folder, "two.tar")]);
     expect(JSON.parse(json.stdout)).toEqual({ ...deleted("ada"), archive: join(folder, "two.tar") });

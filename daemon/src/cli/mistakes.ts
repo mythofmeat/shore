@@ -7,9 +7,9 @@ export interface FlagProblem {
 }
 
 const LEADING = ["--character", "-c", "--thread", "-t", "--addr"];
-const NAMED_BY_USE = ["model", "character", "thread"];
+const NAMED_BY: ReadonlyMap<string, string> = new Map([["model", "use"], ["character", "use"], ["thread", "use"], ["provider", "show"]]);
 const LISTING_VERBS = ["list", "ls", "all", "show"];
-const TAKES_EQUALS: ReadonlyMap<string, readonly string[]> = new Map([["--background", ["all", "wake"]], ["--subagent", ["all"]]]);
+const TAKES_EQUALS: ReadonlyMap<string, readonly string[]> = new Map([["--subagent", ["all"]]]);
 const MOST_WORDS: ReadonlyMap<string, number> = new Map([["use", 1], ["info", 1], ["setting", 2], ["reset", 0]]);
 
 function needsEquals(flag: string, value: string): FlagProblem {
@@ -37,11 +37,13 @@ function separatedModelTarget(argv: readonly string[]): FlagProblem | undefined 
 
 function bareName(root: CommandSpec, words: readonly string[]): FlagProblem | undefined {
   const [command = "", name] = words;
-  if (name === undefined || !NAMED_BY_USE.includes(command)) return undefined;
+  const verb = NAMED_BY.get(command);
+  if (name === undefined || verb === undefined) return undefined;
   const parent = subcommand(root, command);
   if (parent === undefined || subcommand(parent, name) !== undefined) return undefined;
   if (LISTING_VERBS.includes(name)) return { message: `\`shore ${command}\` has no \`${name}\`; on its own, it lists them`, lines: [`  shore ${command}`] };
-  return { message: `select a name with \`shore ${command} use\``, lines: [`  shore ${command} use ${name}`] };
+  const message = verb === "use" ? `select a name with \`shore ${command} use\`` : `the command comes before the name: \`shore ${command} ${verb}\``;
+  return { message, lines: [`  shore ${command} ${verb} ${name}`] };
 }
 
 export function flagProblem(root: CommandSpec, argv: readonly string[]): FlagProblem | undefined {

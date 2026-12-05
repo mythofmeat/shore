@@ -15,7 +15,7 @@ import { section } from "./vocab.ts";
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 export const MESSAGE_REFS = "-1 or last is the latest, -2 the one before, 3 the third, or give a message id";
 const REPLY_REF = `The reply, compacted ones too: ${MESSAGE_REFS}. Defaults to the latest reply`;
-const RESPONSE: OptionSpec = { long: "response", aliases: ["--attempt", "-a"], value: "N", help: "Which of the reply's responses, by number; defaults to the one shown", check: wholeNumber(Number.MAX_SAFE_INTEGER) };
+const RESPONSE: OptionSpec = { long: "response", value: "N", help: "Which of the reply's responses, by number; defaults to the one shown", check: wholeNumber(Number.MAX_SAFE_INTEGER) };
 const ALT_PREVIEW_CHARS = 160;
 const RECENT_REFS = ["last", "-1", "-2", "-3"];
 
@@ -246,7 +246,7 @@ export const MSG: CommandSpec = {
       examples: ["shore msg regen", "shore msg regen --another-take", "shore msg regen -r 'too long' --tag repetitive"],
       options: [
         { long: "another-take", help: "Let the new response see the earlier ones and ask it for something different" },
-        { long: "reason", short: "r", aliases: ["--guidance", "-g"], value: "REASON", help: "An another take that is told why the shown response missed; that response is marked disliked, with this reason" },
+        { long: "reason", short: "r", value: "REASON", help: "Tell the new response why the shown one missed; the shown one is marked disliked, with this reason" },
         { long: "tag", value: "TAG", help: "A tag from marks.dislike_tags in your config, alone or with --reason; repeat for more", repeats: true, completes: "dislike-tags" },
       ],
       run: regen,

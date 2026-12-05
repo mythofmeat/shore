@@ -216,10 +216,10 @@ describe("the log", () => {
     const drawn = await asked(reply, ["log", "-1"], DRAWN);
     expect(drawn.stdout).toBe([rule("── ada · 10:00 "), "It is lit.", "Then dark.", "", ""].join("\n"));
     expect(drawn.sent).toEqual([["get", { ref: "-1" }]]);
-    const plain = await asked(reply, ["log", "-1", "--role", "assistant"]);
+    const plain = await asked(reply, ["log", "-1", "--role", "character"]);
     expect(plain.stdout).toBe("ada [10:00]:\nIt is lit.\nThen dark.\n\n");
     expect(plain.sent).toEqual([["get", { ref: "-1", role: "assistant" }]]);
-    expect((await asked(reply, ["log", "-1", "--role", "character"])).sent).toEqual([["get", { ref: "-1", role: "assistant" }]]);
+    expect((await answering(() => reply).run(["log", "-1", "--role", "assistant"])).stderr).toStartWith("error: invalid value 'assistant' for '--role <ROLE>'\n  [possible values: user, character, system]");
     expect((await asked(reply, ["log", "-1", "--content"])).stdout).toBe("It is lit.\nThen dark.\n");
     expect(JSON.parse((await asked(reply, ["log", "last", "--json"])).stdout)).toEqual(reply);
   });
@@ -415,7 +415,7 @@ describe("following the log", () => {
 
   test("one role shows only its messages, and only the character's role shows the stream", async () => {
     expect(await followedWith(["--tools", "--role", "user"])).toBe("you [10:00]:\nFrom you.\n\n--- earlier messages are now segment 4 · new context starts here ---\n\n");
-    const theirs = await followedWith(["--role", "assistant"]);
+    const theirs = await followedWith(["--role", "character"]);
     for (const part of ["After the reply.", "Streamed words."]) expect(theirs).toContain(part);
     for (const part of ["From you.", "Quiet hours."]) expect(theirs).not.toContain(part);
     expect(await followedWith(["--role", "system"])).toBe("system [10:00]:\nQuiet hours.\n\n--- earlier messages are now segment 4 · new context starts here ---\n\n");

@@ -26,7 +26,7 @@ export function importText(data: ArchiveImported, archive: string): string {
   if (data.skipped.length > 0) lines.push(`Left alone, already here: ${data.skipped.join(", ")}`);
   if (data.restored.length > 0) lines.push("Restored:", ...data.restored.map((path) => `  ${path}`));
   if (data.kept.length > 0) lines.push("Kept the daemon's own copy of:", ...data.kept.map((path) => `  ${path}`));
-  if (data.secrets_left_out === true) lines.push("This backup left out the provider keys stored on the daemon; add them again with `shore provider <name> auth --add`");
+  if (data.secrets_left_out === true) lines.push("This backup left out the provider keys stored on the daemon; add them again with `shore provider auth add <provider>`");
   if (data.characters.length === 0 && data.restored.length === 0) lines.push(`Nothing to import: everything in ${archive} is already here`);
   return lines.map((line) => `${line}\n`).join("");
 }

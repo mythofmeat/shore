@@ -41,15 +41,13 @@ describe("command line mistakes", () => {
 
   test("a model target whose value is separated by a space says to join it with an equals sign", async () => {
     for (const [argv, flag, value] of [
-      [["model", "use", "--background", "wake"], "--background", "wake"],
-      [["model", "use", "--background", "all"], "--background", "all"],
       [["model", "use", "--subagent", "all"], "--subagent", "all"],
       [["model", "use", "opus", "--subagent", "researcher"], "--subagent", "researcher"],
       [["model", "info", "opus", "--subagent", "researcher"], "--subagent", "researcher"],
       [["model", "setting", "temperature", "0.5", "--subagent", "researcher"], "--subagent", "researcher"],
       [["model", "setting", "temperature", "--reset", "--subagent", "researcher"], "--subagent", "researcher"],
       [["model", "reset", "--subagent", "researcher"], "--subagent", "researcher"],
-      [["model", "use", "opus", "--background", "x", "--subagent", "y"], "--background", "x"],
+      [["model", "use", "opus", "--subagent", "x", "--subagent", "y"], "--subagent", "x"],
     ] as const) expect(await refused(argv)).toEqual(needsEquals(flag, value));
   });
 
@@ -82,10 +80,11 @@ describe("command line mistakes", () => {
     ]) expect([argv, flagProblem(ROOT, argv)]).toEqual([argv, undefined]);
   });
 
-  test("a subcommand, its alias, an option or a command that takes no name is never taken for a name", () => {
+  test("a subcommand, an option or a command that takes no name is never taken for a name", () => {
     for (const argv of [
       ["thread", "use", "garden"],
-      ["thread", "pins", "garden"],
+      ["thread", "set", "garden"],
+      ["provider", "show", "openrouter"],
       ["thread", "garden", "--json"],
       ["thread", "--json", "garden"],
       ["thread", "--", "garden"],

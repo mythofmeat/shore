@@ -108,10 +108,10 @@ describe("adding providers", () => {
     expect(usedKey(w, "local")).toBe("");
   });
 
-  test("command words and names taken with - and _ swapped are refused", async () => {
+  test("any name is free now that the command comes first, but one taken with - and _ swapped is refused", async () => {
     const w = await world("[providers.opencode-go]\ndiscover = true\n");
-    for (const name of ["add", "models", "refresh"]) expect(() => addProvider(w.ctx, { name })).toThrow("is a command");
-    expect(() => addProvider(w.ctx, { name: "opencode_go" })).toThrow("already configured");
+    for (const name of ["add", "models", "refresh"]) expect(addProvider(w.ctx, { name, sdk: "openai", base_url: "http://localhost:11434/v1" }).message).toBe(`Added provider ${name}`);
+    expect(() => addProvider(w.ctx, { name: "opencode_go" })).toThrow("provider \"opencode-go\" is already configured; change it with `shore provider set opencode-go`");
     expect(providerDetail(w.ctx, { provider: "opencode_go" }).name).toBe("opencode-go");
   });
 });
@@ -279,7 +279,7 @@ describe("keys", () => {
 
   test("a key that can't be added says why: no key needed, both or neither of a key and a variable, a name that won't do or is taken", async () => {
     const free = await world("[providers.openrouter]\nno_auth = true\n");
-    expect(await outcomeOf(addCredential(free.ctx, { provider: "openrouter", secret: SECRET }))).toThrow("openrouter is set to need no key; turn that off first with `shore provider openrouter set no-auth false`");
+    expect(await outcomeOf(addCredential(free.ctx, { provider: "openrouter", secret: SECRET }))).toThrow("openrouter is set to need no key; turn that off first with `shore provider set openrouter --auth`");
     const w = await world("[providers.openrouter]\ndiscover = true\n");
     for (const args of [{ provider: "openrouter" }, { provider: "openrouter", secret: SECRET, env: "SHORE_ADMIN_KEY" }]) {
       expect(await outcomeOf(addCredential(w.ctx, args))).toThrow("give the key itself or the name of an environment variable that holds it, not both");
@@ -417,7 +417,7 @@ describe("keys read from the daemon's environment", () => {
   test("a provider with no keys of its own says which variable it reads, and a key that reads a variable says to change it there", async () => {
     const w = await world(TOML);
     expect(await outcomeOf(updateCredential(w.ctx, { provider: "deepseek", credential: "work", enabled: false }))).toThrow(
-      "deepseek has no keys of its own yet; it reads DEEPSEEK_API_KEY from the daemon's environment. Add one with `shore provider deepseek auth --add`",
+      "deepseek has no keys of its own yet; it reads DEEPSEEK_API_KEY from the daemon's environment. Add one with `shore provider auth add deepseek`",
     );
     expect(await outcomeOf(updateCredential(w.ctx, { provider: "openrouter", credential: "work", enabled: false }))).toThrow(
       'openrouter has no key named "work"; its keys are ci, saved',
@@ -823,7 +823,7 @@ describe("choosing and limiting keys", () => {
 
   test("a provider that uses keys has no sign-in to start", async () => {
     const w = await world("[providers.openrouter]\ndiscover = true\n");
-    expect(await outcomeOf(Promise.resolve().then(() => startSignIn(w.ctx, { provider: "openrouter", add: true })))).toThrow("openrouter uses keys rather than signing in; add one with `shore provider openrouter auth --add`");
+    expect(await outcomeOf(Promise.resolve().then(() => startSignIn(w.ctx, { provider: "openrouter", add: true })))).toThrow("openrouter uses keys rather than signing in; add one with `shore provider auth add openrouter`");
   });
 });
 
