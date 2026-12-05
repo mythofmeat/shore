@@ -78,7 +78,7 @@ async function generate(): Promise<void> {
       for (const [name, source] of Object.entries(browserValidators())) update(join(BROWSER, name), source);
     }
     const { buildBrowserAssets } = await import("./build_browser.ts");
-    update(ASSETS, await buildBrowserAssets());
+    update(ASSETS, await buildBrowserAssets(join(STATE, "compressed-assets.json")));
     update(stampPath, JSON.stringify({ validators } satisfies Stamp));
   } finally {
     release();

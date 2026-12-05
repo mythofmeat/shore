@@ -33,6 +33,7 @@ import { required } from "../src/util/required.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { Browser, BROWSER_HELLO } from "./support/web_socket.ts";
 import { socketState } from "../src/web/socket.ts";
+import { browserAssets } from "../src/web/assets.generated.ts";
 
 const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -743,6 +744,21 @@ describe("what the page itself is served", () => {
     expect([asset.status, asset.headers.get("content-type"), asset.headers.get("cache-control"), (await asset.text()).length > 0]).toEqual([200, "text/javascript; charset=utf-8", "public, max-age=31536000, immutable", true]);
     const headed = await fetch(`${f.web.origin}/`, { method: "HEAD" });
     expect([headed.status, headed.headers.get("content-type"), await headed.text()]).toEqual([200, "text/html; charset=utf-8", ""]);
+  });
+
+  test("an asset goes compressed to a browser that accepts brotli or gzip and as it is to one that doesn't, a font always goes as it is, and caches are told the answer depends on Accept-Encoding", async () => {
+    const f = await fixture(); f.web.activate();
+    const [script, scriptAsset] = required(Object.entries(browserAssets).find(([path, asset]) => path.endsWith(".js") && asset.br !== undefined));
+    const [font, fontAsset] = required(Object.entries(browserAssets).find(([, asset]) => asset.encoding === "base64"));
+    const sent = async (path: string, acceptEncoding?: string, method = "GET") => {
+      const response = await fetch(`${f.web.origin}${path}`, { method, decompress: false, headers: acceptEncoding === undefined ? {} : { "accept-encoding": acceptEncoding } });
+      return [response.headers.get("content-encoding"), response.headers.get("vary"), Buffer.from(await response.arrayBuffer())];
+    };
+    expect(await sent(script, "gzip, deflate, br")).toEqual(["br", "accept-encoding", Buffer.from(required(scriptAsset.br), "base64")]);
+    expect(await sent(script, "gzip")).toEqual(["gzip", "accept-encoding", Buffer.from(required(scriptAsset.gzip), "base64")]);
+    expect(await sent(script)).toEqual([null, "accept-encoding", Buffer.from(scriptAsset.body)]);
+    expect(await sent(script, "br", "HEAD")).toEqual(["br", "accept-encoding", Buffer.alloc(0)]);
+    expect(await sent(font, "gzip, br")).toEqual([null, "accept-encoding", Buffer.from(fontAsset.body, "base64")]);
   });
 
 });
