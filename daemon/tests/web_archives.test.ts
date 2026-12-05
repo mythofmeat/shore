@@ -558,10 +558,14 @@ test("closing the transfers waits for the folders of those already removed to be
   const route = await f.next();
   await f.finish(route);
   await until(() => f.transfers.get(a.session, info.id).downloadable, "the export to be ready");
-  const removing = f.transfers.remove(a.session, info.id);
-  await f.transfers.close();
-  expect(await stat(dirname(exportOutput(route))).then(() => "kept", () => "cleared")).toBe("cleared");
-  await removing;
+  const realRm = fsPromises.rm;
+  const slow = spyOn(fsPromises, "rm").mockImplementation(async (...args: Parameters<typeof realRm>) => { await Bun.sleep(30); await realRm(...args); });
+  try {
+    const removing = f.transfers.remove(a.session, info.id);
+    await f.transfers.close();
+    expect(await stat(dirname(exportOutput(route))).then(() => "kept", () => "cleared")).toBe("cleared");
+    await removing;
+  } finally { slow.mockRestore(); }
 });
 
 test("a transfer whose folder can't be cleared when its sign-in ends is gone all the same, and nothing is left unhandled", async () => {

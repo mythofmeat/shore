@@ -1,6 +1,4 @@
-import { mkdir } from "node:fs/promises";
-
-import { characterDataDir, threadDataDir } from "../config/dirs.ts";
+import { characterDataDir } from "../config/dirs.ts";
 import { keepSealedThreads, sealedThreads, type SealedThread } from "./sealed_list.ts";
 import { assertThreadId, createThread, ensureThreads, readThreadsIndex, requireNameFree, startReadMarkBefore, ThreadError, threadRecord, threadRefusal, type ThreadsIndex } from "./threads.ts";
 
@@ -23,7 +21,6 @@ export async function sealThread(data: string, character: string, request: NewSe
   if (sealed.some((each) => each.id === request.id)) {
     throw threadRefusal("exists", "threads_exists", { thread: JSON.stringify(request.id), character });
   }
-  await mkdir(threadDataDir(data, character, request.id), { recursive: true });
   startReadMarkBefore(data, character, request.id, now);
   const added: SealedThread = { id: request.id, label, unseal_at: new Date(request.unsealAt).toISOString(), created_at: created };
   keepSealedThreads(characterDir, [...sealed, added]);

@@ -23,7 +23,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile, chmod, symlink 
 import { dirname, join, basename } from "node:path";
 import { WebRecovery, sessionDigest, type WebRecoveryOptions } from "../src/web/recovery.ts";
 import { ArchiveTransferError, ArchiveTransfers } from "../src/web/archives.ts";
-import { archiveFixture, exportOutput, owner, upload } from "./support/archive_transfers.ts";
+import { archiveFixture, exportOutput, owner, startWhenFree, upload } from "./support/archive_transfers.ts";
 import { ArchiveSpool } from "../src/commands/archive_spool.ts";
 import { validWebArchiveInfo, validWebArchiveList } from "../src/web/contracts.ts";
 import { findSentPicture, sentPicturesDir } from "../src/storage/sent_pictures.ts";
@@ -660,7 +660,7 @@ test("an archive whose outcome the daemon can't vouch for says so, and one the d
   const outcomes: [string, string, string][] = [];
   for (const scenario of ["failed", "cancelled", "missing", "duplicate", "wrong-name"]) {
     const info = await f.transfers.upload(a.session, upload());
-    f.transfers.import(a.session, info.id);
+    await startWhenFree(() => f.transfers.import(a.session, info.id));
     await f.finish(await f.next(), scenario);
     await until(() => !["importing"].includes(f.transfers.get(a.session, info.id).phase), "the import to settle");
     const settled = f.transfers.get(a.session, info.id);
