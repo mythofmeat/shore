@@ -4,6 +4,7 @@ import { ROOT } from "../src/cli/commands.ts";
 import { candidates } from "../src/cli/completion.ts";
 import type { Screen } from "../src/cli/drawing.ts";
 import { compactText, segmentRow, segmentsText } from "../src/cli/segments.ts";
+import { span } from "../src/cli/transcript.ts";
 import type { SegmentSummary } from "../src/protocol/operations.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 
@@ -137,6 +138,15 @@ describe("the segments listing", () => {
   test("segments are listed by how many turns they hold", async () => {
     const daemon = answering(() => listing([segment(0, { turn_count: 1 }), segment(1, { turn_count: 30, label: "the storm" })]));
     expect((await daemon.run(["segments"])).stdout).toBe(`── segments · main ${"─".repeat(61)}\n  0  1 turn\n  1  the storm  30 turns\n`);
+  });
+
+  test("a segment's time is one moment, a stretch of one day, or a run over days, with the year only when it isn't this one", () => {
+    const now = new Date(2026, 11, 5, 12, 0);
+    const at = (year: number, month: number, day: number, hour: number): Date => new Date(year, month, day, hour, 0);
+    expect(span(at(2026, 10, 1, 8), at(2026, 10, 1, 8), now)).toBe("Nov 1 08:00");
+    expect(span(at(2026, 10, 1, 8), at(2026, 10, 1, 9), now)).toBe("Nov 1 08:00 – 09:00");
+    expect(span(at(2026, 10, 1, 8), at(2026, 10, 3, 9), now)).toBe("Nov 1 08:00 – Nov 3 09:00");
+    expect(span(at(2025, 11, 31, 22), at(2026, 0, 1, 1), now)).toBe("Dec 31 2025 22:00 – Jan 1 01:00");
   });
 
   test("an excluded segment says so, and a note goes under it", () => {
