@@ -37,7 +37,7 @@ test("a status the daemon refuses is shown to the user as an error", async () =>
   const { toasts, Toasts } = await import("../../src/browser/ui/toast.tsx");
   const view = await mount(<div><Sidebar state={chromeOf(undefined, app.state().workspace.getSnapshot())} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} /><Toasts /></div>);
   await settle();
-  const row = [...view.host.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === "Your status");
+  const row = [...view.host.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === "Set status");
   expect(row?.textContent).toBe("Set status");
   await acting(() => { row?.click(); });
   const busy = [...view.host.querySelectorAll<HTMLButtonElement>(".status-pick")].find((item) => item.textContent === "busy");

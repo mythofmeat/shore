@@ -147,7 +147,7 @@ export function TracesPage({ state }: { state: ChromeSnapshot }) {
   return <>
     <p className="settings-description">Stored diagnostics for {state.character}: model calls, background activity and errors.</p>
     <SettingsSection title="Traces">
-      <div className="segmented wrap" role="tablist" aria-label="Trace type">{TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} aria-checked={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
+      <div className="segmented wrap" role="tablist" aria-label="Trace type">{TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       {tab === "calls" ? <Calls state={state} /> : tab === "log" ? <ConversationLog state={state} /> : <Diagnostic key={tab} state={state} tab={tab} />}
     </SettingsSection>
   </>;

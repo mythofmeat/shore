@@ -57,6 +57,6 @@ export function EffortChip({ state }: { state: ChromeSnapshot }) {
     ...(own === undefined ? [] : ["separator" as const, { label: "Reset to default", onSelect: () => choose(null) }]),
   ];
   return <Menu label="Reasoning effort" items={items} align="start" placement="above" openEvent={EFFORT_MENU_EVENT} defaultOpen={requested} triggerClassName={`effort-chip ${pending === null ? "" : "pending"}`}
-    triggerLabel={`Reasoning effort: ${current ?? "model default"}${pending === null ? "" : ", saving"}. Change reasoning effort`}
-    trigger={<><span className="effort-name">Effort</span><span>{current ?? "default"}</span>{pending === null ? <Icon name="chevronUp" size={14} /> : <span className="spinner chip-spinner" aria-hidden="true" />}</>} />;
+    triggerLabel={`Reasoning effort: ${current ?? "default"}${pending === null ? "" : ", saving"}. Change reasoning effort`}
+    trigger={<><span className="effort-name">Effort</span>{" "}<span>{current ?? "default"}</span>{pending === null ? <Icon name="chevronUp" size={14} /> : <span className="spinner chip-spinner" aria-hidden="true" />}</>} />;
 }

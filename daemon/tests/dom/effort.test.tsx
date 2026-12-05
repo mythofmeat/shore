@@ -83,11 +83,11 @@ test("the effort chip shows the effort a model honours, as saved or the model's 
     await view.unmount();
     return seen;
   };
-  expect(await looks(detail())).toEqual(["effort-chip ", "Reasoning effort: high. Change reasoning effort", "Efforthigh", "14", false]);
+  expect(await looks(detail())).toEqual(["effort-chip ", "Reasoning effort: high. Change reasoning effort", "Effort high", "14", false]);
   expect(asked(since, "model_settings")).toEqual([{}]);
-  expect(await looks(detail({ effective_sampler: {} }))).toEqual(["effort-chip ", "Reasoning effort: model default. Change reasoning effort", "Effortdefault", "14", false]);
-  expect((await looks(detail({ effective_sampler: { reasoning_effort: 3 } })))?.[2]).toBe("Effortdefault");
-  expect((await looks(detail({ setting_schema: [setting("reasoning_effort", "honored", ["max"])] })))?.[2], "one level is enough").toBe("Efforthigh");
+  expect(await looks(detail({ effective_sampler: {} }))).toEqual(["effort-chip ", "Reasoning effort: default. Change reasoning effort", "Effort default", "14", false]);
+  expect((await looks(detail({ effective_sampler: { reasoning_effort: 3 } })))?.[2]).toBe("Effort default");
+  expect((await looks(detail({ setting_schema: [setting("reasoning_effort", "honored", ["max"])] })))?.[2], "one level is enough").toBe("Effort high");
   expect(await looks(detail({ setting_schema: [setting("reasoning_effort", "ignored", LEVELS)] }))).toBeNull();
   expect(await looks(detail({ setting_schema: [setting("reasoning_effort", "honored", [])] }))).toBeNull();
   expect(await looks(detail({ setting_schema: [setting("temperature", "honored", LEVELS)] }))).toBeNull();
@@ -100,7 +100,7 @@ test("the effort chip shows the last effort it knew for the same character while
   await (await chip(await chrome())).unmount();
   serve({ model_settings: () => HOLD });
   const again = await chip(await chrome());
-  expect(again.shown()?.[2]).toBe("Effortmedium");
+  expect(again.shown()?.[2]).toBe("Effort medium");
   await again.unmount();
   const other = await chip(await chrome({ character: "bo" }));
   expect(other.shown()).toBeNull();
@@ -119,13 +119,13 @@ test("an effort chosen shows as saving, is saved for the thread, and the chip th
   expect(view.menu()).toEqual([["low", null], ["medium", null], ["high", "Current"]]);
   const since = app.socket().sent.length;
   await click(button(view.host, "low"));
-  expect(view.shown()).toEqual(["effort-chip pending", "Reasoning effort: low, saving. Change reasoning effort", "Effortlow", null, true]);
+  expect(view.shown()).toEqual(["effort-chip pending", "Reasoning effort: low, saving. Change reasoning effort", "Effort low", null, true]);
   expect(asked(since, "thread_effort")).toEqual([{ name: "story", effort: "low" }]);
   current = detail({ effective_sampler: { reasoning_effort: "low" }, scopes: { reasoning_effort: "thread" } });
   await reply("thread_effort", listing("low"));
   await settle();
   expect([view.shown(), toasts(), asked(since, "list_threads").length, asked(since, "model_settings")]).toEqual([
-    ["effort-chip ", "Reasoning effort: low. Change reasoning effort", "Effortlow", "14", false], [], 1, [{}],
+    ["effort-chip ", "Reasoning effort: low. Change reasoning effort", "Effort low", "14", false], [], 1, [{}],
   ]);
 
   await view.rerender(await chrome({ threads: [thread("side", "max"), thread("story")] }));
@@ -137,11 +137,11 @@ test("an effort chosen shows as saving, is saved for the thread, and the chip th
   expect(view.menu()).toEqual([["low", "Current"], ["medium", null], ["high", null], "separator", ["Reset to default", null]]);
   current = detail({ effective_sampler: {} });
   await click(button(view.host, "Reset to default"));
-  expect(view.shown()?.slice(0, 3)).toEqual(["effort-chip pending", "Reasoning effort: model default, saving. Change reasoning effort", "Effortdefault"]);
+  expect(view.shown()?.slice(0, 3)).toEqual(["effort-chip pending", "Reasoning effort: default, saving. Change reasoning effort", "Effort default"]);
   await reply("thread_effort", listing(undefined));
   await settle();
   expect([view.shown()?.slice(0, 3), toasts().length, asked(since, "thread_effort").at(-1)]).toEqual([
-    ["effort-chip ", "Reasoning effort: model default. Change reasoning effort", "Effortdefault"], 0, { name: "story", effort: null },
+    ["effort-chip ", "Reasoning effort: default. Change reasoning effort", "Effort default"], 0, { name: "story", effort: null },
   ]);
 });
 
@@ -154,7 +154,7 @@ test("of two quick choices only the newest fetches the settings again and ends t
   await choose("medium");
   const since = app.socket().sent.length;
   await reply("thread_effort", listing("low"));
-  expect([view.shown()?.slice(0, 3), asked(since, "model_settings"), asked(since, "list_threads")]).toEqual([["effort-chip pending", "Reasoning effort: medium, saving. Change reasoning effort", "Effortmedium"], [], []]);
+  expect([view.shown()?.slice(0, 3), asked(since, "model_settings"), asked(since, "list_threads")]).toEqual([["effort-chip pending", "Reasoning effort: medium, saving. Change reasoning effort", "Effort medium"], [], []]);
   await reply("thread_effort", listing("medium"));
   await settle();
   expect([view.shown()?.[0], asked(since, "model_settings"), asked(since, "list_threads").length]).toEqual(["effort-chip ", [{}], 1]);
@@ -162,7 +162,7 @@ test("of two quick choices only the newest fetches the settings again and ends t
   serve({ model_settings: () => detail(), thread_effort: () => { throw new Error("the model is locked"); } });
   await choose("low");
   await settle();
-  expect([view.shown()?.slice(0, 3), toasts()]).toEqual([["effort-chip ", "Reasoning effort: high. Change reasoning effort", "Efforthigh"], [["the model is locked", "error"]]]);
+  expect([view.shown()?.slice(0, 3), toasts()]).toEqual([["effort-chip ", "Reasoning effort: high. Change reasoning effort", "Effort high"], [["the model is locked", "error"]]]);
   await view.unmount();
 
   serve({ model_settings: () => detail(), thread_effort: () => listing("low") });
@@ -209,7 +209,7 @@ test("asking for the effort menu opens it, or waits for the daemon and the model
   expect(toasts()).toEqual([["This model has no reasoning effort setting.", "info"]]);
   serve({ model_settings: () => detail() });
   await none.rerender(await chrome({ character: "eve", config: { active_model: "anthropic:haiku" } }));
-  expect([none.shown()?.[2], none.menu()], "a request already answered doesn't open the menu later").toEqual(["Efforthigh", null]);
+  expect([none.shown()?.[2], none.menu()], "a request already answered doesn't open the menu later").toEqual(["Effort high", null]);
   await none.unmount();
 
   serve({ model_settings: () => { throw new Error("the settings are out of reach"); } });
