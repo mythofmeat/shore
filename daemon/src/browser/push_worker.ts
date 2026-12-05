@@ -14,7 +14,7 @@ const FALLBACK: PushMessage = { title: "Shore", body: "" };
 
 export function pushMessage(text: string): PushMessage {
   let value: unknown;
-  try { value = JSON.parse(text); } catch { return FALLBACK; }
+  try { value = JSON.parse(text); } catch {}
   if (typeof value !== "object" || value === null) return FALLBACK;
   const { title, body } = value as Record<string, unknown>;
   return { title: typeof title === "string" && title !== "" ? title : FALLBACK.title, body: typeof body === "string" ? body : "" };

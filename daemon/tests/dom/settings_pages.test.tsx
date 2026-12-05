@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
+import type { PushSnapshot } from "../../src/browser/web_push.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount } from "./dom.ts";
 
@@ -103,6 +104,37 @@ describe("the appearance page", () => {
     }
     await view.unmount();
     localStorage.clear();
+  });
+
+  test("the push switch turns pushes to this browser on and off, and is held while one is in hand", async () => {
+    const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
+    const state = app.state();
+    let snapshot: PushSnapshot = { status: "off", busy: false };
+    const read = spyOn(state.browserPush, "getSnapshot").mockImplementation(() => snapshot);
+    const enable = spyOn(state.browserPush, "enable").mockImplementation(async () => {});
+    const disable = spyOn(state.browserPush, "disable").mockImplementation(async () => {});
+    app.restores.push(() => { read.mockRestore(); enable.mockRestore(); disable.mockRestore(); });
+    const description = (root: ParentNode) => root.querySelector(".setting-row:has([aria-label='Push to this browser']) .setting-description")?.textContent ?? "";
+    const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
+    const base = description(view.host);
+    await click(view.host.querySelector("[aria-label='Push to this browser']"));
+    await settle();
+    expect([enable.mock.calls.length, disable.mock.calls.length]).toEqual([1, 0]);
+    await view.unmount();
+
+    snapshot = { status: "on", busy: false };
+    const on = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
+    expect(checked(on.host, "Push to this browser")).toBe("true");
+    await click(on.host.querySelector("[aria-label='Push to this browser']"));
+    await settle();
+    expect([enable.mock.calls.length, disable.mock.calls.length]).toEqual([1, 1]);
+    await on.unmount();
+
+    snapshot = { status: "blocked", busy: true };
+    const blocked = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
+    expect(blocked.host.querySelector<HTMLButtonElement>("[aria-label='Push to this browser']")?.disabled).toBe(true);
+    expect(description(blocked.host).startsWith(`${base} `)).toBe(true);
+    await blocked.unmount();
   });
 });
 

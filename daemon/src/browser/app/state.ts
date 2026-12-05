@@ -68,15 +68,9 @@ function reloadStored(): void {
 
 function syncKept(): void { kept.sync().catch(() => {}); }
 
-let pushLoaded = false;
-
 workspace.connection.subscribe((update) => {
   notifier.observe(update, workspace.getSnapshot());
   if (update.kind === "status") syncKept();
-  if (update.kind === "status" && workspace.connection.status === "ready" && !pushLoaded) {
-    pushLoaded = true;
-    browserPush.load().catch(() => { pushLoaded = false; });
-  }
 });
 addEventListener("storage", reloadStored);
 addEventListener("focus", () => { notifier.pageFocused(); syncKept(); });

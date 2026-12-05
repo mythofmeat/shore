@@ -1,4 +1,5 @@
 import type { WebPushTarget } from "../protocol/web.ts";
+import type { ConnectionUpdate } from "./connection.ts";
 
 export type PushStatus = "unavailable" | "blocked" | "off" | "on";
 export interface PushSnapshot { readonly status: PushStatus; readonly busy: boolean }
@@ -24,6 +25,8 @@ export interface PushPlatform {
 }
 
 export interface PushDaemon {
+  readonly status: string;
+  subscribe(listener: (update: ConnectionUpdate) => void): () => void;
   pushKey(): Promise<string>;
   subscribePush(target: WebPushTarget): Promise<void>;
   unsubscribePush(endpoint: string): Promise<void>;
@@ -51,9 +54,11 @@ interface WorkerContainerLike {
   register(url: string): Promise<unknown>;
 }
 interface NotificationLike { readonly permission: Grant; requestPermission(): Promise<Grant> }
+export interface PushScope { readonly isSecureContext?: boolean; readonly PushManager?: unknown; readonly Notification?: NotificationLike; readonly navigator?: { readonly serviceWorker?: WorkerContainerLike } }
 
-export function browserPushPlatform(): PushPlatform | null {
-  const scope = globalThis as { isSecureContext?: boolean; PushManager?: unknown; Notification?: NotificationLike; navigator?: { serviceWorker?: WorkerContainerLike } };
+const PAGE = globalThis as PushScope;
+
+export function browserPushPlatform(scope = PAGE): PushPlatform | null {
   const workers = scope.navigator?.serviceWorker;
   const api = scope.Notification;
   if (scope.isSecureContext !== true || workers === undefined || scope.PushManager === undefined || api === undefined) return null;
@@ -73,11 +78,17 @@ export class BrowserPush {
   readonly #daemon: PushDaemon;
   readonly #listeners = new Set<() => void>();
   #snapshot: PushSnapshot;
+  #loaded = false;
 
   constructor(platform: PushPlatform | null, daemon: PushDaemon) {
     this.#platform = platform;
     this.#daemon = daemon;
     this.#snapshot = { status: platform === null ? "unavailable" : platform.permission() === "denied" ? "blocked" : "off", busy: false };
+    daemon.subscribe((update) => {
+      if (update.kind !== "status" || daemon.status !== "ready" || this.#loaded) return;
+      this.#loaded = true;
+      this.load().catch(() => { this.#loaded = false; });
+    });
   }
 
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
@@ -85,7 +96,6 @@ export class BrowserPush {
   pushing = (): boolean => this.#snapshot.status === "on";
 
   #set(status: PushStatus, busy: boolean): void {
-    if (status === this.#snapshot.status && busy === this.#snapshot.busy) return;
     this.#snapshot = { status, busy };
     for (const listener of this.#listeners) listener();
   }

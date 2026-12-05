@@ -188,7 +188,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     return undefined;
   };
   const push = async (path: string, request: Request, owner: string): Promise<Response> => {
-    if (pushes === undefined || recovery === undefined) return problem(503, "unavailable", "This daemon can’t send pushes");
+    if (pushes === undefined) return problem(503, "unavailable", "This daemon can’t send pushes");
     if (path === "/api/push/key") {
       try { return Response.json({ public_key: await pushes.publicKey() }, { headers: securityHeaders() }); } catch {
         return problem(503, "unavailable", "The daemon couldn’t make its push key");
@@ -200,10 +200,10 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     }
     if (path === "/api/push/subscribe") {
       if (!validWebPushTarget(body) || !usablePushTarget(body)) return problem(400, "invalid_request", "Give the subscription the browser’s push service made");
-      recovery.savePushTarget(owner, body);
+      pushes.remember(owner, body);
     } else if (path === "/api/push/unsubscribe") {
       if (!validWebPushEndpoint(body)) return problem(400, "invalid_request", "Give the subscription’s endpoint");
-      recovery.forgetPushTarget(body.endpoint, owner);
+      pushes.forget(body.endpoint, owner);
     } else return problem(404, "not_found", "Unknown push endpoint");
     return new Response(null, { status: 204, headers: securityHeaders() });
   };

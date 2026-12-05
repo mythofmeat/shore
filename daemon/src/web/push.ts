@@ -43,7 +43,7 @@ export async function encryptPush(
   salt: Uint8Array<ArrayBuffer> = crypto.getRandomValues(new Uint8Array(16)),
 ): Promise<Uint8Array<ArrayBuffer>> {
   const receiver = bytesOf(keys.p256dh);
-  const pair = sender ?? await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const pair = sender ?? await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
   const own = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
   const theirs = await crypto.subtle.importKey("raw", receiver, { name: "ECDH", namedCurve: "P-256" }, false, []);
   const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, pair.privateKey, 256));
@@ -85,7 +85,8 @@ export async function loadServerKey(data: string): Promise<ServerKey> {
 
 export interface PushTargets {
   pushTargets(): PushTarget[];
-  forgetPushTarget(endpoint: string): void;
+  savePushTarget(owner: string, target: PushTarget): void;
+  forgetPushTarget(endpoint: string, owner?: string): void;
 }
 
 export function usablePushTarget(target: PushTarget): boolean {
@@ -110,6 +111,14 @@ export class WebPusher {
 
   async publicKey(): Promise<string> {
     return (await this.#serverKey()).publicKey;
+  }
+
+  remember(owner: string, target: PushTarget): void {
+    this.#targets.savePushTarget(owner, target);
+  }
+
+  forget(endpoint: string, owner: string): void {
+    this.#targets.forgetPushTarget(endpoint, owner);
   }
 
   async push(title: string, body: string): Promise<void> {
