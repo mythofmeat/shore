@@ -12,12 +12,13 @@ configure | abort-upgrade | abort-deconfigure | abort-remove)
 	if command -v systemd-tmpfiles >/dev/null; then
 		systemd-tmpfiles --create shore.conf || true
 	fi
-	deb-systemd-helper unmask "$unit" >/dev/null || true
-	if deb-systemd-helper --quiet was-enabled "$unit"; then
-		deb-systemd-helper enable "$unit" >/dev/null || true
-	else
-		deb-systemd-helper update-state "$unit" >/dev/null || true
+	if deb-systemd-helper debian-installed "$unit"; then
+		deb-systemd-helper unmask "$unit" >/dev/null || true
+		if deb-systemd-helper --quiet was-enabled "$unit"; then
+			deb-systemd-helper enable "$unit" >/dev/null || true
+		fi
 	fi
+	deb-systemd-helper update-state "$unit" >/dev/null || true
 	if [ -d /run/systemd/system ]; then
 		systemctl --system daemon-reload >/dev/null || true
 		if [ -n "$2" ]; then
