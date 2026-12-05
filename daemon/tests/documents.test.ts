@@ -1,3 +1,4 @@
+import { shoreLog } from "../src/log.ts";
 import { expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -70,7 +71,7 @@ test("starting moves the files Shore keeps for itself and for each character out
   const snapshots = ["ada/threads/side/active_prompt/later", "ada/threads/side/active_prompt/thread_pins/threads.json"];
   for (const path of snapshots) legacyRow(data, path, "a snapshot", "ada");
 
-  const said = spyOn(console, "info").mockImplementation(() => {});
+  const said = spyOn(shoreLog, "info").mockImplementation(() => {});
   try {
     initializeDatabase(data);
     initializeDatabase(data);

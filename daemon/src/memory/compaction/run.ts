@@ -1,7 +1,7 @@
 import { withConversation } from "../../engine/lifecycle.ts";
 import { threadDataDir } from "../../config/dirs.ts";
 
-import { shoreLog } from "../../log.ts";
+import { shoreLog, withLogFields } from "../../log.ts";
 
 import { join } from "node:path";
 
@@ -144,7 +144,7 @@ export async function runCompactionPass(
 }
 
 function underThread(deps: ArchiveDeps, character: string, thread: string): <T>(run: () => Promise<T>) => Promise<T> {
-  return async (run) => await withConversation(threadDataDir(deps.config.dirs.data, character, thread), "update", async () => await run());
+  return async (run) => await withLogFields({ character, thread }, async () => await withConversation(threadDataDir(deps.config.dirs.data, character, thread), "update", async () => await run()));
 }
 
 function settleArchive(deps: ArchiveDeps, character: string, thread: string): () => Promise<void> {

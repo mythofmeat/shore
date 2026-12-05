@@ -21,8 +21,8 @@ function dataDir(): string {
 
 function warnings(): string[] {
   const said: string[] = [];
-  spyOn(shoreLog, "warn").mockImplementation((message: string) => {
-    said.push(message);
+  spyOn(shoreLog, "warn").mockImplementation((message: unknown) => {
+    said.push(String(message));
   });
   return said;
 }

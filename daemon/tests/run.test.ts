@@ -83,6 +83,7 @@ interface CommandLine {
 
 function fromTheCommandLine(at: Place, argv: readonly string[], run: () => Promise<unknown> = main): CommandLine {
   for (const [name, value] of Object.entries(at.env)) setTestEnv(name, value);
+  setTestEnv("SHORE_LOG_LEVEL", "info");
   const lines: string[] = [];
   const exits: (number | undefined)[] = [];
   const said = spyOn(shoreLog, "error").mockImplementation((line: unknown) => { lines.push(String(line)); });

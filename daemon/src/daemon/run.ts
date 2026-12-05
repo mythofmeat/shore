@@ -439,9 +439,9 @@ export function exitIfStillRunning(log: Logger | undefined, afterMs: number = SH
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
   const log: Logger = {
-    info: (msg, fields) => shoreLog.error(format("INFO", msg, fields)),
-    warn: (msg, fields) => shoreLog.error(format("WARN", msg, fields)),
-    error: (msg, fields) => shoreLog.error(format("ERROR", msg, fields)),
+    info: (msg, fields) => { shoreLog.log("info", msg, fields); },
+    warn: (msg, fields) => { shoreLog.log("warn", msg, fields); },
+    error: (msg, fields) => { shoreLog.log("error", msg, fields); },
   };
   try {
     await runDaemon({ argv, providers: DEFAULT_PROVIDERS, log });
@@ -454,11 +454,6 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
 }
 
 if (import.meta.main) await main();
-
-function format(level: string, msg: string, fields?: Record<string, unknown>): string {
-  const pairs = Object.entries(fields ?? {}).map(([k, v]) => ` ${k}=${String(v)}`);
-  return `${level} ${msg}${pairs.join("")}`;
-}
 
 export async function bounded(
   work: Promise<unknown>,

@@ -1,3 +1,4 @@
+import { shoreLog } from "../src/log.ts";
 import { expect, spyOn, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -31,7 +32,7 @@ test("starting removes the copies of conversations older versions kept, and noth
   const kept = [...keptAsRows, ...keptAsFiles, keptAsConversation];
   for (const path of [...gone, ...kept]) legacyRow(data, path, "a line\n", "ada");
 
-  const said = spyOn(console, "info").mockImplementation(() => {});
+  const said = spyOn(shoreLog, "info").mockImplementation(() => {});
   try {
     initializeDatabase(data);
     initializeDatabase(data);

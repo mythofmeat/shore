@@ -74,7 +74,7 @@ Options:
   test("the daemon's help names its folders, and the options and environment it starts with", () => {
     expect(renderHelp(at(ROOT, "daemon"), { SHORE_WEB_ADDR: "0.0.0.0:7340" })).toBe(`Run the daemon in the foreground
 
-This is what the systemd service and the Docker image run. Its folders come from SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR and SHORE_WORKSPACE_DIR. Stop it with Ctrl-C, or with whatever started it.
+This is what the systemd service and the Docker image run. Its folders come from SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR and SHORE_WORKSPACE_DIR. It logs at the level SHORE_LOG_LEVEL names (debug, info, warn or error; info if unset), and one JSON object per line if SHORE_LOG_FORMAT is json. Stop it with Ctrl-C, or with whatever started it.
 
 Usage: shore daemon [OPTIONS]
 
