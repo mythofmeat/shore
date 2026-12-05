@@ -301,7 +301,6 @@ function messageFromAlternative(template: Message, index: number): Message | und
 export class MessageStore {
   #messages: Message[];
   readonly #conversation: Conversation;
-  #mutationTail: Promise<void> = Promise.resolve();
   #quarantined = 0;
   #repairRows = false;
   #altDefects: readonly AlternativeDefect[] = [];
@@ -402,15 +401,13 @@ export class MessageStore {
 
   async append(msg: Message): Promise<void> {
     const candidate = versioned(structuredClone(msg));
-    return await this.#enqueue(async () => {
-      this.#prepareRows();
-      appendConversationLine(this.#conversation, `${serializeForStorage(candidate)}\n`);
-      this.#messages.push(candidate);
-    });
+    this.#prepareRows();
+    appendConversationLine(this.#conversation, `${serializeForStorage(candidate)}\n`);
+    this.#messages.push(candidate);
   }
 
   async recoverInterruptedToolLoop(msgId: string, timestamp: string, reason: string): Promise<number> {
-    return await this.#mutate((messages) => {
+    return this.#mutate((messages) => {
       const tail = messages.slice(this.#keepIndex(messages));
       const missing = unansweredTailToolUseIds(tail);
       if (missing.length === 0) return unchanged(0);
@@ -434,62 +431,56 @@ export class MessageStore {
   }
 
   async setNotes(sent: readonly { msg_id: string; notes: MessageNote[] }[]): Promise<number | undefined> {
-    return await this.#enqueue(async () => {
-      const at = new Map(this.#messages.map((message, index) => [message.msg_id, index]));
-      let first: number | undefined;
-      for (const { msg_id, notes } of sent) {
-        const index = at.get(msg_id);
-        if (index === undefined) continue;
-        const { notes: saved = [], ...msg } = required(this.#messages[index]);
-        if (JSON.stringify(saved) === JSON.stringify(notes)) continue;
-        const noted: Message = notes.length === 0 ? msg : { ...msg, notes: structuredClone(notes) };
-        this.#prepareRows();
-        updateConversationLine(this.#conversation, index, `${serializeForStorage(noted)}\n`);
-        this.#messages[index] = noted;
-        first = Math.min(first ?? index, index);
-      }
-      return first;
-    });
+    const at = new Map(this.#messages.map((message, index) => [message.msg_id, index]));
+    let first: number | undefined;
+    for (const { msg_id, notes } of sent) {
+      const index = at.get(msg_id);
+      if (index === undefined) continue;
+      const { notes: saved = [], ...msg } = required(this.#messages[index]);
+      if (JSON.stringify(saved) === JSON.stringify(notes)) continue;
+      const noted: Message = notes.length === 0 ? msg : { ...msg, notes: structuredClone(notes) };
+      this.#prepareRows();
+      updateConversationLine(this.#conversation, index, `${serializeForStorage(noted)}\n`);
+      this.#messages[index] = noted;
+      first = Math.min(first ?? index, index);
+    }
+    return first;
   }
 
   async edit(msgId: string, newContent: string): Promise<void> {
-    return await this.#enqueue(async () => {
-      const index = this.#messages.findIndex(message => message.msg_id === msgId);
-      if (index === -1) throw new MessageNotFound(msgId);
-      const msg = structuredClone(required(this.#messages[index]));
-      msg.content = newContent;
-      msg.content_blocks = msg.role === "assistant" ? editAssistantText(msg.content_blocks, newContent) : [{ type: "text", text: newContent }];
-      msg.version = newMessageVersion();
-      this.#prepareRows();
-      updateConversationLine(this.#conversation, index, `${serializeForStorage(msg)}\n`);
-      this.#messages[index] = msg;
-    });
+    const index = this.#messages.findIndex(message => message.msg_id === msgId);
+    if (index === -1) throw new MessageNotFound(msgId);
+    const msg = structuredClone(required(this.#messages[index]));
+    msg.content = newContent;
+    msg.content_blocks = msg.role === "assistant" ? editAssistantText(msg.content_blocks, newContent) : [{ type: "text", text: newContent }];
+    msg.version = newMessageVersion();
+    this.#prepareRows();
+    updateConversationLine(this.#conversation, index, `${serializeForStorage(msg)}\n`);
+    this.#messages[index] = msg;
   }
 
   async replaceAfterLastUserTurn(newMessages: Message[]): Promise<number> {
     const replacements = structuredClone(newMessages).map(versioned);
-    return await this.#enqueue(async () => {
-      const keep = this.#keepIndex();
-      const removed = this.#messages.length - keep;
-      const candidates = new Map(replacements.map(message => [message.msg_id, message]));
-      for (const previous of this.#messages.slice(keep)) {
-        const replacement = candidates.get(previous.msg_id);
-        if (replacement === undefined || previous.version === undefined) continue;
-        const { version: _beforeVersion, ...before } = previous;
-        const { version: _afterVersion, ...after } = replacement;
-        if (serializeForStorage(before) === serializeForStorage(after)) replacement.version = previous.version;
-      }
-      this.#prepareRows();
-      replaceConversationSuffix(this.#conversation, keep, replacements.map(message => `${serializeForStorage(message)}\n`));
-      this.#messages.length = keep;
-      this.#messages.push(...replacements);
-      return removed;
-    });
+    const keep = this.#keepIndex();
+    const removed = this.#messages.length - keep;
+    const candidates = new Map(replacements.map(message => [message.msg_id, message]));
+    for (const previous of this.#messages.slice(keep)) {
+      const replacement = candidates.get(previous.msg_id);
+      if (replacement === undefined || previous.version === undefined) continue;
+      const { version: _beforeVersion, ...before } = previous;
+      const { version: _afterVersion, ...after } = replacement;
+      if (serializeForStorage(before) === serializeForStorage(after)) replacement.version = previous.version;
+    }
+    this.#prepareRows();
+    replaceConversationSuffix(this.#conversation, keep, replacements.map(message => `${serializeForStorage(message)}\n`));
+    this.#messages.length = keep;
+    this.#messages.push(...replacements);
+    return removed;
   }
 
   async deleteAll(msgIds: readonly string[]): Promise<void> {
     const doomed = new Set(msgIds);
-    await this.#mutate((messages) => {
+    this.#mutate((messages) => {
       for (const msgId of doomed) {
         if (!messages.some((m) => m.msg_id === msgId)) throw new MessageNotFound(msgId);
       }
@@ -529,7 +520,7 @@ export class MessageStore {
   }
 
   async stampAttempt(msgId: string, at: number, attempt: string): Promise<string> {
-    return await this.#mutate((messages) => {
+    return this.#mutate((messages) => {
       const group = toolLoopGroups(messages).find((members) => members.some((message) => message.msg_id === msgId));
       const reply = group === undefined ? undefined : mergeToolLoopMessages(group)[0];
       if (group === undefined || reply?.role !== "assistant") throw new MessageNotFound(msgId);
@@ -551,7 +542,7 @@ export class MessageStore {
   }
 
   async selectAlt(msgId: string, index: number): Promise<AltSelection> {
-    return await this.#mutate((messages) => {
+    return this.#mutate((messages) => {
       const merged = mergeToolLoopMessages([...messages]);
       const target = merged.find((m) => m.msg_id === msgId);
       if (target === undefined) throw new MessageNotFound(msgId);
@@ -613,23 +604,12 @@ export class MessageStore {
     this.#repairRows = false;
   }
 
-  async #mutate<T>(mutation: (messages: Message[]) => Mutation<T>): Promise<T> {
-    return await this.#enqueue(async () => {
-      const nextMessages = structuredClone(this.#messages);
-      const { changed: didChange, result } = mutation(nextMessages);
-      if (!didChange) return result;
-      writeConversation(this.#conversation, serializeMessages(nextMessages));
-      this.#messages = nextMessages;
-      return result;
-    });
-  }
-
-  async #enqueue<T>(run: () => Promise<T>): Promise<T> {
-    const predecessor = this.#mutationTail;
-    const gate = Promise.withResolvers<void>();
-    this.#mutationTail = gate.promise;
-    await predecessor;
-    try { return await run(); }
-    finally { gate.resolve(); }
+  #mutate<T>(mutation: (messages: Message[]) => Mutation<T>): T {
+    const nextMessages = structuredClone(this.#messages);
+    const { changed: didChange, result } = mutation(nextMessages);
+    if (!didChange) return result;
+    writeConversation(this.#conversation, serializeMessages(nextMessages));
+    this.#messages = nextMessages;
+    return result;
   }
 }

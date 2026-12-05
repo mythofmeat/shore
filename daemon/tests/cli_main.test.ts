@@ -175,6 +175,12 @@ describe("one program for the daemon and the CLI", () => {
     }
   });
 
+  test("run as a program, it takes its command line from the process's arguments", async () => {
+    const ran = Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "main.ts"), "completions", "fish"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const [code, stdout, stderr] = await Promise.all([ran.exited, new Response(ran.stdout).text(), new Response(ran.stderr).text()]);
+    expect({ code, stdout, stderr }).toEqual({ code: 0, stdout: registration("fish"), stderr: "" });
+  });
+
   test("the CLI prints the daemon's help, and refuses daemon after another option", async () => {
     const restore = keepingExitCode();
     const out = spyOn(process.stdout, "write").mockImplementation(() => true);
