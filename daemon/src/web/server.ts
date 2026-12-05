@@ -198,7 +198,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
         if (asset !== undefined) {
           const headers = securityHeaders(); headers.set("content-type", asset.type);
           if (url.pathname.startsWith("/assets/")) headers.set("cache-control", "public, max-age=31536000, immutable");
-          if (asset.encoded.size > 0) headers.set("vary", "accept-encoding");
+          headers.set("vary", "accept-encoding");
           const coding = chosenCoding(request.headers.get("accept-encoding"), asset.encoded);
           if (coding !== undefined) headers.set("content-encoding", coding);
           return new Response(request.method === "HEAD" ? null : coding === undefined ? asset.body : asset.encoded.get(coding), { headers });
