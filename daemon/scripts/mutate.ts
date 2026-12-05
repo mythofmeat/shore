@@ -704,7 +704,8 @@ async function main(args: readonly string[]): Promise<number> {
   if (diffArg !== undefined && args.includes("--count")) {
     const changed = changedLines(diffArg.slice("--diff=".length));
     console.log(String([...mutants.values()].flat().filter((m) => inDiff(m, changed)).length));
-    return 0;
+    for (const p of problems) console.error(`problem: ${p}`);
+    return problems.length > 0 ? 1 : 0;
   }
 
   if (listOnly) {

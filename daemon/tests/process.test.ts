@@ -1,4 +1,4 @@
-import { describe, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { getEventListeners } from "node:events";
 import { readFileSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
@@ -20,12 +20,21 @@ function alive(pid: number): boolean {
   }
 }
 
+const started = new Set<number>();
+
+afterEach(() => {
+  jest.useRealTimers();
+  for (const pid of started) if (alive(pid)) process.kill(pid, "SIGKILL");
+  started.clear();
+});
+
 async function readPid(path: string): Promise<number> {
   let pid = Number.NaN;
   await untilAsync(async () => {
     pid = Number((await readFile(path, "utf8").catch(() => "")).trim());
     return Number.isInteger(pid) && pid > 0;
   }, `a pid in ${path}`);
+  started.add(pid);
   return pid;
 }
 
