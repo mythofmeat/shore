@@ -14,8 +14,13 @@ import { commandRefusal, CONNECTION_ONLY_OPERATIONS, eventResponse, operationExi
 import { checked, DAEMON_VERSION, pageOrigin, readSmallJson, securityHeaders, webBinding, WebBodyTooLarge, WEB_LIMITS } from "./policy.ts";
 import { socketState, WebSocketPeers, type WebSocketState } from "./socket.ts";
 import { browserAssets } from "./assets.generated.ts";
+import { chosenCoding, CONTENT_CODINGS } from "./encoding.ts";
 
-const servedAssets = new Map(Object.entries(browserAssets).map(([path, asset]) => [path, { type: asset.type, body: asset.encoding === "base64" ? Buffer.from(asset.body, "base64") : asset.body }]));
+const servedAssets = new Map(Object.entries(browserAssets).map(([path, asset]) => [path, {
+  type: asset.type,
+  body: asset.encoding === "base64" ? Buffer.from(asset.body, "base64") : asset.body,
+  encoded: new Map(CONTENT_CODINGS.flatMap((coding) => { const copy = asset[coding]; return copy === undefined ? [] : [[coding, Buffer.from(copy, "base64")] as const]; })),
+}]));
 import { ArchiveTransfers, ArchiveTransferError, type ArchiveTransferLimits } from "./archives.ts";
 import { WebRecovery, type WebRecoveryOptions } from "./recovery.ts";
 import { RequestHistory, RequestHistoryError } from "./requests.ts";
@@ -193,7 +198,10 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
         if (asset !== undefined) {
           const headers = securityHeaders(); headers.set("content-type", asset.type);
           if (url.pathname.startsWith("/assets/")) headers.set("cache-control", "public, max-age=31536000, immutable");
-          return new Response(request.method === "HEAD" ? null : asset.body, { headers });
+          if (asset.encoded.size > 0) headers.set("vary", "accept-encoding");
+          const coding = chosenCoding(request.headers.get("accept-encoding"), asset.encoded);
+          if (coding !== undefined) headers.set("content-encoding", coding);
+          return new Response(request.method === "HEAD" ? null : coding === undefined ? asset.body : asset.encoded.get(coding), { headers });
         }
       }
       const picture = /^\/api\/pictures\/([^/]+)$/.exec(url.pathname)?.[1];
