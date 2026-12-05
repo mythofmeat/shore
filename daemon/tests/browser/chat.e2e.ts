@@ -85,7 +85,7 @@ test("regenerating, swiping and deleting take the reply's workspace changes with
   await settled.last().hover();
   await settled.last().getByRole("button", { name: "Regenerate", exact: true }).click();
   const current = page.locator("article.message.assistant").last();
-  await expect(current.getByRole("button", { name: /Response 2 of 2/ })).toBeVisible();
+  await expect(current.getByRole("button", { name: /Response 2 \/ 2/ })).toBeVisible();
   await expect(current).toContainText(/Before note-\d+ the notes were \[\]/);
   await current.getByRole("button", { name: "Previous response" }).click();
   await expect(page.getByText("Restored 2 workspace files")).toBeVisible();
@@ -511,7 +511,7 @@ test("the sidebar's status row turns typed statuses on and off, keeps them after
   await signIn(page);
   await createCharacter(page, "plover");
 
-  const unset = page.getByRole("button", { name: "Your status", exact: true });
+  const unset = page.getByRole("button", { name: "Set status", exact: true });
   await expect(unset).toHaveText("Set status");
   await unset.click();
   const panel = page.getByRole("dialog", { name: "Your status" });
@@ -621,7 +621,7 @@ async function expectFooterInsideSidebar(page: Page, connection: string, place?:
   };
   const settingsButton = page.getByRole("button", { name: "Settings", exact: true });
   const around = await edges(sidebar);
-  const status = await edges(page.getByRole("button", { name: /^Your status/ }));
+  const status = await edges(page.getByRole("button", { name: /^(?:Set|Your) status/ }));
   const settings = await edges(settingsButton);
   const link = await edges(page.getByText(connection, { exact: true }));
   expect(await sidebar.evaluate((side: Sized) => side.scrollWidth - side.clientWidth)).toBe(0);
@@ -654,7 +654,7 @@ test("the sidebar's footer keeps the user's status, Settings and the connection 
   });
   await signIn(page);
   await createCharacter(page, "plover");
-  const status = page.getByRole("button", { name: /^Your status/ });
+  const status = page.getByRole("button", { name: /^(?:Set|Your) status/ });
   await expect(status).toHaveText("Set status");
   await expectFooterInsideSidebar(page, "Connected", "beside Settings");
 

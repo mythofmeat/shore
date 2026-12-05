@@ -48,7 +48,7 @@ export function StatusPicker({ ready, store }: { ready: boolean; store: Presence
   const on = presence.statuses.map((status) => status.status);
   const wanted = typed.trim();
   const offered = presence.history.filter((name) => !on.includes(name) && name.toLowerCase().includes(wanted.toLowerCase()));
-  const named = on.length === 0 ? "Your status" : `Your status: ${on.join(", ")}`;
+  const named = on.length === 0 ? "Set status" : `Your status: ${on.join(", ")}`;
   const now = Date.now();
   const act = (args: PresenceArgs) => {
     store.load(args);

@@ -56,15 +56,16 @@ describe("the traces page", () => {
     const view = await traces();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Stored diagnostics for ada: model calls, background activity and errors.");
     const names = ["Model calls", "Thread log", "Wake transcript", "Wake events", "Errors", "Subagents"];
-    const selected = () => names.map((name) => [button(view.host, name).getAttribute("aria-selected"), button(view.host, name).getAttribute("aria-checked")].join());
-    expect(selected()).toEqual(["true,true", ...names.slice(1).map(() => "false,false")]);
+    const selected = () => names.map((name) => button(view.host, name).getAttribute("aria-selected"));
+    expect(names.map((name) => button(view.host, name).hasAttribute("aria-checked")), "a tab is selected, not checked").toEqual(names.map(() => false));
+    expect(selected()).toEqual(["true", ...names.slice(1).map(() => "false")]);
     const reads: unknown[] = [asked(before)];
     for (const name of names.slice(1)) {
       const since = app.socket().sent.length;
       await tab(view.host, name);
       reads.push(asked(since));
     }
-    expect(selected().at(-1)).toBe("true,true");
+    expect(selected().at(-1)).toBe("true");
     expect(reads).toEqual([
       [["call_log", { count: 25 }]], [["log", { turns: 10 }]], [["transcript", { count: 25 }]],
       [["wake_log", { count: 25 }]], [["error_log", { count: 25 }]], [["subagent_trace", { count: 25 }]],

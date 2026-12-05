@@ -81,7 +81,7 @@ test("the picker asks for the statuses once the page is connected, and with none
   await view.update(<StatusPicker ready store={store} />);
   expect(d.asked).toEqual([{}]);
   const row = trigger(view.host);
-  expect([row?.textContent, row?.getAttribute("aria-label"), row?.getAttribute("title"), row?.getAttribute("aria-expanded"), row?.querySelector(".sidebar-name")?.className]).toEqual(["Set status", "Your status", "Your status", "false", "sidebar-name unset"]);
+  expect([row?.textContent, row?.getAttribute("aria-label"), row?.getAttribute("title"), row?.getAttribute("aria-expanded"), row?.querySelector(".sidebar-name")?.className]).toEqual(["Set status", "Set status", "Set status", "false", "sidebar-name unset"]);
   await acting(() => { row?.click(); });
   expect([panel(view.host)?.className, panel(view.host)?.getAttribute("aria-label"), row?.getAttribute("aria-expanded")]).toEqual(["menu-list align-start above status-panel", "Your status", "true"]);
   expect(document.activeElement).toBe(field(view.host));

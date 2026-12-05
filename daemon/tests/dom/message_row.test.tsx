@@ -431,12 +431,12 @@ const swipe = (host: HTMLElement) => {
 test("a reply's responses can be stepped through, and the newest reply can always ask for another", async () => {
   expect(swipe(await row(reply()))).toBeNull();
   const newest = await row(reply(), true);
-  expect(swipe(newest)).toEqual([["Previous response", "", true], ["Response 1 of 1. Show all responses", "1 / 1", true], ["Regenerate", "", false]]);
+  expect(swipe(newest)).toEqual([["Previous response", "", true], ["Response 1 / 1. Show all responses", "1 / 1", true], ["Regenerate", "", false]]);
   expect([...newest.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
-  expect(swipe(await row(swiped(0, 2)))).toEqual([["Previous response", "", true], ["Response 1 of 2. Show all responses", "1 / 2", false], ["Next response", "", false]]);
-  expect(swipe(await row(swiped(1, 2)))).toEqual([["Previous response", "", false], ["Response 2 of 2. Show all responses", "2 / 2", false], ["Regenerate", "", true]]);
-  expect(swipe(await row(swiped(1, 2), true))).toEqual([["Previous response", "", false], ["Response 2 of 2. Show all responses", "2 / 2", false], ["Regenerate", "", false]]);
-  expect(swipe(await row(swiped(1, 3), false, { busy: true }))).toEqual([["Previous response", "", true], ["Response 2 of 3. Show all responses", "2 / 3", false], ["Next response", "", true]]);
+  expect(swipe(await row(swiped(0, 2)))).toEqual([["Previous response", "", true], ["Response 1 / 2. Show all responses", "1 / 2", false], ["Next response", "", false]]);
+  expect(swipe(await row(swiped(1, 2)))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Regenerate", "", true]]);
+  expect(swipe(await row(swiped(1, 2), true))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Regenerate", "", false]]);
+  expect(swipe(await row(swiped(1, 3), false, { busy: true }))).toEqual([["Previous response", "", true], ["Response 2 / 3. Show all responses", "2 / 3", false], ["Next response", "", true]]);
 });
 
 test("stepping to another response waits for the daemon before the next step, and says why when it fails", async () => {
@@ -458,7 +458,7 @@ const picks = () => [...document.querySelectorAll<HTMLButtonElement>("dialog .al
 test("the list of responses loads under a spinner, shows another when picked, and says why when it can't", async () => {
   const held = hold(["list_alternatives", "alt"]);
   const shown = await row(swiped(1, 2), true);
-  await click(button(shown, "Response 2 of 2. Show all responses"));
+  await click(button(shown, "Response 2 / 2. Show all responses"));
   expect([document.querySelector("dialog [role=status]")?.getAttribute("aria-label"), document.querySelector("dialog [role=alert]") === null, asks(held)]).toEqual(["Loading responses", true, [["list_alternatives", { ref: "m1" }]]]);
   await held[0]?.finish(LISTED("Try"));
   expect([document.querySelector("dialog [role=status]") === null, picks()]).toEqual([true, [["Response 1. Show it", "Try 1", false], ["Response 2, shown", "Try 2", false]]]);
@@ -467,14 +467,14 @@ test("the list of responses loads under a spinner, shows another when picked, an
   await held[1]?.finish({ ref: "m1", alt_index: 0, position: 1, alt_count: 2, content: "Try 1" });
   expect(document.querySelector("dialog")).toBeNull();
 
-  await click(button(shown, "Response 2 of 2. Show all responses"));
+  await click(button(shown, "Response 2 / 2. Show all responses"));
   await held[2]?.finish(LISTED("Try"));
   await click(button(document.body, "Response 1. Show it"));
   await held[3]?.fail("that response is gone");
   expect([document.querySelector("dialog [role=alert]")?.textContent, picks().map(([, , disabled]) => disabled)]).toEqual(["that response is gone", [false, false]]);
   await click(button(document.body, "Close"));
 
-  await click(button(shown, "Response 2 of 2. Show all responses"));
+  await click(button(shown, "Response 2 / 2. Show all responses"));
   await held[4]?.fail("the archive is busy");
   expect([document.querySelector("dialog [role=alert]")?.textContent, document.querySelector("dialog [role=status]") === null, picks()]).toEqual(["the archive is busy", true, []]);
 });
@@ -482,7 +482,7 @@ test("the list of responses loads under a spinner, shows another when picked, an
 test("the list of responses moved to another message shows that message's, and a failure that arrives late for the one before says nothing", async () => {
   const held = hold(["list_alternatives"]);
   const view = await mount(await rowElement(swiped(1, 2), true, {}));
-  await click(button(view.host, "Response 2 of 2. Show all responses"));
+  await click(button(view.host, "Response 2 / 2. Show all responses"));
   await view.update(await rowElement({ ...swiped(1, 2), msg_id: "m2" }, true, {}));
   expect(asks(held)).toEqual([["list_alternatives", { ref: "m1" }], ["list_alternatives", { ref: "m2" }]]);
   await held[1]?.finish({ ...LISTED("New"), ref: "m2" });
@@ -503,22 +503,22 @@ const takes = (alt_index: number, alt_count: number) => ({ ...reply(), alt_index
 
 test("the newest reply, and an older one with more than one response, can be stepped through, and the arrows wait while the reply is busy or a step is being taken", async () => {
   expect((await row(reply())).querySelector(".swipe")).toBeNull();
-  expect(swipeButtons(await row(reply(), true))).toEqual([["Previous response", true], ["Response 1 of 1. Show all responses", true], ["Regenerate", false]]);
-  expect(swipeButtons(await row(takes(0, 2)))).toEqual([["Previous response", true], ["Response 1 of 2. Show all responses", false], ["Next response", false]]);
+  expect(swipeButtons(await row(reply(), true))).toEqual([["Previous response", true], ["Response 1 / 1. Show all responses", true], ["Regenerate", false]]);
+  expect(swipeButtons(await row(takes(0, 2)))).toEqual([["Previous response", true], ["Response 1 / 2. Show all responses", false], ["Next response", false]]);
   const older = await row(takes(1, 2));
-  expect(swipeButtons(older)).toEqual([["Previous response", false], ["Response 2 of 2. Show all responses", false], ["Regenerate", true]]);
+  expect(swipeButtons(older)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Regenerate", true]]);
   expect([...older.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
-  expect(swipeButtons(await row(takes(1, 3), true, { busy: true }))).toEqual([["Previous response", true], ["Response 2 of 3. Show all responses", false], ["Next response", true]]);
+  expect(swipeButtons(await row(takes(1, 3), true, { busy: true }))).toEqual([["Previous response", true], ["Response 2 / 3. Show all responses", false], ["Next response", true]]);
 
   app.answer((request) => request["name"] === "alt" ? HOLD : undefined);
   const newest = await row(takes(1, 2), true);
   const since = app.socket().sent.length;
   await click(newest.querySelector("button[aria-label='Previous response']"));
   expect(app.sent(since).filter((request) => request["name"] === "alt").map((request) => request["args"])).toEqual([{ ref: "m1", direction: "prev" }]);
-  expect(swipeButtons(newest)).toEqual([["Previous response", true], ["Response 2 of 2. Show all responses", false], ["Regenerate", true]]);
+  expect(swipeButtons(newest)).toEqual([["Previous response", true], ["Response 2 / 2. Show all responses", false], ["Regenerate", true]]);
   await acting(() => { answerHeld("alt", { ref: "m1", alt_index: 0, position: 1, alt_count: 2, content: "Hello." }); });
   await settle();
-  expect(swipeButtons(newest)).toEqual([["Previous response", false], ["Response 2 of 2. Show all responses", false], ["Regenerate", false]]);
+  expect(swipeButtons(newest)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Regenerate", false]]);
 });
 
 const FOUND_LINE = "▶ 2026-11-10 Tue 09:06  you: the match  m_7 (thread story)";

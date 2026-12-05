@@ -276,7 +276,7 @@ function Swipe({ message, last, busy, scope }: { message: Message; last: boolean
   if (!last && swipe.count <= 1) return null;
   return <div className="swipe" role="group" aria-label="Alternative responses">
     <IconButton icon="chevronLeft" label="Previous response" size={16} disabled={busy || moving || !swipe.canPrevious} onClick={() => move("prev")} />
-    <button type="button" className="swipe-count" aria-live="polite" aria-label={`Response ${String(swipe.position)} of ${String(swipe.count)}. Show all responses`} title="Show all responses" disabled={swipe.count <= 1} onClick={() => setListing(true)}><span className="swipe-current">{swipe.position}</span> / {swipe.count}</button>
+    <button type="button" className="swipe-count" aria-live="polite" aria-label={`Response ${String(swipe.position)} / ${String(swipe.count)}. Show all responses`} title="Show all responses" disabled={swipe.count <= 1} onClick={() => setListing(true)}><span className="swipe-current">{swipe.position}</span> / {swipe.count}</button>
     <IconButton icon="chevronRight" label={swipe.atLast ? "Regenerate" : "Next response"} size={16} disabled={busy || moving || (swipe.atLast && !last)} onClick={() => move("next")} />
     {listing ? <AlternativesDialog message={message} scope={scope} close={() => { replyMarks.edit(null); setListing(false); }} /> : null}
   </div>;

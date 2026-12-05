@@ -228,7 +228,7 @@ test("each response in the list has its own marks and toggles, and its editor op
     { content: "Try 2", images: [], content_blocks: [{ type: "text", text: "Try 2" }], timestamp: AT },
   ] });
   const view = await row(message, { last: true });
-  await click(button(view.host, "Response 2 of 2. Show all responses"));
+  await click(button(view.host, "Response 2 / 2. Show all responses"));
   await settle();
   const list = () => document.body.querySelector(".alternatives");
   expect([...(list()?.querySelectorAll(".alternative") ?? [])].map((item) => [item.className, chips(item).map(([, text]) => text)])).toEqual([["alternative ", ["Dislikedflat"]], ["alternative on", []]]);
@@ -461,7 +461,7 @@ test("the list of responses tags only the one shown, and closing it closes any e
     { content: "Try 2", images: [], content_blocks: [{ type: "text", text: "Try 2" }], timestamp: AT },
   ] });
   const view = await row(message, { last: true });
-  await click(button(view.host, "Response 2 of 2. Show all responses"));
+  await click(button(view.host, "Response 2 / 2. Show all responses"));
   await settle();
   expect([...document.body.querySelectorAll(".alternative")].map((item) => item.querySelector(".tag")?.textContent ?? null)).toEqual([null, "shown"]);
   const first = document.body.querySelector(".alternative");
