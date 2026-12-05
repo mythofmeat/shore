@@ -7,7 +7,7 @@ import * as archivedImages from "../src/storage/archived_images.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { imageBlobDir, useImageCacheFor } from "../src/storage/image_blobs.ts";
 import { attachmentCacheDir, toolImageCacheDir } from "../src/storage/image_cache.ts";
-import { activeImagePaths, copyAttachment, moveCharacterImagesToCache, moveImagesToCache, repointActiveImages } from "../src/storage/image_migration.ts";
+import { activeImagePaths, copyAttachment, moveCharacterImagesToCache, repointActiveImages } from "../src/storage/image_migration.ts";
 import { databasePath, withStorage } from "../src/storage/store.ts";
 import { testTmp } from "./support/tmp.ts";
 import { appendConversationLine, conversationMark, conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
@@ -134,25 +134,6 @@ test("moves stored blobs into the image cache, files only, making the folder onl
   expect(existsSync(databasePath(data))).toBe(false);
 });
 
-test("says what it moved and deleted, and nothing when there was nothing to do", () => {
-  const nothing = install();
-  expect(quietly(() => moveImagesToCache(nothing.data, nothing.cache))).toEqual({ result: { moved: 0, removed: 0 }, said: [] });
-
-  const unused = install();
-  put(join(unused.attachments, "unused.png"), "unused");
-  expect(quietly(() => moveImagesToCache(unused.data, unused.cache))).toEqual({
-    result: { moved: 0, removed: 1 },
-    said: ["shore: moved 0 images that active conversations or archived messages show into the image cache and deleted 1 image files that nothing reads again"],
-  });
-
-  const shown = install();
-  const cat = put(join(shown.attachments, "cat.png"), "cat");
-  writeConversation(conversationOf(shown.data, "ada", "main"), `${showing("u1", cat)}\n`);
-  expect(quietly(() => moveImagesToCache(shown.data, shown.cache))).toEqual({
-    result: { moved: 1, removed: 0 },
-    said: ["shore: moved 1 images that active conversations or archived messages show into the image cache and deleted 0 image files that nothing reads again"],
-  });
-});
 
 test("an older folder that another process removes partway through the move does not stop it", () => {
   const { data, cache, attachments, tools } = install();

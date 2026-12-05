@@ -1,5 +1,4 @@
 import { extract } from "tar";
-import { removeStoredCharacter } from "../src/storage/archive.ts";
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readlinkSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, copyFile, rm } from "node:fs/promises";
@@ -14,7 +13,7 @@ import { WakeLog } from "../src/autonomy/wake_log.ts";
 import { bookPathIn, readBook, sessionKey } from "../src/llm/providers/agent_sessions.ts";
 import { readSubagentTraces } from "../src/tools/subagent_trace.ts";
 import { databasePath, withStorage } from "../src/storage/store.ts";
-import { initializeDatabase } from "../src/storage/database.ts";
+import { initializeDatabase, OutdatedDatabaseError } from "../src/storage/database.ts";
 import { loadActivePromptFile } from "../src/memory/deferred_edits.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
 
@@ -83,10 +82,9 @@ test("the oldest supported release's archive restores current data through the c
   await Promise.all(Object.values(installedDirs).map(directory => mkdir(directory, { recursive: true })));
   const installedPath = databasePath(installedDirs.data);
   await copyFile(join(original, "shore.db"), installedPath);
+  expect(() => { initializeDatabase(installedDirs.data); }, "a database this old is brought up to date by 4.77.1 or carried over by an export, not started in place").toThrow(OutdatedDatabaseError);
+  await Promise.all(["", "-wal", "-shm"].map(async (suffix) => await rm(`${installedPath}${suffix}`, { force: true })));
   initializeDatabase(installedDirs.data);
-  expect((await ConversationEngine.load("ada", installedDirs.data)).messages()[0]?.content).toBe("saved conversation for ada");
-  removeStoredCharacter(installedPath, "ada");
-  await rm(join(installedDirs.data, "ada"), { recursive: true, force: true });
   await importCharacter({ ...context, dirs: installedDirs }, { archive: currentArchive });
   const installed = (await ConversationEngine.load("ada", installedDirs.data)).messages()[0];
   expect(installed?.content).toBe("saved conversation for ada");

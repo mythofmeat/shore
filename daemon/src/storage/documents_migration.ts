@@ -1,11 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-
-import { shoreLog } from "../log.ts";
 import { writeDocument } from "./documents.ts";
 import { hasLegacyState } from "./legacy_state.ts";
-import { databasePath, unpack, withStorage } from "./store.ts";
+import { unpack } from "./store.ts";
 
 const DOCUMENTS = ["halt.json", "presence.json", "last_seen.json", "web_preferences.json", "texts_seen.json", "matrix/*"];
 
@@ -31,15 +29,4 @@ export function adoptDocuments(db: Database, data: string): number {
     for (const row of rows) db.query("DELETE FROM state_files WHERE path = ?1").run(row.path);
   })();
   return rows.length;
-}
-
-export function moveDocumentsOutOfDatabase(data: string): boolean {
-  try {
-    const moved = withStorage(data, (db) => adoptDocuments(db, data));
-    if (moved > 0) shoreLog.info(`shore: moved ${String(moved)} files Shore keeps for itself out of ${databasePath(data)} into ${data}`);
-    return true;
-  } catch (error) {
-    shoreLog.warn(`shore: could not move the files Shore keeps for itself out of ${databasePath(data)}, so they are kept there until a later start succeeds: ${String(error)}`);
-  }
-  return false;
 }

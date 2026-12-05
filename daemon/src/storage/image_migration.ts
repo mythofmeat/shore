@@ -4,7 +4,6 @@ import { basename, dirname, join } from "node:path";
 
 import type { ImageRef, Message } from "../engine/types.ts";
 import { modelCopies } from "../llm/images.ts";
-import { shoreLog } from "../log.ts";
 import { imageBlobDir } from "./image_blobs.ts";
 import { archivedImagePaths, rewriteArchivedImages } from "./archived_images.ts";
 import { attachmentCacheDir, toolImageCacheDir } from "./image_cache.ts";
@@ -24,22 +23,6 @@ export interface ImageMove {
 
 export const legacyAttachmentsDir = (data: string, character: string): string =>
   join(characterMediaDir(data, character), ATTACHMENTS_DIR);
-
-export function moveImagesToCache(data: string, cache: string): ImageMove {
-  const total: ImageMove = { moved: 0, removed: 0 };
-  for (const character of entriesOf(join(data, "media"))) {
-    const result = moveCharacterImagesToCache(data, cache, character);
-    total.moved += result.moved;
-    total.removed += result.removed;
-  }
-  if (total.moved + total.removed > 0) {
-    shoreLog.info(
-      `shore: moved ${String(total.moved)} images that active conversations or archived messages show into the image cache ` +
-        `and deleted ${String(total.removed)} image files that nothing reads again`,
-    );
-  }
-  return total;
-}
 
 export function moveCharacterImagesToCache(data: string, cache: string, character: string): ImageMove {
   const media = characterMediaDir(data, character);

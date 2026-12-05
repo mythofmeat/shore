@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { ImageRef, Message } from "../src/engine/types.ts";
-import { repointArchivedImages } from "../src/storage/archived_images.ts";
+import { repointArchivedImageRows } from "../src/storage/archived_images.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { useImageCacheFor } from "../src/storage/image_blobs.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
 import { useWorkspacesFor } from "../src/storage/image_locations.ts";
-import { moveImagesToCache } from "../src/storage/image_migration.ts";
+import { moveCharacterImagesToCache } from "../src/storage/image_migration.ts";
 import { sentPicturesDir } from "../src/storage/sent_pictures.ts";
+import { withStorage } from "../src/storage/store.ts";
 import { noisePng } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -92,14 +93,13 @@ test("archived pictures at paths from an older layout are repointed to where the
   const catNow = await put(join(attachmentCacheDir(cache, "ada"), "20260901_090000_cat.png"), cat);
   const drawingNow = await put(join(sentPicturesDir(data, "ada"), `${sha256Hex(drawing)}.png`), drawing);
 
-  expect(repointArchivedImages(data)).toEqual({ kept: 0, repointed: 2, missing: 1 });
+  expect(withStorage(data, (db) => repointArchivedImageRows(db, data))).toEqual({ kept: 0, repointed: 2, missing: 1 });
 
   expect(archivedImages(data)).toEqual([
     { path: catNow, sha256: sha256Hex(cat) },
     { path: drawingNow, embed: "![[drawing.png]]" },
     { path: "/cache/characters/ada/images/attachments/20260902_090000_lost.png", sha256: sha256Hex(lost) },
   ]);
-  expect(repointArchivedImages(data)).toBeUndefined();
 });
 
 test.skipIf(process.getuid?.() === 0)("archived pictures under a directory the daemon can't search count as missing", async () => {
@@ -112,7 +112,7 @@ test.skipIf(process.getuid?.() === 0)("archived pictures under a directory the d
   const locked = [join(root, "home", ".local"), join(attachmentCacheDir(cache, "ada"), "locked")];
   await Promise.all(locked.map((dir) => chmod(dir, 0o400)));
   try {
-    expect(repointArchivedImages(data)).toEqual({ kept: 0, repointed: 0, missing: 1 });
+    expect(withStorage(data, (db) => repointArchivedImageRows(db, data))).toEqual({ kept: 0, repointed: 0, missing: 1 });
   } finally {
     await Promise.all(locked.map((dir) => chmod(dir, 0o700)));
   }
@@ -126,7 +126,7 @@ test("moving legacy attachments into the cache keeps the pictures archived messa
   await put(join(data, "media", "ada", "attachments", "20260915_130000_unused.png"), await png(7));
   archive(data, [shown([{ path: legacy }])]);
 
-  expect(moveImagesToCache(data, cache)).toEqual({ moved: 1, removed: 1 });
+  expect(moveCharacterImagesToCache(data, cache, "ada")).toEqual({ moved: 1, removed: 1 });
 
   expect(existsSync(legacy)).toBe(false);
   const [image] = archivedImages(data);
@@ -150,8 +150,3 @@ test("archived workspace pictures still open after the workspace dir moves", asy
   expect(readFileSync(image?.path ?? "")).toEqual(drawing);
 });
 
-test("a data folder that has never been used has no archived pictures to repoint at its first start", () => {
-  const { data } = install(testTmp(`archived-pictures-${crypto.randomUUID()}`));
-
-  expect(repointArchivedImages(data)).toEqual({ kept: 0, repointed: 0, missing: 0 });
-});

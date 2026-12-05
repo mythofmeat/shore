@@ -1,9 +1,8 @@
 import type { Database } from "bun:sqlite";
 
-import { shoreLog } from "../log.ts";
 import { replaceConversation } from "./conversations.ts";
 import { hasLegacyState } from "./legacy_state.ts";
-import { databasePath, unpack, withStorage } from "./store.ts";
+import { unpack } from "./store.ts";
 
 const CONVERSATION_FILE = /^threads\/([^/]+)\/active\.jsonl$/;
 
@@ -27,15 +26,4 @@ export function adoptConversations(db: Database): number {
     }
     return moved;
   })();
-}
-
-export function moveConversationsOutOfFiles(data: string): boolean {
-  try {
-    const moved = withStorage(data, adoptConversations);
-    if (moved > 0) shoreLog.info(`shore: moved ${String(moved)} conversations in ${databasePath(data)} into tables of their own`);
-    return true;
-  } catch (error) {
-    shoreLog.warn(`shore: could not move the conversations in ${databasePath(data)} into their tables, so they are kept as they were until a later start succeeds: ${String(error)}`);
-  }
-  return false;
 }

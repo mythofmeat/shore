@@ -2,9 +2,8 @@ import type { Database } from "bun:sqlite";
 import type { SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 
 import { appendTranscript } from "../llm/providers/claude_agent_history.ts";
-import { shoreLog } from "../log.ts";
 import { hasLegacyState } from "./legacy_state.ts";
-import { databasePath, unpack, withStorage } from "./store.ts";
+import { unpack } from "./store.ts";
 
 const decoded = (part: string | undefined): string => Buffer.from(part ?? "", "base64url").toString();
 
@@ -31,15 +30,4 @@ export function adoptAgentState(db: Database): number {
     db.run("DELETE FROM state_files WHERE path GLOB 'sdk_sessions/*' OR path GLOB 'sdk_retired/*' OR path GLOB 'sdk_transcripts/*'");
     return sessions.length + transcripts.length;
   })();
-}
-
-export function moveAgentStateOutOfFiles(data: string): boolean {
-  try {
-    const moved = withStorage(data, adoptAgentState);
-    if (moved > 0) shoreLog.info(`shore: moved ${String(moved)} Agent SDK sessions and transcripts in ${databasePath(data)} into tables of their own`);
-    return true;
-  } catch (error) {
-    shoreLog.warn(`shore: could not move the Agent SDK's sessions in ${databasePath(data)} into their tables, so they are kept as they were until a later start succeeds: ${String(error)}`);
-  }
-  return false;
 }

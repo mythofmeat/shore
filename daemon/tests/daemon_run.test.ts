@@ -2,7 +2,7 @@ import { required } from "../src/util/required.ts";
 
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { createServer } from "node:net";
-import { chmod, mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,7 +24,8 @@ import { threadActivityNow } from "../src/engine/threads.ts";
 import { shoreLog } from "../src/log.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { decodeState, STATE_FILENAME } from "../src/autonomy/state_file.ts";
-import { characterDataDir } from "../src/config/dirs.ts";
+import { characterDataDir, resolveShoreDirs } from "../src/config/dirs.ts";
+import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import { readDocument } from "../src/storage/documents.ts";
 import * as matrixModule from "../src/connections/matrix/supervise.ts";
 import * as runtimeModule from "../src/runtime.ts";
@@ -846,6 +847,21 @@ describe("refusing to start", () => {
     expect((caught as StartupError).kind).toBe("server_run");
     expect((caught as StartupError).message).toContain(`127.0.0.1:${port}`);
     expect(existsSync(place.instancesPath)).toBe(false);
+  });
+
+  test("data from before 4.77 that was never brought up to date is named as itself, with the release that converts it, and the data directory is let go", async () => {
+    const place = await layout();
+    const data = resolveShoreDirs(place.env).data;
+    const attachments = join(data, "media", "ada", "attachments");
+    await mkdir(attachments, { recursive: true });
+    const options = { argv: ["--config", place.configPath, "--addr", "127.0.0.1:0"], env: place.env, providers: {}, instancesPath: place.instancesPath };
+
+    const failure = await refused(options);
+
+    expect(failure.kind).toBe("server_run");
+    expect(failure.message).toBe(new OutdatedDatabaseError(join(data, "shore.db"), [`pictures in ${attachments}`]).message);
+    await rm(attachments, { recursive: true });
+    running.push(await startDaemon(options));
   });
 });
 

@@ -1,11 +1,10 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { HistoryStore } from "../src/engine/history_store.ts";
 import type { ImageRef, Message } from "../src/engine/types.ts";
-import { shoreLog } from "../src/log.ts";
-import { repointArchivedImageRows, repointArchivedImages, rewriteArchivedImages } from "../src/storage/archived_images.ts";
+import { repointArchivedImageRows, rewriteArchivedImages } from "../src/storage/archived_images.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { useImageCacheFor } from "../src/storage/image_blobs.ts";
 import { withStorage } from "../src/storage/store.ts";
@@ -46,16 +45,6 @@ function put(path: string, content: string): string {
   return path;
 }
 
-function said(run: () => unknown): string[] {
-  const info = spyOn(shoreLog, "info").mockImplementation(() => {});
-  try {
-    run();
-    return info.mock.calls.map((call) => String(call[0]));
-  } finally {
-    info.mockRestore();
-  }
-}
-
 test("rewriting archived pictures counts a new revision only for a character whose pictures changed", () => {
   const { data } = install();
   archive(data, [[{ path: "/pictures/a.png" }]]);
@@ -76,20 +65,3 @@ test("only pictures stored by a full path are looked for: ones already stored ag
   expect(withStorage(data, (db) => repointArchivedImageRows(db, data))).toEqual({ kept: 0, repointed: 0, missing: 0 });
 });
 
-test("repointing says how many archived pictures it kept, repointed and could not find, and nothing when there were none", () => {
-  const none = install();
-  expect(said(() => repointArchivedImages(none.data))).toEqual([]);
-
-  const found = install();
-  archive(found.data, [[{ path: "/elsewhere/cat.png" }]]);
-  put(join(found.data, "media", "ada", "sent", "cat.png"), "a cat");
-  expect(said(() => repointArchivedImages(found.data))).toEqual([
-    `shore: archived pictures now point into the data, cache and workspace dirs relative to them, so moving those dirs keeps them working: 0 were where the archive said, 1 were found under ${found.data} or ${found.cache} and repointed, 0 can't be found there and keep their old path`,
-  ]);
-
-  const lost = install();
-  archive(lost.data, [[{ path: "/elsewhere/lost.png" }]]);
-  expect(said(() => repointArchivedImages(lost.data))).toEqual([
-    `shore: archived pictures now point into the data, cache and workspace dirs relative to them, so moving those dirs keeps them working: 0 were where the archive said, 0 were found under ${lost.data} or ${lost.cache} and repointed, 1 can't be found there and keep their old path`,
-  ]);
-});
