@@ -366,12 +366,12 @@ test("with a pin that can't be used, the reason says whether the pinned login is
   const home = homeWith(A, B);
   configure({ home, settings: settings([], "nobody") });
   expect(noClaudeLoginReason()).toBe(
-    'claude_agent uses only the Claude login "nobody", but there\'s no such login. Sign it in with `shore provider claude_agent auth nobody --login`, or go back to choosing with `shore provider claude_agent use --auto`',
+    'claude_agent uses only the Claude login "nobody", but there\'s no such login. Sign it in with `shore provider auth login claude_agent nobody`, or go back to choosing with `shore provider auth use claude_agent --auto`',
   );
 
   configure({ home, settings: settings([login(B, { enabled: false })], B) });
   expect(noClaudeLoginReason()).toBe(
-    `claude_agent uses only the Claude login "${B}", but disabled. Sign it in with \`shore provider claude_agent auth ${B} --login\`, or go back to choosing with \`shore provider claude_agent use --auto\``,
+    `claude_agent uses only the Claude login "${B}", but disabled. Sign it in with \`shore provider auth login claude_agent ${B}\`, or go back to choosing with \`shore provider auth use claude_agent --auto\``,
   );
 });
 
@@ -382,7 +382,7 @@ test("a login found signed out shows as signed out with the command to sign it b
   claudeAccountSignedOut("subscription");
   const [entry] = claudeLoginOverview(T).logins;
   expect(entry?.signed_out).toBe(true);
-  expect(entry?.login_command).toBe("shore provider claude_agent auth subscription --login");
+  expect(entry?.login_command).toBe("shore provider auth login claude_agent subscription");
 });
 
 test("logins free up when the first limited login resets, never while one has room, and only the pinned one counts under a pin", async () => {

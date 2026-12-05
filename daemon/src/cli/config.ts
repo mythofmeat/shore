@@ -290,8 +290,6 @@ async function configCheckCommand(invocation: Invocation): Promise<void> {
 }
 
 async function showConfig(invocation: Invocation): Promise<void> {
-  if (flag(invocation, "path")) return configPath(invocation);
-  if (flag(invocation, "check")) return configCheckCommand(invocation);
   const { connection } = await connect(invocation);
   shownConfig(invocation, await connection.operation("config", {}, invocation.terminal));
 }
@@ -357,10 +355,8 @@ export const CONFIG: CommandSpec = {
   more: "Without a command, it shows the settings that differ from the defaults.",
   exclusive: true,
   options: [
-    { long: "path", help: "Superseded by `shore config path`", hidden: true },
-    { long: "check", help: "Superseded by `shore config check`", hidden: true },
     JSON_OPTION,
-    { long: "toml", help: TOML_HELP, conflicts: ["json", "check"] },
+    { long: "toml", help: TOML_HELP, conflicts: ["json"] },
     ALL_OPTION,
   ],
   run: showConfig,

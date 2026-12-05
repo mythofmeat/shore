@@ -1091,7 +1091,7 @@ test("starting a wake by hand answers that it is queued, and making a character 
     at(20);
     expect((await answered("wake_now")).data).toEqual({
       status: "queued", character: "ada",
-      warning: "ada is dormant, so nothing wakes them and this wake is dropped. Run `shore debug set-awake` first.",
+      warning: "ada is dormant, so nothing wakes them and this wake is dropped. Run `shore dormant --off` first.",
     });
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
@@ -3945,7 +3945,7 @@ test("a wake started by hand runs at the next look, one for a dormant character 
     expect(await answered("session_activate")).toEqual({ character: "ada", registered: false, keepalive: { status: "off" }, triggers: "Dormant" });
     expect(await answered("wake_now")).toEqual({
       status: "queued", character: "ada",
-      warning: "ada is dormant, so nothing wakes them and this wake is dropped. Run `shore debug set-awake` first.",
+      warning: "ada is dormant, so nothing wakes them and this wake is dropped. Run `shore dormant --off` first.",
     });
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);

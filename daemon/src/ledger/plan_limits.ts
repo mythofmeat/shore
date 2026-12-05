@@ -335,10 +335,10 @@ export function noClaudeLoginReason(): string {
   if (settings.pin !== undefined) {
     const pinned = plans.find((plan) => plan.account.name === settings.pin);
     const why = pinned === undefined ? "there's no such login" : unusable(pinned, settings) ?? "it can't be used";
-    return `${provider} uses only the Claude login "${settings.pin}", but ${why}. Sign it in with \`shore provider ${provider} auth ${settings.pin} --login\`, or go back to choosing with \`shore provider ${provider} use --auto\``;
+    return `${provider} uses only the Claude login "${settings.pin}", but ${why}. Sign it in with \`shore provider auth login ${provider} ${settings.pin}\`, or go back to choosing with \`shore provider auth use ${provider} --auto\``;
   }
   const reasons = assessAll(settings, Date.now()).map((a) => `"${a.name}": ${a.standing.reason}`);
-  return `no Claude login can be used (${reasons.join("; ")}). Sign one in with \`shore provider ${provider} auth --add NAME\``;
+  return `no Claude login can be used (${reasons.join("; ")}). Sign one in with \`shore provider auth add ${provider}\``;
 }
 
 export function claudeAccountSignedOut(name: string): void {

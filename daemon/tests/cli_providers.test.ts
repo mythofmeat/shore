@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { ROOT } from "../src/cli/commands.ts";
 import { candidates, daemonLookup, type Lookup } from "../src/cli/completion.ts";
 import type { Screen } from "../src/cli/drawing.ts";
-import { parse } from "../src/cli/parse.ts";
 import { credentialTested, loginWindows, providerChanged, providerDetail, providerList, providerModels, providerPresets, providerRefreshed, providerRemoved, providersRefreshed } from "../src/cli/providers.ts";
 import { tinted } from "../src/cli/vocab.ts";
 import type { CredentialStatus, CredentialWindow, ProviderStatus } from "../src/protocol/operations.ts";
@@ -85,57 +84,52 @@ describe("each provider command line sends the daemon exactly this command", () 
     [["provider", "add", "local", "--base-url", "http://x/v1", "--no-key", "--no-discover"], "add_provider", { name: "local", base_url: "http://x/v1", discover: false }],
     [["provider", "add", "claude_agent"], "add_provider", { name: "claude_agent" }],
     [["provider", "add", "mine", "--sdk", "claude_agent"], "add_provider", { name: "mine", sdk: "claude_agent" }],
-    [["provider", "claude-agent"], "provider_detail", { provider: "claude-agent" }],
-    [["provider", "openrouter", "set", "base-url", "https://example.com/v1"], "update_provider", { provider: "openrouter", base_url: "https://example.com/v1" }],
-    [["provider", "openrouter", "set", " sdk ", "anthropic"], "update_provider", { provider: "openrouter", sdk: "anthropic" }],
-    [["provider", "openrouter", "set", "discover", "off"], "update_provider", { provider: "openrouter", discover: false }],
-    [["provider", "openrouter", "set", "subscription", " YES "], "update_provider", { provider: "openrouter", subscription: true }],
-    [["provider", "openrouter", "set", "no-auth", "1"], "update_provider", { provider: "openrouter", no_auth: true }],
-    [["provider", "openrouter", "set", "enabled", "no"], "update_provider", { provider: "openrouter", enabled: false }],
-    [["provider", "openrouter", "set", "discover", "on"], "update_provider", { provider: "openrouter", discover: true }],
-    [["provider", "openrouter", "set", "discover", "true"], "update_provider", { provider: "openrouter", discover: true }],
-    [["provider", "openrouter", "set", "discover", "0"], "update_provider", { provider: "openrouter", discover: false }],
-    [["provider", "openrouter", "set", "discover", "false"], "update_provider", { provider: "openrouter", discover: false }],
-    [["provider", "openrouter", "set", "Discover-It", "x"], "update_provider", { provider: "openrouter", setting: "Discover_It", value: "x" }],
-    [["provider", "openrouter", "set", "max-output-tokens", "8192"], "update_provider", { provider: "openrouter", setting: "max_output_tokens", value: "8192" }],
-    [["provider", "openrouter", "set", "system-prompt", "be", "brief"], "update_provider", { provider: "openrouter", setting: "system_prompt", value: "be brief" }],
-    [["provider", "openrouter", "set", "ignore-models", "gpt-*,", "claude-2,,"], "update_provider", { provider: "openrouter", ignore_models: ["gpt-*", "claude-2"] }],
-    [["provider", "openrouter", "unset", "base-url"], "update_provider", { provider: "openrouter", setting: "base_url", value: null }],
-    [["provider", "openrouter", "enable"], "update_provider", { provider: "openrouter", enabled: true }],
-    [["provider", "openrouter", "disable"], "update_provider", { provider: "openrouter", enabled: false }],
-    [["provider", "openrouter", "remove", "--yes"], "remove_provider", { provider: "openrouter" }],
-    [["provider", "openrouter", "remove", "-y"], "remove_provider", { provider: "openrouter" }],
-    [["provider", "openrouter", "auth"], "provider_detail", { provider: "openrouter" }],
-    [["provider", "openrouter", "auth", "work"], "test_credential", { provider: "openrouter", credential: "work" }],
-    [["provider", "openrouter", "auth", "work", "--test"], "test_credential", { provider: "openrouter", credential: "work" }],
-    [["provider", "openrouter", "auth", "work", "--rename", "office"], "update_credential", { provider: "openrouter", credential: "work", rename: "office" }],
-    [["provider", "openrouter", "auth", "work", "--disable"], "update_credential", { provider: "openrouter", credential: "work", enabled: false }],
-    [["provider", "openrouter", "auth", "work", "--enable"], "update_credential", { provider: "openrouter", credential: "work", enabled: true }],
-    [["provider", "openrouter", "auth", "work", "--remove", "--yes"], "remove_credential", { provider: "openrouter", credential: "work" }],
-    [["provider", "openrouter", "auth", "--order", "work,personal"], "order_credentials", { provider: "openrouter", order: ["work", "personal"] }],
-    [["provider", "openrouter", "auth", "--order", "work"], "order_credentials", { provider: "openrouter", order: ["work"] }],
-    [["provider", "openrouter", "auth", "--order", "work", "--order", "personal,spare"], "order_credentials", { provider: "openrouter", order: ["work", "personal", "spare"] }],
-    [["provider", "openrouter", "use", "work"], "select_credential", { provider: "openrouter", credential: "work" }],
-    [["provider", "openrouter", "use", "--auto"], "select_credential", { provider: "openrouter", credential: null }],
-    [["provider", "openrouter", "limit", "work", "--spend", "20/month"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 20, period: "month" }],
-    [["provider", "openrouter", "limit", "work", "--spend", "off"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
-    [["provider", "openrouter", "limit", "work", "--spend", " none "], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
-    [["provider", "openrouter", "limit", "work", "--spend", "$0"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
-    [["provider", "openrouter", "limit", "work", "--spend", "$$5"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 5 }],
-    [["provider", "openrouter", "limit", "work", "--spend", " 2.5 / d "], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 2.5, period: "day" }],
-    [["provider", "openrouter", "limit", "work", "--spend", "1e1/hourly"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 10, period: "hour" }],
-    [["provider", "openrouter", "limit", "work", "--spend", ".5/wk"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 0.5, period: "week" }],
-    [["provider", "openrouter", "limit", "work", "--spend", "inf/month"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null, period: "month" }],
-    [["provider", "openrouter", "limit", "work", "--spend=-NaN"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
-    [["provider", "openrouter", "limit", "work", "--spend", "+3./mo"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 3, period: "month" }],
-    [["provider", "claude_agent", "limit", "main", "--session", "80%", "--weekly", " 50 "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.8 }, { window: "weekly", limit: 0.5 }] }],
-    [["provider", "claude_agent", "limit", "main", "--session", "0.5%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.005 }] }],
-    [["provider", "claude_agent", "limit", "main", "--weekly", "100%%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "weekly", limit: 1 }] }],
-    [["provider", "claude_agent", "limit", "main", "--session", "off"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }] }],
-    [["provider", "claude_agent", "limit", "main", "--weekly", "none", "--session", " default "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }, { window: "weekly", limit: null }] }],
-    [["provider", "openrouter", "models"], "list_provider_models", { provider: "openrouter", include_hidden: false }],
-    [["provider", "openrouter", "models", "--all"], "list_provider_models", { provider: "openrouter", include_hidden: true }],
-    [["provider", "openrouter", "refresh"], "refresh_provider_models", { provider: "openrouter" }],
+    [["provider", "show", "claude-agent"], "provider_detail", { provider: "claude-agent" }],
+    [["provider", "set", "openrouter", "--base-url", "https://example.com/v1"], "update_provider", { provider: "openrouter", base_url: "https://example.com/v1" }],
+    [["provider", "set", "openrouter", "--sdk", "anthropic"], "update_provider", { provider: "openrouter", sdk: "anthropic" }],
+    [["provider", "set", "openrouter", "--discover"], "update_provider", { provider: "openrouter", discover: true }],
+    [["provider", "set", "openrouter", "--no-discover"], "update_provider", { provider: "openrouter", discover: false }],
+    [["provider", "set", "openrouter", "--subscription"], "update_provider", { provider: "openrouter", subscription: true }],
+    [["provider", "set", "openrouter", "--no-subscription"], "update_provider", { provider: "openrouter", subscription: false }],
+    [["provider", "set", "openrouter", "--no-auth"], "update_provider", { provider: "openrouter", no_auth: true }],
+    [["provider", "set", "openrouter", "--auth"], "update_provider", { provider: "openrouter", no_auth: false }],
+    [["provider", "set", "openrouter", "--enable"], "update_provider", { provider: "openrouter", enabled: true }],
+    [["provider", "set", "openrouter", "--disable"], "update_provider", { provider: "openrouter", enabled: false }],
+    [["provider", "set", "openrouter", "--ignore-models", " gpt-*, claude-2,,"], "update_provider", { provider: "openrouter", ignore_models: ["gpt-*", "claude-2"] }],
+    [["provider", "set", "openrouter", "--ignore-models", ""], "update_provider", { provider: "openrouter", ignore_models: [] }],
+    [["provider", "set", "local", "--sdk", "openai", "--base-url", "http://x/v1", "--no-discover", "--no-auth", "--disable"], "update_provider", { provider: "local", sdk: "openai", base_url: "http://x/v1", discover: false, no_auth: true, enabled: false }],
+    [["provider", "set", "openrouter", "--default", "Discover-It=x"], "update_provider", { provider: "openrouter", setting: "Discover_It", value: "x" }],
+    [["provider", "set", "openrouter", "--default", "max-output-tokens=8192"], "update_provider", { provider: "openrouter", setting: "max_output_tokens", value: "8192" }],
+    [["provider", "set", "openrouter", "--default", "system-prompt=be brief = short"], "update_provider", { provider: "openrouter", setting: "system_prompt", value: "be brief = short" }],
+    [["provider", "set", "openrouter", "--reset", "base-url"], "update_provider", { provider: "openrouter", setting: "base_url", value: null }],
+    [["provider", "remove", "openrouter", "--yes"], "remove_provider", { provider: "openrouter" }],
+    [["provider", "remove", "openrouter", "-y"], "remove_provider", { provider: "openrouter" }],
+    [["provider", "auth", "test", "openrouter", "work"], "test_credential", { provider: "openrouter", credential: "work" }],
+    [["provider", "auth", "set", "openrouter", "work", "--name", "office"], "update_credential", { provider: "openrouter", credential: "work", rename: "office" }],
+    [["provider", "auth", "set", "openrouter", "work", "--disable"], "update_credential", { provider: "openrouter", credential: "work", enabled: false }],
+    [["provider", "auth", "set", "openrouter", "work", "--enable"], "update_credential", { provider: "openrouter", credential: "work", enabled: true }],
+    [["provider", "auth", "set", "openrouter", "work", "--name", "office", "--disable"], "update_credential", { provider: "openrouter", credential: "work", enabled: false, rename: "office" }],
+    [["provider", "auth", "remove", "openrouter", "work", "--yes"], "remove_credential", { provider: "openrouter", credential: "work" }],
+    [["provider", "auth", "order", "openrouter", "work", "personal"], "order_credentials", { provider: "openrouter", order: ["work", "personal"] }],
+    [["provider", "auth", "order", "openrouter", "work"], "order_credentials", { provider: "openrouter", order: ["work"] }],
+    [["provider", "auth", "use", "openrouter", "work"], "select_credential", { provider: "openrouter", credential: "work" }],
+    [["provider", "auth", "use", "openrouter", "--auto"], "select_credential", { provider: "openrouter", credential: null }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "20/month"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 20, period: "month" }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "off"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", " none "], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "$0"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "$$5"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 5 }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", " 2.5 / d "], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 2.5, period: "day" }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "1e1/hourly"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 10, period: "hour" }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", ".5/wk"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 0.5, period: "week" }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "inf/month"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null, period: "month" }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend=-NaN"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "+3./mo"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 3, period: "month" }],
+    [["provider", "auth", "set", "claude_agent", "main", "--session", "80%", "--weekly", " 50 "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.8 }, { window: "weekly", limit: 0.5 }] }],
+    [["provider", "auth", "set", "claude_agent", "main", "--session", "0.5%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.005 }] }],
+    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "100%%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "weekly", limit: 1 }] }],
+    [["provider", "auth", "set", "claude_agent", "main", "--session", "off"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }] }],
+    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "none", "--session", " default "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }, { window: "weekly", limit: null }] }],
   ];
   for (const [argv, name, body] of cases) {
     test(argv.join(" "), async () => {
@@ -147,27 +141,72 @@ describe("each provider command line sends the daemon exactly this command", () 
   }
 });
 
+describe("several changes in one command", () => {
+  const said = (message: string): Record<string, unknown> => ({ ...changed(), message });
+  let count = 0;
+  const numbered = (): StandIn => {
+    count = 0;
+    return answering((call) => {
+      if (call.name !== "update_provider" && call.name !== "update_credential" && call.name !== "set_credential_limit") return answer(call);
+      count += 1;
+      return said(`change ${String(count)}`);
+    });
+  };
+
+  test("a provider's flags go in one change, then each default and reset in turn, and each change says what it did", async () => {
+    const daemon = numbered();
+    const ran = await daemon.run(["provider", "set", "openrouter", "--no-discover", "--default", "max-output-tokens=8000", "--default", "temperature=0.5", "--reset", "top-p"]);
+    expect([ran.code, ran.stderr]).toEqual([0, ""]);
+    expect(sent(daemon)).toEqual([
+      ["update_provider", { provider: "openrouter", discover: false }],
+      ["update_provider", { provider: "openrouter", setting: "max_output_tokens", value: "8000" }],
+      ["update_provider", { provider: "openrouter", setting: "temperature", value: "0.5" }],
+      ["update_provider", { provider: "openrouter", setting: "top_p", value: null }],
+    ]);
+    expect(ran.stdout).toStartWith("change 1\nchange 2\nchange 3\nchange 4\n\n── provider · openrouter ");
+    const json = await numbered().run(["provider", "set", "openrouter", "--default", "a=1", "--reset", "b", "--json"]);
+    expect(JSON.parse(json.stdout)).toEqual(said("change 2"));
+  });
+
+  test("a key's limit is set before it is renamed or turned off", async () => {
+    const daemon = numbered();
+    const ran = await daemon.run(["provider", "auth", "set", "openrouter", "work", "--disable", "--spend", "5/day", "--name", "office"]);
+    expect(sent(daemon)).toEqual([
+      ["set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 5, period: "day" }],
+      ["update_credential", { provider: "openrouter", credential: "work", enabled: false, rename: "office" }],
+    ]);
+    expect(ran.stdout).toStartWith("change 1\nchange 2\n\n");
+    const windows = numbered();
+    await windows.run(["provider", "auth", "set", "claude_agent", "main", "--weekly", "50", "--enable"]);
+    expect(sent(windows).map(([name]) => name)).toEqual(["set_credential_limit", "update_credential"]);
+  });
+
+});
+
 describe("refused provider command lines", () => {
   const refusals: readonly (readonly [readonly string[], string])[] = [
-    [["provider", "claude_agent", "limit", "main", "--session", "0%"], "--session takes a percentage above 0 and at most 100, or off; got \"0%\""],
-    [["provider", "claude_agent", "limit", "main", "--session", "100.5"], "--session takes a percentage above 0 and at most 100, or off; got \"100.5\""],
-    [["provider", "claude_agent", "limit", "main", "--session", "lots"], "--session takes a percentage like 80%, or off; got \"lots\""],
-    [["provider", "claude_agent", "limit", "main", "--weekly", "nan"], "--weekly takes a percentage above 0 and at most 100, or off; got \"nan\""],
-    [["provider", "claude_agent", "limit", "main", "--weekly=-inf"], "--weekly takes a percentage above 0 and at most 100, or off; got \"-inf\""],
-    [["provider", "claude_agent", "limit", "main", "--weekly", "Infinity"], "--weekly takes a percentage above 0 and at most 100, or off; got \"Infinity\""],
-    [["provider", "claude_agent", "limit", "main", "--weekly=-1"], "--weekly takes a percentage above 0 and at most 100, or off; got \"-1\""],
-    [["provider", "openrouter", "limit", "work", "--spend", "lots"], "--spend takes an amount in dollars and a period, like 20/month, or off; got \"lots\""],
-    [["provider", "openrouter", "limit", "work", "--spend", "/month"], "--spend takes an amount in dollars and a period, like 20/month, or off; got \"/month\""],
-    [["provider", "openrouter", "limit", "work", "--spend", "0x10"], "--spend takes an amount in dollars and a period, like 20/month, or off; got \"0x10\""],
-    [["provider", "openrouter", "limit", "work", "--spend", "20/fortnight"], "--spend periods are hour, day, week or month; got \"fortnight\""],
-    [["provider", "openrouter", "limit", "work", "--spend", "20/toString"], "--spend periods are hour, day, week or month; got \"toString\""],
-    [["provider", "openrouter", "limit", "work"], "say what to limit: --spend for a key, --session or --weekly for a login"],
-    [["provider", "openrouter", "use"], "name the key or login to use, or --auto: `shore provider openrouter use <name>`"],
-    [["provider", "openrouter", "set", "discover", " Maybe "], "discover is on or off; got \"maybe\""],
-    [["provider", "openrouter", "set", "discover", "constructor"], "discover is on or off; got \"constructor\""],
-    [["provider", "openrouter", "auth", "work", "--test", "--remove"], "pick one of --test, --replace, --disable, --enable, --rename, --login and --remove"],
-    [["provider", "openrouter", "auth", "work", "--rename", "x", "--login"], "pick one of --test, --replace, --disable, --enable, --rename, --login and --remove"],
-    [["provider", "openrouter", "auth", "work", "--replace", "--env", "KEY"], "--replace takes the new key itself; to read one from the environment, remove this key and add it with --env"],
+    [["provider", "auth", "set", "claude_agent", "main", "--session", "0%"], "--session takes a percentage above 0 and at most 100, or off; got \"0%\""],
+    [["provider", "auth", "set", "claude_agent", "main", "--session", "100.5"], "--session takes a percentage above 0 and at most 100, or off; got \"100.5\""],
+    [["provider", "auth", "set", "claude_agent", "main", "--session", "lots"], "--session takes a percentage like 80%, or off; got \"lots\""],
+    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "nan"], "--weekly takes a percentage above 0 and at most 100, or off; got \"nan\""],
+    [["provider", "auth", "set", "claude_agent", "main", "--weekly=-inf"], "--weekly takes a percentage above 0 and at most 100, or off; got \"-inf\""],
+    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "Infinity"], "--weekly takes a percentage above 0 and at most 100, or off; got \"Infinity\""],
+    [["provider", "auth", "set", "claude_agent", "main", "--weekly=-1"], "--weekly takes a percentage above 0 and at most 100, or off; got \"-1\""],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "lots"], "--spend takes an amount in dollars and a period, like 20/month, or off; got \"lots\""],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "/month"], "--spend takes an amount in dollars and a period, like 20/month, or off; got \"/month\""],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "0x10"], "--spend takes an amount in dollars and a period, like 20/month, or off; got \"0x10\""],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "20/fortnight"], "--spend periods are hour, day, week or month; got \"fortnight\""],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "20/toString"], "--spend periods are hour, day, week or month; got \"toString\""],
+    [["provider", "auth", "set", "openrouter", "work"], "say what to change; `shore provider auth set --help` lists what can be"],
+    [["provider", "auth", "use", "openrouter"], "name the key or login to use, or --auto: `shore provider auth use openrouter <name>`"],
+    [["provider", "set", "openrouter"], "say what to change; `shore provider set --help` lists what can be"],
+    [["provider", "set", "openrouter", "--default", "discover=off"], "discover has its own flag: --discover or --no-discover"],
+    [["provider", "set", "openrouter", "--default", " base-url =x"], "base-url has its own flag: --base-url"],
+    [["provider", "set", "openrouter", "--default", "sdk=openai"], "sdk has its own flag: --sdk"],
+    [["provider", "set", "openrouter", "--default", "no-auth=true"], "no-auth has its own flag: --auth or --no-auth"],
+    [["provider", "set", "openrouter", "--default", "ignore_models=x"], "ignore_models has its own flag: --ignore-models"],
+    [["provider", "set", "openrouter", "--default", "subscription=1"], "subscription has its own flag: --subscription or --no-subscription"],
+    [["provider", "set", "openrouter", "--default", "enabled=no"], "enabled has its own flag: --enable or --disable"],
   ];
   for (const [argv, problem] of refusals) {
     test(argv.join(" "), async () => {
@@ -181,79 +220,73 @@ describe("refused provider command lines", () => {
   test("flags that can't go together, or that need a key or login named, are refused before anything is sent", async () => {
     const daemon = answering();
     for (const [argv, problem] of [
-      [["provider", "openrouter", "auth", "--test"], "the following required arguments were not provided:\n  <CREDENTIAL>"],
-      [["provider", "openrouter", "auth", "--rename", "x"], "the following required arguments were not provided:\n  <CREDENTIAL>"],
-      [["provider", "openrouter", "auth", "work", "--add", "x"], "the argument '--add [<NAME>]' cannot be used with '[CREDENTIAL]'"],
-      [["provider", "openrouter", "auth", "work", "--order", "a,b"], "the argument '--order <NAMES>' cannot be used with '[CREDENTIAL]'"],
-      [["provider", "openrouter", "auth", "--add", "--order", "a"], "the argument '--order <NAMES>' cannot be used with '--add [<NAME>]'"],
-      [["provider", "openrouter", "auth", "work", "--disable", "--enable"], "the argument '--disable' cannot be used with '--enable'"],
-      [["provider", "openrouter", "auth", "--stdin", "--env", "KEY"], "the argument '--stdin' cannot be used with '--env <VAR>'"],
-      [["provider", "openrouter", "use", "work", "--auto"], "the argument '--auto' cannot be used with '[CREDENTIAL]'"],
-      [["provider", "openrouter", "limit", "work", "--spend", "1", "--weekly", "5"], "the argument '--spend <USD[/PERIOD]>' cannot be used with '--weekly <PERCENT>'"],
+      [["provider", "auth", "test", "openrouter"], "the following required arguments were not provided:\n  <CREDENTIAL>"],
+      [["provider", "auth", "set", "openrouter", "work", "--disable", "--enable"], "the argument '--enable' cannot be used with '--disable'"],
+      [["provider", "auth", "add", "openrouter", "--stdin", "--env", "KEY"], "the argument '--stdin' cannot be used with '--env <VAR>'"],
+      [["provider", "auth", "use", "openrouter", "work", "--auto"], "the argument '--auto' cannot be used with '[CREDENTIAL]'"],
+      [["provider", "auth", "set", "openrouter", "work", "--spend", "1", "--weekly", "5"], "the argument '--spend <USD[/PERIOD]>' cannot be used with '--weekly <PERCENT>'"],
+      [["provider", "auth", "replace", "openrouter", "work", "--env", "KEY"], "unexpected argument '--env' found"],
       [["provider", "add", "x", "--no-auth", "--no-key"], "the argument '--no-auth' cannot be used with '--no-key'"],
       [["provider", "add", "x", "--no-key", "--stdin"], "the argument '--no-key' cannot be used with '--stdin'"],
-      [["provider", "openrouter", "set", "discover"], "the following required arguments were not provided:\n  <VALUE>..."],
+      [["provider", "set", "openrouter", "--discover", "--no-discover"], "the argument '--discover' cannot be used with '--no-discover'"],
+      [["provider", "set", "openrouter", "--auth", "--no-auth"], "the argument '--auth' cannot be used with '--no-auth'"],
+      [["provider", "set", "openrouter", "--enable", "--disable"], "the argument '--enable' cannot be used with '--disable'"],
+      [["provider", "set", "openrouter", "--default", "discover"], "invalid value 'discover' for '--default <SETTING=VALUE>': expected setting=value, such as max-output-tokens=8000"],
+      [["provider", "set", "openrouter", "--default", "=8"], "invalid value '=8' for '--default <SETTING=VALUE>': '=8' has no setting name before the '='"],
     ] as const) {
       const ran = await daemon.run(argv);
-      expect([argv, ran.code, ran.stderr.split("\n\nUsage:")[0]]).toEqual([argv, 2, `error: ${problem}`]);
+      expect([argv, ran.code, ran.stderr.split("\n\nUsage:")[0]?.split("\n\nFor more")[0]]).toEqual([argv, 2, `error: ${problem}`]);
     }
     expect(daemon.calls).toEqual([]);
   });
 
-  test("--add takes the next word as its name unless that is a flag, and an empty name is a name left out", () => {
-    const values = (argv: readonly string[]): Record<string, unknown> => {
-      const parsed = parse(ROOT, argv, {});
-      return parsed.kind === "mistake" ? { mistake: parsed.message } : Object.fromEntries(parsed.values);
-    };
-    expect(values(["provider", "openrouter", "auth", "--add", "work"])).toEqual({ name: "openrouter", add: "work" });
-    expect(values(["provider", "openrouter", "auth", "--add", "--stdin"])).toEqual({ name: "openrouter", add: "", stdin: true });
-    expect(values(["provider", "openrouter", "auth", "--add"])).toEqual({ name: "openrouter", add: "" });
-    expect(values(["provider", "openrouter", "auth", "--add=work"])).toEqual({ name: "openrouter", add: "work" });
+  test("the old name-first spelling points at the command that comes first now", async () => {
+    const daemon = answering();
+    const ran = await daemon.run(["provider", "openrouter", "auth"]);
+    expect([ran.code, ran.stderr]).toEqual([1, "error: the command comes before the name: `shore provider show`\n\n  shore provider show openrouter\n"]);
+    expect(daemon.calls).toEqual([]);
   });
 });
 
 describe("keys", () => {
   test("a key is asked for without echo and travels only in the request", async () => {
     const daemon = answering();
-    const ran = await daemon.run(["provider", "openrouter", "auth", "--add", "work"], { inTerminal: true, secrets: [" sk-typed "] });
+    const ran = await daemon.run(["provider", "auth", "add", "openrouter", "work"], { inTerminal: true, secrets: [" sk-typed "] });
     expect(ran.code).toBe(0);
     expect(ran.stderr).toBe("openrouter key work (not shown as you type): ");
     expect(sent(daemon)).toEqual([["provider_detail", { provider: "openrouter" }], ["add_credential", { provider: "openrouter", name: "work", secret: "sk-typed" }]]);
     expect(ran.stdout).toStartWith("Changed openrouter\n\n── provider · openrouter ");
     const unnamed = answering();
-    const bare = await unnamed.run(["provider", "openrouter", "auth", "--add"], { inTerminal: true, secrets: ["sk-1"] });
+    const bare = await unnamed.run(["provider", "auth", "add", "openrouter"], { inTerminal: true, secrets: ["sk-1"] });
     expect(bare.stderr).toBe("openrouter API key (not shown as you type): ");
     expect(sent(unnamed).at(-1)).toEqual(["add_credential", { provider: "openrouter", secret: "sk-1" }]);
   });
 
   test("a key can be piped in, or left in the daemon's environment, without asking whether the provider signs in", async () => {
     const piped = answering();
-    expect((await piped.run(["provider", "openrouter", "auth", "--add", "--stdin", "--no-check"], { input: "  sk-piped\n" })).code).toBe(0);
+    expect((await piped.run(["provider", "auth", "add", "openrouter", "--stdin", "--no-check"], { input: "  sk-piped\n" })).code).toBe(0);
     expect(sent(piped)).toEqual([["add_credential", { provider: "openrouter", no_check: true, secret: "sk-piped" }]]);
     const env = answering();
-    await env.run(["provider", "openrouter", "auth", "--add", "ci", "--env", "OPENROUTER_CI_KEY"]);
-    expect(sent(env)).toEqual([["add_credential", { provider: "openrouter", name: "ci", env: "OPENROUTER_CI_KEY" }]]);
-    const plain = answering();
-    await plain.run(["provider", "openrouter", "auth", "--stdin"], { input: "sk-2" });
-    await plain.run(["provider", "openrouter", "auth", "--env", "KEY"]);
-    expect(sent(plain)).toEqual([["add_credential", { provider: "openrouter", secret: "sk-2" }], ["add_credential", { provider: "openrouter", env: "KEY" }]]);
+    await env.run(["provider", "auth", "add", "openrouter", "ci", "--env", "OPENROUTER_CI_KEY"]);
+    await env.run(["provider", "auth", "add", "openrouter", "--env", "KEY"]);
+    expect(sent(env)).toEqual([["add_credential", { provider: "openrouter", name: "ci", env: "OPENROUTER_CI_KEY" }], ["add_credential", { provider: "openrouter", env: "KEY" }]]);
   });
 
-  test("--replace asks for the new key and changes the stored one", async () => {
+  test("replacing a key asks for the new one and changes the stored one", async () => {
     const daemon = answering();
-    const ran = await daemon.run(["provider", "openrouter", "auth", "work", "--replace"], { inTerminal: true, secrets: ["sk-new"] });
+    const ran = await daemon.run(["provider", "auth", "replace", "openrouter", "work"], { inTerminal: true, secrets: ["sk-new"] });
     expect(ran.stderr).toBe("openrouter key work (not shown as you type): ");
     expect(sent(daemon)).toEqual([["update_credential", { provider: "openrouter", credential: "work", secret: "sk-new" }]]);
     const piped = answering();
-    await piped.run(["provider", "openrouter", "auth", "work", "--replace", "--stdin", "--no-check"], { input: "sk-3" });
+    await piped.run(["provider", "auth", "replace", "openrouter", "work", "--stdin", "--no-check"], { input: "sk-3" });
     expect(sent(piped)).toEqual([["update_credential", { provider: "openrouter", no_check: true, secret: "sk-3", credential: "work" }]]);
   });
 
   test("a key that can't be asked for, isn't typed, or doesn't come in changes nothing", async () => {
     const daemon = answering();
-    expect(await daemon.run(["provider", "openrouter", "auth", "--add", "work"])).toEqual({ code: 1, stdout: "", stderr: "error: there's no terminal to ask for the key on; pipe it in with --stdin, or point at an environment variable with --env\n" });
-    expect((await daemon.run(["provider", "openrouter", "auth", "--add", "work"], { inTerminal: true, secrets: ["  "] })).stderr).toEndWith("error: no key was typed; nothing changed\n");
-    expect((await daemon.run(["provider", "openrouter", "auth", "--stdin"], { input: " \n" })).stderr).toBe("error: nothing came in on standard input\n");
+    expect(await daemon.run(["provider", "auth", "add", "openrouter", "work"])).toEqual({ code: 1, stdout: "", stderr: "error: there's no terminal to ask for the key on; pipe it in with --stdin, or point at an environment variable with --env\n" });
+    expect((await daemon.run(["provider", "auth", "add", "openrouter", "work"], { inTerminal: true, secrets: ["  "] })).stderr).toEndWith("error: no key was typed; nothing changed\n");
+    expect((await daemon.run(["provider", "auth", "add", "openrouter", "--stdin"], { input: " \n" })).stderr).toBe("error: nothing came in on standard input\n");
     expect(sent(daemon).filter(([name]) => name !== "provider_detail")).toEqual([]);
   });
 });
@@ -261,42 +294,43 @@ describe("keys", () => {
 describe("signing in", () => {
   const signing = (credentials: CredentialStatus[] = []): StandIn => answering((call) => answer(call, provider("claude_agent", { sdk: "claude_agent", credential_kind: "login", credentials })));
 
-  test("--login signs a login in again through a link and the code pasted back", async () => {
+  test("a login signs in again through a link and the code pasted back", async () => {
     const daemon = signing();
-    const ran = await daemon.run(["provider", "claude_agent", "auth", "main", "--login"], { input: " CODE-1 \n" });
+    const ran = await daemon.run(["provider", "auth", "login", "claude_agent", "main"], { input: " CODE-1 \n" });
     expect(ran.code).toBe(0);
     expect(ran.stderr).toBe("Open this link to sign in:\n\nhttps://claude.example/sign-in\n\nPaste the code here: ");
     expect(sent(daemon)).toEqual([["start_sign_in", { provider: "claude_agent", credential: "main" }], ["finish_sign_in", { provider: "claude_agent", credential: "main", code: "CODE-1" }]]);
     expect(ran.stdout).toStartWith("Changed openrouter\n");
-    const json = await daemon.run(["provider", "claude_agent", "auth", "main", "--login", "--json"], { input: "CODE-2" });
+    const json = await daemon.run(["provider", "auth", "login", "claude_agent", "main", "--json"], { input: "CODE-2" });
     expect(JSON.parse(json.stdout)).toEqual(changed());
   });
 
   test("adding to a provider that signs in starts a sign-in, named only when a name was given", async () => {
     const daemon = signing();
-    await daemon.run(["provider", "claude_agent", "auth", "--add"], { input: "C" });
-    await daemon.run(["provider", "claude_agent", "auth", "--add", "work"], { input: "C" });
+    await daemon.run(["provider", "auth", "add", "claude_agent"], { input: "C" });
+    await daemon.run(["provider", "auth", "add", "claude_agent", "work"], { input: "C" });
     expect(sent(daemon).filter(([name]) => name === "start_sign_in")).toEqual([["start_sign_in", { provider: "claude_agent", add: true }], ["start_sign_in", { provider: "claude_agent", credential: "work", add: true }]]);
     const piped = signing();
-    await piped.run(["provider", "claude_agent", "auth", "--add", "work", "--stdin"], { input: "sk" });
+    await piped.run(["provider", "auth", "add", "claude_agent", "work", "--stdin"], { input: "sk" });
     expect(sent(piped)).toEqual([["add_credential", { provider: "claude_agent", name: "work", secret: "sk" }]]);
   });
 
   test("no code, or an interrupt, cancels the sign-in", async () => {
     const daemon = signing();
-    const empty = await daemon.run(["provider", "claude_agent", "auth", "main", "--login"], { input: "  \n" });
+    const login = ["provider", "auth", "login", "claude_agent", "main"];
+    const empty = await daemon.run(login, { input: "  \n" });
     expect([empty.code, empty.stderr.endsWith("Paste the code here: error: stopped signing in; nothing changed\n")]).toEqual([1, true]);
     expect(sent(daemon).at(-1)).toEqual(["cancel_sign_in", { provider: "claude_agent", credential: "main" }]);
-    const stopped = await daemon.run(["provider", "claude_agent", "auth", "main", "--login"], { input: "CODE", interrupt: true });
+    const stopped = await daemon.run(login, { input: "CODE", interrupt: true });
     expect(stopped.stderr).toEndWith("Paste the code here: \nerror: stopped signing in; nothing changed\n");
     expect(sent(daemon).map(([name]) => name)).toEqual(["start_sign_in", "cancel_sign_in", "start_sign_in", "cancel_sign_in"]);
     const refused = failing("cancel_sign_in");
-    expect((await refused.run(["provider", "claude_agent", "auth", "main", "--login"])).stderr).toEndWith("error: stopped signing in; nothing changed\n");
+    expect((await refused.run(login)).stderr).toEndWith("error: stopped signing in; nothing changed\n");
   });
 
   test("a sign-in that fails to finish says how to pick it back up", async () => {
     const daemon = failing("finish_sign_in");
-    const ran = await daemon.run(["provider", "claude_agent", "auth", "main", "--login"], { input: "CODE" });
+    const ran = await daemon.run(["provider", "auth", "login", "claude_agent", "main"], { input: "CODE" });
     expect(ran.code).toBe(1);
     expect(ran.stderr).toEndWith("error: finish_sign_in failed\nRun the same command again to pick the sign-in back up\n");
   });
@@ -306,16 +340,16 @@ describe("removing", () => {
   test("asks first on a terminal, and only a yes goes ahead", async () => {
     const daemon = answering();
     for (const answered of ["y", " YES "]) {
-      const ran = await daemon.run(["provider", "openrouter", "remove"], { inTerminal: true, input: answered });
+      const ran = await daemon.run(["provider", "remove", "openrouter"], { inTerminal: true, input: answered });
       expect(ran).toEqual({ code: 0, stdout: "Removed provider openrouter from /cfg/providers.toml\n", stderr: "Remove provider openrouter, its stored keys and their limits? [y/N]\n" });
     }
-    expect(await daemon.run(["provider", "openrouter", "auth", "work", "--remove"], { inTerminal: true, input: "n" })).toEqual({ code: 0, stdout: "", stderr: "Remove work from openrouter? [y/N]\nLeft as it was\n" });
+    expect(await daemon.run(["provider", "auth", "remove", "openrouter", "work"], { inTerminal: true, input: "n" })).toEqual({ code: 0, stdout: "", stderr: "Remove work from openrouter? [y/N]\nLeft as it was\n" });
     expect(sent(daemon)).toEqual([["remove_provider", { provider: "openrouter" }], ["remove_provider", { provider: "openrouter" }]]);
   });
 
   test("without a terminal it needs --yes", async () => {
     const daemon = answering();
-    expect(await daemon.run(["provider", "openrouter", "remove"])).toEqual({ code: 1, stdout: "", stderr: "error: removing provider openrouter can't be undone; run it again with --yes\n" });
+    expect(await daemon.run(["provider", "remove", "openrouter"])).toEqual({ code: 1, stdout: "", stderr: "error: removing provider openrouter can't be undone; run it again with --yes\n" });
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -336,20 +370,20 @@ describe("adding a provider", () => {
   test("without a terminal, or for JSON, it says how to add the key instead", async () => {
     const daemon = answering();
     const ran = await daemon.run(["provider", "add", "openrouter"]);
-    expect(ran.stdout).toEndWith("(none)\n\nAdd its key with `shore provider openrouter auth --add`, or pipe one in with --stdin\n");
+    expect(ran.stdout).toEndWith("(none)\n\nAdd its key with `shore provider auth add openrouter`, or pipe one in with --stdin\n");
     const json = await daemon.run(["provider", "add", "openrouter", "--json"], { inTerminal: true });
-    expect(json.stdout).toEndWith("}\n\nAdd its key with `shore provider openrouter auth --add`, or pipe one in with --stdin\n");
+    expect(json.stdout).toEndWith("}\n\nAdd its key with `shore provider auth add openrouter`, or pipe one in with --stdin\n");
     expect(sent(daemon).map(([name]) => name)).toEqual(["add_provider", "add_provider"]);
   });
 
   test("a key already found in the daemon's environment is used rather than asked for", async () => {
     const reading = (env: string | null): StandIn => answering(() => changed(provider("openrouter", { credentials: [credential("missing", "env", "missing"), credential("default", "env", "works", { env })] })));
     const found = await reading("OPENROUTER_API_KEY").run(["provider", "add", "openrouter"], { inTerminal: true });
-    expect(found.stdout).toEndWith("\n\nIt reads $OPENROUTER_API_KEY from the daemon's environment; add another key with `shore provider openrouter auth --add`\n");
+    expect(found.stdout).toEndWith("\n\nIt reads $OPENROUTER_API_KEY from the daemon's environment; add another key with `shore provider auth add openrouter`\n");
     const piped = reading("OPENROUTER_API_KEY");
     await piped.run(["provider", "add", "openrouter", "--stdin"], { input: "sk-mine" });
     expect(sent(piped).at(-1)).toEqual(["add_credential", { provider: "openrouter", secret: "sk-mine" }]);
-    expect((await reading(null).run(["provider", "add", "openrouter"])).stdout).toEndWith("It reads $its key from the daemon's environment; add another key with `shore provider openrouter auth --add`\n");
+    expect((await reading(null).run(["provider", "add", "openrouter"])).stdout).toEndWith("It reads $its key from the daemon's environment; add another key with `shore provider auth add openrouter`\n");
   });
 
   test("a provider without auth, signed in with logins, or told not to, asks for no key", async () => {
@@ -619,13 +653,13 @@ describe("provider output", () => {
     const daemon = answering();
     for (const [argv, start] of [
       [["provider"], "── providers "],
-      [["provider", "openrouter", "models"], "── models · openrouter "],
+      [["provider", "models", "openrouter"], "── models · openrouter "],
       [["provider", "refresh", "openrouter"], "Refreshed openrouter: 3 models"],
       [["provider", "refresh"], "── refreshed providers "],
       [["provider", "add"], "── known providers "],
-      [["provider", "openrouter"], "── provider · openrouter "],
-      [["provider", "openrouter", "auth", "work"], "  ✓ openrouter work  works  3 models"],
-      [["provider", "openrouter", "remove", "-y"], "Removed provider openrouter"],
+      [["provider", "show", "openrouter"], "── provider · openrouter "],
+      [["provider", "auth", "test", "openrouter", "work"], "  ✓ openrouter work  works  3 models"],
+      [["provider", "remove", "openrouter", "-y"], "Removed provider openrouter"],
     ] as const) {
       expect([argv, (await daemon.run(argv)).stdout.slice(0, start.length)]).toEqual([argv, start]);
       expect(JSON.parse((await daemon.run([...argv, "--json"])).stdout)).toEqual(answer(required(daemon.calls.at(-1))));
@@ -639,22 +673,17 @@ function required<T>(value: T | undefined): T {
 }
 
 describe("provider help", () => {
-  test("the provider command's help lists what can be done to one provider, under its name", async () => {
+  test("the provider command's help lists its commands, each taking the provider after it", async () => {
     const daemon = answering();
     const help = (await daemon.run(["provider", "--help"])).stdout;
-    expect(help).toStartWith("List, add or change providers and their keys\n\nUsage: shore provider [OPTIONS] [COMMAND]\n       shore provider <NAME> [COMMAND]\n\nCommands:\n  refresh  Fetch every provider's model list again\n  add      Add a provider, or list the ones Shore knows\n\nCommands for <NAME>:\n  (none)   Show its transport, keys or logins, and models\n  set      Change one of its settings\n");
-    expect(help).toEndWith("Examples:\n  shore provider add openrouter\n  shore provider openrouter\n  shore provider openrouter auth work --test\n  shore provider openrouter limit work --spend 20/month\n");
-  });
-
-  test("one provider's help names it and lists what can be done to it", async () => {
-    const daemon = answering();
-    const help = (await daemon.run(["provider", "openrouter", "--help"])).stdout;
-    expect(help).toStartWith("Show its transport, keys or logins, and models\n\nUsage: shore provider openrouter [OPTIONS] [COMMAND]\n\nCommands:\n  set      Change one of its settings\n");
-    expect(help).toContain("      --json  Output raw JSON\n");
-    const auth = (await daemon.run(["provider", "openrouter", "auth", "--help"])).stdout;
-    expect(auth).toContain("Usage: shore provider openrouter auth [OPTIONS] [CREDENTIAL]\n");
-    expect(auth).toContain("      --add [<NAME>]   Add a key or login; a key is named default, then key2 and so on");
-    expect(auth).toContain("      --json           Output raw JSON\n");
+    expect(help).toStartWith("List, add or change providers and their keys\n\nUsage: shore provider [OPTIONS] [COMMAND]\n\nCommands:\n  show     Show a provider's transport, keys or logins, and models\n  add      Add a provider, or list the ones Shore knows\n  set      Change a provider's settings\n");
+    expect(help).toEndWith("Examples:\n  shore provider add openrouter\n  shore provider show openrouter\n  shore provider auth test openrouter work\n  shore provider auth set openrouter work --spend 20/month\n");
+    const auth = (await daemon.run(["provider", "auth", "--help"])).stdout;
+    expect(auth).toContain("Usage: shore provider auth [OPTIONS] <COMMAND>\n");
+    expect(auth).toContain("  add      Add a key, or sign a new login in\n");
+    const add = (await daemon.run(["provider", "auth", "add", "--help"])).stdout;
+    expect(add).toContain("Usage: shore provider auth add [OPTIONS] <PROVIDER> [NAME]\n");
+    expect(add).toContain("      --json       Output raw JSON\n");
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -663,11 +692,11 @@ describe("completing provider command lines", () => {
   const lookup: Lookup = async (completes, line) => {
     const values: Record<string, string[]> = {
       providers: ["openrouter", "anthropic"],
-      credentials: line.given.get("<NAME>") === "openrouter" ? ["work", "personal"] : ["default"],
+      credentials: line.given.get("<PROVIDER>") === "openrouter" ? ["work", "personal"] : ["default"],
       "provider-presets": ["gemini"],
       sdks: ["openai", "gemini"],
-      "provider-settings": ["discover", "base-url", "sdk"],
-      "provider-setting-values": line.given.get("<SETTING>") === "sdk" ? ["openai", "gemini"] : ["true", "false"],
+      "provider-settings": ["base-url", "max-output-tokens"],
+      "provider-defaults": ["max-output-tokens="],
     };
     return (values[completes] ?? []).map((value) => ({ value }));
   };
@@ -679,20 +708,20 @@ describe("completing provider command lines", () => {
 
   test("each position offers the values it accepts", async () => {
     const cases: readonly (readonly [string, readonly string[]])[] = [
-      ["provider ", ["refresh", "add", "openrouter", "anthropic"]],
-      ["provider open", ["openrouter"]],
-      ["provider openrouter ", ["set", "unset", "enable", "disable", "remove", "auth", "use", "limit", "models", "refresh"]],
-      ["provider openrouter auth ", ["work", "personal"]],
-      ["provider anthropic auth ", ["default"]],
-      ["provider openrouter use ", ["work", "personal"]],
-      ["provider openrouter limit ", ["work", "personal"]],
-      ["provider openrouter limit work --spend ", ["off"]],
-      ["provider openrouter limit work --session ", ["off"]],
-      ["provider openrouter auth --order ", ["work", "personal"]],
-      ["provider openrouter set ", ["discover", "base-url", "sdk"]],
-      ["provider openrouter unset ", ["discover", "base-url", "sdk"]],
-      ["provider openrouter set discover ", ["true", "false"]],
-      ["provider openrouter set sdk ", ["openai", "gemini"]],
+      ["provider ", ["show", "add", "set", "remove", "models", "refresh", "auth"]],
+      ["provider show ", ["openrouter", "anthropic"]],
+      ["provider set open", ["openrouter"]],
+      ["provider auth ", ["add", "login", "replace", "test", "set", "remove", "order", "use"]],
+      ["provider auth test ", ["openrouter", "anthropic"]],
+      ["provider auth test openrouter ", ["work", "personal"]],
+      ["provider auth test anthropic ", ["default"]],
+      ["provider auth use openrouter ", ["work", "personal"]],
+      ["provider auth order openrouter work ", ["work", "personal"]],
+      ["provider auth set openrouter work --spend ", ["off"]],
+      ["provider auth set openrouter work --session ", ["off"]],
+      ["provider set openrouter --reset ", ["base-url", "max-output-tokens"]],
+      ["provider set openrouter --default ", ["max-output-tokens="]],
+      ["provider set openrouter --sdk ", ["openai", "gemini"]],
       ["provider add ", ["gemini"]],
       ["provider add --sdk ", ["openai", "gemini"]],
       ["provider models ", ["openrouter", "anthropic"]],
@@ -717,11 +746,14 @@ describe("completing provider command lines", () => {
           schema("triggers.enabled", { type: "boolean", values: ["true", "false"] }),
           schema("providers.openrouter.discover", { type: "boolean", values: ["true", "false"] }),
           schema("providers.openrouter.base_url"),
+          schema("providers.openrouter.cache_ttl", { values: ["5m", "1h"] }),
           schema("providers.openrouter.keys", { type: "list of table", settable: false }),
           schema("providers.openrouter.models.x"),
           schema("providers.<name>.base_url"),
           schema("providers.<name>.model", { source: "chat_models", values: ["fallback"] }),
           schema("providers.<name>.reasoning", { source: "tools", values: ["low", "high"] }),
+          schema("providers.<name>.cache_ttl", { values: ["30m"] }),
+          schema("providers.<name>.temperature", { type: "number" }),
           schema("providers.solo.reasoning", { values: ["mid"] }),
         ],
         sources: { chat_models: ["anthropic:opus"], tools: [], subagents: [], characters: [], providers: [] },
@@ -730,19 +762,21 @@ describe("completing provider command lines", () => {
     const lookup2 = daemonLookup(captured(daemon.env));
     const given = (entries: Record<string, string>): { given: ReadonlyMap<string, string> } => ({ given: new Map(Object.entries(entries)) });
     expect(await lookup2("providers", given({}))).toEqual([{ value: "openrouter", help: "openai" }, { value: "anthropic", help: "anthropic" }]);
-    expect(await lookup2("credentials", given({ "<NAME>": "OpenRouter" }))).toEqual([{ value: "work", help: "api_key · works" }, { value: "spare", help: "login · over_quota" }]);
-    expect(await lookup2("credentials", given({ "<NAME>": "nobody" }))).toEqual([]);
+    expect(await lookup2("credentials", given({ "<PROVIDER>": "OpenRouter" }))).toEqual([{ value: "work", help: "api_key · works" }, { value: "spare", help: "login · over_quota" }]);
+    expect(await lookup2("credentials", given({ "<PROVIDER>": "nobody" }))).toEqual([]);
     expect(await lookup2("provider-presets", given({}))).toEqual([{ value: "gemini", help: "gemini" }]);
     expect(await lookup2("sdks", given({}))).toEqual([{ value: "openai" }, { value: "gemini" }]);
-    expect(await lookup2("provider-setting-values", given({ "<NAME>": "openrouter", "<SETTING>": " sdk " }))).toEqual([{ value: "openai" }, { value: "gemini" }]);
-    expect(await lookup2("provider-settings", given({ "<NAME>": "openrouter" }))).toEqual([{ value: "discover", help: "boolean" }, { value: "base-url", help: "string" }]);
-    expect(await lookup2("provider-settings", given({ "<NAME>": "local" }))).toEqual([{ value: "base-url", help: "string" }, { value: "model", help: "string" }, { value: "reasoning", help: "string" }]);
-    expect(await lookup2("provider-setting-values", given({ "<NAME>": "openrouter", "<SETTING>": "discover" }))).toEqual([{ value: "true" }, { value: "false" }]);
-    expect(await lookup2("provider-setting-values", given({ "<NAME>": "local", "<SETTING>": "model" }))).toEqual([{ value: "anthropic:opus" }]);
-    expect(await lookup2("provider-setting-values", given({ "<NAME>": "local", "<SETTING>": "reasoning" }))).toEqual([{ value: "low" }, { value: "high" }]);
-    expect(await lookup2("provider-setting-values", given({ "<NAME>": "local", "<SETTING>": "nothing" }))).toEqual([]);
-    expect(await lookup2("provider-settings", given({ "<NAME>": "solo" }))).toEqual([{ value: "reasoning", help: "string" }]);
-    expect(await lookup2("provider-setting-values", given({ "<NAME>": "solo", "<SETTING>": "reasoning" }))).toEqual([{ value: "mid" }]);
-    expect(await lookup2("provider-setting-values", given({ "<NAME>": "openrouter", "<SETTING>": "base-url" }))).toEqual([]);
+    expect(await lookup2("provider-settings", given({ "<PROVIDER>": "openrouter" }))).toEqual([{ value: "discover", help: "boolean" }, { value: "base-url", help: "string" }, { value: "cache-ttl", help: "string" }]);
+    expect(await lookup2("provider-settings", given({ "<PROVIDER>": "local" }))).toEqual([{ value: "base-url", help: "string" }, { value: "model", help: "string" }, { value: "reasoning", help: "string" }, { value: "cache-ttl", help: "string" }, { value: "temperature", help: "number" }]);
+    expect(await lookup2("provider-settings", given({ "<PROVIDER>": "solo" }))).toEqual([{ value: "reasoning", help: "string" }]);
+    expect(await lookup2("provider-defaults", given({ "<PROVIDER>": "openrouter" }))).toEqual([{ value: "cache-ttl=5m", help: "string" }, { value: "cache-ttl=1h", help: "string" }]);
+    expect(await lookup2("provider-defaults", given({ "<PROVIDER>": "local" }))).toEqual([
+      { value: "model=anthropic:opus", help: "string" },
+      { value: "reasoning=low", help: "string" },
+      { value: "reasoning=high", help: "string" },
+      { value: "cache-ttl=30m", help: "string" },
+      { value: "temperature=", help: "number" },
+    ]);
+    expect(await lookup2("provider-defaults", given({ "<PROVIDER>": "solo" }))).toEqual([{ value: "reasoning=mid", help: "string" }]);
   });
 });

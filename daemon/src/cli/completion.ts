@@ -5,11 +5,11 @@ import zsh from "./completions/zsh.txt" with { type: "text" };
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
 import type { OperationInput } from "../operations/types.ts";
-import type { BackgroundModelTarget, CallLogResult, GroupedUsageRow, RunToolResult, ToolAccessResult, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
+import type { CallLogResult, GroupedUsageRow, RunToolResult, ToolAccessResult, ConfigSchemaResult, ConversationPage, ModelSettingsResult, ProviderListing, ProviderPresetListing } from "../protocol/operations.ts";
 import { textLines } from "./drawing.ts";
 import { field, isRecord, listed } from "./fields.ts";
 import { modelsByProvider } from "./models.ts";
-import { leafOf, optional, optionsIn, subcommand, targeted, type ArgSpec, type CommandSpec, type Completes, type OptionSpec, type Path } from "./spec.ts";
+import { leafOf, optional, optionsIn, subcommand, type ArgSpec, type CommandSpec, type Completes, type OptionSpec, type Path } from "./spec.ts";
 import { readActiveCharacter, readActiveThread } from "./state.ts";
 import { turns } from "./transcript.ts";
 import type { Terminal } from "./terminal.ts";
@@ -53,13 +53,9 @@ function walk(root: CommandSpec, words: readonly string[]): Line {
     } else if (rest || !word.startsWith("-") || word === "-") {
       const first = !rest && line.position === 0;
       const named = first ? subcommand(leaf, word) : undefined;
-      const target = first ? leaf.target : undefined;
       const arg = leaf.args?.[line.position];
       if (named !== undefined) line.path.push(named);
-      else if (target !== undefined) {
-        line.given.set(`<${target.arg.name}>`, word);
-        line.path.push(targeted(target, word));
-      } else {
+      else {
         if (arg !== undefined) line.given.set(`<${arg.name}>`, word);
         if (arg?.many === true) line.gathered.set(`<${arg.name}>`, [...(line.gathered.get(`<${arg.name}>`) ?? []), word]);
         else line.position += 1;
@@ -114,9 +110,8 @@ export async function candidates(root: CommandSpec, words: readonly string[], cu
   else if (current.startsWith("-")) offered = await flags(offeredOptions(line.path), current, line, lookup);
   else {
     const commands = line.position === 0 ? (leaf.commands ?? []).filter((command) => command.hidden !== true).map((command) => ({ value: command.name, help: command.about })) : [];
-    const named = line.position === 0 ? leaf.target?.arg : undefined;
     const arg: ArgSpec | undefined = leaf.args?.[line.position];
-    const offers = [...commands, ...(named === undefined ? [] : await values(named, line, lookup)), ...(arg === undefined ? [] : await values(arg, line, lookup))];
+    const offers = [...commands, ...(arg === undefined ? [] : await values(arg, line, lookup))];
     offered = offers.length > 0 ? offers : await flags(offeredOptions(line.path), current, line, lookup);
   }
   return offered.filter((candidate) => candidate.value.startsWith(current));
@@ -152,15 +147,12 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
         const listing = await connection.operation("segments", {}, terminal);
         return "segments" in listing ? listing.segments.toSorted((a, b) => b.index - a.index).map((segment) => ({ value: String(segment.index), help: segment.label ?? turns(segment.turn_count) })) : [];
       }
-      if (completes === "models" || completes === "favorite-models") {
-        const models = modelsByProvider(await connection.operation("list_models", {}, terminal));
-        return models.filter((model) => completes === "models" || model.favorite).map((model) => ({ value: model.name, help: model.provider }));
-      }
+      if (completes === "models") return modelsByProvider(await connection.operation("list_models", {}, terminal)).map((model) => ({ value: model.name, help: model.provider }));
       if (completes === "setting-keys" || completes === "setting-values") return settingCandidates(completes, await connection.operation("model_settings", settingsTarget(line.given), terminal), line.given);
       if (completes === "subagents") return (await connection.operation("tools", {}, terminal)).subagents.map((subagent) => ({ value: subagent.name }));
       if (completes === "providers" || completes === "credentials") return providerCandidates(completes, await connection.operation("list_providers", {}, terminal), line.given);
-      if (completes === "provider-presets" || completes === "sdks" || (completes === "provider-setting-values" && settingKey(line.given) === "sdk")) return presetCandidates(completes, await connection.operation("provider_presets", {}, terminal));
-      if (completes === "provider-settings" || completes === "provider-setting-values") return providerSettingCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
+      if (completes === "provider-presets" || completes === "sdks") return presetCandidates(completes, await connection.operation("provider_presets", {}, terminal));
+      if (completes === "provider-settings" || completes === "provider-defaults") return providerSettingCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
       if (completes === "config-sections" || completes === "config-keys" || completes === "config-values") return configCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
       if (completes === "texts") return (await connection.operation("texts", {}, terminal)).texts.map((entry) => ({ value: entry.name, help: entry.place }));
       if (completes === "sections") return (await connection.operation("status", {}, terminal)).sections.map((value) => ({ value }));
@@ -231,9 +223,7 @@ function usageGroups(rows: readonly GroupedUsageRow[], underProvider: boolean): 
 }
 
 function settingsTarget(given: ReadonlyMap<string, string>): OperationInput<"model_settings"> {
-  const background = given.get("background");
-  const wakes: BackgroundModelTarget | undefined = given.has("wake") ? "wake" : background === "all" || background === "wake" ? background : undefined;
-  return { ...optional("name", given.get("model")), ...optional("background_task", wakes), ...optional("subagent", given.get("subagent")) };
+  return { ...optional("name", given.get("model")), ...optional("background_task", given.has("wake") ? ("wake" as const) : undefined), ...optional("subagent", given.get("subagent")) };
 }
 
 function settingCandidates(completes: "setting-keys" | "setting-values", settings: ModelSettingsResult, given: ReadonlyMap<string, string>): Candidate[] {
@@ -248,7 +238,7 @@ function settingCandidates(completes: "setting-keys" | "setting-values", setting
 
 function providerCandidates(completes: "providers" | "credentials", listing: ProviderListing, given: ReadonlyMap<string, string>): Candidate[] {
   if (completes === "providers") return listing.providers.map((provider) => ({ value: provider.name, help: provider.sdk }));
-  const named = given.get("<NAME>")?.toLowerCase();
+  const named = given.get("<PROVIDER>")?.toLowerCase();
   const provider = listing.providers.find((candidate) => candidate.name.toLowerCase() === named);
   return (provider?.credentials ?? []).map((credential) => ({ value: credential.name, help: `${credential.kind} · ${credential.standing}` }));
 }
@@ -256,10 +246,6 @@ function providerCandidates(completes: "providers" | "credentials", listing: Pro
 function presetCandidates(completes: Completes, listing: ProviderPresetListing): Candidate[] {
   if (completes === "provider-presets") return listing.presets.filter((preset) => !preset.configured).map((preset) => ({ value: preset.name, help: preset.sdk }));
   return listing.sdks.map((value) => ({ value }));
-}
-
-function settingKey(given: ReadonlyMap<string, string>): string {
-  return (given.get("<SETTING>") ?? "").trim().replaceAll("-", "_");
 }
 
 export function configValues(schema: ConfigSchemaResult, key: string): readonly string[] {
@@ -276,18 +262,22 @@ function configCandidates(completes: "config-sections" | "config-keys" | "config
     .map((entry) => ({ value: entry.key, help: entry.restart_required ? `${entry.type}; daemon restart required` : entry.type }));
 }
 
-function providerSettingCandidates(completes: "provider-settings" | "provider-setting-values", schema: ConfigSchemaResult, given: ReadonlyMap<string, string>): Candidate[] {
-  const provider = given.get("<NAME>") ?? "";
-  if (completes === "provider-settings") {
-    const under = (prefix: string): Candidate[] => schema.schema
-      .filter((entry) => entry.settable && entry.key.startsWith(prefix) && !entry.key.slice(prefix.length).includes("."))
-      .map((entry) => ({ value: entry.key.slice(prefix.length).replaceAll("_", "-"), help: entry.type }));
-    const named = under(`providers.${provider}.`);
-    return named.length > 0 ? named : under("providers.<name>.");
-  }
-  const key = settingKey(given);
-  const named = configValues(schema, `providers.${provider}.${key}`);
-  return (named.length > 0 ? named : configValues(schema, `providers.<name>.${key}`)).map((value) => ({ value }));
+const PROVIDER_FLAGS: ReadonlySet<string> = new Set(["base-url", "sdk", "no-auth", "discover", "ignore-models", "subscription", "enabled"]);
+
+function providerSettingCandidates(completes: "provider-settings" | "provider-defaults", schema: ConfigSchemaResult, given: ReadonlyMap<string, string>): Candidate[] {
+  const provider = given.get("<PROVIDER>") ?? "";
+  const under = (prefix: string): Candidate[] => schema.schema
+    .filter((entry) => entry.settable && entry.key.startsWith(prefix) && !entry.key.slice(prefix.length).includes("."))
+    .map((entry) => ({ value: entry.key.slice(prefix.length).replaceAll("_", "-"), help: entry.type }));
+  const named = under(`providers.${provider}.`);
+  const settings = named.length > 0 ? named : under("providers.<name>.");
+  if (completes === "provider-settings") return settings;
+  return settings.filter((setting) => !PROVIDER_FLAGS.has(setting.value)).flatMap((setting) => {
+    const key = setting.value.replaceAll("-", "_");
+    const own = configValues(schema, `providers.${provider}.${key}`);
+    const known = own.length > 0 ? own : configValues(schema, `providers.<name>.${key}`);
+    return (known.length > 0 ? known : [""]).map((value) => ({ ...setting, value: `${setting.value}=${value}` }));
+  });
 }
 
 type Listed = ConversationPage["messages"][number];

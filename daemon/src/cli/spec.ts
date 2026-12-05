@@ -1,6 +1,6 @@
 import type { Terminal } from "./terminal.ts";
 
-export type Completes = "characters" | "threads" | "folders" | "models" | "favorite-models" | "setting-keys" | "setting-values" | "subagents" | "workspace-files" | "messages" | "like-tags" | "dislike-tags" | "segments" | "providers" | "credentials" | "provider-presets" | "sdks" | "provider-settings" | "provider-setting-values" | "config-sections" | "config-keys" | "config-values" | "texts" | "sections" | "statuses" | "statuses-on" | "usage-providers" | "usage-api-keys" | "usage-models" | "call-types" | "calls" | "subagent-runs" | "tools" | "tool-arguments";
+export type Completes = "characters" | "threads" | "folders" | "models" | "setting-keys" | "setting-values" | "subagents" | "workspace-files" | "messages" | "like-tags" | "dislike-tags" | "segments" | "providers" | "credentials" | "provider-presets" | "sdks" | "provider-settings" | "provider-defaults" | "config-sections" | "config-keys" | "config-values" | "texts" | "sections" | "statuses" | "statuses-on" | "usage-providers" | "usage-api-keys" | "usage-models" | "call-types" | "calls" | "subagent-runs" | "tools" | "tool-arguments";
 
 export type Check = (value: string) => string | undefined;
 
@@ -15,7 +15,6 @@ interface Valued {
 export interface OptionSpec extends Valued {
   readonly long: string;
   readonly short?: string;
-  readonly aliases?: readonly string[];
   readonly value?: string;
   readonly missing?: string;
   readonly spaced?: boolean;
@@ -55,27 +54,16 @@ export interface Leading {
 
 export interface CommandSpec {
   readonly name: string;
-  readonly aliases?: readonly string[];
   readonly about: string;
   readonly more?: string;
   readonly examples?: readonly string[];
   readonly options?: readonly OptionSpec[];
   readonly args?: readonly ArgSpec[];
   readonly commands?: readonly CommandSpec[];
-  readonly target?: Target;
   readonly exclusive?: boolean;
   readonly hidden?: boolean;
   readonly readsThread?: boolean;
   readonly run?: (invocation: Invocation) => Promise<void>;
-}
-
-export interface Target {
-  readonly arg: ArgSpec;
-  readonly command: CommandSpec;
-}
-
-export function targeted(target: Target, word: string): CommandSpec {
-  return { ...target.command, name: word };
 }
 
 export const HELP_OPTION: OptionSpec = { long: "help", short: "h", help: "Print help" };
@@ -99,12 +87,29 @@ export function list(invocation: Given, name: string): readonly string[] {
   return asList(invocation.values.get(name));
 }
 
+export function toggle(on: string, onHelp: string, offHelp: string, off = `no-${on}`): readonly [OptionSpec, OptionSpec] {
+  return [{ long: on, help: onHelp, conflicts: [off] }, { long: off, help: offHelp, conflicts: [on] }];
+}
+
+export function switched(invocation: Given, on: string, off = `no-${on}`): boolean | undefined {
+  if (flag(invocation, on)) return true;
+  return flag(invocation, off) ? false : undefined;
+}
+
+export function clearable(option: OptionSpec, offHelp: string, off = `no-${option.long}`): readonly [OptionSpec, OptionSpec] {
+  return [{ ...option, conflicts: [...(option.conflicts ?? []), off] }, { long: off, help: offHelp }];
+}
+
+export function cleared(invocation: Given, name: string, off = `no-${name}`): string | null | undefined {
+  return flag(invocation, off) ? null : text(invocation, name);
+}
+
 export function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
   return value === undefined ? {} : ({ [key]: value } as Record<K, V>);
 }
 
 export function subcommand(command: CommandSpec, name: string): CommandSpec | undefined {
-  return command.commands?.find((candidate) => candidate.name === name || candidate.aliases?.includes(name) === true);
+  return command.commands?.find((candidate) => candidate.name === name);
 }
 
 export function leafOf(path: Path): CommandSpec {

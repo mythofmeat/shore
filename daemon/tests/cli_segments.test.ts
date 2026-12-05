@@ -48,42 +48,73 @@ function rotated(dry: boolean): Record<string, unknown> {
   return { status: "rotated", character: "ada", compacted_turns: 30, retained_turns: 8, dry_run: dry, memory_files_written: [] };
 }
 
-describe("segments label", () => {
-  test("--auto asks the daemon to write the label, and shows the segment with it", async () => {
+describe("segments set", () => {
+  test("--auto-label asks the daemon to write the label, and shows the segment with it", async () => {
     const daemon = answering(() => changed("Lighting the lamp", false));
-    const ran = await daemon.run(["segments", "label", "3", "--auto"]);
+    const ran = await daemon.run(["segments", "set", "3", "--auto-label"]);
     expect(ran).toEqual({ code: 0, stdout: "  3  Lighting the lamp  Nov 1 08:00 – 09:00 · 4 turns\n", stderr: "" });
     expect(sent(daemon)).toEqual([["segments", { action: "label", index: 3, auto: true }]]);
   });
 
-  test("--auto passes --replace and the model on", async () => {
+  test("--auto-label passes --replace and the model on", async () => {
     const daemon = answering(() => changed("Second thoughts", false));
-    await daemon.run(["segments", "label", "3", "--auto", "--replace", "--model", "pinned"]);
+    await daemon.run(["segments", "set", "3", "--auto-label", "--replace", "--model", "pinned"]);
     expect(sent(daemon)).toEqual([["segments", { action: "label", index: 3, auto: true, replace: true, model: "pinned" }]]);
   });
 
   test("a segment that already has a label is reported as skipped, and is not a failure", async () => {
     const daemon = answering(() => changed("By hand", true));
-    expect(await daemon.run(["segments", "label", "3", "--auto"])).toEqual({ code: 0, stdout: "Segment 3 already has a label: By hand; add --replace to write a new one\n", stderr: "" });
+    expect(await daemon.run(["segments", "set", "3", "--auto-label"])).toEqual({ code: 0, stdout: "Segment 3 already has a label: By hand; add --replace to write a new one\n", stderr: "" });
     const unlabelled = { ...changed("x", true), segment: segment(5) };
     expect(segmentsText(PLAIN, unlabelled as never)).toBe("Segment 5 already has a label: ?; add --replace to write a new one\n");
   });
 
-  test("a label typed by hand is sent as before, and a bare label command still clears it", async () => {
-    const daemon = answering(() => changed("By hand", false));
-    await daemon.run(["segments", "label", "3", "By hand"]);
-    await daemon.run(["segments", "label", "3"]);
+  test("a skipped label is reported before the changes after it, and only the last change's segment is shown", async () => {
+    const daemon = answering((call) => changed("By hand", call.body["auto"] === true));
+    const ran = await daemon.run(["segments", "set", "3", "--auto-label", "--exclude"]);
+    expect(ran).toEqual({ code: 0, stdout: "Segment 3 already has a label: By hand; add --replace to write a new one\n  3  By hand  Nov 1 08:00 – 09:00 · 4 turns\n", stderr: "" });
+    const labelled = answering(() => changed("New", false));
+    expect((await labelled.run(["segments", "set", "3", "--auto-label", "--exclude"])).stdout).toBe("  3  New  Nov 1 08:00 – 09:00 · 4 turns\n");
+    const json = await daemon.run(["segments", "set", "3", "--auto-label", "--exclude", "--json"]);
+    expect(JSON.parse(json.stdout)).toEqual(changed("By hand", false));
+  });
+
+  test("each change sends its action and the segment's index, in turn", async () => {
+    const daemon = answering(() => changed("x", false));
+    for (const argv of [["segments", "set", "2", "--exclude"], ["segments", "set", "2", "--no-exclude"], ["segments", "set", "2", "--note", "keep this"], ["segments", "set", "2", "--no-note"], ["segments", "set", "3", "--label", "By hand"], ["segments", "set", "3", "--no-label"]]) {
+      expect((await daemon.run(argv)).code).toBe(0);
+    }
     expect(sent(daemon)).toEqual([
+      ["segments", { action: "exclude", index: 2 }],
+      ["segments", { action: "include", index: 2 }],
+      ["segments", { action: "note", index: 2, value: "keep this" }],
+      ["segments", { action: "note", index: 2, value: null }],
       ["segments", { action: "label", index: 3, value: "By hand" }],
       ["segments", { action: "label", index: 3, value: null }],
     ]);
+    const all = answering(() => changed("x", false));
+    await all.run(["segments", "set", "4", "--exclude", "--note", "n", "--label", "L"]);
+    expect(sent(all)).toEqual([
+      ["segments", { action: "label", index: 4, value: "L" }],
+      ["segments", { action: "note", index: 4, value: "n" }],
+      ["segments", { action: "exclude", index: 4 }],
+    ]);
   });
 
-  test("--auto can't be given with a label, and --replace and --model need --auto", async () => {
+  test("nothing to change is refused, as is --auto-label with a label, and --replace or --model without it", async () => {
     const daemon = answering(() => changed("x", false));
-    for (const argv of [["segments", "label", "3", "By hand", "--auto"], ["segments", "label", "3", "--replace"], ["segments", "label", "3", "--model", "pinned"]]) {
-      expect((await daemon.run(argv)).code).toBe(2);
+    expect(await daemon.run(["segments", "set", "3"])).toEqual({ code: 1, stdout: "", stderr: "error: say what to change; `shore segments set --help` lists what can be\n" });
+    for (const argv of [["segments", "set", "3", "--label", "By hand", "--auto-label"], ["segments", "set", "3", "--no-label", "--auto-label"], ["segments", "set", "3", "--replace"], ["segments", "set", "3", "--model", "pinned"], ["segments", "set", "3", "--exclude", "--no-exclude"], ["segments", "set", "3", "--note", "n", "--no-note"]]) {
+      expect([argv, (await daemon.run(argv)).code]).toEqual([argv, 2]);
     }
+    expect(daemon.calls).toEqual([]);
+  });
+
+  test("an index must be a whole number", async () => {
+    const daemon = answering(() => changed("x", false));
+    const ran = await daemon.run(["segments", "set", "two", "--exclude"]);
+    expect(ran.code).toBe(2);
+    expect(ran.stderr).toContain("invalid value 'two' for '<INDEX>'");
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -166,30 +197,8 @@ describe("the segments listing", () => {
   });
 });
 
-describe("segments show, exclude, include and note", () => {
+describe("a segment shown with its messages", () => {
   const MESSAGE = { id: "m_1", role: "user", content: "Light the lamp.", content_blocks: [], images: [], timestamp: "2026-11-01T08:00:00Z" };
-
-  test("each sends its action and the segment's index", async () => {
-    const daemon = answering(() => changed("x", false));
-    for (const argv of [["segments", "show", "4"], ["segments", "exclude", "2"], ["segments", "include", "2"], ["segments", "note", "2", "keep this"], ["segments", "note", "2"]]) {
-      expect((await daemon.run(argv)).code).toBe(0);
-    }
-    expect(sent(daemon)).toEqual([
-      ["segments", { action: "show", index: 4 }],
-      ["segments", { action: "exclude", index: 2 }],
-      ["segments", { action: "include", index: 2 }],
-      ["segments", { action: "note", index: 2, value: "keep this" }],
-      ["segments", { action: "note", index: 2, value: null }],
-    ]);
-  });
-
-  test("an index must be a whole number", async () => {
-    const daemon = answering(() => changed("x", false));
-    const ran = await daemon.run(["segments", "show", "two"]);
-    expect(ran.code).toBe(2);
-    expect(ran.stderr).toContain("invalid value 'two' for '<INDEX>'");
-    expect(daemon.calls).toEqual([]);
-  });
 
   test("show prints the segment, then its messages as the log does", () => {
     const shown = { character: "ada", thread: "main", segment: segment(4), messages: [MESSAGE] };
@@ -209,13 +218,6 @@ describe("segments show, exclude, include and note", () => {
       expect(shown).not.toContain("Hmm, the lamp.");
       expect(shown).not.toContain("read_notes");
     }
-  });
-
-  test("--json after a subcommand prints what the daemon sent", async () => {
-    const answer = changed("x", false);
-    const daemon = answering(() => answer);
-    const ran = await daemon.run(["segments", "exclude", "3", "--json"]);
-    expect([ran.code, JSON.parse(ran.stdout)]).toEqual([0, answer]);
   });
 
   test("show says when a segment kept no messages", () => {
@@ -245,7 +247,7 @@ describe("compact", () => {
 
   test("a thread that isn't served is refused before anything is asked", async () => {
     const daemon = answering(() => rotated(false));
-    const segmentCommands = [["segments"], ["segments", "show", "1"], ["segments", "find", "m_1"], ["segments", "exclude", "1"], ["segments", "include", "1"], ["segments", "label", "1"], ["segments", "note", "1"]];
+    const segmentCommands = [["segments"], ["segments", "find", "m_1"], ["segments", "set", "1", "--exclude"]];
     for (const argv of [["compact"], ...segmentCommands].map((command) => ["--thread", "attic", ...command])) {
       const ran = await daemon.run(argv);
       expect(ran.code).toBe(1);
@@ -262,8 +264,8 @@ describe("completing segment command lines", () => {
       const current = parts.pop() ?? "";
       return (await candidates(ROOT, parts.filter((word) => word !== ""), current, async (completes) => [{ value: completes }])).map((candidate) => candidate.value);
     };
-    expect(await offered("segments ")).toEqual(["find", "exclude", "include", "label", "note"]);
-    for (const command of ["show", "exclude", "include", "label", "note"]) expect(await offered(`segments ${command} `)).toEqual(["segments"]);
-    expect(await offered("segments label 3 --auto --model ")).toEqual(["models"]);
+    expect(await offered("segments ")).toEqual(["find", "set"]);
+    expect(await offered("segments set ")).toEqual(["segments"]);
+    expect(await offered("segments set 3 --auto-label --model ")).toEqual(["models"]);
   });
 });

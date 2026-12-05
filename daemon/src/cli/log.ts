@@ -7,7 +7,7 @@ import { MESSAGE_REFS } from "./msg.ts";
 import { printJson } from "./terminal.ts";
 import { drawnLog, messageWords, plainLog, segmentFrame, type LogFilter } from "./transcript.ts";
 
-const ROLES: Readonly<Record<string, Role>> = { user: "user", assistant: "assistant", character: "assistant", system: "system" };
+const ROLES: Readonly<Record<string, Role>> = { user: "user", character: "assistant", system: "system" };
 
 async function log(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;

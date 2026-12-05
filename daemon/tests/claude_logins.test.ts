@@ -192,7 +192,7 @@ describe("signing a login in", () => {
   test("a login the config names but whose folder is gone shows as signed out, gets no calls, and signs back in to the same folder", async () => {
     const w = await world(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "work"\nweekly_limit = 0.5\n`);
     signedIn(w, "other", "other@example.com");
-    expect(logins(w).find((login) => login.name === "work")).toMatchObject({ standing: "signed_out", login_command: "shore provider claude_agent auth work --login" });
+    expect(logins(w).find((login) => login.name === "work")).toMatchObject({ standing: "signed_out", login_command: "shore provider auth login claude_agent work" });
     expect(order()).toEqual(["other@example.com"]);
     expect(existsSync(join(w.root, "work"))).toBe(false);
 
@@ -208,7 +208,7 @@ describe("signing a login in", () => {
     const w = await world(`${CONFIG}pin = "work"\n\n[[providers.claude_agent.keys]]\nname = "work"\n`);
     signedIn(w, "other", "other@example.com");
     expect(order()).toEqual([]);
-    const refusal = 'claude_agent uses only the Claude login "work", but not signed in yet. Sign it in with `shore provider claude_agent auth work --login`, or go back to choosing with `shore provider claude_agent use --auto`';
+    const refusal = 'claude_agent uses only the Claude login "work", but not signed in yet. Sign it in with `shore provider auth login claude_agent work`, or go back to choosing with `shore provider auth use claude_agent --auto`';
     expect(noClaudeLoginReason()).toBe(refusal);
     expect(providerDetail(w.ctx, { provider: "claude_agent" }).selection_detail).toBe(refusal);
   });
@@ -231,8 +231,8 @@ describe("signing a login in", () => {
     mkdirSync(join(w.root, "fresh"));
     writeFileSync(join(w.root, "flat"), "not a login");
     const add = async (credential: string) => await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent", credential, add: true }));
-    expect(await add("a")).toThrow('claude_agent already has a login named "a@example.com" (a@example.com); pick another name, or sign that one in again with `shore provider claude_agent auth a@example.com --login`');
-    expect(await add("fresh")).toThrow('claude_agent already has a login named "fresh"; pick another name, or sign that one in again with `shore provider claude_agent auth fresh --login`');
+    expect(await add("a")).toThrow('claude_agent already has a login named "a@example.com" (a@example.com); pick another name, or sign that one in again with `shore provider auth login claude_agent a@example.com`');
+    expect(await add("fresh")).toThrow('claude_agent already has a login named "fresh"; pick another name, or sign that one in again with `shore provider auth login claude_agent fresh`');
     expect(await add("flat")).toThrow(`${join(w.root, "flat")} is already there, so a new login can't use that name`);
     expect(w.started).toEqual([]);
   });
@@ -240,8 +240,8 @@ describe("signing a login in", () => {
   test("signing in an existing login needs its name, and one there isn't is refused saying how to add it", async () => {
     const w = await world();
     signedIn(w, "a", "a@example.com");
-    expect(await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent" }))).toThrow("name the login to sign in, or add a new one with `shore provider claude_agent auth --add NAME`");
-    expect(await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent", credential: "nobody" }))).toThrow('claude_agent has no login named "nobody"; add it with `shore provider claude_agent auth --add nobody`');
+    expect(await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent" }))).toThrow("name the login to sign in, or add a new one with `shore provider auth add claude_agent`");
+    expect(await outcomeOf(startSignIn(w.ctx, { provider: "claude_agent", credential: "nobody" }))).toThrow('claude_agent has no login named "nobody"; add it with `shore provider auth add claude_agent nobody`');
     expect(w.started).toEqual([]);
   });
 
@@ -451,7 +451,7 @@ describe("choosing a login", () => {
     signedIn(w, "a", "a@example.com");
     signedIn(w, "b", "b@example.com");
     expect(await outcomeOf(change({ credential: "a@example.com", secret: "sk-0123456789abcdef" }))).toThrow(
-      'claude_agent signs in with Claude logins, so "a@example.com" has no key to replace; sign it in again with `shore provider claude_agent auth a@example.com --login`',
+      'claude_agent signs in with Claude logins, so "a@example.com" has no key to replace; sign it in again with `shore provider auth login claude_agent a@example.com`',
     );
     expect(await outcomeOf(change({ credential: "a@example.com", warn_on_fallback: true }))).toThrow("a Claude login has no fallback warning; logins move on by room left");
     expect(await outcomeOf(change({ credential: "a@example.com", rename: "a@example.com" }))).toThrow("nothing to change");
@@ -498,7 +498,7 @@ describe("choosing a login", () => {
     const entry = w.session.config.providers.get("claude_agent");
     if (entry === undefined) throw new Error("claude_agent isn't configured");
     updateLogin(w.ctx, { provider: "claude_agent", entry, file: w.configPath }, { provider: "claude_agent", credential: "a@example.com", rename: "zed" });
-    expect(noClaudeLoginReason()).toBe('no Claude login can be used ("b@example.com": disabled; "zed": disabled). Sign one in with `shore provider claude_agent auth --add NAME`');
+    expect(noClaudeLoginReason()).toBe('no Claude login can be used ("b@example.com": disabled; "zed": disabled). Sign one in with `shore provider auth add claude_agent`');
   });
 
   test("logins have no order or keys of their own", async () => {
@@ -681,7 +681,7 @@ describe("removing a login", () => {
 describe("a login provider's status", () => {
   test("a login provider uses whichever login has room, says which, and has no keys or spending of its own", async () => {
     const w = await world("");
-    expect(addProvider(w.ctx, { name: "claude_agent" }).message).toBe("Added provider claude_agent; sign a Claude login in with `shore provider claude_agent auth --add NAME`");
+    expect(addProvider(w.ctx, { name: "claude_agent" }).message).toBe("Added provider claude_agent; sign a Claude login in with `shore provider auth add claude_agent`");
     signedIn(w, "a", "a@example.com");
     const status = providerDetail(w.ctx, { provider: "claude_agent" });
     expect([status.selection, status.credential_kind, status.selection_detail, status.keys]).toEqual(["room", "login", '"a@example.com" is the only Claude login', []]);
@@ -703,6 +703,6 @@ describe("a login provider's status", () => {
 
   test("logins are managed only on the provider that holds their settings", async () => {
     const w = await world(`${CONFIG}\n[providers.work]\nsdk = "claude_agent"\n`);
-    expect(await outcomeOf(Promise.resolve().then(() => startSignIn(w.ctx, { provider: "work", add: true })))).toThrow("Claude logins are managed on claude_agent, which holds their settings; use `shore provider claude_agent auth`");
+    expect(await outcomeOf(Promise.resolve().then(() => startSignIn(w.ctx, { provider: "work", add: true })))).toThrow("Claude logins are managed on claude_agent, which holds their settings; name it instead, as in `shore provider auth add claude_agent`");
   });
 });

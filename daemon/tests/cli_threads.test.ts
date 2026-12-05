@@ -46,24 +46,23 @@ describe("each thread command line sends the daemon exactly this command", () =>
   const cases: [readonly string[], string, unknown][] = [
     [["thread"], "list_threads", {}],
     [["thread", "new", "eval", "--label", "Agent SDK eval", "--model", "claude-agent:opus5", "--compaction"], "create_thread", { name: "eval", label: "Agent SDK eval", model: "claude-agent:opus5", compaction: true }],
-    [["thread", "new", "lighthouse", "--purpose", "The lighthouse story", "--pin", "stories/lighthouse.md", "--pin", "!git log --oneline -5"], "create_thread", { name: "lighthouse", label: null, model: null, compaction: false, purpose: "The lighthouse story", pins: ["stories/lighthouse.md", "!git log --oneline -5"] }],
-    [["thread", "new", "lighthouse", "--file", "stories/lighthouse.md", "--pin", "!date"], "create_thread", { name: "lighthouse", label: null, model: null, compaction: false, pins: ["stories/lighthouse.md", "!date"] }],
-    [["thread", "label", "lighthouse", "The lighthouse"], "thread_label", { name: "lighthouse", label: "The lighthouse" }],
-    [["thread", "label", "lighthouse"], "thread_label", { name: "lighthouse", label: null }],
-    [["thread", "purpose", "lighthouse"], "thread_purpose", { name: "lighthouse", purpose: null }],
-    [["thread", "purpose", "lighthouse", "A story"], "thread_purpose", { name: "lighthouse", purpose: "A story" }],
-    [["thread", "pins", "lighthouse", "stories/lighthouse.md", "!date"], "thread_pins", { name: "lighthouse", pins: ["stories/lighthouse.md", "!date"] }],
-    [["thread", "files", "lighthouse", "stories/lighthouse.md", "!date"], "thread_pins", { name: "lighthouse", pins: ["stories/lighthouse.md", "!date"] }],
-    [["thread", "pins", "garden"], "thread_pins", { name: "garden", pins: [] }],
-    [["thread", "lock", "lighthouse"], "thread_lock", { name: "lighthouse", locked: true }],
-    [["thread", "unlock", "lighthouse"], "thread_lock", { name: "lighthouse", locked: false }],
-    [["thread", "hold", "lighthouse"], "thread_hold", { name: "lighthouse", on_hold: true }],
-    [["thread", "resume", "lighthouse"], "thread_hold", { name: "lighthouse", on_hold: false }],
-    [["thread", "archive", "lighthouse"], "archive_thread", { name: "lighthouse" }],
-    [["thread", "unarchive", "lighthouse"], "unarchive_thread", { name: "lighthouse" }],
-    [["thread", "home", "lighthouse"], "thread_home", { name: "lighthouse" }],
-    [["thread", "compaction", "lighthouse", "on"], "thread_compaction", { name: "lighthouse", compaction: true }],
-    [["thread", "compaction", "lighthouse", "off"], "thread_compaction", { name: "lighthouse", compaction: false }],
+    [["thread", "new", "lighthouse", "--purpose", "The lighthouse story", "--file", "stories/lighthouse.md", "--file", "!git log --oneline -5"], "create_thread", { name: "lighthouse", label: null, model: null, compaction: false, purpose: "The lighthouse story", pins: ["stories/lighthouse.md", "!git log --oneline -5"] }],
+    [["thread", "set", "lighthouse", "--label", "The lighthouse"], "thread_label", { name: "lighthouse", label: "The lighthouse" }],
+    [["thread", "set", "lighthouse", "--no-label"], "thread_label", { name: "lighthouse", label: null }],
+    [["thread", "set", "lighthouse", "--no-purpose"], "thread_purpose", { name: "lighthouse", purpose: null }],
+    [["thread", "set", "lighthouse", "--purpose", "A story"], "thread_purpose", { name: "lighthouse", purpose: "A story" }],
+    [["thread", "set", "lighthouse", "--file", "stories/lighthouse.md", "--file", "!date"], "thread_pins", { name: "lighthouse", pins: ["stories/lighthouse.md", "!date"] }],
+    [["thread", "set", "garden", "--no-files"], "thread_pins", { name: "garden", pins: [] }],
+    [["thread", "set", "lighthouse", "--lock"], "thread_lock", { name: "lighthouse", locked: true }],
+    [["thread", "set", "lighthouse", "--no-lock"], "thread_lock", { name: "lighthouse", locked: false }],
+    [["thread", "set", "lighthouse", "--hold"], "thread_hold", { name: "lighthouse", on_hold: true }],
+    [["thread", "set", "lighthouse", "--no-hold"], "thread_hold", { name: "lighthouse", on_hold: false }],
+    [["thread", "set", "lighthouse", "--no-archive"], "unarchive_thread", { name: "lighthouse" }],
+    [["thread", "set", "lighthouse", "--home"], "thread_home", { name: "lighthouse" }],
+    [["thread", "set", "lighthouse", "--compaction"], "thread_compaction", { name: "lighthouse", compaction: true }],
+    [["thread", "set", "lighthouse", "--no-compaction"], "thread_compaction", { name: "lighthouse", compaction: false }],
+    [["thread", "set", "lighthouse", "--model", "anthropic:opus"], "thread_model", { name: "lighthouse", model: "anthropic:opus" }],
+    [["thread", "set", "lighthouse", "--no-model"], "thread_model", { name: "lighthouse", model: null }],
     [["thread", "move", "lighthouse", "--folder", "Stories", "--before", "tide"], "thread_move", { name: "lighthouse", folder: "Stories", before: "tide" }],
     [["thread", "move", "lighthouse", "--no-folder"], "thread_move", { name: "lighthouse", folder: "", before: null }],
     [["thread", "move", "lighthouse"], "thread_move", { name: "lighthouse", folder: null, before: null }],
@@ -76,8 +75,6 @@ describe("each thread command line sends the daemon exactly this command", () =>
     [["thread", "folder", "move", "Stories"], "thread_folder_move", { name: "Stories", before: null }],
     [["thread", "folder", "sort", "Stories", "manual"], "thread_folder_sort", { name: "Stories", by_activity: false }],
     [["thread", "folder", "sort", "Stories", "activity"], "thread_folder_sort", { name: "Stories", by_activity: true }],
-    [["thread", "model", "lighthouse", "anthropic:opus"], "thread_model", { name: "lighthouse", model: "anthropic:opus" }],
-    [["thread", "model", "lighthouse"], "thread_model", { name: "lighthouse", model: null }],
     [["thread", "fork", "draft"], "fork_thread", { name: "draft", from: null, turns: null }],
     [["thread", "fork", "draft", "--from", "main", "--turns", "3"], "fork_thread", { name: "draft", from: "main", turns: 3 }],
   ];
@@ -105,8 +102,39 @@ describe("each thread command line sends the daemon exactly this command", () =>
     expect(turns.code).toBe(2);
     const both = await daemon.run(["thread", "move", "x", "--folder", "A", "--no-folder"]);
     expect(both.stderr).toStartWith("error: the argument '--folder <FOLDER>' cannot be used with '--no-folder'");
-    const mode = await daemon.run(["thread", "compaction", "x", "sometimes"]);
-    expect(mode.stderr).toContain("[possible values: on, off]");
+    expect(daemon.calls).toEqual([]);
+  });
+});
+
+describe("changing a thread", () => {
+  test("every change given is made, an archived thread is brought back first and archiving comes last", async () => {
+    const daemon = answering(() => LISTING);
+    const ran = await daemon.run(["thread", "set", "old", "--archive", "--home", "--no-hold", "--lock", "--no-compaction", "--model", "m", "--file", "a.md", "--purpose", "P", "--label", "L"]);
+    expect([ran.code, ran.stderr]).toEqual([0, ""]);
+    expect(daemon.calls.map((call) => [call.name, call.body])).toEqual([
+      ["thread_label", { name: "old", label: "L" }],
+      ["thread_purpose", { name: "old", purpose: "P" }],
+      ["thread_pins", { name: "old", pins: ["a.md"] }],
+      ["thread_model", { name: "old", model: "m" }],
+      ["thread_compaction", { name: "old", compaction: false }],
+      ["thread_lock", { name: "old", locked: true }],
+      ["thread_hold", { name: "old", on_hold: false }],
+      ["thread_home", { name: "old" }],
+      ["archive_thread", { name: "old" }],
+    ]);
+    expect(ran.stdout).toBe((await daemon.run(["thread"])).stdout);
+    const back = answering(() => LISTING);
+    await back.run(["thread", "set", "old", "--label", "L", "--no-archive"]);
+    expect(back.calls.map((call) => call.name)).toEqual(["unarchive_thread", "thread_label"]);
+  });
+
+  test("nothing to change, or a change and its opposite, is refused before anything is sent", async () => {
+    const daemon = answering(() => LISTING);
+    expect(await daemon.run(["thread", "set", "main"])).toEqual({ code: 1, stdout: "", stderr: "error: say what to change; `shore thread set --help` lists what can be\n" });
+    for (const [on, off, value] of [["label", "no-label", " <LABEL>"], ["purpose", "no-purpose", " <PURPOSE>"], ["file", "no-files", " <FILE>"], ["model", "no-model", " <MODEL>"], ["lock", "no-lock", ""], ["hold", "no-hold", ""], ["compaction", "no-compaction", ""], ["archive", "no-archive", ""]] as const) {
+      const both = await daemon.run(["thread", "set", "main", `--${on}`, ...(value === "" ? [] : ["x"]), `--${off}`]);
+      expect([on, both.code, both.stderr.split("\n")[0]]).toEqual([on, 2, `error: the argument '--${on}${value}' cannot be used with '--${off}'`]);
+    }
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -134,11 +162,6 @@ describe("thread listings", () => {
 
   test("a thread list carries no legend; the thread commands' help explains each mark", () => {
     expect(threadList(PLAIN, LISTING).split("\n").slice(-2)).toEqual(["  * main  home · compacts at limits", ""]);
-  });
-
-  test("a thread's own model is set from the model command, so thread help leaves it out", async () => {
-    const daemon = answering(() => LISTING);
-    expect((await daemon.run(["thread", "--help"])).stdout).not.toContain("Give a thread its own chat model");
   });
 
   test("a thread list marks each kind of thread in its row", () => {
@@ -181,10 +204,10 @@ describe("thread listings", () => {
     const daemon = answering(() => LISTING);
     const listed = await daemon.run(["thread"]);
     expect(listed.stdout).toStartWith("── threads · ada");
-    const changed = await daemon.run(["thread", "home", "main"]);
+    const changed = await daemon.run(["thread", "set", "main", "--home"]);
     expect(changed.stdout).toBe(listed.stdout);
     expect(JSON.parse((await daemon.run(["thread", "--json"])).stdout)).toEqual(LISTING);
-    expect(JSON.parse((await daemon.run(["thread", "lock", "main", "--json"])).stdout)).toEqual(LISTING);
+    expect(JSON.parse((await daemon.run(["thread", "set", "main", "--lock", "--json"])).stdout)).toEqual(LISTING);
   });
 });
 
@@ -206,7 +229,7 @@ describe("choosing and archiving threads", () => {
     const folder = join(daemon.env["SHORE_DATA_DIR"] ?? "", "active_thread");
     chmodSync(folder, 0o555);
     try {
-      const archived = await daemon.run(["thread", "archive", "lighthouse"]);
+      const archived = await daemon.run(["thread", "set", "lighthouse", "--archive"]);
       expect(archived.code).toBe(0);
       expect(archived.stdout).not.toContain("was your saved thread");
       expect(archived.stderr).toStartWith("error: could not forget thread lighthouse: ");
@@ -218,18 +241,18 @@ describe("choosing and archiving threads", () => {
   test("archiving the saved thread forgets it, and warns when the shell still names it", async () => {
     const daemon = answering(() => LISTING, { hello: (asked) => ({ character: "ada", thread: asked.thread ?? "main" }) });
     save(daemon, "active_thread/ada", "lighthouse");
-    const archived = await daemon.run(["thread", "archive", "lighthouse"]);
+    const archived = await daemon.run(["thread", "set", "lighthouse", "--archive"]);
     expect(archived.stdout).toStartWith("── threads · ada");
     expect([archived.stderr, saved(daemon, "active_thread/ada")]).toEqual(["lighthouse was the thread you talked in; back to the home thread\n", undefined]);
-    const named = await daemon.run(["thread", "archive", "lighthouse"], {}, { SHORE_THREAD: "lighthouse" });
+    const named = await daemon.run(["thread", "set", "lighthouse", "--archive"], {}, { SHORE_THREAD: "lighthouse" });
     expect(named.stderr).toBe("warning: SHORE_THREAD still names lighthouse in this shell; unset it\n");
     save(daemon, "active_thread/ada", "garden");
-    const json = await daemon.run(["thread", "archive", "garden", "--json"]);
+    const json = await daemon.run(["thread", "set", "garden", "--archive", "--json"]);
     expect(JSON.parse(json.stdout)).toEqual(LISTING);
     expect(json.stderr).toBe("garden was the thread you talked in; back to the home thread\n");
     expect(saved(daemon, "active_thread/ada")).toBeUndefined();
     save(daemon, "active_thread/ada", "garden");
-    await daemon.run(["thread", "archive", "other"]);
+    await daemon.run(["thread", "set", "other", "--archive"]);
     expect(saved(daemon, "active_thread/ada")).toBe("garden");
   });
 });

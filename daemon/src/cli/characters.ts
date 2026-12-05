@@ -35,7 +35,6 @@ async function info(invocation: Invocation): Promise<void> {
 }
 
 async function listing(invocation: Invocation): Promise<void> {
-  if (flag(invocation, "info")) return await info(invocation);
   const { terminal } = invocation;
   const { connection, hello } = await connect(invocation);
   const data = await connection.operation("list_characters", {}, terminal);
@@ -109,7 +108,6 @@ export const CHARACTER: CommandSpec = {
   name: "character",
   about: "List, switch, create or delete characters",
   options: [
-    { long: "info", help: "Superseded by `shore character info`", hidden: true },
     { long: "json", help: "Output raw JSON" },
   ],
   commands: [
@@ -122,7 +120,7 @@ export const CHARACTER: CommandSpec = {
       more: "This removes its workspace, config, threads, data and usage history. Add --export to save a copy first.",
       args: [{ ...NAME, completes: "characters" }],
       options: [
-        { long: "export", aliases: ["--archive"], value: "FILE", help: "Export the character to this file before deleting it" },
+        { long: "export", value: "FILE", help: "Export the character to this file before deleting it" },
         { long: "yes", short: "y", help: "Don't ask first" },
         { long: "json", help: "Output raw JSON" },
       ],

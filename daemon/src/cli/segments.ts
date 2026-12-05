@@ -1,8 +1,9 @@
 import type { OperationInput } from "../operations/types.ts";
 import type { CompactionReport, FoundMessage, MessageCopy, SegmentsResult, SegmentSummary } from "../protocol/operations.ts";
+import { required } from "../util/required.ts";
 import { charCount, screenOf, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
-import { flag, list, optional, text, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation } from "./spec.ts";
+import { clearable, cleared, flag, list, optional, switched, text, toggle, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation } from "./spec.ts";
 import { printJson } from "./terminal.ts";
 import { drawnLog, parseTimestamp, plainLog, span, turns } from "./transcript.ts";
 import { empty, padEnd, padStart, section } from "./vocab.ts";
@@ -87,13 +88,34 @@ function indexOf(invocation: Invocation): number {
   return Number(text(invocation, "index"));
 }
 
-function at(action: "show" | "exclude" | "include"): (invocation: Invocation) => OperationInput<"segments"> {
-  return (invocation) => ({ action, index: indexOf(invocation) });
+function segmentChanges(invocation: Invocation): OperationInput<"segments">[] {
+  const index = indexOf(invocation);
+  const changes: OperationInput<"segments">[] = [];
+  const label = cleared(invocation, "label");
+  if (label !== undefined) changes.push({ action: "label", index, value: label });
+  if (flag(invocation, "auto-label")) changes.push({ action: "label", index, auto: true, ...optional("replace", flag(invocation, "replace") || undefined), ...optional("model", text(invocation, "model")) });
+  const segmentNote = cleared(invocation, "note");
+  if (segmentNote !== undefined) changes.push({ action: "note", index, value: segmentNote });
+  const excluded = switched(invocation, "exclude");
+  if (excluded !== undefined) changes.push({ action: excluded ? "exclude" : "include", index });
+  return changes;
 }
 
-function labelArgs(invocation: Invocation): OperationInput<"segments"> {
-  if (!flag(invocation, "auto")) return { action: "label", index: indexOf(invocation), value: text(invocation, "label") ?? null };
-  return { action: "label", index: indexOf(invocation), auto: true, ...optional("replace", flag(invocation, "replace") || undefined), ...optional("model", text(invocation, "model")) };
+async function setSegment(invocation: Invocation): Promise<void> {
+  const changes = segmentChanges(invocation);
+  if (changes.length === 0) throw new Error("say what to change; `shore segments set --help` lists what can be");
+  const { terminal } = invocation;
+  const { connection } = await connect(invocation);
+  const json = flag(invocation, "json");
+  const screen = screenOf(terminal);
+  let data: SegmentsResult | undefined;
+  for (const [at, args] of changes.entries()) {
+    data = await connection.operation("segments", args, terminal);
+    if (!json && at < changes.length - 1 && "skipped" in data && data.skipped) terminal.out(segmentsText(screen, data));
+  }
+  const last = required(data);
+  if (json) printJson(terminal, last);
+  else terminal.out(segmentsText(screen, last));
 }
 
 const INDEX: ArgSpec = { name: "INDEX", help: "The segment's number, as `shore segments` lists it", check: wholeNumber(U32_MAX), completes: "segments" };
@@ -110,13 +132,12 @@ export const COMPACT: CommandSpec = {
 
 export const SEGMENTS: CommandSpec = {
   name: "segments",
-  about: "List compacted segments, or label, note or exclude one",
+  about: "List compacted segments, find messages in them, or change one",
   more: "A segment holds turns that compacting moved out of the model's context. `shore log --segment INDEX` shows one.",
   readsThread: true,
   options: [{ long: "json", inherited: true, help: "Output raw JSON" }],
   run: segments(() => ({ action: "list" })),
   commands: [
-    { name: "show", about: "Show the messages in a segment; `shore log --segment INDEX` does the same", hidden: true, readsThread: true, args: [INDEX], run: segments(at("show")) },
     {
       name: "find",
       about: "Find which thread and segment hold each message",
@@ -125,26 +146,22 @@ export const SEGMENTS: CommandSpec = {
       args: [{ name: "MSG_ID", help: "A message id, such as m_3f9a…", many: true }],
       run: segments((invocation) => ({ action: "find", msg_ids: [...list(invocation, "msg_id")] })),
     },
-    { name: "exclude", about: "Hide a segment from the character's searches", readsThread: true, args: [INDEX], run: segments(at("exclude")) },
-    { name: "include", about: "Let the character's searches find an excluded segment again", readsThread: true, args: [INDEX], run: segments(at("include")) },
     {
-      name: "label",
-      about: "Set or clear a segment's label, or have a model write one",
+      name: "set",
+      about: "Label a segment, note it, or hide it from the character's searches",
+      more: "Give as many changes as you like.",
+      examples: ["shore segments set 3 --label 'The storm'", "shore segments set 3 --auto-label --replace", "shore segments set 4 --note 'keep for later' --exclude"],
       readsThread: true,
-      args: [INDEX, { name: "LABEL", help: "The new label; without it, and without --auto, the label is cleared", optional: true }],
+      args: [INDEX],
       options: [
-        { long: "auto", conflicts: ["label"], help: "Ask a model to label the segment; one that already has a label is left alone" },
-        { long: "replace", requires: "auto", help: "With --auto, write a new label over the one the segment has" },
-        { long: "model", value: "MODEL", requires: "auto", completes: "models", help: "With --auto, the model to ask instead of the chat model" },
+        ...clearable({ long: "label", value: "LABEL", help: "The label `shore segments` shows" }, "Clear the label"),
+        { long: "auto-label", conflicts: ["label", "no-label"], help: "Ask a model to write the label; a segment that already has one is left alone" },
+        { long: "replace", requires: "auto-label", help: "With --auto-label, write a new label over the one the segment has" },
+        { long: "model", value: "MODEL", requires: "auto-label", completes: "models", help: "With --auto-label, the model to ask instead of the chat model" },
+        ...clearable({ long: "note", value: "NOTE", help: "A note shown under the segment" }, "Clear the note"),
+        ...toggle("exclude", "Hide the segment from the character's searches", "Let the character's searches find it again"),
       ],
-      run: segments(labelArgs),
-    },
-    {
-      name: "note",
-      about: "Set or clear a segment's note",
-      readsThread: true,
-      args: [INDEX, { name: "NOTE", help: "The note; without it, the note is cleared", optional: true }],
-      run: segments((invocation) => ({ action: "note", index: indexOf(invocation), value: text(invocation, "note") ?? null })),
+      run: setSegment,
     },
   ],
 };

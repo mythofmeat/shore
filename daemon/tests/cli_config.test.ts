@@ -94,7 +94,7 @@ describe("each config command line sends the daemon exactly this command", () =>
   const cases: readonly (readonly [readonly string[], string, Record<string, unknown>])[] = [
     [["config"], "config", {}],
     [["config", "-a"], "config", {}],
-    [["config", "--check"], "config_check", {}],
+    [["config", "check"], "config_check", {}],
     [["config", "get", "chat.model"], "config", { key: "chat.model" }],
     [["config", "set", "chat.model", "claude-haiku-4-5-20251001"], "config", { key: "chat.model", value: "claude-haiku-4-5-20251001" }],
     [["config", "keys"], "config_schema", {}],
@@ -125,10 +125,10 @@ describe("refused config command lines", () => {
     const daemon = answering(() => view({}));
     for (const [argv, problem] of [
       [["config", "--json", "get", "x"], "the subcommand 'get' cannot be used with '--json'"],
-      [["config", "--path", "keys"], "the subcommand 'keys' cannot be used with '--path'"],
+      [["config", "--path"], "unexpected argument '--path' found"],
+      [["config", "--check"], "unexpected argument '--check' found"],
       [["config", "-a", "get", "x"], "the subcommand 'get' cannot be used with '--all'"],
       [["config", "--toml", "--json"], "the argument '--toml' cannot be used with '--json'"],
-      [["config", "--toml", "--check"], "the argument '--toml' cannot be used with '--check'"],
       [["config", "get", "x", "--toml", "--json"], "the argument '--toml' cannot be used with '--json'"],
       [["config", "set", "a"], "the following required arguments were not provided:\n  <VALUE>"],
       [["config", "keys", "a", "b"], "unexpected argument 'b' found"],
@@ -144,10 +144,8 @@ describe("refused config command lines", () => {
 describe("the config folder", () => {
   test("is the one the daemon reads its config from", async () => {
     const daemon = answering(() => ({ config_dir: "/srv/shore/config" }));
-    expect(await daemon.run(["config", "--path"])).toEqual({ code: 0, stdout: "/srv/shore/config\n", stderr: "" });
-    expect(sent(daemon)).toEqual([["status", {}]]);
-    expect((await daemon.run(["config", "--path", "--check", "--json"])).stdout).toBe("/srv/shore/config\n");
     expect(await daemon.run(["config", "path"])).toEqual({ code: 0, stdout: "/srv/shore/config\n", stderr: "" });
+    expect(sent(daemon)).toEqual([["status", {}]]);
   });
 
   test("a daemon that answers but refuses is an error, not a reason to show the local folder", async () => {
@@ -165,17 +163,17 @@ describe("the config folder", () => {
   test("is the local one when no daemon answers or the daemon doesn't say", async () => {
     const daemon = answering(() => ({}));
     const local = join(daemon.env["SHORE_CONFIG_DIR"] ?? "", "");
-    expect(await daemon.run(["config", "--path"], {}, { SHORE_ADDR: "http://127.0.0.1:1" })).toEqual({ code: 0, stdout: `${local}\n`, stderr: "This CLI isn't signed in to the daemon; this is this machine's config folder\n" });
+    expect(await daemon.run(["config", "path"], {}, { SHORE_ADDR: "http://127.0.0.1:1" })).toEqual({ code: 0, stdout: `${local}\n`, stderr: "This CLI isn't signed in to the daemon; this is this machine's config folder\n" });
     expect(daemon.calls).toEqual([]);
-    expect(await daemon.run(["config", "--path"])).toEqual({ code: 0, stdout: `${local}\n`, stderr: "" });
+    expect(await daemon.run(["config", "path"])).toEqual({ code: 0, stdout: `${local}\n`, stderr: "" });
     const odd = answering(() => ({ config_dir: 7 }));
-    expect((await odd.run(["config", "--path"])).stdout).toBe(`${odd.env["SHORE_CONFIG_DIR"] ?? ""}\n`);
+    expect((await odd.run(["config", "path"])).stdout).toBe(`${odd.env["SHORE_CONFIG_DIR"] ?? ""}\n`);
   });
 
   test("a daemon that refuses to say is an error", async () => {
     const daemon = standIn(() => [{ type: "error", code: "internal", message: "no status" }]);
     running.push(daemon);
-    const ran = await daemon.run(["config", "--path"]);
+    const ran = await daemon.run(["config", "path"]);
     expect([ran.code, ran.stdout, ran.stderr]).toEqual([1, "", "error: no status\n"]);
   });
 });
@@ -470,8 +468,8 @@ describe("config check", () => {
 
   test("the daemon's check is drawn, or printed raw", async () => {
     const daemon = answering(() => checked(0, 2, []));
-    expect(shown((await daemon.run(["config", "--check"])).stdout)).toEqual(["── config check", "config dir /cfg", "data dir /data", "models discovered from 2 providers", "", "no problems found"]);
-    expect(JSON.parse((await daemon.run(["config", "--check", "--json"])).stdout)).toEqual(checked(0, 2, []));
+    expect(shown((await daemon.run(["config", "check"])).stdout)).toEqual(["── config check", "config dir /cfg", "data dir /data", "models discovered from 2 providers", "", "no problems found"]);
+    expect(JSON.parse((await daemon.run(["config", "check", "--json"])).stdout)).toEqual(checked(0, 2, []));
   });
 });
 
@@ -642,8 +640,6 @@ describe("config help", () => {
     const help = (await daemon.run(["config", "--help"])).stdout;
     expect(help).toStartWith("Show or change the configuration\n\nWithout a command, it shows the settings that differ from the defaults.\n\nUsage: shore config [OPTIONS]\n       shore config <COMMAND>\n\nCommands:\n  get     Show one setting, or a whole section\n  set     Change one setting in config.toml and start using it\n");
     expect(help).toContain("      --toml  Print TOML you can paste into config.toml\n  -a, --all   Also show keys left at their defaults\n");
-    expect(help).not.toContain("--path");
-    expect(help).not.toContain("--check");
     const get = (await daemon.run(["config", "get", "--help"])).stdout;
     expect(get).toStartWith("Show one setting, or a whole section\n\nUsage: shore config get [OPTIONS] <KEY>\n");
     expect(get).toEndWith("Examples:\n  shore config get chat.model\n  shore config get compaction\n");

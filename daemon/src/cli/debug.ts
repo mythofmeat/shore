@@ -148,19 +148,36 @@ async function debugSubagent(invocation: Invocation): Promise<void> {
   await runTool(invocation, { tool: `ask_${text(invocation, "name") ?? ""}`, input: { query: list(invocation, "query").join(" ") }, pairs: {} });
 }
 
+async function dormancy(invocation: Invocation): Promise<void> {
+  const { terminal } = invocation;
+  const { connection } = await connect(invocation);
+  const awake = flag(invocation, "off");
+  const data = awake ? await connection.operation("set_active", {}, terminal) : await connection.operation("set_dormant", {}, terminal);
+  terminal.out(`${data.character} is now ${awake ? "awake" : "dormant"}\n`);
+}
+
+export const CONTROL: readonly CommandSpec[] = [
+  {
+    name: "wake",
+    about: "Start a wake in the character's home thread now",
+    more: "A wake is a turn the character takes on its own, without a message from you. Its triggers start wakes; this starts one by hand.",
+    run: plain("wake_now", {}, wakeNowText),
+  },
+  {
+    name: "dormant",
+    about: "Make the character dormant, so nothing wakes it until your next message, or awake again",
+    examples: ["shore dormant", "shore dormant --off"],
+    options: [{ long: "off", help: "Make it awake again, so its triggers can wake it" }],
+    run: dormancy,
+  },
+  { name: "start-triggers", about: "Start the character's triggers and cache keepalive without sending a message", run: plain("session_activate", {}, (_screen, data) => sessionText(data)) },
+];
+
 export const DEBUG: CommandSpec = {
   name: "debug",
-  about: "Start a wake, make the character dormant or awake, or run a tool by hand",
+  about: "Run a tool or ask a subagent by hand, or ping the cache",
   commands: [
-    {
-      name: "wake-now", aliases: ["wake_now"], about: "Start a wake in the character's home thread now",
-      more: "A wake is a turn the character takes on its own, without a message from you. Its triggers start wakes; this starts one by hand.",
-      run: plain("wake_now", {}, wakeNowText),
-    },
-    { name: "set-dormant", aliases: ["set_dormant"], about: "Make the character dormant, so nothing wakes it until your next message", run: plain("set_dormant", {}, (_screen, data) => `${data.character} is now dormant\n`) },
-    { name: "set-awake", aliases: ["set_active"], about: "Make the character awake again, so its triggers can wake it", run: plain("set_active", {}, (_screen, data) => `${data.character} is now awake\n`) },
-    { name: "keepalive-ping", aliases: ["keepalive_ping_now"], about: "Send a cache keepalive ping now and say whether it read the cache", run: plain("keepalive_ping_now", {}, (_screen, data) => pingText(data)) },
-    { name: "start-triggers", aliases: ["session_activate"], about: "Start this character's triggers and cache keepalive without sending a message", run: plain("session_activate", {}, (_screen, data) => sessionText(data)) },
+    { name: "keepalive-ping", about: "Send a cache keepalive ping now and say whether it read the cache", run: plain("keepalive_ping_now", {}, (_screen, data) => pingText(data)) },
     {
       name: "tool",
       about: "Run one tool by hand and print what the model would get back",

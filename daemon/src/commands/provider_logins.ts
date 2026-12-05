@@ -67,7 +67,7 @@ function clock(ctx: LoginContext): number {
 
 export function refuseOtherLoginProvider(provider: string): void {
   const owner = claudeLoginSettings().provider;
-  if (owner !== provider) throw invalidRequest(`Claude logins are managed on ${owner}, which holds their settings; use \`shore provider ${owner} auth\``);
+  if (owner !== provider) throw invalidRequest(`Claude logins are managed on ${owner}, which holds their settings; name it instead, as in \`shore provider auth add ${owner}\``);
 }
 
 export function loginStanding(login: Pick<ClaudeLoginReport, "signed_out" | "state">): CredentialStanding {
@@ -334,9 +334,9 @@ export async function startLoginSignIn(ctx: LoginContext, target: LoginTarget, a
     const replaces = logins.find((login) => login.account.configDir === undefined && !login.signed_out)?.account.name;
     start = () => stagedFlow(credential, (staging) => ({ kind: "add", folder: credential, staging, named: requested !== "", replaces }));
   } else {
-    if (requested === "") throw invalidRequest(`name the login to sign in, or add a new one with \`shore provider ${provider} auth --add NAME\``);
+    if (requested === "") throw invalidRequest(`name the login to sign in, or add a new one with \`shore provider auth add ${provider}\``);
     const login = findLogin(logins, requested);
-    if (login === undefined) throw notFound(`${provider} has no login named ${JSON.stringify(requested)}; add it with \`shore provider ${provider} auth --add ${requested}\``);
+    if (login === undefined) throw notFound(`${provider} has no login named ${JSON.stringify(requested)}; add it with \`shore provider auth add ${provider} ${requested}\``);
     credential = login.account.name;
     const { folder, configDir } = login.account;
     start = login.account.missing === true && folder !== undefined
@@ -364,7 +364,7 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
   const { provider } = target;
   const credential = args.credential.trim();
   const waiting = pendingSignIn<SignInDetail>(provider, credential);
-  if (waiting === undefined) throw notFound(`no sign-in is waiting for "${credential}"; it may have timed out. Start again with \`shore provider ${provider} auth\``);
+  if (waiting === undefined) throw notFound(`no sign-in is waiting for "${credential}"; it may have timed out. Start again with \`shore provider auth login ${provider} ${credential}\`, or \`shore provider auth add ${provider}\` for a new login`);
   const pasted = readPastedCode(args.code);
   if (pasted === undefined) throw invalidRequest("that isn't the whole code; the page shows one long code with a # in the middle. Paste all of it");
   if (pasted.state !== waiting.flow.state) throw invalidRequest("that code is from a different sign-in. Open the link from this sign-in, and paste the code that page shows");

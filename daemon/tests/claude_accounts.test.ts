@@ -219,7 +219,7 @@ test("shore stays on the account in use while it has room, then moves to the usa
   expect(report?.accounts.map((account) => [account.name, account.state, account.in_use])).toEqual([
     ["busy@example.com", "limited", false], ["gone", "out", false], ["later@example.com", "ok", false], ["soon@example.com", "ok", true],
   ]);
-  expect(report?.accounts.find((account) => account.name === "gone")?.login_command).toBe("shore provider claude_agent auth gone --login");
+  expect(report?.accounts.find((account) => account.name === "gone")?.login_command).toBe("shore provider auth login claude_agent gone");
 
   await writeFile(join(claudeAccountsRoot(home), "x1", ".claude.json"), "{");
   await signIn(home, "new", "fresh");
