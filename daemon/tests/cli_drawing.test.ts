@@ -320,6 +320,15 @@ describe("reply pieces", () => {
     expect(noted()).toEndWith("opus · in 1.2K · out 34 · cache read 1.0K · 0ms, first token 0ms\nwarning: the reply reached max_output_tokens and stops mid-sentence\n");
   });
 
+  test("a round that ends mid-line closes the line, so the next round's tool is set off by one blank line", () => {
+    const { reply, shown, noted } = writer();
+    reply.chunk({ text: "Looking", content_type: "text" });
+    reply.streamEnd({ ...ended, finish_reason: "tool_use", metadata: { ...ended.metadata, tokens: { input: 1, output: 2, cache_read: 1, cache_write: 1 } } });
+    reply.toolCall({ tool_name: "read", input: {} }, "warn");
+    expect(shown()).toBe("Looking\n\n │ → read\n");
+    expect(noted()).toBe("opus · in 1 · out 2 · cache read 1 · cache write 1 · 0ms, first token 0ms\n");
+  });
+
   test("reasoning is shown a line at a time as each line settles", () => {
     const { reply, shown } = writer();
     reply.chunk({ text: "one\ntw", content_type: "thinking" });

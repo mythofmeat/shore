@@ -140,6 +140,7 @@ describe("the segments listing", () => {
   });
 
   test("an excluded segment says so, and a note goes under it", () => {
+    expect(segmentRow(segment(2, { last_message_at: "2026-11-01T09:00:00Z" }))).toBe("  2  2 turns\n");
     expect(segmentRow(segment(12345, { excluded: true, label: "the storm", note: "keep for later" }))).toBe("  12345  the storm  2 turns · excluded from search\n         keep for later\n");
   });
 

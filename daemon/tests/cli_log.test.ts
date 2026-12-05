@@ -421,6 +421,12 @@ describe("following the log", () => {
     expect(await followedWith(["--role", "system"])).toBe("system [10:00]:\nQuiet hours.\n\n--- earlier messages are now segment 4 · new context starts here ---\n\n");
   });
 
+  test("a reply's rounds run on, and only its last round is followed by a blank line", async () => {
+    const chunk = (text: string): Record<string, unknown> => ({ type: "stream_chunk", content_type: "text", text });
+    const shown = await followedWith([], [{ type: "stream_start" }, chunk("Looking."), ended(false), chunk("Found it."), ended(true), said("user", "Thanks."), { type: "shutdown" }]);
+    expect(shown).toMatch(/^ada \[\d\d:\d\d\]:\nLooking\.\nFound it\.\n\nyou \[10:00\]:\nThanks\.\n/);
+  });
+
   test("a reply whose end doesn't say it is the last is the last, so the message that follows is shown", async () => {
     const shown = await followedWith([], [{ type: "stream_start" }, { ...ended(true), is_final: undefined }, said("assistant", "Shown after all."), { type: "shutdown" }]);
     expect(shown).toContain("ada [10:00]:\nShown after all.\n");

@@ -390,6 +390,13 @@ describe("changing the model", () => {
     expect([favorite(true, false), favorite(false, true), favorite(false, false)]).toEqual(["anthropic:claude-opus-4 is already a favorite\n", "Unfavorited anthropic:claude-opus-4\n", "anthropic:claude-opus-4 wasn't a favorite\n"]);
   });
 
+  test("switching, describing and favoriting print the daemon's answer as JSON when asked", async () => {
+    const daemon = answering((call) => ANSWERS[call.name]);
+    for (const [argv, operation] of [[["model", "use", "opus", "--json"], "switch_model"], [["model", "info", "opus", "--json"], "model_info"], [["model", "fav", "opus", "--json"], "favorite_model"]] as const) {
+      expect(JSON.parse((await daemon.run(argv)).stdout)).toEqual(ANSWERS[operation]);
+    }
+  });
+
   test("resetting says what the model is now, or each role's own default", async () => {
     const daemon = answering((call) => ANSWERS[call.name]);
     expect((await daemon.run(["model", "--reset"])).stdout).toBe("The chat model is back to anthropic:opus\n");

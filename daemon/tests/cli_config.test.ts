@@ -7,7 +7,7 @@ import { configCheck, configReloaded, configSchema, configToml, configView, text
 import type { Screen } from "../src/cli/drawing.ts";
 import { tomlDocument, tomlFrom, tomlKey, tomlNumber, tomlString, tomlValue, type TomlTable } from "../src/cli/toml_text.ts";
 import type { ConfigCheckResult, ConfigResult, ConfigSchemaEntry, ConfigSetResult, TextEntry, ToolAccessResult } from "../src/protocol/operations.ts";
-import { captured } from "./support/cli.ts";
+import { captured, cliHome, shore, signInFile } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 
 const running: StandIn[] = [];
@@ -148,6 +148,18 @@ describe("the config folder", () => {
     expect(sent(daemon)).toEqual([["status", {}]]);
     expect((await daemon.run(["config", "--path", "--check", "--json"])).stdout).toBe("/srv/shore/config\n");
     expect(await daemon.run(["config", "path"])).toEqual({ code: 0, stdout: "/srv/shore/config\n", stderr: "" });
+  });
+
+  test("a daemon that answers but refuses is an error, not a reason to show the local folder", async () => {
+    const refusing = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ code: "forbidden", message: "Not from here" }, { status: 403 }) });
+    try {
+      const origin = `http://127.0.0.1:${String(refusing.port)}`;
+      const env = { ...cliHome(), SHORE_ADDR: origin };
+      signInFile(env, origin, "tok");
+      expect(await shore(["config", "path"], env)).toEqual({ code: 1, stdout: "", stderr: "error: not from here\n" });
+    } finally {
+      await refusing.stop(true);
+    }
   });
 
   test("is the local one when no daemon answers or the daemon doesn't say", async () => {

@@ -5,6 +5,7 @@ import { candidates, daemonLookup, type Lookup } from "../src/cli/completion.ts"
 import type { Screen } from "../src/cli/drawing.ts";
 import { parse } from "../src/cli/parse.ts";
 import { credentialTested, loginWindows, providerChanged, providerDetail, providerList, providerModels, providerPresets, providerRefreshed, providerRemoved, providersRefreshed } from "../src/cli/providers.ts";
+import { tinted } from "../src/cli/vocab.ts";
 import type { CredentialStatus, CredentialWindow, ProviderStatus } from "../src/protocol/operations.ts";
 import { captured } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
@@ -591,10 +592,12 @@ describe("provider output", () => {
       "2 hidden · --all to include",
     ]);
     expect(shown(providerModels(PLAIN, MODELS as never))).toEqual(["── models · openrouter", "(nothing discovered yet)"]);
+    expect(shown(providerModels(PLAIN, { ...MODELS, discovered: [model("a", null), model("b", "")] } as never))).toEqual(["── models · openrouter", "MODEL ID", "a", "b"]);
   });
 
   test("a refresh says how many models it found, and refreshing them all says which failed or were skipped", () => {
     expect(providerRefreshed(REFRESHED)).toBe("Refreshed openrouter: 3 models\n");
+    expect([1, 2].map((model_count) => providerRefreshed({ ...REFRESHED, model_count }))).toEqual(["Refreshed openrouter: 1 model\n", "Refreshed openrouter: 2 models\n"]);
     const all = {
       results: [{ ...REFRESHED, ok: true as const }, { provider: "gone", ok: false as const, error: "401" }],
       skipped: [{ provider: "local", reason: "discovery disabled" as const }],
@@ -606,6 +609,9 @@ describe("provider output", () => {
       "  · local       skipped: discovery disabled",
       "",
     ].join("\n"));
+    const toned = providersRefreshed(COLOURED, all);
+    expect(toned).toContain(tinted(COLOURED, "bad", "401"));
+    expect(toned).not.toContain(tinted(COLOURED, "bad", "3 models"));
     expect(providersRefreshed(PLAIN, { results: [], skipped: [] })).toBe(`── refreshed providers ${"─".repeat(57)}\n  (no provider finds its own models)\n`);
   });
 

@@ -128,7 +128,7 @@ describe("devices", () => {
     const refused = await shore(["--addr", daemon.origin, "devices"], other);
     expect(refused.code).toBe(1);
     expect(refused.stderr).toBe(`error: this credential isn’t signed in to this daemon; run \`shore sign-in ${daemon.origin}\`\n`);
-    expect(await shore(["devices", "sign-out", "nobody"], daemon.env)).toEqual({ code: 1, stdout: "", stderr: "error: No device has that id\n" });
+    expect(await shore(["devices", "sign-out", "nobody"], daemon.env)).toEqual({ code: 1, stdout: "", stderr: "error: no device has that id\n" });
   });
 
   test("a sign-in link names the address a browser opens", async () => {

@@ -170,6 +170,8 @@ Options:
     expect(say).not.toContain("SHORE_CHARACTER");
     const parent: CommandSpec = { ...withHidden, name: "top", commands: [{ name: "only", about: "Only", commands: [{ name: "shown", about: "Shown" }, { name: "ghost", about: "Unseen", hidden: true }] }] };
     expect(renderHelp(at(parent, "only"), {})).toBe("Only\n\nUsage: top only <COMMAND>\n\nCommands:\n  shown  Shown\n\nOptions:\n  -h, --help  Print help\n");
+    const named: CommandSpec = { name: "top", about: "Top", commands: [{ name: "named", about: "Named", target: { arg: { name: "NAME", help: "A name" }, command: { name: "one", about: "Show it", commands: [{ name: "seen", about: "Seen" }, { name: "ghost", about: "Unseen", hidden: true }] } } }] };
+    expect(renderHelp(at(named, "named"), {})).toContain("Commands for <NAME>:\n  (none)  Show it\n  seen    Seen\n\n");
   });
 
   test("usage names the options only when there are some besides help, global ones count only at the top, and a group with nothing of its own to do needs a command", () => {

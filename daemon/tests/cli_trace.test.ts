@@ -14,7 +14,7 @@ const PLAIN: Screen = { coloured: false, decorated: false, width: 60 };
 const COLOURED: Screen = { coloured: true, decorated: true, width: 60 };
 const ESC = String.fromCharCode(27);
 const TONES = { muted: 8, heading: 15, active: 14, good: 10, warn: 11, bad: 9, thinking: 13 } as const;
-const USAGE = { input_tokens: 10, output_tokens: 4, cache_read_tokens: 7, cache_write_tokens: 1 };
+const USAGE = { input_tokens: 10, output_tokens: 4, cache_read_tokens: 1, cache_write_tokens: 1 };
 
 afterEach(async () => {
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
@@ -96,7 +96,7 @@ describe("the call log", () => {
     const ran = await daemon.run(["trace", "calls"]);
     expect(under("calls · 1 call", ran.stdout)).toEqual([
       "#7 message anthropic:claude-opus-4",
-      "in 10 · out 4 · cache read 7 · cache write 1 · 1.2s · 1.0 KB · failed: overloaded",
+      "in 10 · out 4 · cache read 1 · cache write 1 · 1.2s · 1.0 KB · failed: overloaded",
       "`shore trace calls <id>` shows one in full",
     ]);
     expect(sent(daemon)).toEqual([["call_log", { count: 20 }]]);
@@ -106,7 +106,7 @@ describe("the call log", () => {
     expect(shown(callLogText(PLAIN, { enabled: true, entries: [summary(7)] }))).toEqual([
       "── calls · 1 call",
       "#7 message anthropic:claude-opus-4",
-      "in 10 · out 4 · cache read 7 · cache write 1 · 1.2s · 1.0 KB",
+      "in 10 · out 4 · cache read 1 · cache write 1 · 1.2s · 1.0 KB",
       "`shore trace calls <id>` shows one in full",
     ]);
     expect(shown(callLogText(PLAIN, { enabled: true, entries: [summary(7), summary(8)] }))[0]).toBe("── calls · 2 calls");
@@ -139,7 +139,7 @@ describe("one call", () => {
     ].map((event) => JSON.stringify(event)).join("\n");
     expect(shown(callLogText(PLAIN, { enabled: true, call: oneCall("{\"model\":\"opus\",\"stream\":true}", response), diff: null, wire: [] }))).toEqual([
       "── call · c_7",
-      "2026-11-20T09:00:00Z · anthropic:claude-opus-4 · message · in 10 · out 4 · cache read 7 · cache write 1 · 1.2s",
+      "2026-11-20T09:00:00Z · anthropic:claude-opus-4 · message · in 10 · out 4 · cache read 1 · cache write 1 · 1.2s",
       "request:",
       "{",
       "\"model\": \"opus\",",
@@ -294,7 +294,7 @@ describe("the wake transcript", () => {
     const ran = await daemon.run(["trace", "wakes", "-n", "3"]);
     expect(under("wake transcript · ada", ran.stdout)).toEqual([
       "dawn wake#2 anthropic:fixture",
-      "end_turn · in 10 · out 4 · cache read 7 · cache write 1",
+      "end_turn · in 10 · out 4 · cache read 1 · cache write 1",
       "reasoning: Check the lamp.",
       "text: The lamp is lit.",
     ]);
@@ -311,7 +311,7 @@ describe("the wake transcript", () => {
     expect(lines(transcriptText(PLAIN, { entries: [entry, round({ ts: "2026-11-21T09:00:00Z" })] })).slice(0, 9)).toEqual([
       "── wake transcript · ?",
       `${new Date("2026-11-20T09:00:00Z").getHours() < 10 ? "0" : ""}${String(new Date("2026-11-20T09:00:00Z").getHours())}:00 wake#2 anthropic:fixture`,
-      "end_turn · in 10 · out 4 · cache read 7 · cache write 1",
+      "end_turn · in 10 · out 4 · cache read 1 · cache write 1",
       "reasoning:",
       "tool read: {\"path\":\"a.md\"}",
       "→ line one line two",

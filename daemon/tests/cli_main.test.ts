@@ -50,7 +50,7 @@ describe("running a command line", () => {
   });
 
   test("a global option may come after the command", async () => {
-    const after = await shore(["completions", "fish", "--addr", "x"], {});
+    const after = await shore(["completions", "fish", "--addr", "x", "-c", "ada", "--thread", "side"], {});
     expect(after).toMatchObject({ code: 0, stderr: "" });
     expect(after.stdout).toBe((await shore(["--addr", "x", "completions", "fish"], {})).stdout);
   });
