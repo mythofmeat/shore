@@ -84,6 +84,7 @@ RUN ln -sf /usr/local/bin/bun /usr/local/bin/bunx \
 ###################
 
 COPY --from=daemon-builder /build/daemon/dist/shore /build/daemon/dist/shore-claude /opt/shore/
+COPY daemon/scripts/healthcheck.sh /opt/shore/healthcheck
 RUN ln -s /opt/shore/shore /usr/local/bin/shore
 COPY daemon/src/tools/patch/LICENSE /usr/local/share/licenses/shore/codex-apply-patch.LICENSE
 COPY daemon/src/tools/patch/NOTICE /usr/local/share/licenses/shore/codex-apply-patch.NOTICE
@@ -118,6 +119,7 @@ ENV SHORE_CACHE_DIR=/cache
 ENV SHORE_WORKSPACE_DIR=/workspace
 
 EXPOSE 7340
+HEALTHCHECK --interval=30s --timeout=15s --start-period=5m --retries=3 CMD ["/opt/shore/healthcheck"]
 
 ENTRYPOINT ["/usr/bin/tini", "-s", "--", \
     "setpriv", "--reuid=shore", "--regid=shore", "--init-groups", \

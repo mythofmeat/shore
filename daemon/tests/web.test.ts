@@ -734,6 +734,18 @@ test("signed-in pages can load a sent picture without an Origin header, and nobo
 });
 
 describe("what the page itself is served", () => {
+  test("the health check answers anyone with no content once the daemon is ready, and only to GET and HEAD", async () => {
+    const f = await fixture();
+    const health = async (method: string) => {
+      const response = await fetch(`${f.web.origin}/api/health`, { method });
+      return [response.status, await response.text()];
+    };
+    expect((await health("GET"))[0]).toBe(503);
+    f.web.activate();
+    expect([await health("GET"), await health("HEAD")]).toEqual([[204, ""], [204, ""]]);
+    expect((await health("POST"))[0]).not.toBe(204);
+  });
+
   test("the page and its assets come with their type, assets are cached for good, the page is not, and a HEAD has no body", async () => {
     const f = await fixture(); f.web.activate();
     const page = await fetch(`${f.web.origin}/workspace/ada/story`);
