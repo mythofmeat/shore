@@ -96,7 +96,6 @@ function SystemGroup({ label, icon, open, count, unread, toggle, drop, children 
   const takes = drop === undefined ? {} : {
     onDragOver: (event: DragEvent<HTMLDivElement>) => {
       if (!event.dataTransfer.types.includes(THREAD_DRAG_TYPE)) return;
-      event.preventDefault();
       event.dataTransfer.dropEffect = "move";
       setTarget(true);
     },
