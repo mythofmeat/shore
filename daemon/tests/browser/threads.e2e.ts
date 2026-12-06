@@ -3,6 +3,7 @@ import { expect, test } from "./fixtures.ts";
 import { createCharacter, createThread, send, signIn, watchPage } from "./helpers.ts";
 
 interface Spacing { lineHeight: string; paddingTop: string; paddingBottom: string; borderTopWidth: string; borderBottomWidth: string }
+interface Coloured { ownerDocument: { defaultView: { getComputedStyle: (node: Coloured) => { color: string } } | null } }
 interface TextBox { rows: number; offsetHeight: number; ownerDocument: { defaultView: { getComputedStyle: (box: TextBox) => Spacing } | null } }
 
 async function expectTextBoxesAsTallAsTheirRows(page: Page, where: string): Promise<void> {
@@ -166,6 +167,8 @@ test("another character's unread replies and threads marked for later count on i
   const kestrel = page.locator(".character-row", { has: page.getByText("kestrel", { exact: true }) });
   await expect(kestrel.locator(".sidebar-unread [aria-hidden]")).toHaveText("1");
   await expect(kestrel.locator(".sidebar-later-count > span[aria-hidden]")).toHaveText("1");
+  const quiet = await page.locator(".sidebar-threads .sidebar-time").first().evaluate((node: Coloured) => node.ownerDocument.defaultView?.getComputedStyle(node).color);
+  await expect(kestrel.locator(".sidebar-later-count"), "the later mark is as quiet as a row's time, not orange like an unread count").toHaveCSS("color", quiet ?? "");
   await expect(page).toHaveTitle("(1) main · wren");
   await expectCharacterRowLaidOut(kestrel, "default text");
 

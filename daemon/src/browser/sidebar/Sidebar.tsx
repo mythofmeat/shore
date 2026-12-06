@@ -15,7 +15,7 @@ import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { pinnedAmong, sidebarCharacters } from "./characters.ts";
 import { FolderRow } from "./FolderRow.tsx";
 import { PresenceStore, StatusPicker } from "./StatusPicker.tsx";
-import { ARCHIVED_GROUP, heldApart, heldGroup, laterIn, shownUnread, threadSections, threadsByCharacter, totalUnread, type CharacterThreadsView } from "./order.ts";
+import { ARCHIVED_GROUP, heldApart, heldGroup, laterIn, shownUnread, staysInView, threadSections, threadsByCharacter, totalUnread, unreadIn, type CharacterThreadsView } from "./order.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
 import { useRowMenu } from "./row_menu.ts";
 import { LaterCount, THREAD_DRAG_TYPE, ThreadRow, UnreadBadge, type ThreadNeighbours } from "./ThreadRow.tsx";
@@ -48,6 +48,8 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
   const looseByActivity = !state.manualOrder;
   const unreadOf = (thread: ThreadView) => shownUnread(thread, state.thread, focused);
   const replyingIn = (thread: ThreadView) => thread.id !== state.thread && conversation.activeIn({ character: state.character, thread: thread.id });
+  const kept = (group: readonly ThreadView[]) => group.filter((thread) => staysInView(thread, state.thread));
+  const hidden = (group: readonly ThreadView[]) => group.filter((thread) => !staysInView(thread, state.thread));
   const row = (thread: ThreadView, ids: readonly string[], byActivity: boolean, folder?: string) => <ThreadRow key={thread.id} thread={thread} label={threadLabel(thread)} current={thread.id === shownThread} unread={unreadOf(thread)} drafted={thread.id !== shownThread && unsent.has(JSON.stringify([state.character, thread.id]))} replying={replyingIn(thread)}
     opening={state.opening?.thread === thread.id && thread.id !== state.thread} ready={ready} select={() => select(thread.id)} neighbours={neighboursIn(ids, thread.id, byActivity)}
     drop={(id, after) => { void moveThreadTo(id, { folder: folder ?? "", ...(heldAlike(id, thread) ? placeRelative(ids, thread.id, id, after) : {}) }); }} />;
@@ -55,14 +57,13 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
   const section = (threads: readonly ThreadView[], byActivity: boolean, folder?: string, shut = false) => {
     const { active, held } = heldApart(threads);
     const rows = (group: readonly ThreadView[], shown: readonly ThreadView[]) => shown.map((thread) => row(thread, group.map((each) => each.id), byActivity, folder));
-    const current = (group: readonly ThreadView[]) => group.filter((thread) => thread.id === state.thread);
-    if (shut) return <>{rows(active, current(active))}{rows(held, current(held))}</>;
+    if (shut) return <>{rows(active, kept(active))}{rows(held, kept(held))}</>;
     const key = heldGroup(folder);
     return <>
       {rows(active, active)}
-      {held.length === 0 ? null : <SystemGroup label="On hold" icon="pause" open={collapsed.has(key)} count={held.length} unread={held.reduce((total, thread) => total + unreadOf(thread), 0)}
+      {held.length === 0 ? null : <SystemGroup label="On hold" icon="pause" open={collapsed.has(key)} count={held.length} unread={unreadIn(hidden(held), state.thread, focused)}
         toggle={() => collapsedFolders.toggle(character, key)} drop={(id) => { void moveThreadTo(id, { folder: folder ?? "" }); }}>
-        {rows(held, collapsed.has(key) ? held : current(held))}
+        {rows(held, collapsed.has(key) ? held : kept(held))}
       </SystemGroup>}
     </>;
   };
@@ -74,7 +75,7 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
     {sections.folders.map((folder, index) => {
       const shut = collapsed.has(folder.name);
       return <div key={folder.name} className="thread-folder" role="group" aria-label={`Folder ${folder.name}`}>
-        <FolderRow character={character} folder={folder} collapsed={shut} ready={ready} unread={folder.threads.reduce((total, thread) => total + unreadOf(thread), 0)} later={laterIn(folder.threads)} replying={folder.threads.some(replyingIn)}
+        <FolderRow character={character} folder={folder} collapsed={shut} ready={ready} unread={unreadIn(hidden(folder.threads), state.thread, focused)} replying={hidden(folder.threads).some(replyingIn)}
           neighbours={{ up: sections.folders[index - 1]?.name, down: sections.folders[index + 2]?.name, atEnd: index === sections.folders.length - 1 }}
           drop={(id) => { void moveThreadTo(id, { folder: folder.name }); }}
           dropFolder={(name, after) => { void moveFolderTo(name, placeRelative(sections.folders.map((each) => each.name), folder.name, name, after).before); }} />

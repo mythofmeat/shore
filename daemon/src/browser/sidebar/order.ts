@@ -30,6 +30,10 @@ export function totalUnread(threads: readonly ThreadView[]): number {
   return threads.reduce((total, thread) => total + (thread.unread ?? 0), 0);
 }
 
+export function staysInView(thread: ThreadView, open: string | null): boolean {
+  return thread.id === open || thread.later !== undefined;
+}
+
 export function laterIn(threads: readonly ThreadView[]): number {
   return threads.filter((thread) => thread.later !== undefined).length;
 }
@@ -90,13 +94,14 @@ export function sortThreads(threads: readonly ThreadView[], folders: readonly Th
 
 export function threadsOnScreen(threads: readonly ThreadView[], folders: readonly ThreadFolderView[], collapsed: ReadonlySet<string>, current: string | null): ThreadView[] {
   const sections = threadSections(threads, folders);
-  const opened = (key: string, group: readonly ThreadView[]) => collapsed.has(key) ? group : group.filter((thread) => thread.id === current);
+  const kept = (group: readonly ThreadView[]) => group.filter((thread) => staysInView(thread, current));
   const section = (group: readonly ThreadView[], folder?: string) => {
     const { active, held } = heldApart(group);
-    return [...active, ...opened(heldGroup(folder), held)];
+    return [...active, ...(collapsed.has(heldGroup(folder)) ? held : kept(held))];
   };
-  const folderThreads = (folder: FolderSection) => collapsed.has(folder.name) ? folder.threads.filter((thread) => thread.id === current) : section(folder.threads, folder.name);
-  return [...sections.pinned, ...section(sections.loose), ...sections.folders.flatMap(folderThreads), ...sections.wakes, ...opened(ARCHIVED_GROUP, sections.archived)];
+  const folderThreads = (folder: FolderSection) => collapsed.has(folder.name) ? heldLast(kept(folder.threads)) : section(folder.threads, folder.name);
+  const archived = collapsed.has(ARCHIVED_GROUP) ? sections.archived : sections.archived.filter((thread) => thread.id === current);
+  return [...sections.pinned, ...section(sections.loose), ...sections.folders.flatMap(folderThreads), ...sections.wakes, ...archived];
 }
 
 export function moveInThreads(threads: readonly ThreadView[], folders: readonly ThreadFolderView[], id: string, move: { folder?: string; before?: string }): ThreadView[] {

@@ -57,6 +57,9 @@ describe("the sidebar's thread order", () => {
     expect(ids(threadsOnScreen(held, folders, new Set([heldGroup(undefined)]), null))).toEqual(["main", "busy", "orphan", "old", "pinned", "stalled", "unplaced", "placed1", "placed2", "story"]);
     expect(ids(threadsOnScreen(held, folders, new Set(["work", heldGroup("work")]), "paused")), "a shut folder hides its On hold group, open or not, but the open thread").toEqual(["main", "busy", "orphan", "old", "pinned", "paused", "story"]);
     expect(new Set([heldGroup(undefined), heldGroup("work"), heldGroup("fiction"), ARCHIVED_GROUP, "work"]).size, "every group keeps its own open or shut").toBe(5);
+    const marked = held.map((each) => ["placed2", "resting", "stalled"].includes(each.id) ? { ...each, later: "2026-11-27T10:00:00Z" } : each);
+    expect(ids(threadsOnScreen(marked, folders, new Set(), null)), "a thread marked for later stays in reach under a shut On hold group").toEqual(["main", "busy", "orphan", "old", "pinned", "stalled", "unplaced", "placed1", "placed2", "resting", "story"]);
+    expect(ids(threadsOnScreen(marked, folders, new Set(["work"]), "paused")), "and under a shut folder, in the order the sidebar draws them").toEqual(["main", "busy", "orphan", "old", "pinned", "stalled", "placed2", "resting", "paused", "story"]);
   });
 
   test("the wakes thread leaves its section for a place of its own after the folders and before the archived threads, shown whatever is shut", () => {

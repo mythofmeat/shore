@@ -333,15 +333,15 @@ button.sidebar-search:hover {
 
 .sidebar-later {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 2px;
-  color: var(--accent);
+  color: var(--text-3);
 }
 
 .sidebar-later-count {
   font-size: calc(11px * var(--font-scale));
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
 }
 
 .sidebar-icon {
