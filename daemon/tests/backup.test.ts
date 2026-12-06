@@ -360,6 +360,25 @@ describe("a workspace whose tools run as the character's user", () => {
     expect(error).toBe(full);
   });
 
+  test("stops the backup and its reader with the failure to write a file it read, while the reader still has file names to take", async () => {
+    const base = await isolated("isolated-unwritten-early");
+    const archive = await fakeArchive(base.dirs, { "SOUL.md": "You are ada.\n" });
+    const { dirs, over } = await isolated("isolated-unwritten-early-run", `cat ${archive}; exec sleep 60`);
+    const deep = join(dirs.workspace, "ada", ...Array.from({ length: 12 }, () => "d".repeat(200)));
+    await mkdir(deep, { recursive: true });
+    for (let index = 0; index < 500; index += 1) await writeFile(join(deep, `f${String(index)}`), "");
+    const full = new Error("the backup disk is full");
+    const error = await rejectionOf(backedUp(dirs, over, undefined, (writer) => {
+      const add = writer.add.bind(writer);
+      writer.add = async (entry: TarFile, content: Content) => {
+        if (entry.path !== "workspace/ada/SOUL.md") return await add(entry, content);
+        throw full;
+      };
+    }));
+
+    expect(error).toBe(full);
+  }, 10_000);
+
   test("stops the backup with what tar said when a file in it is gone before it is read", async () => {
     const { dirs, over } = await isolated("isolated-gone");
     await writeFile(join(dirs.workspace, "ada", "gone.md"), "soon gone\n");

@@ -726,9 +726,6 @@ async function copyWorkspaceOut(
       count(["File", "OldFile"].includes(entry.type) ? "file" : entry.type === "Directory" ? "directory" : "other", entry.size);
       return true;
     },
-  }).catch((error: unknown) => {
-    child.kill();
-    throw error;
   });
   await finished(child, unpack, `could not read ${workspace.dir} as ${workspace.tools.user ?? "the character"}`);
 }

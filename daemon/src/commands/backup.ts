@@ -203,6 +203,7 @@ async function addWorkspaceFiles(writer: TarWriter, workspace: CharacterWorkspac
   if (files.length === 0) return;
   const wanted = new Map(files.map((file) => [file.path.slice(prefix.length + 1), file]));
   const child = await workspace.spawn("tar", ["--create", "--file=-", `--directory=${workspace.dir}`, "--no-recursion", "--null", "--files-from=-"], { cwd: workspace.dir });
+  child.stdin.on("error", () => {});
   child.stdin.end([...wanted.keys()].map((path) => `${path}\0`).join(""));
   let failure: unknown;
   const read = async (): Promise<void> => {
