@@ -65,7 +65,7 @@ export async function startClaudeSignIn(runQuery: ClaudeSignInQuery, env: Record
     session = runQuery({
       prompt: silentUntil(held),
       options: {
-        cwd: tmpdir(), env, ...claudeCodeOptions(), abortController,
+        cwd: tmpdir(), env, ...(await claudeCodeOptions()), abortController,
         settingSources: [], strictMcpConfig: true, tools: [], skills: [],
         persistSession: false,
       },

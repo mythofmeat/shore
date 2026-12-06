@@ -132,6 +132,7 @@ test("a check's silent prompt ends as soon as the check is done", async () => {
   let answer: (info: AccountInfo) => void = () => undefined;
   const { run, session } = claudeCode(() => new Promise<AccountInfo>((resolve) => { answer = resolve; }));
   const check = fetchClaudePlanLimits(run, ENV);
+  await turn();
   const settled = nextSettles(session.params[0]?.prompt ?? "");
   await turn();
   expect(settled()).toBeUndefined();
@@ -155,6 +156,7 @@ test("a check waiting on Claude Code never keeps the daemon running", async () =
   const check = fetchClaudePlanLimits(run, ENV);
   expect(timers.length).toBeGreaterThan(0);
   expect(timers.some((timer) => timer.hasRef())).toBe(false);
+  await turn();
   answer({ email: "peggy@example.com" });
   await check;
 });
@@ -163,6 +165,7 @@ test("a check Claude Code hasn't answered within fifteen seconds is abandoned", 
   jest.useFakeTimers();
   const { run, session } = claudeCode(untilAborted);
   const check = outcomeOf(fetchClaudePlanLimits(run, ENV));
+  await turn();
   const signal = session.params[0]?.options?.abortController?.signal;
   jest.advanceTimersByTime(15_000 - 1);
   expect(signal?.aborted).toBe(false);

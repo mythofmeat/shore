@@ -32,7 +32,7 @@ jobs:
       - run: bun run lint:test-env
       - run: bun run mutate --list > /dev/null
       - run: bun run typecheck
-      - run: bun run build:daemon
+      - run: bun run build:shore
 
   unit:
     name: unit ${{ matrix.shard }}/${{ strategy.job-total }}
