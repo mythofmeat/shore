@@ -2,7 +2,7 @@ name: update dependencies
 
 on:
   schedule:
-    - cron: "0 18 * * 0"
+    - cron: "0 18 * * *"
   workflow_dispatch:
 
 permissions:
@@ -28,13 +28,13 @@ jobs:
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.DEPS_PR_TOKEN }}
-          branch: deps/weekly
+          branch: deps/update
           delete-branch: true
           commit-message: "chore(deps): update"
           title: "chore(deps): update"
           body: |
             Bun and every daemon package at their latest versions, majors included.
-            The weekly workflow merges this once every check on it passes, then cuts a patch release. The nightly mutation pass covers it once it is on main.
+            The daily workflow merges this once every check on it passes, then cuts a patch release. The nightly mutation pass covers it once it is on main.
 
   merge:
     needs: update
