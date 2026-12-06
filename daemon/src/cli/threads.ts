@@ -123,14 +123,13 @@ async function listing(invocation: Invocation): Promise<void> {
 
 type Listed = { [N in OperationName]: OperationResult<N> extends ThreadListing ? N : never }[OperationName];
 
-function changing<N extends Listed>(name: N, args: (invocation: Invocation) => OperationInput<N>, after?: (invocation: Invocation, character: string) => void): (invocation: Invocation) => Promise<void> {
+function changing<N extends Listed>(name: N, args: (invocation: Invocation) => OperationInput<N>): (invocation: Invocation) => Promise<void> {
   return async (invocation) => {
     const { terminal } = invocation;
-    const { connection, character } = await connect(invocation);
+    const { connection } = await connect(invocation);
     const data: ThreadListing = await connection.operation(name, args(invocation), terminal);
     if (flag(invocation, "json")) printJson(terminal, data);
     else terminal.out(threadList(screenOf(terminal), data));
-    after?.(invocation, character);
   };
 }
 

@@ -18,7 +18,7 @@ function install(): string {
   return data;
 }
 
-const adopt = (data: string): number => withStorage(data, adoptPromptSnapshots);
+const adopt = (data: string): void => withStorage(data, adoptPromptSnapshots);
 
 test("an older release's prompt snapshots and edit queues, for the home thread and the others, move into their tables once, and other rows stay", async () => {
   const data = install();
@@ -32,7 +32,7 @@ test("an older release's prompt snapshots and edit queues, for the home thread a
   for (const path of kept) legacyRow(data, path, "untouched", "ada");
   legacyRow(data, "bea/active_prompt/SOUL.md", "untouched", "ada");
 
-  expect(adopt(data)).toBe(5);
+  adopt(data);
 
   expect(await loadActivePromptFile(ada, "SOUL.md")).toBe("soul");
   expect(readPromptSnapshotFile(ada, ".snapshot")).toBe("1");
@@ -41,9 +41,11 @@ test("an older release's prompt snapshots and edit queues, for the home thread a
   expect(["ada/active_prompt/SOUL.md", "ada/deferred_edits.jsonl", "ada/threads/side/deferred_edits.jsonl"].map((path) => readLegacyRow(data, path))).toEqual([undefined, undefined, undefined]);
   expect([...kept, "bea/active_prompt/SOUL.md"].map((path) => readLegacyRow(data, path))).toEqual(["untouched", "untouched", "untouched"]);
 
-  expect(adopt(data)).toBe(0);
   legacyRow(data, "ada/threads/other/active_prompt/SOUL.md", "other soul", "ada");
-  expect(adopt(data)).toBe(1);
+  adopt(data);
+  expect([readPromptSnapshotFile(ada, "SOUL.md", "other"), readLegacyRow(data, "ada/threads/other/active_prompt/SOUL.md")]).toEqual(["other soul", undefined]);
+  expect([await pendingDeferredEditPaths(ada), await pendingDeferredEditPaths(ada, "side")]).toEqual([["USER.md"], ["notes/MAP.md"]]);
+  expect([...kept, "bea/active_prompt/SOUL.md"].map((path) => readLegacyRow(data, path))).toEqual(["untouched", "untouched", "untouched"]);
 });
 
 test("an edit queue that can't be read moves none of the snapshots", () => {

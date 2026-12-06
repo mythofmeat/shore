@@ -70,10 +70,9 @@ test("an older release's files that Shore keeps for itself and for each characte
   const snapshots = ["ada/threads/side/active_prompt/later", "ada/threads/side/active_prompt/thread_pins/threads.json"];
   for (const path of snapshots) legacyRow(data, path, "a snapshot", "ada");
 
-  const adopt = (): number => withStorage(data, (db) => adoptDocuments(db, data));
+  const adopt = (): void => withStorage(data, (db) => adoptDocuments(db, data));
 
-  expect(adopt()).toBe(12);
-  expect(adopt()).toBe(0);
+  adopt();
 
   expect(moved.map(([path]) => readDocument(join(data, path)))).toEqual(moved.map(([, content]) => content));
   expect(readDocument(join(data, "matrix", "prefs.json"))).toBe('{"newer":true}');
@@ -85,6 +84,7 @@ test("an older release's files that Shore keeps for itself and for each characte
   expect(snapshots.filter((path) => existsSync(join(data, path)))).toEqual([]);
 
   legacyRow(data, "halt.json", '{"since":"2026-12-05T00:00:00.000Z"}');
-  expect(adopt()).toBe(1);
+  adopt();
   expect([readDocument(join(data, "halt.json")), readLegacyRow(data, "halt.json")]).toEqual(['{"since":"2026-12-04T00:00:00.000Z"}', undefined]);
+  expect(kept.map(([path]) => readLegacyRow(data, path))).toEqual(kept.map(() => "untouched"));
 });

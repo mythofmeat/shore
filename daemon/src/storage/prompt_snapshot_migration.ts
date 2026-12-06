@@ -7,13 +7,12 @@ import { unpack } from "./store.ts";
 const SNAPSHOT_FILE = /^(?:threads\/([^/]+)\/)?active_prompt\/(.+)$/;
 const QUEUE_FILE = /^(?:threads\/([^/]+)\/)?deferred_edits\.jsonl$/;
 
-export function adoptPromptSnapshots(db: Database): number {
-  if (!hasLegacyState(db)) return 0;
-  return db.transaction(() => {
+export function adoptPromptSnapshots(db: Database): void {
+  if (!hasLegacyState(db)) return;
+  db.transaction(() => {
     const rows = db.query(`SELECT path, character, content FROM state_files
       WHERE character <> '' AND substr(path, 1, length(character) + 1) = character || '/' AND (path GLOB '*/active_prompt/*' OR path GLOB '*/deferred_edits.jsonl')`)
       .all() as { path: string; character: string; content: Uint8Array }[];
-    let moved = 0;
     for (const row of rows) {
       const rest = row.path.slice(row.character.length + 1);
       const snapshot = SNAPSHOT_FILE.exec(rest);
@@ -27,8 +26,6 @@ export function adoptPromptSnapshots(db: Database): number {
         }
       } else continue;
       db.query("DELETE FROM state_files WHERE path = ?1").run(row.path);
-      moved += 1;
     }
-    return moved;
   })();
 }

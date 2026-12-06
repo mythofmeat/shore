@@ -7,9 +7,9 @@ import { unpack } from "./store.ts";
 
 const decoded = (part: string | undefined): string => Buffer.from(part ?? "", "base64url").toString();
 
-export function adoptAgentState(db: Database): number {
-  if (!hasLegacyState(db)) return 0;
-  return db.transaction(() => {
+export function adoptAgentState(db: Database): void {
+  if (!hasLegacyState(db)) return;
+  db.transaction(() => {
     const sessions = db.query("SELECT path, character, content FROM state_files WHERE path GLOB 'sdk_sessions/*'").all() as { path: string; character: string; content: Uint8Array }[];
     for (const row of sessions) {
       db.query("INSERT OR IGNORE INTO agent_sessions(session_key, character, record) VALUES (?1, ?2, ?3)").run(decoded(row.path.split("/").at(-1)), row.character, row.content);
@@ -28,6 +28,5 @@ export function adoptAgentState(db: Database): number {
       appendTranscript(db, decoded(character), decoded(sessionId), decoded(subpath), entries);
     }
     db.run("DELETE FROM state_files WHERE path GLOB 'sdk_sessions/*' OR path GLOB 'sdk_retired/*' OR path GLOB 'sdk_transcripts/*'");
-    return sessions.length + transcripts.length;
   })();
 }
