@@ -229,16 +229,17 @@ test("archived threads sit last in a group with the archive icon that starts shu
   expect([view.named("Archived"), view.host.querySelector("hr")], "no archived threads and no wakes thread, no group and no line").toEqual([undefined, null]);
 });
 
-test("a shut folder counts its threads marked for later apart from their unread messages", async () => {
+test("threads marked for later stay in view under a shut folder or a shut On hold group, which count only the unread messages they hide", async () => {
   const marked = "2026-11-27T10:00:00Z";
-  const threads = [HOME, thread("side", { folder: "A", later: marked }), thread("near", { folder: "A", later: marked, unread: 1 }), thread("far", { folder: "A" })];
+  const threads = [HOME, thread("side", { folder: "A", later: marked }), thread("near", { folder: "A", later: marked, unread: 1 }), thread("far", { folder: "A", unread: 2 }),
+    thread("paused", { folder: "A", on_hold: true, later: marked, unread: 8 }), thread("resting", { folder: "A", on_hold: true, unread: 4 })];
   const view = await sidebar({ threads, folders: [{ name: "A" }] });
-  const later = (name: string) => view.named(name)?.querySelector(".sidebar-later-count")?.textContent ?? null;
-  expect(later("A"), "open, each row shows its own mark").toBeNull();
+  expect([view.names(), view.badge("On hold")], "a shut On hold group keeps its marked thread in view").toEqual([["story", "A", "side", "near", "far", "On hold", "paused"], "4"]);
   await click(view.named("A")?.querySelector("button.folder"));
-  expect([later("A"), view.badge("A")]).toEqual(["2(2 marked for later)", "1"]);
+  expect([view.names(), view.badge("A")], "a shut folder keeps its marked threads, on hold or not, in view").toEqual([["story", "A", "side", "near", "paused"], "6"]);
+  expect([view.named("A")?.querySelector(".sidebar-later"), view.named("paused")?.querySelector(".sidebar-later .sr-only")?.textContent], "the rows show their marks, so the folder counts none").toEqual([null, "(marked for later)"]);
   await view.rerender({ threads: threads.map(({ later: _later, ...each }) => each) });
-  expect(later("A"), "nothing marked, nothing counted").toBeNull();
+  expect([view.names(), view.badge("A")], "cleared, they go back in").toEqual([["story", "A"], "15"]);
 });
 
 test("the thread opening is marked busy, unless it is already the one shown", async () => {
@@ -342,7 +343,7 @@ test("a new thread is started from the + on the open character's row once the da
   expect(button(waiting.host, "New thread").disabled).toBe(true);
 });
 
-test("a thread with a reply on the way shows it, unless it is the open thread", async () => {
+test("a thread with a reply on the way shows it, unless it is the open thread, and a shut folder shows one only for a thread it hides", async () => {
   const { conversation } = app.state();
   const quiet = await sidebar({ threads: [HOME, thread("side")] });
   expect(quiet.host.querySelectorAll(".sidebar-replying")).toHaveLength(0);
@@ -352,6 +353,12 @@ test("a thread with a reply on the way shows it, unless it is the open thread", 
   expect(present(view.named("story")?.querySelector(".sidebar-replying")), "the reply is in the open thread").toBe(false);
   await view.rerender({ thread: "side" });
   expect([view.named("story")?.querySelector(".sidebar-replying .sr-only")?.textContent, present(view.named("side")?.querySelector(".sidebar-replying"))]).toEqual(["(replying)", false]);
+  const spinning = () => view.names().filter((name) => present(view.named(name ?? "")?.querySelector(".sidebar-replying")));
+  await view.rerender({ thread: "side", threads: [thread("story", { folder: "A", later: "2026-11-27T10:00:00Z" }), thread("side")], folders: [{ name: "A" }] });
+  await click(view.named("A")?.querySelector("button.folder"));
+  expect([view.names(), spinning()], "the marked thread in view shows its own").toEqual([["side", "A", "story"], ["story"]]);
+  await view.rerender({ thread: "side", threads: [thread("story", { folder: "A" }), thread("side")], folders: [{ name: "A" }] });
+  expect([view.names(), spinning()]).toEqual([["side", "A"], ["A"]]);
 });
 
 test("a thread with an unsent message in this tab shows it, unless it is the open thread, and the mark follows the draft", async () => {
