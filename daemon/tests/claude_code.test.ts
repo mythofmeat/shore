@@ -211,6 +211,16 @@ test("a package without the claude binary in it fails and leaves no half-unpacke
   expect(existsSync(folder) ? await readdir(folder) : []).toEqual([]);
 });
 
+test("a download that isn't an archive at all fails with the archive's own error", async () => {
+  const cache = await emptyCache();
+  const empty = new Uint8Array();
+  served.set(packagePath("linux-x64", "9.0.8"), () => new Response(empty));
+  const pin = { version: "9.0.8", integrity: { "linux-x64": integrityOf(empty) } };
+  expect(await outcomeOf(downloadedClaudeCode(cache, { pin, platform: "linux-x64", registry: REGISTRY }))).toThrow(new ClaudeCodeLaunchFailed(
+    "Claude Code could not be downloaded: ReadError. Set SHORE_CLAUDE_PATH to run a Claude Code you installed yourself.",
+  ));
+});
+
 test("a launch failure is an error of its own kind, named for it, carrying its cause", () => {
   const cause = new Error("spawn ENOENT");
   const failed = new ClaudeCodeLaunchFailed("Claude Code could not start", { cause });

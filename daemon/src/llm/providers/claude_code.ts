@@ -90,7 +90,11 @@ async function fetchClaudeCode(path: string, pin: ClaudeCodePin, platform: strin
   }
   const versions = dirname(dirname(path));
   for (const version of await readdir(versions)) {
-    if (version !== pin.version) await rm(join(versions, version), { recursive: true, force: true });
+    if (version !== pin.version) {
+      await rm(join(versions, version), { recursive: true }).catch((error: unknown) => {
+        shoreLog.log("warn", "Couldn't remove an older Claude Code", { path: join(versions, version), error: describeError(error) });
+      });
+    }
   }
   shoreLog.log("info", "Downloaded Claude Code", { path });
   return path;
