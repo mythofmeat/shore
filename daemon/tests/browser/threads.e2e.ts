@@ -203,45 +203,61 @@ async function rowAction(page: Page, label: string, item: string): Promise<void>
   await page.getByRole("menuitem", { name: item }).click();
 }
 
-test("the open character's + starts a thread from its row, after its name and before its options button, a thread on hold stays above the line, drawn dimmer, and archived threads sit below a line under the folders, unlike a folder, at the largest text and on the narrowest phone", async ({ page }) => {
+test("the open character's + starts a thread from its row, after its name and before its options button, threads on hold wait in an On hold group at the end of their folder or of the loose threads, a step further in and drawn dimmer, and archived threads sit below a line under the folders, unlike a folder, at the largest text and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   const long = "a-character-whose-name-runs-on-past-the-sidebar";
   await signIn(page);
   await createCharacter(page, long);
-  for (const name of ["kept", "paused", "gone"]) await createThread(page, long, name);
+  for (const name of ["kept", "resting", "paused", "gone"]) await createThread(page, long, name);
   await page.getByRole("button", { name: long, exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "New folder…" }).click();
   const newFolder = page.getByRole("dialog", { name: "New folder" });
   await newFolder.getByLabel("Name").fill("Shelf");
   await newFolder.getByRole("button", { name: "Create", exact: true }).click();
   await expect(newFolder).toBeHidden();
-  await rowAction(page, "kept", "Move to folder…");
-  const move = page.getByRole("dialog", { name: "Move “kept”" });
-  await move.getByRole("combobox").selectOption("Shelf");
-  await move.getByRole("button", { name: "Move", exact: true }).click();
-  await expect(move).toBeHidden();
-  await rowAction(page, "paused", "Put on hold");
+  for (const name of ["kept", "resting"]) {
+    await rowAction(page, name, "Move to folder…");
+    const move = page.getByRole("dialog", { name: `Move “${name}”` });
+    await move.getByRole("combobox").selectOption("Shelf");
+    await move.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(move).toBeHidden();
+  }
+  for (const name of ["resting", "paused"]) await rowAction(page, name, "Put on hold");
   await rowAction(page, "gone", "Archive…");
   const archive = page.getByRole("dialog", { name: "Archive “gone”?" });
   await archive.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(archive).toBeHidden();
   const character = page.locator(".character-row", { has: page.getByRole("button", { name: "New thread", exact: true }) });
   const item = character.locator(".sidebar-item");
-  const folder = page.getByRole("group", { name: "Folder Shelf" }).locator(".folder-row .sidebar-item");
-  const held = page.locator(".sidebar-threads > .thread-row", { has: page.getByText("paused", { exact: true }) }).locator(".sidebar-item");
+  const shelf = page.getByRole("group", { name: "Folder Shelf" });
+  const folder = shelf.locator(":scope > .folder-row .sidebar-item");
+  const looseHold = page.locator(".sidebar-threads > [role=group][aria-label='On hold'] > .folder-row .sidebar-item");
+  const shelfHold = shelf.getByRole("group", { name: "On hold" }).locator(":scope > .folder-row .sidebar-item");
+  const kept = shelf.locator(".thread-row", { has: page.getByText("kept", { exact: true }) }).locator(".sidebar-icon");
+  const held = shelf.locator(".thread-row", { has: page.getByText("resting", { exact: true }) }).locator(".sidebar-item");
   const archived = page.getByRole("group", { name: "Archived" }).locator(".folder-row .sidebar-item");
   await expect(archived.locator(".sidebar-time")).toHaveText("1");
+  await expect(looseHold.locator(".sidebar-time"), "the loose threads' On hold group starts shut").toHaveText("1");
+  await expect(page.getByText("paused", { exact: true })).toBeHidden();
+  await shelfHold.click();
+  await expect(held).toBeVisible();
 
   const measure = async (where: string) => {
     await page.mouse.move(0, 0);
-    const [shelf, line, hold, group, icon, count, time] = await Promise.all([edgesOf(folder), edgesOf(page.locator(".sidebar-divider")), edgesOf(held), edgesOf(archived), edgesOf(archived.locator("svg")),
+    const [box, line, hold, group, icon, count, time] = await Promise.all([edgesOf(shelf), edgesOf(page.locator(".sidebar-divider")), edgesOf(looseHold), edgesOf(archived), edgesOf(archived.locator("svg")),
       edgesOf(archived.locator(".sidebar-time")), edgesOf(page.locator(".sidebar-threads > .thread-row .sidebar-time").first())]);
-    expect(hold.bottom, `${where}: the thread on hold stays above the folders, with the loose threads`).toBeLessThanOrEqual(shelf.top);
-    expect(line.top, `${where}: the line sits below the folders`).toBeGreaterThanOrEqual(shelf.bottom);
+    const [paused, inner, step, resting] = await Promise.all([edgesOf(looseHold.locator("svg")), edgesOf(shelfHold), edgesOf(shelfHold.locator("svg")), edgesOf(held.locator(".sidebar-icon"))]);
+    expect(hold.bottom, `${where}: the loose threads' On hold group stays above the folders`).toBeLessThanOrEqual(box.top);
+    expect(Math.abs(paused.left - icon.left), `${where}: and its icon lines up with Archived's`).toBeLessThanOrEqual(1);
+    expect(inner.bottom, `${where}: the folder's On hold group sits inside it, after its threads`).toBeGreaterThan((await edgesOf(kept)).bottom);
+    expect(Math.abs(step.left - (await edgesOf(kept)).left), `${where}: its icon lines up with the folder's threads'`).toBeLessThanOrEqual(1);
+    expect(resting.left - step.left, `${where}: and its threads sit one step further in`).toBeGreaterThanOrEqual(12);
+    expect(line.top, `${where}: the line sits below the folders`).toBeGreaterThanOrEqual(box.bottom);
     expect(line.bottom, `${where}: and above the archived threads`).toBeLessThanOrEqual(group.top);
     expect(Math.abs(line.left - icon.left), `${where}: the line starts where the groups' icons do`).toBeLessThanOrEqual(1);
     expect(Math.abs(count.right - time.right), `${where}: the shut Archived group's count lines up with the threads' times`).toBeLessThanOrEqual(1);
     expect(await weightOf(archived.locator(".sidebar-name")), `${where}: a group's name isn't drawn like a folder's`).not.toBe(await weightOf(folder.locator(".sidebar-name")));
+    expect(await weightOf(shelfHold.locator(".sidebar-name")), `${where}: nor is On hold's`).toBe(await weightOf(archived.locator(".sidebar-name")));
     expect(await colorOf(held.locator(".sidebar-name")), `${where}: the thread on hold is drawn dimmer than the others`).not.toBe(await colorOf(page.locator(".sidebar-threads .thread-row:not(.folder-row) .sidebar-item:not(.held):not(.on) .sidebar-name").first()));
     await character.hover();
     const [around, name, start, more] = await Promise.all([edgesOf(item), edgesOf(item.locator(".sidebar-name")), edgesOf(character.getByRole("button", { name: "New thread", exact: true })), edgesOf(character.locator(".thread-more"))]);

@@ -4,6 +4,15 @@ export interface FolderSection { name: string; byActivity: boolean; threads: Thr
 export interface ThreadSections { pinned: ThreadView[]; loose: ThreadView[]; folders: FolderSection[]; wakes: ThreadView[]; archived: ThreadView[] }
 
 export const ARCHIVED_GROUP = "\u0000archived";
+export const HELD_GROUP = "\u0000held";
+
+export function heldGroup(folder: string | undefined): string {
+  return folder === undefined ? HELD_GROUP : `${HELD_GROUP}\u0000${folder}`;
+}
+
+export function heldApart(threads: readonly ThreadView[]): { active: ThreadView[]; held: ThreadView[] } {
+  return { active: threads.filter((thread) => thread.on_hold !== true), held: threads.filter((thread) => thread.on_hold === true) };
+}
 
 export function readOnlyThread(thread: Pick<ThreadView, "wakes" | "archived"> | undefined): boolean {
   return thread?.wakes === true || thread?.archived !== undefined;
@@ -69,16 +78,25 @@ export function threadSections(threads: readonly ThreadView[], folders: readonly
   };
 }
 
+function heldLast(threads: readonly ThreadView[]): ThreadView[] {
+  const { active, held } = heldApart(threads);
+  return [...active, ...held];
+}
+
 export function sortThreads(threads: readonly ThreadView[], folders: readonly ThreadFolderView[] = []): ThreadView[] {
   const sections = threadSections(threads, folders);
-  return [...sections.pinned, ...sections.loose, ...sections.folders.flatMap((folder) => folder.threads), ...sections.wakes, ...sections.archived];
+  return [...sections.pinned, ...heldLast(sections.loose), ...sections.folders.flatMap((folder) => heldLast(folder.threads)), ...sections.wakes, ...sections.archived];
 }
 
 export function threadsOnScreen(threads: readonly ThreadView[], folders: readonly ThreadFolderView[], collapsed: ReadonlySet<string>, current: string | null): ThreadView[] {
   const sections = threadSections(threads, folders);
-  const shown = (name: string, group: readonly ThreadView[]) => collapsed.has(name) ? group.filter((thread) => thread.id === current) : group;
-  const archived = collapsed.has(ARCHIVED_GROUP) ? sections.archived : sections.archived.filter((thread) => thread.id === current);
-  return [...sections.pinned, ...sections.loose, ...sections.folders.flatMap((folder) => shown(folder.name, folder.threads)), ...sections.wakes, ...archived];
+  const opened = (key: string, group: readonly ThreadView[]) => collapsed.has(key) ? group : group.filter((thread) => thread.id === current);
+  const section = (group: readonly ThreadView[], folder?: string) => {
+    const { active, held } = heldApart(group);
+    return [...active, ...opened(heldGroup(folder), held)];
+  };
+  const folderThreads = (folder: FolderSection) => collapsed.has(folder.name) ? folder.threads.filter((thread) => thread.id === current) : section(folder.threads, folder.name);
+  return [...sections.pinned, ...section(sections.loose), ...sections.folders.flatMap(folderThreads), ...sections.wakes, ...opened(ARCHIVED_GROUP, sections.archived)];
 }
 
 export function moveInThreads(threads: readonly ThreadView[], folders: readonly ThreadFolderView[], id: string, move: { folder?: string; before?: string }): ThreadView[] {
