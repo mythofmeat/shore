@@ -567,7 +567,7 @@ describe("draft storage that cannot be used", () => {
       await draft.load();
       await draft.send("r_1", { text: "hello", images: [] });
       for (const [error, message] of [[new Error("disk read failed"), "Error: disk read failed"], [null, "Error: Could not read saved draft"]] as const) {
-        swap(IDBObjectStore.prototype, "get", () => ({ result: undefined, error, set onsuccess(_handler: () => void) { void _handler; }, set onerror(handler: () => void) { queueMicrotask(handler); } }));
+        swap(IDBObjectStore.prototype, "get", () => ({ result: undefined, error, set onsuccess(_handler: () => void) {}, set onerror(handler: () => void) { queueMicrotask(handler); } }));
         expect(await draft.restore("r_1").then(() => "", failure)).toBe(message);
         expect(await draft.restore("r_1", { text: "kept here", images: [] })).toEqual({ restored: true, dropped: 0 });
         restores.pop()?.();

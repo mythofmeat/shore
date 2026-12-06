@@ -92,9 +92,9 @@ describe("a streamed call is recorded when it ends", () => {
   test("a call with no context or provider key is recorded under its SDK, with nulls for the rest", async () => {
     const store = recorder();
     const { context: _context, provider_key: _key, ...bare } = request();
-    for await (const _event of capturedEvents(store, bare, async function* () {
+    await Array.fromAsync(capturedEvents(store, bare, async function* () {
       yield done;
-    })) void _event;
+    }));
     const [record] = store.records;
     expect([record?.provider, record?.call_type, record?.character, record?.rid]).toEqual(["anthropic", null, null, null]);
   });

@@ -130,9 +130,7 @@ describe("what lands on disk", () => {
     const store = CallStore.openInMemory();
     try {
       const captured = withCallCapture(provider(), store);
-      for await (const _event of captured.stream(request())) {
-        void _event;
-      }
+      await Array.fromAsync(captured.stream(request()));
 
       const calls = store.queryCalls({ limit: 10 });
       expect(calls).toHaveLength(1);
@@ -152,9 +150,7 @@ describe("what lands on disk", () => {
       const captured = withCallCapture(provider(), store);
       const looped: Record<string, unknown> = {};
       looped["self"] = looped;
-      for await (const _event of captured.stream({ ...request(), metadata: looped } as never)) {
-        void _event;
-      }
+      await Array.fromAsync(captured.stream({ ...request(), metadata: looped } as never));
       const payload = store.getCall(required(store.queryCalls({ limit: 1 })[0]).id);
       expect(JSON.parse(payload?.request ?? "{}")).toEqual({ error: "request not serializable", sdk: request().sdk, model: request().model });
     } finally {
@@ -166,9 +162,7 @@ describe("what lands on disk", () => {
     const store = CallStore.openInMemory();
     try {
       const captured = withCallCapture(provider(), store);
-      for await (const _event of captured.stream({ ...request(), texts: new Texts() })) {
-        void _event;
-      }
+      await Array.fromAsync(captured.stream({ ...request(), texts: new Texts() }));
       const payload = store.getCall(required(store.queryCalls({ limit: 1 })[0]).id);
       const body = JSON.parse(payload?.request ?? "{}") as Record<string, unknown>;
       expect(Object.keys(body)).not.toContain("texts");

@@ -7,7 +7,7 @@ import { appendFile, chmod, mkdir, mkdtemp, readFile, rm, symlink, truncate, uti
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { create, Parser } from "tar";
+import { create, entries as readTar } from "tar";
 
 import { captureTree, finished, readTreeManifest, treeManifest, type TreeCapture, type TreeManifest, type TreeSources } from "../src/commands/backup.ts";
 import { CommandError, invalidRequest } from "../src/commands/errors.ts";
@@ -34,18 +34,11 @@ interface Entry {
 type Content = AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
 
 async function entriesOf(bytes: Buffer): Promise<Map<string, Entry>> {
-  const entries = new Map<string, Entry>();
-  const pending: Promise<void>[] = [];
-  const parser = new Parser({
-    onReadEntry: (entry) => {
-      pending.push(entry.concat().then((data) => {
-        entries.set(entry.path, { type: entry.type, mode: entry.mode, mtime: entry.mtime, size: entry.size, linkpath: entry.linkpath, data: Buffer.from(data) });
-      }));
-    },
-  });
-  parser.end(bytes);
-  await Promise.all(pending);
-  return entries;
+  const found = new Map<string, Entry>();
+  for await (const entry of readTar(bytes)) {
+    found.set(entry.path, { type: entry.type, mode: entry.mode, mtime: entry.mtime, size: entry.size, linkpath: entry.linkpath, data: Buffer.from(await entry.bytes()) });
+  }
+  return found;
 }
 
 async function layout(name: string): Promise<ShoreDirs & { workspace: string }> {

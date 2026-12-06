@@ -6,7 +6,7 @@ import { access, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, stat, uti
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { create, extract, Header, Parser } from "tar";
+import { create, entries as readTar, extract, Header } from "tar";
 
 import { deleteCharacter, exportBackup, exportCharacter, importArchive, importCharacter, type ArchiveContext } from "../src/commands/archive.ts";
 import { ArchiveSpool } from "../src/commands/archive_spool.ts";
@@ -472,17 +472,11 @@ async function download(ctx: ArchiveContext, transfer: string): Promise<Buffer> 
 }
 
 async function tarEntries(bytes: Buffer): Promise<Map<string, Buffer>> {
-  const entries = new Map<string, Buffer>();
-  const pending: Promise<void>[] = [];
-  const parser = new Parser({
-    onReadEntry: (entry) => {
-      if (entry.type !== "File") { entry.resume(); return; }
-      pending.push(entry.concat().then((data) => { entries.set(entry.path, Buffer.from(data)); }));
-    },
-  });
-  parser.end(bytes);
-  await Promise.all(pending);
-  return entries;
+  const files = new Map<string, Buffer>();
+  for await (const entry of readTar(bytes)) {
+    if (entry.type === "File") files.set(entry.path, Buffer.from(await entry.bytes()));
+  }
+  return files;
 }
 
 async function uploaded(ctx: ArchiveContext, bytes: Buffer): Promise<string> {
@@ -567,12 +561,10 @@ async function packed(dirs: ShoreDirs, files: Record<string, string>): Promise<s
 async function archiveEntries(archive: string): Promise<{ count: number; bytes: number }> {
   let count = 0;
   let bytes = 0;
-  await new Promise<void>((resolve, reject) => {
-    const parser = new Parser({ onReadEntry: (entry) => { count += 1; bytes += entry.size; entry.resume(); } });
-    parser.on("end", resolve);
-    parser.on("error", reject);
-    void Bun.file(archive).arrayBuffer().then((data) => { parser.end(Buffer.from(data)); });
-  });
+  for await (const entry of readTar(await Bun.file(archive).bytes())) {
+    count += 1;
+    bytes += entry.size;
+  }
   return { count, bytes };
 }
 

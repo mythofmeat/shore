@@ -10,8 +10,9 @@ import { Database } from "bun:sqlite";
 import { chmod, cp, link, lstat, mkdir, mkdtemp, readFile, readdir, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { create, extract, type Unpack } from "tar";
+import { create, extract } from "tar";
 
 import type { ShoreDirs } from "../config/dirs.ts";
 import { withCurrentNames } from "../config/old_sections.ts";
@@ -564,8 +565,8 @@ async function extractArchive(archive: string, stage: string, limits?: ArchiveLi
     file: archive,
     preservePaths: false,
     strict: true,
-    filter: function (this: Unpack, path, entry) {
-      const reject = (message: string): false => { this.abort(invalidRequest(message)); return false; };
+    filter: (path, entry) => {
+      const reject = (message: string): never => { throw invalidRequest(message); };
       const normalized = path.replaceAll("\\", "/").replace(/^\.\//, "");
       const top = normalized.split("/")[0] ?? "";
       if (!allowed.has(top) || isAbsolute(path) || normalized.split("/").includes("..")) {
@@ -573,7 +574,7 @@ async function extractArchive(archive: string, stage: string, limits?: ArchiveLi
       }
       total += entry.size;
       entries += 1;
-      if (limits !== undefined && (!("type" in entry) || !["File", "OldFile", "Directory"].includes(entry.type) || entries > limits.entries)) return reject("The export contains unsupported entries or too many files to import through the browser");
+      if (limits !== undefined && (!["File", "OldFile", "Directory"].includes(entry.type) || entries > limits.entries)) return reject("The export contains unsupported entries or too many files to import through the browser");
       if (total > (limits?.bytes ?? MAX_EXTRACTED_BYTES)) return reject(limits === undefined ? "The export expands beyond 4 TiB" : "The export is too big to import through the browser");
       return true;
     },
@@ -718,26 +719,24 @@ async function copyWorkspaceOut(
   child.stdin.end();
   const unpack = extract({
     cwd: target,
+    input: child.stdout,
     strict: true,
     preservePaths: false,
-    filter: function (this: Unpack, _path, entry) {
-      try {
-        const type = "type" in entry ? entry.type : "";
-        count(["File", "OldFile"].includes(type) ? "file" : type === "Directory" ? "directory" : "other", entry.size);
-        return true;
-      } catch (error) {
-        this.abort(error as Error);
-        return false;
-      }
+    filter: (_path, entry) => {
+      count(["File", "OldFile"].includes(entry.type) ? "file" : entry.type === "Directory" ? "directory" : "other", entry.size);
+      return true;
     },
+  }).catch((error: unknown) => {
+    child.kill();
+    throw error;
   });
-  await finished(child, pipeline(child.stdout, unpack), `could not read ${workspace.dir} as ${workspace.tools.user ?? "the character"}`);
+  await finished(child, unpack, `could not read ${workspace.dir} as ${workspace.tools.user ?? "the character"}`);
 }
 
 async function copyWorkspaceIn(workspace: CharacterWorkspace, source: string): Promise<void> {
   const child = await workspace.spawn("tar", ["--extract", "--file=-", `--directory=${workspace.dir}`, "--no-same-owner"]);
   child.stdout.resume();
-  await finished(child, pipeline(create({ cwd: source, portable: true }, ["."]), child.stdin), `could not write ${workspace.dir} as ${workspace.tools.user ?? "the character"}`);
+  await finished(child, pipeline(Readable.fromWeb(create({ cwd: source, portable: true }, ["."])), child.stdin), `could not write ${workspace.dir} as ${workspace.tools.user ?? "the character"}`);
 }
 
 async function workspaceThere(workspace: CharacterWorkspace | undefined, dir: string): Promise<boolean> {
