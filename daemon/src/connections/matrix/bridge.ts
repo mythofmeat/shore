@@ -439,13 +439,15 @@ export class Bridge {
       case "user_prompt":
         return await this.#mirrorPrompt(roomId, action.msgId, action.content);
       case "command_output":
-        return void (await this.#options.bot.sendNotice(
+        await this.#options.bot.sendNotice(
           roomId,
           renderCommandOutput(action.name, action.data),
-        ));
+        );
+        return;
       case "error":
       case "notice":
-        return void (await this.#options.bot.sendNotice(roomId, action.text));
+        await this.#options.bot.sendNotice(roomId, action.text);
+        break;
       case "none":
     }
   }

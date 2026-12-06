@@ -3,8 +3,7 @@ import { existsSync } from "node:fs";
 import { once } from "node:events";
 import { open, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pipeline } from "node:stream/promises";
-import { Parser, type ReadEntry } from "tar";
+import { entries as readTar } from "tar";
 
 import type { ShoreDirs } from "../config/dirs.ts";
 import { characterWorkspaceDir, isUsableCharacterName } from "../config/dirs.ts";
@@ -204,37 +203,31 @@ async function addWorkspaceFiles(writer: TarWriter, workspace: CharacterWorkspac
   if (files.length === 0) return;
   const wanted = new Map(files.map((file) => [file.path.slice(prefix.length + 1), file]));
   const child = await workspace.spawn("tar", ["--create", "--file=-", `--directory=${workspace.dir}`, "--no-recursion", "--null", "--files-from=-"], { cwd: workspace.dir });
+  child.stdin.on("error", () => {});
   child.stdin.end([...wanted.keys()].map((path) => `${path}\0`).join(""));
   let failure: unknown;
-  let queue = Promise.resolve();
-  const parser = new Parser({
-    strict: true,
-    onReadEntry: (entry: ReadEntry) => {
-      queue = queue.then(async () => {
-        if (failure !== undefined) {
-          entry.resume();
-          return;
-        }
-        try {
-          const relative = entry.path.replace(/^\.\//, "");
-          const file = wanted.get(relative);
-          if (file === undefined || !["File", "OldFile"].includes(entry.type) || entry.size !== file.size) throw changedWhileReading(`${prefix}/${relative}`);
-          wanted.delete(relative);
-          await writer.add({ path: file.path, size: file.size, mode: file.mode, mtime: modified(file) }, entry);
-        } catch (error) {
-          failure = error;
-          entry.resume();
-          child.kill();
-        }
-      });
-    },
-  });
+  const read = async (): Promise<void> => {
+    for await (const entry of readTar(child.stdout, { strict: true })) {
+      try {
+        const relative = entry.path.replace(/^\.\//, "");
+        const file = wanted.get(relative);
+        if (file === undefined || !["File", "OldFile"].includes(entry.type) || entry.size !== file.size) throw changedWhileReading(`${prefix}/${relative}`);
+        wanted.delete(relative);
+        await writer.add({ path: file.path, size: file.size, mode: file.mode, mtime: modified(file) }, entry.body);
+      } catch (error) {
+        failure = error;
+        throw error;
+      }
+    }
+  };
   try {
-    await finished(child, pipeline(child.stdout, parser).then(async () => await queue), `could not read ${workspace.dir} as ${workspace.tools.user ?? "the character"}`);
+    await finished(child, read().catch((error: unknown) => {
+      child.kill();
+      throw error;
+    }), `could not read ${workspace.dir} as ${workspace.tools.user ?? "the character"}`);
   } catch (error) {
     throw failure ?? error;
   }
-  if (failure !== undefined) throw failure;
   const missing = [...wanted.values()][0];
   if (missing !== undefined) throw changedWhileReading(missing.path);
 }

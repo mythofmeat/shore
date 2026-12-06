@@ -245,7 +245,7 @@ describe("a tool loop", () => {
       ...request(m.url, [user("read my notes")]),
       tools: [{ name: "read", description: "Read a file.", input_schema: { type: "object" } }],
     } as SidecarRequest;
-    for await (const _ of anthropicToolLoopEvents(req, fakePhase("hello"))) void _;
+    await Array.fromAsync(anthropicToolLoopEvents(req, fakePhase("hello")));
 
     const loopTail = required(m.requests.at(-1)).body.messages as WireMessage[];
     await turn({ ...req, messages: [...loopTail, user("thanks")] });

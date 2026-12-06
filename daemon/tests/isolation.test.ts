@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { Parser } from "tar";
+import { entries as readTar } from "tar";
 import { deleteCharacter, exportBackup, exportCharacter, importCharacter, type ArchiveContext } from "../src/commands/archive.ts";
 import { ArchiveSpool } from "../src/commands/archive_spool.ts";
 import type { ShoreDirs } from "../src/config/dirs.ts";
@@ -604,18 +604,12 @@ async function startDaemonProcess(env: Record<string, string> = {}) {
 
 async function tarEntries(ctx: ArchiveContext, transfer: string): Promise<Map<string, Buffer>> {
   const parts = [Buffer.from(await new Response(required(ctx.spool).send("laptop", transfer).stream).arrayBuffer())];
-  const entries = new Map<string, Buffer>();
-  const pending: Promise<void>[] = [];
-  const parser = new Parser({
-    onReadEntry: (entry) => {
-      if (entry.type === "SymbolicLink") entries.set(entry.path, Buffer.from(`-> ${entry.linkpath ?? ""}`));
-      if (entry.type !== "File") { entry.resume(); return; }
-      pending.push(entry.concat().then((data) => { entries.set(entry.path, Buffer.from(data)); }));
-    },
-  });
-  parser.end(Buffer.concat(parts));
-  await Promise.all(pending);
-  return entries;
+  const found = new Map<string, Buffer>();
+  for await (const entry of readTar(Buffer.concat(parts))) {
+    if (entry.type === "SymbolicLink") found.set(entry.path, Buffer.from(`-> ${entry.linkpath ?? ""}`));
+    if (entry.type === "File") found.set(entry.path, Buffer.from(await entry.bytes()));
+  }
+  return found;
 }
 
 async function dirsUnder(workspace: string): Promise<ShoreDirs> {

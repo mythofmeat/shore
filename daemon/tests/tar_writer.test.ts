@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
-import { Parser } from "tar";
+import { entries as readTar } from "tar";
 
 import { TarWriter } from "../src/storage/tar_writer.ts";
 import { handlesUnder } from "./support/handles.ts";
@@ -27,18 +27,11 @@ function freshDir(): string {
 }
 
 async function entriesOf(bytes: Buffer): Promise<Map<string, Entry>> {
-  const entries = new Map<string, Entry>();
-  const pending: Promise<void>[] = [];
-  const parser = new Parser({
-    onReadEntry: (entry) => {
-      pending.push(entry.concat().then((data) => {
-        entries.set(entry.path, { type: entry.type, mode: entry.mode, mtime: entry.mtime?.getTime(), linkpath: entry.linkpath, data: Buffer.from(data).toString() });
-      }));
-    },
-  });
-  parser.end(bytes);
-  await Promise.all(pending);
-  return entries;
+  const found = new Map<string, Entry>();
+  for await (const entry of readTar(bytes)) {
+    found.set(entry.path, { type: entry.type, mode: entry.mode, mtime: entry.mtime?.getTime(), linkpath: entry.linkpath, data: Buffer.from(await entry.bytes()).toString() });
+  }
+  return found;
 }
 
 function sizeField(header: Buffer): number {
