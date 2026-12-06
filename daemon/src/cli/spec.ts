@@ -17,7 +17,6 @@ export interface OptionSpec extends Valued {
   readonly short?: string;
   readonly value?: string;
   readonly missing?: string;
-  readonly spaced?: boolean;
   readonly requires?: string;
   readonly help: string;
   readonly env?: string;

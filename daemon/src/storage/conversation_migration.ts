@@ -6,13 +6,12 @@ import { unpack } from "./store.ts";
 
 const CONVERSATION_FILE = /^threads\/([^/]+)\/active\.jsonl$/;
 
-export function adoptConversations(db: Database): number {
-  if (!hasLegacyState(db)) return 0;
-  return db.transaction(() => {
+export function adoptConversations(db: Database): void {
+  if (!hasLegacyState(db)) return;
+  db.transaction(() => {
     const rows = db.query(`SELECT path, character, content FROM state_files
       WHERE character <> '' AND substr(path, 1, length(character) + 1) = character || '/' AND path GLOB '*/active.jsonl'`)
       .all() as { path: string; character: string; content: Uint8Array }[];
-    let moved = 0;
     for (const row of rows) {
       const thread = CONVERSATION_FILE.exec(row.path.slice(row.character.length + 1))?.[1];
       if (thread === undefined) continue;
@@ -22,8 +21,6 @@ export function adoptConversations(db: Database): number {
         : lines.map((line) => unpack(line.content)).join("");
       replaceConversation(db, row.character, thread, content);
       db.query("DELETE FROM state_files WHERE path = ?1").run(row.path);
-      moved += 1;
     }
-    return moved;
   })();
 }

@@ -2,7 +2,6 @@ import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { writeDocument } from "./documents.ts";
-import { hasLegacyState } from "./legacy_state.ts";
 import { unpack } from "./store.ts";
 
 const DOCUMENTS = ["halt.json", "presence.json", "last_seen.json", "web_preferences.json", "texts_seen.json", "matrix/*"];
@@ -14,8 +13,7 @@ const CHARACTER_DOCUMENTS = [
   "threads/*/reply_running.json", "threads/*/compaction-checkpoint.json", "threads/*/backups/*", "backups/*",
 ];
 
-export function adoptDocuments(db: Database, data: string): number {
-  if (!hasLegacyState(db)) return 0;
+export function adoptDocuments(db: Database, data: string): void {
   const rows = db.query(`SELECT path, content FROM state_files
       WHERE EXISTS (SELECT 1 FROM json_each(?1) WHERE state_files.path GLOB json_each.value)
         OR (character <> '' AND substr(path, 1, length(character) + 1) = character || '/' AND path NOT GLOB '*/active_prompt/*'
@@ -28,5 +26,4 @@ export function adoptDocuments(db: Database, data: string): number {
   db.transaction(() => {
     for (const row of rows) db.query("DELETE FROM state_files WHERE path = ?1").run(row.path);
   })();
-  return rows.length;
 }

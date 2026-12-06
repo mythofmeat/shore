@@ -200,14 +200,14 @@ describe("thread listings", () => {
     expect(fork("last_turns", 1)).toContain("draft started as a copy of main: the last 1 turn. From here");
   });
 
-  test("the bare listing and a change both start at the heading, and both print JSON when asked", async () => {
+  test("the bare listing and every kind of change start at the heading, and print JSON when asked", async () => {
     const daemon = answering(() => LISTING);
     const listed = await daemon.run(["thread"]);
     expect(listed.stdout).toStartWith("── threads · ada");
-    const changed = await daemon.run(["thread", "set", "main", "--home"]);
-    expect(changed.stdout).toBe(listed.stdout);
+    const changes = [["thread", "set", "main", "--home"], ["thread", "sort", "activity"], ["thread", "folder", "new", "Stories"]];
+    for (const change of changes) expect((await daemon.run(change)).stdout).toBe(listed.stdout);
     expect(JSON.parse((await daemon.run(["thread", "--json"])).stdout)).toEqual(LISTING);
-    expect(JSON.parse((await daemon.run(["thread", "set", "main", "--lock", "--json"])).stdout)).toEqual(LISTING);
+    for (const change of changes) expect(JSON.parse((await daemon.run([...change, "--json"])).stdout)).toEqual(LISTING);
   });
 });
 

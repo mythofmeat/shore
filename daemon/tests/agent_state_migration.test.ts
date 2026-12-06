@@ -20,7 +20,7 @@ function install(): string {
   return data;
 }
 
-const adopt = (data: string): number => withStorage(data, adoptAgentState);
+const adopt = (data: string): void => withStorage(data, adoptAgentState);
 
 const sdkRows = (data: string): string[] => legacyPaths(data, "sdk_*");
 
@@ -34,7 +34,7 @@ test("an older release's Agent SDK sessions, retired sessions and transcripts, i
   legacyLines(data, transcriptPath("ada", "s1", "subagents/a"), "ada", [{ text: JSON.stringify({ type: "user", uuid: "u2", n: 3 }), key: "u2" }, { text: JSON.stringify({ type: "note", n: 4 }) }], "array");
   legacyRow(data, "ada/notes.json", "untouched", "ada");
 
-  expect(adopt(data)).toBe(3);
+  adopt(data);
   expect(readBook(bookPathIn(data))).toEqual({ [key]: record });
   expect(withStorage(data, (db) => db.query("SELECT session_id, character, retired_at FROM agent_retired_sessions").all())).toEqual([{ session_id: "gone", character: "bea", retired_at: 1234 }]);
   const store = nativeHistoryStore(bookPathIn(data), key);
@@ -45,9 +45,11 @@ test("an older release's Agent SDK sessions, retired sessions and transcripts, i
   expect(sdkRows(data)).toEqual([]);
   expect(readLegacyRow(data, "ada/notes.json")).toBe("untouched");
 
-  expect(adopt(data)).toBe(0);
   legacyRow(data, transcriptPath("bea", "s9"), "[]", "bea");
-  expect(adopt(data)).toBe(1);
+  adopt(data);
+  expect(sdkRows(data)).toEqual([]);
+  expect(readBook(bookPathIn(data))).toEqual({ [key]: record });
+  expect(readLegacyRow(data, "ada/notes.json")).toBe("untouched");
 });
 
 test("Agent SDK sessions that can't all be made sense of move none of them", () => {

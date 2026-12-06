@@ -479,8 +479,8 @@ describe("a runtime's Claude plan", () => {
 });
 
 describe("a runtime's subscriptions", () => {
-  test("bill the providers its config marks as a subscription, and the NanoGPT models its cached subscription covers", async () => {
-    const config = await install("[providers.anthropic]\nsubscription = true\n");
+  test("bill the providers its config marks as a subscription, not a default one it marks otherwise, and the NanoGPT models its cached subscription covers", async () => {
+    const config = await install("[providers.anthropic]\nsubscription = true\n\n[providers.claude_agent]\nsubscription = false\n");
     const fetchedAt = new Date().toISOString();
     const model = (id: string, included: boolean) => ({ provider_key: "nanogpt", model_id: id, sdk: "openai", subscription_included: included, discovered_at: fetchedAt });
     await writeCache(cachePath(config.dirs.cache, "nanogpt"), { version: CACHE_VERSION, provider_key: "nanogpt", fetched_at: fetchedAt, models: [model("covered", true), model("extra", false)] });
@@ -489,7 +489,8 @@ describe("a runtime's subscriptions", () => {
       weeklyInputTokens: { used: 0, remaining: 60_000_000, limit: 60_000_000, resetAt: "2026-11-09T00:00:00+00:00" },
     });
     await start(config);
-    expect([isSubscriptionCall("anthropic", "claude-x"), isSubscriptionCall("nanogpt", "covered"), isSubscriptionCall("nanogpt", "extra")]).toEqual([true, true, false]);
+    expect([isSubscriptionCall("anthropic", "claude-x"), isSubscriptionCall("claude_agent", "claude-x"), isSubscriptionCall("opencode", "x"), isSubscriptionCall("nanogpt", "covered"), isSubscriptionCall("nanogpt", "extra")])
+      .toEqual([true, false, true, true, false]);
   });
 
   test("keep NanoGPT's subscription in the cache while it runs", async () => {

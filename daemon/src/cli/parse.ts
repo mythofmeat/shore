@@ -10,8 +10,7 @@ export type Shape = "usage" | "plain";
 
 export function valueLabel(option: OptionSpec): string {
   if (option.value === undefined) return "";
-  if (option.missing === undefined) return ` <${option.value}>`;
-  return option.spaced === true ? ` [<${option.value}>]` : `[=<${option.value}>]`;
+  return option.missing === undefined ? ` <${option.value}>` : `[=<${option.value}>]`;
 }
 
 export function spelled(option: OptionSpec): string {
@@ -101,15 +100,10 @@ class Parser {
       this.values.set(option.long, true);
       return;
     }
-    const value = inline ?? this.#missing(option) ?? this.#valueAfter(option);
+    const value = inline ?? option.missing ?? this.#valueAfter(option);
     checkValue(option, value, spelled(option));
     const before = this.values.get(option.long);
     this.values.set(option.long, option.repeats === true ? [...asList(before), value] : value);
-  }
-
-  #missing(option: OptionSpec): string | undefined {
-    const next = this.#tokens[this.#at];
-    return option.spaced === true && next !== undefined && !next.startsWith("-") ? undefined : option.missing;
   }
 
   #valueAfter(option: OptionSpec): string {

@@ -15,7 +15,7 @@ function install(): string {
   return data;
 }
 
-const adopt = (data: string): number => withStorage(data, adoptConversations);
+const adopt = (data: string): void => withStorage(data, adoptConversations);
 
 test("an older release's thread conversations, kept as one row or as lines, move into the conversation tables once, and other rows stay", () => {
   const data = install();
@@ -24,7 +24,7 @@ test("an older release's thread conversations, kept as one row or as lines, move
   const kept = ["ada/threads/main/active.jsonl.old", "ada/threads/main/nested/active.jsonl", "bea/threads/main/active.jsonl"];
   for (const path of kept) legacyRow(data, path, "untouched", "ada");
 
-  expect(adopt(data)).toBe(2);
+  adopt(data);
 
   expect(readConversation(conversationOf(data, "ada", "main"))).toBe('{"msg_id":"a"}\n{"msg_id":"b"}\n');
   expect(readConversation(conversationOf(data, "ada", "side"))).toBe('{"msg_id":"c"}\n{"msg_id":"d"}');
@@ -33,8 +33,9 @@ test("an older release's thread conversations, kept as one row or as lines, move
   expect(kept.map((path) => readLegacyRow(data, path))).toEqual(kept.map(() => "untouched"));
   expect(readConversation(conversationOf(data, "bea", "main"))).toBeUndefined();
 
-  expect(adopt(data)).toBe(0);
   legacyRow(data, "ada/threads/other/active.jsonl", "", "ada");
-  expect(adopt(data)).toBe(1);
+  adopt(data);
   expect(readConversation(conversationOf(data, "ada", "other"))).toBe("");
+  expect(readConversation(conversationOf(data, "ada", "main"))).toBe('{"msg_id":"a"}\n{"msg_id":"b"}\n');
+  expect(kept.map((path) => readLegacyRow(data, path))).toEqual(kept.map(() => "untouched"));
 });
