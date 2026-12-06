@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { CLAUDE_CODE_PIN, claudeCodePlatform } from "../src/llm/providers/claude_code.ts";
 import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
@@ -14,14 +15,10 @@ let bin = "";
 beforeAll(async () => {
   bin = testTmp("compiled-daemon-bin");
   await mkdir(bin, { recursive: true });
-  for (const argv of [
-    [process.execPath, "build", "src/main.ts", "--compile", "--splitting", "--outfile", join(bin, "shore")],
-    [process.execPath, "run", "scripts/build_claude.ts", bin],
-  ]) {
-    const build = Bun.spawn(argv, { cwd: DAEMON_DIR, stdin: "ignore", stdout: "ignore", stderr: "inherit" });
-    const code = await build.exited;
-    if (code !== 0) throw new Error(`${argv.join(" ")} exited with ${code}`);
-  }
+  const argv = [process.execPath, "build", "src/main.ts", "--compile", "--splitting", "--outfile", join(bin, "shore")];
+  const build = Bun.spawn(argv, { cwd: DAEMON_DIR, stdin: "ignore", stdout: "ignore", stderr: "inherit" });
+  const code = await build.exited;
+  if (code !== 0) throw new Error(`${argv.join(" ")} exited with ${code}`);
 }, 120_000);
 
 async function cli(argv: readonly string[], env: Record<string, string>, input = ""): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -30,7 +27,7 @@ async function cli(argv: readonly string[], env: Record<string, string>, input =
   return { code, stdout, stderr };
 }
 
-test("a compiled daemon started away from daemon/ answers through the Claude Code built beside it", async () => {
+test("a compiled daemon started away from daemon/ answers through the Claude Code in its cache", async () => {
   const root = testTmp("compiled-daemon-run");
   const dirs = {
     config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"),
@@ -44,7 +41,12 @@ test("a compiled daemon started away from daemon/ answers through the Claude Cod
   await writeFile(join(dirs.claude, ".credentials.json"), JSON.stringify({
     claudeAiOauth: { accessToken: "test-access", expiresAt: Date.now() + 3_600_000, scopes: ["user:inference"], subscriptionType: "pro" },
   }));
-  const mock = await startMockAnthropic({ fallback: { text: "answered by the bundled Claude Code" } });
+  await mkdir(join(dirs.cache, "claude-code", CLAUDE_CODE_PIN.version), { recursive: true });
+  await symlink(
+    join(DAEMON_DIR, "node_modules", "@anthropic-ai", `claude-agent-sdk-${claudeCodePlatform()}`, "claude"),
+    join(dirs.cache, "claude-code", CLAUDE_CODE_PIN.version, "claude"),
+  );
+  const mock = await startMockAnthropic({ fallback: { text: "answered by the cached Claude Code" } });
   await writeFile(join(dirs.config, "config.toml"), [
     "[providers.subscription]", 'sdk = "claude_agent"', `base_url = ${JSON.stringify(mock.url)}`,
     "[chat]", 'model = "subscription:claude-sonnet-4-6"',
@@ -79,7 +81,7 @@ test("a compiled daemon started away from daemon/ answers through the Claude Cod
     expect(frames.find((frame) => frame["type"] === "request_finished")).toMatchObject({ outcome: "completed" });
     expect(frames.filter((frame) => frame["type"] === "error")).toEqual([]);
     const reply = frames.filter((frame) => frame["type"] === "stream_end" && frame["rid"] === rid).map((frame) => frame["content"]);
-    expect(reply).toEqual(["answered by the bundled Claude Code"]);
+    expect(reply).toEqual(["answered by the cached Claude Code"]);
     expect(mock.requests).toHaveLength(1);
 
     const cliEnv = { PATH: process.env["PATH"] ?? "", HOME: dirs.home, TZ: "UTC", SHORE_CONFIG_DIR: join(root, "cli-config"), SHORE_DATA_DIR: join(root, "cli-data"), SHORE_RUNTIME_DIR: join(root, "cli-runtime"), SHORE_CACHE_DIR: join(root, "cli-cache") };

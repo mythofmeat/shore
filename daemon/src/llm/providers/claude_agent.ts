@@ -352,13 +352,13 @@ export function claudeAgentEnvironment(baseUrl?: string, apiKey = "", configDir?
   return env;
 }
 
-function buildOptions(
+async function buildOptions(
   req: SidecarRequest,
   plan: NativeTurnPlan,
   abort: AbortController,
   surface: AgentToolSurface | undefined,
   notes: readonly SystemNote[],
-): Options {
+): Promise<Options> {
   const account = accountFor(req);
   const env = { ...claudeAgentEnvironment(req.base_url, req.api_key, account.configDir), ...contextFilterEnvironment(req.base_url, currentWireScope(), notes) };
   if (surface !== undefined) env.MAX_MCP_OUTPUT_TOKENS = String(MCP_OUTPUT_CEILING_TOKENS);
@@ -383,7 +383,7 @@ function buildOptions(
     includePartialMessages: true,
     cwd: req.context?.workspace_dir ?? tmpdir(),
     env,
-    ...claudeCodeOptions(),
+    ...(await claudeCodeOptions()),
     abortController: abort,
     ...(surface === undefined
       ? { maxTurns: 1 }
@@ -891,7 +891,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
       plan = native;
       notes = turnNotes(record, native, req.messages, prepared.notes);
 
-      const run = this.#runQuery({ prompt: agentPrompt(native), options: buildOptions(req, native, abort, undefined, notes) });
+      const run = this.#runQuery({ prompt: agentPrompt(native), options: await buildOptions(req, native, abort, undefined, notes) });
 
       for await (const event of anthropicContentEvents(rawEventsOf(run, seen, restartRound), acc)) {
         if (firstTokenAt === 0 && marksFirstToken(event)) firstTokenAt = Date.now();
@@ -968,7 +968,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
     try {
       const run = this.#runQuery({
         prompt: agentPrompt(plan),
-        options: buildOptions(req, plan, abort, keepaliveSurface(req), plan.notes),
+        options: await buildOptions(req, plan, abort, keepaliveSurface(req), plan.notes),
       });
       const usage = await keepaliveUsage(run, accountFor(req).name);
       const total = Date.now() - startedAt;
@@ -1272,7 +1272,7 @@ export async function* claudeAgentToolLoopEvents(
       try {
         const run = (deps.runQuery ?? query)({
           prompt: agentPrompt(native),
-          options: buildOptions(current, native, leg, {
+          options: await buildOptions(current, native, leg, {
             instance,
             canUseTool,
             maxTurns: cap === undefined ? undefined : options.capBehavior === "stop_after_dispatch" ? Math.max(1, cap) : cap + 2,

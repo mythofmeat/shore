@@ -5,10 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "bun run generate && bun run src/daemon/run.ts",
-    "build": "bun run build:daemon",
-    "build:daemon": "bun run build:shore && bun run build:claude",
+    "build": "bun run build:shore",
     "build:shore": "bun run generate && bun build src/main.ts --compile --splitting --outfile dist/shore",
-    "build:claude": "bun run scripts/build_claude.ts",
     "generate": "bun run scripts/generate.ts",
     "typecheck": "bun run generate && tsc --noEmit && tsc --project src/browser/tsconfig.json && tsc --project tests/dom/tsconfig.json",
     "lint:comments": "bun run scripts/check_no_comments.ts",

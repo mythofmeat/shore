@@ -11,7 +11,7 @@ import { unreclaimable } from "./scope_memory.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const COPIED = ["src", "tests"];
-const LINKED = ["node_modules", "package.json", "bunfig.toml", "tsconfig.json", "prompts", "vendor", "dist", "scripts"];
+const LINKED = ["node_modules", "package.json", "bun.lock", "bunfig.toml", "tsconfig.json", "prompts", "vendor", "dist", "scripts"];
 const UNMUTATED = [/^src\/protocol\//, /^src\/testing\//, /\.d\.ts$/, /\.generated\./];
 const MIN_TIMEOUT_MS = 60_000;
 const TIMEOUT_FACTOR = 5;

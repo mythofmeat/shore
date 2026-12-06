@@ -21,7 +21,7 @@ export async function discoverClaudeAgent(
     session = runQuery({
       prompt: (async function* (): AsyncGenerator<SDKUserMessage> {})(),
       options: {
-        cwd: tmpdir(), env: claudeAgentEnvironment(baseUrl, "", claudeAccountInUse().configDir), ...claudeCodeOptions(), abortController,
+        cwd: tmpdir(), env: claudeAgentEnvironment(baseUrl, "", claudeAccountInUse().configDir), ...(await claudeCodeOptions()), abortController,
         settingSources: [], strictMcpConfig: true, tools: [], skills: [],
         persistSession: false,
       },

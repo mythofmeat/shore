@@ -6,7 +6,7 @@ COPY daemon/tsconfig.json ./
 COPY daemon/prompts prompts
 COPY daemon/scripts scripts
 COPY daemon/src src
-RUN bun run build:daemon
+RUN bun run build:shore
 
 FROM debian:testing
 RUN apt-get update && apt-get upgrade -y
@@ -83,12 +83,11 @@ RUN ln -sf /usr/local/bin/bun /usr/local/bin/bunx \
 
 ###################
 
-COPY --from=daemon-builder /build/daemon/dist/shore /build/daemon/dist/shore-claude /opt/shore/
+COPY --from=daemon-builder /build/daemon/dist/shore /opt/shore/
 COPY daemon/scripts/healthcheck.sh /opt/shore/healthcheck
 RUN ln -s /opt/shore/shore /usr/local/bin/shore
 COPY daemon/src/tools/patch/LICENSE /usr/local/share/licenses/shore/codex-apply-patch.LICENSE
 COPY daemon/src/tools/patch/NOTICE /usr/local/share/licenses/shore/codex-apply-patch.NOTICE
-COPY --from=daemon-builder /build/daemon/dist/claude-code.LICENSE.md /usr/local/share/licenses/shore/
 
 ARG SHORE_UID=1000
 ARG SHORE_GID=1000
