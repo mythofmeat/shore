@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ConfigSchemaEntry, ThreadView } from "../src/protocol/operations.ts";
-import { ARCHIVED_GROUP, moveInThreads, readOnlyThread, sortThreads, threadSections, threadsOnScreen } from "../src/browser/sidebar/order.ts";
+import { ARCHIVED_GROUP, heldGroup, moveInThreads, readOnlyThread, sortThreads, threadSections, threadsOnScreen } from "../src/browser/sidebar/order.ts";
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 
 function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
@@ -41,16 +41,22 @@ describe("the sidebar's thread order", () => {
     expect(ids(threadsOnScreen(threads, folders, new Set(["work", "fiction"]), null))).toEqual(["main", "busy", "orphan", "old", "pinned"]);
   });
 
-  test("threads on hold keep their places among the others", () => {
+  test("threads on hold go after the others in their own folder, or after the loose threads, and Alt and the arrows reach them only while that On hold group is open", () => {
     const held = [
       ...threads,
       thread("paused", { folder: "work", position: 0, on_hold: true, created_at: "2026-11-02T00:00:00Z" }),
+      thread("resting", { folder: "work", on_hold: true }),
       thread("stalled", { on_hold: true, last_active: "2026-11-08T00:00:00Z" }),
     ];
     const sections = threadSections(held, folders);
-    expect([ids(sections.loose), ids(sections.folders[0]?.threads ?? [])]).toEqual([["busy", "stalled", "orphan", "old", "pinned"], ["unplaced", "paused", "placed1", "placed2"]]);
-    expect(ids(sortThreads(held, folders))).toEqual(["main", "busy", "stalled", "orphan", "old", "pinned", "unplaced", "paused", "placed1", "placed2", "story"]);
-    expect(ids(threadsOnScreen(held, folders, new Set(["work"]), "paused")), "a shut folder hides one on hold like any other").toEqual(["main", "busy", "stalled", "orphan", "old", "pinned", "paused", "story"]);
+    expect([ids(sections.loose), ids(sections.folders[0]?.threads ?? [])], "a section keeps its threads on hold in their places").toEqual([["busy", "stalled", "orphan", "old", "pinned"], ["unplaced", "resting", "paused", "placed1", "placed2"]]);
+    expect(ids(sortThreads(held, folders))).toEqual(["main", "busy", "orphan", "old", "pinned", "stalled", "unplaced", "placed1", "placed2", "resting", "paused", "story"]);
+    expect(ids(threadsOnScreen(held, folders, new Set(), null)), "each On hold group starts shut").toEqual(["main", "busy", "orphan", "old", "pinned", "unplaced", "placed1", "placed2", "story"]);
+    expect(ids(threadsOnScreen(held, folders, new Set(), "paused")), "a shut one still shows the open thread").toEqual(["main", "busy", "orphan", "old", "pinned", "unplaced", "placed1", "placed2", "paused", "story"]);
+    expect(ids(threadsOnScreen(held, folders, new Set([heldGroup("work")]), null)), "opening one group opens only that one").toEqual(["main", "busy", "orphan", "old", "pinned", "unplaced", "placed1", "placed2", "resting", "paused", "story"]);
+    expect(ids(threadsOnScreen(held, folders, new Set([heldGroup(undefined)]), null))).toEqual(["main", "busy", "orphan", "old", "pinned", "stalled", "unplaced", "placed1", "placed2", "story"]);
+    expect(ids(threadsOnScreen(held, folders, new Set(["work", heldGroup("work")]), "paused")), "a shut folder hides its On hold group, open or not, but the open thread").toEqual(["main", "busy", "orphan", "old", "pinned", "paused", "story"]);
+    expect(new Set([heldGroup(undefined), heldGroup("work"), heldGroup("fiction"), ARCHIVED_GROUP, "work"]).size, "every group keeps its own open or shut").toBe(5);
   });
 
   test("the wakes thread leaves its section for a place of its own after the folders and before the archived threads, shown whatever is shut", () => {

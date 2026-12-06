@@ -1,11 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { chordParts } from "../app/shortcuts.ts";
 import { useKeyBindings } from "../app/key_bindings.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import type { ThreadView } from "../../protocol/operations.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";
-import { Icon } from "../ui/icons.tsx";
+import { Icon, type IconName } from "../ui/icons.tsx";
 import { navigate, openSettings } from "../app/route.ts";
 import { collapsedFolders, conversation, errorText, perform, useActiveRequests, useCollapsedFolders, usePinnedCharacters, workspace } from "../app/state.ts";
 import { openFolderDialog } from "../app/intents.ts";
@@ -15,7 +15,7 @@ import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { pinnedAmong, sidebarCharacters } from "./characters.ts";
 import { FolderRow } from "./FolderRow.tsx";
 import { PresenceStore, StatusPicker } from "./StatusPicker.tsx";
-import { ARCHIVED_GROUP, laterIn, shownUnread, threadSections, threadsByCharacter, totalUnread, type CharacterThreadsView } from "./order.ts";
+import { ARCHIVED_GROUP, heldApart, heldGroup, laterIn, shownUnread, threadSections, threadsByCharacter, totalUnread, type CharacterThreadsView } from "./order.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
 import { useRowMenu } from "./row_menu.ts";
 import { LaterCount, THREAD_DRAG_TYPE, ThreadRow, UnreadBadge, type ThreadNeighbours } from "./ThreadRow.tsx";
@@ -45,44 +45,78 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
   const unsent = useUnsentDrafts();
   const focused = useWindowFocused();
   const sections = threadSections(state.threads, state.folders);
-  const looseIds = sections.loose.map((thread) => thread.id);
   const looseByActivity = !state.manualOrder;
   const unreadOf = (thread: ThreadView) => shownUnread(thread, state.thread, focused);
   const replyingIn = (thread: ThreadView) => thread.id !== state.thread && conversation.activeIn({ character: state.character, thread: thread.id });
   const row = (thread: ThreadView, ids: readonly string[], byActivity: boolean, folder?: string) => <ThreadRow key={thread.id} thread={thread} label={threadLabel(thread)} current={thread.id === shownThread} unread={unreadOf(thread)} drafted={thread.id !== shownThread && unsent.has(JSON.stringify([state.character, thread.id]))} replying={replyingIn(thread)}
     opening={state.opening?.thread === thread.id && thread.id !== state.thread} ready={ready} select={() => select(thread.id)} neighbours={neighboursIn(ids, thread.id, byActivity)}
-    drop={(id, after) => { void moveThreadTo(id, { folder: folder ?? "", ...placeRelative(ids, thread.id, id, after) }); }} />;
+    drop={(id, after) => { void moveThreadTo(id, { folder: folder ?? "", ...(heldAlike(id, thread) ? placeRelative(ids, thread.id, id, after) : {}) }); }} />;
+  const heldAlike = (id: string, thread: ThreadView) => (state.threads.find((each) => each.id === id)?.on_hold === true) === (thread.on_hold === true);
+  const section = (threads: readonly ThreadView[], byActivity: boolean, folder?: string, shut = false) => {
+    const { active, held } = heldApart(threads);
+    const rows = (group: readonly ThreadView[], shown: readonly ThreadView[]) => shown.map((thread) => row(thread, group.map((each) => each.id), byActivity, folder));
+    const current = (group: readonly ThreadView[]) => group.filter((thread) => thread.id === state.thread);
+    if (shut) return <>{rows(active, current(active))}{rows(held, current(held))}</>;
+    const key = heldGroup(folder);
+    return <>
+      {rows(active, active)}
+      {held.length === 0 ? null : <SystemGroup label="On hold" icon="pause" open={collapsed.has(key)} count={held.length} unread={held.reduce((total, thread) => total + unreadOf(thread), 0)}
+        toggle={() => collapsedFolders.toggle(character, key)} drop={(id) => { void moveThreadTo(id, { folder: folder ?? "" }); }}>
+        {rows(held, collapsed.has(key) ? held : current(held))}
+      </SystemGroup>}
+    </>;
+  };
   return <div className="sidebar-threads" role="group" aria-label={`${character} threads`}
     onDragOver={(event) => { if (event.dataTransfer.types.includes(THREAD_DRAG_TYPE)) event.preventDefault(); }}
     onDrop={(event) => { const id = event.dataTransfer.getData(THREAD_DRAG_TYPE); if (id !== "") { event.preventDefault(); void moveThreadTo(id, { folder: "" }); } }}>
     {sections.pinned.map((thread) => row(thread, [], looseByActivity))}
-    {sections.loose.map((thread) => row(thread, looseIds, looseByActivity))}
+    {section(sections.loose, looseByActivity)}
     {sections.folders.map((folder, index) => {
-      const ids = folder.threads.map((thread) => thread.id);
       const shut = collapsed.has(folder.name);
-      const shown = shut ? folder.threads.filter((thread) => thread.id === state.thread) : folder.threads;
       return <div key={folder.name} className="thread-folder" role="group" aria-label={`Folder ${folder.name}`}>
         <FolderRow character={character} folder={folder} collapsed={shut} ready={ready} unread={folder.threads.reduce((total, thread) => total + unreadOf(thread), 0)} later={laterIn(folder.threads)} replying={folder.threads.some(replyingIn)}
           neighbours={{ up: sections.folders[index - 1]?.name, down: sections.folders[index + 2]?.name, atEnd: index === sections.folders.length - 1 }}
           drop={(id) => { void moveThreadTo(id, { folder: folder.name }); }}
           dropFolder={(name, after) => { void moveFolderTo(name, placeRelative(sections.folders.map((each) => each.name), folder.name, name, after).before); }} />
-        {shown.map((thread) => row(thread, ids, folder.byActivity, folder.name))}
+        {section(folder.threads, folder.byActivity, folder.name, shut)}
       </div>;
     })}
     {sections.wakes.length === 0 && sections.archived.length === 0 ? null : <hr className="sidebar-divider" />}
     {sections.wakes.map((thread) => row(thread, [], looseByActivity))}
-    {sections.archived.length === 0 ? null : <ArchivedGroup character={character} open={collapsed.has(ARCHIVED_GROUP)} count={sections.archived.length}>
+    {sections.archived.length === 0 ? null : <SystemGroup label="Archived" icon="archive" open={collapsed.has(ARCHIVED_GROUP)} count={sections.archived.length} unread={0} toggle={() => collapsedFolders.toggle(character, ARCHIVED_GROUP)}>
       {(collapsed.has(ARCHIVED_GROUP) ? sections.archived : sections.archived.filter((thread) => thread.id === state.thread)).map((thread) => row(thread, [], looseByActivity))}
-    </ArchivedGroup>}
+    </SystemGroup>}
   </div>;
 }
 
-function ArchivedGroup({ character, open, count, children }: { character: string; open: boolean; count: number; children: ReactNode }) {
-  return <div className="thread-folder" role="group" aria-label="Archived">
-    <div className="thread-row folder-row">
-      <button type="button" className="sidebar-item thread folder system" aria-expanded={open} onClick={() => collapsedFolders.toggle(character, ARCHIVED_GROUP)}>
-        <Icon name="archive" size={14} /><span className="sidebar-name">Archived</span>
+function SystemGroup({ label, icon, open, count, unread, toggle, drop, children }: {
+  label: string; icon: IconName; open: boolean; count: number; unread: number; toggle: () => void; drop?: (dragged: string) => void; children: ReactNode;
+}) {
+  const [target, setTarget] = useState(false);
+  const takes = drop === undefined ? {} : {
+    onDragOver: (event: DragEvent<HTMLDivElement>) => {
+      if (!event.dataTransfer.types.includes(THREAD_DRAG_TYPE)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "move";
+      setTarget(true);
+    },
+    onDragLeave: () => setTarget(false),
+    onDrop: (event: DragEvent<HTMLDivElement>) => {
+      const dragged = event.dataTransfer.getData(THREAD_DRAG_TYPE);
+      setTarget(false);
+      if (dragged === "") return;
+      event.preventDefault();
+      event.stopPropagation();
+      drop(dragged);
+    },
+  };
+  return <div className="thread-folder" role="group" aria-label={label}>
+    <div className={`thread-row folder-row ${target ? "drop-into" : ""}`} {...takes}>
+      <button type="button" className="sidebar-item thread folder system" aria-expanded={open} onClick={toggle}>
+        <Icon name={icon} size={14} /><span className="sidebar-name">{label}</span>
         {open ? null : <><span className="sidebar-time" aria-hidden="true">{String(count)}</span><span className="sr-only">{count === 1 ? "(1 thread)" : `(${String(count)} threads)`}</span></>}
+        {open || unread === 0 ? null : <UnreadBadge count={unread} />}
       </button>
     </div>
     {children}

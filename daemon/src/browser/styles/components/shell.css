@@ -249,6 +249,14 @@ button.sidebar-search:hover {
   padding-left: 32px;
 }
 
+.thread-folder .thread-folder .folder-row .sidebar-item.thread.folder {
+  padding-left: 32px;
+}
+
+.thread-folder .thread-folder .thread-row:not(.folder-row) .sidebar-item.thread {
+  padding-left: 46px;
+}
+
 .thread-more {
   position: absolute;
   right: 4px;
