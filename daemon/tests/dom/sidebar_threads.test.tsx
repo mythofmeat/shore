@@ -154,6 +154,29 @@ test("threads on hold wait in an On hold group at the end of their folder, or of
   expect([view.named("stalled")?.closest("[role=group]")?.getAttribute("aria-label")]).toEqual(["On hold"]);
 });
 
+test("a thread dragged over an On hold group marks it until it leaves or drops, and the group takes nothing else", async () => {
+  const { THREAD_DRAG_TYPE } = await import("../../src/browser/sidebar/ThreadRow.tsx");
+  const view = await sidebar({ threads: [HOME, thread("side"), thread("paused", { on_hold: true, folder: "A" })], folders: [{ name: "A" }] });
+  const group = () => view.host.querySelector("[role=group][aria-label='Folder A'] > [role=group][aria-label='On hold'] > .folder-row");
+  const marks = () => group()?.className.split(" ").filter((name) => name.startsWith("drop-"));
+  const fire = async (type: string, data: Record<string, string>) => {
+    const transfer = new DataTransfer();
+    for (const [kind, value] of Object.entries(data)) transfer.setData(kind, value);
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: transfer });
+    await acting(() => { group()?.dispatchEvent(event); });
+    return { prevented: event.defaultPrevented, effect: transfer.dropEffect, shown: marks() };
+  };
+  const side = { [THREAD_DRAG_TYPE]: "side" };
+  expect(marks()).toEqual([]);
+  const before = (await fire("dragover", { "text/plain": "side" })).effect;
+  expect(await fire("dragover", side)).toEqual({ prevented: true, effect: "move", shown: ["drop-into"] });
+  expect(before, "only a thread is taken").not.toBe("move");
+  expect((await fire("dragleave", {})).shown).toEqual([]);
+  await fire("dragover", side);
+  expect(await fire("drop", side)).toMatchObject({ prevented: true, shown: [] });
+});
+
 test("the wakes thread sits below the line, ahead of the archived group, wherever it was filed and however lately it was active, and stays put", async () => {
   const threads = [HOME, thread("side"), thread("wakes", { wakes: true, folder: "A", last_active: "2026-11-09T00:00:00Z" }), thread("draft", { folder: "A" })];
   const view = await sidebar({ threads, folders: [{ name: "A" }] });
