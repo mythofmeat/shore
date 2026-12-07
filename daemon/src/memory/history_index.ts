@@ -418,7 +418,6 @@ interface WakeEventRow {
 
 function addWakeEvents(db: Database, ref: CharacterHistoryRef, zone: string): boolean {
   const data = dirname(ref.dbPath);
-  if (!existsSync(ref.dbPath)) return false;
   const last = (db.query("SELECT coalesce(max(id), 0) AS id FROM wake_events").get() as { id: number }).id;
   const events = withStorage(data, (store) => store.query("SELECT id, timestamp, content FROM events WHERE character = ?1 AND kind = 'wake' AND id > ?2 ORDER BY id")
     .all(ref.character, last) as WakeEventRow[]);

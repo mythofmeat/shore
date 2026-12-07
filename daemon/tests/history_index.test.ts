@@ -253,6 +253,7 @@ describe("what the chat logs hold", () => {
     w.live("main", [message("u1", "one", 0), message("a1", "two", 1)]);
     expect(await w.refresh()).toBe(true);
     await sealThread(w.data, "frank", { id: "gift", label: "For you", unsealAt: Date.parse("2099-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
+    w.put("gift", 0, [message("u9", "a secret", 0)]);
     expect(await w.refresh()).toBe(true);
     expect(await w.refresh()).toBe(false);
     ledgerFor(w.ref.dbPath)?.record({
@@ -285,12 +286,33 @@ describe("what the chat logs hold", () => {
     await w.refresh();
     expect(record(w, "gift")).toEqual([["message", 0, "u1", "a secret"]]);
     await sealThread(w.data, "frank", { id: "gift", label: "For you", unsealAt: Date.parse("2099-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
+    await w.refresh();
     await sealThread(w.data, "frank", { id: "ring", label: "A ring", unsealAt: Date.parse("2099-12-25T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
     await w.refresh();
     expect(w.rows("SELECT count(*) AS n FROM entries WHERE thread = 'gift'")).toEqual([{ n: 0 }]);
     expect(w.rows("SELECT thread FROM conversations")).toEqual([]);
     expect(w.rows("SELECT thread FROM sources WHERE thread = 'gift'")).toEqual([]);
     expect(w.rows("SELECT id FROM sealed ORDER BY id")).toEqual([{ id: "gift" }, { id: "ring" }]);
+  });
+
+  test("a message archived in two conversations is held once, in the first", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "one", 0)]);
+    w.put("main", 1, [message("u1", "one", 0), message("a1", "two", 1)]);
+    await w.refresh();
+    expect(record(w).map(([, conversation, id]) => [conversation, id])).toEqual([[0, "u1"], [1, "a1"]]);
+  });
+
+  test("a character with no database yet has what it said taken in", async () => {
+    const root = testTmp(`history-index-${crypto.randomUUID()}`);
+    const data = join(root, "data");
+    await mkdir(join(data, "frank"), { recursive: true });
+    const ref = { character: "frank", dbPath: join(data, HISTORY_DB_FILE), mainConversationDir: threadDataDir(data, "frank", "main") };
+    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([message("u1", "one", 0)]));
+    const indexPath = join(root, "cache", "chat_logs.db");
+    expect(await refreshHistoryIndex(ref, indexPath, { zone: "UTC" })).toBe(true);
+    expect(await refreshHistoryIndex(ref, indexPath, { zone: "UTC" })).toBe(false);
+    expect(indexedMessages(indexPath)).toBe(1);
   });
 
   test("takes in a thread that has only an archive, under its own name, and again when its archive changes", async () => {
