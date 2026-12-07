@@ -18,12 +18,10 @@ const settings = (overrides: Partial<ImageSettings>): ImageSettings => ({ ...DEF
 
 describe("reducing one image", () => {
 
-  test("held within a size, an image is made no larger than that or than its own settings say, keep converts one too large as jpeg does, and a chosen format is kept", () => {
-    expect(imageSettingsWithin(settings({}), 9_000, 9_001)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, format: "jpeg", max_bytes: 9_000 });
-    expect(imageSettingsWithin(settings({}), 9_000, 9_000)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, max_bytes: 9_000 });
-    expect(imageSettingsWithin(settings({ max_bytes: 4_000 }), 9_000, 5_000)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, format: "jpeg", max_bytes: 4_000 });
-    expect(imageSettingsWithin(settings({ format: "png", max_bytes: 4_000 }), 9_000, 20_000)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, format: "png", max_bytes: 4_000 });
-    expect(imageSettingsWithin(settings({ format: "webp" }), 9_000, 20_000).format).toBe("webp");
+  test("held within a size, an image is made no larger than that or than its own settings say, keep converts it as jpeg does, and a chosen format is kept", () => {
+    expect(imageSettingsWithin(settings({}), 9_000)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, format: "jpeg", max_bytes: 9_000 });
+    expect(imageSettingsWithin(settings({ format: "png", max_bytes: 4_000 }), 9_000)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, format: "png", max_bytes: 4_000 });
+    expect(imageSettingsWithin(settings({ format: "webp" }), 9_000).format).toBe("webp");
   });
 
   test("an image that cannot be made small enough says so", async () => {

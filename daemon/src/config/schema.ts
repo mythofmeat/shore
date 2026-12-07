@@ -187,9 +187,9 @@ const IMAGE_DESCRIPTIONS: Record<string, string> = {
   quality: "JPEG and WebP quality, 1–100. To meet max_bytes it is lowered in steps of 10 toward 50 before the image is made smaller. Changes bytes, not tokens.",
   png_compression: "PNG zlib level, 0–9; 9 is smaller and slower. Changes bytes, not tokens.",
   png_palette: "Reduce re-encoded PNGs to 256 colours; very effective on screenshots. Changes bytes, not tokens.",
-  max_bytes: "Largest encoded size of one image; met by lowering quality first and size second. On agy an image in a tool result is held to 9,000 bytes whatever this says, because agy gives the model no larger image; there keep converts a larger one as jpeg does.",
+  max_bytes: "Largest encoded size of one image; met by lowering quality first and size second.",
   tell_model: "Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.",
-  allow_original: "Let the model read a workspace image with original: true, at the full resolution its model accepts. Not on agy, which gives the model no image over 9,000 bytes, so there the result doesn't offer it and such a read is reduced like any other.",
+  allow_original: "Let the model read a workspace image with original: true, at the full resolution its model accepts.",
 };
 
 const IMAGE_SECTIONS: Record<string, string> = {
@@ -332,7 +332,7 @@ function describeOption(path: readonly string[]): string {
     reasoning_budget_tokens: "Maximum reasoning token budget, where supported by the model SDK.",
     max_tool_rounds: "Maximum model/tool iterations; positive integer.",
     system_prompt: "Markdown file, relative to the config directory, sent where the prompt list has shore = \"system_prompt\". A chat model's own setting wins over its provider's, which wins over chat.system_prompt; with none set, that part is left out. A template, read fresh on every request.",
-    max_inline_image_bytes: "Total prepared (resized) image bytes sent to the model per tool result; defaults to 5 MiB. Zero disables inline images.",
+    max_inline_image_bytes: "Total prepared (resized) image bytes sent to the model per tool result; defaults to 5 MiB. Zero disables inline images. agy shows the model only images of about 10 KB or less from a tool result and saves larger ones to a file, so there an image over 9,000 bytes also goes as a preview of 9,000 bytes or less, which counts here too, and the model opens the image itself with agy's read_file.",
     pass_env: "Environment variables of the daemon's that a character with its own tools.user gets. It gets no others besides its locale and time zone.",
     no_new_privs: "Whether a character with its own tools.user runs its commands under no_new_privs, which stops sudo and other setuid programs from raising privileges. True by default; false only takes effect when the daemon itself runs without NoNewPrivileges.",
     image_cache_bytes: "Most bytes the image cache keeps for every character together: images users send, their reduced copies and images tools return. Past it the least recently used go first; an image a model request read in the last hour stays. Defaults to 512 MiB.",

@@ -1,5 +1,6 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import type { ContentBlock } from "../src/engine/types.ts";
 import type { AcpContent, PermissionOutcome } from "../src/llm/acp/types.ts";
@@ -38,6 +39,7 @@ interface Collected {
 
 interface Net {
   call: (name: string, args?: Record<string, unknown>, over?: Partial<FakeAcpTool>) => FakeAcpTool;
+  root: string;
 }
 
 interface World {
@@ -58,6 +60,7 @@ function world(script: FakeAcpScript | ((net: Net) => FakeAcpScript), answerWith
   const got: Collected[] = [];
   const toolsUrl = (): string => (JSON.parse(readFileSync(agyPaths(root).mcpConfig, "utf8")) as { mcpServers: { shore: { url: string } } }).mcpServers.shore.url;
   const net: Net = {
+    root,
     call: (name, args = {}, over = {}) => ({
       name: "call_mcp_tool", args: { ServerName: "shore", ToolName: name, Arguments: args }, title: `MCP Tool ${name}`, ask: true, output: "",
       fetched: async (sessionId) => {
@@ -201,6 +204,16 @@ test("Shore runs each call under ceilings in bytes, on its text and on each pict
   expect(inside).toEqual([[9_000, "bytes", 9_000]]);
   expect(w.got).toEqual([heard("ok")]);
   expect([resultCharsFor(limits, "bash"), resultMeasure(), imageBytesCeiling()]).toEqual([50_000, "chars", undefined]);
+});
+
+test("agy's read_file is let into the conversation's own folder, where agy saves the pictures it would not show the model whole, and refused anywhere else, without being a round of Shore's", async () => {
+  const brain = (root: string, id: string) => join(agyPaths(root).profile, "antigravity-cli", "brain", id, ".system_generated", "steps", "2", "media_1.jpg");
+  const read = (path: string): FakeAcpStep => ({ tool: { name: "read_file", args: { Path: path }, kind: "read", ask: true, output: "Showing binary file of type image/jpeg" } });
+  const w = world((net) => ({ uuids: true, turns: [{ steps: [read(brain(net.root, "00000000-0000-4000-8000-000000000001")), read(brain(net.root, "00000000-0000-4000-8000-000000000002")), { text: "seen" }], stopReason: "end_turn" }] }));
+  const { log, phase } = watched();
+  await events(w.provider, request([user("look")]), phase);
+  expect(answers(w.fake)).toEqual([ALLOW, DENY]);
+  expect(log.filter((entry) => (entry as unknown[])[0] === "run")).toEqual([]);
 });
 
 test("a character's shell and file reader on agy are Shore's own: agy asks for each through its MCP tool, Shore runs the call before it lets agy go on, agy collects what came of it, and every call and result is recorded", async () => {

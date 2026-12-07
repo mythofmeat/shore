@@ -13,7 +13,7 @@ import {
   type ReducedImage,
 } from "../llm/prepare_images.ts";
 import { resolveImageBlock } from "../llm/images.ts";
-import { imageSettingsWithin } from "../llm/image_settings.ts";
+import { imageSettingsWithin, type ImageSettings } from "../llm/image_settings.ts";
 import { defaultImagesConfig, imageSettingsFor, TOOLS_NOW_IN_THE_SHELL } from "../config/app.ts";
 import { keepCachedImage, noteCachedImages, toolImageCacheDir } from "../storage/image_cache.ts";
 import { insideWorkspace } from "../storage/image_locations.ts";
@@ -39,6 +39,7 @@ import {
 } from "./dispatch.ts";
 import {
   MAX_INLINE_TOOL_IMAGES,
+  previewNote,
   reductionNote,
   toolMediaOf,
   type ToolMediaItem,
@@ -162,10 +163,17 @@ const EXTENSION_BY_MIME: Record<string, string> = {
   "image/gif": "gif",
 };
 
+interface Preview {
+  block: ContentBlock;
+  note: string;
+  bytes: number;
+}
+
 interface PlacedImage {
   block: ContentBlock;
   notes: string[];
   at?: number;
+  preview?: Preview;
 }
 
 interface AttachedMedia {
@@ -189,6 +197,7 @@ function toolResultContent(windowed: ToolResultWindow, notes: string[], placed: 
   const show = (image: PlacedImage) => {
     const caption = joinLines([...text, ...image.notes]);
     if (caption !== "") content.push({ type: "text", text: caption });
+    if (image.preview !== undefined) content.push(image.preview.block, { type: "text", text: image.preview.note });
     content.push(image.block);
     text = [];
   };
@@ -245,7 +254,8 @@ async function attachToolMedia(
       const block: ContentBlock = { type: "image", source: reduced.source };
       const resolution = resolveImageBlock(block.source);
       if ("omitted" in resolution) throw new Error(exec.ctx.texts.render(resolution.omitted.reason, resolution.omitted.values) ?? "");
-      const bytes = base64Bytes(block.source.data);
+      const preview = await previewOf(item.label, reduced, exec, toolUse);
+      const bytes = base64Bytes(block.source.data) + (preview?.bytes ?? 0);
       if (bytes > maxBytes - inlinedBytes) {
         attached.notes.push(...unsaved);
         skipped.push(item.label);
@@ -255,7 +265,7 @@ async function attachToolMedia(
       const note = toolImageNote(item, reduced, exec, toolUse);
       const attachedNote = exec.ctx.texts.render("tool_media_attached", { label: item.label, file: saved === undefined || item.path !== undefined ? undefined : saved.path });
       const notes = [...unsaved, note, attachedNote].filter((each) => each !== undefined);
-      attached.placed.push({ block, notes, ...(item.at === undefined ? {} : { at: item.at }) });
+      attached.placed.push({ block, notes, ...(item.at === undefined ? {} : { at: item.at }), ...(preview === undefined ? {} : { preview }) });
       inlinedBytes += bytes;
       attached.images.push({ ...original, data: block.source.data });
       if (saved !== undefined) {
@@ -278,10 +288,19 @@ async function attachToolMedia(
 async function reduceToolImage(item: ToolMediaItem, exec: ToolExecution, toolUse: ToolUseEvent): Promise<ReducedImage> {
   const limits = exec.imageLimits ?? DEFAULT_IMAGE_LIMITS;
   const source = { type: "base64" as const, media_type: item.mime_type, data: item.data };
+  if (item.original === true) return await reduceImage(source, ORIGINAL_IMAGE_SETTINGS, limits);
+  return await reduceImage(source, toolImageSettings(exec, toolUse), { maxEdge: limits.maxEdge });
+}
+
+function toolImageSettings(exec: ToolExecution, toolUse: ToolUseEvent): ImageSettings {
+  return imageSettingsFor(exec.ctx.images ?? defaultImagesConfig(), toolUse.name === "read" ? "read" : "mcp");
+}
+
+async function previewOf(label: string, full: ReducedImage, exec: ToolExecution, toolUse: ToolUseEvent): Promise<Preview | undefined> {
   const ceiling = imageBytesCeiling();
-  if (item.original === true && ceiling === undefined) return await reduceImage(source, ORIGINAL_IMAGE_SETTINGS, limits);
-  const settings = imageSettingsFor(exec.ctx.images ?? defaultImagesConfig(), toolUse.name === "read" ? "read" : "mcp");
-  return await reduceImage(source, ceiling === undefined ? settings : imageSettingsWithin(settings, ceiling, base64Bytes(item.data)), { maxEdge: limits.maxEdge });
+  if (ceiling === undefined || base64Bytes(full.source.data) <= ceiling) return undefined;
+  const small = await reduceImage(full.source, imageSettingsWithin(toolImageSettings(exec, toolUse), ceiling));
+  return { block: { type: "image", source: small.source }, note: previewNote(exec.ctx.texts, label, small.sent, full.sent), bytes: base64Bytes(small.source.data) };
 }
 
 function toolImageNote(item: ToolMediaItem, reduced: ReducedImage, exec: ToolExecution, toolUse: ToolUseEvent): string | undefined {
@@ -289,13 +308,12 @@ function toolImageNote(item: ToolMediaItem, reduced: ReducedImage, exec: ToolExe
   const fromFile = item.reducedFrom === undefined ? reduced : { ...reduced, original: item.reducedFrom, changed: true };
   if (toolUse.name !== "read" || !fromFile.changed || !read.tell_model) return undefined;
   const limits = exec.imageLimits ?? DEFAULT_IMAGE_LIMITS;
-  const capped = imageBytesCeiling() !== undefined;
   return reductionNote(exec.ctx.texts, {
-    item: capped ? { ...item, original: false } : item,
+    item,
     reduced: fromFile,
     tier: limits.tier,
     fullSize: fullResolution(fromFile.original.dimensions, limits),
-    offerOriginal: read.allow_original && !capped,
+    offerOriginal: read.allow_original,
   });
 }
 

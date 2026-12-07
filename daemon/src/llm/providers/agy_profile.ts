@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { resolveShoreDirs } from "../../config/dirs.ts";
 import { hostZone } from "../../ledger/zoned.ts";
+import { AGY_READ_TOOL } from "./agy_tools.ts";
 
 export const AGY_AGENT = "shore";
 export const AGY_MIN_VERSION = "1.5.22";
@@ -133,7 +134,7 @@ export function agentFile(systemPrompt: string, mcp?: boolean): string {
     "inheritCustomizations: false",
     `inheritMcp: ${String(mcp === true)}`,
     "excludeDefaultComponents: true",
-    "tools: []",
+    `tools: [${mcp === true ? AGY_READ_TOOL : ""}]`,
     "---",
     "",
     `# ${AGY_AGENT}`,

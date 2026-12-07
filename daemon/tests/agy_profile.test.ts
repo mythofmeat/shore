@@ -161,7 +161,7 @@ test("agy is given where to find programs, the home folder its sign-in lives und
   expect(agyEnvironment({})).toEqual({ PATH: "", HOME: "", TZ: hostZone() });
 });
 
-test("the agent file replaces agy's own prompt with the system prompt, whole, offers none of agy's own tools, and lets agy's MCP servers in only when told to", () => {
+test("the agent file replaces agy's own prompt with the system prompt, whole, and only when told to lets agy's MCP servers in and offers agy's read_file, for pictures agy saved, and none of agy's other tools", () => {
   expect(agentFile("You are Ada.\n\n# Rules\n\n---\n\nBe kind.")).toBe([
     "---",
     "name: shore",
@@ -186,8 +186,8 @@ test("the agent file replaces agy's own prompt with the system prompt, whole, of
     "",
   ].join("\n"));
   expect(agentFile("x", false)).toBe(agentFile("x"));
-  expect(agentFile("x", true)).toBe(agentFile("x").replace("inheritMcp: false", "inheritMcp: true"));
-  expect(agentFile("x", true)).toContain("\ninheritMcp: true\nexcludeDefaultComponents: true\ntools: []\n");
+  expect(agentFile("x", true)).toBe(agentFile("x").replace("inheritMcp: false", "inheritMcp: true").replace("tools: []", "tools: [read_file]"));
+  expect(agentFile("x", true)).toContain("\ninheritMcp: true\nexcludeDefaultComponents: true\ntools: [read_file]\n");
 });
 
 test("a version is new enough when it is the oldest one supported or any later one, part by part", () => {

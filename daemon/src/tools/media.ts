@@ -89,6 +89,10 @@ function tokenCost(texts: Texts, dimensions: ImageDimensions | undefined, tier: 
   return texts.render("tool_media_tokens", { count: tokens.toLocaleString("en-US"), one: tokens === 1 ? "yes" : undefined }) ?? "";
 }
 
+export function previewNote(texts: Texts, label: string, preview: ImageVersion, full: ImageVersion): string {
+  return texts.render("tool_media_preview", { label, preview: describeVersion(preview), full: describeVersion(full) }) ?? "";
+}
+
 export interface ReductionNote {
   item: ToolMediaItem;
   reduced: ReducedImage;
