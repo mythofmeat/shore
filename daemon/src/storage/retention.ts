@@ -1,5 +1,6 @@
 import { CallStore } from "../call_store.ts";
 import { pruneSdkSessions } from "../llm/providers/agent_session_retention.ts";
+import { sharedAgyConnection } from "../llm/providers/agy_connection.ts";
 import { claudeConfigDirs } from "../ledger/plan_limits.ts";
 import { shoreLog } from "../log.ts";
 import type { SnapshotGate } from "../snapshot_gate.ts";
@@ -67,7 +68,13 @@ export async function pruneDiagnostics(data: string, captures: string, nowMs = D
   } finally { store.close(); }
 }
 
-export function startDiagnosticRetention(data: string, captures: string, gate: SnapshotGate, intervalMs = SWEEP_INTERVAL_MS): { stop(): Promise<void> } {
+export function startDiagnosticRetention(
+  data: string,
+  captures: string,
+  gate: SnapshotGate,
+  intervalMs = SWEEP_INTERVAL_MS,
+  tidyAgy: () => Promise<void> = () => sharedAgyConnection().tidy(),
+): { stop(): Promise<void> } {
   const stopping = new AbortController();
   let running: Promise<void> | undefined;
   const sweep = async () => {
@@ -81,6 +88,7 @@ export function startDiagnosticRetention(data: string, captures: string, gate: S
           shoreLog.info(`shore: diagnostic retention removed ${stats.captures} captures and ${stats.wakeEvents} wake events; retained results for ${stats.subagentTraces} expired subagent traces`);
         }
         if (stats.unreadableTraces > 0) shoreLog.warn(`shore: diagnostic retention preserved ${stats.unreadableTraces} unreadable subagent traces`);
+        if (!stopping.signal.aborted) await tidyAgy();
       });
     } catch (error) {
       shoreLog.warn(`shore: diagnostic retention failed: ${String(error)}`);

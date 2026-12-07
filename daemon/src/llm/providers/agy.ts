@@ -369,7 +369,7 @@ export class AgyProvider implements SidecarProvider {
     const thread = turn.ours ? readAgyBook(path)[turn.key] : undefined;
     if (thread !== undefined && continuesThread(thread, turn.agent, turn.hashes)) {
       try {
-        turn.opened = await this.#connection.load(thread.sessionId);
+        turn.opened = await this.#connection.load(thread.sessionId, spec);
         turn.seen = thread.count;
         turn.continued = true;
         return turn.opened;

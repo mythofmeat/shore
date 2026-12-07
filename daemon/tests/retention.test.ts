@@ -412,6 +412,24 @@ test("once a sweep is done, the next one runs when it comes due", async () => {
   }
 });
 
+test("each sweep has agy tidy the conversations it keeps, once Shore's own old records are gone", async () => {
+  const data = dataDir();
+  withStorage(data, (db) => { insertEvent(db, { character: "ada", kind: "wake", timestamp: LONG_AGO.toISOString(), content: "an old wake" }); });
+  const gate = new SnapshotGate();
+  const tidied: number[] = [];
+  const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000, () => {
+    tidied.push(readEvents(data, "ada", "wake").length);
+    return Promise.resolve();
+  });
+  try {
+    await until(() => tidied.length > 0, "agy's tidying", 3_000);
+  } finally {
+    await sweeping.stop();
+    await gate.withSnapshot(async () => {});
+  }
+  expect(tidied).toEqual([0]);
+});
+
 test("a sweep stopped while it waits for a snapshot does nothing once the snapshot is done", async () => {
   const data = dataDir();
   withStorage(data, (db) => { insertEvent(db, { character: "ada", kind: "wake", timestamp: LONG_AGO.toISOString(), content: "an old wake" }); });
@@ -428,7 +446,7 @@ test("a sweep stopped while it waits for a snapshot does nothing once the snapsh
   expect(readEvents(data, "ada", "wake")).toEqual(["an old wake"]);
 });
 
-test("stopping the daemon mid-sweep ends the sweep after the batch it is on, says what went, and leaves the SDK sessions for the next sweep", async () => {
+test("stopping the daemon mid-sweep ends the sweep after the batch it is on, says what went, and leaves the SDK sessions and agy's tidying for the next sweep", async () => {
   setTestEnv("CLAUDE_CONFIG_DIR", mkdtempSync(join(tmpdir(), "shore-retention-claude-")));
   const data = dataDir();
   const store = CallStore.open(capturesPath(data));
@@ -440,12 +458,17 @@ test("stopping the daemon mid-sweep ends the sweep after the batch it is on, say
   try {
     const gate = new SnapshotGate();
     let sweeping: { stop(): void } | undefined;
+    let tidied = 0;
     await whileSweeping(async () => {
-      sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000);
+      sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000, () => {
+        tidied += 1;
+        return Promise.resolve();
+      });
       await gate.withSnapshot(async () => {});
     }, () => { sweeping?.stop(); });
     expect(captureCounts(data).rows).toBe(300 - BATCH);
     expect(retired()).toBe(1);
+    expect(tidied).toBe(0);
     expect(said.mock.calls.map((call) => String(call[0]))).toEqual([`shore: diagnostic retention removed ${BATCH} captures and 0 wake events; retained results for 0 expired subagent traces`]);
   } finally {
     said.mockRestore();

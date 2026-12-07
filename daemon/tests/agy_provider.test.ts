@@ -93,7 +93,7 @@ test("a turn writes the system prompt as agy's agent with no tools, sends the me
       timing: { total_ms: 90, time_to_first_token_ms: 30 },
     },
   ]);
-  expect(fake.sessions).toEqual([{ sessionId: "fake-session-1", cwd: agyPaths(root).cwd, agent: agentFile("You are Ada.\n\nBe brief.") }]);
+  expect(fake.sessions).toEqual([{ sessionId: "fake-session-1", cwd: agyPaths(root).cwd, agent: agentFile("You are Ada.\n\nBe brief."), loads: [] }]);
   expect(sentAfterSessions(fake)).toEqual([
     { jsonrpc: "2.0", id: 3, method: "session/prompt", params: { sessionId: "fake-session-1", prompt: [{ type: "text", text: "hello" }] } },
   ]);

@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { shoreLog } from "../src/log.ts";
 import type { SessionUpdate } from "../src/llm/acp/types.ts";
 import {
-  AGY_NO_RESULT, AGY_NO_TURN, AgyToolDesk, agyAnswerOf, agyMcpCall, agyMcpConfig, agyPromptWith, agyToolGuide, agyToolHandler, agyToolsUrl, serveAgyTools,
-  type AgyToolAnswer, type AgyToolHandler,
+  AGY_NO_RESULT, AGY_NO_TURN, AgyToolDesk, agyAnswerOf, agyMcpCall, agyMcpConfig, agyPromptWith, agyToolGuide, agyToolHandler, agyToolServer, serveAgyTools,
+  type AgyServe, type AgyToolAnswer, type AgyToolHandler,
 } from "../src/llm/providers/agy_mcp.ts";
 import type { ToolDefinition } from "../src/llm/types.ts";
+import { rejectionOf } from "./support/outcome.ts";
 
 const WATER: ToolDefinition = {
   name: "mcp__garden__water_plant",
@@ -284,24 +285,37 @@ test("the endpoint answers only at its own address and only what is posted to it
   expect(await post(handler, "http://127.0.0.1:9/tok?x=1", rpc("ping"))).toEqual([200, { jsonrpc: "2.0", id: 7, result: {} }]);
 });
 
-test("the endpoint listens on this machine alone, at a port of its own and under an address nobody can guess, and agy's configuration names it", async () => {
+test("the endpoint listens on this machine alone, at a port of its own and under an address nobody can guess, agy's configuration names it, and closing it stops the listening", async () => {
   const desk = new AgyToolDesk();
-  const url = agyToolsUrl(desk, serveAgyTools);
+  const served = agyToolServer(desk, serveAgyTools);
+  const url = served.url;
   expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   expect(Number(new URL(url).port)).toBeGreaterThan(1023);
   const answered = await fetch(url, { method: "POST", body: rpc("ping") });
   expect([answered.status, await answered.json()]).toEqual([200, { jsonrpc: "2.0", id: 7, result: {} }]);
   expect((await fetch(new URL("/", url), { method: "POST", body: rpc("ping") })).status).toBe(404);
 
+  served.close();
+  expect(await rejectionOf(fetch(url, { method: "POST", body: rpc("ping") }))).toBeInstanceOf(Error);
+
   const bases: AgyToolHandler[] = [];
-  const serve = (handler: AgyToolHandler): string => {
-    bases.push(handler);
-    return "http://shore.test";
+  const closed: number[] = [];
+  const serve: AgyServe = (handler) => {
+    const made = bases.push(handler);
+    return {
+      url: "http://shore.test",
+      close: () => {
+        closed.push(made);
+      },
+    };
   };
-  const first = agyToolsUrl(desk, serve);
-  const second = agyToolsUrl(desk, serve);
+  const { url: first } = agyToolServer(desk, serve);
+  const later = agyToolServer(desk, serve);
+  const second = later.url;
   expect(first.startsWith("http://shore.test/")).toBe(true);
   expect(second).not.toBe(first);
+  later.close();
+  expect(closed).toStrictEqual([2]);
   expect((await bases[0]?.(new Request(first, { method: "POST", body: rpc("ping") })))?.status).toBe(200);
   expect((await bases[0]?.(new Request(second, { method: "POST", body: rpc("ping") })))?.status).toBe(404);
   expect((await bases[1]?.(new Request(second, { method: "POST", body: rpc("ping") })))?.status).toBe(200);
@@ -309,9 +323,17 @@ test("the endpoint listens on this machine alone, at a port of its own and under
   expect(agyMcpConfig("http://127.0.0.1:4821/abc")).toBe('{\n  "mcpServers": {\n    "shore": {\n      "url": "http://127.0.0.1:4821/abc"\n    }\n  }\n}\n');
 });
 
+test("closing the endpoint drops a request it is still answering", async () => {
+  const served = serveAgyTools(() => new Promise<Response>(() => {}));
+  const hanging = rejectionOf(fetch(served.url, { method: "POST", body: rpc("ping") }));
+  await Bun.sleep(50);
+  served.close();
+  expect(await hanging).toBeInstanceOf(Error);
+}, 5_000);
+
 test("the endpoint's listener does not keep the daemon running once nothing else does", async () => {
   const module = join(import.meta.dir, "../src/llm/providers/agy_mcp.ts");
-  const child = Bun.spawn([process.execPath, "-e", `import { serveAgyTools } from ${JSON.stringify(module)}; console.log(serveAgyTools(async () => new Response()));`], {
+  const child = Bun.spawn([process.execPath, "-e", `import { serveAgyTools } from ${JSON.stringify(module)}; console.log(serveAgyTools(async () => new Response()).url);`], {
     stdout: "pipe", stderr: "ignore", timeout: 8000,
   });
   const [said, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);

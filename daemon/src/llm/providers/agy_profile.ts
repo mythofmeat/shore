@@ -1,3 +1,4 @@
+import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { resolveShoreDirs } from "../../config/dirs.ts";
@@ -20,8 +21,33 @@ export function agyRoot(): string {
   return join(resolveShoreDirs().cache, "agy");
 }
 
-export function agyPaths(root: string): AgyPaths {
-  const home = join(root, "home");
+export function agyDataRoot(): string {
+  return join(resolveShoreDirs().data, ".agy");
+}
+
+const KEPT = ["home", "sessions.json"];
+
+export function moveAgyState(from: string, to: string, rename: (from: string, to: string) => void = renameSync): void {
+  for (const name of KEPT) {
+    const old = join(from, name);
+    const kept = join(to, name);
+    if (!existsSync(old) || existsSync(kept)) continue;
+    mkdirSync(to, { recursive: true });
+    try {
+      rename(old, kept);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+      const moving = `${kept}.moving`;
+      rmSync(moving, { recursive: true, force: true });
+      cpSync(old, moving, { recursive: true, verbatimSymlinks: true });
+      renameSync(moving, kept);
+      rmSync(old, { recursive: true });
+    }
+  }
+}
+
+export function agyPaths(root: string, data: string = root): AgyPaths {
+  const home = join(data, "home");
   const profile = join(home, ".gemini");
   return {
     home,
@@ -30,7 +56,7 @@ export function agyPaths(root: string): AgyPaths {
     mcpConfig: join(profile, "config", "mcp_config.json"),
     cwd: join(root, "empty"),
     log: join(root, "acp.log"),
-    sessions: join(root, "sessions.json"),
+    sessions: join(data, "sessions.json"),
   };
 }
 

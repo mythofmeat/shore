@@ -4,6 +4,7 @@ import { MAIN_THREAD, resolveShoreDirs, rustJoin } from "../../config/dirs.ts";
 import { shoreLog } from "../../log.ts";
 import { pack, withStorage } from "../../storage/store.ts";
 import { reconcileSessions, retireSession, storedBook } from "./agent_session_retention.ts";
+import { forgetAgySessions, type AgyForget } from "./agy_forget.ts";
 
 export const SESSION_KEY_SEPARATOR = "\u0000";
 
@@ -86,7 +87,9 @@ export function withoutThread(
   return Object.keys(kept).length === Object.keys(book).length ? undefined : kept;
 }
 
-export function forgetThreadSessions(data: string, character: string, thread: string, nowMs = Date.now()): number {
+export function forgetThreadSessions(data: string, character: string, thread: string, nowMs = Date.now(), forgetAgy: AgyForget = forgetAgySessions): number {
+  const held = forgetAgy((key) => sessionKeyOwner(key) === character && sessionKeyThread(key) === thread);
+  if (held > 0) shoreLog.info(`shore: forgot ${String(held)} agy session(s) for ${character} thread ${thread}`);
   const path = bookPathIn(data);
   const book = readBook(path);
   const kept = withoutThread(book, character, thread);

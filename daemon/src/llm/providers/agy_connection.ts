@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { KeyedMutex } from "../../util/keyed_mutex.ts";
@@ -10,8 +10,8 @@ import { shoreLog } from "../../log.ts";
 import { hasAmbientCapabilities } from "../../tools/character_user.ts";
 import { AGY_PATH_ENV, agyExecutable, agyVersionReader, installedAgy, withoutCapabilities, type AgyLocation } from "./agy_executable.ts";
 import { AGY_LOGIN_FINISH_WITHIN_MS, agyLogin, type AgyLogin } from "./agy_login.ts";
-import { AgyToolDesk, agyMcpConfig, agyToolsUrl, serveAgyTools, type AgyServe } from "./agy_mcp.ts";
-import { AGY_AGENT, AGY_MIN_VERSION, agentFile, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyEnvironment, agyLoginCommand, agyPaths, agyRoot, agyUsageCommand, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
+import { AgyToolDesk, agyMcpConfig, agyToolServer, serveAgyTools, type AgyServe, type AgyToolServer } from "./agy_mcp.ts";
+import { AGY_AGENT, AGY_MIN_VERSION, agentFile, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyDataRoot, agyEnvironment, agyLoginCommand, agyPaths, agyRoot, agyUsageCommand, moveAgyState, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
 import { AGY_SIGNED_OUT, agyAccountOf, type AgyAccount } from "./agy_usage.ts";
 
 const INITIALIZE = {
@@ -43,6 +43,7 @@ export interface AgyConnectionDeps {
   ambient?: () => boolean;
   start?: AcpStart;
   root?: () => string;
+  data?: () => string;
   env?: () => Record<string, string | undefined>;
   answerWithinMs?: number;
   signInWithinMs?: number;
@@ -72,6 +73,8 @@ async function writtenSince(path: string, from: number): Promise<string> {
 export class AgyConnection {
   readonly #start: AcpStart;
   readonly #root: () => string;
+  readonly #data: () => string;
+  #moved = false;
   readonly #env: () => Record<string, string | undefined>;
   readonly #answerWithinMs: number;
   readonly #signInWithinMs: number;
@@ -82,7 +85,7 @@ export class AgyConnection {
   readonly #ambient: () => boolean;
   #agy: Promise<string> | undefined;
   readonly tools = new AgyToolDesk();
-  #toolsUrl: string | undefined;
+  #served: AgyToolServer | undefined;
   readonly #creating = new KeyedMutex();
   readonly #held = new Map<string, AgySession>();
   #live: Promise<AcpClient> | undefined;
@@ -91,6 +94,7 @@ export class AgyConnection {
   constructor(deps: AgyConnectionDeps = {}) {
     this.#start = deps.start ?? spawnAcp;
     this.#root = deps.root ?? agyRoot;
+    this.#data = deps.data ?? deps.root ?? agyDataRoot;
     this.#env = deps.env ?? agyEnvironment;
     this.#answerWithinMs = deps.answerWithinMs ?? AGY_ANSWER_WITHIN_MS;
     this.#signInWithinMs = deps.signInWithinMs ?? AGY_LOGIN_FINISH_WITHIN_MS;
@@ -168,23 +172,43 @@ export class AgyConnection {
   }
 
   get paths(): AgyPaths {
-    return agyPaths(this.#root());
+    const root = this.#root();
+    const data = this.#data();
+    if (!this.#moved) {
+      this.#moved = true;
+      try {
+        moveAgyState(root, data);
+      } catch (error) {
+        shoreLog.warn(`agy: could not move agy's sign-in and its sessions from ${root} to ${data} (${describeError(error)}); agy starts afresh in ${data}, so sign it in again`);
+      }
+    }
+    return agyPaths(root, data);
+  }
+
+  tidy(): Promise<void> {
+    return existsSync(this.paths.profile) ? this.#clean(agyCleanUnusedCommand) : Promise.resolve();
   }
 
   close(): void {
+    this.#served?.close();
+    this.#served = undefined;
     void this.#live?.then((client) => {
       client.close();
     }, () => undefined);
   }
 
-  async load(sessionId: string): Promise<AgySession> {
+  async load(sessionId: string, spec: AgySessionSpec): Promise<AgySession> {
     const client = await this.client();
     const held = this.#held.get(sessionId);
     if (held?.client === client) return held;
-    const session = await this.request<SessionResult>(client, "session/load", { sessionId, cwd: this.paths.cwd, mcpServers: [] });
-    const loaded: AgySession = { client, session: { ...session, sessionId } };
-    this.#held.set(sessionId, loaded);
-    return loaded;
+    const paths = this.paths;
+    return await this.#creating.withKey(AGY_AGENT, async () => {
+      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.mcp));
+      const session = await this.request<SessionResult>(client, "session/load", { sessionId, cwd: paths.cwd, mcpServers: [] });
+      const loaded: AgySession = { client, session: { ...session, sessionId } };
+      this.#held.set(sessionId, loaded);
+      return loaded;
+    });
   }
 
   async configure(opened: AgySession, configId: string, value: string | undefined): Promise<void> {
@@ -231,7 +255,7 @@ export class AgyConnection {
 
   async session(spec: AgySessionSpec): Promise<AgySession> {
     const client = await this.client();
-    const paths = agyPaths(this.#root());
+    const paths = this.paths;
     return await this.#creating.withKey(AGY_AGENT, async () => {
       writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.mcp));
       const logged = Bun.file(paths.log).size;
@@ -251,12 +275,12 @@ export class AgyConnection {
   }
 
   async #open(): Promise<AcpClient> {
-    const paths = agyPaths(this.#root());
+    const paths = this.paths;
     mkdirSync(dirname(paths.agentFile), { recursive: true });
     mkdirSync(paths.cwd, { recursive: true });
     rmSync(paths.log, { force: true });
-    this.#toolsUrl ??= agyToolsUrl(this.tools, this.#serve);
-    writeFileSync(paths.mcpConfig, agyMcpConfig(this.#toolsUrl));
+    this.#served ??= agyToolServer(this.tools, this.#serve);
+    writeFileSync(paths.mcpConfig, agyMcpConfig(this.#served.url));
     const client = new AcpClient(this.#spawn(agyCommand(await this.#located(), paths), paths));
     const hello = await this.request<InitializeResult>(client, "initialize", INITIALIZE);
     const version = hello.agentInfo?.version ?? "0";
@@ -264,7 +288,6 @@ export class AgyConnection {
       client.close();
       throw new AgyUnavailable(`agy ${version} is older than ${AGY_MIN_VERSION}, the oldest version Shore works with. Update agy`);
     }
-    await this.#clean(agyCleanUnusedCommand);
     return client;
   }
 }
