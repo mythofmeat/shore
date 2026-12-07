@@ -9,17 +9,18 @@ import { base64ImageDimensions } from "../src/llm/image_dimensions.ts";
 import { DEFAULT_IMAGE_CACHE_BYTES, setImageCacheLimit, toolImageCacheDir } from "../src/storage/image_cache.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { Texts } from "../src/texts/texts.ts";
-import type { ToolContext } from "../src/tools/dispatch.ts";
+import { withResultCeiling, type ToolContext } from "../src/tools/dispatch.ts";
 import { runToolUse, type ToolExecution } from "../src/tools/execute.ts";
 import { carryToolMedia, type ToolMediaItem } from "../src/tools/media.ts";
-import { noisePng, transparentPng, withTextChunk } from "./support/test_images.ts";
+import { noisePng, ONE_PIXEL_GIF, transparentPng, withTextChunk } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
+import { base64Bytes } from "../src/util/base64.ts";
 
 const PNG = transparentPng(1, 1).toString("base64");
 
 const picture = (label: string, extra: Partial<ToolMediaItem> = {}): ToolMediaItem => ({ mime_type: "image/png", data: PNG, label, ...extra });
 
-async function world(media: ToolMediaItem[], options: { cache?: boolean | string; maxBytes?: number; rid?: string; value?: string; images?: ImagesConfig; root?: string } = {}) {
+async function world(media: ToolMediaItem[], options: { cache?: boolean | string; maxBytes?: number; rid?: string; value?: string; images?: ImagesConfig; root?: string; imageCeiling?: number } = {}) {
   const root = options.root ?? testTmp(`tool-media-${crypto.randomUUID()}`);
   await mkdir(root, { recursive: true });
   const frames: ServerMessage[] = [];
@@ -36,12 +37,14 @@ async function world(media: ToolMediaItem[], options: { cache?: boolean | string
     now: () => "2026-11-24T00:00:00Z", newMessageId: () => "m_1",
     ...(options.rid === undefined ? {} : { rid: options.rid }),
   };
-  const run = await runToolUse({ id: "t1", name: "mcp__camera__look", input: {} }, exec);
+  const look = () => runToolUse({ id: "t1", name: "mcp__camera__look", input: {} }, exec);
+  const run = options.imageCeiling === undefined ? await look() : await withResultCeiling(9_000, look, "bytes", options.imageCeiling);
   const content = (run.block as Extract<ContentBlock, { type: "tool_result" }>).content;
   const blocks = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
   const shape = blocks.map((block) => block.type === "text" ? block.text : block.type);
   const edges = blocks.flatMap((block) => block.type === "image" ? [base64ImageDimensions(block.source.data)?.width] : []);
-  return { run, frames, shape, edges, images: frames.flatMap((frame) => frame.type === "tool_result" ? frame.images ?? [] : []) };
+  const sent = blocks.flatMap((block) => block.type === "image" ? [[block.source.media_type, base64Bytes(block.source.data)] as const] : []);
+  return { run, frames, shape, edges, sent, images: frames.flatMap((frame) => frame.type === "tool_result" ? frame.images ?? [] : []) };
 }
 
 async function preparedBytes(): Promise<number> {
@@ -171,4 +174,42 @@ test("an outside tool's picture is made as small as the mcp picture settings say
   const data = (await noisePng(32, 32)).toString("base64");
   expect((await world([picture("big", { data })], { images })).edges).toEqual([8]);
   expect((await world([picture("big", { data, original: true })], { images })).edges).toEqual([32]);
+});
+
+test("under an image ceiling, an outside tool's picture is made no larger than it, as a JPEG unless the settings chose a format, even asked for at its original size, and one already small enough is sent as it is", async () => {
+  const data = (await noisePng(200, 200)).toString("base64");
+  const big = picture("big", { data });
+  expect((await world([big])).sent).toEqual([["image/png", base64Bytes(data)]]);
+  const within = async (item: ToolMediaItem, images?: ImagesConfig) => {
+    const [sent] = (await world([item], { imageCeiling: 9_000, ...(images === undefined ? {} : { images }) })).sent;
+    expect(sent?.[1]).toBeLessThanOrEqual(9_000);
+    return sent?.[0];
+  };
+  expect(await within(big)).toBe("image/jpeg");
+  expect(await within(picture("big", { data, original: true }))).toBe("image/jpeg");
+  expect(await within(big, { ...defaultImagesConfig(), mcp: { ...defaultImagesConfig().mcp, format: "png" } })).toBe("image/png");
+  expect((await world([picture("small")], { imageCeiling: 9_000 })).sent).toEqual([["image/png", base64Bytes(PNG)]]);
+});
+
+test("under an image ceiling, a picture read that is sent as it is elsewhere is made smaller and says so without offering it at its original size, and one read with original says the same", async () => {
+  const root = testTmp(`tool-media-read-${crypto.randomUUID()}`);
+  const workspaceDir = join(root, "workspace");
+  await mkdir(workspaceDir, { recursive: true });
+  await writeFile(join(workspaceDir, "noise.png"), await noisePng(200, 200));
+  await writeFile(join(workspaceDir, "wide.png"), transparentPng(2100, 10));
+  await writeFile(join(workspaceDir, "dot.gif"), Buffer.from(ONE_PIXEL_GIF, "base64"));
+  const ctx: ToolContext = { texts: new Texts(), userName: "eve", characterName: "ada", workspaceDir, characterDataDir: root, conversationDir: root, historyDbPath: join(root, "h.db"), configDir: root };
+  const exec: ToolExecution = { ctx, sendDirect: () => {}, limits: { timeout_ms: 0, max_result_chars: 0 }, now: () => "2026-11-24T00:00:00Z", newMessageId: () => "m_1" };
+  const read = async (file: string, input: Record<string, unknown>, imageCeiling?: number) => {
+    const go = () => runToolUse({ id: "t1", name: "read", input: { file_path: file, ...input } }, exec);
+    const { output } = imageCeiling === undefined ? await go() : await withResultCeiling(9_000, go, "bytes", imageCeiling);
+    return output.split("\n").find((line) => line.startsWith(`[${join(workspaceDir, file)}:`));
+  };
+  expect(await read("noise.png", {})).toBeUndefined();
+  expect(await read("noise.png", {}, 9_000)).toMatch(/: reduced from 200×200 PNG \(.+\) to \d+×\d+ JPEG \(.+\)\.\]$/);
+  expect(await read("noise.png", { original: true }, 9_000)).toMatch(/: reduced from 200×200 PNG \(.+\) to \d+×\d+ JPEG \(.+\)\.\]$/);
+  expect(await read("wide.png", {})).toEndWith(" to 2000×10 PNG (72 tokens). Read it with original: true for the full image.]");
+  expect(await read("wide.png", {}, 9_000)).toEndWith(" to 2000×10 PNG (72 tokens).]");
+  expect(await read("dot.gif", { original: true })).toEndWith(": 1×1 GIF sent at 1×1 PNG (1 token), the full resolution this model accepts, first frame only.]");
+  expect(await read("dot.gif", { original: true }, 9_000)).toEndWith(": reduced from 1×1 GIF (1 token) to 1×1 PNG (1 token), first frame only.]");
 });

@@ -9,6 +9,7 @@ export const AGY_MCP_SERVER = "shore";
 export const AGY_MCP_TOOL = "call_mcp_tool";
 export const AGY_LIST_TOOL = "list_tools";
 export const AGY_RESULT_CEILING_BYTES = 9_000;
+export const AGY_IMAGE_CEILING_BYTES = 9_000;
 
 const CONVERSATION = "antigravity.google/conversation_id";
 const MCP_VERSION = "2025-06-18";

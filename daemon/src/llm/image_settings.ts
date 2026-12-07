@@ -29,3 +29,8 @@ export const MANY_IMAGES = 20;
 export const MANY_IMAGES_MAX_EDGE = 2000;
 
 export const MAX_SENT_IMAGE_BYTES = 3_750_000;
+
+export function imageSettingsWithin(settings: Readonly<ImageSettings>, maxBytes: number, imageBytes: number): ImageSettings {
+  const max = Math.min(settings.max_bytes, maxBytes);
+  return { ...settings, format: settings.format === "keep" && imageBytes > max ? "jpeg" : settings.format, max_bytes: max };
+}

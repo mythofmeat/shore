@@ -193,12 +193,13 @@ export function toolLimitsFrom(cfg: ToolsConfig): ToolLimitsView {
 interface ResultCeiling {
   max: number;
   measure: ResultMeasure;
+  imageBytes: number | undefined;
 }
 
 const resultCeilings = new AsyncLocalStorage<ResultCeiling>();
 
-export function withResultCeiling<T>(max: number, run: () => T, measure: ResultMeasure = "chars"): T {
-  return resultCeilings.run({ max, measure }, run);
+export function withResultCeiling<T>(max: number, run: () => T, measure: ResultMeasure = "chars", imageBytes?: number): T {
+  return resultCeilings.run({ max, measure, imageBytes }, run);
 }
 
 export function resultCharsFor(cfg: ToolLimitsView, name: string): number {
@@ -210,6 +211,10 @@ export function resultCharsFor(cfg: ToolLimitsView, name: string): number {
 
 export function resultMeasure(): ResultMeasure {
   return resultCeilings.getStore()?.measure ?? "chars";
+}
+
+export function imageBytesCeiling(): number | undefined {
+  return resultCeilings.getStore()?.imageBytes;
 }
 
 export function inlineImageBytesFor(cfg: ToolLimitsView, name: string): number {

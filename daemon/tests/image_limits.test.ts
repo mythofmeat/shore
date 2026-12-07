@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type ContentBlock } from "../src/engine/types.ts";
-import { DEFAULT_IMAGE_SETTINGS, MAX_SENT_IMAGE_BYTES, type ImageSettings } from "../src/llm/image_settings.ts";
+import { DEFAULT_IMAGE_SETTINGS, imageSettingsWithin, MAX_SENT_IMAGE_BYTES, type ImageSettings } from "../src/llm/image_settings.ts";
 import { limitRequestImages, reduceImage } from "../src/llm/prepare_images.ts";
 import { type SidecarRequest } from "../src/llm/types.ts";
 import { base64Bytes } from "../src/util/base64.ts";
@@ -17,6 +17,14 @@ const png = (bytes: Buffer): ImageBlock["source"] => ({ type: "base64", media_ty
 const settings = (overrides: Partial<ImageSettings>): ImageSettings => ({ ...DEFAULT_IMAGE_SETTINGS, ...overrides });
 
 describe("reducing one image", () => {
+
+  test("held within a size, an image is made no larger than that or than its own settings say, keep converts one too large as jpeg does, and a chosen format is kept", () => {
+    expect(imageSettingsWithin(settings({}), 9_000, 9_001)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, format: "jpeg", max_bytes: 9_000 });
+    expect(imageSettingsWithin(settings({}), 9_000, 9_000)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, max_bytes: 9_000 });
+    expect(imageSettingsWithin(settings({ max_bytes: 4_000 }), 9_000, 5_000)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, format: "jpeg", max_bytes: 4_000 });
+    expect(imageSettingsWithin(settings({ format: "png", max_bytes: 4_000 }), 9_000, 20_000)).toEqual({ ...DEFAULT_IMAGE_SETTINGS, format: "png", max_bytes: 4_000 });
+    expect(imageSettingsWithin(settings({ format: "webp" }), 9_000, 20_000).format).toBe("webp");
+  });
 
   test("an image that cannot be made small enough says so", async () => {
     const photo = await noisePng(64, 64);

@@ -24,7 +24,7 @@ describe("the list of settings", () => {
       `${own("format")} Overrides images.format for images in MCP tool results.`,
       `${own("max_tokens")} Overrides images.max_tokens for workspace images the model reads, including images in Markdown.`,
       "Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.",
-      "Let the model read a workspace image with original: true, at the full resolution its model accepts.",
+      "Let the model read a workspace image with original: true, at the full resolution its model accepts. Not on agy, which gives the model no image over 9,000 bytes, so there the result doesn't offer it and such a read is reduced like any other.",
     ]);
   });
 

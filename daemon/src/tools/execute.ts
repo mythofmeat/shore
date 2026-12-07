@@ -13,6 +13,7 @@ import {
   type ReducedImage,
 } from "../llm/prepare_images.ts";
 import { resolveImageBlock } from "../llm/images.ts";
+import { imageSettingsWithin } from "../llm/image_settings.ts";
 import { defaultImagesConfig, imageSettingsFor, TOOLS_NOW_IN_THE_SHELL } from "../config/app.ts";
 import { keepCachedImage, noteCachedImages, toolImageCacheDir } from "../storage/image_cache.ts";
 import { insideWorkspace } from "../storage/image_locations.ts";
@@ -24,6 +25,7 @@ import type { ToolUseEvent } from "../engine/tool_loop.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 import {
   dispatchWithinDeadline,
+  imageBytesCeiling,
   openShell,
   inlineImageBytesFor,
   resultCharsFor,
@@ -276,9 +278,10 @@ async function attachToolMedia(
 async function reduceToolImage(item: ToolMediaItem, exec: ToolExecution, toolUse: ToolUseEvent): Promise<ReducedImage> {
   const limits = exec.imageLimits ?? DEFAULT_IMAGE_LIMITS;
   const source = { type: "base64" as const, media_type: item.mime_type, data: item.data };
-  if (item.original === true) return await reduceImage(source, ORIGINAL_IMAGE_SETTINGS, limits);
+  const ceiling = imageBytesCeiling();
+  if (item.original === true && ceiling === undefined) return await reduceImage(source, ORIGINAL_IMAGE_SETTINGS, limits);
   const settings = imageSettingsFor(exec.ctx.images ?? defaultImagesConfig(), toolUse.name === "read" ? "read" : "mcp");
-  return await reduceImage(source, settings, { maxEdge: limits.maxEdge });
+  return await reduceImage(source, ceiling === undefined ? settings : imageSettingsWithin(settings, ceiling, base64Bytes(item.data)), { maxEdge: limits.maxEdge });
 }
 
 function toolImageNote(item: ToolMediaItem, reduced: ReducedImage, exec: ToolExecution, toolUse: ToolUseEvent): string | undefined {
@@ -286,12 +289,13 @@ function toolImageNote(item: ToolMediaItem, reduced: ReducedImage, exec: ToolExe
   const fromFile = item.reducedFrom === undefined ? reduced : { ...reduced, original: item.reducedFrom, changed: true };
   if (toolUse.name !== "read" || !fromFile.changed || !read.tell_model) return undefined;
   const limits = exec.imageLimits ?? DEFAULT_IMAGE_LIMITS;
+  const capped = imageBytesCeiling() !== undefined;
   return reductionNote(exec.ctx.texts, {
-    item,
+    item: capped ? { ...item, original: false } : item,
     reduced: fromFile,
     tier: limits.tier,
     fullSize: fullResolution(fromFile.original.dimensions, limits),
-    offerOriginal: read.allow_original,
+    offerOriginal: read.allow_original && !capped,
   });
 }
 

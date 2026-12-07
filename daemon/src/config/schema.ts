@@ -187,9 +187,9 @@ const IMAGE_DESCRIPTIONS: Record<string, string> = {
   quality: "JPEG and WebP quality, 1–100. To meet max_bytes it is lowered in steps of 10 toward 50 before the image is made smaller. Changes bytes, not tokens.",
   png_compression: "PNG zlib level, 0–9; 9 is smaller and slower. Changes bytes, not tokens.",
   png_palette: "Reduce re-encoded PNGs to 256 colours; very effective on screenshots. Changes bytes, not tokens.",
-  max_bytes: "Largest encoded size of one image; met by lowering quality first and size second.",
+  max_bytes: "Largest encoded size of one image; met by lowering quality first and size second. On agy an image in a tool result is held to 9,000 bytes whatever this says, because agy gives the model no larger image; there keep converts a larger one as jpeg does.",
   tell_model: "Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.",
-  allow_original: "Let the model read a workspace image with original: true, at the full resolution its model accepts.",
+  allow_original: "Let the model read a workspace image with original: true, at the full resolution its model accepts. Not on agy, which gives the model no image over 9,000 bytes, so there the result doesn't offer it and such a read is reduced like any other.",
 };
 
 const IMAGE_SECTIONS: Record<string, string> = {
