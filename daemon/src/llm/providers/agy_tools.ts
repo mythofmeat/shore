@@ -1,72 +1,18 @@
-import type { HarnessRun } from "../../engine/tool_loop.ts";
-import type { PermissionOutcome, PermissionRequest, SessionUpdate } from "../acp/types.ts";
-import type { ToolDefinition } from "../types.ts";
+import type { PermissionOutcome, PermissionRequest } from "../acp/types.ts";
 
-const AGY_TOOL = new Map([["bash", "run_command"], ["read", "read_file"]]);
-const CANCELLED: PermissionOutcome = { outcome: "cancelled" };
+type Decision = "allow_once" | "reject_once" | "cancelled";
 
-export const AGY_CALL_ABANDONED = "agy stopped before this call finished, so Shore has no result for it.";
-
-export function agyRunsItself(tool: string): boolean {
-  return AGY_TOOL.has(tool);
-}
-
-export function agyToolsFor(tools: readonly ToolDefinition[] | undefined): string[] {
-  return (tools ?? []).flatMap((tool) => AGY_TOOL.get(tool.name) ?? []);
-}
-
-function field(raw: unknown, name: string): unknown {
-  return (raw as Record<string, unknown> | null | undefined)?.[name];
-}
-
-function textField(raw: unknown, name: string): string {
-  const value = field(raw, name);
-  return typeof value === "string" ? value : "";
-}
-
-export interface ShoreCall {
-  name: string;
-  input: unknown;
-}
-
-export function shoreCall(update: SessionUpdate): ShoreCall {
-  const raw = update.rawInput;
-  if (update.name === "run_command") return { name: "bash", input: { command: textField(raw, "CommandLine") } };
-  if (update.name === "read_file") {
-    const start = field(raw, "StartLine");
-    const end = field(raw, "EndLine");
-    return {
-      name: "read",
-      input: {
-        file_path: textField(raw, "Path"),
-        ...(typeof start === "number" ? { offset: start } : {}),
-        ...(typeof end === "number" ? { limit: end - (typeof start === "number" ? start : 1) + 1 } : {}),
-      },
-    };
-  }
-  return { name: update.name ?? "tool", input: raw ?? {} };
-}
-
-export function harnessRun(update: SessionUpdate): HarnessRun {
-  const raw = update.rawOutput;
-  const said = typeof raw === "string" ? raw : field(raw, "output");
-  const code = field(raw, "exit_code");
-  return {
-    output: (typeof said === "string" ? said : JSON.stringify(raw ?? null)).replaceAll("\r\n", "\n"),
-    failed: update.status === "failed" || (typeof code === "number" && code !== 0),
-  };
-}
-
-function allow(request: PermissionRequest): PermissionOutcome {
-  const option = request.options.find((candidate) => candidate.kind === "allow_once");
-  return option === undefined ? CANCELLED : { outcome: "selected", optionId: option.optionId };
+function outcomeOf(request: PermissionRequest, decision: Decision): PermissionOutcome {
+  const option = request.options.find((candidate) => candidate.kind === decision);
+  return option === undefined ? { outcome: "cancelled" } : { outcome: "selected", optionId: option.optionId };
 }
 
 export class AgyCall {
-  readonly done: Promise<HarnessRun>;
-  #finish: (run: HarnessRun) => void = () => {};
-  #answer: ((allowed: boolean) => void) | undefined;
-  #decided: boolean | undefined;
+  readonly done: Promise<void>;
+  #over = false;
+  #finish: () => void = () => {};
+  #answer: ((decision: Decision) => void) | undefined;
+  #decision: Decision | undefined;
 
   constructor() {
     this.done = new Promise((resolve) => {
@@ -74,31 +20,39 @@ export class AgyCall {
     });
   }
 
-  finished(run: HarnessRun): void {
-    this.#finish(run);
+  get over(): boolean {
+    return this.#over;
+  }
+
+  finished(): void {
+    this.#over = true;
+    this.#finish();
   }
 
   asked(request: PermissionRequest): Promise<PermissionOutcome> {
     return new Promise((resolve) => {
-      this.#answer = (allowed) => {
-        resolve(allowed ? allow(request) : CANCELLED);
+      this.#answer = (decision) => {
+        resolve(outcomeOf(request, decision));
       };
-      if (this.#decided !== undefined) this.#answer(this.#decided);
+      if (this.#decision !== undefined) this.#answer(this.#decision);
     });
   }
 
-  run(): Promise<HarnessRun> {
-    this.#decide(true);
-    return this.done;
+  allow(): void {
+    this.#decide("allow_once");
+  }
+
+  refuse(): void {
+    this.#decide("reject_once");
   }
 
   abandon(): void {
-    this.#decide(false);
-    this.#finish({ output: AGY_CALL_ABANDONED, failed: true });
+    this.#decide("cancelled");
+    this.finished();
   }
 
-  #decide(allowed: boolean): void {
-    this.#decided ??= allowed;
-    this.#answer?.(this.#decided);
+  #decide(decision: Decision): void {
+    this.#decision ??= decision;
+    this.#answer?.(this.#decision);
   }
 }

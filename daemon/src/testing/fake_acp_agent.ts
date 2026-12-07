@@ -11,6 +11,7 @@ export interface FakeAcpTool {
   kind?: string;
   title?: string;
   ask?: boolean;
+  unannounced?: boolean;
   options?: PermissionOption[];
   output: unknown;
   fetched?: (sessionId: string) => Promise<{ output: string; failed: boolean }>;
@@ -21,6 +22,7 @@ export type FakeAcpStep =
   | { thought: string }
   | { update: Record<string, unknown> }
   | { tool: FakeAcpTool }
+  | { together: FakeAcpTool[]; staggered?: boolean }
   | { hold: true }
   | { line: string }
   | { exit: number; stderr?: string };
@@ -126,6 +128,15 @@ function configOptions(catalog: FakeAcpModel[], chosen: Chosen): unknown[] {
     }]),
     { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }] },
   ];
+}
+
+interface FakeAcpCall {
+  toolCallId: string;
+  name: string;
+  args: Record<string, unknown>;
+  kind: string;
+  title: string;
+  rawInput: Record<string, unknown>;
 }
 
 interface Running {
@@ -333,10 +344,27 @@ export class FakeAcpAgent {
     else if ("exit" in step) {
       this.stop();
       this.#exit({ code: step.exit, stderr: step.stderr ?? "" });
-    } else await this.#tool(sessionId, step.tool, running);
+    } else if ("together" in step) {
+      const calls: FakeAcpCall[] = [];
+      const allowed: boolean[] = [];
+      if (step.staggered === true) {
+        for (const tool of step.together) {
+          const call = this.#called(sessionId, tool);
+          calls.push(call);
+          allowed.push(await this.#allowed(sessionId, tool, call));
+        }
+      } else {
+        calls.push(...step.together.map((tool) => this.#called(sessionId, tool)));
+        allowed.push(...await Promise.all(step.together.map((tool, index) => this.#allowed(sessionId, tool, calls[index] as FakeAcpCall))));
+      }
+      for (const [index, tool] of step.together.entries()) await this.#ran(sessionId, tool, calls[index] as FakeAcpCall, allowed[index] === true, running);
+    } else {
+      const call = this.#called(sessionId, step.tool);
+      await this.#ran(sessionId, step.tool, call, await this.#allowed(sessionId, step.tool, call), running);
+    }
   }
 
-  async #tool(sessionId: string, tool: FakeAcpTool, running: Running): Promise<void> {
+  #called(sessionId: string, tool: FakeAcpTool): FakeAcpCall {
     this.#calls += 1;
     const call = {
       toolCallId: tool.id ?? `call_${String(this.#calls)}`,
@@ -346,23 +374,29 @@ export class FakeAcpAgent {
       title: tool.title ?? tool.name,
       rawInput: tool.args,
     };
-    this.#update(sessionId, { sessionUpdate: "tool_call", ...call, status: "in_progress" });
-    let allowed = true;
-    if (tool.ask === true) {
-      this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "pending" });
-      this.#requests += 1;
-      const requestId = String(this.#requests);
-      const outcome = await new Promise<PermissionOutcome>((resolve) => {
-        this.#asked.set(requestId, resolve);
-        this.#send({
-          id: requestId,
-          method: "session/request_permission",
-          params: { sessionId, toolCall: { sessionUpdate: "tool_call", ...call, status: "pending" }, options: tool.options ?? PERMISSION_OPTIONS },
-        });
+    if (tool.unannounced !== true) this.#update(sessionId, { sessionUpdate: "tool_call", ...call, status: "in_progress" });
+    return call;
+  }
+
+  async #allowed(sessionId: string, tool: FakeAcpTool, call: FakeAcpCall): Promise<boolean> {
+    if (tool.ask !== true) return true;
+    if (tool.unannounced !== true) this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "pending" });
+    this.#requests += 1;
+    const requestId = String(this.#requests);
+    const outcome = await new Promise<PermissionOutcome>((resolve) => {
+      this.#asked.set(requestId, resolve);
+      this.#send({
+        id: requestId,
+        method: "session/request_permission",
+        params: { sessionId, toolCall: { sessionUpdate: "tool_call", ...call, status: "pending" }, options: tool.options ?? PERMISSION_OPTIONS },
       });
-      allowed = outcome.outcome === "selected" && outcome.optionId === "allow";
-      if (allowed) this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "in_progress" });
-    }
+    });
+    const allowed = outcome.outcome === "selected" && outcome.optionId === "allow";
+    if (allowed) this.#update(sessionId, { sessionUpdate: tool.unannounced === true ? "tool_call" : "tool_call_update", ...call, status: "in_progress" });
+    return allowed;
+  }
+
+  async #ran(sessionId: string, tool: FakeAcpTool, call: FakeAcpCall, allowed: boolean, running: Running): Promise<void> {
     if (!allowed || running.cancelled) {
       running.refused = !running.cancelled;
       const refusal = running.cancelled

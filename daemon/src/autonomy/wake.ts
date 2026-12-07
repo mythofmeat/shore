@@ -365,7 +365,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       ...(deps.interrupted === undefined ? {} : { interrupted: deps.interrupted }),
       name: "Wake",
       callTypes: ["wake", "wake_tool_loop"],
-      dispatch: (name, input, toolUseId, tools, ran) => deps.dispatch(name, input, toolUseId, tools, ran, { ...conversation, recordWorkspaceWrite: recorder.track, sendMessage: outbox.send }),
+      dispatch: (name, input, toolUseId, tools) => deps.dispatch(name, input, toolUseId, tools, { ...conversation, recordWorkspaceWrite: recorder.track, sendMessage: outbox.send }),
       generate: (call, phase, loopSignal) => deps.generate(call, phase, AbortSignal.any([signal, loopSignal])),
       persist: async (round) => {
         signal.throwIfAborted();

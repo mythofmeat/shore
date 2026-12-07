@@ -60,24 +60,8 @@ function scripted(script: Script): SidecarProvider {
   };
 }
 
-function harnessLoop(output: string): NonNullable<SidecarProvider["streamWithTools"]> {
-  return async function* (request, phase) {
-    const use = { id: "ran-1", name: "read", input: { file_path: "a file only the harness has" } };
-    const round = respond(request, [{ type: "tool_use", ...use }]);
-    await phase.onTurn?.(round);
-    await phase.recordTurn("assistant", round.content_blocks);
-    await phase.recordTurn("user", [await phase.runTool({ ...use, ran: () => Promise.resolve({ output, failed: false }) })]);
-    await phase.afterTurn?.(round);
-    const last = respond(request, [{ type: "text", text: "Done." }]);
-    await phase.onTurn?.(last);
-    await phase.afterTurn?.(last);
-    yield* eventsForResponse(last);
-  };
-}
-
 interface World {
   runtime: ShoreRuntime;
-  provider: SidecarProvider;
   config: LoadedConfig;
   script: Script;
   executor: InProcessAutonomyExecutor;
@@ -108,8 +92,7 @@ async function withWorld(check: (w: World) => Promise<void>, configure: (app: Ap
   await writeFile(join(workspace, "SOUL.md"), "Ada");
   await writeFile(join(workspace, "lamp.png"), await sizedImage(2000, 1500));
   const script: Script = { seen: [], beat: { file_path: "SOUL.md" } };
-  const provider = scripted(script);
-  const providers = { anthropic: provider };
+  const providers = { anthropic: scripted(script) };
   const env = { [KEY_ENV]: "fixture-key" };
   const runtime = await createRuntime({ config, providers, env });
   const notices: string[][] = [];
@@ -126,7 +109,7 @@ async function withWorld(check: (w: World) => Promise<void>, configure: (app: Ap
     }
   };
   try {
-    await check({ runtime, provider, config, script, executor, ledger, notices });
+    await check({ runtime, config, script, executor, ledger, notices });
   } finally {
     await stopBackgroundCompactions(config.dirs.data);
     await runtime.autonomy.shutdown();
@@ -145,16 +128,6 @@ test("a wake's calls are on the ledger as the character's wake, with the cache t
     expect(ledger()).toEqual([
       { character: "ada", call_type: "wake", cache_ttl: "1h", thinking_enabled: 0 },
       { character: "ada", call_type: "wake_tool_loop", cache_ttl: "1h", thinking_enabled: 0 },
-    ]);
-  });
-});
-
-test("a call a harness ran itself during a wake is taken as the harness reported it, not run again by Shore", async () => {
-  await withWorld(async ({ executor, provider }) => {
-    provider.streamWithTools = harnessLoop("what the harness read");
-    expect((await wake(executor)).events.map((event) => [event.kind, event.detail])).toEqual([
-      ["tool_use", "Tool: read → what the harness read"],
-      ["message_skipped", "Wake completed — no message sent"],
     ]);
   });
 });

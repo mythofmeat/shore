@@ -15,7 +15,7 @@ export async function discoverAgy(
   connection: AgyConnection = sharedAgyConnection(),
 ): Promise<DiscoveryResult<DiscoveredModel[]>> {
   try {
-    const { client, session } = await connection.session({ systemPrompt: LISTING_PROMPT, tools: [] });
+    const { client, session } = await connection.session({ systemPrompt: LISTING_PROMPT });
     const { sessionId } = session;
     try {
       const listed = option(session.configOptions, "model");

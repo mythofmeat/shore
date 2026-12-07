@@ -1,5 +1,4 @@
 import { formatWallClock } from "../engine/prompt.ts";
-import type { ToolUseEvent } from "../engine/tool_loop.ts";
 import type { TriggerFiring, WakeNews } from "./runner.ts";
 import { Texts, type TextValues } from "../texts/texts.ts";
 
@@ -10,7 +9,7 @@ export interface WireMessageLike {
   content: { type: string; [key: string]: unknown }[];
 }
 
-export type ToolUse = readonly [string, string, unknown, ToolUseEvent["ran"]?];
+export type ToolUse = readonly [string, string, unknown];
 
 export function timeLeftText(texts: Texts, ms: number): string {
   const minutes = Math.floor(ms / 60_000);

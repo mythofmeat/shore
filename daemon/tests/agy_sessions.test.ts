@@ -43,8 +43,9 @@ test("thinking, empty text and the space around text are no part of what a messa
 test("a run of messages has one mark, and what a session is made with has another", () => {
   expect(agyChain(["a", "b"])).toBe(digest("a", "b"));
   expect(agyChain([])).toBe(digest(""));
-  expect(agyAgentHash({ systemPrompt: "You are Ada.", tools: [] })).toBe(digest("You are Ada.", ""));
-  expect(agyAgentHash({ systemPrompt: "You are Ada.", tools: ["run_command", "read_file"], cwd: "/home/ada" })).toBe(digest("You are Ada.", "/home/ada", "run_command", "read_file"));
+  expect(agyAgentHash({ systemPrompt: "You are Ada." })).toBe(digest("You are Ada.", "false"));
+  expect(agyAgentHash({ systemPrompt: "You are Ada.", mcp: false })).toBe(digest("You are Ada.", "false"));
+  expect(agyAgentHash({ systemPrompt: "You are Ada.", mcp: true })).toBe(digest("You are Ada.", "true"));
 });
 
 test("a thread goes on in its session only with the same agent, every message the session holds unchanged, and something new after them", () => {

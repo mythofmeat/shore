@@ -16,7 +16,6 @@ import { rustJoin } from "../config/dirs.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { usageConfigView } from "../ledger/budget.ts";
 import type { Message } from "../engine/types.ts";
-import type { ToolUseEvent } from "../engine/tool_loop.ts";
 import { generate, generateViaStream } from "../llm/generate.ts";
 import { thinkingEnabled } from "../llm/request.ts";
 import type { GenerateDeps } from "../llm/generate.ts";
@@ -82,14 +81,14 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
         newsHeard: () => { hooks.newsHeard(); },
         ...(rest.push === undefined ? {} : { push: async (message) => await rest.push?.(character, message) ?? { kind: "not_set_up" } }),
         generate: calls.generate,
-        dispatch: async (name, input, toolUseId, tools, ran, conversation) => {
+        dispatch: async (name, input, toolUseId, tools, conversation) => {
           toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread, conversation: conversation.conversation, fresh: true });
           const ctx = {
             ...await toolCtx,
             ...(conversation.recordWorkspaceWrite === undefined ? {} : { recordWorkspaceWrite: conversation.recordWorkspaceWrite }),
             ...(conversation.sendMessage === undefined ? {} : { sendMessage: conversation.sendMessage }),
           };
-          return await runLoopTool(ctx, config, calls.imageLimits(), { id: toolUseId ?? `wk_${crypto.randomUUID()}`, name, input, ran }, tools);
+          return await runLoopTool(ctx, config, calls.imageLimits(), { id: toolUseId ?? `wk_${crypto.randomUUID()}`, name, input }, tools);
         },
         ...this.#transcripts("wake", character),
         engine: async (name, thread) => this.#deps.registry.listThreads(name).some((record) => record.id === thread && record.archived === undefined)
@@ -230,7 +229,7 @@ async function runLoopTool(
   ctx: ToolContext,
   config: LoadedConfig,
   imageLimits: ImageLimits | undefined,
-  use: ToolUseEvent,
+  use: { id: string; name: string; input: unknown },
   tools: readonly ToolDefinition[] | undefined,
 ): Promise<LoopToolResult> {
   const exec: ToolExecution = {

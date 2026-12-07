@@ -79,7 +79,7 @@ export function agyEnvironment(daemonEnv: NodeJS.ProcessEnv = process.env): Reco
   return { PATH: daemonEnv.PATH ?? "", HOME: daemonEnv.HOME ?? "", TZ: hostZone() };
 }
 
-export function agentFile(systemPrompt: string, tools: readonly string[], mcp?: boolean): string {
+export function agentFile(systemPrompt: string, mcp?: boolean): string {
   return [
     "---",
     `name: ${AGY_AGENT}`,
@@ -89,7 +89,7 @@ export function agentFile(systemPrompt: string, tools: readonly string[], mcp?: 
     "inheritCustomizations: false",
     `inheritMcp: ${String(mcp === true)}`,
     "excludeDefaultComponents: true",
-    `tools: [${tools.join(", ")}]`,
+    "tools: []",
     "---",
     "",
     `# ${AGY_AGENT}`,

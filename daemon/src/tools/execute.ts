@@ -17,7 +17,7 @@ import { insideWorkspace } from "../storage/image_locations.ts";
 import { deriveContentFromBlocks } from "../engine/message_store.ts";
 import type { ContentBlock, ImageRef, Message, Role } from "../engine/types.ts";
 import { sha256Hex } from "../engine/picture_files.ts";
-import type { HarnessRun, ToolUseEvent } from "../engine/tool_loop.ts";
+import type { ToolUseEvent } from "../engine/tool_loop.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 import {
   dispatchWithinDeadline,
@@ -84,7 +84,7 @@ export async function runToolUse(
   const clock = exec.monotonicMs ?? Date.now;
   const startedAt = clock();
 
-  const rejection = toolUse.ran === undefined ? argumentRejection(exec.ctx.texts, toolUse, exec.schemas) : undefined;
+  const rejection = argumentRejection(exec.ctx.texts, toolUse, exec.schemas);
   if (rejection !== undefined) {
     shoreLog.warn(`shore: rejected a ${toolUse.name} call — ${rejection}`);
     const rejectedMs = clock() - startedAt;
@@ -112,13 +112,11 @@ export async function runToolUse(
       timeoutFor(exec.limits, toolUse.name),
     );
     const record = exec.ctx.recordWorkspaceWrite;
-    const run: () => Promise<unknown> = toolUse.ran ?? dispatch;
-    const value = record !== undefined && writesWorkspace(toolUse.name) ? await record(run) : await run();
+    const value = record !== undefined && writesWorkspace(toolUse.name) ? await record(dispatch) : await dispatch();
     payload = toolMediaOf(value);
     const okValue = payload === undefined ? value : payload.value;
-    const harness = toolUse.ran === undefined ? undefined : value as HarnessRun;
-    rawOutput = harness === undefined ? joinLines([formatToolOutput(exec.ctx.texts, toolUse.name, okValue), ...(payload?.extra ?? [])]) : harness.output;
-    isError = harness === undefined ? ["bash", "apply_patch"].includes(toolUse.name) && (okValue as BashResult).exit_code !== 0 : harness.failed;
+    rawOutput = joinLines([formatToolOutput(exec.ctx.texts, toolUse.name, okValue), ...(payload?.extra ?? [])]);
+    isError = ["bash", "apply_patch"].includes(toolUse.name) && (okValue as BashResult).exit_code !== 0;
   } catch (e) {
     rawOutput = errorText(exec.ctx.texts, e);
     const patchNote = toolUse.name === "apply_patch" ? exec.ctx.texts.render("patch_failed") : undefined;

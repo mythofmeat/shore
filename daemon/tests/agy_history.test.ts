@@ -17,7 +17,7 @@ import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const KEY = sessionKey("ada", "", "side");
-const ADA = agyAgentHash({ systemPrompt: "You are Ada.", tools: [] });
+const ADA = agyAgentHash({ systemPrompt: "You are Ada." });
 
 let folders = 0;
 
@@ -131,7 +131,7 @@ test("after agy restarts, and after the daemon does, the thread's session is loa
     ["new"],
     ["set", "fake-session-1", "thought_level", "low"],
     ["prompt", "fake-session-1", said("hello")],
-    ["load", "fake-session-1", "/home/ada/ws"],
+    ["load", "fake-session-1", agyPaths(w.root).cwd],
     ["set", "fake-session-1", "thought_level", "low"],
     ["prompt", "fake-session-1", said("next")],
   ]);
@@ -141,10 +141,18 @@ test("after agy restarts, and after the daemon does, the thread's session is loa
   const later = world({}, undefined, w);
   expect(await reply(later.provider, request([...NEXT, assistant("ok"), user("third"), assistant("ok"), user("fourth")], { context }))).toBe("ok");
   expect(did(w.fake).slice(7)).toEqual([
-    ["load", "fake-session-1", "/home/ada/ws"],
+    ["load", "fake-session-1", agyPaths(w.root).cwd],
     ["prompt", "fake-session-1", said("fourth")],
   ]);
   expect(w.fake.started).toHaveLength(3);
+});
+
+test("where a character's workspace is does not matter to agy, which runs nothing there: a turn that names another workspace goes on in the thread's session", async () => {
+  const w = world();
+  await reply(w.provider, request(FIRST));
+  await reply(w.provider, request(NEXT, { context: { ...SIDE, workspace_dir: "/home/ada/ws" } }));
+  expect(did(w.fake)).toEqual([["new"], ["prompt", "fake-session-1", said("hello")], ["prompt", "fake-session-1", said("next")]]);
+  expect(w.fake.sessions.map((session) => session.cwd)).toEqual([agyPaths(w.root).cwd]);
 });
 
 test("anything but the same conversation going on closes the thread's session and starts a new one whose first prompt carries the earlier messages", async () => {
@@ -153,7 +161,6 @@ test("anything but the same conversation going on closes the thread's session an
     ["an edited earlier message", request([user("hello!"), assistant("ok"), user("next")])],
     ["a reply kept differently from what agy said", request([user("hello"), assistant("okay"), user("next")])],
     ["a changed system prompt", request(NEXT, { system: [{ text: "You are Bea.", label: "character" }] })],
-    ["a changed workspace", request(NEXT, { context: { ...SIDE, workspace_dir: "/home/ada/ws" } })],
   ];
   for (const [what, next] of cases) {
     const w = world();
