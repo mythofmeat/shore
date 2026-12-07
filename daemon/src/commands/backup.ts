@@ -15,6 +15,7 @@ import { databasePath, openStorage } from "../storage/store.ts";
 import type { TarWriter } from "../storage/tar_writer.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { indexTree, type IndexedEntry } from "../tools/tree_index.ts";
+import { AGY_DATA_FOLDER } from "../llm/providers/agy_profile.ts";
 import { SECRET_STORE_FILE, secretStorePath } from "../llm/secret_store.ts";
 import { CommandError, invalidRequest } from "./errors.ts";
 
@@ -155,7 +156,7 @@ function treeSources(dirs: ShoreDirs, characters: readonly string[], isolated: (
   const live = ["shore.db", "shore.db-wal", "shore.db-shm", "shore.db-journal", DATA_DIRECTORY_LEASE_FILE, DATA_DIRECTORY_LOCK_FILE, `${DATA_DIRECTORY_LOCK_FILE}-journal`];
   return [
     { prefix: "config", root: config, skip: nested(config) },
-    { prefix: "data", root: data, skip: [...nested(data), ...live.map((name) => join(data, name)), ...(includeSecrets ? [] : [join(data, SECRET_STORE_FILE)])] },
+    { prefix: "data", root: data, skip: [...nested(data), ...live.map((name) => join(data, name)), join(data, AGY_DATA_FOLDER), ...(includeSecrets ? [] : [join(data, SECRET_STORE_FILE)])] },
     ...workspaces.map((workspace) => ({ prefix: `workspace/${workspace.name}`, root: workspace.root, skip: [], workspace: isolated(workspace.name) })),
     ...characters.flatMap((name) => [
       { prefix: `cache/characters/${name}/images/blobs`, root: resolve(imageBlobDir(dirs.cache, name)), skip: [] },

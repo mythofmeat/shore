@@ -6,6 +6,7 @@ import { hostZone } from "../../ledger/zoned.ts";
 
 export const AGY_AGENT = "shore";
 export const AGY_MIN_VERSION = "1.5.22";
+export const AGY_DATA_FOLDER = ".agy";
 
 export interface AgyPaths {
   home: string;
@@ -22,7 +23,7 @@ export function agyRoot(): string {
 }
 
 export function agyDataRoot(): string {
-  return join(resolveShoreDirs().data, ".agy");
+  return join(resolveShoreDirs().data, AGY_DATA_FOLDER);
 }
 
 const KEPT = ["home", "sessions.json"];

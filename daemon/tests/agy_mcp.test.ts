@@ -146,6 +146,32 @@ test("a call that reaches the desk while Shore is still running the tool waits f
   expect(await desk.collect("s1", PRUNE.name)).toEqual(telling(AGY_NO_RESULT, true));
 });
 
+test("closing a turn tells every call of it still waiting at the desk that there is no result, and leaves another conversation's calls waiting", async () => {
+  const desk = new AgyToolDesk();
+  desk.open("s1", [WATER, PRUNE]);
+  desk.open("s2", [WATER]);
+  desk.expect("s1", "c1", WATER.name);
+  desk.expect("s1", "c2", PRUNE.name);
+  desk.expect("s1", "c3", WATER.name);
+  desk.expect("s2", "c1", WATER.name);
+  desk.leave("s1", "c3", telling("left behind"));
+  const watered = desk.collect("s1", WATER.name);
+  const pruned = desk.collect("s1", PRUNE.name);
+  const elsewhere = desk.collect("s2", WATER.name);
+  expect(await soon(watered)).toBe("waiting");
+  desk.close("s9");
+  expect(await soon(watered)).toBe("waiting");
+  desk.close("s1");
+  expect(await soon(watered)).toEqual(telling(AGY_NO_RESULT, true));
+  expect(await soon(pruned)).toEqual(telling(AGY_NO_RESULT, true));
+  expect(await desk.collect("s1", WATER.name)).toEqual(telling(AGY_NO_TURN, true));
+  desk.drop("s1", "c1");
+  desk.leave("s1", "c2", telling("too late"));
+  expect(await soon(elsewhere)).toBe("waiting");
+  desk.leave("s2", "c1", telling("watered"));
+  expect(await soon(elsewhere)).toEqual(telling("watered"));
+});
+
 test("a call Shore did not run is answered by the desk itself: the list of tools, a tool the conversation does not have, or a conversation with no turn", async () => {
   const desk = new AgyToolDesk();
   desk.open("s1", [WATER, PRUNE]);
@@ -268,6 +294,17 @@ test("a tool call that reaches the endpoint before Shore has finished running th
   expect(await soon(answered)).toBe("waiting");
   desk.leave("s1", "c1", telling("watered at last"));
   expect(await answered).toEqual([200, { jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "watered at last" }], isError: false } }]);
+});
+
+test("a tool call still waiting at the endpoint when Shore closes the turn is answered that there is no result, instead of hanging", async () => {
+  const desk = new AgyToolDesk();
+  const handler = agyToolHandler(desk, "tok");
+  desk.open("s1", [WATER]);
+  desk.expect("s1", "c1", WATER.name);
+  const answered = post(handler, "http://127.0.0.1:9/tok", rpc("tools/call", from("s1", WATER.name)));
+  expect(await soon(answered)).toBe("waiting");
+  desk.close("s1");
+  expect(await soon(answered)).toEqual([200, { jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: AGY_NO_RESULT }], isError: true } }]);
 });
 
 test("the endpoint answers only at its own address and only what is posted to it as one JSON message", async () => {

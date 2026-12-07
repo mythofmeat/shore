@@ -182,6 +182,24 @@ describe("a full backup", () => {
     expect(handlesUnder(dirs.data)).toBe(0);
   });
 
+  test("leaves out agy's sign-in and sessions in the data folder, even when it takes the provider keys", async () => {
+    const dirs = await seeded("agy");
+    await mkdir(join(dirs.data, ".agy", "home", ".gemini", "antigravity-cli"), { recursive: true });
+    await writeFile(join(dirs.data, ".agy", "home", ".gemini", "oauth_creds.json"), "{\"refresh_token\":\"secret\"}");
+    await writeFile(join(dirs.data, ".agy", "home", ".gemini", "antigravity-cli", "conversation_summaries.db"), "live");
+    await writeFile(join(dirs.data, ".agy", "sessions.json"), "{}");
+    await writeFile(join(dirs.data, "provider_secrets.json"), "{}");
+    await writeFile(join(dirs.data, ".agyish"), "kept");
+
+    const without = await backedUp(dirs);
+    const withKeys = await backedUp(dirs, { includeSecrets: true });
+
+    const backedUpData = (backup: Backup): string[] => [...backup.entries.keys()].filter((path) => path.startsWith("data/") && !path.startsWith("data/ada/")).sort();
+    expect(backedUpData(without)).toEqual(["data/", "data/.agyish", "data/shore.db"]);
+    expect(backedUpData(withKeys)).toEqual(["data/", "data/.agyish", "data/provider_secrets.json", "data/shore.db"]);
+    for (const backup of [without, withKeys]) expect(backup.manifest.entries.filter((entry) => entry.path.startsWith("data/.agy/") || entry.path === "data/.agy")).toEqual([]);
+  });
+
   test("takes each folder nested inside another once, under its own name", async () => {
     const base = await mkdtemp(testTmp("shore-backup-nested-"));
     const dirs: ShoreDirs = { config: join(base, "config"), data: join(base, "data"), cache: join(base, "data", "cache"), runtime: join(base, "data", "run") };
