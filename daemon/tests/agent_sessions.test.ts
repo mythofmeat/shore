@@ -107,10 +107,10 @@ test("forgetting a thread's sessions has agy forget the ones it holds for that c
   try {
     expect(forgetThreadSessions(data, "ada", "side", 0, (mine) => {
       asked.push(mine);
-      return 2;
+      return 1;
     })).toBe(0);
     expect(keys.map((key) => asked[0]?.(key))).toEqual([true, true, true, false, false, false]);
-    expect(info.mock.calls.map(call => String(call[0]))).toEqual(["shore: forgot 2 agy session(s) for ada thread side"]);
+    expect(info.mock.calls.map(call => String(call[0]))).toEqual(["shore: forgot 1 agy session(s) for ada thread side"]);
     forgetThreadSessions(data, "bo", "main", 0, (mine) => {
       asked.push(mine);
       return 0;
