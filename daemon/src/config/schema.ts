@@ -274,7 +274,7 @@ const INSTANCE_DESCRIPTIONS: Record<string, Record<string, string>> = {
     sdk: "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
     base_url: "Address of the provider's API, when it isn't the usual one for its sdk, such as a model server on this machine.",
     api_key_env: "Environment variable holding the provider's API key. For more than one key, list them as [[providers.<name>.keys]] instead; a provider can't have both.",
-    subscription: "Calls to this provider are paid for by a subscription, so usage and budgets give them no cost. On by default for opencode-go, opencode, zai-sub and claude_agent, and for a provider on the claude_agent sdk.",
+    subscription: "Calls to this provider are paid for by a subscription, so usage and budgets give them no cost. On by default for opencode-go, opencode, zai-sub, claude_agent and agy, and for a provider on the claude_agent or agy sdk.",
     ignore_models: "Models to leave out of the provider's list, as glob patterns on the model id. A pattern starting with ! brings matching models back, and a later pattern wins over an earlier one.",
   },
   mcp: {

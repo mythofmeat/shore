@@ -84,6 +84,8 @@ describe("each provider command line sends the daemon exactly this command", () 
     [["provider", "add", "local", "--base-url", "http://x/v1", "--no-key", "--no-discover"], "add_provider", { name: "local", base_url: "http://x/v1", discover: false }],
     [["provider", "add", "claude_agent"], "add_provider", { name: "claude_agent" }],
     [["provider", "add", "mine", "--sdk", "claude_agent"], "add_provider", { name: "mine", sdk: "claude_agent" }],
+    [["provider", "add", "agy"], "add_provider", { name: "agy" }],
+    [["provider", "add", "google", "--sdk", "agy"], "add_provider", { name: "google", sdk: "agy" }],
     [["provider", "show", "claude-agent"], "provider_detail", { provider: "claude-agent" }],
     [["provider", "set", "openrouter", "--base-url", "https://example.com/v1"], "update_provider", { provider: "openrouter", base_url: "https://example.com/v1" }],
     [["provider", "set", "openrouter", "--sdk", "anthropic"], "update_provider", { provider: "openrouter", sdk: "anthropic" }],
@@ -386,8 +388,12 @@ describe("adding a provider", () => {
     expect((await reading(null).run(["provider", "add", "openrouter"])).stdout).toEndWith("It reads $its key from the daemon's environment; add another key with `shore provider auth add openrouter`\n");
   });
 
-  test("a provider without auth, signed in with logins, or told not to, asks for no key", async () => {
-    for (const argv of [["provider", "add", "local", "--no-auth"], ["provider", "add", "claude_agent"], ["provider", "add", "mine", "--sdk", "claude_agent"], ["provider", "add", "mine", "--no-key"]]) {
+  test("a provider without auth, signed in with logins or by its own harness, or told not to, asks for no key", async () => {
+    const adds = [
+      ["provider", "add", "local", "--no-auth"], ["provider", "add", "claude_agent"], ["provider", "add", "mine", "--sdk", "claude_agent"], ["provider", "add", "mine", "--no-key"],
+      ["provider", "add", "agy"], ["provider", "add", "google", "--sdk", "agy"], ["provider", "add", "claude_agent", "--sdk", "openai"], ["provider", "add", "agy", "--sdk", "openai"],
+    ];
+    for (const argv of adds) {
       const daemon = answering();
       const ran = await daemon.run(argv, { inTerminal: true, secrets: ["sk-unasked"] });
       expect([argv, ran.stderr, ran.stdout.includes("Add its key")]).toEqual([argv, "", false]);
@@ -572,6 +578,7 @@ describe("provider output", () => {
         { name: "anthropic", sdk: "anthropic", base_url: null, credential_kind: "api_key" as const, api_key_env: "ANTHROPIC_API_KEY", discover: true, configured: true },
         { name: "claude", sdk: "claude-agent", base_url: null, credential_kind: "login" as const, api_key_env: null, discover: false, configured: false },
         { name: "odd", sdk: "openai", base_url: null, credential_kind: "api_key" as const, api_key_env: null, discover: false, configured: false },
+        { name: "agy", sdk: "agy", base_url: null, credential_kind: "none" as const, api_key_env: null, discover: true, configured: false },
       ],
       sdks: [],
     };
@@ -580,6 +587,7 @@ describe("provider output", () => {
       "✓ anthropic anthropic · key in $ANTHROPIC_API_KEY added",
       "claude claude-agent · Claude login",
       "odd openai · key in $",
+      "agy agy · its own sign-in",
       "",
       "Add one with `shore provider add <name>`, or your own with `shore provider add <name> --sdk openai --base-url <url>`",
     ]);

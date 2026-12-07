@@ -1,8 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { AcpError } from "../src/llm/acp/client.ts";
-import { AgyConnection, AgyUnavailable, sharedAgyConnection } from "../src/llm/providers/agy_connection.ts";
+import { AgyConnection, AgyUnavailable, closeAgy, sharedAgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { agentFile, agyEnvironment, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
 import { setTestEnv } from "./support/env.ts";
@@ -140,6 +140,30 @@ test("left to itself, a connection starts agy with the narrow environment, not t
   await connection.client();
   expect(fake.started[0]?.env).toEqual(agyEnvironment());
   expect(fake.started[0]?.env).not.toHaveProperty("SHORE_AGY_TEST_SECRET");
+});
+
+test("closing a connection stops the agy it started, and one that never started agy has nothing to stop", async () => {
+  const { fake, connection } = open();
+  connection.close();
+  expect(fake.started).toEqual([]);
+  const { client } = await connection.session({ systemPrompt: "x", tools: [] });
+  connection.close();
+  await client.finished;
+  expect(fake.kills).toBe(1);
+  const missing = new AgyConnection({ root: () => testTmp("agy-connection-closed"), env: () => ({}), start: () => { throw new Error("no agy here"); } });
+  await rejectionOf(missing.client());
+  missing.close();
+});
+
+test("closing agy for the daemon closes the connection its providers share", () => {
+  const shared = sharedAgyConnection();
+  const close = spyOn(shared, "close").mockImplementation(() => {});
+  try {
+    closeAgy();
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    close.mockRestore();
+  }
 });
 
 test("the daemon's providers share one connection", () => {

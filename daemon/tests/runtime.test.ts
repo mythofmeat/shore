@@ -31,6 +31,7 @@ import { createRuntime, mcpConfigView, startRuntimeClocks, type RuntimeOptions, 
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import { characterTexts } from "../src/texts/texts.ts";
 import * as characterWorkspaceModule from "../src/tools/character_workspace.ts";
+import * as agyConnectionModule from "../src/llm/providers/agy_connection.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
 import { providerCacheDir } from "../src/storage/provider_cache.ts";
 import { noisePng } from "./support/test_images.ts";
@@ -294,6 +295,17 @@ describe("a runtime coming up", () => {
     expect(characterTexts("bea").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png — no longer cached]");
     await stopped(runtime);
     expect(characterTexts("ada").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png — no longer cached]");
+  });
+
+  test("stops the agy it started when it stops, so the daemon is not kept running by it", async () => {
+    const runtime = await start(await install("", ["ada"]));
+    const close = spyOn(agyConnectionModule, "closeAgy");
+    try {
+      await stopped(runtime);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      close.mockRestore();
+    }
   });
 
   test("closes the helpers its characters' tools ran through when it stops", async () => {

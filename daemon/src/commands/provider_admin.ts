@@ -23,7 +23,7 @@ import {
   unsetTomlArrayTableValue,
   unsetTomlValue,
 } from "../config/toml_edit.ts";
-import { classifyCredentialFailure, defaultApiKeyEnv, isKeylessSdk } from "../llm/credentials.ts";
+import { classifyCredentialFailure, defaultApiKeyEnv, isKeylessSdk, OWN_SIGN_IN_PROVIDER, usesOwnSignIn } from "../llm/credentials.ts";
 import { credentialStanding, forgetCredentialStanding, noteCredentialStanding } from "../llm/credential_standing.ts";
 import { cachePath, discoverAnthropic, discoverGemini, discoverOpenAiCompatible, describeDiscoveryError, readCacheSync, type DiscoveryResult } from "../llm/discovery.ts";
 import { fetchNanoGptSubscription } from "../llm/nanogpt_subscription.ts";
@@ -50,7 +50,7 @@ export interface ProviderAdminContext {
 }
 
 const PRESETS: readonly string[] = [
-  "anthropic", "openrouter", "openai", "deepseek", "moonshotai", "gemini", "xai", "zhipuai", "zai-api", "zai-sub", "nanogpt", "opencode-go", "claude_agent",
+  "anthropic", "openrouter", "openai", "deepseek", "moonshotai", "gemini", "xai", "zhipuai", "zai-api", "zai-sub", "nanogpt", "opencode-go", "claude_agent", OWN_SIGN_IN_PROVIDER,
 ];
 
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -72,7 +72,7 @@ function presetOf(name: string) {
   return {
     sdk,
     baseUrl: fields.baseUrl ?? defaultBaseUrl(name),
-    apiKeyEnv: isKeylessSdk(sdk) ? undefined : fields.apiKeyEnv ?? defaultApiKeyEnv(name),
+    apiKeyEnv: isKeylessSdk(sdk) || usesOwnSignIn(sdk) ? undefined : fields.apiKeyEnv ?? defaultApiKeyEnv(name),
   };
 }
 
@@ -85,7 +85,7 @@ export function providerPresets(ctx: { config: LoadedConfig }): OperationResult<
         name,
         sdk: preset.sdk,
         base_url: preset.baseUrl ?? null,
-        credential_kind: isKeylessSdk(preset.sdk) ? "login" : "api_key",
+        credential_kind: isKeylessSdk(preset.sdk) ? "login" : usesOwnSignIn(preset.sdk) ? "none" : "api_key",
         api_key_env: preset.apiKeyEnv ?? null,
         discover: true,
         configured: findProviderName(configured, name) !== undefined,
@@ -322,7 +322,10 @@ export function addProvider(ctx: ProviderAdminContext, args: OperationInput<"add
     file,
     edit: (before) => fields.reduce((text, [key, literal]) => setTomlValue(text, [...providerPath(name), key], literal).text, before),
   }], `adding provider ${name}`);
-  return changed(ctx, name, file, `Added provider ${name}${isKeylessSdk(effectiveSdk) ? `; sign a Claude login in with \`shore provider auth add ${name}\`` : ""}`);
+  const next = isKeylessSdk(effectiveSdk)
+    ? `; sign a Claude login in with \`shore provider auth add ${name}\``
+    : usesOwnSignIn(effectiveSdk) ? `; it uses ${effectiveSdk}'s own sign-in, so run \`${effectiveSdk}\` once as the user the daemon runs as and sign in there` : "";
+  return changed(ctx, name, file, `Added provider ${name}${next}`);
 }
 
 function settingLiteral(ctx: ProviderAdminContext, name: string, setting: string, value: string): { path: string[]; literal: string } {
@@ -370,6 +373,7 @@ export function updateProvider(ctx: ProviderAdminContext, args: OperationInput<"
   }
   if (args.subscription !== undefined) set("subscription", String(args.subscription), args.subscription ? "billed as a subscription" : "billed per call");
   if (args.no_auth !== undefined) {
+    if (usesOwnSignIn(sdkOf(name, entry))) throw invalidRequest(`${name} uses ${sdkOf(name, entry)}'s own sign-in; no_auth doesn't apply`);
     if (args.no_auth && isKeylessSdk(sdkOf(name, entry))) throw invalidRequest(`${name} signs in with a login; no_auth doesn't apply`);
     if (args.no_auth && entry.keys.length > 0) throw invalidRequest(`${name} has keys; remove them before turning on no_auth`);
     if (args.no_auth) set("no_auth", "true", "no key needed");
@@ -582,6 +586,7 @@ function described(check: Check | undefined): string {
 export async function addCredential(ctx: ProviderAdminContext, args: OperationInput<"add_credential">): Promise<OperationResult<"add_credential">> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   if (signsIn(name, entry)) throw invalidRequest(`${name} signs in with Claude logins instead of keys; add one with \`shore provider auth add ${name}\``);
+  if (usesOwnSignIn(sdkOf(name, entry))) throw invalidRequest(`${name} uses ${sdkOf(name, entry)}'s own sign-in and takes no key; run \`${sdkOf(name, entry)}\` as the user the daemon runs as to sign in`);
   if (entry.noAuth) throw invalidRequest(`${name} is set to need no key; turn that off first with \`shore provider set ${name} --auth\``);
   if ((args.secret === undefined) === (args.env === undefined)) throw invalidRequest("give the key itself or the name of an environment variable that holds it, not both");
   const implicit = entry.keys.length === 0 ? keysOf(name, entry)[0]?.key : undefined;

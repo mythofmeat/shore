@@ -11,7 +11,7 @@ import { MODEL_FIELDS } from "./surface.ts";
 import type { ParseFailure, ParseResult } from "./duration.ts";
 import { configPathText, placed, within } from "./failure.ts";
 import { sortedKeys } from "../util/sort.ts";
-import { isKeylessSdk, type ProviderEntry as CredentialsProviderEntry } from "../llm/credentials.ts";
+import { isKeylessSdk, OWN_SIGN_IN_PROVIDER, usesOwnSignIn, type ProviderEntry as CredentialsProviderEntry } from "../llm/credentials.ts";
 import type { ClaudeLoginSettings } from "../llm/claude_accounts.ts";
 import { ZAI_SUB_PROVIDER } from "../llm/providers/zai_config.ts";
 
@@ -22,6 +22,7 @@ export type ProviderRegistryErrorKind =
   | "duplicate_key_name"
   | "unknown_pin"
   | "keys_without_auth"
+  | "keys_with_own_sign_in"
   | "login_field_on_key";
 
 export class ProviderRegistryError extends Error {
@@ -76,6 +77,13 @@ export class ProviderRegistryError extends Error {
     return new ProviderRegistryError(
       "keys_without_auth",
       `[providers.${provider}] sets \`no_auth = true\` and also lists keys; use one or the other`,
+    );
+  }
+
+  static keysWithOwnSignIn(provider: string, sdk: string): ProviderRegistryError {
+    return new ProviderRegistryError(
+      "keys_with_own_sign_in",
+      `[providers.${provider}] lists keys, but a provider on the ${sdk} sdk takes none: ${sdk} signs in by itself`,
     );
   }
 
@@ -167,6 +175,7 @@ export const DEFAULT_SUBSCRIPTION_PROVIDERS: readonly string[] = [
   "opencode",
   ZAI_SUB_PROVIDER,
   "claude_agent",
+  OWN_SIGN_IN_PROVIDER,
 ];
 const DEFAULT_SUBSCRIPTION_SET = new Set(DEFAULT_SUBSCRIPTION_PROVIDERS);
 
@@ -314,8 +323,13 @@ function parseEntry(provider: string, value: unknown): ProviderEntry {
     delete parsed.apiKeyEnv;
   }
 
+  const sdk = parsed.sdk ?? defaultSdk(provider);
+  if (usesOwnSignIn(sdk)) {
+    if (parsed.keys.length > 0) throw ProviderRegistryError.keysWithOwnSignIn(provider, sdk);
+    parsed.noAuth = true;
+  }
   if (parsed.noAuth && parsed.keys.length > 0) throw ProviderRegistryError.keysWithoutAuth(provider);
-  if (!isKeylessSdk(parsed.sdk ?? defaultSdk(provider))) {
+  if (!isKeylessSdk(sdk)) {
     for (const key of parsed.keys) {
       const field = key.dir !== undefined ? "dir" : key.windowLimits?.session !== undefined ? WINDOW_LIMIT_FIELDS.session : key.windowLimits?.weekly !== undefined ? WINDOW_LIMIT_FIELDS.weekly : undefined;
       if (field !== undefined) throw ProviderRegistryError.loginFieldOnKey(provider, key.name, field);
@@ -393,7 +407,7 @@ function readEntry(value: unknown, name?: string): ReadResult<ProviderEntry> {
     const sdk = sdkFromWire(value["sdk"]);
     if (sdk === undefined) return within("sdk", { err: `unknown variant \`${value["sdk"]}\`` });
     out.sdk = sdk;
-    if (value["subscription"] === undefined && isKeylessSdk(sdk)) out.subscription = true;
+    if (value["subscription"] === undefined && (isKeylessSdk(sdk) || usesOwnSignIn(sdk))) out.subscription = true;
   }
   for (const [field, key] of [
     ["baseUrl", "base_url"],

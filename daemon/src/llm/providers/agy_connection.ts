@@ -75,6 +75,12 @@ export class AgyConnection {
     return this.#live;
   }
 
+  close(): void {
+    void this.#live?.then((client) => {
+      client.close();
+    }, () => undefined);
+  }
+
   async session(spec: AgySessionSpec): Promise<AgySession> {
     const client = await this.client();
     const paths = agyPaths(this.#root());
@@ -120,4 +126,8 @@ let shared: AgyConnection | undefined;
 export function sharedAgyConnection(): AgyConnection {
   shared ??= new AgyConnection();
   return shared;
+}
+
+export function closeAgy(): void {
+  shared?.close();
 }
