@@ -311,7 +311,7 @@ test("an ended session is closed and then removed with agy's own command, one re
   first.resolve();
   await until(() => ran.length > 3, "the other removals");
   await turnOfTheLoop();
-  expect(ran.slice(1)).toEqual([cleaning(SESSION_1), cleaning(SESSION_2), cleaning(NEVER_HELD)]);
+  expect(ran.slice(1)).toStrictEqual([cleaning(SESSION_1), cleaning(SESSION_2), cleaning(NEVER_HELD)]);
 });
 
 test("a session is not removed before agy has answered its closing, or has been stopped for not answering", async () => {
