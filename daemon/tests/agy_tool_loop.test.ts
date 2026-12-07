@@ -17,7 +17,7 @@ import { shoreLog } from "../src/log.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript, type FakeAcpStep, type FakeAcpTool } from "../src/testing/fake_acp_agent.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
 import { required } from "../src/util/required.ts";
-import { fakeToolServer, noAgyRuns, type FakeToolServer } from "./support/agy.ts";
+import { agyOnPath, fakeToolServer, noAgyRuns, type FakeToolServer } from "./support/agy.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const KEY = sessionKey("ada", "", "side");
@@ -68,7 +68,7 @@ function world(script: FakeAcpScript | ((net: Net) => FakeAcpScript), answerWith
     }),
   };
   const fake = fakeAcp(typeof script === "function" ? script(net) : script);
-  const connection = new AgyConnection({ run: noAgyRuns, serve: tools.serve, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
+  const connection = new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: tools.serve, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
   let clock = 0;
   const provider = new AgyProvider({ connection, cancelGraceMs: 200, now: () => (clock += 10) });
   return { fake, connection, provider, root, book: () => readAgyBook(agyPaths(root).sessions), tools, toolsUrl, got };

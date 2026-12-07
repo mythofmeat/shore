@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { hostZone } from "../src/ledger/zoned.ts";
-import { AGY_CLEAN_UNUSED, AGY_MIN_VERSION, AGY_RUN_WITHIN_MS, agentFile, agyCleanCommand, agyCommand, agyEnvironment, agyPaths, agyRoot, runAgy, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
+import { AGY_MIN_VERSION, AGY_RUN_WITHIN_MS, agentFile, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyEnvironment, agyPaths, agyRoot, runAgy, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
 import { setTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -22,13 +22,13 @@ test("agy's folder is in Shore's cache folder: a home folder holding the profile
   });
 });
 
-test("a conversation is removed with agy's own command, only when its id is the kind agy gives, and unused ones after thirty days", () => {
-  expect(agyCleanCommand("0f8fad5b-d9cb-469f-a165-70867728950e")).toEqual(["agy", "conversations", "clean", "--yes", "0f8fad5b-d9cb-469f-a165-70867728950e"]);
-  expect(agyCleanCommand("0F8FAD5B-D9CB-469F-A165-70867728950E")).toEqual(["agy", "conversations", "clean", "--yes", "0F8FAD5B-D9CB-469F-A165-70867728950E"]);
+test("a conversation is removed with the command of the agy Shore runs, only when its id is the kind agy gives, and unused ones after thirty days", () => {
+  expect(agyCleanCommand("/opt/agy/bin/agy", "0f8fad5b-d9cb-469f-a165-70867728950e")).toEqual(["/opt/agy/bin/agy", "conversations", "clean", "--yes", "0f8fad5b-d9cb-469f-a165-70867728950e"]);
+  expect(agyCleanCommand("agy", "0F8FAD5B-D9CB-469F-A165-70867728950E")).toEqual(["agy", "conversations", "clean", "--yes", "0F8FAD5B-D9CB-469F-A165-70867728950E"]);
   for (const id of ["", "--older-than", "fake-session-1", "0f8fad5b-d9cb-469f-a165-70867728950e ", " 0f8fad5b-d9cb-469f-a165-70867728950e", "0f8fad5b-d9cb-469f-a165-70867728950", "0f8fad5bd9cb469fa16570867728950e", "0f8fad5b-d9cb-469f-a165-70867728950g"]) {
-    expect([id, agyCleanCommand(id)]).toEqual([id, undefined]);
+    expect([id, agyCleanCommand("agy", id)]).toEqual([id, undefined]);
   }
-  expect(AGY_CLEAN_UNUSED).toEqual(["agy", "conversations", "clean", "--yes", "--older-than", "30d"]);
+  expect(agyCleanUnusedCommand("/opt/agy/bin/agy")).toEqual(["/opt/agy/bin/agy", "conversations", "clean", "--yes", "--older-than", "30d"]);
 });
 
 test("a command of agy's is run with exactly the environment given and waited for, one that takes too long is stopped, and one that can't be started fails", async () => {
@@ -47,9 +47,9 @@ test("a command of agy's is run with exactly the environment given and waited fo
   expect(await rejectionOf(runAgy([join(folder, "no-such-agy")], {}))).toBeInstanceOf(Error);
 });
 
-test("agy is started as an ACP server on Shore's profile, with Shore's agent and a log file Shore can read", () => {
-  expect(agyCommand(agyPaths("/c/agy"))).toEqual([
-    "agy", "acp", "--gemini-dir", "/c/agy/home/.gemini", "--agent", "shore", "--log-file", "/c/agy/acp.log",
+test("the agy Shore runs is started as an ACP server on Shore's profile, with Shore's agent and a log file Shore can read", () => {
+  expect(agyCommand("/opt/agy/bin/agy", agyPaths("/c/agy"))).toEqual([
+    "/opt/agy/bin/agy", "acp", "--gemini-dir", "/c/agy/home/.gemini", "--agent", "shore", "--log-file", "/c/agy/acp.log",
   ]);
 });
 

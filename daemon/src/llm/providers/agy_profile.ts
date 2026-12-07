@@ -34,17 +34,19 @@ export function agyPaths(root: string): AgyPaths {
   };
 }
 
-export function agyCommand(paths: AgyPaths): string[] {
-  return ["agy", "acp", "--gemini-dir", paths.profile, "--agent", AGY_AGENT, "--log-file", paths.log];
+export function agyCommand(agy: string, paths: AgyPaths): string[] {
+  return [agy, "acp", "--gemini-dir", paths.profile, "--agent", AGY_AGENT, "--log-file", paths.log];
 }
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CLEAN = ["agy", "conversations", "clean", "--yes"];
+const CLEAN = ["conversations", "clean", "--yes"];
 
-export const AGY_CLEAN_UNUSED = [...CLEAN, "--older-than", "30d"];
+export function agyCleanUnusedCommand(agy: string): string[] {
+  return [agy, ...CLEAN, "--older-than", "30d"];
+}
 
-export function agyCleanCommand(sessionId: string): string[] | undefined {
-  return SESSION_ID.test(sessionId) ? [...CLEAN, sessionId] : undefined;
+export function agyCleanCommand(agy: string, sessionId: string): string[] | undefined {
+  return SESSION_ID.test(sessionId) ? [agy, ...CLEAN, sessionId] : undefined;
 }
 
 export type AgyRun = (command: string[], env: Record<string, string | undefined>) => Promise<void>;
@@ -55,10 +57,12 @@ export async function runAgy(command: string[], env: Record<string, string | und
   await Bun.spawn(command, { env, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: withinMs }).exited;
 }
 
-export const AGY_USAGE = ["agy", "usage"];
+export function agyUsageCommand(agy: string): string[] {
+  return [agy, "usage"];
+}
 
-export function agyLoginCommand(paths: AgyPaths): string[] {
-  return ["agy", "acp", "--login", "--gemini-dir", paths.profile];
+export function agyLoginCommand(agy: string, paths: AgyPaths): string[] {
+  return [agy, "acp", "--login", "--gemini-dir", paths.profile];
 }
 
 export interface AgyOutput {

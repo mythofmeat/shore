@@ -12,7 +12,7 @@ import { CACHE_VERSION, cachePath, readCacheSync, writeCache } from "../src/llm/
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import type { ClaudeAgentModelQuery } from "../src/llm/providers/claude_agent_models.ts";
 import { fakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
-import { noAgyRuns, noAgyServe } from "./support/agy.ts";
+import { agyOnPath, noAgyRuns, noAgyServe } from "./support/agy.ts";
 import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -52,7 +52,7 @@ async function world(toml: string[], answer: Answer = roster): Promise<{ config:
 function fakeAgy(script: FakeAcpScript = {}): AgyConnection {
   const fake = fakeAcp(script);
   const root = testTmp("shore-provider-models-agy-");
-  return new AgyConnection({ run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}) });
+  return new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}) });
 }
 
 async function remembered(config: LoadedConfig, provider: string, ids: string[], fetchedAt: string): Promise<void> {

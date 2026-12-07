@@ -1,19 +1,52 @@
-import { expect, jest, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterEach, expect, jest, spyOn, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { shoreLog } from "../src/log.ts";
 import { AcpError } from "../src/llm/acp/client.ts";
-import { AgyConnection, AgyUnavailable, closeAgy, sharedAgyConnection } from "../src/llm/providers/agy_connection.ts";
+import { AgyConnection, AgyUnavailable, closeAgy, sharedAgyConnection, type AgyLocator } from "../src/llm/providers/agy_connection.ts";
 import { AGY_NO_TURN } from "../src/llm/providers/agy_mcp.ts";
 import { agentFile, agyEnvironment, agyPaths, type AgyRun } from "../src/llm/providers/agy_profile.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
-import { fakeToolServer, noAgyRuns, noAgyServe } from "./support/agy.ts";
-import { setTestEnv } from "./support/env.ts";
+import { CharacterUserError } from "../src/tools/character_user.ts";
+import { required } from "../src/util/required.ts";
+import { agyOnPath, fakeToolServer, noAgyRuns, noAgyServe } from "./support/agy.ts";
+import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
 
+afterEach(() => {
+  restoreTestEnv();
+});
+
 let folders = 0;
+
+function fresh(): string {
+  folders += 1;
+  return testTmp(`agy-connection-${String(folders)}`);
+}
+
+function program(dir: string, name: string): string {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, name);
+  writeFileSync(path, "#!/bin/sh\n");
+  chmodSync(path, 0o755);
+  return path;
+}
+
+const AGY = "/opt/agy/bin/agy";
+const STRIPPED = ["--inh-caps=-all", "--ambient-caps=-all", "--"];
+
+function found(looked: string[] = []): AgyLocator {
+  return {
+    installed: () => Promise.reject(new Error("an installed agy was looked for")),
+    executable: () => {
+      looked.push("executable");
+      return Promise.resolve(AGY);
+    },
+  };
+}
 
 function open(script: FakeAcpScript = {}, answerWithinMs?: number, run: AgyRun = noAgyRuns): { fake: FakeAcp; connection: AgyConnection; root: string } {
   folders += 1;
@@ -21,7 +54,7 @@ function open(script: FakeAcpScript = {}, answerWithinMs?: number, run: AgyRun =
   const fake = fakeAcp(script);
   return {
     fake, root,
-    connection: new AgyConnection({ run, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) }),
+    connection: new AgyConnection({ agy: agyOnPath, run, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) }),
   };
 }
 
@@ -110,7 +143,15 @@ test("an agy that writes no log is taken at its word", async () => {
 test("an agy that can't be started fails as unavailable with the reason, and the next session tries again", async () => {
   const fake = fakeAcp();
   let attempts = 0;
+  let looked = 0;
   const connection = new AgyConnection({
+    agy: {
+      installed: agyOnPath.installed,
+      executable: () => {
+        looked += 1;
+        return Promise.resolve("agy");
+      },
+    },
     root: () => testTmp("agy-connection-missing"),
     env: () => ({}),
     start: (command) => {
@@ -123,10 +164,206 @@ test("an agy that can't be started fails as unavailable with the reason, and the
   expect(error).toBeInstanceOf(AgyUnavailable);
   expect(error).toMatchObject({
     kind: "launch_failed",
-    message: 'agy could not be started (Executable not found in $PATH: "agy"). Install the Antigravity CLI and put agy on the daemon\'s PATH',
+    message: 'agy could not be started from agy (Executable not found in $PATH: "agy"). Set SHORE_AGY_PATH to run an agy you installed yourself',
   });
+  expect(looked).toBe(1);
   expect((await connection.session({ systemPrompt: "x" })).session.sessionId).toBe("fake-session-1");
   expect(attempts).toBe(2);
+  expect(looked).toBe(2);
+});
+
+test("Shore looks for agy once and starts every command of its own from where it found it", async () => {
+  const root = fresh();
+  const paths = agyPaths(root);
+  const fake = fakeAcp({ uuids: true });
+  const looked: string[] = [];
+  const ran: string[][] = [];
+  const read: string[][] = [];
+  const connection = new AgyConnection({
+    agy: found(looked),
+    run: (command) => {
+      ran.push(command);
+      return Promise.resolve();
+    },
+    read: (command) => {
+      read.push(command);
+      return Promise.resolve({ code: 0, out: "", err: "" });
+    },
+    serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}),
+  });
+  await Promise.all([connection.account(), connection.session({ systemPrompt: "x" })]);
+  connection.end(SESSION_1);
+  await until(() => ran.length > 1, "the removal");
+  expect(looked).toStrictEqual(["executable"]);
+  expect(fake.started.map((spec) => spec.command)).toStrictEqual([[AGY, "acp", "--gemini-dir", paths.profile, "--agent", "shore", "--log-file", paths.log]]);
+  expect(read).toStrictEqual([[AGY, "usage"]]);
+  expect(ran).toStrictEqual([[AGY, "conversations", "clean", "--yes", "--older-than", "30d"], [AGY, "conversations", "clean", "--yes", SESSION_1]]);
+});
+
+test("when no agy can be found or downloaded, what needed it fails as unavailable with the reason, and the next thing to need it looks again", async () => {
+  const root = fresh();
+  const fake = fakeAcp();
+  const missing = new Error("agy could not be downloaded: the release server answered 503. Set SHORE_AGY_PATH to run an agy you installed yourself.");
+  const answers: (string | Error)[] = [missing, AGY];
+  const connection = new AgyConnection({
+    agy: {
+      installed: agyOnPath.installed,
+      executable: () => {
+        const answer = required(answers.shift());
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      },
+    },
+    run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}),
+  });
+  const error = await rejectionOf(connection.session({ systemPrompt: "x" }));
+  expect(error).toBeInstanceOf(AgyUnavailable);
+  expect(error).toMatchObject({ kind: "launch_failed", message: missing.message, cause: missing });
+  expect(fake.started).toHaveLength(0);
+  expect((await connection.session({ systemPrompt: "x" })).session.sessionId).toBe("fake-session-1");
+  expect(fake.started[0]?.command[0]).toBe(AGY);
+  expect(answers).toHaveLength(0);
+});
+
+test("a session ended before Shore has looked for agy is removed by an agy that is already there, and with none there nothing is run or downloaded", async () => {
+  const root = fresh();
+  const ran: string[][] = [];
+  const refused = new Error('SHORE_AGY_PATH must be an absolute path to an agy executable, not "agy"');
+  const there: (string | undefined | Error)[] = ["/usr/bin/agy", undefined, refused];
+  const connection = new AgyConnection({
+    agy: {
+      installed: () => {
+        const answer = there.shift();
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      },
+      executable: () => Promise.reject(new Error("an agy to run was looked for")),
+    },
+    run: (command) => {
+      ran.push(command);
+      return Promise.resolve();
+    },
+    serve: noAgyServe, root: () => root, env: () => ({}),
+  });
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    connection.end(SESSION_1);
+    await until(() => ran.length > 0, "the removal");
+    expect(ran).toStrictEqual([["/usr/bin/agy", "conversations", "clean", "--yes", SESSION_1]]);
+    connection.end(SESSION_2);
+    await until(() => there.length === 1, "the second look");
+    await turnOfTheLoop();
+    expect(warned).not.toHaveBeenCalled();
+    connection.end(SESSION_2);
+    await until(() => warned.mock.calls.length > 0, "the warning");
+    expect(warned.mock.calls).toStrictEqual([[`agy: could not have agy remove conversations it has stored (${refused.message}); they stay in ${agyPaths(root).profile}`]]);
+    expect(ran).toHaveLength(1);
+  } finally {
+    warned.mockRestore();
+  }
+});
+
+test("when the daemon has capabilities to pass on, agy's server, its account reading and its tidying are each started without them", async () => {
+  const root = fresh();
+  const paths = agyPaths(root);
+  const tools = fresh();
+  const bare = [program(tools, "setpriv"), ...STRIPPED, AGY];
+  const fake = fakeAcp({ uuids: true });
+  const ran: string[][] = [];
+  const read: string[][] = [];
+  const connection = new AgyConnection({
+    agy: found(),
+    ambient: () => true,
+    run: (command) => {
+      ran.push(command);
+      return Promise.resolve();
+    },
+    read: (command) => {
+      read.push(command);
+      return Promise.resolve({ code: 0, out: "", err: "" });
+    },
+    serve: noAgyServe, start: fake.start, root: () => root, env: () => ({ PATH: tools }),
+  });
+  await connection.account();
+  await connection.session({ systemPrompt: "x" });
+  connection.end(SESSION_1);
+  await until(() => ran.length > 1, "the removal");
+  expect(fake.started).toStrictEqual([{ command: [...bare, "acp", "--gemini-dir", paths.profile, "--agent", "shore", "--log-file", paths.log], cwd: paths.cwd, env: { PATH: tools } }]);
+  expect(read).toStrictEqual([[...bare, "usage"]]);
+  expect(ran).toStrictEqual([[...bare, "conversations", "clean", "--yes", "--older-than", "30d"], [...bare, "conversations", "clean", "--yes", SESSION_1]]);
+});
+
+test("a daemon with capabilities to pass on and no setpriv to drop them with does not start agy, and says what is missing", async () => {
+  const root = fresh();
+  const fake = fakeAcp();
+  const looked: string[] = [];
+  const connection = new AgyConnection({ agy: found(looked), ambient: () => true, run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({ PATH: join(root, "nothing") }) });
+  const error = await rejectionOf(connection.session({ systemPrompt: "x" }));
+  expect(error).toBeInstanceOf(AgyUnavailable);
+  expect((error as Error).message).toBe("starting tools as another user, or without the daemon's capabilities, needs setpriv from util-linux, and it is not on PATH");
+  expect((error as Error).cause).toBeInstanceOf(CharacterUserError);
+  expect(fake.started).toHaveLength(0);
+  await rejectionOf(connection.session({ systemPrompt: "x" }));
+  expect(looked).toStrictEqual(["executable"]);
+});
+
+test("left to itself, a connection runs the agy SHORE_AGY_PATH names, and without one the agy on the daemon's PATH or the one in its cache, whichever tells it a version Shore works with", async () => {
+  setTestEnv("SHORE_AGY_PATH", "/srv/agy/bin/agy");
+  const named = fakeAcp();
+  const own = fresh();
+  const ran: string[][] = [];
+  const first = new AgyConnection({
+    run: (command) => {
+      ran.push(command);
+      return Promise.resolve();
+    },
+    serve: noAgyServe, start: named.start, root: () => own, env: () => ({}), ambient: () => false,
+  });
+  first.end(SESSION_1);
+  await until(() => ran.length > 0, "the removal");
+  expect(ran).toStrictEqual([["/srv/agy/bin/agy", "conversations", "clean", "--yes", SESSION_1]]);
+  await first.client();
+  expect(named.started[0]?.command[0]).toBe("/srv/agy/bin/agy");
+
+  unsetTestEnv("SHORE_AGY_PATH");
+  const bin = fresh();
+  const onPath = program(bin, "agy");
+  setTestEnv("PATH", bin);
+  const tools = fresh();
+  const setpriv = program(tools, "setpriv");
+  const root = fresh();
+  const home = agyPaths(root).home;
+  const seen: unknown[] = [];
+  const pathed = fakeAcp();
+  const tidied: string[][] = [];
+  const second = new AgyConnection({
+    run: (command) => {
+      tidied.push(command);
+      return Promise.resolve();
+    },
+    serve: noAgyServe, start: pathed.start, root: () => root, env: () => ({ PATH: tools, TZ: "UTC" }), ambient: () => true,
+    read: (command, env) => {
+      seen.push([command, env, existsSync(home)]);
+      return Promise.resolve({ code: 0, out: "1.5.22\n", err: "" });
+    },
+  });
+  expect(existsSync(root)).toBe(false);
+  second.end(SESSION_2);
+  await until(() => tidied.length > 0, "the removal");
+  const probe = [[setpriv, ...STRIPPED, onPath, "--version"], { PATH: tools, TZ: "UTC", HOME: home }, true];
+  expect(seen).toStrictEqual([probe]);
+  expect(tidied).toStrictEqual([[setpriv, ...STRIPPED, onPath, "conversations", "clean", "--yes", SESSION_2]]);
+  await second.client();
+  expect(seen).toStrictEqual([probe, probe]);
+  expect(pathed.started[0]?.command.slice(0, 5)).toStrictEqual([setpriv, ...STRIPPED, onPath]);
+
+  setTestEnv("PATH", join(bin, "nothing"));
+  const cached = fresh();
+  const kept = fakeAcp();
+  const third = new AgyConnection({
+    run: noAgyRuns, serve: noAgyServe, start: kept.start, root: () => cached, env: () => ({}), ambient: () => false,
+    read: (command) => Promise.resolve({ code: command[0] === join(cached, "bin", "agy") ? 0 : 1, out: "1.5.22\n", err: "" }),
+  });
+  await third.client();
+  expect(kept.started[0]?.command[0]).toBe(join(cached, "bin", "agy"));
 });
 
 test("an agy older than the oldest version Shore works with is stopped and refused by version", async () => {
@@ -153,7 +390,7 @@ test("after agy exits, the next session starts it again", async () => {
 test("left to itself, a connection starts agy with the narrow environment, not the daemon's own", async () => {
   setTestEnv("SHORE_AGY_TEST_SECRET", "sk-secret");
   const fake = fakeAcp();
-  const connection = new AgyConnection({ run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => testTmp("agy-connection-env") });
+  const connection = new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => testTmp("agy-connection-env") });
   await connection.client();
   expect(fake.started[0]?.env).toEqual(agyEnvironment());
   expect(fake.started[0]?.env).not.toHaveProperty("SHORE_AGY_TEST_SECRET");
@@ -164,6 +401,8 @@ test("an agy that has not answered its first request after thirty seconds is sto
   jest.useFakeTimers();
   try {
     const refused = rejectionOf(connection.session({ systemPrompt: "x" }));
+    for (let turn = 0; turn < 20 && fake.started.length === 0; turn += 1) await Promise.resolve();
+    expect(fake.started).toHaveLength(1);
     jest.advanceTimersByTime(29_999);
     expect(fake.kills).toBe(0);
     jest.advanceTimersByTime(1);
@@ -368,7 +607,7 @@ test("closing a connection stops the agy it started, and one that never started 
   connection.close();
   await client.finished;
   expect(fake.kills).toBe(1);
-  const missing = new AgyConnection({ run: noAgyRuns, serve: noAgyServe, root: () => testTmp("agy-connection-closed"), env: () => ({}), start: () => { throw new Error("no agy here"); } });
+  const missing = new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, root: () => testTmp("agy-connection-closed"), env: () => ({}), start: () => { throw new Error("no agy here"); } });
   await rejectionOf(missing.client());
   missing.close();
 });
@@ -396,7 +635,7 @@ test("before agy starts, Shore names its own MCP endpoint in agy's list of serve
   const paths = agyPaths(root);
   const fake = fakeAcp();
   const tools = fakeToolServer("http://127.0.0.1:4821");
-  const connection = new AgyConnection({ run: noAgyRuns, serve: tools.serve, start: fake.start, root: () => root, env: () => ({}) });
+  const connection = new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: tools.serve, start: fake.start, root: () => root, env: () => ({}) });
   expect(tools.handlers).toHaveLength(0);
   const first = await connection.session({ systemPrompt: "You are Ada.", mcp: true });
   const second = await connection.session({ systemPrompt: "You are Bea." });

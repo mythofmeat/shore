@@ -4,7 +4,7 @@ import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { discoverAgy } from "../src/llm/providers/agy_models.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
-import { noAgyRuns, noAgyServe } from "./support/agy.ts";
+import { agyOnPath, noAgyRuns, noAgyServe } from "./support/agy.ts";
 import { testTmp } from "./support/tmp.ts";
 
 let folders = 0;
@@ -13,7 +13,7 @@ function open(script: FakeAcpScript = {}, answerWithinMs?: number): { fake: Fake
   folders += 1;
   const root = testTmp(`agy-models-${String(folders)}`);
   const fake = fakeAcp(script);
-  return { fake, root, connection: new AgyConnection({ run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) }) };
+  return { fake, root, connection: new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) }) };
 }
 
 function asked(fake: FakeAcp): unknown[] {
