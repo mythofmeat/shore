@@ -163,10 +163,15 @@ test("another character's row counts its unread replies and threads marked for l
   ]);
 });
 
-test("a single unread reply or thread marked for later still counts on another character's row", async () => {
+test("a single unread reply or thread marked for later still counts on another character's row, the later count beside a small flag", async () => {
+  const { Icon } = await import("../../src/browser/ui/icons.tsx");
+  const flag = await mount(<Icon name="flag" size={12} />);
+  const drawn = flag.host.innerHTML;
+  await flag.unmount();
   const thread = (id: string, over: Record<string, unknown> = {}) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: false, home: false, current: false, ...over });
   const view = await sideBar({ allThreads: [{ character: "bo", threads: [thread("main", { unread: 1, later: "2026-11-27T00:00:00Z" })] }] });
   expect([view.character("bo")?.querySelector(".sidebar-later-count .sr-only")?.textContent, view.character("bo")?.querySelector(".sidebar-unread .sr-only")?.textContent]).toEqual(["(1 marked for later)", "(1 unread message)"]);
+  expect(view.character("bo")?.querySelector(".sidebar-later-count")?.innerHTML).toBe(`${drawn}<span aria-hidden="true">1</span><span class="sr-only">(1 marked for later)</span>`);
 });
 
 test("the open character's row, drawn at its size and marked on, has a menu from its button or a right-click that makes a folder or sorts its threads, and another character's row has none", async () => {
