@@ -1,0 +1,376 @@
+import { linesOf } from "../llm/acp/process.ts";
+import type { AcpCommand, AcpExit, AcpStart, AcpUsage, AcpWire, PermissionOutcome } from "../llm/acp/types.ts";
+
+export interface FakeAcpTool {
+  id?: string;
+  name: string;
+  args: Record<string, unknown>;
+  kind?: string;
+  title?: string;
+  ask?: boolean;
+  output: unknown;
+}
+
+export type FakeAcpStep =
+  | { text: string }
+  | { thought: string }
+  | { update: Record<string, unknown> }
+  | { tool: FakeAcpTool }
+  | { hold: true }
+  | { line: string }
+  | { exit: number; stderr?: string };
+
+export interface FakeAcpTurn {
+  steps?: FakeAcpStep[];
+  stopReason?: string;
+  usage?: AcpUsage;
+  error?: { code: number; message: string; data?: unknown };
+  after?: FakeAcpStep[];
+  ignoreCancel?: boolean;
+}
+
+export interface FakeAcpScript {
+  version?: string;
+  signedOut?: boolean;
+  turns?: FakeAcpTurn[];
+  stored?: Record<string, { user: string; agent: string }[]>;
+}
+
+export interface FakeAcpMessage {
+  jsonrpc?: string;
+  id?: number | string;
+  method?: string;
+  params?: Record<string, unknown>;
+  result?: Record<string, unknown>;
+  error?: { code: number; message: string };
+}
+
+export interface FakeAcpWhere {
+  cwd: string;
+  env: Record<string, string | undefined>;
+}
+
+export interface FakeAcp {
+  start: AcpStart;
+  started: AcpCommand[];
+  received: FakeAcpMessage[];
+  kills: number;
+}
+
+const MODELS = {
+  availableModels: [
+    { modelId: "gemini-4-hydrogen-high", name: "Gemini 4 Hydrogen (High)" },
+    { modelId: "gemini-4-hydrogen-xhigh", name: "Gemini 4 Hydrogen (XHigh)" },
+    { modelId: "gemini-4-hydrogen-medium", name: "Gemini 4 Hydrogen (Medium)" },
+    { modelId: "gemini-4-hydrogen-low", name: "Gemini 4 Hydrogen (Low)" },
+  ],
+  currentModelId: "gemini-4-hydrogen-high",
+};
+
+const PERMISSION_OPTIONS = [
+  { optionId: "allow", name: "Allow", kind: "allow_once" },
+  { optionId: "deny", name: "Deny", kind: "reject_once" },
+];
+
+function configOptions(level: string): unknown[] {
+  return [
+    { id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-4-hydrogen", options: [{ value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" }] },
+    {
+      id: "thought_level", name: "Thinking Level", category: "thought_level", type: "select", currentValue: level,
+      options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }, { value: "xhigh", name: "Extra" }],
+    },
+    { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }] },
+  ];
+}
+
+interface Running {
+  cancelled: boolean;
+  release: () => void;
+}
+
+export class FakeAcpAgent {
+  readonly #script: FakeAcpScript;
+  readonly #emit: (line: string) => void;
+  readonly #exit: (exit: AcpExit) => void;
+  readonly #record: (message: FakeAcpMessage) => void;
+  readonly #where: FakeAcpWhere | undefined;
+  readonly #running = new Map<string, Running>();
+  readonly #asked = new Map<string, (outcome: PermissionOutcome) => void>();
+  #sessions = 0;
+  #requests = 0;
+  #calls = 0;
+  #dead = false;
+
+  constructor(script: FakeAcpScript, emit: (line: string) => void, exit: (exit: AcpExit) => void, record: (message: FakeAcpMessage) => void, where?: FakeAcpWhere) {
+    this.#where = where;
+    this.#script = script;
+    this.#emit = emit;
+    this.#exit = exit;
+    this.#record = record;
+  }
+
+  receive(line: string): void {
+    if (this.#dead) return;
+    const message = JSON.parse(line) as FakeAcpMessage;
+    this.#record(message);
+    if (message.method === undefined) {
+      const answer = this.#asked.get(String(message.id));
+      this.#asked.delete(String(message.id));
+      answer?.((message.result?.["outcome"] ?? { outcome: "cancelled" }) as PermissionOutcome);
+      return;
+    }
+    if (message.id === undefined) {
+      if (message.method === "session/cancel") this.#cancel(String(message.params?.["sessionId"]));
+      return;
+    }
+    void this.#handle(message.id, message.method, message.params ?? {});
+  }
+
+  stop(): void {
+    this.#dead = true;
+    for (const running of this.#running.values()) running.release();
+  }
+
+  #cancel(sessionId: string): void {
+    const running = this.#running.get(sessionId);
+    if (running === undefined) return;
+    running.cancelled = true;
+    running.release();
+  }
+
+  #send(message: Record<string, unknown>): void {
+    if (!this.#dead) this.#emit(JSON.stringify({ jsonrpc: "2.0", ...message }));
+  }
+
+  #update(sessionId: string, update: Record<string, unknown>): void {
+    this.#send({ method: "session/update", params: { sessionId, update } });
+  }
+
+  async #handle(id: number | string, method: string, params: Record<string, unknown>): Promise<void> {
+    const reply = (result: unknown): void => {
+      this.#send({ id, result });
+    };
+    const fail = (code: number, message: string): void => {
+      this.#send({ id, error: { code, message } });
+    };
+    const sessionId = String(params["sessionId"]);
+    switch (method) {
+      case "initialize":
+        reply({
+          protocolVersion: 1,
+          agentCapabilities: {
+            loadSession: true,
+            promptCapabilities: { image: true, audio: false, embeddedContext: true },
+            sessionCapabilities: { resume: {}, close: {}, list: {}, additionalDirectories: {} },
+            _meta: { antigravity: { systemPrompt: { append: true } } },
+          },
+          agentInfo: { name: "Antigravity ACP Server", version: this.#script.version ?? "1.5.22" },
+          authMethods: [{ id: "oauth-personal", name: "Log in with Google", description: "Log in with your Google account" }],
+          ...(this.#where === undefined ? {} : { _meta: { fake: this.#where } }),
+        });
+        return;
+      case "session/new": {
+        if (this.#script.signedOut === true) {
+          fail(-32000, "Authentication required");
+          return;
+        }
+        this.#sessions += 1;
+        const created = `fake-session-${String(this.#sessions)}`;
+        this.#update(created, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "plan", description: "Plan carefully before executing a task." }] });
+        reply({ sessionId: created, models: MODELS, configOptions: configOptions("high") });
+        return;
+      }
+      case "session/load": {
+        const stored = this.#script.stored?.[sessionId];
+        if (stored === undefined) {
+          fail(-32002, `Session not found: ${sessionId}`);
+          return;
+        }
+        for (const turn of stored) {
+          this.#update(sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: turn.user } });
+          this.#update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: turn.agent } });
+        }
+        reply({ sessionId, models: MODELS, configOptions: configOptions("high") });
+        return;
+      }
+      case "session/set_config_option":
+        reply({ configOptions: configOptions(String(params["value"])) });
+        return;
+      case "session/set_model":
+        reply({});
+        return;
+      case "session/prompt":
+        await this.#prompt(id, sessionId);
+        return;
+      default:
+        fail(-32601, `Method not found: ${method}`);
+    }
+  }
+
+  async #prompt(id: number | string, sessionId: string): Promise<void> {
+    const turn = this.#script.turns?.shift() ?? { steps: [{ text: "ok" }] };
+    let release = (): void => {};
+    const cancelled = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running: Running = { cancelled: false, release };
+    this.#running.set(sessionId, running);
+    this.#update(sessionId, { sessionUpdate: "usage_update", used: 0, size: 1_048_576 });
+    for (const step of turn.steps ?? []) {
+      await this.#step(sessionId, step, running, turn.ignoreCancel === true ? new Promise<void>(() => {}) : cancelled);
+      if (this.#dead) return;
+    }
+    this.#running.delete(sessionId);
+    if (turn.error !== undefined) this.#send({ id, error: turn.error });
+    else {
+      this.#send({
+        id,
+        result: {
+          stopReason: running.cancelled ? "cancelled" : turn.stopReason ?? "end_turn",
+          usage: turn.usage ?? { inputTokens: 1355, outputTokens: 54, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 52, totalTokens: 1409 },
+        },
+      });
+    }
+    for (const step of turn.after ?? []) await this.#step(sessionId, step, running, cancelled);
+  }
+
+  async #step(sessionId: string, step: FakeAcpStep, running: Running, cancelled: Promise<void>): Promise<void> {
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    if (this.#dead) return;
+    if ("text" in step) this.#update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: step.text } });
+    else if ("thought" in step) this.#update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: step.thought } });
+    else if ("update" in step) this.#update(sessionId, step.update);
+    else if ("line" in step) this.#emit(step.line);
+    else if ("hold" in step) await cancelled;
+    else if ("exit" in step) {
+      this.stop();
+      this.#exit({ code: step.exit, stderr: step.stderr ?? "" });
+    } else await this.#tool(sessionId, step.tool, running);
+  }
+
+  async #tool(sessionId: string, tool: FakeAcpTool, running: Running): Promise<void> {
+    this.#calls += 1;
+    const call = {
+      toolCallId: tool.id ?? `call_${String(this.#calls)}`,
+      name: tool.name,
+      args: tool.args,
+      kind: tool.kind ?? (tool.name === "read_file" ? "read" : "execute"),
+      title: tool.title ?? tool.name,
+      rawInput: tool.args,
+    };
+    this.#update(sessionId, { sessionUpdate: "tool_call", ...call, status: "in_progress" });
+    let allowed = true;
+    if (tool.ask === true) {
+      this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "pending" });
+      this.#requests += 1;
+      const requestId = String(this.#requests);
+      const outcome = await new Promise<PermissionOutcome>((resolve) => {
+        this.#asked.set(requestId, resolve);
+        this.#send({
+          id: requestId,
+          method: "session/request_permission",
+          params: { sessionId, toolCall: { sessionUpdate: "tool_call", ...call, status: "pending" }, options: PERMISSION_OPTIONS },
+        });
+      });
+      allowed = outcome.outcome === "selected" && outcome.optionId === "allow";
+      if (allowed) this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "in_progress" });
+    }
+    if (!allowed || running.cancelled) {
+      const refusal = running.cancelled
+        ? { output: "Command was terminated by signal or canceled.\n\nNo output from the command.", exit_code: -1 }
+        : `permission check failed for unsandboxed ${JSON.stringify(tool.title ?? tool.name)}: user denied permission to run command:\n${tool.title ?? tool.name}\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools, or any other method.`;
+      this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "failed", rawOutput: refusal });
+      return;
+    }
+    const text = typeof tool.output === "string" ? tool.output : String((tool.output as { output?: unknown }).output);
+    this.#update(sessionId, {
+      sessionUpdate: "tool_call_update", ...call, status: "completed", rawOutput: tool.output,
+      content: [{ type: "content", content: { type: "text", text } }],
+    });
+  }
+}
+
+class LineQueue implements AsyncIterable<string> {
+  readonly #lines: string[] = [];
+  #wake: (() => void) | undefined;
+  #ended = false;
+
+  push(line: string): void {
+    this.#lines.push(line);
+    this.#wake?.();
+  }
+
+  end(): void {
+    this.#ended = true;
+    this.#wake?.();
+  }
+
+  async *[Symbol.asyncIterator](): AsyncGenerator<string> {
+    for (;;) {
+      const line = this.#lines.shift();
+      if (line !== undefined) {
+        yield line;
+        continue;
+      }
+      if (this.#ended) return;
+      await new Promise<void>((resolve) => {
+        this.#wake = resolve;
+      });
+    }
+  }
+}
+
+export function fakeAcp(script: FakeAcpScript = {}): FakeAcp {
+  const fake: FakeAcp = {
+    started: [],
+    received: [],
+    kills: 0,
+    start: (command) => {
+      fake.started.push(command);
+      const lines = new LineQueue();
+      let exited = (_exit: AcpExit): void => {};
+      const done = new Promise<AcpExit>((resolve) => {
+        exited = resolve;
+      });
+      const end = (exit: AcpExit): void => {
+        lines.end();
+        exited(exit);
+      };
+      const agent = new FakeAcpAgent(script, (line) => {
+        lines.push(line);
+      }, end, (message) => {
+        fake.received.push(message);
+      });
+      const wire: AcpWire = {
+        write: (line) => {
+          agent.receive(line);
+        },
+        lines,
+        exited: done,
+        kill: () => {
+          fake.kills += 1;
+          agent.stop();
+          end({ code: 143, stderr: "" });
+        },
+      };
+      return wire;
+    },
+  };
+  return fake;
+}
+
+async function main(): Promise<void> {
+  const script = JSON.parse(process.env["FAKE_ACP_SCRIPT"] ?? "{}") as FakeAcpScript;
+  const agent = new FakeAcpAgent(script, (line) => {
+    process.stdout.write(`${line}\n`);
+  }, (exit) => {
+    process.stderr.write(exit.stderr);
+    process.exit(exit.code);
+  }, () => {}, { cwd: process.cwd(), env: { ...process.env } });
+  for await (const line of linesOf(process.stdin)) agent.receive(line);
+  process.exit(0);
+}
+
+if (import.meta.main) await main();
