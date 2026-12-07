@@ -129,6 +129,7 @@ function configOptions(catalog: FakeAcpModel[], chosen: Chosen): unknown[] {
 
 interface Running {
   cancelled: boolean;
+  refused: boolean;
   release: () => void;
 }
 
@@ -296,12 +297,13 @@ export class FakeAcpAgent {
     const cancelled = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const running: Running = { cancelled: false, release };
+    const running: Running = { cancelled: false, refused: false, release };
     this.#running.set(sessionId, running);
     this.#update(sessionId, { sessionUpdate: "usage_update", used: 0, size: 1_048_576 });
     for (const step of turn.steps ?? []) {
       await this.#step(sessionId, step, running, turn.ignoreCancel === true ? new Promise<void>(() => {}) : cancelled);
       if (this.#dead) return;
+      if (running.refused) break;
     }
     this.#running.delete(sessionId);
     if (turn.error !== undefined) this.#send({ id, error: turn.error });
@@ -361,6 +363,7 @@ export class FakeAcpAgent {
       if (allowed) this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "in_progress" });
     }
     if (!allowed || running.cancelled) {
+      running.refused = !running.cancelled;
       const refusal = running.cancelled
         ? { output: "Command was terminated by signal or canceled.\n\nNo output from the command.", exit_code: -1 }
         : `permission check failed for unsandboxed ${JSON.stringify(tool.title ?? tool.name)}: user denied permission to run command:\n${tool.title ?? tool.name}\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools, or any other method.`;

@@ -685,7 +685,7 @@ function isNestedFrame(msg: SDKMessage): msg is SDKMessage & { parent_tool_use_i
   return (msg.type === "assistant" || msg.type === "stream_event") && typeof msg.parent_tool_use_id === "string";
 }
 
-class BlockAssembler {
+export class BlockAssembler {
   readonly #blocks: ContentBlock[] = [];
   #text = "";
   #thinking = "";
@@ -1007,7 +1007,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
 const MCP_TOOL_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const MCP_OUTPUT_CEILING_TOKENS = 1_000_000;
 
-const TOOL_BUDGET_SPENT =
+export const TOOL_BUDGET_SPENT =
   "You have used the tool budget for this turn. Answer with what you already have.";
 
 function withBareName(event: StreamEvent, names: ToolNames): StreamEvent {

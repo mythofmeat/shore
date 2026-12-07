@@ -152,12 +152,15 @@ test("a reader slower than agy still gets every chunk, the ones that arrived aft
   }
 });
 
-test("a tool agy asks about is refused with its own refusal option, or as cancelled when it offers none", async () => {
+test("a tool agy asks about is refused with its own refusal option, or as cancelled when it offers none, and agy ends the turn there", async () => {
   const { fake, provider } = open({
-    turns: [{ steps: [{ tool: ECHO }, { tool: { ...ECHO, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }] } }, { text: "done" }] }],
+    turns: [
+      { steps: [{ tool: ECHO }, { text: "never said" }] },
+      { steps: [{ tool: { ...ECHO, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }] } }, { text: "never said" }] },
+    ],
   });
-  const all = await events(provider.stream(request()));
-  expect(all.map((event) => event.type)).toEqual(["start", "text", "done"]);
+  expect((await events(provider.stream(request()))).map((event) => event.type)).toEqual(["start", "done"]);
+  expect((await events(provider.stream(request()))).map((event) => event.type)).toEqual(["start", "done"]);
   expect(fake.received.filter((message) => message.method === undefined)).toEqual([
     { jsonrpc: "2.0", id: "1", result: { outcome: { outcome: "selected", optionId: "deny" } } },
     { jsonrpc: "2.0", id: "2", result: { outcome: { outcome: "cancelled" } } },

@@ -142,7 +142,7 @@ test("once a turn has ended its listener hears nothing more, and a permission re
   expect(heard.asked).toEqual([]);
 });
 
-test("a listener that fails to answer a permission request leaves it cancelled, and the turn goes on", async () => {
+test("a listener that fails to answer a permission request leaves it cancelled, and agy ends the turn there", async () => {
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   try {
     const { fake, client } = open({ turns: [{ steps: [{ tool: ECHO }, { text: "after" }] }] });
@@ -153,7 +153,7 @@ test("a listener that fails to answer a permission request leaves it cancelled, 
     expect(result.stopReason).toBe("end_turn");
     expect(fake.received.at(-1)).toEqual({ jsonrpc: "2.0", id: "1", result: { outcome: { outcome: "cancelled" } } });
     expect(toolStates(heard)).toEqual(["in_progress", "pending", "failed"]);
-    expect(said(heard)).toEqual(["after"]);
+    expect(said(heard)).toEqual([]);
     expect(warn.mock.calls.map((call) => String(call[0]))).toEqual(["acp: answering a permission request failed: Error: no policy"]);
   } finally {
     warn.mockRestore();
