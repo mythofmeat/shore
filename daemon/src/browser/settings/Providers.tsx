@@ -129,7 +129,7 @@ function AddProviderDialog({ presets, sdks, close, done }: { presets: readonly P
     </> : <p className="form-text">{preset.sdk}{preset.base_url === null ? "" : ` · ${preset.base_url}`}</p>}
     <label className="check"><input type="checkbox" checked={discover} onChange={(event) => setDiscover(event.target.checked)} />Discover its models</label>
     {login ? <p className="form-text">This provider signs in with Claude logins instead of keys. Once it’s added, sign one in from its card here.</p> : null}
-    {ownSignIn ? <p className="form-text">This provider runs on {preset.sdk}, which signs in by itself. Run <code>{preset.sdk}</code> as the user the daemon runs as and sign in there.</p> : null}
+    {ownSignIn ? <p className="form-text">This provider runs on {preset.sdk}, which keeps its own sign-in to Google. If it isn’t signed in yet, sign in from the provider’s card once it is added.</p> : null}
     {wantsKey ? <KeyFields source={source} setSource={setSource} secret={secret} setSecret={setSecret} env={env} setEnv={setEnv} noCheck={noCheck} setNoCheck={setNoCheck} later envHint={preset?.api_key_env ?? "LLM_API_KEY"} /> : null}
   </FormDialog>;
 }
@@ -179,7 +179,18 @@ function LimitDialog({ provider, credential, close, done }: { provider: string; 
   </FormDialog>;
 }
 
-function SignInDialog({ provider, credential, close, done }: { provider: string; credential?: CredentialStatus; close: () => void; done: () => void }) {
+const CLAUDE_SIGN_IN = {
+  intro: "This opens Claude’s sign-in page in a new tab. Sign in there to the account you want, then paste back the code it shows. A private window helps if the page signs you straight in to another account.",
+  page: "Claude’s",
+  after: "Once you’ve signed in, it shows a code to paste below.",
+};
+const OWN_SIGN_IN_WORDS = {
+  intro: "This opens Google’s sign-in page in a new tab. Sign in there to the account agy should use, then paste back the code the page shows, or the address of the page you land on.",
+  page: "Google’s",
+  after: "Once you’ve signed in, paste the code the page shows, or the address of the page you land on, below.",
+};
+
+function SignInDialog({ provider, credential, own, close, done }: { provider: string; credential?: CredentialStatus; own?: boolean; close: () => void; done: () => void }) {
   const [name, setName] = useState("");
   const [started, setStarted] = useState<SignInStarted>();
   const [code, setCode] = useState("");
@@ -188,7 +199,7 @@ function SignInDialog({ provider, credential, close, done }: { provider: string;
   const start = async () => {
     setBusy(true); setError("");
     try {
-      const flow = await workspace.actions.run("start_sign_in", credential === undefined
+      const flow = await workspace.actions.run("start_sign_in", own === true ? { provider } : credential === undefined
         ? { provider, add: true, ...(name.trim() === "" ? {} : { credential: name.trim() }) }
         : { provider, credential: credential.name });
       setStarted(flow);
@@ -222,12 +233,13 @@ function SignInDialog({ provider, credential, close, done }: { provider: string;
     setCode("");
     await start();
   };
-  const title = credential === undefined ? "Sign in a Claude login" : `Sign ${credential.name} in again`;
+  const words = own === true ? OWN_SIGN_IN_WORDS : CLAUDE_SIGN_IN;
+  const title = own === true ? `Sign ${provider} in to Google` : credential === undefined ? "Sign in a Claude login" : `Sign ${credential.name} in again`;
   if (started === undefined) {
     return <Dialog title={title} close={stop}>
       <form className="form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); void start(); }}>
-        {credential === undefined ? <label className="field"><span>Name <span className="muted">(optional; without one it goes by its email)</span></span><input className="input mono" spellCheck={false} placeholder="work" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label> : null}
-        <p className="form-text">This opens Claude’s sign-in page in a new tab. Sign in there to the account you want, then paste back the code it shows. A private window helps if the page signs you straight in to another account.</p>
+        {credential === undefined && own !== true ? <label className="field"><span>Name <span className="muted">(optional; without one it goes by its email)</span></span><input className="input mono" spellCheck={false} placeholder="work" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label> : null}
+        <p className="form-text">{words.intro}</p>
         {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
         <div className="form-actions"><button type="button" className="button" onClick={close}>Cancel</button><button type="submit" className="button primary" disabled={busy}>{busy ? "Working…" : "Open the sign-in page"}</button></div>
       </form>
@@ -235,7 +247,7 @@ function SignInDialog({ provider, credential, close, done }: { provider: string;
   }
   return <Dialog title={title} close={stop}>
     <form className="form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); void finish(started); }}>
-      <p className="form-text">Claude’s sign-in page should have opened in a new tab. If it didn’t, <a href={started.url} target="_blank" rel="noopener noreferrer">open it here</a>. Once you’ve signed in, it shows a code to paste below.</p>
+      <p className="form-text">{words.page} sign-in page should have opened in a new tab. If it didn’t, <a href={started.url} target="_blank" rel="noopener noreferrer">open it here</a>. {words.after}</p>
       <label className="field"><span>Code</span><input className="input mono" spellCheck={false} autoComplete="off" data-autofocus value={code} onChange={(event) => setCode(event.target.value)} /></label>
       <p className="form-text">This sign-in waits until {formatTime(started.expires_at)}.</p>
       {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
@@ -295,7 +307,10 @@ const STANDING: Record<CredentialStatus["standing"], { label: string; tone: stri
   not_checked: { label: "Not checked yet", tone: "off" },
 };
 
-function credentialSource(credential: CredentialStatus): string {
+const OWN_SIGN_IN = "agy";
+
+function credentialSource(credential: CredentialStatus, sdk: string): string {
+  if (sdk === OWN_SIGN_IN) return `${sdk}’s own sign-in to Google`;
   if (credential.kind === "env") return `$${credential.env ?? ""}${credential.hint === null ? "" : ` ${credential.hint}`}`;
   if (credential.kind === "login") return ["Claude login", credential.hint === credential.name ? null : credential.hint, credential.plan].filter((part) => part !== null && part !== undefined).join(" · ");
   return `Saved on the daemon ${credential.hint ?? ""}`.trim();
@@ -310,14 +325,17 @@ function windowLine(window: CredentialStatus["windows"][number]): string {
   ].filter(Boolean).join(", ");
 }
 
-type CredentialDialog = { kind: "add" | "sign-in" } | { kind: "replace" | "limit" | "login-limit" | "rename" | "remove" | "sign-in-again"; credential: CredentialStatus } | { kind: "remove-provider" };
+type CredentialDialog = { kind: "add" | "sign-in" | "own-sign-in" } | { kind: "replace" | "limit" | "login-limit" | "rename" | "remove" | "sign-in-again"; credential: CredentialStatus } | { kind: "remove-provider" };
 
 function CredentialRow({ provider, credential, index, count, open, refreshed }: {
   provider: ProviderStatus; credential: CredentialStatus; index: number; count: number; open: (dialog: CredentialDialog) => void; refreshed: () => void;
 }) {
   const { busy, run } = useAction();
   const login = credential.kind === "login";
-  const standing = login && credential.standing === "over_quota" ? { label: "At a limit", tone: "warn" } : STANDING[credential.standing];
+  const own = provider.sdk === OWN_SIGN_IN;
+  const limited = login || own;
+  const check = () => act(() => workspace.actions.run("test_credential", { provider: provider.name, credential: credential.name }).then((result) => ({ message: `${credential.name}: ${result.detail}` })));
+  const standing = limited && credential.standing === "over_quota" ? { label: "At a limit", tone: "warn" } : STANDING[credential.standing];
   const keys = provider.credentials.filter((item) => item.kind === "api_key" || item.kind === "env").map((item) => item.name);
   const act = (work: () => Promise<{ message: string }>) => void run(async () => { const result = await work(); refreshed(); return result.message; });
   const move = (step: number) => {
@@ -334,8 +352,8 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
         {credential.pinned ? <span className="tag">Only this key</span> : null}
         {credential.enabled ? null : <span className="tag muted-tag">Turned off</span>}
       </div>
-      <span className="setting-description">{credential.standing === "missing" && credential.detail !== null ? credential.detail : credentialSource(credential)}</span>
-      {credential.detail === null || credential.standing === "works" || credential.standing === "missing" || (login && credential.standing === "over_quota") || credential.detail.toLowerCase() === standing.label.toLowerCase() ? null : <span className="setting-description">{credential.detail}</span>}
+      <span className="setting-description">{credential.standing === "missing" && credential.detail !== null ? credential.detail : credentialSource(credential, provider.sdk)}</span>
+      {credential.detail === null || credential.standing === "works" || credential.standing === "missing" || (limited && credential.standing === "over_quota") || credential.detail.toLowerCase() === standing.label.toLowerCase() ? null : <span className="setting-description">{credential.detail}</span>}
       {credential.windows.map((window) => <span key={window.window} className="setting-description">{windowLine(window)}</span>)}
       <span className="setting-description">
         {[
@@ -366,10 +384,14 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
           { label: "Remove…", danger: true, onSelect: () => open({ kind: "remove", credential }) },
         ]} />
       </> : null}
+      {own ? <>
+        <button type="button" className="button ghost" disabled={busy} onClick={check}>{busy ? "Working…" : "Check"}</button>
+        <button type="button" className="button" onClick={() => open({ kind: "own-sign-in" })}>{credential.standing === "signed_out" ? "Sign in" : "Sign in again"}</button>
+      </> : null}
       {login ? <>
         {credential.standing === "signed_out"
           ? <button type="button" className="button" onClick={() => open({ kind: "sign-in-again", credential })}>Sign in</button>
-          : <button type="button" className="button ghost" disabled={busy} onClick={() => act(() => workspace.actions.run("test_credential", { provider: provider.name, credential: credential.name }).then((result) => ({ message: `${credential.name}: ${result.detail}` })))}>{busy ? "Working…" : "Check"}</button>}
+          : <button type="button" className="button ghost" disabled={busy} onClick={check}>{busy ? "Working…" : "Check"}</button>}
         <Menu label={`Actions for ${credential.name}`} items={[
           credential.pinned
             ? { label: "Pick logins automatically", description: "One with room, whose week resets soonest", onSelect: () => act(() => workspace.actions.run("select_credential", { provider: provider.name, credential: null })) }
@@ -416,8 +438,9 @@ function TransportForm({ provider, sdks, close, done }: { provider: ProviderStat
 }
 
 function providerStanding(provider: ProviderStatus): { label: string; tone: string; ready: boolean } {
-  if (provider.no_auth) return { label: "Ready", tone: "ok", ready: true };
-  const logins = provider.credential_kind === "login";
+  const own = provider.sdk === OWN_SIGN_IN;
+  if (provider.no_auth && !own) return { label: "Ready", tone: "ok", ready: true };
+  const logins = provider.credential_kind === "login" || own;
   const standings = provider.credentials.filter((credential) => credential.enabled).map((credential) => credential.standing);
   if (standings.includes("works")) return { label: "Ready", tone: "ok", ready: true };
   if (standings.includes("not_checked")) return { label: "Not checked yet", tone: "off", ready: true };
@@ -441,6 +464,7 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
   const off = !provider.enabled;
   const standing = providerStanding(provider);
   const logins = provider.credential_kind === "login";
+  const own = provider.sdk === OWN_SIGN_IN;
   const close = () => setDialog(undefined);
   const keyCount = provider.credentials.filter((credential) => credential.kind === "api_key" || credential.kind === "env").length;
   const turn = (enabled: boolean) => void run(async () => { const result = await workspace.actions.run("update_provider", { provider: provider.name, enabled }); refreshed(); return result.message; });
@@ -462,12 +486,12 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
     </div>
     {off ? null : <>
       <dl className="kv">
-        {provider.no_auth ? <div className="kv-row"><dt>Key</dt><dd>None needed</dd></div> : provider.credentials.length < 2 ? null : <div className="kv-row"><dt>Uses</dt><dd>{provider.pinned !== null ? `Only ${provider.pinned}` : provider.selection === "room" ? "A login with room, preferring the week that resets soonest" : "The first key that works, in this order"}</dd></div>}
+        {own ? null : provider.no_auth ? <div className="kv-row"><dt>Key</dt><dd>None needed</dd></div> : provider.credentials.length < 2 ? null : <div className="kv-row"><dt>Uses</dt><dd>{provider.pinned !== null ? `Only ${provider.pinned}` : provider.selection === "room" ? "A login with room, preferring the week that resets soonest" : "The first key that works, in this order"}</dd></div>}
         {provider.selection_detail === undefined ? null : <div className="kv-row"><dt>Right now</dt><dd>{provider.selection_detail}</dd></div>}
         <div className="kv-row"><dt>Models</dt><dd>{modelsLine(provider)}</dd></div>
         {provider.ignore_models.length === 0 ? null : <div className="kv-row"><dt>Ignored models</dt><dd className="mono">{provider.ignore_models.join(", ")}</dd></div>}
       </dl>
-      {provider.no_auth ? null : <ul className="credential-list" aria-label={`${provider.name} ${logins ? "logins" : "keys"}`}>
+      {provider.no_auth && !own ? null : <ul className="credential-list" aria-label={`${provider.name} ${own ? "sign-in" : logins ? "logins" : "keys"}`}>
         {provider.credentials.map((credential, index) => <CredentialRow key={credential.name} provider={provider} credential={credential} index={index} count={keyCount} open={setDialog} refreshed={refreshed} />)}
       </ul>}
       <div className="actions-row">
@@ -486,6 +510,7 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
     {dialog?.kind === "limit" ? <LimitDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "login-limit" ? <LoginLimitDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "sign-in" ? <SignInDialog provider={provider.name} close={close} done={refreshed} /> : null}
+    {dialog?.kind === "own-sign-in" ? <SignInDialog provider={provider.name} own close={close} done={refreshed} /> : null}
     {dialog?.kind === "sign-in-again" ? <SignInDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "rename" ? <RenameDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "remove" ? <ConfirmDialog title={`Remove ${dialog.credential.name}?`} action={dialog.credential.kind === "login" ? "Remove login" : "Remove key"} close={close}

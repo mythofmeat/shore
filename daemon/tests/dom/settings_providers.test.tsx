@@ -23,6 +23,9 @@ const provider = (name: string, extra: Record<string, unknown> = {}) => ({
   name, enabled: true, sdk: "openai", base_url: null, discovery_enabled: false, keys: [], ignore_models: [], subscription: false, no_auth: false,
   selection: "order", pinned: null, credentials: [], cache: NO_CACHE, ...extra,
 });
+const agy = (name: string, credential: Record<string, unknown> = {}) => provider(name, {
+  sdk: "agy", no_auth: true, credential_kind: "none", discovery_enabled: true, credentials: [key("google", { kind: "none", hint: null, in_use: true, ...credential })],
+});
 const claude = (credentials: unknown[], extra: Record<string, unknown> = {}) => provider("claude_agent", { sdk: "claude_agent", selection: "room", credential_kind: "login", credentials, ...extra });
 
 let providers: unknown[] = [];
@@ -268,6 +271,45 @@ describe("the providers page", () => {
       [[], ["Saved on the daemon …-key", "out of credit", `Limit ${formatCost(5)} a day: ${formatCost(5)} spent, at the limit`], "Over quota", "warn", ["Test", "Actions for spent"], false],
       [[], ["Claude login", "the saved sign-in expired", ""], "Signed out", "warn", ["Sign in", "Actions for gone"], false],
     ]);
+    await view.unmount();
+  });
+
+  test("a provider that runs on agy shows agy's sign-in as its one row, says the same of the provider as of the sign-in, and has it checked", async () => {
+    const { formatTime } = await formats();
+    providers = [
+      agy("agy", { checked_at: CHECKED, windows: [window("Gemini Models weekly limit", 0.23, { resets_at: RESETS })] }),
+      agy("out", { standing: "signed_out", detail: "agy is not signed in to a Google account" }),
+      agy("spent", { standing: "over_quota", detail: "nothing is left this week", windows: [window("Gemini Models weekly limit", 1)] }),
+      agy("unread", { standing: "not_checked" }),
+      provider("local", { no_auth: true, credential_kind: "none", credentials: [key("none", { kind: "none", hint: null })] }),
+    ];
+    const toasts = await toastSpy();
+    serve({ test_credential: (args) => ({ provider: args["provider"], credential: "google", ok: true, standing: "works", detail: "signed in", model_count: null }) });
+    const view = await page();
+    const names = ["agy", "out", "spent", "unread", "local"];
+    const cards = names.map((name) => card(view.host, name));
+    expect(sections(view.host)).toEqual([
+      ["Needs attention", "These can’t make calls right now.", ["out", "spent"]],
+      ["Ready", null, ["agy", "unread", "local"]],
+    ]);
+    expect(cards.map(head)).toEqual([
+      ["agy", "Ready", "ok", false], ["agy", "Not signed in", "warn", false], ["agy", "At a limit", "warn", false], ["agy", "Not checked yet", "off", false], ["openai", "Ready", "ok", false],
+    ]);
+    const listed = [["Models", "From the provider’s list, not fetched yet"]];
+    expect(cards.map(facts)).toEqual([listed, listed, listed, listed, [["Key", "None needed"], ["Models", "Only those named in the configuration"]]]);
+    expect(cards.map(listName)).toEqual(["agy sign-in", "out sign-in", "spent sign-in", "unread sign-in", null]);
+    const fetches = ["Show models", "Fetch the model list"];
+    expect(cards.map(footer)).toEqual([fetches, fetches, fetches, fetches, ["Show models"]]);
+    expect(cards.slice(0, 4).map((part) => shown(row(part, "google")))).toEqual([
+      [["In use"], ["agy’s own sign-in to Google", `Gemini Models weekly limit 23%, resets ${formatTime(RESETS)}`, `Checked ${formatTime(CHECKED)}`], "Works", "ok", ["Check", "Sign in again"], false],
+      [["In use"], ["agy’s own sign-in to Google", "agy is not signed in to a Google account", ""], "Signed out", "warn", ["Check", "Sign in"], false],
+      [["In use"], ["agy’s own sign-in to Google", "Gemini Models weekly limit 100%", ""], "At a limit", "warn", ["Check", "Sign in again"], false],
+      [["In use"], ["agy’s own sign-in to Google", ""], "Not checked yet", "off", ["Check", "Sign in again"], false],
+    ]);
+    const since = app.socket().sent.length;
+    await click(button(row(card(view.host, "out"), "google"), "Check"));
+    await settle();
+    expect([named(since, "test_credential"), toasts()]).toEqual([[{ provider: "out", credential: "google" }], [["google: signed in", "info"]]]);
     await view.unmount();
   });
 
@@ -639,7 +681,7 @@ describe("the providers page", () => {
     await type(field(view.host, "Provider"), "agy");
     expect([form(view.host), texts(view.host), submitButton(view.host)]).toEqual([
       [["Provider", "agy"], ["Discover its models", true]],
-      ["agy", "This provider runs on agy, which signs in by itself. Run agy as the user the daemon runs as and sign in there."], ["Add", false, "button primary"],
+      ["agy", "This provider runs on agy, which keeps its own sign-in to Google. If it isn’t signed in yet, sign in from the provider’s card once it is added."], ["Add", false, "button primary"],
     ]);
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "add_provider").at(-1), named(since, "add_credential").length - keys, toasts().at(-1)]).toEqual([null, { name: "agy" }, 0, ["Added agy", "info"]]);
@@ -876,6 +918,7 @@ describe("the providers page", () => {
     const intro = "This opens Claude’s sign-in page in a new tab. Sign in there to the account you want, then paste back the code it shows. A private window helps if the page signs you straight in to another account.";
     const { formatTime } = await formats();
     const waits = `This sign-in waits until ${formatTime(RESETS)}.`;
+    const pasteIt = "Claude’s sign-in page should have opened in a new tab. If it didn’t, open it here. Once you’ve signed in, it shows a code to paste below.";
     const buttons = () => [...inside().querySelectorAll(".form-actions button")].map((item) => item.textContent);
 
     await click(button(agent, "Sign in a login"));
@@ -895,9 +938,9 @@ describe("the providers page", () => {
     expect([texts(view.host), submitButton(view.host)]).toEqual([[intro], ["Working…", true, "button primary"]]);
     await release("start_sign_in", flow("team", 1));
     expect([
-      opened, dialogTitle(view.host), inside().querySelector(".form-text a")?.getAttribute("href"), form(view.host), texts(view.host).slice(1), typed(view.host), submitButton(view.host), buttons(),
+      opened, dialogTitle(view.host), inside().querySelector(".form-text a")?.getAttribute("href"), form(view.host), texts(view.host), typed(view.host), submitButton(view.host), buttons(),
     ]).toEqual([
-      [["https://claude.test/sign-in?state=1", "_blank", "noopener,noreferrer"]], "Sign in a Claude login", "https://claude.test/sign-in?state=1", [["Code", ""]], [waits], [[null, "false"]],
+      [["https://claude.test/sign-in?state=1", "_blank", "noopener,noreferrer"]], "Sign in a Claude login", "https://claude.test/sign-in?state=1", [["Code", ""]], [pasteIt, waits], [[null, "false"]],
       ["Finish", true, "button primary"], ["Cancel", "Finish"],
     ]);
 
@@ -937,6 +980,46 @@ describe("the providers page", () => {
     expect([dialogTitle(view.host), form(view.host), submitButton(view.host)]).toEqual(["Sign work in again", [], ["Open the sign-in page", false, "button primary"]]);
     await submit(view.host);
     expect(named(since, "start_sign_in").at(-1)).toEqual({ provider: "claude_agent", credential: "work" });
+    await view.unmount();
+  });
+
+  test("signing agy in opens Google's page in a new tab, asks for no name, and hands back the code or the address pasted", async () => {
+    providers = [agy("agy", { standing: "signed_out" }), agy("google")];
+    const toasts = await toastSpy();
+    const opened: unknown[][] = [];
+    replace(app.restores, globalThis, "open", (...args: unknown[]) => { opened.push(args); return null; });
+    serve({ start_sign_in: () => HOLD, finish_sign_in: () => HOLD, cancel_sign_in: (args) => ({ provider: args["provider"], credential: "google", message: "cancelled" }) });
+    const view = await page();
+    const since = app.socket().sent.length;
+    const inside = () => dialog(view.host) ?? view.host;
+    const intro = "This opens Google’s sign-in page in a new tab. Sign in there to the account agy should use, then paste back the code the page shows, or the address of the page you land on.";
+    const { formatTime } = await formats();
+
+    await click(button(row(card(view.host, "agy"), "google"), "Sign in"));
+    expect([dialogTitle(view.host), form(view.host), texts(view.host), submitButton(view.host)]).toEqual(["Sign agy in to Google", [], [intro], ["Open the sign-in page", false, "button primary"]]);
+    await submit(view.host);
+    expect(named(since, "start_sign_in")).toEqual([{ provider: "agy" }]);
+    await release("start_sign_in", { provider: "agy", credential: "google", url: "https://accounts.google.test/auth?state=1", expires_at: RESETS, message: "Sign in on the page" });
+    expect([opened, dialogTitle(view.host), inside().querySelector(".form-text a")?.getAttribute("href"), form(view.host), texts(view.host)]).toEqual([
+      [["https://accounts.google.test/auth?state=1", "_blank", "noopener,noreferrer"]], "Sign agy in to Google", "https://accounts.google.test/auth?state=1", [["Code", ""]],
+      [
+        "Google’s sign-in page should have opened in a new tab. If it didn’t, open it here. Once you’ve signed in, paste the code the page shows, or the address of the page you land on, below.",
+        `This sign-in waits until ${formatTime(RESETS)}.`,
+      ],
+    ]);
+    await type(field(view.host, "Code"), " https://antigravity.google/oauth-callback?code=4/abc ");
+    await submit(view.host);
+    await release("finish_sign_in", saved("agy", "Signed agy in to Google"));
+    expect([dialogTitle(view.host), named(since, "finish_sign_in"), toasts()]).toEqual([
+      null, [{ provider: "agy", credential: "google", code: "https://antigravity.google/oauth-callback?code=4/abc" }], [["Signed agy in to Google", "info"]],
+    ]);
+
+    await click(button(row(card(view.host, "google"), "google"), "Sign in again"));
+    expect(dialogTitle(view.host)).toBe("Sign google in to Google");
+    await submit(view.host);
+    await release("start_sign_in", { provider: "google", credential: "google", url: "https://accounts.google.test/auth?state=2", expires_at: RESETS, message: "Sign in on the page" });
+    await click(button(inside(), "Cancel"));
+    expect([dialogTitle(view.host), named(since, "start_sign_in").at(-1), named(since, "cancel_sign_in")]).toEqual([null, { provider: "google" }, [{ provider: "google", credential: "google" }]]);
     await view.unmount();
   });
 });
