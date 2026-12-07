@@ -247,7 +247,7 @@ export class FakeAcpAgent {
           return;
         }
         this.#sessions += 1;
-        const created = `fake-session-${String(this.#sessions)}`;
+        const created = `fake-session-${String(this.sessions.length + 1)}`;
         this.sessions.push({ sessionId: created, cwd: String(params["cwd"]), agent: this.#agentFile() });
         if (this.#sessions <= (this.#script.refuseAgent ?? 0)) this.#log(`W1207 17:46:39.387634      69 session_handlers.go:88] Agent "${String(flag(this.#command, "--agent"))}" not found, falling back to default`);
         this.#log("I1207 17:46:39.387672      69 server.go:1211] Creating new cascade trajectory (agentScript=true)");
@@ -256,7 +256,7 @@ export class FakeAcpAgent {
         return;
       }
       case "session/load": {
-        const stored = this.#script.stored?.[sessionId];
+        const stored = this.#script.stored?.[sessionId] ?? (this.sessions.some((session) => session.sessionId === sessionId) ? [{ user: "replayed question", agent: "replayed answer" }] : undefined);
         if (stored === undefined) {
           fail(-32002, `Session not found: ${sessionId}`);
           return;

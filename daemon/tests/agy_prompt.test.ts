@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { agyPrompt, EARLIER_MESSAGES_CLOSE, EARLIER_MESSAGES_OPEN } from "../src/llm/providers/agy_prompt.ts";
+import { ADDED_MESSAGES_OPEN, agyPrompt, EARLIER_MESSAGES_CLOSE, EARLIER_MESSAGES_OPEN } from "../src/llm/providers/agy_prompt.ts";
 import type { WireMessage } from "../src/llm/types.ts";
 
 const PNG = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } } as const;
@@ -88,4 +88,17 @@ test("when the newest message is not the user's, every message is written out an
     type: "text",
     text: `${EARLIER_MESSAGES_OPEN}<message from="user">\nhello\n</message>\n<message from="assistant">\nhi\n</message>\n\nThe conversation goes on from here.`,
   }]);
+});
+
+test("messages a session has not seen yet are written out as added since its last reply, not as a conversation from before it", () => {
+  const messages: WireMessage[] = [
+    { role: "system", content: [{ type: "text", text: "Ada is on holiday." }] },
+    { role: "user", content: [{ type: "text", text: "where are you?" }] },
+  ];
+  expect(agyPrompt(messages, true)).toEqual([
+    { type: "text", text: `${ADDED_MESSAGES_OPEN}<message from="system">\nAda is on holiday.\n</message>\n${EARLIER_MESSAGES_CLOSE}where are you?` },
+  ]);
+  expect(agyPrompt(messages, false)).toEqual(agyPrompt(messages));
+  expect(agyPrompt(messages.slice(1), true)).toEqual([{ type: "text", text: "where are you?" }]);
+  expect(ADDED_MESSAGES_OPEN).toBe("These messages were added to this conversation since your last reply, oldest first:\n\n");
 });

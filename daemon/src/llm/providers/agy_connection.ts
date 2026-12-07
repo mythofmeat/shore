@@ -4,9 +4,9 @@ import { dirname } from "node:path";
 import { KeyedMutex } from "../../util/keyed_mutex.ts";
 import { AcpClient, AcpError } from "../acp/client.ts";
 import { spawnAcp } from "../acp/process.ts";
-import type { AcpStart, InitializeResult, SessionResult } from "../acp/types.ts";
+import type { AcpConfigOption, AcpStart, InitializeResult, SessionResult } from "../acp/types.ts";
 import { describeError } from "../errors.ts";
-import { AGY_AGENT, AGY_MIN_VERSION, agentFile, agyCommand, agyEnvironment, agyPaths, agyRoot, versionAtLeast } from "./agy_profile.ts";
+import { AGY_AGENT, AGY_MIN_VERSION, agentFile, agyCommand, agyEnvironment, agyPaths, agyRoot, versionAtLeast, type AgyPaths } from "./agy_profile.ts";
 
 const INITIALIZE = {
   protocolVersion: 1,
@@ -59,6 +59,7 @@ export class AgyConnection {
   readonly #env: () => Record<string, string | undefined>;
   readonly #answerWithinMs: number;
   readonly #creating = new KeyedMutex();
+  readonly #held = new Map<string, AgySession>();
   #live: Promise<AcpClient> | undefined;
 
   constructor(deps: AgyConnectionDeps = {}) {
@@ -80,10 +81,39 @@ export class AgyConnection {
     return this.#live;
   }
 
+  get paths(): AgyPaths {
+    return agyPaths(this.#root());
+  }
+
   close(): void {
     void this.#live?.then((client) => {
       client.close();
     }, () => undefined);
+  }
+
+  async load(sessionId: string, cwd?: string): Promise<AgySession> {
+    const client = await this.client();
+    const held = this.#held.get(sessionId);
+    if (held?.client === client) return held;
+    const session = await this.request<SessionResult>(client, "session/load", { sessionId, cwd: cwd ?? this.paths.cwd, mcpServers: [] });
+    const loaded: AgySession = { client, session: { ...session, sessionId } };
+    this.#held.set(sessionId, loaded);
+    return loaded;
+  }
+
+  async configure(opened: AgySession, configId: string, value: string | undefined): Promise<void> {
+    const { client, session } = opened;
+    const current = session.configOptions?.find((option) => option.id === configId)?.currentValue;
+    if (value === undefined || value === current) return;
+    const changed = await this.request<{ configOptions?: AcpConfigOption[] }>(client, "session/set_config_option", { sessionId: session.sessionId, configId, value });
+    if (changed.configOptions !== undefined) session.configOptions = changed.configOptions;
+  }
+
+  end(sessionId: string): void {
+    const held = this.#held.get(sessionId);
+    if (held === undefined) return;
+    this.#held.delete(sessionId);
+    void this.request(held.client, "session/close", { sessionId }).catch(() => undefined);
   }
 
   async request<T>(client: AcpClient, method: string, params: unknown): Promise<T> {
@@ -91,7 +121,7 @@ export class AgyConnection {
     const silence = new Promise<never>((_resolve, reject) => {
       late = setTimeout(() => {
         client.close();
-        reject(new AgyUnavailable(`agy did not answer Shore's ${method} request, so Shore stopped it and will start it again when it is next needed. agy's log is at ${agyPaths(this.#root()).log}`));
+        reject(new AgyUnavailable(`agy did not answer Shore's ${method} request, so Shore stopped it and will start it again when it is next needed. agy's log is at ${this.paths.log}`));
       }, this.#answerWithinMs);
     });
     try {
@@ -116,7 +146,9 @@ export class AgyConnection {
       if ((await writtenSince(paths.log, logged)).includes(AGENT_REFUSED)) {
         throw new AgyUnavailable("agy did not accept the agent file Shore wrote for it, so the turn was not sent. This agy version may be one Shore does not work with yet");
       }
-      return { client, session };
+      const opened: AgySession = { client, session };
+      this.#held.set(session.sessionId, opened);
+      return opened;
     });
   }
 

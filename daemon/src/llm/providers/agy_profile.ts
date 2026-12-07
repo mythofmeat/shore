@@ -11,6 +11,7 @@ export interface AgyPaths {
   agentFile: string;
   cwd: string;
   log: string;
+  sessions: string;
 }
 
 export function agyRoot(): string {
@@ -24,6 +25,7 @@ export function agyPaths(root: string): AgyPaths {
     agentFile: join(profile, "config", "agents", `${AGY_AGENT}.md`),
     cwd: join(root, "empty"),
     log: join(root, "acp.log"),
+    sessions: join(root, "sessions.json"),
   };
 }
 
