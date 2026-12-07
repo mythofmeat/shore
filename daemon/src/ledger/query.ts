@@ -301,40 +301,6 @@ export function usageSummaryBy(
   }));
 }
 
-export interface ModelUsageRow {
-  model: string;
-  provider: string;
-  call_type: string;
-  first_ts: string;
-  last_ts: string;
-  call_count: number;
-}
-
-export function modelUsageSummary(
-  db: Database,
-  filter: QueryFilter,
-): ModelUsageRow[] {
-  const { where, values } = buildWhere(filter);
-  const sql = `SELECT model,
-                  provider,
-                  call_type,
-                  MIN(ts) as first_ts,
-                  MAX(ts) as last_ts,
-                  COUNT(*) as call_count
-             FROM calls
-             ${where}
-            GROUP BY model, provider, call_type
-            ORDER BY first_ts ASC`;
-  return rows(db, sql, values).map((r) => ({
-    model: text(r["model"]),
-    provider: text(r["provider"]),
-    call_type: text(r["call_type"]),
-    first_ts: text(r["first_ts"]),
-    last_ts: text(r["last_ts"]),
-    call_count: count(r["call_count"]),
-  }));
-}
-
 export function queryAnomalies(
   db: Database,
   filter: QueryFilter,

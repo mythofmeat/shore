@@ -759,8 +759,8 @@ test("a reply stays one row from its first frame to its saved message when the e
     browser = socket;
     const server = socket.connectToServer();
     server.onMessage((frame) => {
-      const message = JSON.parse(frame.toString()) as { type?: unknown; role?: unknown; is_final?: unknown; subagent?: unknown };
-      if (holding && late === undefined && message.type === "stream_end" && message.is_final === true && (message.subagent ?? null) === null) late = [];
+      const message = JSON.parse(frame.toString()) as { type?: unknown; role?: unknown; is_final?: unknown };
+      if (holding && late === undefined && message.type === "stream_end" && message.is_final === true) late = [];
       if (late !== undefined) { late.push(frame); return; }
       socket.send(frame);
       if (message.type === "new_message" && message.role === "assistant") saved += 1;

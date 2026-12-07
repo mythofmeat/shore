@@ -1,27 +1,22 @@
-import { resolveDisplayName, subagentEnabled, toolEnabled } from "../config/app.ts";
+import { resolveDisplayName, TOOLS_NOW_IN_THE_SHELL, toolEnabled } from "../config/app.ts";
 import type { LoadedConfig } from "../config/loader.ts";
-import type { Message } from "../engine/types.ts";
-import type { SubagentTurn } from "../handler/generation.ts";
+import type { ToolTurn } from "../handler/generation.ts";
 import { buildToolContext, type ToolContextDeps } from "../handler/tool_context.ts";
-import { truncateSummary } from "../notifications.ts";
-import type { NestedToolCall, ToolDescription, ToolKind, ToolRunReport } from "../protocol/operations.ts";
+import type { ToolDescription, ToolKind, ToolRunReport } from "../protocol/operations.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 import type { ImageRef } from "../protocol/types.ts";
 import { toolLimitsFrom } from "../tools/dispatch.ts";
 import { runToolUse, type ToolExecution } from "../tools/execute.ts";
-import { ALL_TOOLS, renderedTools, SUBAGENT_INPUT_SCHEMA, subagentInputSchema, toolTemplateVars } from "../tools/registry.ts";
+import { ALL_TOOLS, renderedTools, toolTemplateVars } from "../tools/registry.ts";
 import {
   CompiledToolSchema,
   compileToolSchema,
   type ToolSchemas,
 } from "../tools/validate.ts";
-import { renderTemplate } from "../texts/template.ts";
 import { Texts } from "../texts/texts.ts";
 import { invalidRequest } from "./errors.ts";
 import type { Args } from "./navigation.ts";
 import type { OperationInput } from "../operations/types.ts";
-
-const NESTED_OUTPUT_CHARS = 600;
 
 export interface McpSchemaView {
   full_name: string;
@@ -32,12 +27,10 @@ export interface McpSchemaView {
 export interface RunToolContext {
   config: LoadedConfig;
   dataDir: string;
-  conversation: readonly Message[];
-  tools: (charName: string, turn: SubagentTurn) => ToolContextDeps;
+  tools: (charName: string, turn: ToolTurn) => ToolContextDeps;
   mcpTools: () => readonly McpSchemaView[];
   now?: () => string;
   newMessageId?: () => string;
-  toolUseId?: () => string;
   signal?: AbortSignal;
   emit?: (message: ServerMessage) => void;
 }
@@ -54,8 +47,6 @@ export interface ResolvedTool {
   schema: CompiledToolSchema | undefined;
   enabled: boolean;
 }
-
-export type NestedCall = NestedToolCall;
 
 export function parseRunToolArgs(args: Args): RunToolRequest {
   const tool = args["tool"];
@@ -94,18 +85,6 @@ export function resolveTool(
   mcpTools: readonly McpSchemaView[],
 ): ResolvedTool {
   const cfg = config.app.tools;
-
-  if (name.startsWith("ask_")) {
-    const agent = name.slice("ask_".length);
-    if (!config.app.subagents.agents.has(agent)) {
-      throw invalidRequest(unknownSubagent(agent, config));
-    }
-    return {
-      kind: "subagent",
-      schema: compileToolSchema(name, SUBAGENT_INPUT_SCHEMA),
-      enabled: subagentEnabled(config.app.subagents, agent),
-    };
-  }
 
   if (name.startsWith("mcp__")) {
     const def = mcpTools.find((t) => t.full_name === name);
@@ -192,18 +171,6 @@ export function describeTool(character: string, ctx: RunToolContext, args: Opera
     input_schema: schema,
   });
 
-  if (tool.startsWith("ask_")) {
-    const agent = tool.slice("ask_".length);
-    const sub = ctx.config.app.subagents.agents.get(agent);
-    if (sub === undefined) throw invalidRequest(unknownSubagent(agent, ctx.config));
-    return seen(
-      "subagent",
-      subagentEnabled(ctx.config.app.subagents, agent),
-      renderTemplate(sub.description, vars),
-      compileToolSchema(tool, subagentInputSchema(texts)).schema,
-    );
-  }
-
   if (tool.startsWith("mcp__")) {
     const mcpTools = ctx.mcpTools();
     const def = mcpTools.find((t) => t.full_name === tool);
@@ -237,13 +204,11 @@ export async function runTool(
   };
   const now = ctx.now ?? (() => new Date().toISOString());
   const newMessageId = ctx.newMessageId ?? (() => `m_${crypto.randomUUID()}`);
-  const toolUseId = (ctx.toolUseId ?? (() => `debug_${crypto.randomUUID()}`))();
 
   const signal = ctx.signal ?? new AbortController().signal;
   signal.throwIfAborted();
 
-  const turn: SubagentTurn = {
-    conversation: ctx.conversation,
+  const turn: ToolTurn = {
     send,
     now,
     newMessageId,
@@ -262,7 +227,7 @@ export async function runTool(
   const exec: ToolExecution = {
     sendDirect: send,
     ctx: { ...toolContext, signal },
-    limits: toolLimitsFrom(ctx.config.app.tools, ctx.config.app.subagents.agents),
+    limits: toolLimitsFrom(ctx.config.app.tools),
     now,
     newMessageId,
     ...(resolved.schema === undefined
@@ -270,7 +235,7 @@ export async function runTool(
       : { schemas: new Map([[request.tool, resolved.schema]]) satisfies ToolSchemas }),
   };
 
-  const run = await runToolUse({ id: toolUseId, name: request.tool, input }, exec);
+  const run = await runToolUse({ id: `debug_${crypto.randomUUID()}`, name: request.tool, input }, exec);
   const output = run.output;
   const images = toolRunImages(frames);
 
@@ -287,7 +252,6 @@ export async function runTool(
     truncated: run.window?.truncated ?? false,
     result_chars: run.window?.originalChars ?? Array.from(run.raw).length,
     raw: request.raw ? run.raw : null,
-    calls: nestedCalls(frames, toolUseId, request.raw),
     ...(images.length === 0 ? {} : { images }),
   };
 }
@@ -307,54 +271,14 @@ export function toolRunImages(frames: readonly ServerMessage[]): ImageRef[] {
   return [...images.values()];
 }
 
-export function nestedCalls(
-  frames: readonly ServerMessage[],
-  rootId: string,
-  raw: boolean,
-): NestedCall[] {
-  const byId = new Map<string, NestedCall>();
-  const order: string[] = [];
-
-  for (const frame of frames) {
-    if (frame.type === "tool_call") {
-      if (frame.tool_id === rootId || byId.has(frame.tool_id)) continue;
-      order.push(frame.tool_id);
-      byId.set(frame.tool_id, {
-        tool: frame.tool_name,
-        subagent: frame.subagent ?? null,
-        ok: true,
-        input: clip(JSON.stringify(frame.input) ?? "", raw),
-        output: "",
-      });
-    }
-    if (frame.type === "tool_result") {
-      const call = byId.get(frame.tool_id);
-      if (call === undefined) continue;
-      call.output = clip(frame.output, raw);
-      call.ok = !frame.is_error;
-    }
-  }
-
-  return order.map((id) => byId.get(id) as NestedCall);
-}
-
-function clip(text: string, raw: boolean): string {
-  return raw ? text : truncateSummary(text, NESTED_OUTPUT_CHARS);
-}
-
 function unknownBuiltin(name: string): string {
+  const now = TOOLS_NOW_IN_THE_SHELL.get(name);
+  if (now !== undefined) return `Shore no longer has the tool '${name}'. With bash on, a character uses ${now.replaceAll("`", "")} instead.`;
   return (
     `There is no tool named '${name}'. Built-in tools: ` +
     `${ALL_TOOLS.map((t) => t.name).join(", ")}. ` +
-    `Subagents are called as ask_<name>, and MCP tools as mcp__<server>__<tool>.`
+    `MCP tools are called as mcp__<server>__<tool>.`
   );
-}
-
-function unknownSubagent(agent: string, config: LoadedConfig): string {
-  const configured = [...config.app.subagents.agents.keys()].sort();
-  return configured.length === 0
-    ? `No subagents are configured, so ask_${agent} does not exist`
-    : `There is no subagent named '${agent}'. Configured: ${configured.join(", ")}`;
 }
 
 function unknownMcpTool(name: string, mcpTools: readonly McpSchemaView[]): string {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ROOT } from "../src/cli/commands.ts";
@@ -15,11 +15,10 @@ import { printVersion } from "../src/cli/version.ts";
 import { daemonProgram } from "../src/daemon/main.ts";
 import { shoreLog } from "../src/log.ts";
 import { route, shoreMain } from "../src/main.ts";
-import { APPLY_PATCH_FLAG, WORKSPACE_HELPER_FLAG } from "../src/tools/workspace_helper_flag.ts";
+import { WORKSPACE_HELPER_FLAG } from "../src/tools/workspace_helper_flag.ts";
 import { required } from "../src/util/required.ts";
 import { captured, cliDaemon, cliHome, shore, type CliDaemon } from "./support/cli.ts";
 import { rejectionOf } from "./support/outcome.ts";
-import { testRunRoot } from "./support/tmp.ts";
 
 function keepingExitCode(): () => void {
   const before = process.exitCode;
@@ -144,7 +143,6 @@ describe("one program for the daemon and the CLI", () => {
     expect(route(["daemon"])).toEqual({ program: "daemon", argv: [] });
     expect(route(["daemon", "--config", "c", "--addr", "x"])).toEqual({ program: "daemon", argv: ["--config", "c", "--addr", "x"] });
     expect(route([WORKSPACE_HELPER_FLAG])).toEqual({ program: "daemon", argv: [WORKSPACE_HELPER_FLAG] });
-    expect(route([APPLY_PATCH_FLAG, "/w"])).toEqual({ program: "daemon", argv: [APPLY_PATCH_FLAG, "/w"] });
   });
 
   test("anything else is the CLI: the daemon's help, the helper flags or daemon anywhere but first, and a bare --addr", () => {
@@ -153,7 +151,7 @@ describe("one program for the daemon and the CLI", () => {
     expect(route([])).toEqual({ program: "cli", argv: [] });
     expect(route(["--addr", "x"])).toEqual({ program: "cli", argv: ["--addr", "x"] });
     expect(route(["msg", "daemon"])).toEqual({ program: "cli", argv: ["msg", "daemon"] });
-    expect(route(["x", APPLY_PATCH_FLAG])).toEqual({ program: "cli", argv: ["x", APPLY_PATCH_FLAG] });
+    expect(route(["x", WORKSPACE_HELPER_FLAG])).toEqual({ program: "cli", argv: ["x", WORKSPACE_HELPER_FLAG] });
     expect(route(["--help"])).toEqual({ program: "cli", argv: ["--help"] });
   });
 
@@ -230,26 +228,6 @@ describe("one program for the daemon and the CLI", () => {
       stream.emit("error", Object.assign(new Error("ENOSPC: no space"), { code: "ENOSPC" }));
       expect([failed(), process.exitCode, terminal.stderr]).toEqual([true, 1, "error: EIO: i/o error, write\n"]);
     } finally {
-      restore();
-    }
-  });
-
-  test("the daemon program applies a patch read from stdin when given its flag", async () => {
-    const workspace = mkdtempSync(join(testRunRoot(), "entry-patch-"));
-    const input = spyOn(Bun.stdin, "text").mockResolvedValue("*** Begin Patch\n*** Add File: made.txt\n+hi\n*** End Patch");
-    const out = spyOn(process.stdout, "write").mockImplementation(() => true);
-    const err = spyOn(process.stderr, "write").mockImplementation(() => true);
-    const restore = keepingExitCode();
-    try {
-      process.exitCode = 0;
-      await shoreMain([APPLY_PATCH_FLAG, workspace]);
-      expect(readFileSync(join(workspace, "made.txt"), "utf8")).toBe("hi\n");
-      expect(out.mock.calls).toEqual([["Success. Updated the following files:\nA made.txt\n"]]);
-      expect([err.mock.calls, process.exitCode]).toEqual([[], 0]);
-    } finally {
-      input.mockRestore();
-      out.mockRestore();
-      err.mockRestore();
       restore();
     }
   });

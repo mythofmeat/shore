@@ -5,7 +5,6 @@ import { ConfigSchemaEntry } from "./catalogue.ts";
 export const ConfigSources = Type.Object({
   chat_models: Type.Array(Type.String()),
   tools: Type.Array(Type.String()),
-  subagents: Type.Array(Type.String()),
   characters: Type.Array(Type.String()),
   providers: Type.Array(Type.String()),
 });

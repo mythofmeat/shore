@@ -109,17 +109,14 @@ function afterChatModelChange(
 ): Record<string, unknown> | undefined {
   if (!isRecord(args)) return undefined;
   if (name === "switch_model" && typeof args["name"] !== "string") return undefined;
-  if (
-    name !== "set_model_setting" &&
-    (args["background_task"] !== undefined || args["subagent"] !== undefined)
-  ) return undefined;
+  if (name !== "set_model_setting" && args["background_task"] !== undefined) return undefined;
 
   const reason = name === "set_model_setting" ? "model_setting_change" : "model_change";
   ctx.runtime.refreshCachedRequest(
     ctx.character, reason,
     ctx.router.threadFor(ctx.sessionId) ?? ctx.runtime.homeThread(ctx.character),
   );
-  const chatSetting = args["background_task"] === undefined && args["subagent"] === undefined;
+  const chatSetting = args["background_task"] === undefined;
   if (name === "set_model_setting" && args["scope"] === "global" && chatSetting) {
     for (const other of ctx.runtime.cachedCharacters()) {
       if (other !== ctx.character) ctx.runtime.refreshCachedRequest(other, reason, ctx.runtime.warmThread(other));

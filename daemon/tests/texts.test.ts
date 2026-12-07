@@ -188,10 +188,9 @@ test("a tool's text and each of its parameters' texts are named after the tool a
   expect(required(TEXT_SPECS.get("tool_read_file_path")).where).toBe("The description of the file_path parameter of read.");
 });
 
-test("a parameter's text switched off leaves that parameter undescribed, and a description goes ahead of the parameter's default", async () => {
+test("a parameter's text switched off leaves that parameter undescribed, and one switched on follows the parameter's own fields", async () => {
   const one = (texts: Texts, name: string): Record<string, Record<string, unknown>> =>
     required(renderedTools(texts, ALL_TOOLS.filter((tool) => tool.name === name), {})[0]).input_schema["properties"] as Record<string, Record<string, unknown>>;
-  expect(Object.keys(required(one(new Texts(), "activity_heatmap")["days"]))).toEqual(["type", "description", "default"]);
   const read = one(new Texts({ tool_read_file_path: false }), "read");
   expect([Object.keys(required(read["file_path"])), Object.keys(required(read["offset"]))]).toEqual([["type", "minLength"], ["type", "minimum", "description"]]);
 });

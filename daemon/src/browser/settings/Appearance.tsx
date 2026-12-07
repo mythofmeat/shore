@@ -13,7 +13,6 @@ const TOGGLES: readonly { key: ViewKey; description: string }[] = [
   { key: "timestamps", description: "Show the time next to each message." },
   { key: "thinking", description: "Show a collapsed Reasoning note above replies that include it." },
   { key: "tools", description: "Show tool calls and their results as expandable lines." },
-  { key: "subagent", description: "Show subagents working while a reply streams." },
   { key: "images", description: "Show images attached to messages and returned by tools." },
   { key: "metadata", description: "Show the model, token counts and timing under replies." },
   { key: "notes", description: "Show the words Shore put with each message for the model, such as the time, your status, and what a wake opened with." },

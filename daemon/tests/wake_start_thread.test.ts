@@ -1,25 +1,23 @@
 import { afterAll, expect, test } from "bun:test";
 import { readThreadsIndex } from "../src/engine/threads.ts";
-import { handleListThreads } from "../src/tools/list_threads.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { eventsForResponse } from "./support/stream.ts";
 import { afterFirstChat } from "./support/chat_world.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { Texts } from "../src/texts/texts.ts";
+import { chatLogRows } from "./support/chat_logs.ts";
 
 const KEY_ENV = "SHORE_WAKE_START_THREAD_KEY";
 
 afterAll(restoreTestEnv);
 
+function shell(id: string, command: string): GenerateResponse["content_blocks"][number] {
+  return { type: "tool_use", id, name: "bash", input: { command } };
+}
+
 const START_AND_EDIT: GenerateResponse["content_blocks"] = [
-  {
-    type: "tool_use",
-    id: "start",
-    name: "threads",
-    input: { action: "start", name: "lighthouse", label: "The lighthouse story", opening: "The lamp was already lit when we got there." },
-  },
-  { type: "tool_use", id: "edit", name: "threads", input: { action: "edit", name: "lighthouse", purpose: "The keeper's winter, a chapter at a time." } },
+  shell("start", "shore self thread start lighthouse --label 'The lighthouse story' --opening 'The lamp was already lit when we got there.'"),
+  shell("edit", "shore self thread edit lighthouse --purpose \"The keeper's winter, a chapter at a time.\""),
 ];
 
 function threadToolsProvider(toolResults: string[], calls: GenerateResponse["content_blocks"] = START_AND_EDIT): SidecarProvider {
@@ -51,7 +49,7 @@ test("a thread started and edited on a wake opens with her message, takes the ed
     name: "wake-start-thread",
     keyEnv: KEY_ENV,
     provider: threadToolsProvider(toolResults),
-    tools: ["threads"],
+    tools: ["bash"],
     autonomy: true,
     model: { maxToolRounds: 3 },
     emitEvent: (event) => events.push(event),
@@ -81,9 +79,8 @@ test("a thread started and edited on a wake opens with her message, takes the ed
 
 test("a thread started with a folder goes in that folder of the user's thread list, which is made if it isn't there, and a folder name that can't be used starts nothing", async () => {
   const toolResults: string[] = [];
-  const start = (id: string, name: string, folder: string): GenerateResponse["content_blocks"][number] => ({
-    type: "tool_use", id, name: "threads", input: { action: "start", name, label: name, folder },
-  });
+  const start = (id: string, name: string, folder: string): GenerateResponse["content_blocks"][number] =>
+    shell(id, `shore self thread start ${name} --label ${name} --folder '${folder}'`);
   await afterFirstChat({
     name: "start-thread-folder",
     keyEnv: KEY_ENV,
@@ -93,25 +90,29 @@ test("a thread started with a folder goes in that folder of the user's thread li
       start("c", "quay", "p".repeat(65)),
       start("d", "pier", "Stories"),
     ]),
-    tools: ["threads"],
+    tools: ["bash"],
     autonomy: true,
     model: { maxToolRounds: 5 },
   }, async ({ config, runtime }) => {
     expect(runtime.autonomy.wakeNow("ada")).toBeDefined();
     await runtime.autonomy.runDue();
 
-    expect(toolResults.map((result) => (JSON.parse(result) as { content: string }).content)).toEqual([
-      'Started the thread "lighthouse" (lighthouse). It\'s in the "Projects" folder of peggy\'s thread list, and peggy decides when to switch to it; you\'re still in this thread.',
-      'Started the thread "harbor" (harbor). It\'s in the "projects" folder of peggy\'s thread list, and peggy decides when to switch to it; you\'re still in this thread.',
-      "io: a folder name can be at most 64 characters",
-      'Started the thread "pier" (pier). It\'s in the "Stories" folder of peggy\'s thread list, and peggy decides when to switch to it; you\'re still in this thread.',
-    ]);
+    const said = toolResults.map((result) => (JSON.parse(result) as { content: string }).content);
+    expect(said).toHaveLength(4);
+    expect(said[0]).toContain('Started the thread "lighthouse" (lighthouse). It\'s in the "Projects" folder of peggy\'s thread list, and peggy decides when to switch to it; you\'re still in this thread.');
+    expect(said[1]).toContain('Started the thread "harbor" (harbor). It\'s in the "projects" folder of peggy\'s thread list');
+    expect(said[2]).toContain("a folder name can be at most 64 characters");
+    expect(said[2]).not.toContain("Started");
+    expect(said[3]).toContain('Started the thread "pier" (pier). It\'s in the "Stories" folder of peggy\'s thread list');
     const index = await readThreadsIndex(config.dirs.data, "ada");
     expect(index?.folders).toEqual([{ name: "Projects", threads: ["lighthouse", "harbor"] }, { name: "Stories", threads: ["pier"] }]);
     expect(index?.threads.map((thread) => thread.id)).toEqual(["main", "wakes", "lighthouse", "harbor", "pier"]);
-    const listed = await handleListThreads({ texts: new Texts(), dataDir: config.dirs.data, character: "ada", userName: "peggy", timeZone: "UTC" });
-    expect(listed).toContain('harbor "harbor" (in the folder "Projects") · compaction on');
-    expect(listed).toContain('pier "pier" (in the folder "Stories") · compaction on');
-    expect(listed).toContain("main (home, you're here) · compaction on");
+    expect(await chatLogRows(config.dirs.data, "ada", "SELECT id, folder, kind FROM threads ORDER BY id")).toEqual([
+      { id: "harbor", folder: "Projects", kind: null },
+      { id: "lighthouse", folder: "Projects", kind: null },
+      { id: "main", folder: null, kind: "home" },
+      { id: "pier", folder: "Stories", kind: null },
+      { id: "wakes", folder: null, kind: "wakes" },
+    ]);
   });
 });

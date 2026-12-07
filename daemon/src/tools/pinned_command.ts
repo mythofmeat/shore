@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { spanPhrase } from "../autonomy/wake_shape.ts";
-import { BASH_ARGS, bashEnvironment } from "./bash.ts";
+import { BASH_ARGS, bashEnvironment, chatLogsEnvironment } from "./bash.ts";
 import type { CharacterWorkspace } from "./character_workspace.ts";
 import type { ProcessOutput } from "./process.ts";
 import { byteSize, cutToBytes, MAX_THREAD_PIN_BYTES } from "./thread_file_text.ts";
@@ -27,7 +27,7 @@ export async function pinnedCommandText(workspace: CharacterWorkspace, character
   const limit = AbortSignal.timeout(workspace.tools.checkLimitMs);
   let output: ProcessOutput;
   try {
-    output = await workspace.run("bash", [...BASH_ARGS, command], { cwd: root, env: bashEnvironment(character, root, root), signal: limit });
+    output = await workspace.run("bash", [...BASH_ARGS, command], { cwd: root, env: bashEnvironment(character, root, root, chatLogsEnvironment(workspace.tools.chatLogs)), signal: limit });
   } catch (error) {
     if (limit.aborted) return texts.render("pin_timed_out", { limit: spanPhrase(texts, workspace.tools.checkLimitMs) }) ?? "";
     return texts.render("pin_not_run", { error: error instanceof Error ? error.message : String(error) }) ?? "";

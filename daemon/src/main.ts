@@ -1,4 +1,4 @@
-import { APPLY_PATCH_FLAG, WORKSPACE_HELPER_FLAG } from "./tools/workspace_helper_flag.ts";
+import { WORKSPACE_HELPER_FLAG } from "./tools/workspace_helper_flag.ts";
 
 export interface Route {
   readonly program: "daemon" | "cli";
@@ -9,7 +9,7 @@ const HELP_FLAGS: ReadonlySet<string> = new Set(["-h", "--help"]);
 
 export function route(argv: readonly string[]): Route {
   const [first, ...rest] = argv;
-  if (first === WORKSPACE_HELPER_FLAG || first === APPLY_PATCH_FLAG) return { program: "daemon", argv };
+  if (first === WORKSPACE_HELPER_FLAG) return { program: "daemon", argv };
   if (first === "daemon" && !rest.some((arg) => HELP_FLAGS.has(arg))) return { program: "daemon", argv: rest };
   return { program: "cli", argv };
 }

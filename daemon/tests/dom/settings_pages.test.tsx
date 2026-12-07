@@ -53,7 +53,7 @@ describe("the appearance page", () => {
     const state = app.state();
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     const labels = [...view.host.querySelectorAll("[role=switch]")].map((item) => item.getAttribute("aria-label"));
-    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Subagent activity", "Inline images", "Message metadata", "Notes for the model", "Notify when unfocused", "Push to this browser"]);
+    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Notes for the model", "Notify when unfocused", "Push to this browser"]);
     expect([checked(view.host, "Stream replies"), checked(view.host, "Message metadata"), checked(view.host, "Timestamps")]).toEqual(["true", "false", "true"]);
     const push = view.host.querySelector<HTMLButtonElement>("[aria-label='Push to this browser']");
     expect([push?.disabled, checked(view.host, "Push to this browser")], "a page with no push support can't turn it on").toEqual([true, "false"]);
@@ -153,7 +153,6 @@ describe("the settings screen", () => {
       ["Wake", "A turn the character takes on its own, without a message from you. Its triggers decide when."],
       ["Dormant", "Not waking on its own. After a run of wakes without you, a character goes dormant until you write again."],
       ["Prompt files", "Files, and the output of commands, kept in a thread’s prompt."],
-      ["Subagent", "A separate model the character can hand a task to."],
     ]);
     await click(button(dialog ?? document.body, "Close"));
     expect(document.querySelector("dialog")).toBeNull();

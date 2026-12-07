@@ -42,14 +42,14 @@ export async function sharePictureFolders(config: LoadedConfig, characters: read
       const [reached] = await characterWorkspace(config, character).call("exists", { paths: [pictures] });
       if (reached !== true) {
         shoreLog.warn(
-          `shore: ${character}'s tools run as ${spec}, and that user cannot reach ${pictures}, so the picture paths ${character} is given will not open. ` +
+          `shore: ${character}'s tools run as ${spec}, and that user cannot reach ${pictures}, so the picture paths ${character} is given will not open, and neither will its chat logs. ` +
             `It has to be in the daemon's group (gid ${String(process.getgid?.())}) and able to pass every folder above ${cache}.`,
         );
       }
     } catch (error) {
       closePictureFolder(cache, character);
       const hint = (error as NodeJS.ErrnoException).code === "EPERM" ? " The daemon's user has to be in that user's group." : "";
-      shoreLog.warn(`shore: could not open ${character}'s pictures to ${spec}, so the picture paths ${character} is given will not open: ${String(error)}.${hint}`);
+      shoreLog.warn(`shore: could not open ${character}'s pictures and chat logs to ${spec}, so the picture paths ${character} is given will not open, and neither will its chat logs: ${String(error)}.${hint}`);
     }
   }
 }

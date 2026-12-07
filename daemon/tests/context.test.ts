@@ -15,8 +15,11 @@ import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import type { Message } from "../src/engine/types.ts";
 import { buildChatShapeRequestFromDisk } from "../src/handler/context.ts";
 import { hostZone } from "../src/ledger/zoned.ts";
+import type { SidecarRequest } from "../src/llm/types.ts";
+import { ConfigDuration } from "../src/config/duration.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { required } from "../src/util/required.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 
 const KEY_ENV = "SHORE_CONTEXT_TEST_KEY";
@@ -31,6 +34,7 @@ interface World {
   workspace: string;
   sent: (messages: Message[], options?: { activeConversation?: boolean; timeZone?: string }) => Promise<string>;
   system: () => Promise<string[]>;
+  request: (messages: Message[]) => Promise<SidecarRequest>;
 }
 
 async function world(prompt?: PromptPart[], tune: (app: AppConfig, model: Record<string, unknown>) => void = () => {}): Promise<World> {
@@ -61,6 +65,7 @@ async function world(prompt?: PromptPart[], tune: (app: AppConfig, model: Record
     workspace: join(config.dirs.config, "characters", "ada", "workspace"),
     sent: async (messages, options = {}) => JSON.stringify(await built(messages, options)),
     system: async () => ((await built([said("hello")])).system ?? []).map((block) => block.text),
+    request: async (messages) => await built(messages),
   };
 }
 
@@ -143,4 +148,29 @@ test("the times on the user's messages are given in the zone asked for", async (
   const shown = await sent([said("hello")], { timeZone: zone });
   expect(shown).toContain(formatWallClock(new Texts(), AT, zone));
   expect(shown).not.toContain(formatWallClock(new Texts(), AT, hostZone()));
+});
+
+test("under claude_agent, the system prompt ends with what the shell offers when bash is on, and bash carries its limits for Claude Code's own", async () => {
+  const shell = required(new Texts().render("shell", { user: "eve", char: "ada" }));
+  const agent = await world(undefined, (app, model) => {
+    model["sdk"] = "claude_agent";
+    model["providerKey"] = "claude-code";
+    app.tools.enabled = ["bash", "read"];
+    app.tools.max_result_chars = 9000;
+    app.tools.per_tool.set("bash", { max_result_chars: undefined, timeout: ConfigDuration.fromSecs(90) });
+  });
+  const request = await agent.request([said("hello")]);
+  expect(request.system?.at(-1)).toEqual({ label: "shell", text: shell });
+  expect(request.tools?.map((tool) => [tool.name, tool.shell])).toEqual([["read", undefined], ["bash", { timeout_ms: 90_000, output_chars: 9000 }]]);
+
+  const without = await world(undefined, (app, model) => {
+    model["sdk"] = "claude_agent";
+    model["providerKey"] = "claude-code";
+    app.tools.enabled = ["read"];
+  });
+  expect((await without.request([said("hello")])).system?.map((block) => block.label)).not.toContain("shell");
+  const elsewhere = await world(undefined, (app) => { app.tools.enabled = ["bash", "read"]; });
+  const sent = await elsewhere.request([said("hello")]);
+  expect(sent.system?.map((block) => block.label)).not.toContain("shell");
+  expect(sent.tools?.find((tool) => tool.name === "bash")).not.toHaveProperty("shell");
 });

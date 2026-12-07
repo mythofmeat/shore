@@ -43,7 +43,6 @@ import engine__thread_pins from "../../prompts/engine/thread_pins.md" with { typ
 import guide__index from "../../prompts/guide/index.md" with { type: "text" };
 import guide__messages from "../../prompts/guide/messages.md" with { type: "text" };
 import guide__threads from "../../prompts/guide/threads.md" with { type: "text" };
-import guide__tools_off from "../../prompts/guide/tools_off.md" with { type: "text" };
 import guide__triggers from "../../prompts/guide/triggers.md" with { type: "text" };
 import guide__wakes from "../../prompts/guide/wakes.md" with { type: "text" };
 import memory__compaction__label from "../../prompts/memory/compaction/label.md" with { type: "text" };
@@ -137,13 +136,6 @@ import t__tools__autonomy__wake_in_thread__answers__queued from "../../prompts/t
 import t__tools__common__dry_run from "../../prompts/tools/common/dry_run.md" with { type: "text" };
 import t__tools__arguments__action from "../../prompts/tools/arguments/action.md" with { type: "text" };
 import t__tools__arguments__misplaced from "../../prompts/tools/arguments/misplaced.md" with { type: "text" };
-import t__tools__threads__threads__answers__home from "../../prompts/tools/threads/threads/answers/home.md" with { type: "text" };
-import t__tools__threads__threads__answers__entry from "../../prompts/tools/threads/threads/answers/entry.md" with { type: "text" };
-import t__tools__threads__threads__answers__mark_home from "../../prompts/tools/threads/threads/answers/mark_home.md" with { type: "text" };
-import t__tools__threads__threads__answers__mark_here from "../../prompts/tools/threads/threads/answers/mark_here.md" with { type: "text" };
-import t__tools__threads__threads__answers__mark_wakes from "../../prompts/tools/threads/threads/answers/mark_wakes.md" with { type: "text" };
-import t__tools__threads__threads__answers__mark_locked from "../../prompts/tools/threads/threads/answers/mark_locked.md" with { type: "text" };
-import t__tools__threads__threads__answers__mark_folder from "../../prompts/tools/threads/threads/answers/mark_folder.md" with { type: "text" };
 import t__tools__threads__threads__answers__sealed_takes from "../../prompts/tools/threads/threads/answers/sealed_takes.md" with { type: "text" };
 import t__tools__threads__threads__answers__name_form from "../../prompts/tools/threads/threads/answers/name_form.md" with { type: "text" };
 import t__tools__threads__threads__answers__label_required from "../../prompts/tools/threads/threads/answers/label_required.md" with { type: "text" };
@@ -199,15 +191,6 @@ import t__tools__workspace__files__too_big from "../../prompts/tools/workspace/f
 import t__tools__workspace__files__changed from "../../prompts/tools/workspace/files/changed.md" with { type: "text" };
 import t__tools__workspace__files__kind_image from "../../prompts/tools/workspace/files/kind_image.md" with { type: "text" };
 import t__tools__workspace__files__kind_markdown from "../../prompts/tools/workspace/files/kind_markdown.md" with { type: "text" };
-import t__tools__workspace__edit__answers__same from "../../prompts/tools/workspace/edit/answers/same.md" with { type: "text" };
-import t__tools__workspace__edit__answers__not_file from "../../prompts/tools/workspace/edit/answers/not_file.md" with { type: "text" };
-import t__tools__workspace__edit__answers__not_utf8 from "../../prompts/tools/workspace/edit/answers/not_utf8.md" with { type: "text" };
-import t__tools__workspace__edit__answers__binary from "../../prompts/tools/workspace/edit/answers/binary.md" with { type: "text" };
-import t__tools__workspace__edit__answers__no_match from "../../prompts/tools/workspace/edit/answers/no_match.md" with { type: "text" };
-import t__tools__workspace__edit__answers__many_matches from "../../prompts/tools/workspace/edit/answers/many_matches.md" with { type: "text" };
-import t__tools__workspace__edit__answers__changed from "../../prompts/tools/workspace/edit/answers/changed.md" with { type: "text" };
-import t__tools__workspace__edit__answers__stalled from "../../prompts/tools/workspace/edit/answers/stalled.md" with { type: "text" };
-import t__tools__workspace__edit__answers__done from "../../prompts/tools/workspace/edit/answers/done.md" with { type: "text" };
 import t__messages__sending__unreadable from "../../prompts/messages/sending/unreadable.md" with { type: "text" };
 import t__messages__sending__too_big from "../../prompts/messages/sending/too_big.md" with { type: "text" };
 import t__messages__sending__type from "../../prompts/messages/sending/type.md" with { type: "text" };
@@ -218,7 +201,9 @@ import t__tools__results__timed_out from "../../prompts/tools/results/timed_out.
 import t__tools__results__timed_out_unconfirmed from "../../prompts/tools/results/timed_out_unconfirmed.md" with { type: "text" };
 import t__tools__results__stderr from "../../prompts/tools/results/stderr.md" with { type: "text" };
 import t__tools__results__rejected from "../../prompts/tools/results/rejected.md" with { type: "text" };
-import t__tools__results__merged from "../../prompts/tools/results/merged.md" with { type: "text" };
+import t__tools__results__in_shell from "../../prompts/tools/results/in_shell.md" with { type: "text" };
+import t__tools__results__background from "../../prompts/tools/results/background.md" with { type: "text" };
+import t__tools__results__unreadable from "../../prompts/tools/results/unreadable.md" with { type: "text" };
 import t__tools__results__not_offered from "../../prompts/tools/results/not_offered.md" with { type: "text" };
 import t__tools__results__media_unsaved from "../../prompts/tools/results/media_unsaved.md" with { type: "text" };
 import t__tools__results__media_attached from "../../prompts/tools/results/media_attached.md" with { type: "text" };
@@ -230,8 +215,6 @@ import t__tools__results__media_reduced from "../../prompts/tools/results/media_
 import t__tools__results__media_tokens from "../../prompts/tools/results/media_tokens.md" with { type: "text" };
 import t__tools__results__list_and_more from "../../prompts/tools/results/list_and_more.md" with { type: "text" };
 import t__tools__results__output__bash from "../../prompts/tools/results/output/bash.md" with { type: "text" };
-import t__tools__results__output__activity from "../../prompts/tools/results/output/activity.md" with { type: "text" };
-import t__tools__results__output__model_history from "../../prompts/tools/results/output/model_history.md" with { type: "text" };
 import t__mcp__errors__tool_error from "../../prompts/mcp/errors/tool_error.md" with { type: "text" };
 import t__mcp__errors__request_failed from "../../prompts/mcp/errors/request_failed.md" with { type: "text" };
 import t__mcp__errors__bad_arguments from "../../prompts/mcp/errors/bad_arguments.md" with { type: "text" };
@@ -265,70 +248,12 @@ import t__tools__answers__bash_command_form from "../../prompts/tools/answers/ba
 import t__tools__answers__bash_workdir_form from "../../prompts/tools/answers/bash_workdir_form.md" with { type: "text" };
 import t__tools__answers__bash_not_run from "../../prompts/tools/answers/bash_not_run.md" with { type: "text" };
 import t__tools__answers__workspace_not_made from "../../prompts/tools/answers/workspace_not_made.md" with { type: "text" };
-import t__tools__answers__patch_form from "../../prompts/tools/answers/patch_form.md" with { type: "text" };
-import t__tools__answers__patch_user_error from "../../prompts/tools/answers/patch_user_error.md" with { type: "text" };
-import t__tools__answers__patch_warning from "../../prompts/tools/answers/patch_warning.md" with { type: "text" };
-import t__tools__answers__patch_helper_failed from "../../prompts/tools/answers/patch_helper_failed.md" with { type: "text" };
 import t__tools__answers__guide_no_topic from "../../prompts/tools/answers/guide_no_topic.md" with { type: "text" };
 import t__tools__answers__guide_unavailable from "../../prompts/tools/answers/guide_unavailable.md" with { type: "text" };
-import t__tools__answers__activity_unavailable from "../../prompts/tools/answers/activity_unavailable.md" with { type: "text" };
-import t__tools__answers__history_ledger_unavailable from "../../prompts/tools/answers/history_ledger_unavailable.md" with { type: "text" };
-import t__tools__answers__history_not_configured from "../../prompts/tools/answers/history_not_configured.md" with { type: "text" };
-import t__tools__answers__history_range_backwards from "../../prompts/tools/answers/history_range_backwards.md" with { type: "text" };
 import t__tools__answers__check_timed_out from "../../prompts/tools/answers/check_timed_out.md" with { type: "text" };
 import t__tools__answers__check_not_run from "../../prompts/tools/answers/check_not_run.md" with { type: "text" };
 import t__tools__answers__check_failed from "../../prompts/tools/answers/check_failed.md" with { type: "text" };
 import t__tools__answers__check_cut from "../../prompts/tools/answers/check_cut.md" with { type: "text" };
-import t__tools__answers__subagent_system from "../../prompts/tools/answers/subagent_system.md" with { type: "text" };
-import t__tools__answers__subagent_images from "../../prompts/tools/answers/subagent_images.md" with { type: "text" };
-import t__tools__answers__subagent_no_model from "../../prompts/tools/answers/subagent_no_model.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__time_form from "../../prompts/tools/history/chat_logs/answers/time_form.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__not_configured from "../../prompts/tools/history/chat_logs/answers/not_configured.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__bound_form from "../../prompts/tools/history/chat_logs/answers/bound_form.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__count_form from "../../prompts/tools/history/chat_logs/answers/count_form.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__speaker_form from "../../prompts/tools/history/chat_logs/answers/speaker_form.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__or from "../../prompts/tools/history/chat_logs/answers/or.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__no_thread from "../../prompts/tools/history/chat_logs/answers/no_thread.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__query_required from "../../prompts/tools/history/chat_logs/answers/query_required.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__start_after_end from "../../prompts/tools/history/chat_logs/answers/start_after_end.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__overview_form from "../../prompts/tools/history/chat_logs/answers/overview_form.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__one_mode from "../../prompts/tools/history/chat_logs/answers/one_mode.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__empty_archive from "../../prompts/tools/history/chat_logs/answers/empty_archive.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__fts_fallback from "../../prompts/tools/history/chat_logs/answers/fts_fallback.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__nothing_searched from "../../prompts/tools/history/chat_logs/answers/nothing_searched.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__try_wakes from "../../prompts/tools/history/chat_logs/answers/try_wakes.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__try_substring from "../../prompts/tools/history/chat_logs/answers/try_substring.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__next_page from "../../prompts/tools/history/chat_logs/answers/next_page.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__scope_speaker from "../../prompts/tools/history/chat_logs/answers/scope_speaker.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__scope_thread from "../../prompts/tools/history/chat_logs/answers/scope_thread.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__scope_time from "../../prompts/tools/history/chat_logs/answers/scope_time.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__search_none from "../../prompts/tools/history/chat_logs/answers/search_none.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__search_header from "../../prompts/tools/history/chat_logs/answers/search_header.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__shown from "../../prompts/tools/history/chat_logs/answers/shown.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__sort from "../../prompts/tools/history/chat_logs/answers/sort.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__hit from "../../prompts/tools/history/chat_logs/answers/hit.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__system from "../../prompts/tools/history/chat_logs/answers/system.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__list_none from "../../prompts/tools/history/chat_logs/answers/list_none.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__list_past_end from "../../prompts/tools/history/chat_logs/answers/list_past_end.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__list_header from "../../prompts/tools/history/chat_logs/answers/list_header.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__list_entry from "../../prompts/tools/history/chat_logs/answers/list_entry.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__entry_head from "../../prompts/tools/history/chat_logs/answers/entry_head.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__gap from "../../prompts/tools/history/chat_logs/answers/gap.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__gap_length from "../../prompts/tools/history/chat_logs/answers/gap_length.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__not_found from "../../prompts/tools/history/chat_logs/answers/not_found.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__around_header from "../../prompts/tools/history/chat_logs/answers/around_header.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__also_in from "../../prompts/tools/history/chat_logs/answers/also_in.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__stopped from "../../prompts/tools/history/chat_logs/answers/stopped.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__range from "../../prompts/tools/history/chat_logs/answers/range.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__range_none from "../../prompts/tools/history/chat_logs/answers/range_none.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__range_past_end from "../../prompts/tools/history/chat_logs/answers/range_past_end.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__range_header from "../../prompts/tools/history/chat_logs/answers/range_header.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__day_none from "../../prompts/tools/history/chat_logs/answers/day_none.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__day_header from "../../prompts/tools/history/chat_logs/answers/day_header.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__day_size from "../../prompts/tools/history/chat_logs/answers/day_size.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__day_first from "../../prompts/tools/history/chat_logs/answers/day_first.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__day_wakes from "../../prompts/tools/history/chat_logs/answers/day_wakes.md" with { type: "text" };
-import t__tools__history__chat_logs__answers__day_no_reply from "../../prompts/tools/history/chat_logs/answers/day_no_reply.md" with { type: "text" };
 import t__tools__threads__threads__answers__seal_folder from "../../prompts/tools/threads/threads/answers/seal_folder.md" with { type: "text" };
 import t__tools__workspace__names__many from "../../prompts/tools/workspace/names/many.md" with { type: "text" };
 import t__tools__workspace__names__none from "../../prompts/tools/workspace/names/none.md" with { type: "text" };
@@ -406,67 +331,15 @@ import messages__working_here from "../../prompts/messages/working_here.md" with
 import messages__working_here_unfinished from "../../prompts/messages/working_here_unfinished.md" with { type: "text" };
 import messages__working_kept from "../../prompts/messages/working_kept.md" with { type: "text" };
 import messages__working_kept_unfinished from "../../prompts/messages/working_kept_unfinished.md" with { type: "text" };
-import tools__activity__activity_heatmap__activity_heatmap from "../../prompts/tools/activity/activity_heatmap/activity_heatmap.md" with { type: "text" };
-import tools__activity__activity_heatmap__days from "../../prompts/tools/activity/activity_heatmap/days.md" with { type: "text" };
-import tools__autonomy__list_triggers__list_triggers from "../../prompts/tools/autonomy/list_triggers/list_triggers.md" with { type: "text" };
-import tools__autonomy__send_message__push from "../../prompts/tools/autonomy/send_message/push.md" with { type: "text" };
-import tools__autonomy__send_message__send_message from "../../prompts/tools/autonomy/send_message/send_message.md" with { type: "text" };
-import tools__autonomy__send_message__text from "../../prompts/tools/autonomy/send_message/text.md" with { type: "text" };
-import tools__autonomy__send_message__thread from "../../prompts/tools/autonomy/send_message/thread.md" with { type: "text" };
-import tools__autonomy__wake_in_thread__call_off from "../../prompts/tools/autonomy/wake_in_thread/call_off.md" with { type: "text" };
-import tools__autonomy__wake_in_thread__limit from "../../prompts/tools/autonomy/wake_in_thread/limit.md" with { type: "text" };
-import tools__autonomy__wake_in_thread__overwrite from "../../prompts/tools/autonomy/wake_in_thread/overwrite.md" with { type: "text" };
-import tools__autonomy__wake_in_thread__reason from "../../prompts/tools/autonomy/wake_in_thread/reason.md" with { type: "text" };
-import tools__autonomy__wake_in_thread__thread from "../../prompts/tools/autonomy/wake_in_thread/thread.md" with { type: "text" };
-import tools__autonomy__wake_in_thread__wake_in_thread from "../../prompts/tools/autonomy/wake_in_thread/wake_in_thread.md" with { type: "text" };
-import tools__autonomy__wake_in_thread__when from "../../prompts/tools/autonomy/wake_in_thread/when.md" with { type: "text" };
 import tools__bash__bash from "../../prompts/tools/bash/bash.md" with { type: "text" };
+import tools__bash__shell from "../../prompts/tools/bash/shell.md" with { type: "text" };
 import tools__bash__command from "../../prompts/tools/bash/command.md" with { type: "text" };
 import tools__bash__workdir from "../../prompts/tools/bash/workdir.md" with { type: "text" };
-import tools__guide__guide from "../../prompts/tools/guide/guide.md" with { type: "text" };
-import tools__guide__topic from "../../prompts/tools/guide/topic.md" with { type: "text" };
-import tools__history__chat_logs__action from "../../prompts/tools/history/chat_logs/action.md" with { type: "text" };
-import tools__history__chat_logs__after from "../../prompts/tools/history/chat_logs/after.md" with { type: "text" };
-import tools__history__chat_logs__all_time from "../../prompts/tools/history/chat_logs/all_time.md" with { type: "text" };
-import tools__history__chat_logs__around from "../../prompts/tools/history/chat_logs/around.md" with { type: "text" };
-import tools__history__chat_logs__before from "../../prompts/tools/history/chat_logs/before.md" with { type: "text" };
-import tools__history__chat_logs__chat_logs from "../../prompts/tools/history/chat_logs/chat_logs.md" with { type: "text" };
-import tools__history__chat_logs__end from "../../prompts/tools/history/chat_logs/end.md" with { type: "text" };
-import tools__history__chat_logs__limit from "../../prompts/tools/history/chat_logs/limit.md" with { type: "text" };
-import tools__history__chat_logs__match from "../../prompts/tools/history/chat_logs/match.md" with { type: "text" };
-import tools__history__chat_logs__offset from "../../prompts/tools/history/chat_logs/offset.md" with { type: "text" };
-import tools__history__chat_logs__overview from "../../prompts/tools/history/chat_logs/overview.md" with { type: "text" };
-import tools__history__chat_logs__query from "../../prompts/tools/history/chat_logs/query.md" with { type: "text" };
-import tools__history__chat_logs__sort from "../../prompts/tools/history/chat_logs/sort.md" with { type: "text" };
-import tools__history__chat_logs__speaker from "../../prompts/tools/history/chat_logs/speaker.md" with { type: "text" };
-import tools__history__chat_logs__start from "../../prompts/tools/history/chat_logs/start.md" with { type: "text" };
-import tools__history__chat_logs__thread from "../../prompts/tools/history/chat_logs/thread.md" with { type: "text" };
-import tools__history__model_history__end_time from "../../prompts/tools/history/model_history/end_time.md" with { type: "text" };
-import tools__history__model_history__model_history from "../../prompts/tools/history/model_history/model_history.md" with { type: "text" };
-import tools__history__model_history__start_time from "../../prompts/tools/history/model_history/start_time.md" with { type: "text" };
 import tools__results__output_cut from "../../prompts/tools/results/output_cut.md" with { type: "text" };
-import tools__results__patch_failed from "../../prompts/tools/results/patch_failed.md" with { type: "text" };
 import tools__results__prompt_reload from "../../prompts/tools/results/prompt_reload.md" with { type: "text" };
 import tools__results__result_cut from "../../prompts/tools/results/result_cut.md" with { type: "text" };
 import tools__results__send_refused from "../../prompts/tools/results/send_refused.md" with { type: "text" };
 import tools__results__start_refused from "../../prompts/tools/results/start_refused.md" with { type: "text" };
-import tools__subagent__query from "../../prompts/tools/subagent/query.md" with { type: "text" };
-import tools__threads__threads__action from "../../prompts/tools/threads/threads/action.md" with { type: "text" };
-import tools__threads__threads__folder from "../../prompts/tools/threads/threads/folder.md" with { type: "text" };
-import tools__threads__threads__label from "../../prompts/tools/threads/threads/label.md" with { type: "text" };
-import tools__threads__threads__name from "../../prompts/tools/threads/threads/name.md" with { type: "text" };
-import tools__threads__threads__opening from "../../prompts/tools/threads/threads/opening.md" with { type: "text" };
-import tools__threads__threads__pins from "../../prompts/tools/threads/threads/pins.md" with { type: "text" };
-import tools__threads__threads__purpose from "../../prompts/tools/threads/threads/purpose.md" with { type: "text" };
-import tools__threads__threads__sealed_until from "../../prompts/tools/threads/threads/sealed_until.md" with { type: "text" };
-import tools__threads__threads__threads from "../../prompts/tools/threads/threads/threads.md" with { type: "text" };
-import tools__workspace__apply_patch__apply_patch from "../../prompts/tools/workspace/apply_patch/apply_patch.md" with { type: "text" };
-import tools__workspace__apply_patch__patch from "../../prompts/tools/workspace/apply_patch/patch.md" with { type: "text" };
-import tools__workspace__edit__edit from "../../prompts/tools/workspace/edit/edit.md" with { type: "text" };
-import tools__workspace__edit__file_path from "../../prompts/tools/workspace/edit/file_path.md" with { type: "text" };
-import tools__workspace__edit__new_string from "../../prompts/tools/workspace/edit/new_string.md" with { type: "text" };
-import tools__workspace__edit__old_string from "../../prompts/tools/workspace/edit/old_string.md" with { type: "text" };
-import tools__workspace__edit__replace_all from "../../prompts/tools/workspace/edit/replace_all.md" with { type: "text" };
 import tools__workspace__read__file_path from "../../prompts/tools/workspace/read/file_path.md" with { type: "text" };
 import tools__workspace__read__limit from "../../prompts/tools/workspace/read/limit.md" with { type: "text" };
 import tools__workspace__read__offset from "../../prompts/tools/workspace/read/offset.md" with { type: "text" };
@@ -604,7 +477,7 @@ const WAKE_VALUES = {
   resume_after: `how long the user has to be quiet before a wake they stopped is picked up again, ${EXACT}`,
   working_thread: "the thread its working is kept in, when it isn't kept here",
   working_here: "set when its working is kept in this thread",
-  send_message: "set when send_message is on",
+  send_message: "set when bash is on, so the character can run shore self send",
 };
 
 const LAST_WROTE = { user: "the user's name", length: `how long ago: ${LENGTH}`, thread: "the thread they wrote in", label: "its label, when it has one" };
@@ -634,7 +507,7 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
   text("sealed_list", autonomy__sealed_list, "In a wake's opening outside a sealed thread, while the character has sealed threads.", { threads: "a line for each, as sealed_list_thread has it" }),
   text("sealed_list_thread", autonomy__sealed_list_thread, "One sealed thread in sealed_list.", { thread: "its id", label: "its label", opens: "when the seal comes off" }),
   text("fired_trigger", autonomy__fired_trigger, "In a wake's opening, or at its next step, for a trigger that set it off.", { trigger: "the trigger's name", at: "when it fired", reason: "its reason, or what its check printed" }),
-  text("fired_asked", autonomy__fired_asked, "The same, for a wake the character asked for with wake_in_thread.", { from: "the thread it was asked for from", at: "when", reason: "the reason it gave" }),
+  text("fired_asked", autonomy__fired_asked, "The same, for a wake the character asked for with shore self wake.", { from: "the thread it was asked for from", at: "when", reason: "the reason it gave" }),
   text("fired_by_hand", autonomy__fired_by_hand, "The same, for a wake started by hand.", { at: "when" }),
   text("fired_seal", autonomy__fired_seal, "The same, for a wake when a seal comes off.", { at: "when", reason: "what the character said the thread was for" }),
   text("sealed_wake", autonomy__sealed_wake, "In the opening of a wake in a sealed thread.", { opens: "when the seal comes off", user: "the user's name", label: "the thread's label", folder: "the folder for what it makes there" }),
@@ -661,11 +534,9 @@ export const OTHER_TEXTS: readonly TextSpec[] = [
     lines: "how many whole lines are left out, like 1 line or 12 lines, when the cut falls between lines",
     head: "how many characters are shown before the note",
   }),
-  text("patch_failed", tools__results__patch_failed, "After apply_patch's result when the patch failed or was cancelled."),
   text("prompt_reload", tools__results__prompt_reload, "After the result of a tool that changed a file in the prompt.", { files: "the files, with \", \" between them" }),
-  must("send_refused", tools__results__send_refused, "send_message's result when pictures in the message can't be sent.", { pictures: "a line for each picture: - its name: why" }),
-  must("start_refused", tools__results__start_refused, "threads's result when pictures in the opening of a new thread can't be sent.", { pictures: "a line for each picture: - its name: why" }),
-  must("tool_ask_query", tools__subagent__query, "The description of an ask_<subagent> tool's query parameter."),
+  must("send_refused", tools__results__send_refused, "What shore self send answers when pictures in the message can't be sent.", { pictures: "a line for each picture: - its name: why" }),
+  must("start_refused", tools__results__start_refused, "shore self thread's result when pictures in the opening of a new thread can't be sent.", { pictures: "a line for each picture: - its name: why" }),
   must("label", memory__compaction__label, "The request for a segment's label, after the segment's conversation written out as lines of who said what, each message cut at 1,000 bytes and the whole cut to 30,000 bytes from the middle.", { char: "the character's name", user: "the user's name", cut: "set when anything was cut" }),
   must("idle_resume", engine__idle_resume, "The user turn of a request rebuilt to keep the cache warm, when the conversation has none."),
   text("output_cut", tools__results__output_cut, "After what a bash command printed, on each of its output and its errors, when it printed more than 1 MB there."),
@@ -747,42 +618,42 @@ export const MCP_TEXTS: readonly TextSpec[] = [
 ];
 
 export const SEND_TEXTS: readonly TextSpec[] = [
-  text("send_queued", t__tools__autonomy__send_message__answers__queued, "What send_message answers once a message is waiting to go.", { here: "set when it goes in the thread the character is in", thread: "the thread it goes in", wake: "set when the character is in a wake", push: "set when it goes with a push", user: "the user's name" }),
-  must("send_in_reply", t__tools__autonomy__send_message__answers__in_reply, "send_message's error for a message to the thread the character is answering the user in.", { user: "the user's name" }),
-  must("send_out_of_seal", t__tools__autonomy__send_message__answers__out_of_seal, "send_message's error for a message to another thread from a wake in a sealed thread."),
-  must("send_to_wakes", t__tools__autonomy__send_message__answers__to_wakes, "send_message's error for a message to the wakes thread.", { thread: "the wakes thread" }),
-  must("send_to_sealed", t__tools__autonomy__send_message__answers__to_sealed, "send_message's error for a message to a sealed thread from outside it.", { thread: "the thread" }),
-  must("send_no_thread", t__tools__autonomy__send_message__answers__no_thread, "send_message's error for a message to a thread the character doesn't have.", { thread: "the thread named" }),
-  must("send_push_sealed", t__tools__autonomy__send_message__answers__push_sealed, "send_message's error for a push from a sealed thread."),
-  must("send_push_waiting", t__tools__autonomy__send_message__answers__push_waiting, "send_message's error for a second push in one turn."),
-  must("send_push_not_set_up", t__tools__autonomy__send_message__answers__push_not_set_up, "send_message's error for a push when push notifications aren't set up.", { user: "the user's name" }),
-  must("send_push_too_soon", t__tools__autonomy__send_message__answers__push_too_soon, "send_message's error for a push sooner than the last one allows.", { last: "when the last push went", next: "when the next one is allowed" }),
-  must("send_no_text", t__tools__autonomy__send_message__answers__no_text, "send_message's error for a message with no text."),
-  must("send_unavailable", t__tools__autonomy__send_message__answers__unavailable, "send_message's error where nothing can be sent, as in a subagent."),
+  text("send_queued", t__tools__autonomy__send_message__answers__queued, "What shore self send answers once a message is waiting to go.", { here: "set when it goes in the thread the character is in", thread: "the thread it goes in", wake: "set when the character is in a wake", push: "set when it goes with a push", user: "the user's name" }),
+  must("send_in_reply", t__tools__autonomy__send_message__answers__in_reply, "shore self send's error for a message to the thread the character is answering the user in.", { user: "the user's name" }),
+  must("send_out_of_seal", t__tools__autonomy__send_message__answers__out_of_seal, "shore self send's error for a message to another thread from a wake in a sealed thread."),
+  must("send_to_wakes", t__tools__autonomy__send_message__answers__to_wakes, "shore self send's error for a message to the wakes thread.", { thread: "the wakes thread" }),
+  must("send_to_sealed", t__tools__autonomy__send_message__answers__to_sealed, "shore self send's error for a message to a sealed thread from outside it.", { thread: "the thread" }),
+  must("send_no_thread", t__tools__autonomy__send_message__answers__no_thread, "shore self send's error for a message to a thread the character doesn't have.", { thread: "the thread named" }),
+  must("send_push_sealed", t__tools__autonomy__send_message__answers__push_sealed, "shore self send's error for a push from a sealed thread."),
+  must("send_push_waiting", t__tools__autonomy__send_message__answers__push_waiting, "shore self send's error for a second push in one turn."),
+  must("send_push_not_set_up", t__tools__autonomy__send_message__answers__push_not_set_up, "shore self send's error for a push when push notifications aren't set up.", { user: "the user's name" }),
+  must("send_push_too_soon", t__tools__autonomy__send_message__answers__push_too_soon, "shore self send's error for a push sooner than the last one allows.", { last: "when the last push went", next: "when the next one is allowed" }),
+  must("send_no_text", t__tools__autonomy__send_message__answers__no_text, "shore self send's error for a message with no text."),
+  must("send_unavailable", t__tools__autonomy__send_message__answers__unavailable, "shore self send's error where nothing can be sent."),
 ];
 
 export const ARG_TEXTS: readonly TextSpec[] = [
-  must("arg_thread_id", t__tools__arguments__thread_id, "The error of send_message and wake_in_thread for a thread given that can't be a thread's id."),
+  must("arg_thread_id", t__tools__arguments__thread_id, "The error of shore self send and shore self wake for a thread given that can't be a thread's id."),
 ];
 
 export const WAKE_TOOL_TEXTS: readonly TextSpec[] = [
-  must("wake_when_form", t__tools__autonomy__wake_in_thread__answers__when_form, "wake_in_thread's error for a `when` it can't read."),
-  must("wake_when_past", t__tools__autonomy__wake_in_thread__answers__when_past, "wake_in_thread's error for a `when` that has passed.", { when: "the time it was given", now: "the time now" }),
-  must("wake_no_reason", t__tools__autonomy__wake_in_thread__answers__no_reason, "wake_in_thread's error for a wake asked for with no reason."),
-  must("wake_limit_form", t__tools__autonomy__wake_in_thread__answers__limit_form, "wake_in_thread's error for a `limit` it can't read."),
-  must("wake_limit_short", t__tools__autonomy__wake_in_thread__answers__limit_short, "wake_in_thread's error for a `limit` under a minute."),
+  must("wake_when_form", t__tools__autonomy__wake_in_thread__answers__when_form, "shore self wake's error for a --when it can't read."),
+  must("wake_when_past", t__tools__autonomy__wake_in_thread__answers__when_past, "shore self wake's error for a `when` that has passed.", { when: "the time it was given", now: "the time now" }),
+  must("wake_no_reason", t__tools__autonomy__wake_in_thread__answers__no_reason, "shore self wake's error for a wake asked for with no reason."),
+  must("wake_limit_form", t__tools__autonomy__wake_in_thread__answers__limit_form, "shore self wake's error for a --limit it can't read."),
+  must("wake_limit_short", t__tools__autonomy__wake_in_thread__answers__limit_short, "shore self wake's error for a `limit` under a minute."),
   text("wake_asked_for", t__tools__autonomy__wake_in_thread__answers__asked_for, "A wake waiting in a thread, in wake_called_off, wake_waiting and wake_queued.", { from: "the thread it was asked for from", at: "when it was asked for", starts: "when it is to start, when it was given a time", reason: "the reason it was given" }),
-  must("wake_call_off_alone", t__tools__autonomy__wake_in_thread__answers__call_off_alone, "wake_in_thread's error for `call_off` given with `when` or `overwrite`."),
-  must("wake_call_off_unavailable", t__tools__autonomy__wake_in_thread__answers__call_off_unavailable, "wake_in_thread's error for `call_off` where no wake can be called off, as in a subagent."),
-  must("wake_nothing_to_call_off", t__tools__autonomy__wake_in_thread__answers__nothing_to_call_off, "wake_in_thread's error for `call_off` in a thread with no wake waiting.", { thread: "the thread" }),
-  text("wake_called_off", t__tools__autonomy__wake_in_thread__answers__called_off, "What wake_in_thread answers when it calls a wake off.", { thread: "the thread", asked: "the wake that was waiting, as wake_asked_for has it" }),
-  must("wake_unavailable", t__tools__autonomy__wake_in_thread__answers__unavailable, "wake_in_thread's error where no wake can be asked for, as in a subagent."),
-  must("wake_here", t__tools__autonomy__wake_in_thread__answers__here, "wake_in_thread's error for a wake asked for now in the thread the character is in.", { thread: "the thread" }),
-  must("wake_triggers_off", t__tools__autonomy__wake_in_thread__answers__triggers_off, "wake_in_thread's error while the user has the character's triggers off.", { user: "the user's name" }),
-  must("wake_no_thread", t__tools__autonomy__wake_in_thread__answers__no_thread, "wake_in_thread's error for a thread the character doesn't have.", { thread: "the thread named" }),
-  must("wake_in_wakes", t__tools__autonomy__wake_in_thread__answers__in_wakes, "wake_in_thread's error for the wakes thread.", { thread: "the wakes thread" }),
-  must("wake_waiting", t__tools__autonomy__wake_in_thread__answers__waiting, "wake_in_thread's error for a thread that already has a wake waiting, without `overwrite`.", { thread: "the thread", asked: "the wake that was waiting, as wake_asked_for has it" }),
-  text("wake_queued", t__tools__autonomy__wake_in_thread__answers__queued, "What wake_in_thread answers once a wake is asked for.", { thread: "the thread", limit: `how long the wake may run, ${EXACT}`, at: "when it starts, when it was given a time", user: "the user's name", quiet: `how long the user has to be quiet in that thread first, ${EXACT}`, replaced: "the wake that was waiting, as wake_asked_for has it, when this one takes its place" }),
+  must("wake_call_off_alone", t__tools__autonomy__wake_in_thread__answers__call_off_alone, "shore self wake's error for `call_off` given with `when` or `overwrite`."),
+  must("wake_call_off_unavailable", t__tools__autonomy__wake_in_thread__answers__call_off_unavailable, "shore self wake's error for `call_off` where no wake can be called off."),
+  must("wake_nothing_to_call_off", t__tools__autonomy__wake_in_thread__answers__nothing_to_call_off, "shore self wake's error for `call_off` in a thread with no wake waiting.", { thread: "the thread" }),
+  text("wake_called_off", t__tools__autonomy__wake_in_thread__answers__called_off, "What shore self wake answers when it calls a wake off.", { thread: "the thread", asked: "the wake that was waiting, as wake_asked_for has it" }),
+  must("wake_unavailable", t__tools__autonomy__wake_in_thread__answers__unavailable, "shore self wake's error where no wake can be asked for."),
+  must("wake_here", t__tools__autonomy__wake_in_thread__answers__here, "shore self wake's error for a wake asked for now in the thread the character is in.", { thread: "the thread" }),
+  must("wake_triggers_off", t__tools__autonomy__wake_in_thread__answers__triggers_off, "shore self wake's error while the user has the character's triggers off.", { user: "the user's name" }),
+  must("wake_no_thread", t__tools__autonomy__wake_in_thread__answers__no_thread, "shore self wake's error for a thread the character doesn't have.", { thread: "the thread named" }),
+  must("wake_in_wakes", t__tools__autonomy__wake_in_thread__answers__in_wakes, "shore self wake's error for the wakes thread.", { thread: "the wakes thread" }),
+  must("wake_waiting", t__tools__autonomy__wake_in_thread__answers__waiting, "shore self wake's error for a thread that already has a wake waiting, without `overwrite`.", { thread: "the thread", asked: "the wake that was waiting, as wake_asked_for has it" }),
+  text("wake_queued", t__tools__autonomy__wake_in_thread__answers__queued, "What shore self wake answers once a wake is asked for.", { thread: "the thread", limit: `how long the wake may run, ${EXACT}`, at: "when it starts, when it was given a time", user: "the user's name", quiet: `how long the user has to be quiet in that thread first, ${EXACT}`, replaced: "the wake that was waiting, as wake_asked_for has it, when this one takes its place" }),
 ];
 
 export const TOOL_COMMON_TEXTS: readonly TextSpec[] = [
@@ -795,42 +666,35 @@ export const ARG_COMMON_TEXTS: readonly TextSpec[] = [
 ];
 
 export const THREADS_TOOL_TEXTS: readonly TextSpec[] = [
-  text("threads_home", t__tools__threads__threads__answers__home, "The first line of what threads lists.", { home: "the home thread", here: "set when the character is in it", thread: "the thread the character is in", sealed: "set when that thread is sealed" }),
-  text("threads_entry", t__tools__threads__threads__answers__entry, "Each thread in what threads lists.", { thread: "its id", label: "its label, when it has one", marks: "what is true of it, as the threads_mark_ texts have it, with \", \" between them", compaction: "set when it compacts", purpose: "its purpose, when it has one", pins: "its prompt files, with \", \" between them, when it has any", by_you: "set when the character started it", user: "the user's name", started: "when it was started", last: "when the user last wrote there, when they have", length: `how long ago that was: ${LENGTH}` }),
-  text("threads_mark_home", t__tools__threads__threads__answers__mark_home, "In threads_entry's marks, for the home thread."),
-  text("threads_mark_here", t__tools__threads__threads__answers__mark_here, "In threads_entry's marks, for the thread the character is in."),
-  text("threads_mark_wakes", t__tools__threads__threads__answers__mark_wakes, "In threads_entry's marks, for the wakes thread."),
-  text("threads_mark_locked", t__tools__threads__threads__answers__mark_locked, "In threads_entry's marks, for a thread the user locked."),
-  text("threads_mark_folder", t__tools__threads__threads__answers__mark_folder, "In threads_entry's marks, for a thread in a folder.", { folder: "the folder" }),
-  must("threads_sealed_takes", t__tools__threads__threads__answers__sealed_takes, "threads' error for a sealed thread started with arguments only an open one takes.", { fields: "the arguments given, with \" or \" between them", user: "the user's name" }),
-  must("threads_name_form", t__tools__threads__threads__answers__name_form, "threads' error for a new thread's name that can't be a thread's id.", { max: "how long a name can be" }),
-  must("threads_label_required", t__tools__threads__threads__answers__label_required, "threads' error for a new thread with no label."),
-  must("threads_pins_form", t__tools__threads__threads__answers__pins_form, "threads' error for prompt files that aren't a list of words."),
-  must("threads_name_archived", t__tools__threads__threads__answers__name_archived, "threads' error for a new thread named like an archived one.", { user: "the user's name", name: "the name, in quotes" }),
-  must("threads_name_on_hold", t__tools__threads__threads__answers__name_on_hold, "threads' error for a new thread named like one on hold.", { user: "the user's name", name: "the name, in quotes" }),
-  must("threads_start_unavailable", t__tools__threads__threads__answers__start_unavailable, "threads' error for start where no thread can be started, as in a subagent."),
+  must("threads_sealed_takes", t__tools__threads__threads__answers__sealed_takes, "shore self thread's error for a sealed thread started with options only an open one takes.", { fields: "the options given, with \" or \" between them", user: "the user's name" }),
+  must("threads_name_form", t__tools__threads__threads__answers__name_form, "shore self thread's error for a new thread's name that can't be a thread's id.", { max: "how long a name can be" }),
+  must("threads_label_required", t__tools__threads__threads__answers__label_required, "shore self thread's error for a new thread with no label."),
+  must("threads_pins_form", t__tools__threads__threads__answers__pins_form, "shore self thread's error for prompt files that aren't a list of words."),
+  must("threads_name_archived", t__tools__threads__threads__answers__name_archived, "shore self thread's error for a new thread named like an archived one.", { user: "the user's name", name: "the name, in quotes" }),
+  must("threads_name_on_hold", t__tools__threads__threads__answers__name_on_hold, "shore self thread's error for a new thread named like one on hold.", { user: "the user's name", name: "the name, in quotes" }),
+  must("threads_start_unavailable", t__tools__threads__threads__answers__start_unavailable, "shore self thread's error for start where no thread can be started."),
   text("threads_started", t__tools__threads__threads__answers__started, "What threads answers once it starts a thread.", { name: "its id", label: "its label", opening: "set when it was given an opening message", folder: "the folder it is in, when it is in one", user: "the user's name" }),
-  must("threads_edit_no_name", t__tools__threads__threads__answers__edit_no_name, "threads' error for edit with no thread named."),
-  must("threads_edit_nothing", t__tools__threads__threads__answers__edit_nothing, "threads' error for edit with nothing to change."),
-  must("threads_edit_unavailable", t__tools__threads__threads__answers__edit_unavailable, "threads' error for edit where no thread can be changed, as in a subagent."),
-  must("threads_locked", t__tools__threads__threads__answers__locked, "threads' error for edit of a thread the user locked.", { user: "the user's name", name: "the thread" }),
+  must("threads_edit_no_name", t__tools__threads__threads__answers__edit_no_name, "shore self thread's error for edit with no thread named."),
+  must("threads_edit_nothing", t__tools__threads__threads__answers__edit_nothing, "shore self thread's error for edit with nothing to change."),
+  must("threads_edit_unavailable", t__tools__threads__threads__answers__edit_unavailable, "shore self thread's error for edit where no thread can be changed."),
+  must("threads_locked", t__tools__threads__threads__answers__locked, "shore self thread's error for edit of a thread the user locked.", { user: "the user's name", name: "the thread" }),
   text("threads_changed", t__tools__threads__threads__answers__changed, "What threads answers once it changes a thread.", { name: "the thread", changes: "what changed, as the threads_change_ texts have it, with \"; \" between them", user: "the user's name" }),
   text("threads_change_label", t__tools__threads__threads__answers__change_label, "In threads_changed, for its label.", { label: "the label now, when it has one" }),
   text("threads_change_purpose", t__tools__threads__threads__answers__change_purpose, "In threads_changed, for its purpose.", { set: "set when it has one now" }),
   text("threads_change_pins", t__tools__threads__threads__answers__change_pins, "In threads_changed, for its prompt files.", { pins: "its prompt files now, with \", \" between them, when it has any" }),
-  must("threads_sealed_until_form", t__tools__threads__threads__answers__sealed_until_form, "threads' error for a `sealed_until` it can't read."),
-  must("threads_seal_unavailable", t__tools__threads__threads__answers__seal_unavailable, "threads' error for a sealed thread where none can be started, as in a subagent."),
+  must("threads_sealed_until_form", t__tools__threads__threads__answers__sealed_until_form, "shore self thread's error for a --sealed-until it can't read."),
+  must("threads_seal_unavailable", t__tools__threads__threads__answers__seal_unavailable, "shore self thread's error for a sealed thread where none can be started."),
   text("threads_sealed", t__tools__threads__threads__answers__sealed, "What threads answers once it starts a sealed thread.", { name: "its id", label: "its label", opens: "when the seal comes off", user: "the user's name", folder: "the folder for what the character makes for it" }),
 ];
 
 export const TRIGGERS_TOOL_TEXTS: readonly TextSpec[] = [
-  text("triggers_heading", t__tools__autonomy__list_triggers__answers__heading, "The first line of what list_triggers answers.", { file: "the triggers file", off: "set while the user has the character's triggers off", user: "the user's name" }),
-  text("triggers_none", t__tools__autonomy__list_triggers__answers__none, "In what list_triggers answers when there are no triggers."),
-  text("triggers_entry", t__tools__autonomy__list_triggers__answers__entry, "Each trigger in what list_triggers answers.", { name: "the trigger's name", does: "what it does, its parts as the triggers_ texts have them, with \", \" between them", status: "how it stands, its parts with \" · \" between them" }),
-  text("triggers_problems", t__tools__autonomy__list_triggers__answers__problems, "In what list_triggers answers, for triggers that can't run.", { problems: "a line for each: - why" }),
-  text("triggers_asked", t__tools__autonomy__list_triggers__answers__asked, "In what list_triggers answers, for asked-for wakes still waiting.", { asked: "a line for each, as triggers_asked_entry has it" }),
+  text("triggers_heading", t__tools__autonomy__list_triggers__answers__heading, "The first line of what shore self triggers answers.", { file: "the triggers file", off: "set while the user has the character's triggers off", user: "the user's name" }),
+  text("triggers_none", t__tools__autonomy__list_triggers__answers__none, "In what shore self triggers answers when there are no triggers."),
+  text("triggers_entry", t__tools__autonomy__list_triggers__answers__entry, "Each trigger in what shore self triggers answers.", { name: "the trigger's name", does: "what it does, its parts as the triggers_ texts have them, with \", \" between them", status: "how it stands, its parts with \" · \" between them" }),
+  text("triggers_problems", t__tools__autonomy__list_triggers__answers__problems, "In what shore self triggers answers, for triggers that can't run.", { problems: "a line for each: - why" }),
+  text("triggers_asked", t__tools__autonomy__list_triggers__answers__asked, "In what shore self triggers answers, for asked-for wakes still waiting.", { asked: "a line for each, as triggers_asked_entry has it" }),
   text("triggers_asked_entry", t__tools__autonomy__list_triggers__answers__asked_entry, "Each asked-for wake in triggers_asked.", { thread: "the thread it is for", does: "the wake, as wake_asked_for has it", status: "when it starts, as triggers_starts has it" }),
-  must("triggers_unavailable", t__tools__autonomy__list_triggers__answers__unavailable, "list_triggers' error where there are no triggers to list, as in a subagent."),
+  must("triggers_unavailable", t__tools__autonomy__list_triggers__answers__unavailable, "shore self triggers' error where there are no triggers to list."),
   text("triggers_wakes", t__tools__autonomy__list_triggers__answers__wakes, "In a trigger's description, when it wakes the character.", { thread: "the thread it wakes the character in, when it has one" }),
   text("triggers_never_wakes", t__tools__autonomy__list_triggers__answers__never_wakes, "In a trigger's description, when it never wakes the character."),
   text("triggers_status_changes", t__tools__autonomy__list_triggers__answers__status_changes, "In a trigger's description, when it fires on a change of status.", { user: "the user's name" }),
@@ -865,18 +729,6 @@ export const FILE_TEXTS: readonly TextSpec[] = [
   must("file_kind_markdown", t__tools__workspace__files__kind_markdown, "What file_too_big and file_changed call a Markdown file read looks for pictures in."),
 ];
 
-export const EDIT_TEXTS: readonly TextSpec[] = [
-  must("edit_same", t__tools__workspace__edit__answers__same, "edit's error when old_string and new_string are the same."),
-  must("edit_not_file", t__tools__workspace__edit__answers__not_file, "edit's error for something that isn't a file.", { path: "the file's path" }),
-  must("edit_not_utf8", t__tools__workspace__edit__answers__not_utf8, "edit's error for a file that isn't UTF-8 text.", { path: "the file's path" }),
-  must("edit_binary", t__tools__workspace__edit__answers__binary, "edit's error for a file with a NUL byte in it.", { path: "the file's path" }),
-  must("edit_no_match", t__tools__workspace__edit__answers__no_match, "edit's error when old_string isn't in the file.", { path: "the file's path" }),
-  must("edit_many_matches", t__tools__workspace__edit__answers__many_matches, "edit's error when old_string is in the file more than once and replace_all isn't set.", { path: "the file's path" }),
-  must("edit_changed", t__tools__workspace__edit__answers__changed, "edit's error when the file changes while it is checked.", { path: "the file's path" }),
-  must("edit_stalled", t__tools__workspace__edit__answers__stalled, "edit's error when writing the file stops part way.", { path: "the file's path" }),
-  text("edit_done", t__tools__workspace__edit__answers__done, "What edit answers once it has changed the file.", { path: "the file's path", count: "how many it replaced", one: "set when it replaced one" }),
-];
-
 export const PICTURE_SEND_TEXTS: readonly TextSpec[] = [
   must("picture_send_unreadable", t__messages__sending__unreadable, "Why a picture the character put in a message can't be sent, when its file can't be read and says no more."),
   must("picture_send_too_big", t__messages__sending__too_big, "Why a picture or video the character put in a message can't be sent, when it is too big.", { bytes: "how many bytes it is", limit: "how many it can be", video: "set when it is a video" }),
@@ -895,7 +747,9 @@ export const TOOL_RESULT_TEXTS: readonly TextSpec[] = [
   must("tool_timed_out_unconfirmed", t__tools__results__timed_out_unconfirmed, "A tool's result when it ran out of time and hasn't said it stopped.", { seconds: "how many seconds it had" }),
   text("tool_stderr", t__tools__results__stderr, "Before what a command wrote to its errors, in bash's result and in tool_timed_out.", { stderr: "what it wrote" }),
   must("tool_rejected", t__tools__results__rejected, "A tool's result when Shore refuses the call before running it.", { tool: "the tool", reason: "why, as the tool_arg_ texts, tool_merged or tool_not_offered have it" }),
-  must("tool_merged", t__tools__results__merged, "Why a call to a tool that is now part of another is refused.", { tool: "the tool it is part of", push: "set when it is send_message's push" }),
+  must("tool_in_shell", t__tools__results__in_shell, "Why a call to a tool Shore no longer has, whose work is now done from the shell, is refused.", { instead: "what does its work now" }),
+  must("bash_background", t__tools__results__background, "Why Claude Code's Bash, which a character uses under claude_agent, is refused a command to run in the background.", {}),
+  must("read_unreadable", t__tools__results__unreadable, "Why Claude Code's Read, which a character uses under claude_agent, is refused a file the character's tools user can't read.", { path: "the file, as the call named it" }),
   must("tool_not_offered", t__tools__results__not_offered, "Why a call to a tool that is off is refused."),
   text("tool_media_unsaved", t__tools__results__media_unsaved, "After a tool's result when Shore couldn't keep a copy of one of its pictures.", { label: "what it is, like a picture's path or its type and size" }),
   text("tool_media_attached", t__tools__results__media_attached, "After a picture a tool's result sends.", { label: "what it is, like a picture's path or its type and size", file: "the file Shore keeps it in, when it has none of its own" }),
@@ -910,8 +764,6 @@ export const TOOL_RESULT_TEXTS: readonly TextSpec[] = [
 
 export const TOOL_OUTPUT_TEXTS: readonly TextSpec[] = [
   text("output_bash", t__tools__results__output__bash, "bash's result.", { code: "its exit status, when it exited", workdir: "where it ran", printed: "set when it printed anything", stdout: "what it printed", stderr: "what it wrote to its errors, after tool_stderr", reload: "prompt_reload, when it changed a file in the prompt" }),
-  text("output_activity", t__tools__results__output__activity, "activity_heatmap's result.", { days: "how many days it looked back", messages: "messages in them", total: "messages in all", empty: "set when there were none in them", thin: "set when there are too few to go by", engagement: "the engagement score", sessions: "sessions a day", hours: "a line for each hour", weekdays: "a line for each day of the week" }),
-  text("output_model_history", t__tools__results__output__model_history, "model_history's result.", { character: "the character", zone: "the time zone", range: "set when it was given a range", from: "the start it was given", to: "the end it was given", none: "set when no model was used in it", rows: "a line for each model" }),
 ];
 
 export const MCP_ERROR_TEXTS: readonly TextSpec[] = [
@@ -953,81 +805,21 @@ export const PIN_TEXTS: readonly TextSpec[] = [
 ];
 
 export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
+  must("shell", tools__bash__shell, "What a character's shell has from Shore: its chat logs and the shore self commands. It follows bash's description, and under claude_agent ends the system prompt.", { user: "the user's name", char: "the character's name" }),
   must("bash_command_form", t__tools__answers__bash_command_form, "bash's error for a command that is blank or has a NUL byte in it."),
   must("bash_workdir_form", t__tools__answers__bash_workdir_form, "bash's error for a workdir with a NUL byte in it."),
   must("bash_not_run", t__tools__answers__bash_not_run, "bash's error when the command couldn't be started.", { workdir: "where it was to run", error: "why" }),
   must("workspace_not_made", t__tools__answers__workspace_not_made, "The error of bash or apply_patch when the character has no workspace yet and it can't be made.", { dir: "the workspace folder", user: "the user the tools run as, or empty when they run as the daemon's", error: "why" }),
-  must("patch_form", t__tools__answers__patch_form, "apply_patch's error for a patch that is blank or has a NUL byte in it."),
-  must("patch_user_error", t__tools__answers__patch_user_error, "apply_patch's error when the character's tools user can't be used.", { error: "why" }),
-  text("patch_warning", t__tools__answers__patch_warning, "The warning in apply_patch's result when the patch failed."),
-  must("patch_helper_failed", t__tools__answers__patch_helper_failed, "apply_patch's error when the patch helper itself fails.", { error: "why" }),
   must("guide_no_topic", t__tools__answers__guide_no_topic, "guide's error for a topic it doesn't have.", { asked: "the topic asked for, in quotes", topics: "its topics, with \", \" between them" }),
-  must("guide_unavailable", t__tools__answers__guide_unavailable, "guide's error where there is no guide, as in a subagent."),
-  must("activity_unavailable", t__tools__answers__activity_unavailable, "activity_heatmap's error where there is no activity history, as in a subagent."),
-  must("history_ledger_unavailable", t__tools__answers__history_ledger_unavailable, "model_history's error where there is no usage ledger, as in a subagent."),
-  must("history_not_configured", t__tools__answers__history_not_configured, "model_history's error when it has no character to look up."),
-  must("history_range_backwards", t__tools__answers__history_range_backwards, "model_history's error for a start after the end."),
+  must("guide_unavailable", t__tools__answers__guide_unavailable, "guide's error where there is no guide."),
   must("check_timed_out", t__tools__answers__check_timed_out, "Why a trigger's check failed, when it ran out of time."),
   must("check_not_run", t__tools__answers__check_not_run, "Why a trigger's check failed, when it couldn't be started.", { error: "why" }),
   must("check_failed", t__tools__answers__check_failed, "Why a trigger's check failed, when it exited with an error.", { code: "its exit status", said: "what it wrote to its errors, cut at 500 characters, when it wrote any" }),
   text("check_cut", t__tools__answers__check_cut, "A trigger check's output or error cut short.", { text: "the part kept" }),
-  text("subagent_system", t__tools__answers__subagent_system, "Who said a message of Shore's own, in the history a subagent is given."),
-  text("subagent_images", t__tools__answers__subagent_images, "After a message with pictures, in the history a subagent is given.", { count: "how many" }),
-  must("subagent_no_model", t__tools__answers__subagent_no_model, "The error of an ask_ tool, and of model commands, when a subagent has no model.", { name: "the subagent", character: "the character, when one is attached" }),
-];
-
-export const LOGS_TEXTS: readonly TextSpec[] = [
-  must("logs_time_form", t__tools__history__chat_logs__answers__time_form, "model_history's error for a time it can't read.", { field: "the argument" }),
-  must("logs_not_configured", t__tools__history__chat_logs__answers__not_configured, "chat_logs' error when the character has no conversation history."),
-  must("logs_bound_form", t__tools__history__chat_logs__answers__bound_form, "chat_logs' error for a start or end it can't read.", { field: "the argument" }),
-  must("logs_count_form", t__tools__history__chat_logs__answers__count_form, "chat_logs' error for a count below 0.", { field: "the argument" }),
-  must("logs_speaker_form", t__tools__history__chat_logs__answers__speaker_form, "chat_logs' error for a speaker it doesn't know.", { choices: "who it can be, as logs_or has them" }),
-  must("logs_or", t__tools__history__chat_logs__answers__or, "The choices in logs_speaker_form.", { list: "all but the last, with \", \" between them", last: "the last" }),
-  must("logs_no_thread", t__tools__history__chat_logs__answers__no_thread, "chat_logs' error for a thread with no messages in the logs.", { thread: "the thread asked for, in quotes", threads: "the threads there are, with \", \" between them" }),
-  must("logs_query_required", t__tools__history__chat_logs__answers__query_required, "chat_logs' error for search with no query."),
-  must("logs_start_after_end", t__tools__history__chat_logs__answers__start_after_end, "chat_logs' error for a start after the end."),
-  must("logs_overview_form", t__tools__history__chat_logs__answers__overview_form, "chat_logs' error for an overview it can't read."),
-  must("logs_one_mode", t__tools__history__chat_logs__answers__one_mode, "chat_logs' error for read given none or more than one way to read."),
-  text("logs_empty_archive", t__tools__history__chat_logs__answers__empty_archive, "After chat_logs' answer when there are no messages to read.", { span: "when the logs start and end, when there are any" }),
-  text("logs_fts_fallback", t__tools__history__chat_logs__answers__fts_fallback, "Before chat_logs' search answer when the query wasn't valid search syntax.", { error: "why", expression: "what was searched for instead" }),
-  text("logs_nothing_searched", t__tools__history__chat_logs__answers__nothing_searched, "After chat_logs' search answer when nothing matched.", { span: "when the logs start and end, when there are any", messages: "how many messages there are" }),
-  text("logs_try_wakes", t__tools__history__chat_logs__answers__try_wakes, "After chat_logs' search answer when nothing matched and the wakes thread was left out.", { thread: "the wakes thread, in quotes" }),
-  text("logs_try_substring", t__tools__history__chat_logs__answers__try_substring, "After chat_logs' search answer when nothing matched as words."),
-  text("logs_next_page", t__tools__history__chat_logs__answers__next_page, "After a page of chat_logs' answer when there is more.", { offset: "the offset to go on from" }),
-  text("logs_scope_speaker", t__tools__history__chat_logs__answers__scope_speaker, "In a search's scope, the speaker it was limited to.", { speaker: "who" }),
-  text("logs_scope_thread", t__tools__history__chat_logs__answers__scope_thread, "In a search's scope, the thread it was limited to.", { thread: "the thread" }),
-  text("logs_scope_time", t__tools__history__chat_logs__answers__scope_time, "In a search's scope, the times it was limited to.", { start: "the start given", end: "the end given" }),
-  text("logs_search_none", t__tools__history__chat_logs__answers__search_none, "The first line of chat_logs' search answer when nothing matched.", { query: "the query", substring: "set for a substring search", scope: "what it was limited to, the logs_scope_ texts with spaces between them", older: "how many match before the months searched, when any do", months: "how many months back it searched" }),
-  text("logs_search_header", t__tools__history__chat_logs__answers__search_header, "The first line of chat_logs' search answer.", { query: "the query", substring: "set for a substring search", count: "how many matched", one: "set when one did", scope: "what it was limited to", older: "how many match before the months searched, when any do", months: "how many months back it searched", shown: "which are shown, as logs_shown has it", sort: "the order, as logs_sort has it" }),
-  text("logs_shown", t__tools__history__chat_logs__answers__shown, "Which matches a page of search shows.", { from: "the first shown, when any are", to: "the last shown" }),
-  text("logs_sort", t__tools__history__chat_logs__answers__sort, "The order of a search's matches.", { oldest: "set for oldest first", best: "set for best match first" }),
-  text("logs_hit", t__tools__history__chat_logs__answers__hit, "Each match in chat_logs' search answer.", { at: "when it was said", speaker: "who said it", thread: "its thread, when it isn't main", wake: "set when it was said in a wake", snippet: "the words around the match", id: "the message's id", also: "other threads it is in" }),
-  text("logs_system", t__tools__history__chat_logs__answers__system, "Who said a message of Shore's own, in chat_logs' answers."),
-  text("logs_list_none", t__tools__history__chat_logs__answers__list_none, "chat_logs' list answer when there are none.", { thread: "the thread asked for, when one was" }),
-  text("logs_list_past_end", t__tools__history__chat_logs__answers__list_past_end, "chat_logs' list answer for an offset past the last.", { count: "how many there are", one: "set when there is one", thread: "the thread asked for, when one was", offset: "the offset given" }),
-  text("logs_list_header", t__tools__history__chat_logs__answers__list_header, "The first line of chat_logs' list answer.", { thread: "the thread asked for, when one was", from: "the first shown", to: "the last shown", count: "how many there are", zone: "the time zone" }),
-  text("logs_list_entry", t__tools__history__chat_logs__answers__list_entry, "Each conversation in chat_logs' list answer.", { span: "when it ran", turns: "how many turns it had", one: "set when it had one", thread: "its thread, when it isn't main", label: "its label", unlabeled: "set when it has none" }),
-  text("logs_entry_head", t__tools__history__chat_logs__answers__entry_head, "The line before each message chat_logs reads out.", { marked: "set on the message asked for", at: "when it was said", speaker: "who said it", wake: "set when it was said in a wake", id: "its id" }),
-  text("logs_gap", t__tools__history__chat_logs__answers__gap, "Between messages chat_logs reads out when 90 minutes or more passed between them.", { gap: "how long, as logs_gap_length has it" }),
-  text("logs_gap_length", t__tools__history__chat_logs__answers__gap_length, "How long a gap was, in logs_gap.", { days: "how many days, for two or more", hours: "how many hours, for less", minutes: "how many minutes past the hour, when it isn't on the hour" }),
-  text("logs_not_found", t__tools__history__chat_logs__answers__not_found, "chat_logs' read answer for a message it can't find.", { id: "the id given", thread: "the thread given, when one was" }),
-  text("logs_around_header", t__tools__history__chat_logs__answers__around_header, "The first line of chat_logs' read answer around a message.", { id: "the message", thread: "its thread", before: "how many before it are shown", after: "how many after it", zone: "the time zone" }),
-  text("logs_also_in", t__tools__history__chat_logs__answers__also_in, "After logs_around_header when the message is in other threads too.", { threads: "the threads, with \", \" between them" }),
-  text("logs_stopped", t__tools__history__chat_logs__answers__stopped, "After chat_logs' read answer around a message when not all fit.", { chars: "how many characters a read holds", earlier: "how many earlier aren't shown, when any aren't", later: "how many later aren't shown, when any aren't", one: "set when one isn't" }),
-  text("logs_range", t__tools__history__chat_logs__answers__range, "The times chat_logs reads between, in its range answers.", { start: "the start given", end: "the end given" }),
-  text("logs_range_none", t__tools__history__chat_logs__answers__range_none, "chat_logs' read answer for a range with no messages.", { thread: "the thread", range: "the times, as logs_range has them", note: "logs_empty_archive" }),
-  text("logs_range_past_end", t__tools__history__chat_logs__answers__range_past_end, "chat_logs' read answer for an offset past the last message in a range.", { thread: "the thread", range: "the times", count: "how many messages there are", offset: "the offset given" }),
-  text("logs_range_header", t__tools__history__chat_logs__answers__range_header, "The first line of chat_logs' read answer for a range.", { thread: "the thread", range: "the times", from: "the first shown", to: "the last shown", count: "how many there are", zone: "the time zone" }),
-  text("logs_day_none", t__tools__history__chat_logs__answers__day_none, "chat_logs' overview answer for a day with no messages.", { date: "the day", note: "logs_empty_archive" }),
-  text("logs_day_header", t__tools__history__chat_logs__answers__day_header, "The first line of chat_logs' overview answer.", { date: "the day", weekday: "its weekday", count: "how many conversations", one: "set when there is one", messages: "how many messages that day", one_message: "set when there is one message", zone: "the time zone" }),
-  text("logs_day_size", t__tools__history__chat_logs__answers__day_size, "How many messages a conversation in chat_logs' overview had.", { count: "how many", one: "set when it had one" }),
-  text("logs_day_first", t__tools__history__chat_logs__answers__day_first, "In chat_logs' overview, a conversation's first message from the user.", { text: "its start" }),
-  text("logs_day_wakes", t__tools__history__chat_logs__answers__day_wakes, "In chat_logs' overview, a conversation that is only messages from wakes.", { count: "how many", one: "set when there is one", char: "the character's name", user: "the user's name" }),
-  text("logs_day_no_reply", t__tools__history__chat_logs__answers__day_no_reply, "In chat_logs' overview, a conversation with nothing from the user.", { count: "how many", char: "the character's name", user: "the user's name" }),
 ];
 
 export const SEAL_TEXTS: readonly TextSpec[] = [
-  must("threads_seal_folder", t__tools__threads__threads__answers__seal_folder, "threads' error when a sealed thread's folder can't be made.", { folder: "the folder", error: "why" }),
+  must("threads_seal_folder", t__tools__threads__threads__answers__seal_folder, "shore self thread's error when a sealed thread's folder can't be made.", { folder: "the folder", error: "why" }),
 ];
 
 export const NAME_TEXTS: readonly TextSpec[] = [
@@ -1042,96 +834,71 @@ export const NAME_TEXTS: readonly TextSpec[] = [
 ];
 
 export const THREAD_REFUSAL_TEXTS: readonly TextSpec[] = [
-  must("threads_exists", t__tools__threads__threads__answers__exists, "threads' error for a name another thread has.", { thread: "the thread's name, in quotes", character: "the character's name" }),
+  must("threads_exists", t__tools__threads__threads__answers__exists, "shore self thread's error for a name another thread has.", { thread: "the thread's name, in quotes", character: "the character's name" }),
   must("threads_not_found", t__tools__threads__threads__answers__not_found, "The error for a thread the character doesn't have, or has on hold or archived.", { thread: "the thread's name, in quotes", character: "the character's name" }),
-  must("threads_home_edit", t__tools__threads__threads__answers__home_edit, "threads' error for an edit of the home thread.", { thread: "the thread's name, in quotes", character: "the character's name" }),
-  must("threads_seal_past", t__tools__threads__threads__answers__seal_past, "threads' error for a sealed thread that would open at a time already gone."),
-  must("threads_pin_command_empty", t__tools__threads__threads__answers__pin_command_empty, "threads' error for a prompt file that is only a !."),
-  must("threads_pin_command_lines", t__tools__threads__threads__answers__pin_command_lines, "threads' error for a command prompt file of more than one line.", { pin: "the command, in quotes" }),
-  must("threads_pin_path_empty", t__tools__threads__threads__answers__pin_path_empty, "threads' error for a prompt file with no path."),
-  must("threads_pin_leaves", t__tools__threads__threads__answers__pin_leaves, "threads' error for a prompt file with .. in its path.", { pin: "the prompt file, in quotes" }),
-  must("threads_pin_bang", t__tools__threads__threads__answers__pin_bang, "threads' error for a file whose path starts with !.", { path: "the file" }),
-  must("threads_pins_too_many", t__tools__threads__threads__answers__pins_too_many, "threads' error for more prompt files than a thread can have.", { count: "how many it can have" }),
-  must("threads_pins_no_bash", t__tools__threads__threads__answers__pins_no_bash, "threads' error for a command prompt file added by a character without bash.", { pins: "the commands, with \", \" between them" }),
+  must("threads_home_edit", t__tools__threads__threads__answers__home_edit, "shore self thread's error for an edit of the home thread.", { thread: "the thread's name, in quotes", character: "the character's name" }),
+  must("threads_seal_past", t__tools__threads__threads__answers__seal_past, "shore self thread's error for a sealed thread that would open at a time already gone."),
+  must("threads_pin_command_empty", t__tools__threads__threads__answers__pin_command_empty, "shore self thread's error for a prompt file that is only a !."),
+  must("threads_pin_command_lines", t__tools__threads__threads__answers__pin_command_lines, "shore self thread's error for a command prompt file of more than one line.", { pin: "the command, in quotes" }),
+  must("threads_pin_path_empty", t__tools__threads__threads__answers__pin_path_empty, "shore self thread's error for a prompt file with no path."),
+  must("threads_pin_leaves", t__tools__threads__threads__answers__pin_leaves, "shore self thread's error for a prompt file with .. in its path.", { pin: "the prompt file, in quotes" }),
+  must("threads_pin_bang", t__tools__threads__threads__answers__pin_bang, "shore self thread's error for a file whose path starts with !.", { path: "the file" }),
+  must("threads_pins_too_many", t__tools__threads__threads__answers__pins_too_many, "shore self thread's error for more prompt files than a thread can have.", { count: "how many it can have" }),
+  must("threads_pins_no_bash", t__tools__threads__threads__answers__pins_no_bash, "shore self thread's error for a command prompt file added by a character without bash.", { pins: "the commands, with \", \" between them" }),
   must("threads_pin_in_prompt", t__tools__threads__threads__answers__pin_in_prompt, "Why a file can't be a thread's prompt file, in threads_pins_unloadable, when it is already in the character's prompt.", { path: "the file" }),
-  must("threads_pins_unloadable", t__tools__threads__threads__answers__pins_unloadable, "threads' error for prompt files it can't find or load.", { one: "set when it is one prompt file", problems: "each prompt file's problem, after \"- \", one to a line" }),
+  must("threads_pins_unloadable", t__tools__threads__threads__answers__pins_unloadable, "shore self thread's error for prompt files it can't find or load.", { one: "set when it is one prompt file", problems: "each prompt file's problem, after \"- \", one to a line" }),
 ];
 
 export const TRIGGER_FILE_TEXTS: readonly TextSpec[] = [
-  must("trigger_file_toml", t__tools__autonomy__list_triggers__file__toml, "What list_triggers says of a TRIGGERS.toml it can't read.", { file: "TRIGGERS.toml", error: "why" }),
-  must("trigger_file_not_running", t__tools__autonomy__list_triggers__file__not_running, "Each trigger in TRIGGERS.toml that isn't running, in what list_triggers answers.", { name: "the trigger's name", problem: "why, as a trigger_file_ text has it" }),
-  must("trigger_file_length", t__tools__autonomy__list_triggers__file__length, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a length of time it can't read.", { setting: "the setting" }),
-  must("trigger_file_text", t__tools__autonomy__list_triggers__file__text, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a setting that isn't text.", { setting: "the setting" }),
-  must("trigger_file_at", t__tools__autonomy__list_triggers__file__at, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: an `at` it can't read."),
-  must("trigger_file_on", t__tools__autonomy__list_triggers__file__on, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: an `on` it can't read."),
-  must("trigger_file_one_when", t__tools__autonomy__list_triggers__file__one_when, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: none or more than one of when it fires."),
-  must("trigger_file_after_alone", t__tools__autonomy__list_triggers__file__after_alone, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: an `after` without `when`."),
-  must("trigger_file_every_short", t__tools__autonomy__list_triggers__file__every_short, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: an `every` under a minute."),
-  must("trigger_file_event", t__tools__autonomy__list_triggers__file__event, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a `when` it doesn't know.", { events: "the events it can be, in quotes, with \", \" between them" }),
-  must("trigger_file_needs_after", t__tools__autonomy__list_triggers__file__needs_after, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a `when` that needs an `after` and has none.", { event: "the event" }),
-  must("trigger_file_no_after", t__tools__autonomy__list_triggers__file__no_after, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: an `after` with a `when` that takes none.", { event: "the event" }),
-  must("trigger_file_table", t__tools__autonomy__list_triggers__file__table, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a trigger that isn't a table of settings.", { name: "the trigger's name" }),
-  must("trigger_file_name", t__tools__autonomy__list_triggers__file__name, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a name a trigger can't have."),
-  must("trigger_file_dot", t__tools__autonomy__list_triggers__file__dot, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a name with a dot in it.", { name: "the name before the dot", nested: "the name after it" }),
-  must("trigger_file_unknown", t__tools__autonomy__list_triggers__file__unknown, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: settings it doesn't know.", { unknown: "those settings, in backticks, with \", \" between them", settings: "the settings there are, with \", \" between them" }),
-  must("trigger_file_wake", t__tools__autonomy__list_triggers__file__wake, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a `wake` that isn't true or false."),
-  must("trigger_file_no_reason", t__tools__autonomy__list_triggers__file__no_reason, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a trigger with neither a reason nor a check."),
-  must("trigger_file_quiet_no_check", t__tools__autonomy__list_triggers__file__quiet_no_check, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a trigger that doesn't wake and has no check."),
-  must("trigger_file_no_bash", t__tools__autonomy__list_triggers__file__no_bash, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a check when the character has no bash tool."),
-  must("trigger_file_between", t__tools__autonomy__list_triggers__file__between, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a `between` it can't read."),
-  must("trigger_file_thread_no_wake", t__tools__autonomy__list_triggers__file__thread_no_wake, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a `thread` on a trigger that doesn't wake."),
-  must("trigger_file_thread_id", t__tools__autonomy__list_triggers__file__thread_id, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a `thread` no thread could be named.", { thread: "what it says, in quotes" }),
-  must("trigger_file_limit_no_wake", t__tools__autonomy__list_triggers__file__limit_no_wake, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a `limit` on a trigger that doesn't wake."),
-  must("trigger_file_limit_short", t__tools__autonomy__list_triggers__file__limit_short, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a `limit` under a minute."),
-  must("trigger_file_self", t__tools__autonomy__list_triggers__file__self, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a trigger that follows itself."),
-  must("trigger_file_lost", t__tools__autonomy__list_triggers__file__lost, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: a trigger that follows one that isn't running.", { trigger: "the one it follows" }),
-  must("trigger_file_loop", t__tools__autonomy__list_triggers__file__loop, "Why a trigger in TRIGGERS.toml isn't running, in what list_triggers answers: triggers that follow each other round in a loop.", { trigger: "the one it follows" }),
+  must("trigger_file_toml", t__tools__autonomy__list_triggers__file__toml, "What shore self triggers says of a TRIGGERS.toml it can't read.", { file: "TRIGGERS.toml", error: "why" }),
+  must("trigger_file_not_running", t__tools__autonomy__list_triggers__file__not_running, "Each trigger in TRIGGERS.toml that isn't running, in what shore self triggers answers.", { name: "the trigger's name", problem: "why, as a trigger_file_ text has it" }),
+  must("trigger_file_length", t__tools__autonomy__list_triggers__file__length, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a length of time it can't read.", { setting: "the setting" }),
+  must("trigger_file_text", t__tools__autonomy__list_triggers__file__text, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a setting that isn't text.", { setting: "the setting" }),
+  must("trigger_file_at", t__tools__autonomy__list_triggers__file__at, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `at` it can't read."),
+  must("trigger_file_on", t__tools__autonomy__list_triggers__file__on, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `on` it can't read."),
+  must("trigger_file_one_when", t__tools__autonomy__list_triggers__file__one_when, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: none or more than one of when it fires."),
+  must("trigger_file_after_alone", t__tools__autonomy__list_triggers__file__after_alone, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `after` without `when`."),
+  must("trigger_file_every_short", t__tools__autonomy__list_triggers__file__every_short, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `every` under a minute."),
+  must("trigger_file_event", t__tools__autonomy__list_triggers__file__event, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `when` it doesn't know.", { events: "the events it can be, in quotes, with \", \" between them" }),
+  must("trigger_file_needs_after", t__tools__autonomy__list_triggers__file__needs_after, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `when` that needs an `after` and has none.", { event: "the event" }),
+  must("trigger_file_no_after", t__tools__autonomy__list_triggers__file__no_after, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `after` with a `when` that takes none.", { event: "the event" }),
+  must("trigger_file_table", t__tools__autonomy__list_triggers__file__table, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger that isn't a table of settings.", { name: "the trigger's name" }),
+  must("trigger_file_name", t__tools__autonomy__list_triggers__file__name, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a name a trigger can't have."),
+  must("trigger_file_dot", t__tools__autonomy__list_triggers__file__dot, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a name with a dot in it.", { name: "the name before the dot", nested: "the name after it" }),
+  must("trigger_file_unknown", t__tools__autonomy__list_triggers__file__unknown, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: settings it doesn't know.", { unknown: "those settings, in backticks, with \", \" between them", settings: "the settings there are, with \", \" between them" }),
+  must("trigger_file_wake", t__tools__autonomy__list_triggers__file__wake, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `wake` that isn't true or false."),
+  must("trigger_file_no_reason", t__tools__autonomy__list_triggers__file__no_reason, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger with neither a reason nor a check."),
+  must("trigger_file_quiet_no_check", t__tools__autonomy__list_triggers__file__quiet_no_check, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger that doesn't wake and has no check."),
+  must("trigger_file_no_bash", t__tools__autonomy__list_triggers__file__no_bash, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a check when the character has no bash tool."),
+  must("trigger_file_between", t__tools__autonomy__list_triggers__file__between, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `between` it can't read."),
+  must("trigger_file_thread_no_wake", t__tools__autonomy__list_triggers__file__thread_no_wake, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `thread` on a trigger that doesn't wake."),
+  must("trigger_file_thread_id", t__tools__autonomy__list_triggers__file__thread_id, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `thread` no thread could be named.", { thread: "what it says, in quotes" }),
+  must("trigger_file_limit_no_wake", t__tools__autonomy__list_triggers__file__limit_no_wake, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `limit` on a trigger that doesn't wake."),
+  must("trigger_file_limit_short", t__tools__autonomy__list_triggers__file__limit_short, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `limit` under a minute."),
+  must("trigger_file_self", t__tools__autonomy__list_triggers__file__self, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger that follows itself."),
+  must("trigger_file_lost", t__tools__autonomy__list_triggers__file__lost, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger that follows one that isn't running.", { trigger: "the one it follows" }),
+  must("trigger_file_loop", t__tools__autonomy__list_triggers__file__loop, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: triggers that follow each other round in a loop.", { trigger: "the one it follows" }),
 ];
 
 export const THREAD_FOLDER_TEXTS: readonly TextSpec[] = [
-  must("threads_folder_empty", t__tools__threads__threads__folders__empty, "threads' error for a folder name that is blank."),
-  must("threads_folder_long", t__tools__threads__threads__folders__long, "threads' error for a folder name that is too long.", { max: "how long it can be" }),
-  must("threads_folder_control", t__tools__threads__threads__folders__control, "threads' error for a folder name with a control character in it."),
+  must("threads_folder_empty", t__tools__threads__threads__folders__empty, "shore self thread's error for a folder name that is blank."),
+  must("threads_folder_long", t__tools__threads__threads__folders__long, "shore self thread's error for a folder name that is too long.", { max: "how long it can be" }),
+  must("threads_folder_control", t__tools__threads__threads__folders__control, "shore self thread's error for a folder name with a control character in it."),
 ];
 
-const GUIDE_VALUES = { user: "the user's name", tools_off: "the tools a topic names that are off" };
+const GUIDE_VALUES = { user: "the user's name" };
 
 export const GUIDE_TEXTS: readonly TextSpec[] = [
-  must("guide_index", guide__index, "What the guide tool answers with no topic.", GUIDE_VALUES),
+  must("guide_index", guide__index, "What shore self guide answers with no topic.", GUIDE_VALUES),
   must("guide_triggers", guide__triggers, "The guide's triggers topic.", GUIDE_VALUES),
   must("guide_wakes", guide__wakes, "The guide's wakes topic.", GUIDE_VALUES),
   must("guide_threads", guide__threads, "The guide's threads topic.", GUIDE_VALUES),
   must("guide_messages", guide__messages, "The guide's messages topic.", GUIDE_VALUES),
-  must("guide_tools_off", guide__tools_off, "After a guide topic that names tools that are off.", GUIDE_VALUES),
 ];
 
 const TOOL_TEXTS_SHIPPED: Readonly<Record<string, { description: string; parameters: Readonly<Record<string, string>> }>> = {
   read: { description: tools__workspace__read__read, parameters: { file_path: tools__workspace__read__file_path, offset: tools__workspace__read__offset, limit: tools__workspace__read__limit, original: tools__workspace__read__original } },
-  edit: { description: tools__workspace__edit__edit, parameters: { file_path: tools__workspace__edit__file_path, old_string: tools__workspace__edit__old_string, new_string: tools__workspace__edit__new_string, replace_all: tools__workspace__edit__replace_all } },
-  apply_patch: { description: tools__workspace__apply_patch__apply_patch, parameters: { patch: tools__workspace__apply_patch__patch } },
   bash: { description: tools__bash__bash, parameters: { command: tools__bash__command, workdir: tools__bash__workdir } },
-  activity_heatmap: { description: tools__activity__activity_heatmap__activity_heatmap, parameters: { days: tools__activity__activity_heatmap__days } },
-  chat_logs: {
-    description: tools__history__chat_logs__chat_logs,
-    parameters: {
-      action: tools__history__chat_logs__action, query: tools__history__chat_logs__query, match: tools__history__chat_logs__match, sort: tools__history__chat_logs__sort,
-      speaker: tools__history__chat_logs__speaker, all_time: tools__history__chat_logs__all_time, limit: tools__history__chat_logs__limit, around: tools__history__chat_logs__around,
-      before: tools__history__chat_logs__before, after: tools__history__chat_logs__after, overview: tools__history__chat_logs__overview, thread: tools__history__chat_logs__thread,
-      start: tools__history__chat_logs__start, end: tools__history__chat_logs__end, offset: tools__history__chat_logs__offset,
-    },
-  },
-  model_history: { description: tools__history__model_history__model_history, parameters: { start_time: tools__history__model_history__start_time, end_time: tools__history__model_history__end_time } },
-  threads: {
-    description: tools__threads__threads__threads,
-    parameters: {
-      action: tools__threads__threads__action, name: tools__threads__threads__name, label: tools__threads__threads__label, purpose: tools__threads__threads__purpose,
-      pins: tools__threads__threads__pins, opening: tools__threads__threads__opening, folder: tools__threads__threads__folder, sealed_until: tools__threads__threads__sealed_until,
-    },
-  },
-  list_triggers: { description: tools__autonomy__list_triggers__list_triggers, parameters: {} },
-  wake_in_thread: { description: tools__autonomy__wake_in_thread__wake_in_thread, parameters: { thread: tools__autonomy__wake_in_thread__thread, reason: tools__autonomy__wake_in_thread__reason, limit: tools__autonomy__wake_in_thread__limit, overwrite: tools__autonomy__wake_in_thread__overwrite, when: tools__autonomy__wake_in_thread__when, call_off: tools__autonomy__wake_in_thread__call_off } },
-  send_message: { description: tools__autonomy__send_message__send_message, parameters: { text: tools__autonomy__send_message__text, thread: tools__autonomy__send_message__thread, push: tools__autonomy__send_message__push } },
-  guide: { description: tools__guide__guide, parameters: { topic: tools__guide__topic } },
 };
 
 const TOOL_VALUES = { user: "the user's name", char: "the character's name", character_name: "the character's name", "<tool>": "a tool's own name, such as {{read}}, while that tool is on" };
@@ -1149,9 +916,138 @@ export const TOOL_TEXTS: readonly TextSpec[] = Object.entries(TOOL_TEXTS_SHIPPED
   ...Object.entries(parameters).map(([parameter, shipped]) => text(parameterText(tool, parameter), shipped, `The description of the ${parameter} parameter of ${tool}.`, TOOL_VALUES)),
 ]);
 
-export const TEXTS: readonly TextSpec[] = [...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...WAKE_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...SEND_TEXTS, ...ARG_TEXTS, ...WAKE_TOOL_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...THREADS_TOOL_TEXTS, ...TRIGGERS_TOOL_TEXTS, ...FILE_TEXTS, ...EDIT_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...LOGS_TEXTS, ...SEAL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS, ...TRIGGER_FILE_TEXTS, ...THREAD_FOLDER_TEXTS, ...GUIDE_TEXTS];
+export const TEXTS: readonly TextSpec[] = [...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...WAKE_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...SEND_TEXTS, ...ARG_TEXTS, ...WAKE_TOOL_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...THREADS_TOOL_TEXTS, ...TRIGGERS_TOOL_TEXTS, ...FILE_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...SEAL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS, ...TRIGGER_FILE_TEXTS, ...THREAD_FOLDER_TEXTS, ...GUIDE_TEXTS];
 
 export const TEXT_SPECS: ReadonlyMap<string, TextSpec> = new Map(TEXTS.map((spec) => [spec.name, spec]));
+
+export const RETIRED_TEXTS: readonly string[] = [
+  "tool_merged", "patch_failed", "guide_tools_off",
+  "tool_ask_query", "subagent_system", "subagent_images", "subagent_no_model",
+  "activity_unavailable",
+  "edit_binary",
+  "edit_changed",
+  "edit_done",
+  "edit_many_matches",
+  "edit_no_match",
+  "edit_not_file",
+  "edit_not_utf8",
+  "edit_same",
+  "edit_stalled",
+  "history_ledger_unavailable",
+  "history_not_configured",
+  "history_range_backwards",
+  "logs_also_in",
+  "logs_around_header",
+  "logs_bound_form",
+  "logs_count_form",
+  "logs_day_first",
+  "logs_day_header",
+  "logs_day_no_reply",
+  "logs_day_none",
+  "logs_day_size",
+  "logs_day_wakes",
+  "logs_empty_archive",
+  "logs_entry_head",
+  "logs_fts_fallback",
+  "logs_gap",
+  "logs_gap_length",
+  "logs_hit",
+  "logs_list_entry",
+  "logs_list_header",
+  "logs_list_none",
+  "logs_list_past_end",
+  "logs_next_page",
+  "logs_no_thread",
+  "logs_not_configured",
+  "logs_not_found",
+  "logs_nothing_searched",
+  "logs_one_mode",
+  "logs_or",
+  "logs_overview_form",
+  "logs_query_required",
+  "logs_range",
+  "logs_range_header",
+  "logs_range_none",
+  "logs_range_past_end",
+  "logs_scope_speaker",
+  "logs_scope_thread",
+  "logs_scope_time",
+  "logs_search_header",
+  "logs_search_none",
+  "logs_shown",
+  "logs_sort",
+  "logs_speaker_form",
+  "logs_start_after_end",
+  "logs_stopped",
+  "logs_system",
+  "logs_time_form",
+  "logs_try_substring",
+  "logs_try_wakes",
+  "output_activity",
+  "output_model_history",
+  "patch_form",
+  "patch_helper_failed",
+  "patch_user_error",
+  "patch_warning",
+  "threads_entry",
+  "threads_home",
+  "threads_mark_folder",
+  "threads_mark_here",
+  "threads_mark_home",
+  "threads_mark_locked",
+  "threads_mark_wakes",
+  "tool_activity_heatmap",
+  "tool_activity_heatmap_days",
+  "tool_apply_patch",
+  "tool_apply_patch_patch",
+  "tool_chat_logs",
+  "tool_chat_logs_action",
+  "tool_chat_logs_after",
+  "tool_chat_logs_all_time",
+  "tool_chat_logs_around",
+  "tool_chat_logs_before",
+  "tool_chat_logs_end",
+  "tool_chat_logs_limit",
+  "tool_chat_logs_match",
+  "tool_chat_logs_offset",
+  "tool_chat_logs_overview",
+  "tool_chat_logs_query",
+  "tool_chat_logs_sort",
+  "tool_chat_logs_speaker",
+  "tool_chat_logs_start",
+  "tool_chat_logs_thread",
+  "tool_edit",
+  "tool_edit_file_path",
+  "tool_edit_new_string",
+  "tool_edit_old_string",
+  "tool_edit_replace_all",
+  "tool_guide",
+  "tool_guide_topic",
+  "tool_list_triggers",
+  "tool_model_history",
+  "tool_model_history_end_time",
+  "tool_model_history_start_time",
+  "tool_send_message",
+  "tool_send_message_push",
+  "tool_send_message_text",
+  "tool_send_message_thread",
+  "tool_threads",
+  "tool_threads_action",
+  "tool_threads_folder",
+  "tool_threads_label",
+  "tool_threads_name",
+  "tool_threads_opening",
+  "tool_threads_pins",
+  "tool_threads_purpose",
+  "tool_threads_sealed_until",
+  "tool_wake_in_thread",
+  "tool_wake_in_thread_call_off",
+  "tool_wake_in_thread_limit",
+  "tool_wake_in_thread_overwrite",
+  "tool_wake_in_thread_reason",
+  "tool_wake_in_thread_thread",
+  "tool_wake_in_thread_when",
+];
 
 export function shippedText(name: string): string {
   const spec = TEXT_SPECS.get(name);

@@ -579,17 +579,17 @@ async function pending(link: ReturnType<typeof rig>, name: "run_tool" | "compact
 }
 
 describe("live replies", () => {
-  test("gather text and reasoning by request, sub-agent and task, in rounds that start over after a tool call", async () => {
+  test("gather text and reasoning by request, in rounds that start over after a tool call", async () => {
     const link = await opened();
-    for (const frame of [chunk("r_1", "Hel"), chunk("r_1", "lo"), chunk("r_1", "hmm", "thinking"), called("r_1", "t_1"), chunk("r_1", " again"), chunk("r_1", "sub", "text", { subagent: "memory", task_id: "k" })]) link.frame(frame);
-    const [main, sub] = link.state().streams;
+    for (const frame of [chunk("r_1", "Hel"), chunk("r_1", "lo"), chunk("r_1", "hmm", "thinking"), called("r_1", "t_1"), chunk("r_1", " again"), chunk("r_2", "other")]) link.frame(frame);
+    const [main, other] = link.state().streams;
     expect(main).toEqual({
-      key: JSON.stringify(["r_1", null, null]), rid: "r_1", subagent: null, text: "Hello again", reasoning: "hmm", tools: ["t_1"], round: { reasoning: "", text: " again", tools: [] },
+      key: JSON.stringify("r_1"), rid: "r_1", text: "Hello again", reasoning: "hmm", tools: ["t_1"], round: { reasoning: "", text: " again", tools: [] },
       final: false, msgId: null, after: "m_2", metadata: null, previewLimited: false, blocks: [{ type: "tool_use", id: "t_1", name: "read", input: { path: "t_1" } }],
     });
-    expect(sub).toMatchObject({ key: JSON.stringify(["r_1", "memory", "k"]), rid: "r_1", subagent: "memory", text: "sub" });
+    expect(other).toMatchObject({ key: JSON.stringify("r_2"), rid: "r_2", text: "other" });
     link.frame(chunk(null, "no request"));
-    expect(link.state().streams.at(-1)).toMatchObject({ key: JSON.stringify([null, null, null]), rid: null });
+    expect(link.state().streams.at(-1)).toMatchObject({ key: "null", rid: null });
     link.frame(chunk("r_1", "more thought", "thinking"));
     expect(link.state().streams.at(-1)?.round).toEqual({ reasoning: "more thought", text: " again", tools: [] });
   });
@@ -621,7 +621,6 @@ describe("live replies", () => {
     expect(link.state().streams.at(-1)).toMatchObject({ text: "final text", final: true, msgId: "m_9", metadata: total, blocks: [{ type: "text", text: "x" }] });
     expect(link.state().metadata).toEqual({ m_9: total });
     link.frame(ended("r_2", "no id", { msg_id: null }));
-    link.frame(ended("r_3", "sub", { msg_id: "m_sub", subagent: "memory" }));
     expect(Object.keys(link.state().metadata)).toEqual(["m_9"]);
     link.frame({ type: "stream_start", rid: "r_1", regen: false });
     expect(link.state().streams.find((stream) => stream.rid === "r_1")?.final).toBe(false);
@@ -698,15 +697,13 @@ describe("live replies", () => {
     expect(queued).toHaveLength(1);
   });
 
-  test("a tool run started by hand keeps its reply out of the conversation unless a sub-agent speaks, and ends it when done", async () => {
+  test("a tool run started by hand keeps its reply out of the conversation, and ends it when done", async () => {
     const link = await opened({ run_tool: null });
     const rid = await pending(link, "run_tool");
     link.frame(chunk(rid, "tool talk"));
     expect(link.state().streams).toHaveLength(0);
-    link.frame(chunk(rid, "agent talk", "text", { subagent: "memory" }));
-    expect(link.state().streams.map((stream) => stream.subagent)).toEqual(["memory"]);
     link.frame(answered(rid, "t_1", { images: [{ path: "/shot.png", data: "S" }] }));
-    expect(link.state().media).toEqual([{ path: "/shot.png", data: "S", manual: true, rid, subagent: null, task_id: null, toolId: "t_1", previewData: "S" }]);
+    expect(link.state().media).toEqual([{ path: "/shot.png", data: "S", manual: true, rid, toolId: "t_1", previewData: "S" }]);
     link.frame({ type: "send_image", rid, path: "/sent.png", data: "P" });
     expect(link.state().media.at(-1)).toMatchObject({ path: "/sent.png", manual: true });
     link.frame({ type: "request_finished", rid, outcome: "completed" });
@@ -715,16 +712,16 @@ describe("live replies", () => {
 
   test("pictures from tool results join the live pictures, keeping what the same call had", async () => {
     const link = await opened();
-    link.frame(answered("r_1", "t_1", { subagent: "memory", task_id: "k", images: [{ path: "/a.png", data: "A" }] }));
-    expect(link.state().media).toEqual([{ path: "/a.png", data: "A", rid: "r_1", subagent: "memory", task_id: "k", toolId: "t_1", previewData: "A" }]);
+    link.frame(answered("r_1", "t_1", { images: [{ path: "/a.png", data: "A" }] }));
+    expect(link.state().media).toEqual([{ path: "/a.png", data: "A", rid: "r_1", toolId: "t_1", previewData: "A" }]);
     link.frame({ type: "new_message", revision: 2, character: "ada", thread: "main", msg_id: "m_3", role: "user", content: "", images: [], content_blocks: [{ type: "tool_result", tool_use_id: "t_1", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "A" } }] }], timestamp: "2026-11-10T01:00:00Z" });
     expect(link.state().media[0]?.messageId).toBe("m_3");
-    link.frame(answered("r_1", "t_1", { subagent: "memory", task_id: "k", images: [{ path: "/a.png" }] }));
-    expect(link.state().media).toEqual([{ path: "/a.png", data: "A", rid: "r_1", subagent: "memory", task_id: "k", toolId: "t_1", previewData: undefined, messageId: "m_3" }]);
-    link.frame(answered("r_1", "t_2", { subagent: "memory", task_id: "k", images: [{ path: "/a.png" }] }));
+    link.frame(answered("r_1", "t_1", { images: [{ path: "/a.png" }] }));
+    expect(link.state().media).toEqual([{ path: "/a.png", data: "A", rid: "r_1", toolId: "t_1", previewData: undefined, messageId: "m_3" }]);
+    link.frame(answered("r_1", "t_2", { images: [{ path: "/a.png" }] }));
     expect(link.state().media[0]?.messageId, "another call's picture is not that message's").toBeUndefined();
     link.frame(answered("r_2", "t_3", { images: [{ path: "/a.png" }] }));
-    expect(link.state().media).toEqual([{ path: "/a.png", data: null, rid: "r_2", subagent: null, task_id: null, toolId: "t_3", previewData: undefined }]);
+    expect(link.state().media).toEqual([{ path: "/a.png", data: null, rid: "r_2", toolId: "t_3", previewData: undefined }]);
     link.frame(answered(null, "t_4", { images: [{ path: "/b.png", data: "B" }] }));
     link.frame(answered(null, "t_4", { images: [{ path: "/b.png" }] }));
     expect(link.state().media.at(-1)).toMatchObject({ path: "/b.png", data: "B", rid: null });

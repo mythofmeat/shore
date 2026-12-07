@@ -9,7 +9,6 @@ import { seedDiagnosticFixture } from "../support/diagnostic_fixture.ts";
 import { restoreTestEnv, setTestEnv } from "../support/env.ts";
 import { cacheFixture, seedArchivedSegment } from "../support/memory_fixture.ts";
 import { answerPricingCatalogsWithNoModels } from "../support/pricing_catalogs.ts";
-import { toolFixture } from "../support/tool_fixture.ts";
 import { seedUsageFixture, USAGE_FIXTURE_CONFIG } from "../support/usage_fixture.ts";
 import { sizedImage } from "../support/sized_image.ts";
 import { SQUARE_WEBM_16X16_ONE_SECOND, STRIP_WEBM_64X16_ONE_SECOND } from "../support/tiny_videos.ts";
@@ -42,13 +41,6 @@ args = ["run", ${JSON.stringify(join(import.meta.dir, "../support/mcp_tool_fixtu
 max_output_tokens = 4096
 [chat."openrouter:vendor-fixture"]
 max_output_tokens = 4096
-[subagents]
-enabled = ["worker"]
-[subagents.worker]
-description = "Local browser test worker"
-prompt = "You are a test worker."
-model = "anthropic:fast-fixture"
-tools = ["bash"]
 [providers.anthropic]
 api_key_env = "SHORE_BROWSER_KEY"
 discover = false
@@ -79,7 +71,6 @@ let generation = 0;
 const answered = new Set<string>();
 const provider: SidecarProvider = {
   async *stream(request, signal) {
-    if (request.context?.call_type === "subagent") { yield* toolFixture(request, signal); return; }
     generation += 1;
     const question = request.messages.findLast((message) => message.role === "user")?.content.filter((block) => block.type === "text").map((block) => block.text).join(" ") ?? "";
     if (question.includes("fail this reply")) throw Object.assign(new Error("Fixture reply failure"), { status: 400 });
@@ -182,11 +173,6 @@ const provider: SidecarProvider = {
       const text = "Found it with the chat log fixture.";
       yield { type: "text", text };
       yield { type: "done", content: text, finish_reason: "end_turn", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
-      return;
-    }
-    if (question.includes("run worker display fixture")) {
-      yield { type: "tool_use", id: "display-worker", name: "ask_worker", input: { query: "Inspect the tool fixture" } };
-      yield { type: "done", content: "", finish_reason: "tool_use", usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
       return;
     }
     if (question.includes("hold regenerations") && answered.has(question)) {

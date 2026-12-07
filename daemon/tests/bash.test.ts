@@ -249,8 +249,8 @@ describe("bash on Shore's tool surface", () => {
   });
 });
 
-describe("a file tool that changes a workspace file the prompt lists", () => {
-  test("edit and apply_patch queue the prompt reload and say so, for a listed file under any name and for no other", async () => {
+describe("a command that changes a workspace file the prompt lists", () => {
+  test("queues the prompt reload and says so, for a listed file under any name and for no other", async () => {
     const { ctx } = await world();
     ctx.workspace = new CharacterWorkspace(ctx.workspaceDir, undefined, ["notes/MAP.md"]);
     await mkdir(join(ctx.workspaceDir, "notes"), { recursive: true });
@@ -259,29 +259,11 @@ describe("a file tool that changes a workspace file the prompt lists", () => {
     const queued: string[] = [];
     ctx.deferEdit = (path) => { queued.push(path); };
 
-    expect(await dispatchTool("edit", { file_path: "notes/MAP.md", old_string: "old", new_string: "new" }, ctx))
-      .toBe(`${join(ctx.workspaceDir, "notes", "MAP.md")}: replaced 1 exact occurrence\nPrompt reload queued: notes/MAP.md.`);
-    expect(await dispatchTool("edit", { file_path: "MEMORY.md", old_string: "old", new_string: "new" }, ctx))
-      .toBe(`${join(ctx.workspaceDir, "MEMORY.md")}: replaced 1 exact occurrence`);
-    expect(await dispatchTool("apply_patch", { patch: "*** Begin Patch\n*** Update File: notes/MAP.md\n@@\n-new map\n+newer map\n*** End Patch" }, ctx))
-      .toMatchObject({ exit_code: 0, prompt_files_changed: ["notes/MAP.md"] });
-    expect(await dispatchTool("apply_patch", { patch: "*** Begin Patch\n*** Update File: MEMORY.md\n@@\n-new memory\n+newer memory\n*** End Patch" }, ctx))
-      .not.toHaveProperty("prompt_files_changed");
-    expect(queued).toEqual(["notes/MAP.md", "notes/MAP.md"]);
-  });
-
-  test("a patch that fails part way still queues and reports the listed file it changed first", async () => {
-    const { ctx } = await world();
-    ctx.workspace = new CharacterWorkspace(ctx.workspaceDir, undefined, ["MAP.md"]);
-    await mkdir(ctx.workspaceDir, { recursive: true });
-    await writeFile(join(ctx.workspaceDir, "MAP.md"), "old\n");
-    const queued: string[] = [];
-    ctx.deferEdit = (path) => { queued.push(path); };
-
-    const patched = await dispatchTool("apply_patch", { patch: "*** Begin Patch\n*** Update File: MAP.md\n@@\n-old\n+new\n*** Update File: absent.md\n@@\n-x\n+y\n*** End Patch" }, ctx);
-    expect(patched).toMatchObject({ prompt_files_changed: ["MAP.md"] });
-    expect(patched).not.toMatchObject({ exit_code: 0 });
-    expect(queued).toEqual(["MAP.md"]);
+    expect(await dispatchTool("bash", { command: "sed -i s/old/new/ notes/MAP.md" }, ctx)).toMatchObject({ exit_code: 0, prompt_files_changed: ["notes/MAP.md"] });
+    expect(await dispatchTool("bash", { command: "sed -i s/old/new/ MEMORY.md" }, ctx)).toMatchObject({ exit_code: 0, prompt_files_changed: [] });
+    expect(await dispatchTool("bash", { command: "cd notes && printf 'newer map\\n' > ./MAP.md" }, ctx)).toMatchObject({ exit_code: 0, prompt_files_changed: ["notes/MAP.md"] });
+    expect(await dispatchTool("bash", { command: "printf 'still newer\\n' > notes/MAP.md; exit 3" }, ctx)).toMatchObject({ exit_code: 3, prompt_files_changed: ["notes/MAP.md"] });
+    expect(queued).toEqual(["notes/MAP.md", "notes/MAP.md", "notes/MAP.md"]);
   });
 });
 

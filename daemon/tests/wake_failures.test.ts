@@ -1,5 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { chatLogRows } from "./support/chat_logs.ts";
+import { printed, shellCall } from "./support/self.ts";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -116,7 +118,7 @@ test("a wake's message with a picture Shore can't find is refused as it is sent,
     expect(script.wakes).toHaveLength(2);
     const refused = (await thread("wakes")).flatMap((message) => message.content_blocks).flatMap((block) => block.type === "tool_result" && block.is_error === true && typeof block.content === "string" ? [block.content] : []);
     expect(refused).toHaveLength(1);
-    expect(refused[0]).toStartWith("io: not sent: these pictures in it could not be sent:\n- ![[missing.png]]: ");
+    expect(printed(refused[0])).toStartWith("io: not sent: these pictures in it could not be sent:\n- ![[missing.png]]: ");
     expect(refused[0]).toEndWith("\nSend it again with the names fixed.");
     expect((await thread("main")).filter((message) => message.role === "assistant" && message.origin === "autonomous")).toEqual([]);
     expect(runtime.autonomy.log("ada", 100).map((event) => [event.kind, event.detail]).at(-1)).toEqual(["message_skipped", "Wake completed — no message sent"]);
@@ -188,7 +190,7 @@ test("a wake whose thread the user edits while it runs writes nothing more there
 });
 
 test("the wakes thread is for reading: nothing is sent or regenerated there, it is never home or compacted, no wake runs there, the character's list says what it is, and the next wake makes it again once it is archived", async () => {
-  await withCharacter(async ({ runtime, script, say, regenerate, wakeNow, thread, command }) => {
+  await withCharacter(async ({ runtime, script, data, say, regenerate, wakeNow, thread, command }) => {
     await say("hello");
     script.sends = undefined; script.closing = "Done.";
     at(10);
@@ -209,13 +211,11 @@ test("the wakes thread is for reading: nothing is sent or regenerated there, it 
     expect(await command("compact", {}, "wakes")).toMatchObject({ type: "error", code: "invalid_request" });
     expect(runtime.registry.homeThread("ada")).toBe("main");
 
-    script.replyTool = { name: "wake_in_thread", input: { thread: "wakes", reason: "Look back." } };
+    script.replyTool = shellCall("wake_in_thread", { thread: "wakes", reason: "Look back." });
     at(11);
     await say("go on");
     expect(lastToolResult(await thread("main"))).toEqual({ text: 'io: "wakes" is where Shore keeps the working from your wakes, so no wake runs there', failed: true });
-    script.replyTool = { name: "threads", input: { action: "list" } };
-    await say("which threads do you have?");
-    expect(String(lastToolResult(await thread("main"))?.text)).toContain('\n\nwakes "Wakes" (where Shore keeps the working from your wakes) · compaction off\n');
+    expect(await chatLogRows(data, "ada", "SELECT id, label, kind FROM threads")).toEqual([{ id: "main", label: null, kind: "home" }, { id: "wakes", label: "Wakes", kind: "wakes" }]);
 
     script.wakes.length = 0;
     runtime.autonomy.wakeFor("ada", { name: "look", reason: "r", at: T0 + 30 * MINUTE, thread: "wakes" });
@@ -231,7 +231,7 @@ test("the wakes thread is for reading: nothing is sent or regenerated there, it 
     await wakeNow();
     expect(runtime.registry.listThreads("ada").map((record) => [record.id, record.archived !== undefined])).toEqual([["main", false], ["wakes", true], ["wakes-2", false]]);
     expect((await thread("wakes-2")).filter(isWakeOpener).map((message) => message.content.split("\n")[0])).toEqual(['[wake in "main"]']);
-  }, handOff("threads"));
+  }, handOff());
 });
 
 test("a character's own thread called wakes is left alone, and Shore keeps the working in one named after it", async () => {

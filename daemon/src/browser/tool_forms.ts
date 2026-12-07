@@ -2,7 +2,7 @@ import type { ToolAccessResult } from "../protocol/operations.ts";
 import { controlFor, type Control } from "./forms.ts";
 
 export function toolNames(access: ToolAccessResult): string[] {
-  return [...new Set([...access.tools.map((tool) => tool.tool), ...access.subagents.map((agent) => `ask_${agent.name}`), ...access.mcp])].sort();
+  return [...new Set([...access.tools.map((tool) => tool.tool), ...access.mcp])].sort();
 }
 
 export function toolControl(schema: unknown): Extract<Control, { kind: "object" }> {

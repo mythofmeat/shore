@@ -1,5 +1,6 @@
 import {
   appConfigShape,
+  noLongerRead,
   type ConfigTypeInfo,
   type ConfigValueSource,
   typeWords,
@@ -146,7 +147,7 @@ export function configSchema(live: LiveInstances): SchemaEntry[] {
     for (const field of [...MODEL_FIELDS, "sdk"]) add(["chat", identity, field], modelInfo(field));
   }
   const parents = new Set(out.flatMap((row) => parseConfigPath(row.key).slice(0, -1).map((_, at, path) => formatConfigPath(path.slice(0, at + 1)))));
-  for (const key of parents) if (!out.some((row) => row.key === key)) out.push(entry(key, { kind: "table", ...(key === "tools" ? { keySource: "tools" } : key === "subagents" ? { keySource: "subagents" } : {}) }));
+  for (const key of parents) if (!out.some((row) => row.key === key)) out.push(entry(key, { kind: "table", ...(key === "tools" ? { keySource: "tools" } : {}) }));
   return out.sort((a, b) => compareByCodePoint(a.key, b.key));
 }
 
@@ -205,7 +206,7 @@ function describeImageOption(path: readonly string[]): string | undefined {
 }
 
 const USER_DESCRIPTIONS: Record<string, string> = {
-  tools: "Unix user the character's tools run as: a name, uid or uid:gid. bash, apply_patch, read, edit and the daemon's work in the workspace then have that user's permissions, not the daemon's. The daemon needs CAP_SETUID, CAP_SETGID and CAP_KILL. When the daemon starts, it runs ~/.init.sh from that user's home as that user, if the script exists, with its output in ~/.init.log, and leaves whatever it starts running. Unset runs them as the daemon's user.",
+  tools: "Unix user the character's tools run as: a name, uid or uid:gid. bash, read and the daemon's work in the workspace then have that user's permissions, not the daemon's. The daemon needs CAP_SETUID, CAP_SETGID and CAP_KILL. When the daemon starts, it runs ~/.init.sh from that user's home as that user, if the script exists, with its output in ~/.init.log, and leaves whatever it starts running. Unset runs them as the daemon's user.",
   mcp: "Unix user this stdio server runs as: a name, uid or uid:gid. Unset runs it as the daemon's user. The daemon needs CAP_SETUID and CAP_SETGID.",
 };
 
@@ -285,15 +286,9 @@ const INSTANCE_DESCRIPTIONS: Record<string, Record<string, string>> = {
     url: "Address of this server, for a server spoken to over HTTP.",
     headers: "An HTTP header sent with every request to this server.",
   },
-  subagents: {
-    description: "What the subagent is for. It is the description of the character's ask tool for it, so the character reads it to decide when to ask. A template ({{char}}, {{user}}).",
-    prompt: "The subagent's system prompt. A template ({{char}}, {{user}}), with prompt macros expanded.",
-    tools: "Tools the subagent can use, by name.",
-    timeout: "Longest one ask of the subagent may take. A timeout set for its ask tool under [tools] wins. Defaults to 1h.",
-  },
   tools: {
     max_result_chars: "Overrides tools.max_result_chars for this tool.",
-    timeout: "Overrides tools.timeout for this tool. For a subagent's ask tool it overrides the subagent's own timeout too.",
+    timeout: "Overrides tools.timeout for this tool.",
   },
 };
 
@@ -378,6 +373,7 @@ const RETIRED_KEYS = new Map([
 export function validateConfigSource(input: Record<string, unknown>, source: string): void {
   const entries = configSchema({ instancesAt: () => [] });
   const visit = (value: unknown, path: (string | number)[]): void => {
+    if (noLongerRead(path)) return;
     const shown = configPathText(path);
     const info = findSchemaEntry(entries, formatConfigPath(path.map(String)));
     if (info === undefined) {

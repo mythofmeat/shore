@@ -13,7 +13,7 @@ let revision = Date.now();
 
 afterEach(async () => {
   await acting(async () => {
-    for (const stream of app.state().workspace.getSnapshot().streams) if (!stream.final) app.socket().receive({ type: "stream_end", metadata: META, rid: stream.rid, ...(stream.subagent === null ? {} : { subagent: stream.subagent }), content: "", is_final: true });
+    for (const stream of app.state().workspace.getSnapshot().streams) if (!stream.final) app.socket().receive({ type: "stream_end", metadata: META, rid: stream.rid, content: "", is_final: true });
     for (const request of app.socket().sent) if (typeof request["rid"] === "string") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
     await Bun.sleep(5);
   });
@@ -381,9 +381,8 @@ test("a picture whose bytes can't be read says so, and one too big is refused by
   expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Couldn’t read the image", "error"], ["Choose images no larger than 5 MiB", "error"], ["Couldn’t read the image", "error"]], 2]);
 });
 
-test("while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a helper's or a finished stream doesn't count", async () => {
+test("while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a finished stream doesn't count", async () => {
   const view = await composer();
-  await frame({ type: "stream_start", rid: "r_helper", regen: false, subagent: "helper" });
   expect([view.send() !== null, view.stop()]).toEqual([true, null]);
   await frame({ type: "stream_start", rid: "r_live", regen: false });
   await frame({ type: "stream_chunk", rid: "r_live", text: "Hel", content_type: "text" });

@@ -13,7 +13,7 @@ api_key_env = "ANTHROPIC_API_KEY"
 model = "anthropic:claude-opus-4-8"
 
 [tools]
-enabled = ["bash", "read", "edit", "apply_patch", "chat_logs", "threads", "send_message", "guide"]
+enabled = ["bash", "read"]
 
 # The system prompt, in this order. A part is a file in this directory (file),
 # a file in the character's workspace (workspace), or a part Shore writes (shore).

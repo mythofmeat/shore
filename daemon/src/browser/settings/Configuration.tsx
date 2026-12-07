@@ -108,15 +108,14 @@ export function ConfigurationPage({ state }: { state: ChromeSnapshot }) {
         </details>)}
       </Loading>
     </SettingsSection>
-    <SettingsSection title="Tool access" description="Which tools the character and its subagents can use.">
+    <SettingsSection title="Tool access" description="Which tools the character can use.">
       <Loading error={tools.error} ready={tools.data !== undefined}>
         {tools.data === undefined ? null : <>
           <div className="table-wrap"><table className="data-table">
-            <thead><tr><th>Tool</th><th>Character</th><th>Subagents</th></tr></thead>
-            <tbody>{tools.data.tools.map((tool) => <tr key={tool.tool}><td className="mono">{tool.tool}</td><td>{tool.main ? "Yes" : "No"}</td><td>{tool.subagents.join(", ") || "—"}</td></tr>)}</tbody>
+            <thead><tr><th>Tool</th><th>Character</th></tr></thead>
+            <tbody>{tools.data.tools.map((tool) => <tr key={tool.tool}><td className="mono">{tool.tool}</td><td>{tool.main ? "Yes" : "No"}</td></tr>)}</tbody>
           </table></div>
           {tools.data.mcp.length === 0 ? null : <p className="setting-description">MCP tools: <span className="mono">{tools.data.mcp.join(", ")}</span></p>}
-          {tools.data.subagents.map((agent) => <p key={agent.name} className="setting-description">Subagent <strong>{agent.name}</strong>{agent.enabled ? "" : " (disabled)"}: {agent.tools.join(", ") || "no tools"}{agent.model === null ? "" : ` · ${agent.model}`}</p>)}
           {tools.data.warnings.map((warning, index) => <p key={index} className="form-error">{warning}</p>)}
         </>}
       </Loading>

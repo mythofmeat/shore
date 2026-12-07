@@ -65,7 +65,6 @@ export class StreamAccumulator {
         this.#model = event.model;
         sink({
           type: "stream_start",
-          subagent: null,
           rid: rid ?? null,
           regen: regen !== false,
           ...(regen === false || regen.replaces.length === 0 ? {} : { replaces: [...regen.replaces] }),
@@ -82,7 +81,6 @@ export class StreamAccumulator {
         this.#textBuf += event.text;
         sink({
           type: "stream_chunk",
-          subagent: null,
           rid: rid ?? null,
           text: event.text,
           content_type: "text",
@@ -95,7 +93,6 @@ export class StreamAccumulator {
         this.#thinkingBuf += event.text;
         sink({
           type: "stream_chunk",
-          subagent: null,
           rid: rid ?? null,
           text: event.text,
           content_type: "thinking",
@@ -220,7 +217,6 @@ export function emitStreamEnd(
 ): void {
   const frame: ServerMessage = {
     type: "stream_end",
-    subagent: null,
     rid: options.rid ?? null,
     msg_id: options.msgId ?? null,
     content: result.content,

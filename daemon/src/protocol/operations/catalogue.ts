@@ -25,7 +25,7 @@ export type OperationEffect = Static<typeof OperationEffect>;
 export const OperationConfirmation = Enum(["none", "archive", "delete", "execute"]);
 export type OperationConfirmation = Static<typeof OperationConfirmation>;
 
-export const OperationChoices = Enum(["characters", "threads", "models", "providers", "config_keys", "subagents", "model_settings", "tools"]);
+export const OperationChoices = Enum(["characters", "threads", "models", "providers", "config_keys", "model_settings", "tools"]);
 export type OperationChoices = Static<typeof OperationChoices>;
 
 export const OperationField = Type.Object({
@@ -78,7 +78,7 @@ export type OperationCatalogue = Static<typeof OperationCatalogue>;
 export const ConfigKind = Enum(["boolean", "string", "integer", "float", "duration", "enum", "list", "map", "table", "unknown"]);
 export type ConfigKind = Static<typeof ConfigKind>;
 
-export const ConfigSource = Enum(["chat_models", "tools", "subagents", "characters", "providers"]);
+export const ConfigSource = Enum(["chat_models", "tools", "characters", "providers"]);
 export type ConfigSource = Static<typeof ConfigSource>;
 
 export const ConfigWidth = Enum(["usize", "u32", "u64"]);

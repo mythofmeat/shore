@@ -16,10 +16,7 @@ import { resolveDisplayName } from "../config/app.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import type { ToolContext } from "../tools/dispatch.ts";
 import { guideValues, readGuide } from "../tools/guide.ts";
-import { ALL_TOOLS, toolEnabled } from "../tools/registry.ts";
-import type { ActivityStatsLookup } from "../tools/activity.ts";
 import type { McpRegistry } from "../tools/mcp_registry.ts";
-import type { Message } from "../engine/types.ts";
 import type { NewSealedThread } from "../engine/sealed.ts";
 import type { StartedSealedThread } from "../tools/start_sealed_thread.ts";
 import type { StartThreadRequest } from "../tools/start_thread.ts";
@@ -30,7 +27,6 @@ import { Texts } from "../texts/texts.ts";
 
 export interface ToolConversation {
   thread: string;
-  conversation: readonly Message[];
   recordWorkspaceWrite?: ToolContext["recordWorkspaceWrite"];
   sendMessage?: ToolContext["sendMessage"];
 }
@@ -41,10 +37,8 @@ export interface ToolContextDeps extends Partial<ToolConversation> {
   signal?: AbortSignal;
   mcpRegistry?: Pick<McpRegistry, "call">;
   mcpToolDefs?: McpRegistry["toolDefsFiltered"];
-  runSubagent?: (parent: ToolContext) => NonNullable<ToolContext["runSubagent"]>;
   deferEdit?: (path: string) => Promise<void> | void;
-  modelHistoryQuery?: ToolContext["modelHistoryQuery"];
-  activityStats?: (character: string, days: number) => ReturnType<ActivityStatsLookup>;
+  historyUpToDate?: (character: string) => Promise<void>;
   triggersView?: (character: string) => Promise<TriggersView>;
   push?: (character: string, message: string) => Promise<PushOutcome>;
   wakeInThread?: (character: string, from: string, request: WakeInThreadRequest) => WakeHandOff;
@@ -65,21 +59,18 @@ export async function buildToolContext(
   const workspace = characterWorkspace(config, charName);
 
   const mcp = deps.mcpRegistry;
-  const activityStats = deps.activityStats;
   const triggersView = deps.triggersView;
   const wakeInThread = deps.wakeInThread;
   const callOffWake = deps.callOffWake;
   const startThread = deps.startThread;
   const sealThread = deps.sealThread;
   const editThread = deps.editThread;
-  const subagentsConfigured = config.app.subagents.agents.size > 0;
   const userName = resolveDisplayName(config.app.chat);
 
   const texts = Texts.of(config);
   const ctx: ToolContext = {
     texts,
     thread: deps.thread ?? MAIN_THREAD,
-    conversation: deps.conversation ?? [],
     ...(deps.fresh === undefined ? {} : { fresh: deps.fresh }),
     ...(deps.dryRun === undefined ? {} : { dryRun: deps.dryRun }),
     ...(deps.signal === undefined ? {} : { signal: deps.signal }),
@@ -94,9 +85,8 @@ export async function buildToolContext(
     configDir,
     historyIndexPath: historyIndexPath(config.dirs.cache, charName),
     userName,
-    guide: (input) => readGuide(texts, input, guideValues(config, userName), ALL_TOOLS.map((tool) => ({ name: tool.name, enabled: toolEnabled(config.app.tools, tool.name) }))),
-    ...(deps.modelHistoryQuery === undefined ? {} : { modelHistoryQuery: deps.modelHistoryQuery }),
-    ...(activityStats === undefined ? {} : { activityStats: (days: number) => activityStats(charName, days) }),
+    guide: (input) => readGuide(texts, input, guideValues(config, userName)),
+    ...(deps.historyUpToDate === undefined ? {} : { historyUpToDate: async () => { await deps.historyUpToDate?.(charName); } }),
     ...(triggersView === undefined ? {} : { triggers: () => triggersView(charName) }),
     ...(deps.sendMessage === undefined ? {} : { sendMessage: deps.sendMessage }),
     ...(wakeInThread === undefined ? {} : { wakeInThread: (request: WakeInThreadRequest) => wakeInThread(charName, deps.thread ?? MAIN_THREAD, request) }),
@@ -117,9 +107,6 @@ export async function buildToolContext(
         }),
   };
 
-  if (subagentsConfigured && deps.runSubagent !== undefined) {
-    ctx.runSubagent = deps.runSubagent(ctx);
-  }
   return ctx;
 }
 

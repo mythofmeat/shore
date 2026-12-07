@@ -12,8 +12,9 @@ import type { AnthropicRequestRecord } from "../src/testing/mock_anthropic.ts";
 import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
 import { required } from "../src/util/required.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
-import { toolResultText, type WireMessage } from "../src/llm/types.ts";
+import { toolResultText, type SidecarRequest, type WireMessage } from "../src/llm/types.ts";
 import { toolPhase } from "../src/tools/execute.ts";
+import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { noisePng } from "./support/test_images.ts";
 import { Texts } from "../src/texts/texts.ts";
 
@@ -126,7 +127,7 @@ test("the model sees only what Shore sent, plus the SDK identity line subscripti
   }
 }, 90_000);
 
-test("a long tool result reaches the model as Shore made it, whole or cut once, and a long tool description arrives whole", async () => {
+test("a long result from a tool Shore runs reaches the model as Shore made it, whole or cut once, and a long tool description arrives whole", async () => {
   const dir = await mkdtemp(join(tmpdir(), "shore-agent-results-"));
   const workspace = join(dir, "heidi");
   await mkdir(workspace);
@@ -149,7 +150,7 @@ test("a long tool result reaches the model as Shore made it, whole or cut once, 
     },
     providers: { claude_agent: provider }, retry: { maxRetries: 0, backoffBaseMs: 0 },
   };
-  const phase = toolPhase({
+  const { native: _claudeCodeRunsIt, ...phase } = toolPhase({
     ctx: {
       texts: new Texts(), userName: "eve",
       workspaceDir: workspace, characterName: "heidi", characterDataDir: dir,
@@ -187,6 +188,89 @@ test("a long tool result reaches the model as Shore made it, whole or cut once, 
     expect(longer).toContain("the first 144,000 characters are above this note and the last 96,000 are below it");
     expect(longer.endsWith("x".repeat(96_000))).toBe(true);
     expect(JSON.stringify(sent.body)).not.toContain("persisted-output");
+  } finally {
+    await mock.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 90_000);
+
+test("the character's bash and read are Claude Code's own, run in the workspace with the turn's shore command, recorded as the model saw them, and a prompt file a command changes is reloaded with a note the model sees", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "shore-agent-native-"));
+  const workspace = join(dir, "heidi");
+  await mkdir(workspace);
+  await writeFile(join(workspace, "notes.txt"), "line one\nline two\n");
+  await writeFile(join(workspace, "soul.md"), "You are Heidi.\n");
+  const mock = await startMockAnthropic({ script: [
+    { toolUses: [
+      { id: "toolu_look", name: "Bash", input: { command: "pwd; echo \"logs=$SHORE_CHAT_LOGS turn=${SHORE_TURN:+set}\"; command -v shore" } },
+      { id: "toolu_read", name: "Read", input: { file_path: join(workspace, "notes.txt") } },
+    ] },
+    { toolUses: [{ id: "toolu_soul", name: "Bash", input: { command: "echo Be kind. >> soul.md; exit 3" } }] },
+    { text: "Done." },
+  ] });
+  const provider = new ClaudeAgentProvider({
+    bookPath: () => join(dir, "sessions.json"),
+    runQuery: params => query({ ...params, options: { ...params.options, env: {
+      ...params.options.env, HOME: dir, CLAUDE_CONFIG_DIR: dir,
+      CLAUDE_SECURESTORAGE_CONFIG_DIR: dir, CLAUDE_CODE_OAUTH_TOKEN: "test-oauth-token",
+    } } }),
+  });
+  const deps = {
+    config: {
+      app: defaultAppConfig(), models: emptyCatalog(), providers: ProviderRegistry.empty(), rawTable: undefined,
+      dirs: { config: dir, data: dir, cache: dir, runtime: dir },
+    },
+    providers: { claude_agent: provider }, retry: { maxRetries: 0, backoffBaseMs: 0 },
+  };
+  const frames: { type: string; tool_name?: string; output?: string; is_error?: boolean }[] = [];
+  const recorded: ContentBlock[][] = [];
+  const phase = toolPhase({
+    ctx: {
+      texts: new Texts(), userName: "eve",
+      workspaceDir: workspace, characterName: "heidi", characterDataDir: dir,
+      conversationDir: dir, historyDbPath: join(dir, "history.db"), configDir: dir, cacheDir: dir,
+      historyIndexPath: join(dir, "chat_logs.db"), workspace: new CharacterWorkspace(workspace, undefined, ["soul.md"]),
+    },
+    sendDirect: (frame) => { frames.push(frame); }, limits: { max_result_chars: 0, timeout_ms: 20_000 },
+    now: () => new Date().toISOString(), newMessageId: () => "unused",
+    onRecordTurn: (message) => { recorded.push(message.content_blocks ?? []); },
+  });
+  let rounds = 0;
+  const noting = { ...phase, beforeTurn: (request: SidecarRequest) => {
+    rounds += 1;
+    if (rounds === 3) request.messages.at(-1)?.content.push({ type: "text", text: "Two minutes left." });
+  } };
+  try {
+    await runGeneration({
+      sdk: "claude_agent", api_key: "", base_url: mock.url, model: "opus",
+      system: [{ label: "soul", text: SOUL }],
+      tools: [
+        { name: "bash", description: "Run a command", input_schema: { type: "object" }, shell: { timeout_ms: 20_000 } },
+        { name: "read", description: "Read a file", input_schema: { type: "object" } },
+      ],
+      context: { character: "heidi", workspace_dir: workspace, thinking_enabled: false, call_type: "message" },
+      max_tokens: 1024, reasoning_replay: "all",
+      messages: [{ role: "user", content: [{ type: "text", text: "Look around." }] }],
+    }, { providerKey: "claude-code" }, deps, { signal: AbortSignal.timeout(60_000), sink: () => {}, tools: noting });
+
+    expect((required(mock.requests[0]).body.tools as { name: string }[]).map(tool => tool.name).filter(name => name !== "DeferredToolPlaceholder")).toEqual(["Bash", "Read"]);
+    const look = `${workspace}\nlogs=${join(dir, "chat_logs.db")} turn=set\n${join(dir, "bin", "shore")}`;
+    const numbered = "1\tline one\n2\tline two\n3\t";
+    expect(recorded).toEqual([
+      [
+        { type: "tool_use", id: "toolu_look", name: "bash", input: { command: expect.stringContaining("pwd") as string } },
+        { type: "tool_use", id: "toolu_read", name: "read", input: { file_path: join(workspace, "notes.txt") } },
+      ],
+      [{ type: "tool_result", tool_use_id: "toolu_look", content: look }, { type: "tool_result", tool_use_id: "toolu_read", content: numbered }],
+      [{ type: "tool_use", id: "toolu_soul", name: "bash", input: { command: "echo Be kind. >> soul.md; exit 3" } }],
+      [{ type: "tool_result", tool_use_id: "toolu_soul", content: "Exit code 3\nPrompt reload queued: soul.md.", is_error: true }],
+    ]);
+    expect(frames.filter(frame => frame.type === "tool_result").map(frame => [frame.tool_name, frame.output, frame.is_error])).toEqual([
+      ["bash", look, false], ["read", numbered, false], ["bash", "Exit code 3\nPrompt reload queued: soul.md.", true],
+    ]);
+    const last = required(mock.requests.at(-1)).body.messages as { role: string; content: { type: string; text?: string; content?: unknown }[] }[];
+    expect(last.flatMap(message => message.content).flatMap(block => block.type === "tool_result" ? [block.content] : [])).toEqual([look, numbered, "Exit code 3"]);
+    expect(last.at(-1)).toEqual({ role: "system", content: [{ type: "text", text: "Prompt reload queued: soul.md." }, { type: "text", text: "Two minutes left." }] });
   } finally {
     await mock.stop();
     await rm(dir, { recursive: true, force: true });

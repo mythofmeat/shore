@@ -10,8 +10,8 @@ import { formatNumber, formatTime, Loading, NeedsCharacter, useAction, useOperat
 import { Tree } from "./tree.tsx";
 import { callTypeLabel } from "./format.ts";
 
-type Tab = "calls" | "log" | "wakes" | "events" | "errors" | "subagents";
-const TABS: readonly [Tab, string][] = [["calls", "Model calls"], ["log", "Thread log"], ["wakes", "Wake transcript"], ["events", "Wake events"], ["errors", "Errors"], ["subagents", "Subagents"]];
+type Tab = "calls" | "log" | "wakes" | "events" | "errors";
+const TABS: readonly [Tab, string][] = [["calls", "Model calls"], ["log", "Thread log"], ["wakes", "Wake transcript"], ["events", "Wake events"], ["errors", "Errors"]];
 
 function Count({ value, change }: { value: number; change: (value: number) => void }) {
   return <select className="select" aria-label="Entries to show" value={value} onChange={(event) => change(Number(event.target.value))}>{[10, 25, 50, 100].map((count) => <option key={count} value={count}>Last {count}</option>)}</select>;
@@ -69,7 +69,7 @@ function Calls({ state }: { state: ChromeSnapshot }) {
   const listing = calls.data !== undefined && "entries" in calls.data ? calls.data : undefined;
   return <>
     <div className="usage-controls"><Count value={count} change={setCount} />
-      <select className="select" aria-label="For" value={callType} onChange={(event) => setCallType(event.target.value)}>{["", "message", "wake", "compaction", "subagent", "keepalive"].map((type) => <option key={type} value={type}>{type === "" ? "Every kind of call" : callTypeLabel(type)}</option>)}</select>
+      <select className="select" aria-label="For" value={callType} onChange={(event) => setCallType(event.target.value)}>{["", "message", "wake", "compaction", "keepalive"].map((type) => <option key={type} value={type}>{type === "" ? "Every kind of call" : callTypeLabel(type)}</option>)}</select>
     </div>
     <Loading error={calls.error} ready={listing !== undefined}>
       {listing?.enabled === false ? <p className="settings-empty">Call logging is off. Enable <code>diagnostics.call_log</code> in the configuration.</p> : null}
@@ -102,17 +102,13 @@ function ConversationLog({ state }: { state: ChromeSnapshot }) {
   </>;
 }
 
-function Diagnostic({ state, tab }: { state: ChromeSnapshot; tab: "wakes" | "events" | "errors" | "subagents" }) {
+function Diagnostic({ state, tab }: { state: ChromeSnapshot; tab: "wakes" | "events" | "errors" }) {
   const [count, setCount] = useState(25);
-  const [ids, setIds] = useState("");
   const wakes = useOperation(state, "transcript", { count }, [], tab === "wakes");
   const events = useOperation(state, "wake_log", { count }, [], tab === "events");
   const errors = useOperation(state, "error_log", { count }, [], tab === "errors");
-  const subagents = useOperation(state, "subagent_trace", { count, ...(ids.trim() === "" ? {} : { ids: ids.split(/[\s,]+/).filter(Boolean) }) }, [], tab === "subagents");
   return <>
-    <div className="usage-controls"><Count value={count} change={setCount} />
-      {tab === "subagents" ? <input className="input" aria-label="Tool call IDs" placeholder="Filter by tool call IDs" value={ids} onChange={(event) => setIds(event.target.value)} /> : null}
-    </div>
+    <div className="usage-controls"><Count value={count} change={setCount} /></div>
     {tab === "wakes" ? <Loading error={wakes.error} ready={wakes.data !== undefined}>
       {wakes.data?.enabled === false ? <p className="settings-empty">Wake transcripts are off.</p> : null}
       {wakes.data?.entries.map((row) => <details key={row.id} className="disclosure payload"><summary>{formatTime(row.ts)} · round {row.iteration} · {row.model ?? "?"} · {row.finish_reason ?? ""}</summary><Tree value={row.entry} /></details>)}
@@ -129,14 +125,6 @@ function Diagnostic({ state, tab }: { state: ChromeSnapshot; tab: "wakes" | "eve
       {errors.data?.errors.recent.length === 0 ? <p className="settings-empty">No errors recorded.</p> : null}
       {errors.data === undefined || errors.data.key_fallbacks.recent.length === 0 ? null : <><div className="tool-label">API key fallbacks</div><div className="table-wrap"><table className="data-table"><thead><tr><th>When</th><th>Provider</th><th>Model</th><th>From → to</th><th>Reason</th></tr></thead>
         <tbody>{errors.data.key_fallbacks.recent.map((entry, index) => <tr key={index}><td>{formatTime(entry.timestamp)}</td><td>{entry.provider}</td><td className="mono">{entry.model}</td><td>{entry.from_key} → {entry.to_key ?? "none"}</td><td>{entry.reason}</td></tr>)}</tbody></table></div></>}
-    </Loading> : null}
-    {tab === "subagents" ? <Loading error={subagents.error} ready={subagents.data !== undefined}>
-      {subagents.data?.entries.map((trace, index) => <details key={index} className="disclosure payload"><summary>{formatTime(trace.ts)} · {trace.subagent} · {trace.model}{trace.error === undefined ? "" : " · failed"}</summary>
-        {trace.result === undefined ? null : <div className="readout prose-readout"><Markdown text={trace.result} /></div>}
-        {trace.error === undefined ? null : <p className="form-error">{trace.error}</p>}
-        {trace.messages_expired === true ? <p className="setting-description">The subagent’s messages have expired.</p> : <div className="segment-messages">{trace.messages.map((message) => <div key={message.msg_id} className="segment-message"><span className="setting-label">{message.role}</span><Markdown text={message.content} /></div>)}</div>}
-      </details>)}
-      {subagents.data?.entries.length === 0 ? <p className="settings-empty">No subagent runs recorded.</p> : null}
     </Loading> : null}
   </>;
 }

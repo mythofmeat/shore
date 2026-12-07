@@ -16,6 +16,8 @@ export interface HistoryIndexProgress extends HistoryIndexRegistration {
   lastError: string | undefined;
 }
 
+export const UP_TO_DATE_WAIT_MS = 2_000;
+
 interface Entry extends HistoryIndexProgress {
   dirty: boolean;
 }
@@ -61,6 +63,21 @@ export class HistoryIndexService {
     await this.reconcileAll();
     this.#timer = setInterval(() => { void this.runOnce(); }, 1_000);
     this.#timer.unref?.();
+  }
+
+  async bringUpToDate(character: string, waitMs = UP_TO_DATE_WAIT_MS): Promise<void> {
+    const entry = this.#entries.get(character);
+    if (entry === undefined || this.#closed) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, waitMs);
+      timer.unref?.();
+    });
+    try {
+      await Promise.race([this.#rebuild(entry), waited]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   noteMutation(character: string): void {

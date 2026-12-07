@@ -11,7 +11,7 @@ export const RunToolArgs = Type.Object({
 }, { additionalProperties: false });
 export type RunToolArgs = Static<typeof RunToolArgs>;
 
-export const ToolKind = Enum(["builtin", "subagent", "mcp"]);
+export const ToolKind = Enum(["builtin", "mcp"]);
 export type ToolKind = Static<typeof ToolKind>;
 
 export const ToolDescriptionMode = Enum(["tool_definition"]);
@@ -27,15 +27,6 @@ export const ToolDescription = Type.Object({
 });
 export type ToolDescription = Static<typeof ToolDescription>;
 
-export const NestedToolCall = Type.Object({
-  tool: Type.String(),
-  subagent: Nullable(Type.String()),
-  ok: Type.Boolean(),
-  input: Type.String(),
-  output: Type.String(),
-});
-export type NestedToolCall = Static<typeof NestedToolCall>;
-
 export const ToolRunReport = Type.Object({
   tool: Type.String(),
   character: Type.String(),
@@ -49,7 +40,6 @@ export const ToolRunReport = Type.Object({
   truncated: Type.Boolean(),
   result_chars: Usize(),
   raw: Nullable(Type.String()),
-  calls: Type.Array(Ref(NestedToolCall)),
   images: Type.Optional(Type.Array(Ref(ImageRef))),
 });
 export type ToolRunReport = Static<typeof ToolRunReport>;

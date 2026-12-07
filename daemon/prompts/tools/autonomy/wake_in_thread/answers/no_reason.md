@@ -1,1 +1,1 @@
-reason must be a non-empty string
+a reason is required: what the wake is for

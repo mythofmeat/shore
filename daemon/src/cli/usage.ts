@@ -290,7 +290,7 @@ const FILTERS: readonly OptionSpec[] = [
   { long: "provider", value: "PROVIDER", completes: "usage-providers", help: "Only this provider" },
   { long: "api-key", value: "NAME", completes: "usage-api-keys", help: "Only calls made with this key; \"unknown\" matches calls from before keys were recorded" },
   { long: "model", value: "MODEL", completes: "usage-models", help: "Only this model" },
-  { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Only calls made for this, such as message, wake, subagent or compaction" },
+  { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Only calls made for this, such as message, wake or compaction" },
 ];
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 const FILTERED: readonly OptionSpec[] = [...FILTERS, JSON_OPTION];

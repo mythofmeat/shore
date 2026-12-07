@@ -1,9 +1,10 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { chatLogRows } from "./support/chat_logs.ts";
+import { printed, shellCall } from "./support/self.ts";
 import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { type AppConfig } from "../src/config/app.ts";
 import { threadActivityNow } from "../src/engine/threads.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { restoreTestEnv } from "./support/env.ts";
@@ -14,11 +15,9 @@ import { MINUTE, T0, at, lastToolResult, stored, textOf, turnsOf, wakeShown, wit
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
 
-function sealing(app: AppConfig): void {
-  app.tools.enabled = [...app.tools.enabled, "threads", "wake_in_thread", "chat_logs"];
-}
+const BIRTHDAY = "SELECT m.thread, m.speaker, m.text FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid WHERE messages_fts MATCH 'birthday'";
 
-const SEALED_LIST = "[Your sealed threads. Only a wake inside one can see what is in it, and `wake_in_thread` takes you there.\n- `gift` \"Something for you\", opens Saturday 2026-10-31 · 8:00 AM]";
+const SEALED_LIST = "[Your sealed threads. Only a wake inside one can see what is in it, and `shore self wake` takes you there.\n- `gift` \"Something for you\", opens Saturday 2026-10-31 · 8:00 AM]";
 
 function giftWake(now: string, lines: readonly string[], shown: readonly string[] = [], working: string | null = "wakes"): string {
   return wakeShown(now, shown, lines, "30 minutes", "25 minutes", "ring", working).replace('your thread "ring"', 'your thread "gift"');
@@ -26,7 +25,7 @@ function giftWake(now: string, lines: readonly string[], shown: readonly string[
 
 async function sealsGift(h: Pick<Harness, "script" | "say" | "wakeNow">): Promise<void> {
   await h.say("hello");
-  h.script.beatTool = { name: "threads", input: { action: "start", name: " gift ", label: " Something for you ", sealed_until: "2026-10-31 08:00" } };
+  h.script.beatTool = shellCall("threads", { action: "start", name: " gift ", label: " Something for you ", sealed_until: "2026-10-31 08:00" });
   h.script.sends = undefined; h.script.closing = "Done.";
   at(10);
   await h.wakeNow();
@@ -36,23 +35,23 @@ test("a wake in a sealed thread is refused a message for another thread, and wha
   await withCharacter(async (h) => {
     const { runtime, script, emitted, wakeNow, thread } = h;
     await sealsGift(h);
-    script.beatTool = { name: "wake_in_thread", input: { thread: "gift", reason: "Start on it." } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it." });
     at(20);
     await wakeNow();
     script.sends = "Happy birthday!"; script.closing = "Made a card.";
-    script.beatTool = { name: "send_message", input: { text: "It's nearly ready.", thread: "main" } };
+    script.beatTool = shellCall("send_message", { text: "It's nearly ready.", thread: "main" });
     emitted.length = 0;
     at(21);
     await runtime.autonomy.runDue();
     const gift = (await runtime.registry.sealedEngine("ada", "gift"))?.messages() ?? [];
-    expect(gift.flatMap((message) => message.content_blocks).flatMap((block) => block.type === "tool_result" ? [[block.content, block.is_error === true]] : [])).toEqual([
+    expect(gift.flatMap((message) => message.content_blocks).flatMap((block) => block.type === "tool_result" ? [[printed(block.content), block.is_error === true]] : [])).toEqual([
       ["It will be posted in this thread when this wake ends.", false],
-      ["io: a wake in a sealed thread sends nothing outside it: leave `thread` out, and the message waits here until the thread opens", true],
+      ["io: a wake in a sealed thread sends nothing outside it: leave out `--to`, and the message waits here until the thread opens", true],
     ]);
     expect(gift.at(-1)).toMatchObject({ role: "assistant", origin: "autonomous", content: "Happy birthday!" });
     expect((await thread("main")).map((message) => message.content)).not.toContain("It's nearly ready.");
     expect(emitted).toEqual([]);
-  }, sealing);
+  });
 });
 
 test("a sealed thread is kept out of the user's thread list and the character's other turns, which are shown only its label and when it opens", async () => {
@@ -62,7 +61,7 @@ test("a sealed thread is kept out of the user's thread list and the character's 
     const filesDir = join(data, "ada", "sealed", "gift");
     expect(lastToolResult(await thread("wakes"))).toEqual({
       text: `Sealed the thread "gift" (Something for you) until Saturday 2026-10-31 · 8:00 AM. peggy can't see it until then, and your other turns are shown only its label and that time. ` +
-        `\`wake_in_thread\` takes you into it. Keep what you make for it in ${filesDir}, which is outside your workspace.`,
+        `\`shore self wake\` takes you into it. Keep what you make for it in ${filesDir}, which is outside your workspace.`,
       failed: false,
     });
     expect(existsSync(filesDir)).toBe(true);
@@ -72,11 +71,10 @@ test("a sealed thread is kept out of the user's thread list and the character's 
     ]);
     expect(JSON.stringify(await command("list_threads", {}))).not.toContain("gift");
 
-    script.replyTool = { name: "threads", input: { action: "list" } };
     at(11);
     await say("what threads do you have?");
-    expect(String(lastToolResult(await thread("main"))?.text)).toEndWith(`\n\n${SEALED_LIST}`);
-    expect(String(lastToolResult(await thread("main"))?.text)).not.toContain("gift ·");
+    expect(await chatLogRows(data, "ada", "SELECT id FROM threads")).toEqual([{ id: "main" }, { id: "wakes" }]);
+    expect(await chatLogRows(data, "ada", "SELECT * FROM sealed")).toEqual([{ id: "gift", label: "Something for you", unseal_at: "2026-10-31 08:00:00", created_at: "2026-10-30 12:10:00" }]);
 
     at(20);
     await wakeNow();
@@ -86,24 +84,24 @@ test("a sealed thread is kept out of the user's thread list and the character's 
     expect(await outcomeOf(runtime.registry.forkThread("ada", "main", "gift"))).toThrow('thread "gift" already exists for ada');
     expect(await outcomeOf(runtime.registry.getOrCreate("ada", "gift"))).toThrow('no thread "gift" for ada');
     expect(await runtime.registry.sealedEngine("ada", "main")).toBeUndefined();
-    script.replyTool = { name: "threads", input: { action: "start", name: "gift", label: "Another", sealed_until: "2026-11-02 08:00" } };
+    script.replyTool = shellCall("threads", { action: "start", name: "gift", label: "Another", sealed_until: "2026-11-02 08:00" });
     await say("go on");
     expect(lastToolResult(await thread("main"))).toEqual({ text: 'io: thread "gift" already exists for ada', failed: true });
-    script.replyTool = { name: "threads", input: { action: "start", name: "main", label: "Another", sealed_until: "2026-11-02 08:00" } };
+    script.replyTool = shellCall("threads", { action: "start", name: "main", label: "Another", sealed_until: "2026-11-02 08:00" });
     await say("go on");
     expect(lastToolResult(await thread("main"))).toEqual({ text: 'io: thread "main" already exists for ada', failed: true });
-    script.replyTool = { name: "threads", input: { action: "start", name: "late", label: "Too late", sealed_until: "2026-10-30 12:20" } };
+    script.replyTool = shellCall("threads", { action: "start", name: "late", label: "Too late", sealed_until: "2026-10-30 12:20" });
     await say("go on");
     expect(lastToolResult(await thread("main"))).toEqual({ text: "io: a sealed thread has to open at a time that is still to come", failed: true });
     expect(runtime.registry.sealedThreads("ada").map((sealed) => sealed.id)).toEqual(["gift"]);
 
     const answered = async (input: Record<string, unknown>): Promise<string> => {
-      script.replyTool = { name: "threads", input: { action: "start", ...input } };
+      script.replyTool = shellCall("threads", { action: "start", ...input });
       await say("go on");
       return String(lastToolResult(await thread("main"))?.text);
     };
-    expect(await answered({ name: "t".repeat(65), label: "A", sealed_until: "2026-11-02 08:00" })).toStartWith("The call to threads was not run because argument `name` must NOT have more than 64 characters.");
-    expect(await answered({ name: "box", label: "A", sealed_until: "2026-11-02 08:00", purpose: "a secret", folder: "Gifts" })).toBe("invalid args: a sealed thread takes only name, label and sealed_until, not purpose or folder: this call stays where peggy can read it, so say what the thread is for inside it, in your first wake there");
+    expect(await answered({ name: "t".repeat(65), label: "A", sealed_until: "2026-11-02 08:00" })).toBe("invalid args: a thread's id must be letters, digits, dot, dash or underscore, starting with a letter or digit, at most 64 characters");
+    expect(await answered({ name: "box", label: "A", sealed_until: "2026-11-02 08:00", purpose: "a secret", folder: "Gifts" })).toBe("invalid args: a sealed thread takes only --label, not --purpose or --folder: this command stays where peggy can read it, so say what the thread is for inside it, in your first wake there");
     expect(await answered({ name: "b", label: "A", sealed_until: "2026-11-02 08:00" })).toStartWith('Sealed the thread "b" (A) until Monday 2026-11-02 · 8:00 AM.');
     expect(runtime.registry.sealedThreads("ada").map((sealed) => sealed.id)).toEqual(["gift", "b"]);
 
@@ -111,14 +109,14 @@ test("a sealed thread is kept out of the user's thread list and the character's 
     await writeFile(join(data, "ada", "sealed"), "in the way");
     expect(await answered({ name: "box", label: "A", sealed_until: "2026-11-02 08:00" })).toStartWith(`io: nothing was sealed, because the folder for its files, ${join(data, "ada", "sealed", "box")}, could not be made: mkdir:`);
     expect(runtime.registry.sealedThreads("ada").map((sealed) => sealed.id)).toEqual(["gift", "b"]);
-  }, sealing);
+  });
 });
 
 test("a wake in a sealed thread, whose working stays there, saves what it opened with on the opener there", async () => {
   await withCharacter(async (h) => {
     const { runtime, script, wakeNow } = h;
     await sealsGift(h);
-    script.beatTool = { name: "wake_in_thread", input: { thread: "gift", reason: "Start on it." } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it." });
     at(20);
     await wakeNow();
     script.wakes.length = 0;
@@ -130,7 +128,7 @@ test("a wake in a sealed thread, whose working stays there, saves what it opened
     expect(read).toContain("[This thread is sealed until Saturday 2026-10-31 · 8:00 AM.");
     expect(opener.content).not.toContain("Nothing has been said in this thread yet.");
     expect(opener.notes).toEqual([{ place: "instead", text: read }]);
-  }, sealing);
+  });
 });
 
 test("a wake inside a sealed thread sends, announces and logs nothing outside it, and its next wake there starts fresh, with none of what the last one ended on", async () => {
@@ -139,7 +137,7 @@ test("a wake inside a sealed thread sends, announces and logs nothing outside it
     await sealsGift(h);
     const announced: unknown[][] = [];
     runtime.notifier.notify = (...told) => { announced.push(told); };
-    script.beatTool = { name: "wake_in_thread", input: { thread: "gift", reason: "Start on it." } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it." });
     at(20);
     await wakeNow();
     expect(lastToolResult(await thread("wakes"))?.failed).toBe(false);
@@ -179,12 +177,7 @@ test("a wake inside a sealed thread sends, announces and logs nothing outside it
     expect(asked).toEndWith("\nanything new?");
     expect(asked).not.toContain("Made a card.");
     expect(asked).not.toContain("Happy birthday!");
-    script.replyTool = { name: "chat_logs", input: { action: "search", query: "birthday" } };
-    await say("did you say something about a birthday?");
-    expect(String(lastToolResult(await thread("main"))?.text)).toStartWith("birthday: 0 matches.\n");
-    script.replyTool = { name: "chat_logs", input: { action: "search", query: "birthday", thread: "wakes" } };
-    await say("not even while you were working?");
-    expect(String(lastToolResult(await thread("main"))?.text)).toStartWith("birthday: 0 matches in thread wakes.\n");
+    expect(await chatLogRows(data, "ada", BIRTHDAY)).toEqual([]);
     script.sends = undefined; script.closing = "Done.";
     at(30);
     await wakeNow();
@@ -205,7 +198,7 @@ test("a wake inside a sealed thread sends, announces and logs nothing outside it
     await h.shown("gift", (message) => message.content === "Open the card.");
     expect(h.events.filter((event) => event.type === "threads_changed" && event.thread === "gift")).toEqual([{ type: "threads_changed", character: "ada", thread: "gift" }]);
     expect(await runtime.registry.sealedEngine("ada", "gift")).toBeUndefined();
-  }, sealing);
+  });
 });
 
 test("at its time the seal comes off: the thread joins the user's list with what was sent waiting unread, the character is woken there even when dormant", async () => {
@@ -214,13 +207,13 @@ test("at its time the seal comes off: the thread joins the user's list with what
     const { runtime, script, data, wakeNow } = h;
     root = dirname(data);
     await sealsGift(h);
-    script.beatTool = { name: "wake_in_thread", input: { thread: "gift", reason: "Start on it." } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it." });
     at(20);
     await wakeNow();
     script.sends = "Happy birthday!"; script.closing = "Made a card.";
     at(21);
     await runtime.autonomy.runDue();
-  }, sealing);
+  });
 
   await withCharacter(async ({ runtime, script, data, emitted, say, thread, shown }) => {
     at(19 * 60 + 59);
@@ -251,13 +244,11 @@ test("at its time the seal comes off: the thread joins the user's list with what
     expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").at(-1)?.detail).toBe('Woken in "gift" by its seal coming off');
     expect((await thread("gift")).at(-1)?.content).toBe("Open the card.");
     await shown("gift", (message) => message.content === "Open the card.");
-    script.replyTool = { name: "chat_logs", input: { action: "search", query: "birthday" } };
-    await say("did you say something about a birthday?");
-    expect(String(lastToolResult(await thread("main"))?.text)).toContain("ada    [gift] (wake) Happy [birthday]!");
+    expect(await chatLogRows(data, "ada", BIRTHDAY)).toEqual([{ thread: "gift", speaker: "character", text: "Happy birthday!" }]);
     at(20 * 60 + 1);
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
-  }, sealing, root);
+  }, undefined, root);
 });
 
 test("with the character's triggers switched off a seal still comes off at its time, and nothing wakes", async () => {
@@ -265,15 +256,12 @@ test("with the character's triggers switched off a seal still comes off at its t
   await withCharacter(async (h) => {
     root = dirname(h.data);
     await sealsGift(h);
-  }, sealing);
+  });
   await withCharacter(async ({ runtime, script, say }) => {
     at(20 * 60);
     await say("good morning");
     await runtime.autonomy.runDue();
     expect(runtime.registry.listThreads("ada").map((record) => record.id)).toEqual(["main", "wakes", "gift"]);
     expect(script.wakes).toEqual([]);
-  }, (app) => {
-    sealing(app);
-    app.triggers.enabled = false;
-  }, root);
+  }, (app) => { app.triggers.enabled = false; }, root);
 });

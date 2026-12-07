@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { shellCall } from "./support/self.ts";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -33,12 +34,6 @@ async function looks(runtime: ShoreRuntime): Promise<void> {
   await runtime.triggers.tick();
 }
 
-function withTools(...names: string[]): (app: AppConfig) => void {
-  return (app) => {
-    withTriggers(app);
-    app.tools.enabled = [...app.tools.enabled, ...names];
-  };
-}
 
 test("a trigger that names no thread wakes the character in home with what it said, shares that wake with whatever else fired, and nothing wakes it between firings", async () => {
   await withCharacter(async ({ runtime, script, say, wakeNow }) => {
@@ -407,7 +402,7 @@ test("the character's triggers run whenever they are switched on, a check only w
     expect(existsSync(join(workspace, "ran"))).toBe(false);
     const view = await runtime.triggers.view("ada");
     expect([view.enabled, view.triggers.map((each) => [each.trigger.name, each.fired]), view.problems]).toEqual([true, [["lamp", 1]], [noBash]]);
-  });
+  }, (app) => { app.tools.enabled = ["read"]; });
 
   await withCharacter(async ({ runtime, workspace, say }) => {
     await writeFile(join(workspace, "TRIGGERS.toml"), TOUCH);
@@ -449,6 +444,7 @@ test("why a trigger isn't running is told in the character's own words for it", 
     expect((await runtime.triggers.view("ada")).problems).toEqual(["`touch` is stopped: you can't run checks"]);
   }, (app) => {
     app.texts = { trigger_file_not_running: "stopped.md", trigger_file_no_bash: "no_bash.md" };
+    app.tools.enabled = ["read"];
   }, root);
 });
 
@@ -663,39 +659,36 @@ test("a check for a status change is told which statuses went on and which went 
 test("the character can list its triggers from a conversation, and is told when it has none or its triggers are off", async () => {
   const file = '[lamp]\nevery = "1h"\nreason = "Trim the lamp."\n';
   await withCharacter(async ({ runtime, script, workspace, say, thread }) => {
-    script.replyTool = { name: "list_triggers", input: {} };
+    script.replyTool = shellCall("list_triggers", {});
     await say("what have you set up?");
     expect(lastToolResult(await thread("main"))).toEqual({ text: "Your triggers, from TRIGGERS.toml in your workspace root.\n\nYou have none there yet, so no trigger wakes you.", failed: false });
 
     await writeFile(join(workspace, "TRIGGERS.toml"), file);
     at(1);
     await runtime.triggers.tick();
-    script.replyTool = { name: "list_triggers", input: {} };
+    script.replyTool = shellCall("list_triggers", {});
     await say("and now?");
     expect(lastToolResult(await thread("main"))).toEqual({
       text: 'Your triggers, from TRIGGERS.toml in your workspace root.\n\nlamp: every 1h, wakes you, "Trim the lamp.", at most every 1h\n  next Friday 2026-10-30 · 1:01 PM · never fired',
       failed: false,
     });
 
-    script.replyTool = { name: "list_triggers", input: { only: "lamp" } };
+    script.replyTool = { name: "bash", input: { command: "shore self triggers lamp" } };
     await say("just the lamp?");
     expect(lastToolResult(await thread("main"))).toMatchObject({ failed: true });
     expect(String(lastToolResult(await thread("main"))?.text)).not.toContain("Your triggers");
-  }, withTools("list_triggers"));
+  });
 
   await withCharacter(async ({ script, workspace, say, thread }) => {
     await writeFile(join(workspace, "TRIGGERS.toml"), file);
     await say("hello");
-    script.replyTool = { name: "list_triggers", input: {} };
+    script.replyTool = shellCall("list_triggers", {});
     await say("what have you set up?");
     expect(lastToolResult(await thread("main"))).toEqual({
       text: 'Your triggers, from TRIGGERS.toml in your workspace root. peggy has your triggers switched off, so nothing fires.\n\nlamp: every 1h, wakes you, "Trim the lamp.", at most every 1h\n  never fired',
       failed: false,
     });
-  }, (app) => {
-    app.tools.enabled = [...app.tools.enabled, "list_triggers"];
-    app.triggers.enabled = false;
-  });
+  }, (app) => { app.triggers.enabled = false; });
 });
 
 test("the user's status lists the character's triggers as its file has them, and names the one due next to wake it", async () => {

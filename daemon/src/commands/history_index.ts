@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 
-import { HistoryIndex } from "../memory/history_index.ts";
+import { indexedMessages } from "../memory/history_index.ts";
 import type { HistoryIndexProgress } from "../memory/history_index_service.ts";
 import type { HistoryIndexResult, IndexBackgroundStatus } from "../protocol/operations.ts";
 
@@ -22,12 +22,7 @@ export function historyIndexSection(
   let messages = 0;
   if (existsSync(progress.indexPath)) {
     try {
-      const index = HistoryIndex.open(progress.indexPath);
-      try {
-        messages = Number(index.metadata("messages") ?? 0);
-      } finally {
-        index.close();
-      }
+      messages = indexedMessages(progress.indexPath);
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) };
     }

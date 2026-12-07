@@ -96,7 +96,7 @@ test("browser operation validators run without dynamic code generation", async (
 test("a streaming reply never reaches the parts of the page that don't show it", () => {
   const before = emptySnapshot();
   const chrome = chromeOf(undefined, before);
-  const streaming = { ...before, streams: [liveTurn("key", "rid", null)], messages: [], activity: [{ id: 1, type: "stream_start", data: null, previewLimited: false }], metadata: {}, media: [], mediaLimited: true };
+  const streaming = { ...before, streams: [liveTurn("key", "rid")], messages: [], activity: [{ id: 1, type: "stream_start", data: null, previewLimited: false }], metadata: {}, media: [], mediaLimited: true };
   expect(chromeOf(chrome, streaming)).toBe(chrome);
   const opened = { ...streaming, thread: "side" };
   expect(chromeOf(chrome, opened)).not.toBe(chrome);

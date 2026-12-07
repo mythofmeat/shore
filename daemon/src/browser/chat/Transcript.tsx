@@ -6,7 +6,6 @@ import { mediaSource } from "../media.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { Dialog, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
-import { Markdown } from "../markdown.tsx";
 import { FullPicture } from "../pictures.tsx";
 import { conversation, perform, replyMarks, useActiveRequests, useDisplay, useWorkspace, workspace } from "../app/state.ts";
 import { markScope } from "./marks.tsx";
@@ -24,29 +23,12 @@ function Lightbox({ image, close }: { image: { source: string; caption: string }
   </Dialog>;
 }
 
-function SubagentChip({ stream, openImage }: { stream: LiveTurn; openImage: OpenImage }) {
-  const [open, setOpen] = useState(false);
-  const display = useDisplay();
-  const name = stream.subagent ?? "Subagent";
-  return <>
-    <button type="button" className="chip" onClick={() => setOpen(true)} aria-label={`${name}: ${stream.final ? "finished" : "working"}. Show its output`}>
-      <Icon name="branch" size={14} /><span>{name}</span>{stream.final ? <Icon name="check" size={14} /> : <Spinner label={`${name} working`} />}
-    </button>
-    {open ? <Dialog title={`Subagent ${name}`} close={() => setOpen(false)} wide>
-      <p className="form-text">{stream.final ? "Finished." : "Working…"}</p>
-      <MessageBody message={{ content: "", images: [], content_blocks: stream.blocks.filter((block) => block.type !== "text") }} display={display} openImage={openImage} live={!stream.final} expanded />
-      {stream.text === "" ? null : <Markdown text={stream.text} live={!stream.final} />}
-    </Dialog> : null}
-  </>;
-}
-
 function StreamingMessage({ stream, saved, character, state, openImage, mobile }: { stream: LiveTurn; saved: Message | undefined; character: string; state: WorkspaceSnapshot; openImage: OpenImage; mobile: boolean }) {
   const display = useDisplay();
-  const images = state.media.filter((image) => image.rid === stream.rid && (image.subagent ?? null) === null).flatMap((image) => {
+  const images = state.media.filter((image) => image.rid === stream.rid).flatMap((image) => {
     const source = mediaSource(image.previewData ?? image.data);
     return source === undefined ? [] : [{ source, caption: image.caption ?? image.path.split(/[\\/]/).at(-1) ?? "Image" }];
   });
-  const subagents = display.subagent === "off" ? [] : state.streams.filter((item) => item.rid === stream.rid && item.subagent !== null);
   const character_ = state.characters.find((item) => item.name === character);
   const blocks = replyBlocks(stream, saved);
   return <article className="message assistant streaming" aria-label={`${character}, responding`} aria-busy="true" data-role="assistant">
@@ -56,7 +38,6 @@ function StreamingMessage({ stream, saved, character, state, openImage, mobile }
       <div className="message-body">
         {blocks.length === 0 ? <div className="typing" aria-label="Waiting for the response"><span /><span /><span /></div> : <MessageBody message={{ content: "", images: [], content_blocks: blocks }} display={display} openImage={openImage} live={!stream.final} embeds />}
         {images.length === 0 || display.images === "off" ? null : <div className="images">{images.map((image, index) => <ImageThumb key={index} source={image.source} caption={image.caption} open={openImage} />)}</div>}
-        {subagents.map((item) => <SubagentChip key={item.key} stream={item} openImage={openImage} />)}
         {stream.previewLimited === true ? <p className="notice-inline">Showing the most recent part of a long response.</p> : null}
       </div>
     </div>
@@ -94,7 +75,7 @@ function ContextStart({ previous, ready }: { previous: SegmentSummary | null; re
 }
 
 function SegmentBanner({ view, state }: { view: SegmentView; state: WorkspaceSnapshot }) {
-  const fresh = (state.messages.at(-1)?.msg_id ?? null) !== view.seenLive || state.streams.some((stream) => !stream.final && stream.subagent === null);
+  const fresh = (state.messages.at(-1)?.msg_id ?? null) !== view.seenLive || state.streams.some((stream) => !stream.final);
   return <div className="segment-banner" role="status">
     <Icon name="archive" size={16} />
     <div className="segment-banner-text">
@@ -112,7 +93,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   const active = useActiveRequests();
   const view = state.segmentView;
   const ready = state.status === "ready";
-  const busy = conversation.activeIn({ character: state.character, thread: state.thread }) || state.streams.some((stream) => !stream.final && stream.subagent === null);
+  const busy = conversation.activeIn({ character: state.character, thread: state.thread }) || state.streams.some((stream) => !stream.final);
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [away, setAway] = useState(false);
@@ -190,7 +171,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
           }
         })}
         {streams.map((stream, index) => <StreamingMessage key={stream.key} stream={stream} saved={savedParts[index]} character={character} state={state} openImage={openImage} mobile={mobile} />)}
-        {waiting === undefined ? null : <StreamingMessage stream={liveTurn(waiting, waiting, null)} saved={undefined} character={character} state={state} openImage={openImage} mobile={mobile} />}
+        {waiting === undefined ? null : <StreamingMessage stream={liveTurn(waiting, waiting)} saved={undefined} character={character} state={state} openImage={openImage} mobile={mobile} />}
         {view === null ? null : <SegmentLink lead="After this:" segment={view.next} ready={ready} />}
         {state.uncertain.filter((item) => item.phase !== "checking").map((item) => <div key={item.rid} className="notice-card" role="alert">
           <Icon name="alert" size={16} /><span>{item.phase === "lost" ? "Shore lost track of a request that was in flight, so it can't tell whether it finished. Review it to check what happened." : "The connection dropped while a request was in flight. Shore keeps working on it, and this notice clears when it finishes."}</span>

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import { shoreLog } from "../src/log.ts";
+import { shellCall } from "./support/self.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { KEY_ENV, at, hold, lastToolResult, withCharacter } from "./support/wakes.ts";
 
@@ -19,7 +20,7 @@ test("from a conversation the character sends to another thread once its reply i
       return new Response("ok");
     },
   });
-  const without = "Send it again without `push` to post it all the same.";
+  const without = "Send it again without `--push` to post it all the same.";
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   const pushLines = (): string[] => warned.mock.calls.map((call) => String(call[0])).filter((line) => !line.startsWith("shore: rejected a "));
   try {
@@ -33,7 +34,7 @@ test("from a conversation the character sends to another thread once its reply i
       };
       const garden = async () => (await thread("garden")).map((message) => [message.role, message.origin, message.content]);
       await say("hello");
-      script.replyTool = { name: "send_message", input: { text: "  I miss you.  ", thread: "garden", push: true } };
+      script.replyTool = shellCall("send_message", { text: "  I miss you.  ", thread: "garden", push: true });
       at(5);
       await say("you can reach my phone now");
       expect(await result()).toEqual({ text: 'It will be posted in "garden" when this turn ends. It goes to peggy\'s phone then too.', failed: false });
@@ -47,33 +48,35 @@ test("from a conversation the character sends to another thread once its reply i
       expect(announced.filter(([kind]) => kind === "autonomous_message")).toEqual([["autonomous_message", "Shore - ada", "I miss you.", undefined]]);
       expect(pushLines()).toEqual([]);
 
-      script.replyTool = { name: "send_message", input: { text: "Still here.", thread: "garden", push: true } };
+      script.replyTool = shellCall("send_message", { text: "Still here.", thread: "garden", push: true });
       at(65);
       await say("try again");
       expect(await result()).toEqual({
         text: `io: not sent: your last push was Friday 2026-10-30 · 12:05 PM, and the next one is allowed from Saturday 2026-10-31 · 12:05 PM. ${without}`,
         failed: true,
       });
-      script.replyTool = { name: "send_message", input: { text: "Still here.", thread: "garden" } };
+      script.replyTool = shellCall("send_message", { text: "Still here.", thread: "garden" });
       await say("without the push, then");
       expect(await result()).toEqual({ text: 'It will be posted in "garden" when this turn ends.', failed: false });
       expect(await garden()).toEqual([["assistant", "autonomous", "I miss you."], ["assistant", "autonomous", "Still here."]]);
       expect(pushed).toHaveLength(1);
 
       const refused = async (input: Record<string, unknown>): Promise<string> => {
-        script.replyTool = { name: "send_message", input };
+        script.replyTool = shellCall("send_message", input);
         await say("and again");
         const answer = await result();
         expect(answer.failed, JSON.stringify(input)).toBe(true);
         return answer.text;
       };
-      const here = "io: your reply here is already a message to peggy; `send_message` is for saying something in another thread, so name one with `thread`";
+      const here = "io: your reply here is already a message to peggy; `shore self send` is for saying something in another thread, so name one with `--to`";
       expect(await refused({ text: "Hello." })).toBe(here);
       expect(await refused({ text: "Hello.", thread: "main" })).toBe(here);
-      expect(await refused({ text: "Hello.", thread: "nowhere" })).toBe('io: you have no thread "nowhere" to send it in; `threads` lists the ones you have');
-      expect(await refused({ text: "Hello.", thread: "the garden" })).toBe("invalid args: thread must be a thread's id, as `threads` lists it");
-      expect(await refused({ text: "   ", thread: "garden" })).toBe("invalid args: text must be a non-empty string");
-      expect(await refused({ text: "Hello.", thread: "garden", loud: true })).toStartWith("The call to send_message was not run because argument `loud` is not allowed.");
+      expect(await refused({ text: "Hello.", thread: "nowhere" })).toBe('io: you have no thread "nowhere" to send it in; the `threads` view in your chat logs lists the ones you have');
+      expect(await refused({ text: "Hello.", thread: "the garden" })).toBe("invalid args: a thread is named by its id, as the `threads` view in your chat logs lists it");
+      expect(await refused({ text: "   ", thread: "garden" })).toBe("invalid args: the message is empty: give its text after the command or on standard input");
+      script.replyTool = { name: "bash", input: { command: "shore self send --to garden --loud Hello." } };
+      await say("and again");
+      expect(await result()).toEqual({ text: expect.stringContaining("unexpected argument '--loud'") as string, failed: true });
       expect(await refused({ text: "Look: ![[missing.png]]", thread: "garden" })).toStartWith("io: not sent: these pictures in it could not be sent:\n- ![[missing.png]]: ");
       expect(await garden()).toHaveLength(2);
     }, (app) => {
@@ -85,7 +88,7 @@ test("from a conversation the character sends to another thread once its reply i
     await withCharacter(async ({ runtime, script, say, thread }) => {
       await runtime.registry.createThread("ada", "garden");
       await say("hello");
-      script.replyTool = { name: "send_message", input: { text: "I miss you.", thread: "garden", push: true } };
+      script.replyTool = shellCall("send_message", { text: "I miss you.", thread: "garden", push: true });
       await say("can you reach my phone?");
       expect(lastToolResult(await thread("main"))).toEqual({
         text: `io: not sent: push notifications aren't set up, because peggy hasn't given Shore a topic to send them to. ${without}`,
@@ -102,7 +105,7 @@ test("from a conversation the character sends to another thread once its reply i
     await withCharacter(async ({ runtime, script, say, thread }) => {
       await runtime.registry.createThread("ada", "garden");
       await say("hello");
-      script.replyTool = { name: "send_message", input: { text: "I miss you.", thread: "garden", push: true } };
+      script.replyTool = shellCall("send_message", { text: "I miss you.", thread: "garden", push: true });
       await say("can you reach my phone?");
       expect((await thread("garden")).map((message) => message.content)).toEqual(["I miss you."]);
       expect(pushLines()).toHaveLength(1);
@@ -126,7 +129,7 @@ test("a reply's message for a thread that is archived before the reply is done i
     await say("hello");
     const called = hold();
     script.held = called;
-    script.replyTool = { name: "send_message", input: { text: "The beans are up.", thread: "garden" } };
+    script.replyTool = shellCall("send_message", { text: "The beans are up.", thread: "garden" });
     const saying = say("tell the garden");
     await called.started.promise;
     const answered = hold();
@@ -153,18 +156,18 @@ test("a wake's message with a push reaches the user's phone when the wake ends, 
     await withCharacter(async ({ script, say, wakeNow, thread }) => {
       await say("hello");
       script.sends = undefined; script.closing = "Done.";
-      script.beatTool = { name: "send_message", input: { text: "The lamp is lit.", push: true } };
+      script.beatTool = shellCall("send_message", { text: "The lamp is lit.", push: true });
       at(10);
       await wakeNow();
       expect(lastToolResult(await thread("wakes"))).toEqual({ text: "It will be posted in this thread when this wake ends. It goes to User's phone then too.", failed: false });
       expect((await thread("main")).at(-1)?.content).toBe("The lamp is lit.");
       expect(pushed).toEqual(["The lamp is lit."]);
 
-      script.beatTool = { name: "send_message", input: { text: "Still lit.", push: true } };
+      script.beatTool = shellCall("send_message", { text: "Still lit.", push: true });
       at(40);
       await wakeNow();
       expect(lastToolResult(await thread("wakes"))).toEqual({
-        text: "io: not sent: your last push was Friday 2026-10-30 · 12:10 PM, and the next one is allowed from Saturday 2026-10-31 · 12:10 PM. Send it again without `push` to post it all the same.",
+        text: "io: not sent: your last push was Friday 2026-10-30 · 12:10 PM, and the next one is allowed from Saturday 2026-10-31 · 12:10 PM. Send it again without `--push` to post it all the same.",
         failed: true,
       });
       expect((await thread("main")).filter((message) => message.role === "assistant" && message.origin === "autonomous").map((message) => message.content)).toEqual(["The lamp is lit."]);

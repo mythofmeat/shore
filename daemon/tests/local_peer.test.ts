@@ -18,7 +18,7 @@ const snapshot = (character: string | null, thread: string | null | undefined, c
   ({ messages: [], previousSegment: null, config, selectedCharacter: character, selectedThread: thread ?? "main", revision: 0 });
 
 const full = (config: string): ServerMessage => ({ type: "history", messages: [], config, selected_character: "ada", selected_thread: "main", revision: 1 });
-const chunk = (text: string): ServerMessage => ({ type: "stream_chunk", rid: "r", text, content_type: "text", subagent: null, task_id: null });
+const chunk = (text: string): ServerMessage => ({ type: "stream_chunk", rid: "r", text, content_type: "text" });
 const picture = (path: string, data?: string | null): ImageRef => data === undefined ? { path } : { path, data };
 const reply = (id: string, images: ImageRef[]): Message => ({ msg_id: id, role: "assistant", content: id, images, content_blocks: [], timestamp: "2026-11-29T09:00:00Z" });
 const pictures = (revision: number, messages: Message[], delta: HistoryDelta | null): ServerMessage =>

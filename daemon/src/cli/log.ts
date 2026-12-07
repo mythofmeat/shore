@@ -12,7 +12,7 @@ const ROLES: Readonly<Record<string, Role>> = { user: "user", character: "assist
 async function log(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const { connection, character } = await connect(invocation);
-  const filter: LogFilter = { reasoning: flag(invocation, "reasoning"), tools: flag(invocation, "tools"), subagentTools: flag(invocation, "subagent-tools") };
+  const filter: LogFilter = { reasoning: flag(invocation, "reasoning"), tools: flag(invocation, "tools") };
   const asked = text(invocation, "role");
   const role = asked === undefined ? undefined : ROLES[asked];
   const roleArg = role === undefined ? {} : { role };
@@ -49,7 +49,6 @@ export const LOG: CommandSpec = {
     { long: "content", help: "Print only the messages' text" },
     { long: "reasoning", help: "Also show the model's reasoning" },
     { long: "tools", help: "Also show tool calls and their results" },
-    { long: "subagent-tools", help: "With --follow, also show the tools subagents call" },
   ],
   run: log,
 };

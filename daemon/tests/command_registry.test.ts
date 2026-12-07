@@ -114,13 +114,13 @@ describe("running an operation", () => {
   test("a tool run passes on the tool's frames and the request's cancellation, and describes the tool when asked to", async () => {
     const b = await bare();
     const deps = { ...b.deps, runTool: { tools: () => ({}), mcpTools: () => [] } };
-    const ran = await runRegisteredOperation("run_tool", { session: b.session, deps, engine: b.engine }, { tool: "guide" });
-    expect(["tool" in ran && ran.tool, "ok" in ran && ran.ok, b.frames.map((frame) => frame.type)]).toEqual(["guide", true, ["tool_call", "tool_result"]]);
-    const described = await runRegisteredOperation("run_tool", { session: b.session, deps, engine: b.engine }, { tool: "guide", describe: true });
+    const ran = await runRegisteredOperation("run_tool", { session: b.session, deps, engine: b.engine }, { tool: "bash", input: { command: "echo lit" } });
+    expect(["tool" in ran && ran.tool, "ok" in ran && ran.ok, b.frames.map((frame) => frame.type)]).toEqual(["bash", true, ["tool_call", "tool_result"]]);
+    const described = await runRegisteredOperation("run_tool", { session: b.session, deps, engine: b.engine }, { tool: "bash", describe: true });
     expect(["ok" in described, "description" in described]).toEqual([false, true]);
     const cancelled = new AbortController();
     cancelled.abort();
-    expect(await rejectionOf(runRegisteredOperation("run_tool", { session: { ...b.session, signal: cancelled.signal }, deps, engine: b.engine }, { tool: "guide" }))).toBeDefined();
+    expect(await rejectionOf(runRegisteredOperation("run_tool", { session: { ...b.session, signal: cancelled.signal }, deps, engine: b.engine }, { tool: "bash", input: { command: "echo lit" } }))).toBeDefined();
   });
 
   test("models are listed and refreshed with the fetch the daemon was given", async () => {

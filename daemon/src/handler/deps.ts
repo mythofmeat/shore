@@ -58,7 +58,7 @@ import {
   makeRunGeneration,
   type GenerationDeps,
   type GenerationRegistry,
-  type SubagentTurn,
+  type ToolTurn,
 } from "./generation.ts";
 import type {
   GenerationParams,
@@ -159,21 +159,20 @@ export type ToolAssembly = Pick<
   "runtime" | "providers" | "diagnostics" | "env"
 > & Partial<Pick<GenerationAssembly, "emitEvent">>;
 
-function runtimeToolDeps(a: ToolAssembly, turn?: SubagentTurn): ToolContextDeps {
+function runtimeToolDeps(a: ToolAssembly, turn?: ToolTurn): ToolContextDeps {
   const { runtime } = a;
   return sharedToolDeps(runtime.config, runtime.mcp, runtime.autonomy, {
-    providers: a.providers,
     registry: runtime.registry,
-    callStore: runtime.callStore,
     env: a.env,
     turn,
+    historyIndex: () => runtime.historyIndex,
   }, runtime.triggers);
 }
 
 export function chatToolDeps(
   a: ToolAssembly,
   charName: string,
-  turn: SubagentTurn,
+  turn: ToolTurn,
 ): ToolContextDeps {
   const { runtime } = a;
   return {

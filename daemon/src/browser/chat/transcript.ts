@@ -218,8 +218,8 @@ export function replySaved(stream: StreamReply, messages: readonly Message[]): b
   return messages.some((message) => message.msg_id === stream.msgId) || (newest?.role === "assistant" && newest.msg_id !== stream.after && !awaitsTools(newest));
 }
 
-export function visibleStreams<T extends StreamReply & { subagent: string | null; final: boolean; rid: string | null }>(streams: readonly T[], messages: readonly Message[], active: ReadonlySet<string>): T[] {
-  return streams.filter((stream) => stream.subagent === null && !replySaved(stream, messages) && (!stream.final || (stream.rid !== null && active.has(stream.rid))));
+export function visibleStreams<T extends StreamReply & { final: boolean; rid: string | null }>(streams: readonly T[], messages: readonly Message[], active: ReadonlySet<string>): T[] {
+  return streams.filter((stream) => !replySaved(stream, messages) && (!stream.final || (stream.rid !== null && active.has(stream.rid))));
 }
 
 const realUserTurn = (message: Message): boolean => message.role === "user" && !(message.content_blocks.length > 0 && message.content_blocks.every((block) => block.type === "tool_result"));

@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import * as fsPromises from "node:fs/promises";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -39,6 +39,15 @@ describe("a workspace's file operations", () => {
     const ws = await workspace();
     await put(join(ws.dir, "here.md"));
     expect(await ws.call("exists", { paths: [join(ws.dir, "here.md"), join(ws.dir, "gone.md")] })).toEqual([true, false]);
+  });
+
+  test("asking whether paths can be read answers for each of them", async () => {
+    const ws = await workspace();
+    await put(join(ws.dir, "open.md"));
+    await put(join(ws.dir, "shut.md"));
+    await chmod(join(ws.dir, "shut.md"), 0o200);
+    const root = process.getuid?.() === 0;
+    expect(await ws.call("readable", { paths: [join(ws.dir, "open.md"), join(ws.dir, "shut.md"), join(ws.dir, "gone.md")] })).toEqual([true, root, false]);
   });
 
   test("reading files gives each one's bytes, or the error reading it gave", async () => {

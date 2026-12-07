@@ -62,11 +62,11 @@ test("a stream's text, thinking and tool calls come back in the order they arriv
     },
   });
   expect(frames).toEqual([
-    { type: "stream_start", subagent: null, rid: "r1", regen: false },
-    { type: "stream_chunk", subagent: null, rid: "r1", text: "Hel", content_type: "text" },
-    { type: "stream_chunk", subagent: null, rid: "r1", text: "lo", content_type: "text" },
-    { type: "stream_chunk", subagent: null, rid: "r1", text: "hmm", content_type: "thinking" },
-    { type: "stream_chunk", subagent: null, rid: "r1", text: "after", content_type: "text" },
+    { type: "stream_start", rid: "r1", regen: false },
+    { type: "stream_chunk", rid: "r1", text: "Hel", content_type: "text" },
+    { type: "stream_chunk", rid: "r1", text: "lo", content_type: "text" },
+    { type: "stream_chunk", rid: "r1", text: "hmm", content_type: "thinking" },
+    { type: "stream_chunk", rid: "r1", text: "after", content_type: "text" },
   ]);
 });
 
@@ -106,8 +106,8 @@ test("a stream with no start has no model, and the blocks a provider sends with 
 });
 
 test("a regenerated reply's start says so, and names what it replaces when there is anything", async () => {
-  expect((await consume([{ type: "start", model: "m" }, done()], { replaces: ["a1", "a2"] })).frames[0]).toEqual({ type: "stream_start", subagent: null, rid: "r1", regen: true, replaces: ["a1", "a2"] });
-  expect((await consume([{ type: "start", model: "m" }, done()], { replaces: [] })).frames[0]).toEqual({ type: "stream_start", subagent: null, rid: "r1", regen: true });
+  expect((await consume([{ type: "start", model: "m" }, done()], { replaces: ["a1", "a2"] })).frames[0]).toEqual({ type: "stream_start", rid: "r1", regen: true, replaces: ["a1", "a2"] });
+  expect((await consume([{ type: "start", model: "m" }, done()], { replaces: [] })).frames[0]).toEqual({ type: "stream_start", rid: "r1", regen: true });
 });
 
 test("a provider's warning is passed on as it comes", async () => {
@@ -138,7 +138,6 @@ describe("the end of a reply on the wire", () => {
   test("carries the reply's tokens, times and model, with the revision, request and message only when it has them", () => {
     const frame = {
       type: "stream_end" as const,
-      subagent: null,
       content: "said",
       terminal_content_blocks: [],
       metadata: { tokens: { input: 10, output: 5, cache_read: 2, cache_write: 1 }, timing: { total_ms: 40, ttft_ms: 7 }, model: "m" },

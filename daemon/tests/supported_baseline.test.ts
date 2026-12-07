@@ -11,8 +11,7 @@ import { HistoryStore } from "../src/engine/history_store.ts";
 import { readThreadsIndex } from "../src/engine/threads.ts";
 import { WakeLog } from "../src/autonomy/wake_log.ts";
 import { bookPathIn, readBook, sessionKey } from "../src/llm/providers/agent_sessions.ts";
-import { readSubagentTraces } from "../src/tools/subagent_trace.ts";
-import { databasePath, withStorage } from "../src/storage/store.ts";
+import { databasePath, readEvents, withStorage } from "../src/storage/store.ts";
 import { initializeDatabase, OutdatedDatabaseError } from "../src/storage/database.ts";
 import { loadActivePromptFile } from "../src/memory/deferred_edits.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
@@ -62,7 +61,7 @@ test("the oldest supported release's archive restores current data through the c
   const character = join(dirs.data, "ada");
   expect(await loadActivePromptFile(character, "SOUL.md")).toBe("You are ada.\n");
   expect((await WakeLog.load(join(character, "wakes.jsonl"))).recent(1)[0]?.detail).toBe("saved heartbeat");
-  expect((await readSubagentTraces(character))[0]?.result).toBe("saved result");
+  expect(readEvents(dirs.data, "ada", ["subagent", "subagent_result"]).map((run) => (JSON.parse(run) as { result: string }).result), "what a sub-agent left in the old archive comes along, for retention to remove").toEqual(["saved result"]);
   const currentArchive = join(root, "current.shore.tar");
   const staging = (): string[] => readdirSync("/proc/self/fd").flatMap((fd) => {
     try {

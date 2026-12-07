@@ -1,1 +1,1 @@
-thread must be a thread's id, as `threads` lists it
+a thread is named by its id, as the `threads` view in your chat logs lists it

@@ -1,21 +1,21 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
-import { copyFileSync, existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { chmod, mkdir } from "node:fs/promises";
+import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { historyIndexSection } from "../src/commands/history_index.ts";
 import { archiveKey, threadDataDir } from "../src/config/dirs.ts";
 import { HISTORY_DB_FILE, HistoryStore, type SegmentEntry } from "../src/engine/history_store.ts";
+import { sealThread } from "../src/engine/sealed.ts";
+import { createThread } from "../src/engine/threads.ts";
+import { serializeMessages } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
-import { HistoryIndex, refreshHistoryIndex, refreshLiveRows, withHistoryIndexLock, type LiveThread } from "../src/memory/history_index.ts";
+import { ledgerFor } from "../src/ledger/record.ts";
+import { indexedMessages, refreshHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import { HistoryIndexService, type HistoryIndexRegistration } from "../src/memory/history_index_service.ts";
 import { shoreLog } from "../src/log.ts";
-import { Texts } from "../src/texts/texts.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { required } from "../src/util/required.ts";
-import { handlesUnder } from "./support/handles.ts";
-import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 function message(id: string, text: string, minute: number | string, extra: Partial<Message> = {}): Message {
@@ -25,11 +25,14 @@ function message(id: string, text: string, minute: number | string, extra: Parti
 
 interface Archive {
   root: string;
+  data: string;
   cache: string;
   indexPath: string;
   ref: { character: string; dbPath: string; mainConversationDir: string };
   put: (thread: string, idx: number, messages: Message[], entry?: Partial<SegmentEntry>) => void;
-  index: () => Promise<HistoryIndex>;
+  live: (thread: string, messages: Message[]) => void;
+  refresh: (zone?: string) => Promise<boolean>;
+  rows: <T>(sql: string, ...params: (string | number)[]) => T[];
 }
 
 async function archive(): Promise<Archive> {
@@ -44,6 +47,7 @@ async function archive(): Promise<Archive> {
   const ref = { character: "frank", dbPath, mainConversationDir: threadDataDir(data, "frank", "main") };
   return {
     root,
+    data,
     cache,
     indexPath,
     ref,
@@ -55,279 +59,185 @@ async function archive(): Promise<Archive> {
         store.close();
       }
     },
-    index: async () => {
-      await refreshHistoryIndex(ref, indexPath);
-      return HistoryIndex.open(indexPath);
+    live: (thread, messages) => { writeConversation(conversationOf(data, "frank", thread), serializeMessages(messages)); },
+    refresh: async (zone = "UTC") => await refreshHistoryIndex(ref, indexPath, { zone }),
+    rows: <T>(sql: string, ...params: (string | number)[]): T[] => {
+      const db = new Database(indexPath, { readonly: true });
+      try {
+        return db.query(sql).all(...params) as T[];
+      } finally {
+        db.close();
+      }
     },
   };
 }
 
-function turnCounter(): { turns: () => number; stop: () => void } {
-  let turns = 0;
-  let spinning = true;
-  const spin = (): void => {
-    if (!spinning) return;
-    turns += 1;
-    setImmediate(spin);
-  };
-  setImmediate(spin);
-  return { turns: () => turns, stop: () => { spinning = false; } };
+function thought(id: string, minute: number, thinking: string, calls: { id: string; name: string; input: Record<string, unknown> }[], text = ""): Message {
+  return message(id, text, minute, {
+    content_blocks: [
+      { type: "thinking", thinking, signature: "s" },
+      ...calls.map((call) => ({ type: "tool_use" as const, ...call })),
+      ...(text === "" ? [] : [{ type: "text" as const, text }]),
+    ],
+  });
 }
 
-const ids = (rows: readonly { msg_id: string }[]): string[] => rows.map((row) => row.msg_id);
+function results(id: string, minute: number, answers: { id: string; content: string; failed?: boolean }[]): Message {
+  return message(id, "", minute, {
+    content_blocks: answers.map((answer) => ({ type: "tool_result" as const, tool_use_id: answer.id, content: answer.content, ...(answer.failed === true ? { is_error: true } : {}) })),
+  });
+}
 
-describe("rebuilding the chat log index", () => {
-  test("lets other work run between reading one archived conversation and the next", async () => {
+const record = (w: Archive, thread = "main") =>
+  w.rows<{ kind: string; conversation: number | null; message_id: string; text: string | null; tool: string | null }>(
+    "SELECT kind, conversation, message_id, text, tool FROM record WHERE thread = ?1", thread,
+  ).map((row) => [row.kind, row.conversation, row.message_id, row.text ?? row.tool]);
+
+describe("what the chat logs hold", () => {
+  test("each archived conversation's messages, thinking and tool calls with their results, in order, then the conversation going on now", async () => {
     const w = await archive();
-    w.put("main", 0, [message("u1", "the lighthouse", 0), message("a1", "its keeper", 1)]);
-    w.put("main", 1, [message("u2", "the harbour", 2)]);
-    w.put("story", 0, [message("u3", "the boathouse", 3)]);
-    const counter = turnCounter();
-    const readAt: number[] = [];
-    const read = Object.getOwnPropertyDescriptor(HistoryStore.prototype, "readSegment")?.value as typeof HistoryStore.prototype.readSegment;
-    const spy = spyOn(HistoryStore.prototype, "readSegment").mockImplementation(function (this: HistoryStore, character, idx) {
-      readAt.push(counter.turns());
-      return read.call(this, character, idx);
-    });
-    try {
-      expect(await refreshHistoryIndex(w.ref, w.indexPath, true)).toBe(true);
-    } finally {
-      counter.stop();
-      spy.mockRestore();
-    }
-    expect(readAt).toHaveLength(3);
-    expect(new Set(readAt).size).toBe(3);
+    w.put("main", 0, [
+      message("u1", "is the lamp lit?", 0),
+      thought("a1", 1, "I should look.", [{ id: "t1", name: "bash", input: { command: "cat lamp" } }, { id: "t2", name: "read", input: { file_path: "gone.md" } }]),
+      results("u2", 2, [{ id: "t1", content: "lit" }, { id: "t2", content: "no such file", failed: true }]),
+      message("a2", "It is lit.", 3),
+    ], { label: "The lamp", note: "kept" });
+    w.live("main", [message("u3", "and the door?", 10), message("a3", "Shut.", 11)]);
+    expect(await w.refresh()).toBe(true);
+    expect(record(w)).toEqual([
+      ["message", 0, "u1", "is the lamp lit?"],
+      ["thinking", 0, "a1", "I should look."],
+      ["tool_call", 0, "a1", "bash"],
+      ["tool_call", 0, "a1", "read"],
+      ["message", 0, "a2", "It is lit."],
+      ["message", null, "u3", "and the door?"],
+      ["message", null, "a3", "Shut."],
+    ]);
+    expect(w.rows("SELECT tool, input, result, failed, message_id FROM tool_calls")).toEqual([
+      { tool: "bash", input: '{"command":"cat lamp"}', result: "lit", failed: 0, message_id: "a1" },
+      { tool: "read", input: '{"file_path":"gone.md"}', result: "no such file", failed: 1, message_id: "a1" },
+    ]);
+    expect(w.rows("SELECT speaker, at FROM messages WHERE message_id IN ('u1', 'a2')")).toEqual([
+      { speaker: "user", at: "2026-11-01 09:00:00" },
+      { speaker: "character", at: "2026-11-01 09:03:00" },
+    ]);
+    expect(w.rows("SELECT thread, number, label, note, started_at, turns FROM conversations")).toEqual([
+      { thread: "main", number: 0, label: "The lamp", note: "kept", started_at: "2026-11-01 09:00:00", turns: 1 },
+    ]);
+    expect(await w.refresh()).toBe(false);
   });
 
-  test("writes the new index beside the old one, which answers searches until every message is in, and lets other work run between messages", async () => {
+  test("finds words in what was said, and not in thinking or tool calls", async () => {
     const w = await archive();
-    w.put("main", 0, [message("u1", "the lighthouse", 0), message("a1", "its keeper", 1)]);
-    await refreshHistoryIndex(w.ref, w.indexPath);
-    w.put("main", 1, [message("u2", "the harbour", 2), message("a2", "the ferry", 3), message("u3", "the boathouse", 4)]);
-    const searchable = (): number => {
-      const index = HistoryIndex.open(w.indexPath);
-      try {
-        return index.count("words", "the OR its", {});
-      } finally {
-        index.close();
-      }
+    w.live("main", [
+      message("u1", "The lighthouse keeper's café", 0),
+      thought("a1", 1, "lighthouse thoughts", [{ id: "t1", name: "bash", input: { command: "grep lighthouse" } }], "Morning."),
+    ]);
+    await w.refresh();
+    const found = (words: string) => w.rows<{ message_id: string }>(
+      "SELECT m.message_id FROM messages m JOIN messages_fts f ON f.rowid = m.id WHERE messages_fts MATCH ?1", words,
+    ).map((row) => row.message_id);
+    expect(found("lighthouse")).toEqual(["u1"]);
+    expect(found("cafe")).toEqual(["u1"]);
+    expect(found("morning")).toEqual(["a1"]);
+  });
+
+  test("leaves out excluded conversations, keeps what opened a wake as a wake, and marks what a wake said", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "hidden", 0)], { excluded: true });
+    w.put("main", 1, [
+      message("u2", "[Wake: check the tide]", 5, { origin: "autonomous" }),
+      message("a2", "The tide is out.", 6, { origin: "autonomous" }),
+    ]);
+    await w.refresh();
+    expect(record(w)).toEqual([["wake", 1, "u2", "[Wake: check the tide]"], ["message", 1, "a2", "The tide is out."]]);
+    expect(w.rows("SELECT text FROM wakes")).toEqual([{ text: "[Wake: check the tide]" }]);
+    expect(w.rows("SELECT message_id, wake FROM messages")).toEqual([{ message_id: "a2", wake: 1 }]);
+  });
+
+  test("holds a message archived and still in the conversation going on now once, and takes in again only a conversation that changed", async () => {
+    const w = await archive();
+    const first = [message("u1", "one", 0), message("a1", "two", 1)];
+    w.put("main", 0, first);
+    w.put("main", 1, [message("u2", "three", 2)]);
+    w.live("main", [...first, message("u3", "four", 3)]);
+    await w.refresh();
+    expect(record(w).map(([, conversation, id]) => [conversation, id])).toEqual([[0, "u1"], [0, "a1"], [1, "u2"], [null, "u3"]]);
+    const ids = () => w.rows<{ id: number; message_id: string }>("SELECT id, message_id FROM entries ORDER BY id");
+    const before = ids();
+    w.put("main", 1, [message("u2", "three, again", 2)]);
+    await w.refresh();
+    expect(record(w).map(([, , id, text]) => [id, text])).toEqual([["u1", "one"], ["a1", "two"], ["u2", "three, again"], ["u3", "four"]]);
+    expect(ids().filter((row) => row.message_id === "u1" || row.message_id === "a1")).toEqual(before.filter((row) => row.message_id === "u1" || row.message_id === "a1"));
+  });
+
+  test("replaces the conversation going on now from its first change, and keeps what came before it", async () => {
+    const w = await archive();
+    w.live("main", [message("u1", "one", 0), message("a1", "two", 1), message("u2", "three", 2)]);
+    await w.refresh();
+    const kept = w.rows<{ id: number }>("SELECT id FROM entries WHERE message_id = 'u1'");
+    w.live("main", [message("u1", "one", 0), message("a1", "two, edited", 1)]);
+    await w.refresh();
+    expect(record(w).map(([, , id, text]) => [id, text])).toEqual([["u1", "one"], ["a1", "two, edited"]]);
+    expect(w.rows("SELECT id FROM entries WHERE message_id = 'u1'")).toEqual(kept);
+  });
+
+  test("gives times in the zone asked for, and is made again when the zone changes", async () => {
+    const w = await archive();
+    w.live("main", [message("u1", "one", 0)]);
+    await w.refresh("Australia/Canberra");
+    expect(w.rows("SELECT at FROM messages")).toEqual([{ at: "2026-11-01 20:00:00" }]);
+    await w.refresh("America/New_York");
+    expect(w.rows("SELECT at FROM messages")).toEqual([{ at: "2026-11-01 04:00:00" }]);
+  });
+
+  test("lists the threads, and a sealed thread by its label and opening time, holding nothing said in it until it opens", async () => {
+    const w = await archive();
+    await createThread(w.data, "frank", "ring", "2026-11-01T00:00:00Z");
+    w.live("ring", [message("u1", "a ring", 0)]);
+    await w.refresh();
+    expect(record(w, "ring")).toEqual([["message", null, "u1", "a ring"]]);
+    await sealThread(w.data, "frank", { id: "gift", label: "Something for you", unsealAt: Date.parse("2026-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
+    w.live("gift", [message("u2", "a secret", 1)]);
+    await w.refresh();
+    expect(w.rows("SELECT id, kind FROM threads ORDER BY id")).toEqual([{ id: "main", kind: "home" }, { id: "ring", kind: null }]);
+    expect(w.rows("SELECT id, label, unseal_at FROM sealed")).toEqual([{ id: "gift", label: "Something for you", unseal_at: "2026-12-24 08:00:00" }]);
+    expect(w.rows("SELECT count(*) AS n FROM entries WHERE thread = 'gift'")).toEqual([{ n: 0 }]);
+    expect(w.rows("SELECT last_user_message_at FROM threads WHERE id = 'ring'")).toEqual([{ last_user_message_at: "2026-11-01 09:00:00" }]);
+  });
+
+  test("holds the character's model calls from the ledger, and no other character's", async () => {
+    const w = await archive();
+    const ledger = ledgerFor(w.ref.dbPath);
+    if (ledger === null) throw new Error("the ledger did not open");
+    const call = (character: string, model: string): void => {
+      ledger.record({
+        provider: "anthropic", model, call_type: "message", character, finish_reason: "end_turn", thinking_enabled: false,
+        usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1500, time_to_first_token_ms: 1 },
+      }, () => new Date("2026-11-01T09:00:00Z"));
     };
-    const seenWhileWriting: number[] = [];
-    let spinning = true;
-    const watch = (): void => {
-      if (!spinning) return;
-      if (readdirSync(w.cache).some((name) => name.endsWith(".tmp"))) seenWhileWriting.push(searchable());
-      setImmediate(watch);
-    };
-    setImmediate(watch);
-    try {
-      expect(await refreshHistoryIndex(w.ref, w.indexPath)).toBe(true);
-    } finally {
-      spinning = false;
-    }
-    expect(seenWhileWriting).toEqual([2, 2, 2, 2, 2]);
-    expect(searchable()).toBe(5);
-    expect(readdirSync(w.cache)).toEqual(["chat_logs.db"]);
+    call("frank", "claude-one");
+    call("ada", "claude-other");
+    await w.refresh();
+    call("frank", "claude-two");
+    await w.refresh();
+    expect(w.rows("SELECT at, model, kind, input_tokens, output_tokens, seconds FROM usage")).toEqual([
+      { at: "2026-11-01 09:00:00", model: "claude-one", kind: "message", input_tokens: 10, output_tokens: 5, seconds: 1.5 },
+      { at: "2026-11-01 09:00:00", model: "claude-two", kind: "message", input_tokens: 10, output_tokens: 5, seconds: 1.5 },
+    ]);
   });
 
-  test("leaves an index that matches the archive as it is, unless told to build it again", async () => {
+  test("is a file anyone can read, and one from an older Shore is made afresh", async () => {
     const w = await archive();
-    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
-    expect(await refreshHistoryIndex(w.ref, w.indexPath)).toBe(true);
-    const built = statSync(w.indexPath);
-    expect(await refreshHistoryIndex(w.ref, w.indexPath)).toBe(false);
-    expect(statSync(w.indexPath).ino).toBe(built.ino);
-    expect(await refreshHistoryIndex(w.ref, w.indexPath, true)).toBe(true);
-    expect(statSync(w.indexPath).ino).not.toBe(built.ino);
-  });
-
-  test("reads the archive again while it changes under the build, and gives up saying so once three reads in a row each saw it change", async () => {
-    const build = async (changes: number) => {
-      const w = await archive();
-      w.put("main", 0, [message("u1", "the lighthouse", 0)]);
-      let archived = 0;
-      const read = Object.getOwnPropertyDescriptor(HistoryStore.prototype, "readSegment")?.value as typeof HistoryStore.prototype.readSegment;
-      const spy = spyOn(HistoryStore.prototype, "readSegment").mockImplementation(function (this: HistoryStore, character, idx) {
-        if (character === archiveKey("frank", "main") && idx === 0 && archived < changes) {
-          archived += 1;
-          w.put("story", archived - 1, [message(`u${String(archived + 1)}`, `the harbour ${String(archived)}`, archived)]);
-        }
-        return read.call(this, character, idx);
-      });
-      try {
-        return { w, outcome: await outcomeOf(refreshHistoryIndex(w.ref, w.indexPath)) };
-      } finally {
-        spy.mockRestore();
-      }
-    };
-    const settled = await build(2);
-    expect(settled.outcome()).toBe(true);
-    const index = HistoryIndex.open(settled.w.indexPath);
-    try {
-      expect(index.count("words", "harbour", {})).toBe(2);
-    } finally {
-      index.close();
-    }
-    const restless = await build(3);
-    expect(restless.outcome).toThrow("the chat history kept changing while the chat log index was being built");
-    expect(readdirSync(restless.w.cache)).toEqual([]);
-  });
-
-  test("closes the archive and the new index once it is built", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
-    await refreshHistoryIndex(w.ref, w.indexPath);
-    const open = handlesUnder(w.root);
-    for (let round = 0; round < 3; round += 1) await refreshHistoryIndex(w.ref, w.indexPath, true);
-    expect(handlesUnder(w.root)).toBe(open);
-  });
-
-  test("fails without leaving part of an index behind when the new one can't be put in place, and says why when it can't be started", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
-    await mkdir(w.indexPath);
-    expect(await outcomeOf(refreshHistoryIndex(w.ref, w.indexPath))).toThrow();
-    expect(readdirSync(w.cache)).toEqual(["chat_logs.db"]);
-    const elsewhere = join(w.root, "locked");
-    await mkdir(elsewhere, { mode: 0o500 });
-    try {
-      expect(await outcomeOf(refreshHistoryIndex(w.ref, join(elsewhere, "chat_logs.db")))).toThrow("unable to open database file");
-    } finally {
-      await chmod(elsewhere, 0o700);
-    }
-    expect(readdirSync(elsewhere)).toEqual([]);
-  });
-
-  test("removes the index kept under its old name once the new one is in place", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
-    for (const name of ["history_search.db", "history_search.db-wal", "history_search.db-shm"]) writeFileSync(join(w.cache, name), "");
-    await refreshHistoryIndex(w.ref, w.indexPath);
-    expect(readdirSync(w.cache)).toEqual(["chat_logs.db"]);
-  });
-
-  test("clears what a crash left beside the old index before putting the new one in place, so the next write can't roll the old index back into it", async () => {
-    const w = await archive();
-    w.put("main", 0, Array.from({ length: 200 }, (_, i) => message(`u${String(i)}`, `the old lighthouse log, entry ${String(i)} ${"x".repeat(200)}`, i)));
-    await refreshHistoryIndex(w.ref, w.indexPath);
-    const journal = `${w.indexPath}-journal`;
-    const crashed = join(w.root, "crashed-journal");
-    const writer = new Database(w.indexPath, { readwrite: true });
-    writer.run("PRAGMA cache_size = 1");
-    writer.run("BEGIN");
-    writer.run("DELETE FROM messages");
-    copyFileSync(journal, crashed);
-    writer.run("ROLLBACK");
-    writer.close();
-    copyFileSync(crashed, journal);
-    for (const name of ["-wal", "-shm"]) writeFileSync(`${w.indexPath}${name}`, "");
-
-    w.put("main", 1, Array.from({ length: 400 }, (_, i) => message(`n${String(i)}`, `the new harbour log, entry ${String(i)} ${"y".repeat(200)}`, 300 + i)));
-    await refreshHistoryIndex(w.ref, w.indexPath, true);
-    expect(readdirSync(w.cache)).toEqual(["chat_logs.db"]);
-    refreshLiveRows(w.indexPath, "main", [], new Texts());
-    const check = new Database(w.indexPath, { readonly: true });
-    try {
-      expect(check.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
-    } finally {
-      check.close();
-    }
-    const index = HistoryIndex.open(w.indexPath);
-    try {
-      expect(index.range("main", 0, Number.MAX_SAFE_INTEGER, 0, 1000)).toHaveLength(600);
-      expect(required(index.find("n399")).text).toContain("the new harbour log, entry 399");
-    } finally {
-      index.close();
-    }
-  });
-});
-
-describe("what the chat log index holds", () => {
-  test("leaves out excluded conversations and notes from the character's wakes, and reading around a message stops where an excluded conversation was", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "lantern one", 0), message("a1", "lantern two", 1)]);
-    w.put("main", 1, [message("u2", "lantern hidden", 2)], { excluded: true });
-    w.put("main", 2, [message("u3", "lantern three", 3), message("a3", "lantern four", 4), message("u4", "lantern wake", 5, { origin: "autonomous" })]);
-    const index = await w.index();
-    try {
-      expect(ids(index.search("words", "lantern", {}, "oldest", 10, 0))).toEqual(["u1", "a1", "u3", "a3"]);
-      const row = (id: string) => required(index.find(id));
-      expect(ids(index.neighbors(row("u1"), "later", 10))).toEqual(["a1"]);
-      expect(ids(index.neighbors(row("u3"), "earlier", 10))).toEqual([]);
-      expect(ids(index.neighbors(row("u3"), "later", 10))).toEqual(["a3"]);
-    } finally {
-      index.close();
-    }
-  });
-
-  test("runs through a thread's conversations in the order they were archived", async () => {
-    const w = await archive();
-    for (let idx = 0; idx < 4; idx += 1) w.put("main", idx, [message(`u${String(idx)}`, `chapter ${String(idx)}`, idx)]);
-    const index = await w.index();
-    try {
-      expect(ids(index.neighbors(required(index.find("u0")), "later", 10))).toEqual(["u1", "u2", "u3"]);
-    } finally {
-      index.close();
-    }
-  });
-
-  test("holds a message once in a thread however often it was archived there, and counts it once where it is also in another thread", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "the kettle", 0)]);
-    w.put("main", 1, [message("u1", "the kettle", 0), message("a1", "the kettle boiled", 1)]);
-    w.put("story", 0, [message("u1", "the kettle", 0)]);
-    const index = await w.index();
-    try {
-      const hits = index.search("words", "kettle", {}, "oldest", 10, 0);
-      expect(hits.map((hit) => [hit.msg_id, hit.thread, hit.also_in])).toEqual([["u1", "main", JSON.stringify(["story"])], ["a1", "main", null]]);
-      expect(ids(index.neighbors(required(index.find("u1", "main")), "later", 10))).toEqual(["a1"]);
-    } finally {
-      index.close();
-    }
-    const progress = { character: "frank", conversationDir: w.ref.mainConversationDir, dbPath: w.ref.dbPath, indexPath: w.indexPath, failures: 0, retryAt: 0, lastError: undefined };
-    expect(historyIndexSection({ progressFor: () => progress, now: () => 0 }, "frank")).toEqual({ path: w.indexPath, messages: 2, background: { failures: 0 } });
-  });
-
-  test("puts messages from the same moment in thread order, then in the order they were said", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "bell", 0), message("a1", "bell", 0)]);
-    w.put("main", 1, [message("u3", "bell", 5)]);
-    w.put("bay", 0, [message("u2", "bell", 0)]);
-    const index = await w.index();
-    try {
-      expect(ids(index.search("words", "bell", {}, "oldest", 10, 0))).toEqual(["u2", "u1", "a1", "u3"]);
-    } finally {
-      index.close();
-    }
-  });
-
-  test("dates a message whose time can't be read at the first moment of 1970 when nothing before it in its thread has a time", async () => {
-    const w = await archive();
-    w.put("bay", 0, [message("u1", "anchor", "not a time")]);
-    w.put("main", 0, [message("u2", "anchor", "1970-01-01T00:00:00.000Z")]);
-    const index = await w.index();
-    try {
-      expect(index.search("words", "anchor", {}, "oldest", 10, 0).map((hit) => [hit.msg_id, hit.ts])).toEqual([["u1", 0], ["u2", 0]]);
-    } finally {
-      index.close();
-    }
-  });
-  test("puts the closest matches first when asked for the best, and the newest first when asked for the newest", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "lantern lantern lantern", 0), message("a1", "a lantern somewhere among a great many other words about the harbour and the sea", 5)]);
-    const index = await w.index();
-    try {
-      expect(ids(index.search("words", "lantern", {}, "best", 10, 0))).toEqual(["u1", "a1"]);
-      expect(ids(index.search("words", "lantern", {}, "newest", 10, 0))).toEqual(["a1", "u1"]);
-    } finally {
-      index.close();
-    }
-  });
-
-  test("opening an index that isn't there fails without making one", async () => {
-    const w = await archive();
-    expect(() => HistoryIndex.open(w.indexPath)).toThrow("unable to open database file");
-    expect(existsSync(w.indexPath)).toBe(false);
+    w.live("main", [message("u1", "one", 0)]);
+    await w.refresh();
+    expect(statSync(w.indexPath).mode & 0o777).toBe(0o644);
+    const db = new Database(w.indexPath, { readwrite: true });
+    db.run("UPDATE metadata SET value = 'old' WHERE key = 'version'");
+    db.run("DELETE FROM entries");
+    db.close();
+    expect(await w.refresh()).toBe(true);
+    expect(indexedMessages(w.indexPath)).toBe(1);
   });
 });
 
@@ -354,97 +264,6 @@ describe("work on one chat log index", () => {
   });
 });
 
-describe("rows from conversations still being held", () => {
-  const live = (thread: string, messages: Message[]): LiveThread => ({ thread, raw: JSON.stringify(messages), messages });
-  const rows = (index: HistoryIndex, thread: string) => index.range(thread, 0, Number.MAX_SAFE_INTEGER, 0, 100);
-
-  test("a live thread is indexed after the archive in each thread, from the first row in one with none, and refreshing again with the same rows and texts changes nothing", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "the lighthouse door", 0), message("a1", "repainted", 1)]);
-    (await w.index()).close();
-    const texts = new Texts();
-    const threads = [
-      live("main", [message("u2", "and the lamp", 2), message("a2", "lit", "not a time")]),
-      live("garden", [message("u3", "beans", 3), message("a3", "up", 4)]),
-    ];
-    expect(refreshLiveRows(w.indexPath, "main", threads, texts)).toBe(true);
-    const index = HistoryIndex.open(w.indexPath);
-    try {
-      expect(rows(index, "main").map((row) => [row.msg_id, row.seq, row.run, row.live])).toEqual([["u1", 1, 0, 0], ["a1", 2, 0, 0], ["u2", 3, 0, 1], ["a2", 4, 0, 1]]);
-      expect(rows(index, "garden").map((row) => [row.msg_id, row.seq, row.run])).toEqual([["u3", 1, 0], ["a3", 2, 0]]);
-      expect(required(index.find("a2")).ts).toBe(Date.parse("2026-11-01T09:02:00Z"));
-      const all = [...rows(index, "main"), ...rows(index, "garden")].map((row) => row.id).sort((a, b) => a - b);
-      expect(all).toEqual([1, 2, 3, 4, 5, 6]);
-    } finally {
-      index.close();
-    }
-    expect(refreshLiveRows(w.indexPath, "main", threads, texts)).toBe(false);
-    expect(refreshLiveRows(w.indexPath, "main", threads, new Texts({ picture: false }))).toBe(true);
-  });
-
-  test("a garden thread's first live row counts from nothing when the archive holds none of it", async () => {
-    const w = await archive();
-    (await w.index()).close();
-    refreshLiveRows(w.indexPath, "main", [live("garden", [message("u3", "beans", "not a time")])], new Texts());
-    const index = HistoryIndex.open(w.indexPath);
-    try {
-      expect(rows(index, "garden").map((row) => [row.msg_id, row.seq, row.run, row.ts])).toEqual([["u3", 1, 0, 0]]);
-    } finally {
-      index.close();
-    }
-  });
-
-  test("notes, empty messages and a message seen twice in a thread are left out, and one already archived in its thread is not indexed again", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "the lighthouse door", 0)]);
-    (await w.index()).close();
-    refreshLiveRows(w.indexPath, "main", [live("main", [
-      message("u1", "the lighthouse door", 0),
-      message("u9", "a note from a wake", 1, { origin: "autonomous" }),
-      message("u2", "", 2),
-      message("u3", "twice", 3),
-      message("u3", "twice", 3),
-    ])], new Texts());
-    const index = HistoryIndex.open(w.indexPath);
-    try {
-      expect(rows(index, "main").map((row) => row.msg_id)).toEqual(["u1", "u3"]);
-    } finally {
-      index.close();
-    }
-  });
-
-  test("a live message the archive or another live thread already holds is a copy of the first, and a live row that changes leaves no trace in search", async () => {
-    const w = await archive();
-    w.put("main", 0, [message("u1", "the lighthouse door", 0)]);
-    w.put("story", 0, [message("u1", "the lighthouse door", 0)]);
-    (await w.index()).close();
-    refreshLiveRows(w.indexPath, "main", [
-      live("garden", [message("u1", "the lighthouse door", 0), message("u5", "shared bean", 5)]),
-      live("notes", [message("u5", "shared bean", 5)]),
-    ], new Texts());
-    let index = HistoryIndex.open(w.indexPath);
-    try {
-      const original = required(index.find("u1", "main"));
-      expect(required(index.find("u1", "story")).copy_of).toBe(original.id);
-      expect(required(index.find("u1", "garden")).copy_of).toBe(original.id);
-      const bean = required(index.find("u5", "garden"));
-      expect([bean.copy_of, required(index.find("u5", "notes")).copy_of]).toEqual([null, bean.id]);
-      expect(ids(index.search("words", "bean", {}, "newest", 10, 0))).toEqual(["u5"]);
-    } finally {
-      index.close();
-    }
-    refreshLiveRows(w.indexPath, "main", [live("garden", [message("u6", "pea", 6), message("u7", "pod", 7), message("u8", "stalk", 8)])], new Texts());
-    index = HistoryIndex.open(w.indexPath);
-    try {
-      expect(index.search("words", "bean", {}, "newest", 10, 0)).toEqual([]);
-      expect(index.search("words", "lighthouse", {}, "newest", 10, 0).map((hit) => [hit.msg_id, hit.thread])).toEqual([["u1", "main"]]);
-      expect(ids(index.search("words", "pea", {}, "newest", 10, 0))).toEqual(["u6"]);
-    } finally {
-      index.close();
-    }
-  });
-});
-
 describe("keeping each character's chat log index up to date", () => {
   afterEach(() => {
     jest.useRealTimers();
@@ -454,15 +273,7 @@ describe("keeping each character's chat log index up to date", () => {
 
   const registration = (w: Archive, indexPath = w.indexPath): HistoryIndexRegistration => ({ character: "frank", conversationDir: w.ref.mainConversationDir, dbPath: w.ref.dbPath, indexPath });
 
-  const messagesIn = (path: string): number | undefined => {
-    if (!existsSync(path)) return undefined;
-    const index = HistoryIndex.open(path);
-    try {
-      return Number(index.metadata("messages"));
-    } finally {
-      index.close();
-    }
-  };
+  const messagesIn = (path: string): number | undefined => existsSync(path) ? indexedMessages(path) : undefined;
 
   const blockedIndex = (w: Archive): string => {
     const blocker = join(w.root, "blocked");

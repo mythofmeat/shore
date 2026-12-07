@@ -29,17 +29,12 @@ import {
   resolveSamplerSettings,
   resolveSamplerScopes,
   threadSampler,
-  resolveSubagentBaseModel,
-  resolveSubagentSampler,
-  resolveSubagentScopes,
   addFavorite,
   isFavorite,
   removeFavorite,
   samplerIsEmpty,
   saveCharacterPreferences,
   saveGlobalPreferences,
-  subagentModelPreference,
-  subagentPreference,
   SAMPLER_KEYS,
   type BackgroundTask,
   type ModelPreferences,
@@ -47,9 +42,8 @@ import {
   type SamplerSettings,
   type ThreadChoice,
 } from "../config/preferences.ts";
-import { resolveBackgroundModelName, type SubagentConfig } from "../config/app.ts";
+import { resolveBackgroundModelName } from "../config/app.ts";
 import { SETTING_STORAGE_FIELDS, applySamplerValue, parsedSettingValue, samplerToWire, settingSchema } from "../llm/settings.ts";
-import { missingModelMessage } from "../tools/subagent.ts";
 import type { Env } from "../config/dirs.ts";
 import {
   clearConfigKey,
@@ -62,7 +56,6 @@ import { internalError, invalidRequest, notFound, type CommandError } from "./er
 
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ModelOverviewRole as OverviewRole, ModelRole, ModelSettingsDetail, ModelSettingsOverview, ModelSummary, SavedModelSetting as OverviewSetting } from "../protocol/operations.ts";
-import { Texts } from "../texts/texts.ts";
 type Args = OperationInput<"model_info">;
 
 export interface ModelsContext {
@@ -188,80 +181,9 @@ function backgroundSettingTarget(ctx: ModelsContext, selector: string): SettingT
 
 type SettingTarget =
   | { kind: "model"; model: ResolvedModel; thread?: SamplerSettings }
-  | { kind: "background"; task: BackgroundTask; model: ResolvedModel }
-  | { kind: "subagent"; subagent: string; model: ResolvedModel }
-  | { kind: "subagent_model"; model: ResolvedModel };
-
-const ALL_SUBAGENTS = "all";
-
-function requireSubagent(ctx: ModelsContext, subagent: string): SubagentConfig {
-  const spec = ctx.config.app.subagents.agents.get(subagent);
-  if (spec !== undefined) return spec;
-  const known = [...ctx.config.app.subagents.agents.keys()].sort();
-  const suffix = known.length === 0 ? "none are configured" : `known: ${known.join(", ")}`;
-  throw notFound(`unknown subagent: ${subagent}; ${suffix}`);
-}
-
-function subagentTargetModel(ctx: ModelsContext, subagent: string): ResolvedModel {
-  const spec = requireSubagent(ctx, subagent);
-
-  let model: ResolvedModel | undefined;
-  try {
-    model = resolveSubagentBaseModel(
-      configView(ctx.config),
-      ctx.characterName,
-      spec.model,
-      findEffective, ctx.preferences,
-    );
-  } catch (e) {
-    throw catalogError(e);
-  }
-  if (model === undefined) {
-    throw invalidRequest(missingModelMessage(new Texts(), subagent, ctx.characterName));
-  }
-  return model;
-}
-
-function targetableSubagents(ctx: ModelsContext): string[] {
-  const configured = [...ctx.config.app.subagents.agents.keys()].sort();
-  const enabled = configured.filter((name) =>
-    ctx.config.app.subagents.enabled.includes(name),
-  );
-  return enabled.length === 0 ? configured : enabled;
-}
-
-function sharedSubagentModel(ctx: ModelsContext): ResolvedModel {
-  const names = targetableSubagents(ctx);
-  if (names.length === 0) throw notFound("no subagents are configured");
-
-  const resolved = names.map((name) => [name, subagentTargetModel(ctx, name)] as const);
-  const first = required(resolved[0])[1];
-  const same = resolved.every(
-    ([, m]) => m.providerKey === first.providerKey && m.modelId === first.modelId,
-  );
-  if (same) return first;
-
-  const mapping = resolved.map(([name, m]) => `${name} → ${m.qualifiedName}`).join(", ");
-  throw invalidRequest(
-    `subagents use different models (${mapping}); target one by name instead of \`all\``,
-  );
-}
-
-function subagentSettingTarget(ctx: ModelsContext, subagent: string): SettingTarget {
-  if (subagent === ALL_SUBAGENTS) {
-    return { kind: "subagent_model", model: sharedSubagentModel(ctx) };
-  }
-  return {
-    kind: "subagent",
-    subagent,
-    model: subagentTargetModel(ctx, subagent),
-  };
-}
+  | { kind: "background"; task: BackgroundTask; model: ResolvedModel };
 
 function settingTarget(ctx: ModelsContext, args: Args): SettingTarget {
-  const subagent = asName(args["subagent"]);
-  if (subagent !== undefined) return subagentSettingTarget(ctx, subagent);
-
   const selector = asStr(args["background_task"]);
   if (selector !== undefined) return backgroundSettingTarget(ctx, selector);
 
@@ -327,33 +249,12 @@ function homeChatRole(ctx: ModelsContext, character?: ModelRole): ModelRole {
   return chatRole({ ...home, threadModel: ctx.homeThreadModel });
 }
 
-function subagentRole(ctx: ModelsContext, chat: ModelRole): ModelRole {
-  const subagentModel = ctx.config.app.subagents.model;
-  const overrides = [...ctx.config.app.subagents.agents.values()].filter(
-    (sub) => sub.model !== undefined,
-  ).length;
-  const suffix = overrides === 0 ? "" : ` · ${overrides} override`;
-
-  if (subagentModel !== undefined) {
-    return {
-      role: "sub-agents",
-      model: qualify(ctx, subagentModel),
-      source: `subagents.model${suffix}`,
-    };
-  }
-  if (chat.model === null) {
-    return { role: "sub-agents", model: null, source: overrides === 0 ? null : suffix.trim() };
-  }
-  return { role: "sub-agents", model: chat.model, source: `inherits chat${suffix}` };
-}
-
 export function modelRoles(ctx: ModelsContext): ModelRole[] {
   const inherited = inheritedChatRole(ctx);
   const home = homeChatRole(ctx, inherited);
   return [
     chatRole(ctx),
     ...BACKGROUND_TASKS.map((task) => backgroundRole(ctx, task, home)),
-    subagentRole(ctx, inherited),
   ];
 }
 
@@ -500,7 +401,7 @@ function samplerJson(sampler: SamplerSettings): Record<string, unknown> {
 }
 
 function targetedRole(args: Args): boolean {
-  return asName(args["subagent"]) !== undefined || asStr(args["background_task"]) !== undefined;
+  return asStr(args["background_task"]) !== undefined;
 }
 
 export function modelInfo(ctx: ModelsContext, args: OperationInput<"model_info">): OperationResult<"model_info"> {
@@ -579,81 +480,6 @@ function unpinBackgroundModel(ctx: ModelsContext, selector: string): OperationRe
     source: role.source,
     file: removed.file,
     reset_to: role.source ?? "config default",
-    roles: [role],
-  };
-}
-
-const SUBAGENT_MODEL_KEY = "subagents.model";
-
-const subagentModelKey = (name: string): string => `subagents.${name}.model`;
-
-function subagentsWithOwnModel(ctx: ModelsContext): string[] {
-  return [...ctx.config.app.subagents.agents.entries()]
-    .filter(([, spec]) => spec.model !== undefined)
-    .map(([name]) => name)
-    .sort();
-}
-
-function subagentRoleName(selector: string): string {
-  return selector === ALL_SUBAGENTS ? "sub-agents" : `sub-agent: ${selector}`;
-}
-
-function pinSubagentModel(ctx: ModelsContext, selector: string, args: OperationInput<"switch_model">): OperationResult<"switch_model"> {
-  const name = asName(args["name"]);
-  if (name === undefined) throw invalidRequest("missing model name");
-
-  if (selector !== ALL_SUBAGENTS) requireSubagent(ctx, selector);
-  const includeHidden = asBool(args["include_hidden"]) ?? false;
-  const resolved = resolve(ctx, name, includeHidden);
-  const config = configContext(ctx);
-
-  const overridden = selector === ALL_SUBAGENTS ? subagentsWithOwnModel(ctx) : [];
-  const key = selector === ALL_SUBAGENTS ? SUBAGENT_MODEL_KEY : subagentModelKey(selector);
-  const written = setConfigKey(config, key, resolved.qualifiedName);
-  const cleared = overridden.map((each) => clearConfigKey(config, subagentModelKey(each)).set);
-
-  return {
-    target: "role",
-    active: resolved.qualifiedName,
-    qualified_name: resolved.qualifiedName,
-    provider: resolved.providerKey,
-    model_id: resolved.modelId,
-    changed: true,
-    role: subagentRoleName(selector),
-    config_key: key,
-    cleared,
-    file: written.file,
-    restart_required: written.restart_required,
-  };
-}
-
-function unpinSubagentModel(ctx: ModelsContext, selector: string): OperationResult<"reset_model"> {
-  if (selector !== ALL_SUBAGENTS) requireSubagent(ctx, selector);
-  const config = configContext(ctx);
-
-  const keys =
-    selector === ALL_SUBAGENTS
-      ? [SUBAGENT_MODEL_KEY, ...subagentsWithOwnModel(ctx).map(subagentModelKey)]
-      : [subagentModelKey(selector)];
-
-  const cleared: string[] = [];
-  let file: string | undefined;
-  for (const key of keys) {
-    const removed = clearConfigKey(config, key);
-    file = removed.file;
-    if (removed.action === "removed") cleared.push(key);
-  }
-
-  const role = { ...subagentRole(ctx, inheritedChatRole(ctx)), role: subagentRoleName(selector) };
-  return {
-    target: "role",
-    active: role.model,
-    role: role.role,
-    cleared,
-    source: role.source,
-    file: file ?? null,
-    reset_to: role.source ?? "config default",
-    roles: [role],
   };
 }
 
@@ -662,9 +488,6 @@ export function qualifiedModelName(ctx: ModelsContext, name: string): string {
 }
 
 export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_model">): OperationResult<"switch_model"> {
-  const subagent = asName(args["subagent"]);
-  if (subagent !== undefined) return pinSubagentModel(ctx, subagent, args);
-
   const selector = asStr(args["background_task"]);
   if (selector !== undefined) return pinBackgroundModel(ctx, selector, args);
 
@@ -698,9 +521,6 @@ export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_mod
 }
 
 export function resetModel(ctx: ModelsContext, args: OperationInput<"reset_model"> = {}): OperationResult<"reset_model"> {
-  const subagent = asName(args["subagent"]);
-  if (subagent !== undefined) return unpinSubagentModel(ctx, subagent);
-
   const selector = asStr(args["background_task"]);
   if (selector !== undefined) return unpinBackgroundModel(ctx, selector);
 
@@ -777,12 +597,6 @@ export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_mo
     case "background":
       write(prefs.background, target.task);
       break;
-    case "subagent":
-      write(prefs.subagents, target.subagent);
-      break;
-    case "subagent_model":
-      write(prefs.subagentModels, modelKey);
-      break;
     case "model":
       write(prefs.models, modelKey);
       break;
@@ -797,7 +611,6 @@ export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_mo
     model: model.qualifiedName,
     provider: model.providerKey,
     model_id: model.modelId,
-    ...targetJson(target),
     ...(target.kind === "background" ? { background_task: target.task } : {}),
     key,
     value,
@@ -822,18 +635,6 @@ function keepaliveWarningAfter(
     ? current.cacheTtl
     : "value" in parsedTtl && typeof parsedTtl.value === "string" ? parsedTtl.value : undefined;
   return keepaliveTtlWarning(sdk, modelId, ttl, cadence.ok.interval.asMillis());
-}
-
-function targetJson(target: SettingTarget): Pick<ModelSettingsDetail, "subagent" | "applies_to"> {
-  switch (target.kind) {
-    case "subagent":
-      return { subagent: target.subagent };
-    case "subagent_model":
-      return { subagent: ALL_SUBAGENTS, applies_to: "every subagent on this model" };
-    case "background":
-    case "model":
-      return {};
-  }
 }
 
 function loadGlobalPreferences(ctx: ModelsContext): ModelPreferences {
@@ -868,10 +669,6 @@ function preferenceEntryFor(
   prefs: ModelPreferences,
 ): { sampler: SamplerSettings } | undefined {
   switch (target.kind) {
-    case "subagent":
-      return subagentPreference(prefs, target.subagent);
-    case "subagent_model":
-      return subagentModelPreference(prefs, target.model.providerKey, target.model.modelId);
     case "background":
       return backgroundPreference(prefs, target.task);
     case "model":
@@ -890,10 +687,6 @@ function targetSampler(
       return resolveBackgroundSampler(global, charPrefs, target.task, model.providerKey, model.modelId, model);
     case "model":
       return resolveSamplerSettings(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
-    case "subagent":
-    case "subagent_model":
-      return resolveSubagentSampler(global, charPrefs, target.kind === "subagent" ? target.subagent : undefined,
-        model.providerKey, model.modelId, model);
   }
 }
 
@@ -908,10 +701,6 @@ function targetScopes(
       return resolveBackgroundScopes(global, charPrefs, target.task, model.providerKey, model.modelId, model);
     case "model":
       return resolveSamplerScopes(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
-    case "subagent":
-    case "subagent_model":
-      return resolveSubagentScopes(global, charPrefs, target.kind === "subagent" ? target.subagent : undefined,
-        model.providerKey, model.modelId, model);
   }
 }
 
@@ -955,23 +744,6 @@ function overviewSlots(ctx: ModelsContext): OverviewSlot[] {
       flag: `--${task}`,
       source: backgroundRole(ctx, task, home).source,
       resolve: () => ({ kind: "background", task, model: backgroundTargetModel(ctx, task) }),
-    });
-  }
-
-  slots.push({
-    role: "sub-agents",
-    flag: "--subagent",
-    source: subagentRole(ctx, characterChat).source,
-    resolve: () => ({ kind: "subagent_model", model: sharedSubagentModel(ctx) }),
-  });
-
-  for (const name of [...ctx.config.app.subagents.agents.keys()].sort()) {
-    const own = ctx.config.app.subagents.agents.get(name)?.model;
-    slots.push({
-      role: `sub-agent: ${name}`,
-      flag: `--subagent=${name}`,
-      source: own === undefined ? "inherits subagents" : subagentModelKey(name),
-      resolve: () => subagentSettingTarget(ctx, name),
     });
   }
 
@@ -1019,16 +791,11 @@ function modelSettingsOverview(ctx: ModelsContext): ModelSettingsOverview {
   };
 }
 
-function requestedKey(ctx: ModelsContext, args: OperationInput<"model_settings">): string | undefined {
+function requestedKey(args: OperationInput<"model_settings">): string | undefined {
   const raw = asName(args["key"]);
   if (raw === undefined) return undefined;
   const key = raw.trim();
   if (SAMPLER_KEYS.includes(key)) return key;
-  if (ctx.config.app.subagents.agents.has(key)) {
-    throw invalidRequest(
-      `${key} is a subagent, not a setting; write --subagent=${key} to target it`,
-    );
-  }
   throw invalidRequest(`unknown setting key: ${key}; supported: ${SAMPLER_KEYS.join(", ")}`);
 }
 
@@ -1044,7 +811,7 @@ function withPreferences(ctx: ModelsContext): ModelsContext & { preferences: rea
 }
 
 function modelSettingsDetail(ctx: ModelsContext, args: OperationInput<"model_settings">, selected?: SettingTarget): ModelSettingsDetail {
-  const only = requestedKey(ctx, args);
+  const only = requestedKey(args);
   const prepared = withPreferences(ctx);
   const target = selected ?? settingTarget(prepared, args);
   const model = target.model;
@@ -1064,7 +831,6 @@ function modelSettingsDetail(ctx: ModelsContext, args: OperationInput<"model_set
     model: model.qualifiedName,
     provider: model.providerKey,
     model_id: model.modelId,
-    ...targetJson(target),
     ...(only === undefined ? {} : { key: only }),
     effective_sampler: samplerJson(sampler),
     saved_global: saved(global),

@@ -133,29 +133,21 @@ describe("the models a config names", () => {
     "the daemon will attempt runtime resolution and per-character preferences can override this without editing config";
 
   test("a default model is warned about unless the catalog has it or it names a provider that is on, and the warning says what is wrong", () => {
-    expect(warningsOf({ providers, chat: { model: "anthropic:claude-x" }, triggers: { model: "moonshotai:kimi" }, subagents: { model: "ghost:m" } })).toEqual([
+    expect(warningsOf({ providers, chat: { model: "ghost:m" }, triggers: { model: "moonshotai:kimi" } })).toEqual([
+      [
+        'configured default model references provider "ghost" which is not configured under [providers.ghost]',
+        [["field", "chat.model"], ["name", "ghost:m"], ["provider", "ghost"]],
+      ],
       [
         "configured default model references a disabled provider; a disabled provider is unreferenceable, but per-character preferences can override at runtime",
         [["field", "triggers.model"], ["name", "moonshotai:kimi"], ["provider", "moonshotai"]],
       ],
-      [
-        'configured default model references provider "ghost" which is not configured under [providers.ghost]',
-        [["field", "subagents.model"], ["name", "ghost:m"], ["provider", "ghost"]],
-      ],
     ]);
-    expect(warningsOf({ providers, chat: { model: "anthropic:", "moonshotai:static": {} }, triggers: { model: ":claude-x" }, subagents: { model: "static" } })).toEqual([
+    expect(warningsOf({ providers, chat: { model: "anthropic:", "moonshotai:static": {} }, triggers: { model: ":claude-x" } })).toEqual([
       [notFound("anthropic:"), [["field", "chat.model"], ["name", "anthropic:"]]],
       [notFound(":claude-x"), [["field", "triggers.model"], ["name", ":claude-x"]]],
     ]);
-  });
-
-  test("a sub-agent that is on must name a model the catalog has or a provider:model_id of a provider that is on", () => {
-    const scout = (model: string) => ({ chat: { "openai:gpt-x": {} }, providers, subagents: { enabled: ["scout"], scout: { description: "d", prompt: "p", model } } });
-    const refused = (model: string) =>
-      `subagents.scout resolves to model "${model}", which is not in the static catalog and is not a \`provider:model_id\` ref to an enabled provider; ask_scout would fail on first use`;
-    expect(["openai:gpt-x", "gpt-x", "anthropic:claude-x", "x:m", "anthropic:", ":claude-x", "claude-x", "moonshotai:kimi", "ghost:m"].map((model) => refusalOf(scout(model)))).toEqual([
-      "accepted", "accepted", "accepted", "accepted", refused("anthropic:"), refused(":claude-x"), refused("claude-x"), refused("moonshotai:kimi"), refused("ghost:m"),
-    ]);
+    expect(warningsOf({ providers, chat: { model: "anthropic:claude-x", "moonshotai:static": {} }, triggers: { model: "static" } })).toEqual([]);
   });
 });
 

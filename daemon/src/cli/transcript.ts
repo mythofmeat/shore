@@ -10,7 +10,6 @@ import { formatToolInput, formatToolOutput, MAX_TOOL_INPUT } from "./tool_displa
 export interface LogFilter {
   readonly reasoning: boolean;
   readonly tools: boolean;
-  readonly subagentTools: boolean;
 }
 
 type LogParts = Pick<LogFilter, "reasoning" | "tools">;

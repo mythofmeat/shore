@@ -7,7 +7,7 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 const entry = (key: string, extra: Record<string, unknown> = {}) => ({ key, kind: "string", type: "String", settable: true, optional: true, restart_required: false, secret: false, values: [], ...extra });
-const SOURCES = { chat_models: ["opus", "haiku"], tools: ["read"], subagents: [], characters: ["ada"], providers: ["anthropic", "local"] };
+const SOURCES = { chat_models: ["opus", "haiku"], tools: [], characters: ["ada"], providers: ["anthropic", "local"] };
 const SCHEMA = { sources: SOURCES, schema: [
   entry("model", { source: "chat_models" }),
   entry("chat.temperature", { kind: "float", description: "Sampling temperature, from 0 to 2." }),
@@ -23,7 +23,7 @@ const SCHEMA = { sources: SOURCES, schema: [
   entry("misc.object", { kind: "map" }),
   entry("misc.missing"),
   entry("misc.blank"),
-  entry("misc.agent", { source: "subagents" }),
+  entry("misc.tool", { source: "tools" }),
   entry("misc.who", { source: "characters" }),
   entry("misc.provider", { key_source: "providers" }),
   entry("misc.level", { kind: "enum", values: ["low", "high"], source: "chat_models" }),
@@ -34,8 +34,7 @@ const CONFIG = {
 };
 const DEFAULTS = { model: "haiku", chat: { temperature: 0.7, max_tokens: 4096, stream: false }, api: { key: "other" }, lists: { names: [] }, misc: { object: null } };
 const ACCESS = {
-  tools: [{ tool: "read", main: true, subagents: ["helper", "scout"] }, { tool: "write", main: false, subagents: [] }],
-  subagents: [{ name: "helper", enabled: true, tools: ["read", "grep"], model: "haiku" }, { name: "idle", enabled: false, tools: [], model: null }],
+  tools: [{ tool: "read", main: true }, { tool: "write", main: false }],
   mcp: ["mcp__web__fetch", "mcp__x__y"], warnings: ["unknown tool zap"],
 };
 const setResult = (key: string, extra: Record<string, unknown> = {}) => ({ set: key, value: 1, previous: 0, file: "/cfg/config.toml", action: "set", restart_required: [], masked_by_preference: null, ...extra });
@@ -99,7 +98,7 @@ describe("the configuration page", () => {
       ["misc.object", "{\"a\":1}"],
       ["misc.missing", "Not set"],
       ["misc.blank", "Empty"],
-      ["misc.agent", "Not set"],
+      ["misc.tool", "Not set"],
       ["misc.who", "Not set"],
       ["misc.provider", "Not set"],
       ["misc.level", "low"],
@@ -198,7 +197,7 @@ describe("the configuration page", () => {
       return [field?.tagName, [...field?.querySelectorAll("option") ?? []].map((option) => option.getAttribute("value")), (field as HTMLSelectElement | null)?.value];
     };
     expect(await choices("model")).toEqual(["SELECT", ["", "opus", "haiku"], "opus"]);
-    expect(await choices("misc.agent")).toEqual(["INPUT", [], ""]);
+    expect(await choices("misc.tool")).toEqual(["INPUT", [], ""]);
     expect(await choices("misc.who")).toEqual(["SELECT", ["", "ada"], ""]);
     expect(await choices("misc.provider")).toEqual(["SELECT", ["", "anthropic", "local"], ""]);
     expect(await choices("misc.level")).toEqual(["SELECT", ["low", "high"], "low"]);
@@ -256,18 +255,18 @@ describe("the configuration page", () => {
     expect(button(view.host, "Check configuration").disabled).toBe(false);
   });
 
-  test("lists which tools the character and its subagents can use", async () => {
+  test("lists which tools the character can use", async () => {
     serve();
     const view = await page();
     const access = section(view.host, "Tool access");
-    expect(access?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Which tools the character and its subagents can use.");
+    expect(access?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Which tools the character can use.");
     expect([...access?.querySelectorAll("tbody tr") ?? []].map((line) => [...line.querySelectorAll("td")].map((cell) => [cell.textContent, cell.className]))).toEqual([
-      [["read", "mono"], ["Yes", ""], ["helper, scout", ""]], [["write", "mono"], ["No", ""], ["—", ""]],
+      [["read", "mono"], ["Yes", ""]], [["write", "mono"], ["No", ""]],
     ]);
     expect([...access?.querySelectorAll(":scope > p, :scope > .form-error") ?? []].map((line) => [line.className, line.textContent])).toEqual([
-      ["setting-description", "MCP tools: mcp__web__fetch, mcp__x__y"], ["setting-description", "Subagent helper: read, grep · haiku"], ["setting-description", "Subagent idle (disabled): no tools"], ["form-error", "unknown tool zap"],
+      ["setting-description", "MCP tools: mcp__web__fetch, mcp__x__y"], ["form-error", "unknown tool zap"],
     ]);
-    serve({ tools: () => ({ ...ACCESS, mcp: [], subagents: [], warnings: [] }) });
+    serve({ tools: () => ({ ...ACCESS, mcp: [], warnings: [] }) });
     const plain = await page();
     expect(section(plain.host, "Tool access")?.querySelectorAll(":scope > p").length).toBe(0);
   });

@@ -9,7 +9,7 @@ import { characterWorkspace } from "../tools/character_workspace.ts";
 import type { SendMessage } from "../tools/send_message.ts";
 import { required } from "../util/required.ts";
 import type { ToolAssembly } from "./deps.ts";
-import type { SubagentTurn } from "./generation.ts";
+import type { ToolTurn } from "./generation.ts";
 import { emitNewMessageEvent } from "./persistence.ts";
 import { pictureProblems } from "./pictures.ts";
 import type { ToolContextDeps } from "./tool_context.ts";
@@ -20,7 +20,7 @@ export interface ReplyMessages {
   deliver: () => Promise<void>;
 }
 
-export function replyMessages(a: ToolAssembly, character: string, turn: SubagentTurn, push: ToolContextDeps["push"]): ReplyMessages {
+export function replyMessages(a: ToolAssembly, character: string, turn: ToolTurn, push: ToolContextDeps["push"]): ReplyMessages {
   const { runtime } = a;
   const dataDir = runtime.config.dirs.data;
   const config = runtime.registry.effectiveConfig(character);

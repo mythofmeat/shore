@@ -114,7 +114,6 @@ export function continuationOf(callType: string): string {
   switch (callType) {
     case "message":
     case "tool_loop":
-    case "subagent":
       return "tool_loop";
     case "wake":
     case "wake_tool_loop":

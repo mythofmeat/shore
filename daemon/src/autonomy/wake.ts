@@ -24,7 +24,8 @@ import { budgetBlockFor } from "../ledger/gate.ts";
 import { hostZone } from "../ledger/zoned.ts";
 import { budgetStopIn, describeError } from "../llm/errors.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
-import type { GenerateResponse, SidecarRequest } from "../llm/types.ts";
+import type { GenerateResponse, SidecarRequest, ToolDefinition } from "../llm/types.ts";
+import type { NativeTools } from "../tools/execute.ts";
 import { shoreLog } from "../log.ts";
 import { canArchiveTurns } from "../memory/compaction/plan.ts";
 import { applyDeferredEdits } from "../memory/deferred_edits.ts";
@@ -78,6 +79,7 @@ export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript" | 
   rebuild: RebuildDeps;
   generate: (...args: Parameters<BackgroundLoopDeps["generate"]>) => Promise<GenerateResponse>;
   dispatch: (...args: [...Parameters<BackgroundLoopDeps["dispatch"]>, ToolConversation]) => ReturnType<BackgroundLoopDeps["dispatch"]>;
+  native?: (tools: readonly ToolDefinition[] | undefined, conversation: ToolConversation) => NativeTools;
   engine(character: string, thread: string): Promise<WakeEngine | undefined>;
   threadChoice(character: string, thread: string): ThreadChoice;
   interrupted?: () => boolean;
@@ -269,7 +271,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       resume_after: spanPhrase(texts, WAKE_QUIET_MS),
       working_thread: log?.engine.thread,
       working_here: log === undefined ? "yes" : undefined,
-      send_message: toolEnabled(config.app.tools, "send_message") ? "yes" : undefined,
+      send_message: toolEnabled(config.app.tools, "bash") ? "yes" : undefined,
     });
     const record = wakeRecord(characterDir, thread);
     const status = presence(config.dirs.data);
@@ -342,7 +344,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       await keepWorking(log, { ...opener([texts.always("wake_opener_kept", { thread }), ...setOff].join("\n\n")), msg_id: newId() }, read);
     }
     const working: Message[] = [];
-    const conversation = { thread, conversation: [shown] };
+    const conversation = { thread };
     const pictures: PictureSender = { workspace, dir: sentPicturesDir(config.dirs.data, character) };
     const workspaceTurns = workspaceTurnsFor(config.dirs, character, workspace);
     const recorder = new WorkspaceRecorder(workspaceTurns);
@@ -366,6 +368,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       name: "Wake",
       callTypes: ["wake", "wake_tool_loop"],
       dispatch: (name, input, toolUseId, tools) => deps.dispatch(name, input, toolUseId, tools, { ...conversation, recordWorkspaceWrite: recorder.track, sendMessage: outbox.send }),
+      ...(deps.native === undefined ? {} : { native: (tools) => required(deps.native)(tools, { ...conversation, recordWorkspaceWrite: recorder.track, sendMessage: outbox.send }) }),
       generate: (call, phase, loopSignal) => deps.generate(call, phase, AbortSignal.any([signal, loopSignal])),
       persist: async (round) => {
         signal.throwIfAborted();

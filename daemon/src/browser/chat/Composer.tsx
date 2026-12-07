@@ -53,7 +53,7 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
   const vimInput = useRef<VimInput>(null);
   const files = useRef<HTMLInputElement>(null);
   const active = useConversationActive({ character: state.character, thread: state.thread });
-  const replying = useWorkspaceValue((live) => live.streams.some((stream) => !stream.final && stream.subagent === null));
+  const replying = useWorkspaceValue((live) => live.streams.some((stream) => !stream.final));
   const streaming = active || replying;
   const [stopping, setStopping] = useState(false);
   useEffect(() => { if (!streaming) setStopping(false); }, [streaming]);

@@ -1,7 +1,7 @@
 import { streamWithRetry } from "./fallback.ts";
 import { shouldRetryError } from "./retry.ts";
 import { streamErrorEvent } from "./types.ts";
-import type { ToolPhase } from "../tools/execute.ts";
+import { watchedNative, type ToolPhase } from "../tools/execute.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent, ToolLoopOptions } from "./types.ts";
 import { EventChannel, genericToolLoopEvents, type ModelCallRetryOptions } from "./providers/generic_loop.ts";
 
@@ -43,6 +43,7 @@ export async function* retryToolStream(
       visible = true;
       return tools.runTool(use);
     },
+    ...(tools.native === undefined ? {} : { native: watchedNative(tools.native, () => {}, () => { visible = true; }) }),
   };
   const once = async (): Promise<void> => {
     lastError = undefined;

@@ -54,7 +54,7 @@ test("a wake's message waits for the end of the wake, in its own thread unless i
 
 test("a reply's message has to name another thread, since the reply is the message in its own", async () => {
   const box = outbox({ turn: "reply" });
-  const here = "io: your reply here is already a message to eve; `send_message` is for saying something in another thread, so name one with `thread`";
+  const here = "io: your reply here is already a message to eve; `shore self send` is for saying something in another thread, so name one with `--to`";
   expect(await refused(box.send({ text: "Hello.", push: false }))).toBe(here);
   expect(await refused(box.send({ text: "Hello.", thread: "main", push: false }))).toBe(here);
   expect(await box.send({ text: "Hello.", thread: "garden", push: false })).toBe('It will be posted in "garden" when this turn ends.');
@@ -63,7 +63,7 @@ test("a reply's message has to name another thread, since the reply is the messa
 
 test("a message is refused for a thread that isn't there, for the wakes thread and for a sealed thread, and nothing waits", async () => {
   const box = outbox();
-  expect(await refused(box.send({ text: "Hello.", thread: "nowhere", push: false }))).toBe('io: you have no thread "nowhere" to send it in; `threads` lists the ones you have');
+  expect(await refused(box.send({ text: "Hello.", thread: "nowhere", push: false }))).toBe('io: you have no thread "nowhere" to send it in; the `threads` view in your chat logs lists the ones you have');
   expect(await refused(box.send({ text: "Hello.", thread: "wakes", push: false }))).toBe('io: "wakes" is where Shore keeps the working from your wakes, and nothing is sent there');
   expect(await refused(box.send({ text: "Hello.", thread: "gift", push: false }))).toBe('io: "gift" is sealed, so only a wake inside it can leave a message there');
   expect(box.waiting).toEqual([]);
@@ -72,10 +72,10 @@ test("a message is refused for a thread that isn't there, for the wakes thread a
 test("a wake in a sealed thread sends only inside it, and never with a push", async () => {
   const box = outbox({ here: "gift", sealed: true });
   expect(await refused(box.send({ text: "Hello.", thread: "main", push: false }))).toBe(
-    "io: a wake in a sealed thread sends nothing outside it: leave `thread` out, and the message waits here until the thread opens",
+    "io: a wake in a sealed thread sends nothing outside it: leave out `--to`, and the message waits here until the thread opens",
   );
   expect(await refused(box.send({ text: "Hello.", push: true }))).toBe(
-    "io: not sent: nothing from a sealed thread is announced before it opens, a push included. Send it again without `push` to post it all the same.",
+    "io: not sent: nothing from a sealed thread is announced before it opens, a push included. Send it again without `--push` to post it all the same.",
   );
   expect(await box.send({ text: "Happy birthday!", push: false })).toBe("It will be posted in this thread when this wake ends.");
   expect(box.waiting).toEqual([{ text: "Happy birthday!", thread: "gift", push: false }]);
@@ -95,7 +95,7 @@ test("a message with a picture that can't be found is refused with each one name
 });
 
 test("a push is refused whole when none is set up, when one went too lately, or when the turn already has one", async () => {
-  const without = "Send it again without `push` to post it all the same.";
+  const without = "Send it again without `--push` to post it all the same.";
   let refusal: PushRefusal | undefined = { kind: "not_set_up" };
   const box = outbox({ pushRefusal: () => refusal });
   expect(await refused(box.send({ text: "Hello.", push: true }))).toBe(`io: not sent: push notifications aren't set up, because eve hasn't given Shore a topic to send them to. ${without}`);

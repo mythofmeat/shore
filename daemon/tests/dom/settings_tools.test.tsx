@@ -8,13 +8,12 @@ const app = useApp();
 const PNG = "iVBORw0KGgo=";
 const SCHEMA = { type: "object", properties: { path: { type: "string" }, limit: { type: "integer" } }, required: ["path"] };
 const settle = async () => { await acting(() => Bun.sleep(5)); };
-const listing = (tools: [string, boolean][], subagents: string[] = [], mcp: string[] = []) => ({
-  tools: tools.map(([tool, main]) => ({ tool, main, subagents: [] })),
-  subagents: subagents.map((name) => ({ name, enabled: true, tools: [], model: null })),
+const listing = (tools: [string, boolean][], mcp: string[] = []) => ({
+  tools: tools.map(([tool, main]) => ({ tool, main })),
   mcp, warnings: [],
 });
 const definition = (tool: string, schema: unknown = SCHEMA, extra: Record<string, unknown> = {}) => ({ mode: "tool_definition", tool, kind: "builtin", enabled: true, description: `What ${tool} does.`, input_schema: schema, ...extra });
-const report = (extra: Record<string, unknown> = {}) => ({ tool: "read_file", character: "ada", kind: "builtin", enabled: true, input: {}, ok: true, rejected: false, duration_ms: 1234, output: "the file", truncated: false, result_chars: 8, raw: null, calls: [], ...extra });
+const report = (extra: Record<string, unknown> = {}) => ({ tool: "read_file", character: "ada", kind: "builtin", enabled: true, input: {}, ok: true, rejected: false, duration_ms: 1234, output: "the file", truncated: false, result_chars: 8, raw: null, ...extra });
 
 function serve(tools: () => unknown, describing: (tool: string) => unknown, running: () => unknown = () => report()) {
   app.answer((request) => {
@@ -54,14 +53,14 @@ describe("the tools page", () => {
 
   test("needs a character, then offers its tools with the enabled ones first and describes the chosen one", async () => {
     const before = app.socket().sent.length;
-    serve(() => listing([["zeta", true], ["alpha", false], ["beta", true], ["delta", false]], ["helper"], ["mcp__web__fetch"]), (tool) => definition(tool));
+    serve(() => listing([["zeta", true], ["alpha", false], ["beta", true], ["delta", false]], ["mcp__web__fetch"]), (tool) => definition(tool));
     const none = await page(null);
     expect(none.host.textContent).toBe("Choose a character in the sidebar first; these settings belong to a character.");
     expect(app.sent(before).map((request) => request["name"])).not.toContain("tools");
     const view = await page();
     expect(view.host.querySelector(".settings-description")?.textContent).toBe("Run one of ada’s tools by hand, as the character would. Results aren’t added to the conversation.");
     const select = view.host.querySelector<HTMLSelectElement>("select[aria-label=Tool]");
-    expect([...view.host.querySelectorAll("select[aria-label=Tool] option")].map((option) => option.getAttribute("value"))).toEqual(["beta", "zeta", "alpha", "ask_helper", "delta", "mcp__web__fetch"]);
+    expect([...view.host.querySelectorAll("select[aria-label=Tool] option")].map((option) => option.getAttribute("value"))).toEqual(["beta", "zeta", "alpha", "delta", "mcp__web__fetch"]);
     expect([select?.value, described(view.host)]).toEqual(["beta", "What beta does."]);
     await type(select, "delta");
     await settle();
@@ -153,12 +152,11 @@ describe("the tools page", () => {
     expect(view.host.querySelector(".field-object")).not.toBeNull();
   });
 
-  test("shows how a run went: outcome, time, output, pictures, nested calls and the raw result", async () => {
+  test("shows how a run went: outcome, time, output, pictures and the raw result", async () => {
     const reports = [
       report({ truncated: true, result_chars: 5000, raw: "{\"raw\":true}",
-        images: [{ path: "a.png", data: PNG }, { path: "b.png", data: "not a picture!" }, { path: "c.png", caption: "Cat", data: PNG }],
-        calls: [{ tool: "grep", subagent: null, ok: true, input: "in", output: "out" }, { tool: "read", subagent: "helper", ok: false, input: "x", output: "y" }] }),
-      report({ ok: false, output: "", images: [{ path: "only.png", data: PNG }], calls: [{ tool: "grep", subagent: null, ok: true, input: "a", output: "b" }] }),
+        images: [{ path: "a.png", data: PNG }, { path: "b.png", data: "not a picture!" }, { path: "c.png", caption: "Cat", data: PNG }] }),
+      report({ ok: false, output: "", images: [{ path: "only.png", data: PNG }] }),
       report({ ok: false, rejected: true, images: [] }),
       report({ output: "plain" }),
     ];
@@ -174,20 +172,19 @@ describe("the tools page", () => {
         status: [status?.className, status?.textContent],
         output: shown?.querySelector(":scope > pre.readout")?.textContent,
         pictures: shown?.querySelector(".images") === null ? null : [...shown?.querySelectorAll(".images img") ?? []].map((image) => [image.getAttribute("src"), image.getAttribute("alt")]),
-        nested: shown?.querySelector(".tool-label")?.textContent ?? null,
         details: [...shown?.querySelectorAll("details") ?? []].map((item) => [item.querySelector("summary")?.textContent, item.querySelector("pre")?.textContent]),
       };
     };
     const ms = (1234).toLocaleString();
     expect(await outcome()).toEqual({
       status: ["status-text ok", `Finished in ${ms} ms · output truncated to ${(5000).toLocaleString()} characters`], output: "the file",
-      pictures: [[`data:image/png;base64,${PNG}`, "a.png"], [`data:image/png;base64,${PNG}`, "Cat"]], nested: "Nested calls",
-      details: [["grep ", "in\n\nout"], ["helper → read (failed)", "x\n\ny"], ["Raw result", "{\"raw\":true}"]],
+      pictures: [[`data:image/png;base64,${PNG}`, "a.png"], [`data:image/png;base64,${PNG}`, "Cat"]],
+      details: [["Raw result", "{\"raw\":true}"]],
     });
     expect(await outcome()).toEqual({
-      status: ["status-text bad", `Failed in ${ms} ms`], output: "(no output)", pictures: [[`data:image/png;base64,${PNG}`, "only.png"]], nested: "Nested calls", details: [["grep ", "a\n\nb"]],
+      status: ["status-text bad", `Failed in ${ms} ms`], output: "(no output)", pictures: [[`data:image/png;base64,${PNG}`, "only.png"]], details: [],
     });
-    expect(await outcome()).toEqual({ status: ["status-text bad", `Rejected before running in ${ms} ms`], output: "the file", pictures: null, nested: null, details: [] });
-    expect(await outcome()).toEqual({ status: ["status-text ok", `Finished in ${ms} ms`], output: "plain", pictures: null, nested: null, details: [] });
+    expect(await outcome()).toEqual({ status: ["status-text bad", `Rejected before running in ${ms} ms`], output: "the file", pictures: null, details: [] });
+    expect(await outcome()).toEqual({ status: ["status-text ok", `Finished in ${ms} ms`], output: "plain", pictures: null, details: [] });
   });
 });

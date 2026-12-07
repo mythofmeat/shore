@@ -7,7 +7,6 @@ import {
   cacheCoverage,
   costSourceTotals,
   exportTsv,
-  modelUsageSummary,
   nullCostRows,
   queryAnomalies,
   recentCallCost,
@@ -107,18 +106,6 @@ test("cache anomalies and cache states are counted with the tokens they read and
     { state: "cold", reason: null, calls: 3, cache_read_tokens: 0, cache_write_tokens: 500 },
     { state: "unclassified", reason: "provider does not expose cache usage", calls: 2, cache_read_tokens: 5, cache_write_tokens: 0 },
     { state: "warm", reason: null, calls: 1, cache_read_tokens: 40, cache_write_tokens: 50 },
-  ]);
-});
-
-test("a model's history names when each model was first and last used for each kind of call", () => {
-  const db = ledgerWith(
-    { ts: "2026-03-18T09:00:00+00:00" },
-    { ts: "2026-03-18T11:00:00+00:00" },
-    { ts: "2026-03-18T10:00:00+00:00", model: "claude-haiku-4-5", call_type: "wake" },
-  );
-  expect(modelUsageSummary(db, {})).toEqual([
-    { model: "claude-opus-4-6", provider: "anthropic", call_type: "message", first_ts: "2026-03-18T09:00:00+00:00", last_ts: "2026-03-18T11:00:00+00:00", call_count: 2 },
-    { model: "claude-haiku-4-5", provider: "anthropic", call_type: "wake", first_ts: "2026-03-18T10:00:00+00:00", last_ts: "2026-03-18T10:00:00+00:00", call_count: 1 },
   ]);
 });
 

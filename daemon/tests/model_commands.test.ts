@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { readFileSync } from "node:fs";
 
 import { CommandError } from "../src/commands/errors.ts";
 import {
@@ -17,12 +16,6 @@ const ANTHROPIC = [
   "[providers.anthropic]", 'api_key_env = "K"', "discover = true", 'ignore_models = ["claude-z*"]',
   '[chat."anthropic:claude-x"]', "max_output_tokens = 4000",
   '[chat."anthropic:claude-y"]', "max_output_tokens = 4000",
-];
-const SUBAGENTS = [
-  "[subagents]", "enabled = []",
-  "[subagents.scout]", 'description = "d"', 'prompt = "p"',
-  "[subagents.idle]", 'description = "r"', 'prompt = "r"', 'model = "anthropic:claude-y"',
-  "[subagents.quiet]", 'description = "q"', 'prompt = "q"',
 ];
 
 interface Options { character?: string; chat?: string; lines?: string[]; providers?: string[]; configBacked?: boolean }
@@ -62,7 +55,6 @@ function refusal(run: () => unknown): { code: string; message: string } {
 
 const detail = (ctx: ModelsContext, args: Parameters<typeof modelSettings>[1] = {}): ModelSettingsDetail => modelSettings(ctx, args) as ModelSettingsDetail;
 const overview = (ctx: ModelsContext): ModelSettingsOverview => modelSettings(ctx, { overview: true }) as ModelSettingsOverview;
-const written = (path: string): Record<string, unknown> => Bun.TOML.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
 
 describe("a thread's reasoning effort", () => {
   test("is checked against the model the thread runs and kept as the setting would be, and refused with no character or no chat model to check it against", async () => {
@@ -178,25 +170,15 @@ describe("the roles each model plays", () => {
     expect(listModels({ ...ada, homeThreadModel: "anthropic:claude-y" }, {}).roles).toEqual([
       { role: "chat", model: "anthropic:claude-x", source: "character" },
       { role: "wake", model: "anthropic:claude-y", source: "inherits chat" },
-      { role: "sub-agents", model: "anthropic:claude-x", source: "inherits chat" },
     ]);
   });
 
-  test("sub-agents run on subagents.model or the chat model, counting the sub-agents with a model of their own", async () => {
-    const inherited = await world({ chat: "anthropic:claude-x", lines: SUBAGENTS });
-    expect(listModels(inherited, {}).roles[2]).toEqual({ role: "sub-agents", model: "anthropic:claude-x", source: "inherits chat · 1 override" });
-    const shared = await world({ chat: "anthropic:claude-x", lines: [...SUBAGENTS.slice(0, 2), 'model = "claude-z"', ...SUBAGENTS.slice(2)] });
-    expect(listModels(shared, {}).roles[2]).toEqual({ role: "sub-agents", model: "anthropic:claude-z", source: "subagents.model · 1 override" });
-  });
-
-  test("with no chat model at all, sub-agents have none either, saying only how many have their own", async () => {
+  test("with no chat model at all, wakes have none either", async () => {
     const bare = ["[providers.anthropic]", 'api_key_env = "K"'];
-    expect(listModels(await world({ providers: bare, lines: SUBAGENTS }), {}).roles).toEqual([
+    expect(listModels(await world({ providers: bare }), {}).roles).toEqual([
       { role: "chat", model: null, source: null },
       { role: "wake", model: null, source: null },
-      { role: "sub-agents", model: null, source: "· 1 override" },
     ]);
-    expect(listModels(await world({ providers: bare }), {}).roles[2]).toEqual({ role: "sub-agents", model: null, source: null });
   });
 });
 
@@ -228,42 +210,19 @@ describe("favoriting a model", () => {
 
 describe("inspecting a model", () => {
   test("names a model or a role, not both, and shows the settings in effect and where each comes from", async () => {
-    const ctx = await world({ chat: "anthropic:claude-x", lines: SUBAGENTS });
+    const ctx = await world({ chat: "anthropic:claude-x", lines: ["[triggers]", 'model = "anthropic:claude-y"'] });
     const both = { code: "invalid_request", message: "name a model or name a role, not both" };
-    expect(refusal(() => modelInfo(ctx, { name: "claude-y", subagent: "idle" }))).toEqual(both);
     expect(refusal(() => modelInfo(ctx, { name: "claude-y", background_task: "wake" }))).toEqual(both);
-    setModelSetting(ctx, { subagent: "idle", key: "max_tool_rounds", value: 3, scope: "global" });
-    const idle = modelInfo(ctx, { subagent: "idle" });
-    expect([idle["qualified_name"], idle["effective_sampler"], idle["scopes"]]).toMatchObject([
-      "anthropic:claude-y", { max_tool_rounds: 3 }, { max_tool_rounds: "global_subagent", temperature: null },
+    setModelSetting(ctx, { background_task: "wake", key: "max_tool_rounds", value: 3, scope: "global" });
+    const wake = modelInfo(ctx, { background_task: "wake" });
+    expect([wake["qualified_name"], wake["effective_sampler"], wake["scopes"]]).toMatchObject([
+      "anthropic:claude-y", { max_tool_rounds: 3 }, { max_tool_rounds: "global_background", temperature: null },
     ]);
+    expect(modelInfo(ctx, {})).toMatchObject({ qualified_name: "anthropic:claude-x", effective_sampler: { max_tool_rounds: null } });
   });
 });
 
 describe("pinning a role to a model", () => {
-  test("a sub-agent's pin needs a model the catalog shows, and says what it wrote", async () => {
-    const ctx = await world({ chat: "anthropic:claude-x", lines: SUBAGENTS });
-    expect(refusal(() => switchModel(ctx, { subagent: "scout" }))).toEqual({ code: "invalid_request", message: "missing model name" });
-    expect(refusal(() => switchModel(ctx, { subagent: "scout", name: "anthropic:claude-z" })).code).toBe("not_found");
-    expect(switchModel(ctx, { subagent: "scout", name: "anthropic:claude-y" })).toEqual({
-      target: "role", active: "anthropic:claude-y", qualified_name: "anthropic:claude-y", provider: "anthropic", model_id: "claude-y", changed: true,
-      role: "sub-agent: scout", config_key: "subagents.scout.model", cleared: [], file: ctx.configPath, restart_required: [],
-    });
-  });
-
-  test("unpinning one sub-agent clears its model, and unpinning them all clears the shared model and each one's own", async () => {
-    const ctx = await world({ chat: "anthropic:claude-x", lines: [...SUBAGENTS.slice(0, 2), 'model = "anthropic:claude-x"', ...SUBAGENTS.slice(2)] });
-    expect(resetModel(ctx, { subagent: "idle" })).toEqual({
-      target: "role", active: "anthropic:claude-x", role: "sub-agent: idle", cleared: ["subagents.idle.model"], source: "subagents.model",
-      file: ctx.configPath, reset_to: "subagents.model", roles: [{ role: "sub-agent: idle", model: "anthropic:claude-x", source: "subagents.model" }],
-    });
-    switchModel(ctx, { subagent: "quiet", name: "anthropic:claude-y" });
-    expect(resetModel(ctx, { subagent: "all" })).toMatchObject({ role: "sub-agents", cleared: ["subagents.model", "subagents.quiet.model"], file: ctx.configPath });
-    expect(written(ctx.configPath)["subagents"]).toEqual({
-      enabled: [], scout: { description: "d", prompt: "p" }, idle: { description: "r", prompt: "r" }, quiet: { description: "q", prompt: "q" },
-    });
-  });
-
   test("a role's pin needs a session that can write the config", async () => {
     const ctx = await world({ chat: "anthropic:claude-x", configBacked: false });
     expect(refusal(() => switchModel(ctx, { background_task: "wake", name: "claude-y" })))
@@ -289,10 +248,10 @@ describe("choosing the character's model", () => {
     expect(switchModel({ ...ada, thread: "side", threadModel: "anthropic:claude-y" }, { name: "claude-x" })).toMatchObject({ shadowed_by_thread: "side" });
   });
 
-  test("resetting a sub-agent leaves the character's pick alone", async () => {
-    const ada = await world({ character: "ada", chat: "anthropic:claude-x", lines: SUBAGENTS });
+  test("resetting the model wakes run on leaves the character's pick alone", async () => {
+    const ada = await world({ character: "ada", chat: "anthropic:claude-x" });
     switchModel(ada, { name: "claude-y" });
-    expect(resetModel(ada, { subagent: "scout" })).toMatchObject({ target: "role", role: "sub-agent: scout", cleared: [] });
+    expect(resetModel(ada, { background_task: "wake" })).toMatchObject({ target: "role", role: "wake", cleared: [] });
     expect(switchModel(ada, {}).active).toBe("anthropic:claude-y");
   });
 
@@ -333,7 +292,7 @@ describe("model settings", () => {
   });
 
   test("the overview lists what was saved for a role by key, and a role that can't be resolved says why", async () => {
-    const ada = await world({ character: "ada", chat: "anthropic:claude-x", lines: SUBAGENTS });
+    const ada = await world({ character: "ada", chat: "anthropic:claude-x", lines: ["[triggers]", 'model = "nowhere:nothing"'] });
     setModelSetting(ada, { key: "max_output_tokens", value: 2000, scope: "global" });
     setModelSetting(ada, { key: "max_tool_rounds", value: 4 });
     setModelSetting(ada, { key: "cache_ttl", value: "5m" });
@@ -346,10 +305,7 @@ describe("model settings", () => {
         { key: "max_output_tokens", value: 2000, scope: "global" }, { key: "max_tool_rounds", value: 4, scope: "character" },
       ],
     });
-    expect(roles.find((row) => row.role === "sub-agents")).toEqual({
-      role: "sub-agents", flag: "--subagent", model: null, source: "inherits chat · 1 override", inherited: true, settings: [],
-      error: "subagents use different models (idle → anthropic:claude-y, quiet → anthropic:claude-x, scout → anthropic:claude-x); target one by name instead of `all`",
-    });
+    expect(roles.slice(1)).toEqual([{ role: "wake", flag: "--wake", model: null, source: "triggers.model", inherited: false, settings: [], error: 'model "nowhere:nothing" not found in static catalog or discovered models' }]);
   });
 
   test("with no character the overview shows the global settings", async () => {

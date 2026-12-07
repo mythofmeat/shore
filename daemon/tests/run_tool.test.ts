@@ -2,35 +2,37 @@ import { expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { runTool, type RunToolContext } from "../src/commands/run_tool.ts";
+import { runTool, toolRunImages, type RunToolContext } from "../src/commands/run_tool.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import type { ToolContextDeps } from "../src/handler/tool_context.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
+const ECHO = { tool: "bash", input: { command: "echo lit" } };
+
 async function world(tools: RunToolContext["tools"] = () => ({})): Promise<{ ctx: RunToolContext; emitted: ServerMessage[] }> {
   const root = await mkdtemp(testTmp("shore-run-tool-"));
-  await writeFile(join(root, "config.toml"), '[subagents.scout]\ndescription = "looks"\nprompt = "look"\n');
+  await writeFile(join(root, "config.toml"), "");
   const loaded = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} });
   const config = { ...loaded, dirs: { ...loaded.dirs, data: join(root, "data"), cache: join(root, "cache") } };
   const emitted: ServerMessage[] = [];
   return {
-    ctx: { config, dataDir: config.dirs.data, conversation: [], tools, mcpTools: () => [], toolUseId: () => "root", emit: (message) => { emitted.push(message); } },
+    ctx: { config, dataDir: config.dirs.data, tools, mcpTools: () => [], emit: (message) => { emitted.push(message); } },
     emitted,
   };
 }
 
 test("a tool run reports what the tool said, whether it worked, and the raw output only when asked, with no pictures when it sent none", async () => {
   const { ctx, emitted } = await world();
-  const report = await runTool("ada", ctx, { tool: "guide" });
+  const report = await runTool("ada", ctx, ECHO);
   expect(report).toStrictEqual({
-    tool: "guide", character: "ada", kind: "builtin", enabled: false, input: {}, ok: true, rejected: false,
-    duration_ms: report.duration_ms, output: report.output, truncated: false, result_chars: Array.from(report.output).length, raw: null, calls: [],
+    tool: "bash", character: "ada", kind: "builtin", enabled: false, input: ECHO.input, ok: true, rejected: false,
+    duration_ms: report.duration_ms, output: report.output, truncated: false, result_chars: Array.from(report.output).length, raw: null,
   });
-  expect(report.output).toContain("guide");
+  expect(report.output).toEndWith("\nlit");
   expect(emitted.map((frame) => frame.type)).toEqual(["tool_call", "tool_result"]);
-  expect((await runTool("ada", ctx, { tool: "guide", raw: true })).raw).toBe(report.output);
+  expect((await runTool("ada", ctx, { ...ECHO, raw: true })).raw).toBe(report.output);
 });
 
 test("a call its tool's schema refuses is reported as refused, not run, and not cut", async () => {
@@ -40,24 +42,16 @@ test("a call its tool's schema refuses is reported as refused, not run, and not 
   expect(report.output).toContain("`file_path`");
 });
 
-test("what a sub-agent does on the way is reported as its calls and the pictures it sent, and every frame is passed on", async () => {
-  const asked: string[] = [];
-  const { ctx, emitted } = await world((_character, turn): ToolContextDeps => ({
-    runSubagent: () => async (name, query) => {
-      asked.push(`${name}: ${query}`);
-      turn.send({ type: "tool_call", tool_id: "n1", tool_name: "read", input: { file_path: "SOUL.md" }, subagent: "scout" });
-      turn.send({ type: "tool_result", tool_id: "n1", tool_name: "read", output: "no such file", is_error: true, subagent: "scout" });
-      turn.send({ type: "send_image", path: "/media/lamp.png", caption: "the lamp", data: "QUJD", subagent: "scout" });
-      turn.send({ type: "stream_end", text: "" } as unknown as ServerMessage);
-      return "found nothing";
-    },
-  }));
-  const report = await runTool("ada", ctx, { tool: "ask_scout", input: { query: "where is the soul?" } });
-  expect(asked).toEqual(["scout: where is the soul?"]);
-  expect([report.kind, report.ok, report.output]).toEqual(["subagent", true, "found nothing"]);
-  expect(report.calls).toEqual([{ tool: "read", subagent: "scout", ok: false, input: '{"file_path":"SOUL.md"}', output: "no such file" }]);
+test("the pictures sent while a tool runs are reported with it, and every frame is passed on", async () => {
+  const { ctx, emitted } = await world((_character, turn): ToolContextDeps => {
+    turn.send({ type: "send_image", path: "/media/lamp.png", caption: "the lamp", data: "QUJD" });
+    turn.send({ type: "stream_end", text: "" } as unknown as ServerMessage);
+    return {};
+  });
+  const report = await runTool("ada", ctx, ECHO);
+  expect([report.kind, report.ok]).toEqual(["builtin", true]);
   expect(report.images).toEqual([{ path: "/media/lamp.png", caption: "the lamp", data: "QUJD" }]);
-  expect(emitted.map((frame) => frame.type)).toEqual(["tool_call", "tool_call", "tool_result", "send_image", "stream_end", "tool_result"]);
+  expect(emitted.map((frame) => frame.type)).toEqual(["send_image", "stream_end", "tool_call", "tool_result"]);
 });
 
 test("a run whose turn is cancelled before it starts, or while its tools are set up, never calls the tool", async () => {
@@ -65,12 +59,12 @@ test("a run whose turn is cancelled before it starts, or while its tools are set
   const before = await world(() => { setUp += 1; return {}; });
   const cancelled = new AbortController();
   cancelled.abort();
-  expect(await outcomeOf(runTool("ada", { ...before.ctx, signal: cancelled.signal }, { tool: "guide" }))).toThrow();
+  expect(await outcomeOf(runTool("ada", { ...before.ctx, signal: cancelled.signal }, ECHO))).toThrow();
   expect([setUp, before.emitted.length]).toEqual([0, 0]);
 
   const during = new AbortController();
   const midway = await world(() => { during.abort(); return {}; });
-  expect(await outcomeOf(runTool("ada", { ...midway.ctx, signal: during.signal }, { tool: "guide" }))).toThrow();
+  expect(await outcomeOf(runTool("ada", { ...midway.ctx, signal: during.signal }, ECHO))).toThrow();
   expect(midway.emitted).toEqual([]);
 });
 
@@ -95,16 +89,16 @@ test("a run needs a tool's name, an input that is an object, and pairs that are 
   expect(await refused(runTool("ada", ctx, {} as { tool: string }))).toBe("run_tool needs a `tool` name");
   expect(await refused(runTool("ada", ctx, { tool: "  " }))).toBe("run_tool needs a `tool` name");
   for (const input of [[1], "x", null]) {
-    expect(await refused(runTool("ada", ctx, { tool: "guide", input: input as unknown as Record<string, unknown> }))).toBe("run_tool `input` must be a JSON object");
+    expect(await refused(runTool("ada", ctx, { tool: "bash", input: input as unknown as Record<string, unknown> }))).toBe("run_tool `input` must be a JSON object");
   }
-  expect(await refused(runTool("ada", ctx, { tool: "guide", pairs: "x" as unknown as Record<string, string> }))).toBe("run_tool `pairs` must be an object of strings");
-  expect(await refused(runTool("ada", ctx, { tool: "guide", pairs: { n: 5 } as unknown as Record<string, string> }))).toBe("run_tool `pairs.n` must be a string");
+  expect(await refused(runTool("ada", ctx, { ...ECHO, pairs: "x" as unknown as Record<string, string> }))).toBe("run_tool `pairs` must be an object of strings");
+  expect(await refused(runTool("ada", ctx, { ...ECHO, pairs: { n: 5 } as unknown as Record<string, string> }))).toBe("run_tool `pairs.n` must be a string");
 });
 
-test("a tool that doesn't exist is refused, naming the sub-agents or MCP tools there are, or saying there are none", async () => {
+test("a tool that doesn't exist is refused, naming the built-in or MCP tools there are, or saying no MCP tool is connected", async () => {
   const { ctx } = await world();
   expect(await refused(runTool("ada", ctx, { tool: "nope" }))).toStartWith("There is no tool named 'nope'. Built-in tools: ");
-  expect(await refused(runTool("ada", ctx, { tool: "ask_ghost" }))).toBe("There is no subagent named 'ghost'. Configured: scout");
+  expect(await refused(runTool("ada", ctx, { tool: "ask_scout" }))).toEndWith(". MCP tools are called as mcp__<server>__<tool>.");
   expect(await refused(runTool("ada", ctx, { tool: "mcp__kit__gone" }))).toBe("No MCP tools are connected, so mcp__kit__gone does not exist");
   expect(await refused(runTool("ada", { ...ctx, mcpTools: () => KIT.slice(0, 1) }, { tool: "mcp__kit__gone" }))).toBe("There is no MCP tool named 'mcp__kit__gone'. Connected: mcp__kit__plain");
 });
@@ -131,23 +125,10 @@ test("a pair that doesn't read as its field's type is refused, saying what it ta
   expect(await pair("list", "[1,")).toBe("`list` takes a JSON array; '[1,' did not parse. Pass the whole payload with --json instead.");
 });
 
-test("a sub-agent's calls are cut to a short summary unless the raw output was asked for, a call with no result yet counts as working, and a picture its tools return keeps the caption it was sent with", async () => {
-  const long = "a".repeat(700);
-  const { ctx } = await world((_character, turn): ToolContextDeps => ({
-    runSubagent: () => async () => {
-      turn.send({ type: "send_image", path: "/media/lamp.png", caption: "the lamp", subagent: "scout" });
-      turn.send({ type: "tool_call", tool_id: "n1", tool_name: "read", input: { file_path: long }, subagent: "scout" });
-      turn.send({ type: "tool_result", tool_id: "n1", tool_name: "read", output: long, is_error: false, subagent: "scout", images: [{ path: "/media/lamp.png", data: "QUJD" }, { path: "/media/boat.png" }] });
-      turn.send({ type: "tool_call", tool_id: "n2", tool_name: "bash", input: { command: "ls" }, subagent: "scout" });
-      return "done";
-    },
-  }));
-  const clipped = await runTool("ada", ctx, { tool: "ask_scout", input: { query: "look" } });
-  expect(clipped.calls).toEqual([
-    { tool: "read", subagent: "scout", ok: true, input: `${`{"file_path":"${long}"}`.slice(0, 600)}…`, output: `${"a".repeat(600)}…` },
-    { tool: "bash", subagent: "scout", ok: true, input: '{"command":"ls"}', output: "" },
-  ]);
-  expect(clipped.images).toEqual([{ path: "/media/lamp.png", caption: "the lamp", data: "QUJD" }, { path: "/media/boat.png", caption: null, data: null }]);
-  const raw = await runTool("ada", ctx, { tool: "ask_scout", input: { query: "look" }, raw: true });
-  expect(raw.calls[0]?.output).toBe(long);
+test("a picture a tool returns keeps the caption and the data it was sent with, and one that was never sent has neither", () => {
+  expect(toolRunImages([
+    { type: "send_image", path: "/media/lamp.png", caption: "the lamp" },
+    { type: "tool_call", tool_id: "n1", tool_name: "read", input: { file_path: "lamp.png" } },
+    { type: "tool_result", tool_id: "n1", tool_name: "read", output: "", is_error: false, images: [{ path: "/media/lamp.png", data: "QUJD" }, { path: "/media/boat.png" }] },
+  ])).toEqual([{ path: "/media/lamp.png", caption: "the lamp", data: "QUJD" }, { path: "/media/boat.png", caption: null, data: null }]);
 });

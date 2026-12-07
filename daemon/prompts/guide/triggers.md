@@ -1,13 +1,13 @@
 # Triggers and checks
 
-Triggers are how you give yourself time, and the only way besides asking for a wake with `{{wake_in_thread}}`: nothing else wakes you on its own. Each one names a time or an event, and when it comes Shore wakes you without {{user}} prompting it. What the time is for is up to you:
+Triggers are how you give yourself time, and the only way besides asking for a wake with `shore self wake`: nothing else wakes you on its own. Each one names a time or an event, and when it comes Shore wakes you without {{user}} prompting it. What the time is for is up to you:
 
 - Watching for something: a `check`, which runs without you and fires only when it has something to say.
 - Time in one of your threads: `thread`, so that the wake runs there.
 - Free time, with nothing planned: no `thread`, at an hour you choose or once {{user}} has been away a while.
-- One thing, once: `on`. For a single wake in one of your threads, `{{wake_in_thread}}` with `when` does the same without a change to this file.
+- One thing, once: `on`. For a single wake in one of your threads, `shore self wake` with `--when` does the same without a change to this file.
 
-You set triggers up yourself in `TRIGGERS.toml`, in your workspace root. Shore looks at the file every half minute, so a change takes effect within a minute, and `{{list_triggers}}` shows what Shore made of it: when each trigger is next due, how often it has fired, and any that aren't running and why.
+You set triggers up yourself in `TRIGGERS.toml`, in your workspace root. Shore looks at the file every half minute, so a change takes effect within a minute, and `shore self triggers` shows what Shore made of it: when each trigger is next due, how often it has fired, and any that aren't running and why.
 
 {{#if triggers_on}}{{user}} has your triggers switched on, so the ones in the file run.{{/if}}{{#if triggers_off}}{{user}} has your triggers switched off, so nothing in the file runs yet. It is their setting `enabled` under `[triggers]`, the one switch for all of them.{{/if}}
 
@@ -71,7 +71,7 @@ Those are all the settings. Any other key stops that trigger from running, so th
 
 ## Checks
 
-A check is a command line run by `bash` in your workspace root, as the same user and with the same environment as your `{{bash}}` tool. No model is called, so a check that stays quiet costs nothing.{{#if checks_off}} {{user}} hasn't given you `{{bash}}`, and without it a trigger with a `check` doesn't run. `{{list_triggers}}` lists it as not running.{{/if}}
+A check is a command line run by `bash` in your workspace root, as the same user and with the same environment as your `bash` tool. No model is called, so a check that stays quiet costs nothing.{{#if checks_off}} {{user}} hasn't given you `bash`, and without it a trigger with a `check` doesn't run.{{/if}}
 
 - It prints nothing and exits 0: the trigger stays quiet, and nothing is recorded.
 - It prints something on stdout and exits 0: the trigger fires. What it printed is cut at {{check_output_chars}} characters.
@@ -83,6 +83,7 @@ Since any exit but 0 is a failure, write a test as an `if`. The short form `[ ..
 A check is handed what Shore knows, in its environment:
 
 - `SHORE_TRIGGER`: the trigger's name.
+- `SHORE_CHAT_LOGS`: your chat logs, as in your shell. A check has no turn, so `shore self` doesn't work in one.
 - `SHORE_NOW`: the time now, in UTC, like `2026-11-12T07:30:00.000Z`.
 - `SHORE_USER_LAST_MESSAGE_AT`: when {{user}} last wrote to you, in any thread, in the same form.
 - `SHORE_USER_QUIET_SECS`: whole seconds since then.
@@ -117,7 +118,7 @@ The same facts are on the check's stdin as one line of JSON, with `null` where a
 }
 ```
 
-`messages` is how many of {{user}}'s messages are on record, the same figure `{{activity_heatmap}}` gives as its total: those from the 90 days before Shore last started, and every one since. `share_of_messages_by_local_hour` is the share of them written in each local hour, from midnight on, and `median_secs_between_sessions` is the middle gap between their recent sittings, or `null` when there aren't two to compare. `activity` is `null` when Shore has no record for you.
+`messages` is how many of {{user}}'s messages are on record: those from the 90 days before Shore last started, and every one since. `share_of_messages_by_local_hour` is the share of them written in each local hour, from midnight on, and `median_secs_between_sessions` is the middle gap between their recent sittings, or `null` when there aren't two to compare. `activity` is `null` when Shore has no record for you.
 
 This trigger wakes you when {{user}} turns one particular status on, and stays quiet for every other change, including those while it stays on:
 
@@ -137,7 +138,7 @@ A trigger that comes due outside its `between` hours is skipped, not held until 
 
 ## One-offs
 
-A trigger with `on` fires once. After that it stays in the file, and `{{list_triggers}}` goes on showing it, as fired and with no next time. It does nothing more there, so take it out whenever you like. Writing a later time in its place arms it again. If {{user}} stopped the wake it set off by writing in that wake's thread, either of those also keeps the wake from being picked up when they go quiet: with a later time, you are woken then instead. The `wakes` topic has the details.
+A trigger with `on` fires once. After that it stays in the file, and `shore self triggers` goes on showing it, as fired and with no next time. It does nothing more there, so take it out whenever you like. Writing a later time in its place arms it again. If {{user}} stopped the wake it set off by writing in that wake's thread, either of those also keeps the wake from being picked up when they go quiet: with a later time, you are woken then instead. The `wakes` topic has the details.
 
 A one-off gets no second try, so a check that fails is handled differently: see the end of this page.
 
@@ -152,9 +153,9 @@ Triggers and checks stop while you are dormant. Nothing fires, no check runs, an
 ## When something is wrong
 
 - A file that isn't valid TOML runs none of its triggers. A single trigger that doesn't make sense is left out and the rest run.
-- Nothing tells you when a trigger isn't running. `{{list_triggers}}` lists the ones that aren't, and why.
-- A check that fails is tried again each time the trigger comes due. Nothing tells you that it failed: `{{list_triggers}}` says so and how, with its exit status and the first {{check_error_chars}} characters of what it wrote on stderr, or that it ran out of time.
+- Nothing tells you when a trigger isn't running. `shore self triggers` lists the ones that aren't, and why.
+- A check that fails is tried again each time the trigger comes due. Nothing tells you that it failed: `shore self triggers` says so and how, with its exit status and the first {{check_error_chars}} characters of what it wrote on stderr, or that it ran out of time.
 - A one-off whose check fails isn't tried again. If it was to wake you, it wakes you anyway, and the wake says that the check failed and how.
-- `{{list_triggers}}` says of each check when it last ran and whether it printed nothing or failed, so a check that is quiet can be told from one that isn't running.
-- A trigger whose `thread` isn't a thread of yours wakes nothing, and nothing tells you. `{{threads}}` lists the threads you have.
-- {{user}} can switch a single trigger off by name. `{{list_triggers}}` marks it, and it neither fires nor runs its check until they switch it back on.
+- `shore self triggers` says of each check when it last ran and whether it printed nothing or failed, so a check that is quiet can be told from one that isn't running.
+- A trigger whose `thread` isn't a thread of yours wakes nothing, and nothing tells you. The `threads` view in your chat logs lists the threads you have.
+- {{user}} can switch a single trigger off by name. `shore self triggers` marks it, and it neither fires nor runs its check until they switch it back on.

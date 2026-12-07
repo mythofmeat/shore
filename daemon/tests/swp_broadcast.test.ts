@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { Broadcast, type RecvResult } from "../src/swp/broadcast.ts";
 
-const chunk = (text: string): ServerMessage => ({ type: "stream_chunk", rid: "r", text, content_type: "text", subagent: null, task_id: null });
+const chunk = (text: string): ServerMessage => ({ type: "stream_chunk", rid: "r", text, content_type: "text" });
 const heard = (text: string): RecvResult => ({ kind: "message", msg: chunk(text) });
 const everything = (): boolean => true;
 

@@ -12,7 +12,6 @@ import { sharedAgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { DIAGNOSTIC_RETENTION_MS, pruneDiagnostics, startDiagnosticRetention } from "../src/storage/retention.ts";
 import { closeStorageConnections, databasePath, insertEvent, readEvents, unpack, withStorage, pack } from "../src/storage/store.ts";
 import { required } from "../src/util/required.ts";
-import { appendSubagentTrace } from "../src/tools/subagent_trace.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { bookPathIn, forgetThreadSessions, readBook, sessionKey, writeBook, SESSION_BOOK_VERSION, type SessionRecord } from "../src/llm/providers/agent_sessions.ts";
 import { pruneSdkSessions, retireSession } from "../src/llm/providers/agent_session_retention.ts";
@@ -43,14 +42,12 @@ test("only old wake events expire; history, state, ledger and malformed records 
       ["wake", old.toISOString(), "old wake"],
       ["wake", new Date(cutoff).toISOString(), "boundary wake"],
       ["wake", "invalid", "undated wake"],
-      ["subagent", old.toISOString(), "malformed trace"],
       ["legacy_invalid", old.toISOString(), "legacy record"],
     ]) insertEvent(db, { character: "ada", kind: kind ?? "", timestamp: timestamp ?? "", content: content ?? "" });
     db.run("INSERT INTO call_attempts(id,started_at,status,character,provider,model,call_type) VALUES ('old','2020','failed','ada','test','test','message')");
   });
-  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 1, subagentTraces: 0, unreadableTraces: 1 });
+  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 1, subagentRuns: 0 });
   expect(readEvents(data, "ada", "wake")).toEqual(["boundary wake", "undated wake"]);
-  expect(readEvents(data, "ada", "subagent")).toEqual(["malformed trace"]);
   expect(readEvents(data, "ada", "legacy_invalid")).toEqual(["legacy record"]);
   expect(readLegacyRow(data, "ada/autonomy_state.json")).toBe("keep state");
   withStorage(data, (db) => {
@@ -60,21 +57,23 @@ test("only old wake events expire; history, state, ledger and malformed records 
   });
 });
 
-test("an old subagent trace keeps its result and loses its messages, and one missing a field, or not an object, is kept as it was", async () => {
+test("the runs sub-agents left behind are removed whatever their age, whole or already trimmed, and no other event goes with them", async () => {
   const data = dataDir();
-  const trace = { subagent: "researcher", parent_tool_use_id: "tu_1", messages: [{ role: "user", content: "look this up" }], result: "found it" };
-  const kept = [null, "text", [trace], { ...trace, subagent: 5 }, { ...trace, parent_tool_use_id: 5 }, { ...trace, messages: "none" }].map((value) => JSON.stringify(value));
   withStorage(data, (db) => {
-    for (const content of [JSON.stringify(trace), JSON.stringify({ ...trace, parent_tool_use_id: "tu_2" }), ...kept]) {
-      insertEvent(db, { character: "ada", kind: "subagent", timestamp: old.toISOString(), content });
-    }
+    for (const [kind, timestamp, content] of [
+      ["subagent", old.toISOString(), "an old run"],
+      ["subagent", new Date(NOW).toISOString(), "a run from just now"],
+      ["subagent_result", old.toISOString(), "a run already trimmed"],
+      ["subagent", "invalid", "an undated run"],
+      ["wake", new Date(NOW).toISOString(), "a wake from just now"],
+      ["subagent_results", old.toISOString(), "another kind"],
+    ] as const) insertEvent(db, { character: "ada", kind, timestamp, content });
   });
-  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 0, subagentTraces: 2, unreadableTraces: kept.length });
-  expect(readEvents(data, "ada", "subagent_result").map((content) => JSON.parse(content) as unknown)).toEqual([
-    { ...trace, messages: [], messages_expired: true },
-    { ...trace, parent_tool_use_id: "tu_2", messages: [], messages_expired: true },
-  ]);
-  expect(readEvents(data, "ada", "subagent")).toEqual(kept);
+  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 0, subagentRuns: 4 });
+  withStorage(data, (db) => {
+    expect(db.query("SELECT kind FROM events ORDER BY id").values()).toEqual([["wake"], ["subagent_results"]]);
+  });
+  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 0, subagentRuns: 0 });
 });
 
 function filesOpenIn(folder: string) {
@@ -91,26 +90,28 @@ function filesOpenIn(folder: string) {
 
 test("a data folder without a database yet is pruned without error, and no file is left open", async () => {
   const data = mkdtempSync(join(tmpdir(), "shore-retention-fresh-"));
-  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 0, subagentTraces: 0, unreadableTraces: 0 });
+  expect(await pruneDiagnostics(data, capturesPath(data), NOW)).toEqual({ captures: 0, wakeEvents: 0, subagentRuns: 0 });
   expect(existsSync(databasePath(data))).toBe(true);
   expect(filesOpenIn(data)).toEqual([]);
 });
 
-test("a write failure while expiring traces undoes that step and stops before the captures", async () => {
+test("a write failure while removing events undoes that step and stops before the captures", async () => {
   const data = dataDir();
   const store = CallStore.open(capturesPath(data));
   store.recordCall({ call_id: "old", ts: old, usage: ZERO_USAGE, request_body: "preserve" });
   store.close();
-  await appendSubagentTrace(join(data, "ada"), { ts: old.toISOString(), subagent: "helper", parent_tool_use_id: "id", model: "test", messages: [], result: "keep" });
-  withStorage(data, (db) => db.run("CREATE TRIGGER reject_expiry BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'write failed'); END"));
+  withStorage(data, (db) => {
+    insertEvent(db, { character: "ada", kind: "wake", timestamp: old.toISOString(), content: "an old wake" });
+    insertEvent(db, { character: "ada", kind: "subagent", timestamp: old.toISOString(), content: "a run" });
+    db.run("CREATE TRIGGER reject_expiry BEFORE DELETE ON events WHEN old.kind = 'subagent' BEGIN SELECT RAISE(ABORT, 'write failed'); END");
+  });
   expect(await outcomeOf(pruneDiagnostics(data, capturesPath(data), NOW))).toThrow("write failed");
   const kept = CallStore.open(capturesPath(data));
   try { expect(kept.callCount()).toBe(1); }
   finally { kept.close(); }
   withStorage(data, (db) => {
-    const event = db.query("SELECT kind, content FROM events").get() as { kind: string; content: Uint8Array };
-    expect(event.kind).toBe("subagent");
-    expect(unpack(event.content)).not.toContain("messages_expired");
+    const events = db.query("SELECT kind, content FROM events ORDER BY id").all() as { kind: string; content: Uint8Array }[];
+    expect(events.map((event) => [event.kind, unpack(event.content)])).toEqual([["wake", "an old wake"], ["subagent", "a run"]]);
   });
 });
 
@@ -212,7 +213,7 @@ test("old captures go at most 256 rows, payloads, chunks or pages at a time, wit
   seen.push(captureCounts(data));
   const largest = (key: keyof Stored): number => Math.max(...seen.slice(1).map((now, i) => (seen[i]?.[key] ?? 0) - now[key]));
 
-  expect(stats).toEqual({ captures: 340, wakeEvents: 0, subagentTraces: 0, unreadableTraces: 0 });
+  expect(stats).toEqual({ captures: 340, wakeEvents: 0, subagentRuns: 0 });
   expect({ rows: largest("rows"), payloads: largest("payloads"), chunks: largest("chunks"), free: largest("free") }).toEqual({ rows: BATCH, payloads: BATCH, chunks: BATCH, free: BATCH });
   expect(seen.at(-1)).toEqual({ rows: 302, payloads: 452, chunks: 452, free: 0 });
   expect(bodiesOf(data)).toEqual(kept);
@@ -350,22 +351,17 @@ test("the sweep the daemon starts says what it removed, whichever kinds those we
       return [...said.mock.calls, ...warned.mock.calls].map((call) => String(call[0]));
     };
     const wake = (data: string): void => { withStorage(data, (db) => { insertEvent(db, { character: "ada", kind: "wake", timestamp: long, content: "an old wake" }); }); };
-    const trace = async (data: string): Promise<void> => {
-      await appendSubagentTrace(join(data, "ada"), { ts: long, subagent: "helper", parent_tool_use_id: "id", model: "test", messages: [], result: "keep" });
-    };
+    const run = (data: string): void => { withStorage(data, (db) => { insertEvent(db, { character: "ada", kind: "subagent_result", timestamp: long, content: "a run" }); }); };
     const capture = (data: string): void => {
       const store = CallStore.open(capturesPath(data));
       store.recordCall({ call_id: "old", ts: LONG_AGO, usage: ZERO_USAGE, request_body: "an old prompt" });
       store.close();
     };
     expect(await swept(async () => {})).toEqual([]);
-    expect(await swept(async (data) => { wake(data); })).toEqual(["shore: diagnostic retention removed 0 captures and 1 wake events; retained results for 0 expired subagent traces"]);
-    expect(await swept(trace)).toEqual(["shore: diagnostic retention removed 0 captures and 0 wake events; retained results for 1 expired subagent traces"]);
-    expect(await swept(async (data) => { capture(data); wake(data); })).toEqual(["shore: diagnostic retention removed 1 captures and 1 wake events; retained results for 0 expired subagent traces"]);
-    expect(await swept(async (data) => { wake(data); await trace(data); })).toEqual(["shore: diagnostic retention removed 0 captures and 1 wake events; retained results for 1 expired subagent traces"]);
-    expect(await swept(async (data) => {
-      withStorage(data, (db) => { insertEvent(db, { character: "ada", kind: "subagent", timestamp: long, content: "not a trace" }); });
-    })).toEqual(["shore: diagnostic retention preserved 1 unreadable subagent traces"]);
+    expect(await swept(async (data) => { wake(data); })).toEqual(["shore: diagnostic retention removed 0 captures, 1 wake events and 0 stored subagent runs"]);
+    expect(await swept(async (data) => { run(data); })).toEqual(["shore: diagnostic retention removed 0 captures, 0 wake events and 1 stored subagent runs"]);
+    expect(await swept(async (data) => { capture(data); })).toEqual(["shore: diagnostic retention removed 1 captures, 0 wake events and 0 stored subagent runs"]);
+    expect(await swept(async (data) => { capture(data); wake(data); run(data); })).toEqual(["shore: diagnostic retention removed 1 captures, 1 wake events and 1 stored subagent runs"]);
     expect(await swept(async (data) => {
       withStorage(data, (db) => { retireSession(db, randomUUID(), "ada", Date.now() - 2 * 24 * 3_600_000); });
     })).toEqual(["shore: diagnostic retention removed 1 retired SDK sessions and their transcript copies"]);
@@ -393,7 +389,7 @@ test("a sweep that comes due while one is still running is skipped", async () =>
     await until(() => said.mock.calls.length > 0, "the sweep's report", 3_000);
     await sweeping.stop();
     await gate.withSnapshot(async () => {});
-    expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: diagnostic retention removed 300 captures and 0 wake events; retained results for 0 expired subagent traces"]);
+    expect(said.mock.calls.map((call) => String(call[0]))).toEqual(["shore: diagnostic retention removed 300 captures, 0 wake events and 0 stored subagent runs"]);
   } finally {
     said.mockRestore();
   }
@@ -519,7 +515,7 @@ test("stopping the daemon mid-sweep ends the sweep after the batch it is on, say
     expect(retired()).toBe(1);
     expect(tidied).toBe(0);
     expect(looked).toBe(0);
-    expect(said.mock.calls.map((call) => String(call[0]))).toEqual([`shore: diagnostic retention removed ${BATCH} captures and 0 wake events; retained results for 0 expired subagent traces`]);
+    expect(said.mock.calls.map((call) => String(call[0]))).toEqual([`shore: diagnostic retention removed ${BATCH} captures, 0 wake events and 0 stored subagent runs`]);
   } finally {
     said.mockRestore();
   }

@@ -1,4 +1,5 @@
 import { expect, setSystemTime } from "bun:test";
+import { printed, selfCall } from "./self.ts";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -112,7 +113,7 @@ export function scriptedProvider(script: Script): SidecarProvider {
         end.started.resolve();
         await end.release.promise;
       }
-      const sending: GenerateResponse["content_blocks"] = script.sends === undefined ? [] : [{ type: "tool_use", id: `send-${String(script.wakes.length)}`, name: "send_message", input: { text: script.sends } }];
+      const sending: GenerateResponse["content_blocks"] = script.sends === undefined ? [] : [selfCall(`send-${String(script.wakes.length)}`, "send", script.sends)];
       const beatTool = resultsIn ? undefined : script.beatTool;
       if (beatTool !== undefined) {
         script.beatTool = undefined;
@@ -164,7 +165,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
   app.chat.model = "fixture";
   app.chat.max_retries = 0;
   app.compaction.enabled = false;
-  app.tools.enabled = ["read", "send_message"];
+  app.tools.enabled = ["read", "bash"];
   app.triggers.enabled = true;
   configure?.(app);
   const models = emptyCatalog();
@@ -310,7 +311,7 @@ export async function firedOf(runtime: ShoreRuntime, name: string): Promise<numb
 
 export function lastToolResult(messages: readonly Message[]): { text: unknown; failed: boolean } | undefined {
   const block = messages.flatMap((message) => message.content_blocks).findLast((each) => each.type === "tool_result");
-  return block?.type === "tool_result" ? { text: block.content, failed: block.is_error === true } : undefined;
+  return block?.type === "tool_result" ? { text: typeof block.content === "string" ? printed(block.content) : block.content, failed: block.is_error === true } : undefined;
 }
 
 export const SHOW = '[show]\nevery = "10m"\nreason = "Tell the next part."\nthread = "ring"\n';
@@ -323,7 +324,7 @@ export function wakeShown(now: string, shown: readonly string[], lines: readonly
     `[Current time: Friday 2026-10-30 · ${now}]`,
     `[This is a wake in your thread "${thread}", not a message from User. What set it off is written just above this, and that says what this wake is for. You are free to use your tools as you wish.`,
     "A wake starts fresh. None of your earlier wakes' working is in front of you, only what is above, and none of this wake's working will be in front of the next one. What a later wake will need has to be in a file before you stop.",
-    "Nothing from a wake reaches User unless you call `send_message`: the message is posted in this thread when the wake ends, or in another thread if you name one. " + (working === null
+    "Nothing from a wake reaches User unless you send it with `shore self send` from your shell: the message is posted in this thread when the wake ends, or in another thread if you name one with `--to`. " + (working === null
       ? "Everything you do in this wake stays in this thread as your working: User can read it if they look, but nothing tells them it is there. Your later turns here are shown how much of it there was, not the working itself."
       : `Everything you do in this wake is kept as your working in "${working}", the thread Shore keeps for it, where User can read it. This thread gets a line saying where it went, and your later turns here are shown how much working there was, not the working itself.`),
     `A wake here can run for up to ${limit}. After ${nudgeAfter}, you will get a nudge to wrap up, with a few more rounds to finish, and at the limit the wake is stopped wherever it is. If User writes in this thread while you are working, the wake stops at the end of the step it is on so that you can answer them, and you are woken here again to pick it up once they have been quiet here for 10 minutes. If they write in another thread, the wake goes on, and another turn of you answers them there. That turn can change your workspace too, so when you commit, stage only the files you changed.]`,
@@ -364,7 +365,7 @@ export function stored(messages: readonly Message[]): [role: string, origin: str
 
 export function handOff(...names: string[]): (app: AppConfig) => void {
   return (app) => {
-    app.tools.enabled = [...app.tools.enabled, "wake_in_thread", ...names];
+    app.tools.enabled = [...app.tools.enabled, ...names];
     app.triggers.max_wake_limit = ConfigDuration.fromSecs(2 * 3600);
     app.triggers.max_idle_wakes = 10;
   };

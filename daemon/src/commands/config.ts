@@ -1,5 +1,3 @@
-import { required } from "../util/required.ts";
-
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { atomicWriteSync } from "../engine/atomic.ts";
 import { join } from "node:path";
@@ -16,7 +14,7 @@ import { NO_CHAT_MODELS_MESSAGE } from "../config/models.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
 import { configView } from "../config/preferences.ts";
 import { isSecretConfigPath, REDACTED, redactSecrets, serializeAppConfig, serializeConfigValue } from "../config/serialize.ts";
-import { chatModelProfiles, defaultAppConfig, mcpBearerToken, TOOLS_NOW_PART_OF } from "../config/app.ts";
+import { chatModelProfiles, defaultAppConfig, mcpBearerToken, TOOLS_NOW_IN_THE_SHELL } from "../config/app.ts";
 import { configSchema, findSchemaEntry, type LiveInstances, type SchemaEntry } from "../config/schema.ts";
 import { schemaValueLiteral, SchemaValueError } from "../config/schema_value.ts";
 import {
@@ -65,8 +63,8 @@ function mcpServerOf(tool: string): string | undefined {
 }
 
 function unknownTool(tool: string): string {
-  const now = TOOLS_NOW_PART_OF.get(tool);
-  return now === undefined ? `unknown tool '${tool}'` : `'${tool}', which is now part of '${now}'`;
+  const now = TOOLS_NOW_IN_THE_SHELL.get(tool);
+  return now === undefined ? `unknown tool '${tool}'` : `'${tool}', which Shore no longer has; with bash on, use ${now.replaceAll("`", "")} instead`;
 }
 
 function toolResolver(ctx: ConfigContext): (tool: string) => boolean {
@@ -81,26 +79,12 @@ function toolResolver(ctx: ConfigContext): (tool: string) => boolean {
 
 export function tools(ctx: ConfigContext, mcpTools: readonly string[] = []): OperationResult<"tools"> {
   const cfg = ctx.config.app.tools;
-  const { agents: subagents, enabled: enabledSubagents } = ctx.config.app.subagents;
   const known = { has: toolResolver(ctx) };
 
   const toolRows = ALL_TOOLS.map((def) => ({
     tool: def.name,
     main: toolEnabled(cfg, def.name),
-    subagents: enabledSubagents.filter((s) =>
-      (subagents.get(s)?.tools ?? []).some((t) => t === def.name),
-    ),
   }));
-
-  const subagentRows = [...subagents.keys()].sort().map((name) => {
-    const sa = required(subagents.get(name));
-    return {
-      name,
-      enabled: enabledSubagents.includes(name),
-      tools: [...sa.tools],
-      model: sa.model ?? null,
-    };
-  });
 
   const warnings: string[] = [];
   for (const t of cfg.enabled) {
@@ -109,18 +93,8 @@ export function tools(ctx: ConfigContext, mcpTools: readonly string[] = []): Ope
   for (const server of cfg.mcp) {
     if (!ctx.config.app.mcp.has(server)) warnings.push(`tools.mcp references MCP server '${server}' with no [mcp.${server}] definition`);
   }
-  for (const s of enabledSubagents) {
-    if (!subagents.has(s)) {
-      warnings.push(`subagents.enabled references undefined subagent '${s}'`);
-    }
-  }
-  for (const name of [...subagents.keys()].sort()) {
-    for (const t of required(subagents.get(name)).tools) {
-      if (!known.has(t)) warnings.push(`subagent '${name}' references ${unknownTool(t)}`);
-    }
-  }
 
-  return { tools: toolRows, subagents: subagentRows, mcp: [...mcpTools].sort(), warnings };
+  return { tools: toolRows, mcp: [...mcpTools].sort(), warnings };
 }
 
 export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process.env): OperationResult<"config_check"> {
@@ -262,7 +236,6 @@ function valueSources(ctx: ConfigContext): ConfigSources {
   return {
     chat_models: sorted(ctx.config.models.chat.keys()),
     tools: sorted(ALL_TOOLS.map((t) => t.name)),
-    subagents: sorted(ctx.config.app.subagents.agents.keys()),
     characters: sorted(discoverCharacters(ctx.config.dirs.config)),
     providers: sorted(ctx.config.providers.entries().map(([name]) => name)),
   };

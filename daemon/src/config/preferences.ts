@@ -137,8 +137,6 @@ export interface ModelPreferences {
   favorites: string[];
   defaults: PreferenceDefaults;
   models: Map<string, ModelPreference>;
-  subagents: Map<string, ModelPreference>;
-  subagentModels: Map<string, ModelPreference>;
   background: Map<BackgroundTask, ModelPreference>;
 }
 
@@ -148,8 +146,6 @@ export function emptyPreferences(): ModelPreferences {
     favorites: [],
     defaults: { sampler: {} },
     models: new Map(),
-    subagents: new Map(),
-    subagentModels: new Map(),
     background: new Map(),
   };
 }
@@ -170,21 +166,6 @@ export function removeFavorite(prefs: ModelPreferences, qualifiedName: string): 
   if (at < 0) return false;
   prefs.favorites.splice(at, 1);
   return true;
-}
-
-export function subagentModelPreference(
-  prefs: ModelPreferences,
-  provider: string,
-  modelId: string,
-): ModelPreference | undefined {
-  return prefs.subagentModels.get(preferenceKey(provider, modelId));
-}
-
-export function subagentPreference(
-  prefs: ModelPreferences,
-  name: string,
-): ModelPreference | undefined {
-  return prefs.subagents.get(name);
 }
 
 export function backgroundPreference(
@@ -340,20 +321,6 @@ export function resolveSamplerSettings(
   );
 }
 
-export function resolveSubagentSampler(
-  global: ModelPreferences,
-  character: ModelPreferences | undefined,
-  subagent: string | undefined,
-  provider: string,
-  modelId: string,
-  staticDefault: ResolvedModel | undefined,
-): SamplerSettings {
-  return settingsFromLayers(
-    staticDefault,
-    subagentLayers(global, character, subagent, provider, modelId),
-  );
-}
-
 export function resolveBackgroundSampler(
   global: ModelPreferences,
   character: ModelPreferences | undefined,
@@ -401,34 +368,6 @@ function preferenceLayers(
   return layers;
 }
 
-function subagentLayers(
-  global: ModelPreferences,
-  character: ModelPreferences | undefined,
-  subagent: string | undefined,
-  provider: string,
-  modelId: string,
-): PreferenceLayer[] {
-  const layers: PreferenceLayer[] = [];
-  const push = (
-    entry: ModelPreference | undefined,
-    scope: PreferenceScope,
-  ): void => {
-    if (entry !== undefined) layers.push({ sampler: entry.sampler, scope });
-  };
-
-  push(subagentModelPreference(global, provider, modelId), "global_subagent_model");
-  if (character !== undefined) {
-    push(subagentModelPreference(character, provider, modelId), "character_subagent_model");
-  }
-  if (subagent !== undefined) {
-    push(subagentPreference(global, subagent), "global_subagent");
-    if (character !== undefined) {
-      push(subagentPreference(character, subagent), "character_subagent");
-    }
-  }
-  return layers;
-}
-
 function backgroundLayers(
   global: ModelPreferences,
   character: ModelPreferences | undefined,
@@ -466,10 +405,6 @@ type PreferenceScope =
   | "global_model"
   | "character_model"
   | "thread"
-  | "global_subagent_model"
-  | "character_subagent_model"
-  | "global_subagent"
-  | "character_subagent"
   | "global_background"
   | "character_background";
 
@@ -527,20 +462,6 @@ export function resolveBackgroundScopes(
   );
 }
 
-export function resolveSubagentScopes(
-  global: ModelPreferences,
-  character: ModelPreferences | undefined,
-  subagent: string | undefined,
-  provider: string,
-  modelId: string,
-  staticDefault: ResolvedModel | undefined,
-): SamplerScopes {
-  return scopesFromLayers(
-    staticDefault,
-    subagentLayers(global, character, subagent, provider, modelId),
-  );
-}
-
 export function findStaticModel(
   catalog: ModelCatalog,
   provider: string,
@@ -556,7 +477,7 @@ export interface LoadedConfigView {
   models: ModelCatalog;
   providers: ProviderRegistry;
   dirs: { data: string; cache: string };
-  app: Pick<AppConfig, "chat" | "subagents" | "triggers" | "compaction">;
+  app: Pick<AppConfig, "chat" | "triggers" | "compaction">;
 }
 
 export type BackgroundTask = Exclude<import("../protocol/operations.ts").BackgroundModelTarget, "all">;
@@ -741,51 +662,6 @@ export function applyBackgroundSettings(
     thread,
   );
   return applySamplerOverlay(base, overlay);
-}
-
-export function resolveSubagentBaseModel(
-  config: LoadedConfigView,
-  character: string | undefined,
-  specModel: string | undefined,
-  findEffective: FindEffectiveModel,
-  preferences?: readonly [ModelPreferences, ModelPreferences],
-): ResolvedModel | undefined {
-  const configured = specModel ?? config.app.subagents.model;
-  if (configured !== undefined) {
-    return findEffective(config, config.dirs.cache, configured, true);
-  }
-  if (character === undefined) return undefined;
-  return activeSelection(config, character, findEffective, "resolve_subagent_model", undefined, preferences).resolved;
-}
-
-export function resolveSubagentModelSettings(
-  dataDir: string,
-  character: string,
-  subagent: string,
-  base: ResolvedModel,
-): ResolvedModel {
-  let global: ModelPreferences;
-  let charPrefs: ModelPreferences;
-  try {
-    [global, charPrefs] = loadForCharacter(dataDir, character);
-  } catch (e) {
-    shoreLog.warn(
-      `shore: preferences load failed for ${character} (subagent ${subagent}); ` +
-        `using raw model settings: ${(e as Error).message}`,
-    );
-    return base;
-  }
-  return applySamplerOverlay(
-    base,
-    resolveSubagentSampler(
-      global,
-      charPrefs,
-      subagent,
-      base.providerKey,
-      base.modelId,
-      base,
-    ),
-  );
 }
 
 export function pinnedModel(
@@ -1025,14 +901,15 @@ function readThinkingReplay(value: unknown): ReadResult<ThinkingReplay> {
   };
 }
 
-function readPreferences(table: Record<string, unknown>): ReadResult<ModelPreferences> {
+const SECTIONS_NO_LONGER_READ: readonly string[] = ["subagents", "subagent_models"];
+
+function readPreferences(given: Record<string, unknown>): ReadResult<ModelPreferences> {
+  const table = Object.fromEntries(Object.entries(given).filter(([key]) => !SECTIONS_NO_LONGER_READ.includes(key)));
   const unknown = unknownField(table, [
     "selected",
     "favorites",
     "defaults",
     "models",
-    "subagents",
-    "subagent_models",
     "background",
   ]);
   if (unknown !== undefined) return { err: unknown };
@@ -1081,26 +958,16 @@ function readPreferences(table: Record<string, unknown>): ReadResult<ModelPrefer
     }
   }
 
-  for (const [section, slot] of [
-    ["models", "models"],
-    ["subagents", "subagents"],
-    ["subagent_models", "subagentModels"],
-  ] as const satisfies readonly (readonly [
-    string,
-    "models" | "subagents" | "subagentModels",
-  ])[]) {
-    const raw = table[section];
-    if (raw === undefined) continue;
-    if (!isTable(raw)) return { err: `invalid type: expected a table for \`${section}\`` };
-    const entries: [string, ModelPreference][] = [];
-    for (const key of sortedKeys(raw)) {
-      const value = raw[key];
+  const models = table["models"];
+  if (models !== undefined) {
+    if (!isTable(models)) return { err: "invalid type: expected a table for `models`" };
+    for (const key of sortedKeys(models)) {
+      const value = models[key];
       if (!isTable(value)) return { err: `invalid type: expected a table for \`${key}\`` };
       const read = readSampler(value);
       if ("err" in read) return read;
-      entries.push([key, { sampler: read.ok }]);
+      out.models.set(key, { sampler: read.ok });
     }
-    out[slot] = new Map(entries);
   }
 
   const background = table["background"];
@@ -1145,16 +1012,6 @@ export function serializePreferences(prefs: ModelPreferences): string {
     for (const [key, pref] of prefs.models) {
       blocks.push([`[models.${tomlString(key)}]`, ...samplerLines(pref.sampler)].join("\n"));
     }
-  }
-
-  for (const [key, pref] of prefs.subagentModels) {
-    blocks.push(
-      [`[subagent_models.${tomlString(key)}]`, ...samplerLines(pref.sampler)].join("\n"),
-    );
-  }
-
-  for (const [key, pref] of prefs.subagents) {
-    blocks.push([`[subagents.${tomlString(key)}]`, ...samplerLines(pref.sampler)].join("\n"));
   }
 
   for (const task of BACKGROUND_TASKS) {

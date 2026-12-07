@@ -283,7 +283,7 @@ describe("config set on disk", () => {
     const ctx = await world('[providers.anthropic]\napi_key_env = "ANTHROPIC_API_KEY"\n\n[chat."anthropic:claude-one"]\nmax_output_tokens = 100\n');
     const before = await readFile(ctx.configPath, "utf8");
     expect(refusalOf(() => config(ctx, { key: "chat.model", value: "nosuch:model" }))).toMatchObject({ code: "not_found", message: 'model "nosuch:model" not found in static catalog or discovered models' });
-    expect(refusalOf(() => config(ctx, { key: "subagents.scout.model", value: " nosuch:model " }))).toMatchObject({ code: "not_found", message: 'model "nosuch:model" not found in static catalog or discovered models' });
+    expect(refusalOf(() => config(ctx, { key: "triggers.model", value: " nosuch:model " }))).toMatchObject({ code: "not_found", message: 'model "nosuch:model" not found in static catalog or discovered models' });
     expect(await readFile(ctx.configPath, "utf8")).toBe(before);
     expect(config(ctx, { key: "chat.model", value: "claude-one" }), "a configured model may go by its bare name").toMatchObject({ value: "claude-one" });
     expect(config(ctx, { key: "tools.enabled", value: "read, nosuch" })).toMatchObject({ value: ["read", "nosuch"] });
@@ -375,13 +375,13 @@ test("a setting is described by what its section says of it, a user by the secti
   expect(described("notifications.push_every_sound")).toBeUndefined();
 });
 
-test("every setting the configuration page lists says what it does, and a server's, a provider's, a model's, a subagent's or a tool's says it whatever the one it belongs to is called", () => {
-  const named: Record<string, string[]> = { chat: ["local:llama"], mcp: ["weather"], "mcp.weather.env": ["TOKEN"], providers: ["local"], subagents: ["notes"], tools: ["read"] };
+test("every setting the configuration page lists says what it does, and a server's, a provider's, a model's or a tool's says it whatever the one it belongs to is called", () => {
+  const named: Record<string, string[]> = { chat: ["local:llama"], mcp: ["weather"], "mcp.weather.env": ["TOKEN"], providers: ["local"], tools: ["read"] };
   const entries = configSchema({ instancesAt: (path) => named[path] ?? ["one"] });
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
   const listed = entries.filter((entry) => entry.settable && !entry.key.includes("<"));
   const byName = (entry: { key: string }): string => { const path = parseConfigPath(entry.key); return `${(path.at(-1) ?? "").replaceAll("_", " ")} for ${path[0] ?? ""}.`; };
-  expect(listed.length).toBeGreaterThan(600);
+  expect(listed.length).toBeGreaterThan(450);
   expect(listed.filter((entry) => entry.description === byName(entry)).map((entry) => entry.key)).toEqual([]);
   expect(described("daemon.web.bind_addr")).toStartWith("Address and port the web server listens on, as host:port.");
   expect([described("compaction.max_context_tokens"), described('chat."local:llama".max_context_tokens'), described("providers.local.max_context_tokens")]).toEqual([
@@ -395,23 +395,22 @@ test("every setting the configuration page lists says what it does, and a server
   ]);
   expect([described("tools.timeout"), described("tools.read.timeout")]).toEqual([
     "Longest a tool call may run before it is stopped. 0 means no limit. Defaults to 5m.",
-    "Overrides tools.timeout for this tool. For a subagent's ask tool it overrides the subagent's own timeout too.",
+    "Overrides tools.timeout for this tool.",
   ]);
-  expect([described("mcp.weather.command"), described("mcp.weather.env.TOKEN"), described("subagents.notes.timeout")]).toEqual([
+  expect([described("mcp.weather.command"), described("mcp.weather.env.TOKEN")]).toEqual([
     "Program that starts this server, for a server spoken to over stdio.",
     "An environment variable set for this stdio server.",
-    "Longest one ask of the subagent may take. A timeout set for its ask tool under [tools] wins. Defaults to 1h.",
   ]);
+  expect(entries.filter((entry) => entry.key.startsWith("subagents")), "sub-agents have no settings any more").toEqual([]);
 });
 
-test("the prompt list and each kind of part are described as parts of the prompt, apart from a subagent's prompt", () => {
-  const entries = configSchema({ instancesAt: (path) => path === "subagents" ? ["notes"] : [] });
+test("the prompt list and each kind of part are described as parts of the prompt", () => {
+  const entries = configSchema({ instancesAt: () => [] });
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
   expect(described("prompt")).toStartWith("The parts of the system prompt, in the order they are sent.");
   expect(described('prompt."<index>".file')).toStartWith("File in the config directory, relative to it; the character can't read it.");
   expect(described('prompt."<index>".workspace')).toStartWith("File in the character's workspace, relative to its root;");
   expect(described('prompt."<index>".shore')).toStartWith("A part Shore writes: system_prompt is the file");
-  expect(described("subagents.notes.prompt")).toBe("The subagent's system prompt. A template ({{char}}, {{user}}), with prompt macros expanded.");
 });
 
 test("the schema lists each key once, in key order, with a table above each group of keys, and says which keys can be set, which may be left out and what unit a number is in", () => {

@@ -326,11 +326,11 @@ async function withDaemon(
 
 const cachedRequest = { sdk: "anthropic", model: "claude-fixture", api_key: "", messages: [], max_tokens: 1 } as unknown as SidecarRequest;
 
-test("a chat turn's tools work in that turn's thread and conversation, and stop with its signal", async () => {
+test("a chat turn's tools work in that turn's thread, and stop with its signal", async () => {
   await withDaemon({}, async ({ runtime, env }) => {
-    const turn = { thread: "side", conversation: [], send: () => {}, now: () => "", newMessageId: () => "m", signal: new AbortController().signal };
+    const turn = { thread: "side", send: () => {}, now: () => "", newMessageId: () => "m", signal: new AbortController().signal };
     const tools = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, emitEvent: () => {} }).tools?.("ada", turn);
-    expect([tools?.thread, tools?.conversation === turn.conversation, tools?.signal === turn.signal]).toEqual(["side", true, true]);
+    expect([tools?.thread, tools?.signal === turn.signal]).toEqual(["side", true]);
   });
 });
 

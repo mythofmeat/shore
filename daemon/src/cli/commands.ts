@@ -13,6 +13,7 @@ import { STATUS_COMMANDS } from "./status.ts";
 import { TRACE } from "./trace.ts";
 import { EXPORT, IMPORT } from "./transfers.ts";
 import { USAGE } from "./usage.ts";
+import { SELF } from "./self.ts";
 import { THREADS } from "./threads.ts";
 
 const ADDRESS_HELP = "The daemon's address, such as https://shore.example or my-computer (port 7340 unless given)";
@@ -43,6 +44,7 @@ export const ROOT: CommandSpec = {
     USAGE,
     TRACE,
     DEBUG,
+    SELF,
     {
       name: "daemon",
       about: "Run the daemon in the foreground",

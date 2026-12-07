@@ -47,8 +47,6 @@ export const StreamStart = Type.Object({
   rid: Type.Optional(Nullable(Type.String())),
   regen: Type.Boolean({ default: false }),
   replaces: Type.Optional(Type.Array(Type.String())),
-  subagent: Type.Optional(Nullable(Type.String())),
-  task_id: Type.Optional(Nullable(Type.String())),
 });
 export type StreamStart = Static<typeof StreamStart>;
 
@@ -56,8 +54,6 @@ export const StreamChunk = Type.Object({
   rid: Type.Optional(Nullable(Type.String())),
   text: Type.String(),
   content_type: Type.String({ default: "text" }),
-  subagent: Type.Optional(Nullable(Type.String())),
-  task_id: Type.Optional(Nullable(Type.String())),
 });
 export type StreamChunk = Static<typeof StreamChunk>;
 
@@ -70,8 +66,6 @@ export const StreamEnd = Type.Object({
   metadata: Ref(StreamMetadata),
   finish_reason: Type.Optional(Type.String()),
   is_final: Type.Boolean({ default: true }),
-  subagent: Type.Optional(Nullable(Type.String())),
-  task_id: Type.Optional(Nullable(Type.String())),
 });
 export type StreamEnd = Static<typeof StreamEnd>;
 
@@ -96,8 +90,6 @@ export const ToolCall = Type.Object({
   tool_id: Type.String(),
   tool_name: Type.String(),
   input: Type.Unknown(),
-  subagent: Type.Optional(Nullable(Type.String())),
-  task_id: Type.Optional(Nullable(Type.String())),
 });
 export type ToolCall = Static<typeof ToolCall>;
 
@@ -108,8 +100,6 @@ export const ToolResult = Type.Object({
   output: Type.String(),
   images: Type.Optional(Type.Array(Ref(ImageRef))),
   is_error: Type.Boolean({ default: false }),
-  subagent: Type.Optional(Nullable(Type.String())),
-  task_id: Type.Optional(Nullable(Type.String())),
 });
 export type ToolResult = Static<typeof ToolResult>;
 
@@ -118,8 +108,6 @@ export const SendImage = Type.Object({
   path: Type.String(),
   caption: Type.Optional(Nullable(Type.String())),
   data: Type.Optional(Nullable(Type.String())),
-  subagent: Type.Optional(Nullable(Type.String())),
-  task_id: Type.Optional(Nullable(Type.String())),
 });
 export type SendImage = Static<typeof SendImage>;
 

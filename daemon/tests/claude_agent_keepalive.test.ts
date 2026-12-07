@@ -13,6 +13,8 @@ import type { SidecarRequest, StreamEvent, ToolDefinition, WireMessage } from ".
 import { outcomeOf } from "./support/outcome.ts";
 
 const READ: ToolDefinition = { name: "read", description: "Read a file", input_schema: { type: "object" } };
+const LAMP: ToolDefinition = { name: "lamp", description: "Light the lamp", input_schema: { type: "object" } };
+const BASH: ToolDefinition = { name: "bash", description: "Run a command", input_schema: { type: "object" }, shell: { timeout_ms: 90_000, output_chars: 1000 } };
 
 function user(text: string): WireMessage {
   return { role: "user", content: [{ type: "text", text }] };
@@ -156,18 +158,34 @@ describe("a keepalive ping with no stored transcript to re-read", () => {
 describe("what a keepalive ping may do", () => {
   test("it may not run tools, and makes one turn whether or not tools are offered", async () => {
     const ping = await pinging([WARM]);
-    await ping.provider.generate(request("keepalive", [user("hello")], { tools: [READ] }));
+    await ping.provider.generate(request("keepalive", [user("hello")], { tools: [READ, LAMP] }));
     const offered = ping.agent.calls[0]?.options;
     expect(offered?.maxTurns).toBe(1);
+    expect(offered?.tools).toEqual(["Read"]);
     expect(Object.keys(offered?.mcpServers ?? {})).toEqual(["shore"]);
-    expect(await offered?.canUseTool?.("mcp__shore__read", {}, { signal: new AbortController().signal, toolUseID: "toolu_1", requestId: "req_1" })).toEqual({
-      behavior: "deny", message: "a keepalive ping runs no tools",
-    });
+    for (const name of ["Read", "mcp__shore__lamp"]) {
+      expect(await offered?.canUseTool?.(name, {}, { signal: new AbortController().signal, toolUseID: "toolu_1", requestId: "req_1" })).toEqual({
+        behavior: "deny", message: "a keepalive ping runs no tools",
+      });
+    }
     await ping.provider.generate(request("keepalive", [user("hello")]));
     const bare = ping.agent.calls[1]?.options;
     expect(bare?.maxTurns).toBe(1);
     expect(bare).not.toHaveProperty("mcpServers");
     expect(bare).not.toHaveProperty("canUseTool");
+  });
+});
+
+describe("the tools a keepalive ping offers", () => {
+  test("are Claude Code's Bash and Read set up as a real turn's are, with no shore server when nothing else is offered, so the prompt it warms is the same", async () => {
+    const ping = await pinging([WARM]);
+    await ping.provider.generate(request("keepalive", [user("hello")], { tools: [BASH, READ] }));
+    const offered = ping.agent.calls[0]?.options;
+    expect(offered?.tools).toEqual(["Bash", "Read"]);
+    expect(offered).not.toHaveProperty("mcpServers");
+    expect(offered?.env).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: "90000", BASH_MAX_TIMEOUT_MS: "90000", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" });
+    expect(offered?.settings).toMatchObject({ bashOutputMaxChars: 4000 });
+    expect(offered?.hooks).toBeUndefined();
   });
 });
 

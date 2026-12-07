@@ -324,10 +324,8 @@ const EVENTS = [
   { type: "tool_result", tool_id: "t1", tool_name: "read", output: "lit" },
   ended(false),
   said("assistant", "Between rounds."),
-  { type: "stream_chunk", text: "scout notes", subagent: "scout" },
   ended(true),
   said("assistant", "After the reply."),
-  { type: "stream_start", subagent: "scout" },
   said("assistant", "A wake note."),
   compacted(3, null),
   compacted(5, { base_revision: 1, after: null }),
@@ -404,13 +402,14 @@ describe("following the log", () => {
       "ada [10:00]:\nA wake note.\n",
       "--- earlier messages are now segment 4 · new context starts here ---\n",
     ]) expect(shown).toContain(part);
-    for (const leftOut of ["pondering", "The reply, whole.", "Between rounds.", "scout notes", "segment 3", "segment 5"]) expect(shown).not.toContain(leftOut);
+    for (const leftOut of ["pondering", "The reply, whole.", "Between rounds.", "segment 3", "segment 5"]) expect(shown).not.toContain(leftOut);
   });
 
-  test("with reasoning and subagent tools shows them too", async () => {
-    const shown = await followedWith(["--reasoning", "--subagent-tools"]);
-    for (const part of [" │ ◌ Thinking\n │   pondering\n", "scout notes"]) expect(shown).toContain(part);
+  test("with reasoning shows that too, and still no tools", async () => {
+    const shown = await followedWith(["--reasoning"]);
+    expect(shown).toContain(" │ ◌ Thinking\n │   pondering\n");
     expect(shown).not.toContain("read · lamp.log");
+    expect((await answering(() => page([], false, { total_turns: 0 })).run(["log", "-f", "--subagent-tools"])).stderr).toStartWith("error: unexpected argument '--subagent-tools' found");
   });
 
   test("one role shows only its messages, and only the character's role shows the stream", async () => {
@@ -456,7 +455,7 @@ describe("following the log", () => {
 
 describe("transcript pieces", () => {
   const ESC = String.fromCharCode(27);
-  const ALL = { reasoning: true, tools: true, subagentTools: false };
+  const ALL = { reasoning: true, tools: true };
   const shownAs = (id: string, role: string, content: string, blocks: unknown[], images: unknown[] = []): Message => message(id, role, "2026-11-23T10:00:00Z", content, blocks, images) as unknown as Message;
 
   test("a message with only a picture is still shown, under its speaker", () => {

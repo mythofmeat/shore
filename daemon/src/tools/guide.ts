@@ -11,11 +11,6 @@ import type { Texts } from "../texts/texts.ts";
 
 const GUIDE_TOPICS = ["triggers", "wakes", "threads", "messages"] as const;
 
-export interface GuideTool {
-  name: string;
-  enabled: boolean;
-}
-
 function span(ms: number): string {
   return ConfigDuration.fromMillis(ms).toString();
 }
@@ -57,13 +52,10 @@ function guideText(texts: Texts, name: string): string {
   return texts.wording(name) ?? "";
 }
 
-export function readGuide(texts: Texts, input: Record<string, unknown>, values: ReadonlyMap<string, string>, tools: readonly GuideTool[]): string {
+export function readGuide(texts: Texts, input: Record<string, unknown>, values: ReadonlyMap<string, string>): string {
   const asked = typeof input["topic"] === "string" ? input["topic"].trim() : "";
-  const vars = new Map([...values, ...tools.map((tool): [string, string] => [tool.name, tool.name])]);
-  if (asked === "") return renderTemplate(guideText(texts, "guide_index"), vars);
+  if (asked === "") return renderTemplate(guideText(texts, "guide_index"), values);
   const topic = GUIDE_TOPICS.find((each) => each === asked);
   if (topic === undefined) throw new InvalidArgs(texts.always("guide_no_topic", { asked: JSON.stringify(asked), topics: GUIDE_TOPICS.join(", ") }));
-  const text = guideText(texts, `guide_${topic}`);
-  const off = tools.filter((tool) => !tool.enabled && text.includes(`{{${tool.name}}}`)).map((tool) => `\`${tool.name}\``).join(", ");
-  return renderTemplate(off === "" ? text : `${text}\n\n${guideText(texts, "guide_tools_off")}`, new Map([...vars, ["tools_off", off]]));
+  return renderTemplate(guideText(texts, `guide_${topic}`), values);
 }

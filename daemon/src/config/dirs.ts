@@ -158,6 +158,10 @@ export const characterDataDir = (data: string, name: string): string => rustJoin
 export const characterCacheDir = (cache: string, name: string): string =>
   rustJoin(cache, "characters", name);
 
+export const CHAT_LOGS_FILE = "chat_logs.db";
+
+export const chatLogsPath = (cache: string, name: string): string => rustJoin(characterCacheDir(cache, name), CHAT_LOGS_FILE);
+
 export const MAIN_THREAD = "main";
 
 export const characterThreadsDir = (data: string, name: string): string =>

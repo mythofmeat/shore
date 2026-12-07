@@ -300,7 +300,7 @@ test("a star changes at once and is saved, the listing is fetched again, and a s
   expect([rows(view.host).find((row) => row[2] === "anthropic:opus")?.slice(6), toasts()]).toEqual([["Add anthropic:opus to favorites", "icon-button "], [["the list is locked", "error"]]]);
 });
 
-test("a choice for the chat closes the picker at once, while one for another thread, the wakes or a subagent waits in the picker until it is saved", async () => {
+test("a choice for the chat closes the picker at once, while one for another thread or the wakes waits in the picker until it is saved", async () => {
   const toasts = await toastSpy();
   const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
   const state = await chrome();
@@ -331,11 +331,9 @@ test("a choice for the chat closes the picker at once, while one for another thr
   expect(await choose({ kind: "thread", id: "side" }, "anthropic:haiku")).toEqual({ waiting: { seen: [], options: shown(true) }, seen: ["changed", "closed"], asked: [["thread_model", { name: "side", model: "anthropic:haiku" }]] });
   expect(await choose({ kind: "background", task: "wake" }, "openai:gpt")).toEqual({ waiting: { seen: [], options: shown(true, "Use the configured default") }, seen: ["changed", "closed"], asked: [["switch_model", { name: "openai:gpt", background_task: "wake", include_hidden: true }]] });
   expect(await choose({ kind: "background", task: "all" }, null)).toEqual({ waiting: { seen: [], options: shown(true, "Use the configured default") }, seen: ["changed", "closed"], asked: [["reset_model", { background_task: "all" }]] });
-  expect(await choose({ kind: "subagent", name: "helper" }, "openai:gpt")).toEqual({ waiting: { seen: [], options: shown(true, "Use the configured default") }, seen: ["changed", "closed"], asked: [["switch_model", { name: "openai:gpt", subagent: "helper", include_hidden: true }]] });
-  expect(await choose({ kind: "subagent", name: "helper" }, null)).toEqual({ waiting: { seen: [], options: shown(true, "Use the configured default") }, seen: ["changed", "closed"], asked: [["reset_model", { subagent: "helper" }]] });
   expect(toasts()).toEqual([
     ["This thread now uses gpt", "info"], ["ada’s default now uses the default model", "info"], ["Thread side now uses haiku", "info"], ["Wakes now uses gpt", "info"],
-    ["Wakes now uses the default model", "info"], ["Subagent helper now uses gpt", "info"], ["Subagent helper now uses the default model", "info"],
+    ["Wakes now uses the default model", "info"],
   ]);
 });
 

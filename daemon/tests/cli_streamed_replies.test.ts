@@ -29,7 +29,6 @@ function end(finish: string): Record<string, unknown> {
 const chunk = (text: string, content_type: string): Record<string, unknown> => ({ type: "stream_chunk", text, content_type });
 const toolCall = (id: string, name: string, input: unknown): Record<string, unknown> => ({ type: "tool_call", tool_id: id, tool_name: name, input });
 const toolResult = (id: string, name: string, out: string, is_error: boolean): Record<string, unknown> => ({ type: "tool_result", tool_id: id, tool_name: name, output: out, is_error });
-const bySubagent = (frame: Record<string, unknown>): Record<string, unknown> => ({ ...frame, subagent: "researcher" });
 const lines = (...shown: string[]): string => shown.map((line) => `${line}\n`).join("");
 
 const SUMMARY = "claude-opus-4 · in 1.2K · out 34 · cache read 1.0K · cache write 5 · 2.5s, first token 400ms\n";
@@ -115,32 +114,24 @@ describe("a streamed reply", () => {
     ));
   });
 
-  test("shows a subagent's reasoning and tools between a start and a done line", async () => {
+  test("goes on after a round that ends in tool calls, and a reply cut off at the limit says so", async () => {
     expect(await printed(["msg", "send", "hi"], [
-      chunk("Let me ask.", "text"),
-      bySubagent(chunk("Looking\ninto it", "thinking")),
-      bySubagent(chunk("", "text")),
-      bySubagent(toolCall("t3", "search", { query: "tides" })),
-      bySubagent(toolResult("t3", "search", "high at noon", false)),
-      bySubagent(end("end_turn")),
-      toolCall("t4", "note", {}),
+      chunk("Let me look.", "text"),
+      toolCall("t3", "search", { query: "tides" }),
+      end("tool_use"),
+      toolResult("t3", "search", "high at noon", false),
+      chunk("Noon.", "text"),
       end("max_tokens"),
+      chunk("never shown", "text"),
     ], SUMMARY + TRUNCATED)).toBe(lines(
-      "Let me ask.",
+      "Let me look.",
       "",
-      " │ » researcher (subagent)",
-      " │   Looking",
-      " │   into it",
-      " │",
       " │ → search · tides",
       " │   query: tides",
       " │",
       " │ ✓ result",
       " │   high at noon",
-      " │",
-      " │ » researcher done",
-      " │",
-      " │ → note",
+      "Noon.",
     ));
   });
 
@@ -251,19 +242,6 @@ describe("sending", () => {
     expect(daemon.calls.map(({ name, body }) => [name, body])).toEqual([["message", { text: "the lamp is out", stream: true, images: [], image_data: [] }]]);
   });
 
-  test("a subagent's work in a reply is bracketed by its name", async () => {
-    const shown = await printed(["msg", "send", "find", "the", "map"], [
-      { type: "stream_start" },
-      chunk("Let me ask.", "text"),
-      { type: "stream_chunk", text: "looking", subagent: "scout" },
-      chunk("Found it.\n", "text"),
-      ENDED,
-    ], "opus · in 1 · out 2 · 0ms, first token 0ms\n");
-    const begun = shown.indexOf(" │ » scout (subagent)\n");
-    const done = shown.indexOf(" │ » scout done\n");
-    expect([shown.indexOf("Let me ask.") < begun, begun < done, done < shown.indexOf("Found it.")]).toEqual([true, true, true]);
-  });
-
   test("a replacement piped into msg edit is sent as the new text", async () => {
     const daemon = started((call) => output(call, { ref: "m_9", edited: true }));
     const ran = await daemon.run(["msg", "edit", "-1"], { input: "new words\n" });
@@ -328,24 +306,19 @@ describe("on the screen", () => {
       { ...end("tool_use"), metadata: timing },
       { type: "phase", phase: "tool" },
       { type: "provider_warning", message: "slow" },
-      { type: "stream_chunk", text: "aside", subagent: "scout" },
-      { ...ENDED, subagent: "scout" },
+      { ...end("tool_use"), metadata: timing },
+      chunk("aside", "text"),
       { ...ENDED, metadata: timing },
     ]);
     expect(around.shown).toContain("(generating... Ts) \u001B[0m\r\u001B[2K[err]warning: slow\n");
-    expect(around.shown).toContain("(tool Ts) \u001B[0m\r\u001B[2K\u001B[38;5;8m │   aside\u001B[0m\n");
+    expect(around.shown).toContain("(tool Ts) \u001B[0m\r\u001B[2Kaside");
     const tools = await onScreen([
       toolCall("t1", "read", {}),
       toolResult("t1", "read", "ok", false),
-      bySubagent(toolCall("t2", "find", {})),
-      bySubagent(toolResult("t2", "find", "found", false)),
       { ...ENDED, metadata: timing },
     ]);
     expect(tools.shown).toStartWith("\r\u001B[2K\u001B[38;5;8m(generating... Ts) \u001B[0m\r\u001B[2K\u001B[38;5;8m │ \u001B[0m\u001B[38;5;11m→ read\u001B[0m\n");
-    const find = tools.shown.indexOf("\u001B[38;5;14m→ find\u001B[0m");
-    expect(tools.shown.indexOf("\u001B[38;5;10m✓ result\u001B[0m")).toBeGreaterThan(-1);
-    expect(tools.shown.indexOf("\u001B[38;5;10m✓ result\u001B[0m")).toBeLessThan(find);
-    expect(tools.shown.indexOf("\u001B[38;5;14m✓ result\u001B[0m")).toBeGreaterThan(find);
+    expect(tools.shown).toContain("\u001B[38;5;10m✓ result\u001B[0m");
     const quiet = await onScreen([{ type: "request_finished", rid: "r1", outcome: "completed" }]);
     expect([quiet.code, quiet.shown]).toEqual([0, "\r\u001B[2K\u001B[38;5;8m(generating... Ts) \u001B[0m\r\u001B[2K"]);
     const failed = await onScreen([{ type: "phase", phase: "thinking" }, { type: "error", code: "provider_error", message: "gone" }]);

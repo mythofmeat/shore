@@ -1,1 +1,1 @@
-name is required: the id of the thread to change
+the thread to change is required, by its id

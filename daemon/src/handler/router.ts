@@ -195,8 +195,6 @@ interface ActiveCommand {
 
 function recordReplay(generation: ActiveGeneration, msg: ServerMessage): void {
   if (generation.finished || !REPLAYED.has(msg.type)) return;
-  if ("subagent" in msg && msg.subagent !== undefined && msg.subagent !== null) return;
-  if ("task_id" in msg && msg.task_id !== undefined && msg.task_id !== null) return;
   const last = generation.replay.at(-1);
   if (msg.type === "stream_end" && msg.is_final) generation.finished = true;
   else if (msg.type === "stream_chunk" && last?.type === "stream_chunk" && last.content_type === msg.content_type) {

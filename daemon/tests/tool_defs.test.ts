@@ -7,11 +7,11 @@ import type { SidecarRequest, ToolDefinition } from "../src/llm/types.ts";
 
 const TOOLS: ToolDefinition[] = [
   { name: "read", description: "Read a file.", input_schema: { type: "object", properties: {} } },
-  { name: "ask_music", description: "Delegate.", input_schema: { type: "object" } },
+  { name: "bash", description: "Run a command.", input_schema: { type: "object" } },
   { name: "mcp__hue__on", description: "Lights on.", input_schema: { type: "object" } },
 ];
 
-const EXPECTED_ORDER = ["read", "ask_music", "mcp__hue__on"];
+const EXPECTED_ORDER = ["read", "bash", "mcp__hue__on"];
 
 function req(overrides: Partial<SidecarRequest> = {}): SidecarRequest {
   return {

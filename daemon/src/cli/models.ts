@@ -6,20 +6,18 @@ import { flag, optional, text, type ArgSpec, type CommandSpec, type Invocation, 
 import { printJson, printWarning } from "./terminal.ts";
 import { count, empty, hidden, note, Rows, section, Table } from "./vocab.ts";
 
-type Target = Pick<OperationInput<"reset_model">, "background_task" | "subagent">;
+type Target = Pick<OperationInput<"reset_model">, "background_task">;
 
 export function modelsByProvider(listing: Pick<ModelListing, "models">): (ModelSummary & { readonly provider: string })[] {
   return Object.entries(listing.models).flatMap(([provider, models]) => models.map((model) => ({ ...model, provider }))).toSorted((a, b) => Number(!a.favorite) - Number(!b.favorite));
 }
 
 export function roleLabel(role: string): string {
-  if (role === "background") return "wakes";
-  if (role === "sub-agents") return "subagents";
-  return role.startsWith("sub-agent: ") ? `subagent ${role.slice("sub-agent: ".length)}` : role;
+  return role === "background" ? "wakes" : role;
 }
 
 function plural(label: string): boolean {
-  return label === "wakes" || label === "subagents";
+  return label === "wakes";
 }
 
 function joinNames(names: readonly string[]): string {
@@ -157,10 +155,7 @@ export function modelReset(data: ModelResetResult): string {
   if (data.target === "thread") return `This thread is back to the character's model${data.active === null ? "" : `, ${model}`}\n`;
   if (data.target === "character") return `The chat model is back to ${model}\n`;
   const label = roleLabel(data.role);
-  const role = `${capitalized(label)} ${plural(label) ? "are" : "is"}`;
-  if (data.roles.every((each) => each.model === data.active && each.source === data.source)) return `${role} back to ${model} (${data.source ?? "config default"})\n`;
-  const each = data.roles.map((one) => `  ${roleLabel(one.role)}: ${abbreviateModel(one.model ?? "(none)")} (${one.source ?? "config default"})\n`);
-  return `${role} back to their defaults:\n${each.join("")}`;
+  return `${capitalized(label)} ${plural(label) ? "are" : "is"} back to ${model} (${data.source ?? "config default"})\n`;
 }
 
 export function settingChanged(data: ModelSettingChanged): string {
@@ -172,13 +167,12 @@ export function settingChanged(data: ModelSettingChanged): string {
 
 function target(invocation: Invocation): Target & { readonly bare: boolean } {
   const wakes: BackgroundModelTarget | undefined = flag(invocation, "wake") ? "wake" : undefined;
-  const subagent = text(invocation, "subagent");
-  return { ...optional("background_task", wakes), ...optional("subagent", subagent), bare: !flag(invocation, "chat") && wakes === undefined && subagent === undefined };
+  return { ...optional("background_task", wakes), bare: !flag(invocation, "chat") && wakes === undefined };
 }
 
 function namedThread(invocation: Invocation, chosen: Target): string | undefined {
   const { thread } = invocation.leading;
-  return thread === undefined || thread === "" || chosen.background_task !== undefined || chosen.subagent !== undefined ? undefined : thread;
+  return thread === undefined || thread === "" || chosen.background_task !== undefined ? undefined : thread;
 }
 
 function threadFor(threads: ThreadListing, name: string): ThreadListing["threads"][number] | undefined {
@@ -199,7 +193,7 @@ async function reset(invocation: Invocation, chosen: Target): Promise<void> {
   if (thread !== undefined) return pinned(invocation, thread, undefined);
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  const data = await connection.operation("reset_model", { ...optional("background_task", chosen.background_task), ...optional("subagent", chosen.subagent) }, terminal);
+  const data = await connection.operation("reset_model", optional("background_task", chosen.background_task), terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(modelReset(data));
 }
@@ -220,7 +214,7 @@ async function use(invocation: Invocation): Promise<void> {
   if (thread !== undefined) return pinned(invocation, thread, name);
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  const data = await connection.operation("switch_model", { name, ...optional("background_task", chosen.background_task), ...optional("subagent", chosen.subagent) }, terminal);
+  const data = await connection.operation("switch_model", { name, ...optional("background_task", chosen.background_task) }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(modelSwitched(data));
 }
@@ -229,7 +223,7 @@ async function info(invocation: Invocation): Promise<void> {
   const chosen = target(invocation);
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  const data = await connection.operation("model_info", { name: text(invocation, "name") ?? "", ...optional("background_task", chosen.background_task), ...optional("subagent", chosen.subagent) }, terminal);
+  const data = await connection.operation("model_info", { name: text(invocation, "name") ?? "", ...optional("background_task", chosen.background_task) }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(modelInfo(screenOf(terminal), data));
 }
@@ -255,7 +249,7 @@ async function changeSetting(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
   const json = flag(invocation, "json");
-  const aimed = { ...optional("name", model), ...optional("background_task", chosen.background_task), ...optional("subagent", chosen.subagent) };
+  const aimed = { ...optional("name", model), ...optional("background_task", chosen.background_task) };
   if (key !== undefined && (clearing || value !== undefined)) {
     const changed = await connection.operation("set_model_setting", { ...aimed, key, value: clearing ? null : value?.trim(), scope: flag(invocation, "global") ? "global" : "character" }, terminal);
     if (json) printJson(terminal, changed);
@@ -281,7 +275,6 @@ const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 const TARGET: readonly OptionSpec[] = [
   { long: "chat", help: "The chat model (the default)" },
   { long: "wake", help: "The model wakes run on", conflicts: ["chat"] },
-  { long: "subagent", value: "SUBAGENT", missing: "all", help: "Subagents: all of them, or one with --subagent=<name>", conflicts: ["chat", "wake"], completes: "subagents" },
 ];
 const MODEL_NAME: ArgSpec = { name: "NAME", help: "The model's name, or provider:model_id", completes: "models" };
 
@@ -298,7 +291,7 @@ export const MODEL: CommandSpec = {
     {
       name: "use",
       about: "Switch the model something runs on",
-      more: "Without a flag, it sets the character's chat model, which every thread without a model of its own uses. With -t it gives only that thread its own model. --wake and --subagent set what those run on, in the config file, for every character.",
+      more: "Without a flag, it sets the character's chat model, which every thread without a model of its own uses. With -t it gives only that thread its own model. --wake sets what wakes run on, in the config file, for every character.",
       examples: ["shore model use opus", "shore model use openrouter:glm-5 --wake", "shore -t side model use sonnet"],
       args: [MODEL_NAME],
       options: [...TARGET, JSON_OPTION],
@@ -307,7 +300,7 @@ export const MODEL: CommandSpec = {
     {
       name: "info",
       about: "Describe a model: its provider, SDK and limits",
-      more: "Without a name, it describes the chat model in use, or with --wake or --subagent, the model those run on.",
+      more: "Without a name, it describes the chat model in use, or with --wake, the model wakes run on.",
       examples: ["shore model info", "shore model info --wake"],
       args: [{ name: "NAME", help: "The model to describe", optional: true, completes: "models" }],
       options: [...TARGET, JSON_OPTION],
@@ -316,7 +309,7 @@ export const MODEL: CommandSpec = {
     {
       name: "setting",
       about: "Show or change a model's settings, such as temperature",
-      more: "Without a key, it lists each role that has settings of its own. With a key and a value it saves that setting, and --reset with a key clears it. --wake and --subagent change only those. With -t, reasoning_effort is saved for that thread alone.\n\nKeys: temperature, top_p, reasoning_effort, reasoning_budget_tokens, max_output_tokens, cache_ttl, cache_keepalive (the time between cache pings, or off), cache_keepalive_pings, sdk, reasoning_replay, max_tool_rounds and supports_images, and for their providers openrouter_routing, gemini_thinking_mode and zai_clear_reasoning.",
+      more: "Without a key, it lists each role that has settings of its own. With a key and a value it saves that setting, and --reset with a key clears it. --wake changes only the model wakes run on. With -t, reasoning_effort is saved for that thread alone.\n\nKeys: temperature, top_p, reasoning_effort, reasoning_budget_tokens, max_output_tokens, cache_ttl, cache_keepalive (the time between cache pings, or off), cache_keepalive_pings, sdk, reasoning_replay, max_tool_rounds and supports_images, and for their providers openrouter_routing, gemini_thinking_mode and zai_clear_reasoning.",
       examples: ["shore model setting temperature 0.8", "shore model setting reasoning_effort low --wake", "shore model setting temperature --reset"],
       args: [
         { name: "KEY", help: "The setting, such as temperature or reasoning_effort", optional: true, completes: "setting-keys" },
@@ -326,7 +319,7 @@ export const MODEL: CommandSpec = {
         { long: "global", help: "Save it for every character, not just this one" },
         { long: "reset", help: "Clear the saved value for KEY" },
         ...TARGET,
-        { long: "model", value: "MODEL", help: "Tune a named model without switching to it", conflicts: ["chat", "wake", "subagent"], completes: "models" },
+        { long: "model", value: "MODEL", help: "Tune a named model without switching to it", conflicts: ["chat", "wake"], completes: "models" },
         JSON_OPTION,
       ],
       run: changeSetting,
@@ -343,7 +336,7 @@ export const MODEL: CommandSpec = {
     {
       name: "reset",
       about: "Go back to the model something would use if you hadn't chosen one",
-      more: "Without a flag, it clears the character's chat model, so chat.model in the config, or else the first model there is, is used. With -t it clears that thread's own model, so the thread uses the character's. --wake clears the model wakes run on, and --subagent every subagent's.",
+      more: "Without a flag, it clears the character's chat model, so chat.model in the config, or else the first model there is, is used. With -t it clears that thread's own model, so the thread uses the character's. --wake clears the model wakes run on.",
       options: [...TARGET, JSON_OPTION],
       run: (invocation) => reset(invocation, target(invocation)),
     },

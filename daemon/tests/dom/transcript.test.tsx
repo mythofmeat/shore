@@ -19,7 +19,7 @@ const segment = (index: number, label: string | null = null): SegmentSummary => 
 
 afterEach(async () => {
   await acting(async () => {
-    for (const stream of app.state().workspace.getSnapshot().streams) if (!stream.final) app.socket().receive({ type: "stream_end", metadata: META, rid: stream.rid, ...(stream.subagent === null ? {} : { subagent: stream.subagent }), content: "", is_final: true });
+    for (const stream of app.state().workspace.getSnapshot().streams) if (!stream.final) app.socket().receive({ type: "stream_end", metadata: META, rid: stream.rid, content: "", is_final: true });
     for (const request of app.socket().sent) if (typeof request["rid"] === "string") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
     await Bun.sleep(5);
   });
@@ -176,9 +176,6 @@ test("the last reply can't be taken again while a reply is still finishing, here
   expect([view.last(), view.regenerate()?.disabled], "a stream from another tab is still open").toEqual([["m_3"], true]);
   await frame({ type: "stream_end", metadata: META, rid: "r_elsewhere", content: "more", is_final: true, msg_id: "m_3" });
   expect(view.regenerate()?.disabled, "it ended").toBe(false);
-  await frame({ type: "stream_start", rid: "r_helper", regen: false, subagent: "helper" });
-  await frame({ type: "stream_chunk", rid: "r_helper", text: "x", content_type: "text", subagent: "helper" });
-  expect(view.regenerate()?.disabled, "a sub-agent's stream doesn't hold the reply").toBe(false);
 
   const { conversation } = app.state();
   let rid = "";
@@ -382,10 +379,9 @@ test("after an earlier page fails to load, going back to the thread doesn't jump
 });
 
 const PNG = "iVBORw0KGgo=";
-const texts = (root: ParentNode | null | undefined, selector: string) => [...root?.querySelectorAll(selector) ?? []].map((node) => node.textContent);
 
 
-async function drawn(name: "branch" | "check" | "archive", size: number): Promise<string> {
+async function drawn(name: "archive", size: number): Promise<string> {
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const icon = await mount(<Icon name={name} size={size} />);
   const html = icon.host.innerHTML;
@@ -393,7 +389,7 @@ async function drawn(name: "branch" | "check" | "archive", size: number): Promis
   return html;
 }
 
-async function showing(key: "images" | "subagent", value: string): Promise<void> {
+async function showing(key: "images", value: string): Promise<void> {
   const { display } = app.state();
   const was = display.getSnapshot().values[key];
   await acting(() => { display.change(key, value); });
@@ -405,7 +401,7 @@ async function twoCharacters(): Promise<void> {
   await acting(async () => { await app.state().workspace.refreshNavigation(); });
 }
 
-test("a reply on its way shows the pictures sent for it, by caption or file name, and not those of other requests or its helpers, unless pictures are off", async () => {
+test("a reply on its way shows the pictures sent for it, by caption or file name, and not those of other requests, unless pictures are off", async () => {
   await showing("images", "on");
   const view = await transcript();
   await history([message("m_1", "user")]);
@@ -421,7 +417,6 @@ test("a reply on its way shows the pictures sent for it, by caption or file name
   await frame({ type: "send_image", rid: "r_1", path: "/shots/dog.png", caption: "a dog", data: PNG });
   await frame({ type: "send_image", rid: "r_1", path: "/shots/bad.png", data: "not base64!" });
   await frame({ type: "send_image", rid: "r_2", path: "/shots/elsewhere.png", data: PNG });
-  await frame({ type: "send_image", rid: "r_1", subagent: "scout", path: "/shots/scout.png", data: PNG });
   expect(thumbs()).toEqual(["Open cat.png", "Open a dog"]);
   await showing("images", "off");
   expect(thumbs()).toBeNull();
@@ -450,35 +445,6 @@ test("a reply on its way carries its character's avatar at the size for the scre
   await frame({ type: "stream_start", rid: "r_long", regen: false });
   await frame({ type: "tool_call", rid: "r_long", tool_id: "t_big", tool_name: "write", input: { text: "x".repeat(512 * 1024) } });
   expect([...view.host.querySelectorAll(".message.streaming .notice-inline")].map((notice) => notice.textContent)).toEqual(["Showing the most recent part of a long response."]);
-});
-
-test("a helper working for a reply shows as a chip that opens on what it is doing, and helpers can be turned off", async () => {
-  const view = await transcript();
-  await history([message("m_1", "user")]);
-  await frame({ type: "stream_start", rid: "r_1", regen: false });
-  await frame({ type: "stream_chunk", rid: "r_1", text: "Looking.", content_type: "text" });
-  await frame({ type: "stream_start", rid: "r_1", regen: false, subagent: "scout" });
-  await frame({ type: "tool_call", rid: "r_1", subagent: "scout", tool_id: "s_1", tool_name: "grep", input: { pattern: "tide" } });
-  await frame({ type: "tool_result", rid: "r_1", subagent: "scout", tool_id: "s_1", tool_name: "grep", output: "found", is_error: false });
-  await frame({ type: "tool_call", rid: "r_1", subagent: "scout", tool_id: "s_2", tool_name: "read", input: { path: "tide.md" } });
-  await frame({ type: "stream_chunk", rid: "r_1", subagent: "scout", text: "Found the tide.", content_type: "text" });
-  await frame({ type: "stream_start", rid: "r_2", regen: false, subagent: "stray" });
-  const chips = () => [...view.host.querySelectorAll<HTMLButtonElement>(".message.streaming button.chip")];
-  expect(chips().map((chip) => chip.getAttribute("aria-label"))).toEqual(["scout: working. Show its output"]);
-  expect([[...chips()[0]?.querySelectorAll("svg") ?? []].map((icon) => icon.outerHTML), chips()[0]?.querySelector("[role=status]")?.getAttribute("aria-label"), present(document.querySelector("dialog"))]).toEqual([[await drawn("branch", 14)], "scout working", false]);
-  await click(chips()[0]);
-  const dialog = () => document.querySelector("dialog");
-  expect([dialog()?.querySelector(".form-text")?.textContent, dialog()?.querySelector(".activity-label")?.textContent, dialog()?.querySelector(".activity-head .spinner")?.getAttribute("aria-label"), texts(dialog(), ".tool-name"), texts(dialog(), ".prose")]).toEqual(["Working…", "read", "Working", ["grep", "read"], ["Found the tide."]]);
-  await click(button(document.body, "Close"));
-  expect(dialog()).toBeNull();
-
-  await frame({ type: "stream_end", metadata: META, rid: "r_1", subagent: "scout", content: "", is_final: true });
-  expect([chips()[0]?.getAttribute("aria-label"), [...chips()[0]?.querySelectorAll("svg") ?? []].map((icon) => icon.outerHTML).at(-1), present(chips()[0]?.querySelector("[role=status]"))]).toEqual(["scout: finished. Show its output", await drawn("check", 14), false]);
-  await click(chips()[0]);
-  expect([dialog()?.querySelector(".form-text")?.textContent, present(dialog()?.querySelector(".activity-head .spinner")), texts(dialog(), ".prose")]).toEqual(["Finished.", false, []]);
-  await click(button(document.body, "Close"));
-  await showing("subagent", "off");
-  expect(chips()).toEqual([]);
 });
 
 test("an empty thread shows its own character's avatar", async () => {
@@ -514,7 +480,7 @@ test("a thread whose earlier turns were archived starts with the way to them, wh
   expect([open()?.textContent, open()?.disabled, present(view.host.querySelector(".segment-banner"))]).toEqual(["View", false, false]);
 });
 
-test("a segment being read says when the live thread has moved on, by a new message or a reply under way, but not for a helper's work", async () => {
+test("a segment being read says when the live thread has moved on, by a new message or a reply under way", async () => {
   pages({ first: { messages: [message("s_1", "user")], segment: segment(3) } });
   const view = await transcript();
   await history([message("m_1", "user"), message("m_2")]);
@@ -522,8 +488,6 @@ test("a segment being read says when the live thread has moved on, by a new mess
   await settle();
   const tag = () => view.host.querySelector(".segment-banner .tag")?.textContent ?? null;
   expect([tag(), view.host.querySelector(".segment-banner svg")?.outerHTML]).toEqual([null, await drawn("archive", 16)]);
-  await frame({ type: "stream_start", rid: "r_helper", regen: false, subagent: "scout" });
-  expect(tag()).toBeNull();
   await frame({ type: "stream_start", rid: "r_live", regen: false });
   expect(tag()).toBe("new messages");
   await frame({ type: "stream_end", metadata: META, rid: "r_live", content: "", is_final: true, msg_id: "m_9" });

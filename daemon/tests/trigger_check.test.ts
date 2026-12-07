@@ -8,10 +8,11 @@ import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
-async function check(command: string, options: { limitMs?: number; signal?: AbortSignal; dir?: string; texts?: TextsSource } = {}): Promise<{ outcome: CheckOutcome; dir: string }> {
+async function check(command: string, options: { limitMs?: number; signal?: AbortSignal; dir?: string; texts?: TextsSource; chatLogs?: string } = {}): Promise<{ outcome: CheckOutcome; dir: string }> {
   const dir = options.dir ?? await mkdtemp(testTmp("shore-trigger-check-"));
+  const tools = options.chatLogs === undefined ? undefined : { user: undefined, passEnv: [], noNewPrivs: false, checkLimitMs: 30_000, chatLogs: options.chatLogs };
   const outcome = await runCheck({
-    workspace: new CharacterWorkspace(dir, undefined, [], options.texts),
+    workspace: new CharacterWorkspace(dir, tools, [], options.texts),
     character: "ada",
     trigger: "tide-table",
     command,
@@ -79,4 +80,9 @@ test("a check runs in the workspace with the bash tool's environment, the trigge
     kind: "fired",
     output: `tide-table|600|${dir}|${dir}|${dir}|ada|{"user":{"last_message_at":"2026-10-30T12:00:00.000Z"}}`,
   });
+});
+
+test("a check can read the character's chat logs, and has no turn for shore self to act for", async () => {
+  const { outcome } = await check('printf "%s|%s" "$SHORE_CHAT_LOGS" "${SHORE_TURN-unset}"', { chatLogs: "/cache/characters/ada/chat_logs.db" });
+  expect(outcome).toEqual({ kind: "fired", output: "/cache/characters/ada/chat_logs.db|unset" });
 });

@@ -6,8 +6,8 @@ import { ExportCharacterArgs, ImportCharacterArgs, DeleteCharacterArgs, ExportCh
 import { UsageArgs, UsageResult } from "./operations/usage.ts";
 import { RunToolArgs, RunToolResult } from "./operations/tools.ts";
 import { CompactArgs, SegmentsArgs, SegmentsResult, CompactionReport } from "./operations/segments.ts";
-import { DiagnosticCountArgs, CallLogArgs, TranscriptArgs, SubagentTraceArgs, WakeLogResult, ErrorLogResult, StatusReport } from "./operations/status.ts";
-import { CallLogResult, TranscriptResult, SubagentTraceResult, WakeControlResult } from "./operations/calls.ts";
+import { DiagnosticCountArgs, CallLogArgs, TranscriptArgs, WakeLogResult, ErrorLogResult, StatusReport } from "./operations/status.ts";
+import { CallLogResult, TranscriptResult, WakeControlResult } from "./operations/calls.ts";
 import { PresenceArgs, PresenceResult, HaltArgs, HaltState, KeepalivePingResult, SessionActivated } from "./operations/presence.ts";
 import { ListModelsArgs, FavoriteModelArgs, ModelInfoArgs, SwitchModelArgs, ResetModelArgs, ModelSettingsArgs, SetModelSettingArgs, ModelListing, ModelFavorite, ModelInfoResult, ModelSwitchResult, ModelResetResult, ModelSettingChanged, ModelSettingsResult } from "./operations/models.ts";
 import { ConfigSchemaResult, ConfigArgs, ConfigReloadArgs, ConfigResult, ConfigCheckResult, ConfigReloadResult } from "./operations/config.ts";
@@ -48,7 +48,6 @@ export const operationContracts = {
   wake_log: { input: DiagnosticCountArgs, output: WakeLogResult },
   call_log: { input: CallLogArgs, output: CallLogResult },
   transcript: { input: TranscriptArgs, output: TranscriptResult },
-  subagent_trace: { input: SubagentTraceArgs, output: SubagentTraceResult },
   wake_now: { input: EmptyOperationArgs, output: WakeControlResult },
   presence: { input: PresenceArgs, output: PresenceResult },
   halt: { input: HaltArgs, output: HaltState },

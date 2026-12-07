@@ -18,7 +18,6 @@ import type { BuiltRequest } from "../llm/request.ts";
 import { priorContext } from "../memory/compaction/archive.ts";
 import { homeThreadOf, threadChatChoice } from "../engine/threads.ts";
 import type { McpRegistry } from "../tools/mcp_registry.ts";
-import type { ToolConversation } from "../handler/tool_context.ts";
 import { Texts } from "../texts/texts.ts";
 import { conversationIn } from "../storage/conversations.ts";
 
@@ -88,7 +87,7 @@ export async function rebuildRequestFromDisk(
   dataDir: string,
   config: LoadedConfig,
   deps: RebuildDeps,
-): Promise<(BuiltRequest & ToolConversation) | undefined> {
+): Promise<(BuiltRequest & { thread: string }) | undefined> {
   const started = performance.now();
   const characterDir = characterDataDir(dataDir, character);
   const thread = deps.thread ?? (await homeThreadOf(dataDir, character));
@@ -138,7 +137,7 @@ export async function rebuildRequestFromDisk(
       },
     );
     shoreLog.info(`shore: rebuilt the request for ${character} from disk (thread=${thread}, took=${String(Math.round(performance.now() - started))}ms)`);
-    return { ...built, thread, conversation: [...store.messages()] };
+    return { ...built, thread };
   } catch (e) {
     shoreLog.warn(`shore: request rebuild for ${character} failed: ${String(e)}`);
     return undefined;

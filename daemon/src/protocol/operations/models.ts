@@ -22,28 +22,24 @@ export type FavoriteModelArgs = Static<typeof FavoriteModelArgs>;
 export const ModelInfoArgs = Type.Object({
   name: Type.Optional(Nullable(Type.String())),
   background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
-  subagent: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type ModelInfoArgs = Static<typeof ModelInfoArgs>;
 
 export const SwitchModelArgs = Type.Object({
   name: Type.Optional(Nullable(Type.String())),
   background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
-  subagent: Type.Optional(Nullable(Type.String())),
   include_hidden: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
 export type SwitchModelArgs = Static<typeof SwitchModelArgs>;
 
 export const ResetModelArgs = Type.Object({
   background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
-  subagent: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type ResetModelArgs = Static<typeof ResetModelArgs>;
 
 export const ModelSettingsArgs = Type.Object({
   name: Type.Optional(Nullable(Type.String())),
   background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
-  subagent: Type.Optional(Nullable(Type.String())),
   key: Type.Optional(Nullable(Type.String())),
   overview: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
@@ -52,7 +48,6 @@ export type ModelSettingsArgs = Static<typeof ModelSettingsArgs>;
 export const SetModelSettingArgs = Type.Object({
   name: Type.Optional(Nullable(Type.String())),
   background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
-  subagent: Type.Optional(Nullable(Type.String())),
   key: Type.String(),
   scope: Type.Optional(Nullable(Ref(ModelPreferenceScope))),
   value: Type.Optional(Type.Unknown()),
@@ -206,7 +201,6 @@ export const RoleModelReset = Type.Object({
   source: Nullable(Type.String()),
   file: Nullable(Type.String()),
   reset_to: Type.String(),
-  roles: Type.Array(Ref(ModelRole)),
 });
 export type RoleModelReset = Static<typeof RoleModelReset>;
 
@@ -225,8 +219,6 @@ export const ModelSettingChanged = Type.Object({
   model_id: Type.String(),
   key: Type.String(),
   value: Type.Unknown(),
-  subagent: Omittable(Type.String()),
-  applies_to: Omittable(Type.String()),
   background_task: Omittable(Ref(BackgroundModelTarget)),
   invalidated: Omittable(Ref(ModelInvalidated)),
   warning: Omittable(Type.String()),
@@ -259,8 +251,6 @@ export const ModelSettingsDetail = Type.Object({
   model: Type.String(),
   provider: Type.String(),
   model_id: Type.String(),
-  subagent: Omittable(Type.String()),
-  applies_to: Omittable(Type.String()),
   key: Omittable(Type.String()),
   effective_sampler: Dict(Type.Unknown()),
   saved_global: Nullable(Dict(Type.Unknown())),

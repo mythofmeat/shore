@@ -11,7 +11,7 @@ export function screenOf(terminal: Terminal): Screen {
   return { coloured: colourFor(terminal.env, terminal.outIsTerminal), decorated: decorates(terminal.env, terminal.outIsTerminal), width: terminal.columns ?? 80 };
 }
 
-export const SIGIL = { thinking: "◌", tool: "→", ok: "✓", error: "✗", subagent: "»" } as const;
+export const SIGIL = { thinking: "◌", tool: "→", ok: "✓", error: "✗" } as const;
 export const RULE = "─";
 export const GUTTER = "  ";
 const BAR = "│";

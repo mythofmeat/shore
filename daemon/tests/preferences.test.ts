@@ -23,10 +23,6 @@ import {
   resolveChatModelForCharacter,
   resolveSamplerScopes,
   resolveSamplerSettings,
-  resolveSubagentBaseModel,
-  resolveSubagentModelSettings,
-  resolveSubagentSampler,
-  resolveSubagentScopes,
   savedModelForCharacter,
   savePreferences,
   serializePreferences,
@@ -114,17 +110,20 @@ describe("a preferences file", () => {
       '[models."anthropic:claude-x"]',
       "max_tool_rounds = 6",
       "",
-      '[subagent_models."openai:gpt-x"]',
-      "reasoning_budget_tokens = 2048",
-      "",
-      '[subagents."scout"]',
-      'reasoning_replay = "none"',
-      "",
       "[background.wake]",
       "zai_clear_reasoning = false",
       "",
     ].join("\n");
     expect(serializePreferences(await preferences(text))).toBe(text);
+  });
+
+  test("from when sub-agents had settings of their own is read without them, whatever they hold, and written back without them", async () => {
+    const kept = '[selected]\n\n[defaults.sampler]\n\n[models."openai:gpt-x"]\ntemperature = 0.4\n';
+    const old = `${kept}\n[subagent_models."openai:gpt-x"]\nreasoning_budget_tokens = 2048\n\n[subagents."scout"]\nreasoning_replay = "sometimes"\nbogus = 1\n`;
+    const read = await preferences(old);
+    expect(Object.keys(read)).toEqual(["selected", "favorites", "defaults", "models", "background"]);
+    expect(serializePreferences(read)).toBe(kept);
+    expect(serializePreferences(await preferences("subagents = 5\nsubagent_models = 6\n"))).toBe("[selected]\n\n[defaults.sampler]\n\n[models]\n");
   });
 
   test("with nothing in it is written as its empty sections, and a heading with nothing under it is nothing", async () => {
@@ -144,7 +143,7 @@ describe("a preferences file", () => {
       return refusal(() => loadPreferences(path)).replace(`PreferenceError: failed to parse ${path}: `, "");
     };
     for (const [text, why] of [
-      ["bogus = 1", "unknown field `bogus`, expected one of `selected`, `favorites`, `defaults`, `models`, `subagents`, `subagent_models`, `background`"],
+      ["bogus = 1", "unknown field `bogus`, expected one of `selected`, `favorites`, `defaults`, `models`, `background`"],
       ['favorites = "x"', "invalid type: expected an array for `favorites`"],
       ["favorites = [1]", "invalid type: integer `1`, expected a string"],
       ["selected = 5", "invalid type: expected a table for `selected`"],
@@ -254,20 +253,6 @@ describe("the settings a model runs with", () => {
     ]);
   });
 
-  test("for a sub-agent come from its model's saved settings and then its own, the character's over everyone's", async () => {
-    const global = await preferences('[subagent_models."openai:gpt-x"]\ntemperature = 0.1\ntop_p = 0.2\n\n[subagents.scout]\ntemperature = 0.6\nmax_tool_rounds = 5\n');
-    const character = await preferences('[subagent_models."openai:gpt-x"]\ntop_p = 0.3\n\n[subagents.scout]\nmax_output_tokens = 50\n');
-    expect([
-      resolveSubagentSampler(global, character, "scout", "openai", "gpt-x", undefined),
-      resolveSubagentScopes(global, character, "scout", "openai", "gpt-x", undefined),
-      resolveSubagentSampler(global, character, undefined, "openai", "gpt-x", undefined),
-    ]).toEqual([
-      { temperature: 0.6, topP: 0.3, maxToolRounds: 5, maxOutputTokens: 50 },
-      { temperature: "global_subagent", topP: "character_subagent_model", maxToolRounds: "global_subagent", maxOutputTokens: "character_subagent" },
-      { temperature: 0.1, topP: 0.3 },
-    ]);
-  });
-
   test("for a background task come from the chat settings and then the task's own, everyone's and then the character's", async () => {
     const global = await preferences("[defaults.sampler]\ntop_p = 0.4\n\n[background.wake]\ntemperature = 0.9\n");
     const character = await preferences("[defaults.sampler]\ntemperature = 0.3\n\n[background.wake]\nmax_tool_rounds = 2\n");
@@ -313,20 +298,17 @@ describe("the settings a model runs with", () => {
     );
   });
 
-  test("for a background task or a sub-agent are the saved ones, or the model's own when the saved ones can't be read", async () => {
+  test("for a background task are the saved ones, or the model's own when the saved ones can't be read", async () => {
     const view = await configured([]);
     const gpt = model("openai:gpt-x");
-    await prefer(view, "global", "[background.wake]\ntemperature = 0.9\n\n[subagents.scout]\ntemperature = 0.7\n");
-    expect([applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt).temperature, resolveSubagentModelSettings(view.dirs.data, CHARACTER, "scout", gpt).temperature]).toEqual([0.9, 0.7]);
+    await prefer(view, "global", "[background.wake]\ntemperature = 0.9\n");
+    expect(applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt).temperature).toBe(0.9);
     await prefer(view, "character", '[models."openai:gpt-x"]\nreasoning_effort = "low"\n');
     expect([applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt).reasoningEffort, applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt, { reasoningEffort: "high" }).reasoningEffort]).toEqual(["low", "high"]);
     await prefer(view, "character", "x = [\n");
-    const [kept, said] = quietly(() => [applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt), resolveSubagentModelSettings(view.dirs.data, CHARACTER, "scout", gpt)]);
-    expect([kept[0] === gpt, kept[1] === gpt]).toEqual([true, true]);
-    expect(said.map((line) => line.split(": failed")[0])).toEqual([
-      "shore: preferences load failed for ada (wake); using raw model settings",
-      "shore: preferences load failed for ada (subagent scout); using raw model settings",
-    ]);
+    const [kept, said] = quietly(() => applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt));
+    expect(kept === gpt).toBe(true);
+    expect(said.map((line) => line.split(": failed")[0])).toEqual(["shore: preferences load failed for ada (wake); using raw model settings"]);
   });
 });
 
@@ -367,11 +349,6 @@ describe("the model a character runs", () => {
       ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "medium"], ["relay:m", "max"],
       ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "max"],
     ]);
-  });
-
-  test("for a sub-agent is the one asked for, even when ignore_models hides it, and none for no character when none is asked for", async () => {
-    const view = await configured(HIDDEN);
-    expect([resolveSubagentBaseModel(view, CHARACTER, "relay:m", find)?.temperature, resolveSubagentBaseModel(view, undefined, undefined, find)]).toEqual([0.3, undefined]);
   });
 
   test("pinned by its id alone is found even when ignore_models hides it", async () => {

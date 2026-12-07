@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 
 import type { ImagesConfig } from "../config/app.ts";
 import { Texts, type TextOverrides } from "../texts/texts.ts";
-import { handleEdit } from "./edit.ts";
 import { InvalidArgs, NotImplemented, ToolIoError } from "./errors.ts";
 import { carryToolMedia, toolMediaOf, type ToolResultPayload } from "./media.ts";
 import { handleRead, locateWorkspaceFiles } from "./read.ts";
@@ -19,13 +18,13 @@ export type EncodedToolValue = { value: unknown } | { media: ToolResultPayload }
 
 export interface WorkspaceOpTable {
   read: (args: { input: Record<string, unknown>; workspaceDir: string; texts: TextOverrides; maxChars?: number; maxImageBytes?: number; images?: ImagesConfig }, signal?: AbortSignal) => Promise<EncodedToolValue>;
-  edit: (args: { input: Record<string, unknown>; workspaceDir: string; texts: TextOverrides }, signal?: AbortSignal) => Promise<string>;
   pictures: (args: { workspaceDir: string; targets: PictureTarget[]; texts: TextOverrides }, signal?: AbortSignal) => Promise<PictureLookup[]>;
   firstFrame: (args: { path: string }, signal?: AbortSignal) => Promise<string | null>;
   locateFiles: (args: { workspaceDir: string; files: string[]; texts: TextOverrides }, signal?: AbortSignal) => Promise<{ paths: string[]; problems: string[] }>;
   listFiles: (args: { workspaceDir: string }, signal?: AbortSignal) => Promise<string[]>;
   readFiles: (args: { paths: string[] }) => Promise<FileRead[]>;
   exists: (args: { paths: string[] }) => Promise<boolean[]>;
+  readable: (args: { paths: string[] }) => Promise<boolean[]>;
   mkdir: (args: { path: string }) => Promise<void>;
   createFile: (args: { path: string; data: string }) => Promise<boolean>;
   realpath: (args: { path: string }) => Promise<string>;
@@ -63,7 +62,6 @@ async function pruneEmptyParents(root: string, path: string): Promise<void> {
 export const WORKSPACE_OPS: WorkspaceOpTable = {
   read: async ({ input, workspaceDir, texts, maxChars, maxImageBytes, images }, signal) =>
     encodeToolValue(await handleRead(input, workspaceDir, Texts.from(texts), signal, maxChars, maxImageBytes, images)),
-  edit: async ({ input, workspaceDir, texts }, signal) => await handleEdit(Texts.from(texts), input, workspaceDir, signal),
   pictures: async (args, signal) => await lookUpPictures(args, signal),
   firstFrame: async ({ path }, signal) => (await firstVideoFrame(path, signal))?.toString("base64") ?? null,
   locateFiles: async ({ workspaceDir, files, texts }, signal) => await locateWorkspaceFiles(Texts.from(texts), files, workspaceDir, signal),
@@ -79,6 +77,14 @@ export const WORKSPACE_OPS: WorkspaceOpTable = {
   exists: async ({ paths }) => await Promise.all(paths.map(async (path) => {
     try {
       await access(path, constants.F_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  })),
+  readable: async ({ paths }) => await Promise.all(paths.map(async (path) => {
+    try {
+      await access(path, constants.R_OK);
       return true;
     } catch {
       return false;

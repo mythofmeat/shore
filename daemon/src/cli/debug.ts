@@ -1,5 +1,5 @@
 import type { OperationInput, OperationName, OperationResult } from "../operations/types.ts";
-import type { KeepaliveActivation, KeepalivePingResult, NestedToolCall, RunToolResult, SessionActivated, ToolDescription, ToolRunReport, WakeControlResult } from "../protocol/operations.ts";
+import type { KeepaliveActivation, KeepalivePingResult, RunToolResult, SessionActivated, ToolDescription, ToolRunReport, WakeControlResult } from "../protocol/operations.ts";
 import { formatDurationMs, painted, screenOf, textLines, wrapLine, type Screen } from "./drawing.ts";
 import { isRecord, natural } from "./fields.ts";
 import { connect } from "./session.ts";
@@ -9,9 +9,8 @@ import { printJson } from "./terminal.ts";
 import { formatToolOutput } from "./tool_display.ts";
 import { indentTo, note, section } from "./vocab.ts";
 
-const BULLET = "•";
 const JSON_OPTION = { long: "json", help: "Output raw JSON" } as const;
-const RAW_OPTION = { long: "raw", help: "Also print the untruncated result and full nested tool output" } as const;
+const RAW_OPTION = { long: "raw", help: "Also print the untruncated result" } as const;
 
 export const keyValue: Check = (value) => {
   const equals = value.indexOf("=");
@@ -89,19 +88,11 @@ function runNotes(data: ToolRunReport): string[] {
   return notes;
 }
 
-function nestedCall(screen: Screen, call: NestedToolCall): string {
-  const asked = call.subagent === null ? "" : painted(screen, "muted", `  (ask_${call.subagent})`);
-  return `${painted(screen, call.ok ? "good" : "bad", `  ${BULLET} `)}${painted(screen, "active", call.tool)}${asked}\n`
-    + `${painted(screen, "muted", `      ${call.input}`)}\n`
-    + textLines(call.output).map((line) => `${painted(screen, "muted", `      → ${line}`)}\n`).join("");
-}
-
 function reportText(screen: Screen, data: ToolRunReport): string {
   const subtitle = data.kind === "builtin" ? "" : data.kind;
-  let drawn = section(screen, data.tool, subtitle)
+  const drawn = section(screen, data.tool, subtitle)
     + `${painted(screen, data.ok ? "good" : "bad", data.ok ? "  ok" : "  failed")}${painted(screen, "muted", ` · ${formatDurationMs(natural(data.duration_ms) ?? 0)} · ${String(data.result_chars)} characters`)}\n`
     + runNotes(data).map((line) => note(screen, line)).join("");
-  if (data.calls.length > 0) drawn += `\n${section(screen, "nested calls", String(data.calls.length))}${data.calls.map((call) => nestedCall(screen, call)).join("")}`;
   const body = data.raw ?? data.output;
   const shown = body === "" ? note(screen, "(the tool returned nothing)") : textLines(formatToolOutput(body)).map((line) => `${indentTo(0)}${line}\n`).join("");
   return `${drawn}\n${shown}`;
@@ -144,10 +135,6 @@ async function debugTool(invocation: Invocation): Promise<void> {
   });
 }
 
-async function debugSubagent(invocation: Invocation): Promise<void> {
-  await runTool(invocation, { tool: `ask_${text(invocation, "name") ?? ""}`, input: { query: list(invocation, "query").join(" ") }, pairs: {} });
-}
-
 async function dormancy(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
@@ -175,16 +162,16 @@ export const CONTROL: readonly CommandSpec[] = [
 
 export const DEBUG: CommandSpec = {
   name: "debug",
-  about: "Run a tool or ask a subagent by hand, or ping the cache",
+  about: "Run a tool by hand, or ping the cache",
   commands: [
     { name: "keepalive-ping", about: "Send a cache keepalive ping now and say whether it read the cache", run: plain("keepalive_ping_now", {}, (_screen, data) => pingText(data)) },
     {
       name: "tool",
       about: "Run one tool by hand and print what the model would get back",
-      more: "It runs for real: `bash` runs commands on the daemon's machine, and `ask_<subagent>` spends tokens.",
-      examples: ["shore debug tool bash \"command=cat notes.md\"", "shore debug tool search query=cache mode=hybrid", "shore debug tool ask_librarian query=\"what did we decide about TTLs\""],
+      more: "It runs for real: `bash` runs commands on the daemon's machine.",
+      examples: ["shore debug tool bash \"command=cat notes.md\"", "shore debug tool read file_path=notes.md limit=20"],
       args: [
-        { name: "NAME", completes: "tools", help: "A built-in tool, `ask_<subagent>`, or `mcp__<server>__<tool>`" },
+        { name: "NAME", completes: "tools", help: "A built-in tool, or `mcp__<server>__<tool>`" },
         { name: "ARGS", optional: true, many: true, check: keyValue, completes: "tool-arguments", help: "The tool's arguments, as key=value" },
       ],
       options: [
@@ -194,17 +181,6 @@ export const DEBUG: CommandSpec = {
         JSON_OPTION,
       ],
       run: debugTool,
-    },
-    {
-      name: "subagent",
-      about: "Ask a subagent something directly, as the character would",
-      more: "A subagent is a separate model the character can hand a task to, through its `ask_<name>` tool. This spends tokens.",
-      args: [
-        { name: "NAME", completes: "subagents", help: "The subagent's name, without `ask_`" },
-        { name: "QUERY", many: true, help: "What to ask it" },
-      ],
-      options: [RAW_OPTION, JSON_OPTION],
-      run: debugSubagent,
     },
   ],
 };

@@ -44,13 +44,23 @@ async function changedPromptFiles(
 
 export const BASH_ARGS: readonly string[] = ["--noprofile", "--norc", "-o", "pipefail", "-c"];
 
-export function bashEnvironment(character: string, root: string, workdir: string): Record<string, string | undefined> {
+export function bashEnvironment(character: string, root: string, workdir: string, extra: Readonly<Record<string, string>> = {}): Record<string, string | undefined> {
   const [name, email] = characterGitIdentity(character);
   return {
     BASH_ENV: undefined, PWD: workdir, SHORE_WORKSPACE_DIR: root,
     GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email,
     GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email,
+    ...extra,
   };
+}
+
+export function chatLogsEnvironment(chatLogs: string | undefined): Record<string, string> {
+  return chatLogs === undefined ? {} : { SHORE_CHAT_LOGS: chatLogs };
+}
+
+export interface BashShell {
+  env: Readonly<Record<string, string>>;
+  pathFirst: string | undefined;
 }
 
 export async function handleBash(
@@ -60,6 +70,7 @@ export async function handleBash(
   signal?: AbortSignal,
   deferEdit?: (path: string) => Promise<void> | void,
   stopped?: (output: ProcessStreams) => void,
+  shell?: BashShell,
 ): Promise<BashResult> {
   signal?.throwIfAborted();
   const command = input["command"] as string;
@@ -84,7 +95,8 @@ export async function handleBash(
     try {
       return await workspace.run("bash", [...BASH_ARGS, command], {
         cwd: workdir,
-        env: bashEnvironment(character, root, workdir),
+        env: bashEnvironment(character, root, workdir, shell?.env),
+        pathFirst: shell?.pathFirst,
         signal,
         stopped,
       });

@@ -1,11 +1,9 @@
-import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { lastWroteNote } from "../src/autonomy/wake.ts";
 
-import { chatLogMessageId } from "../src/browser/chat/transcript.ts";
 import { CharacterRegistry } from "../src/characters.ts";
 import { segments } from "../src/commands/segments.ts";
 import { archiveKey, characterDataDir, threadDataDir } from "../src/config/dirs.ts";
@@ -25,8 +23,7 @@ import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import { applyDeferredEdits } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
-import { handleChatLogs, handleReadChatLogs, handleSearchChatLogs } from "../src/tools/history.ts";
-import { handleListThreads } from "../src/tools/list_threads.ts";
+import { chatLogRows } from "./support/chat_logs.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { required } from "../src/util/required.ts";
@@ -227,7 +224,7 @@ describe("who started a thread", () => {
 });
 
 describe("listing threads", () => {
-  test("shows every thread, which is home and which one she's calling from, without touching the prompt", async () => {
+  test("shows every thread, which is home, what each is for and when the user last wrote there", async () => {
     const config = await setup();
     const data = config.dirs.data;
     await createThread(data, "frank", "lighthouse", NOW, {
@@ -238,23 +235,13 @@ describe("listing threads", () => {
       created_by: "character",
     });
     writeConversation(conversationOf(data, "frank", "lighthouse"), serializeMessages([message("u1", "chapter two?", "2026-11-01T09:57:00Z")]));
-    const listed = await handleListThreads({ texts: new Texts(),
-      dataDir: data,
-      character: "frank",
-      thread: "lighthouse",
-      userName: "sam",
-      timeZone: "UTC",
-      now: () => Date.parse(NOW),
-    });
-    expect(listed).toStartWith('Your home thread is "main". You\'re in "lighthouse".\n\n');
-    expect(listed).toContain("main (home) · compaction on");
-    expect(listed).toContain([
-      'lighthouse "The lighthouse" (you\'re here) · compaction on',
-      "  purpose: A story we write a chapter at a time.",
-      "  prompt files: stories/lighthouse.md",
-      "  started by you on Sunday 2026-11-01 · 10:00 AM",
-      "  sam last wrote here Sunday 2026-11-01 · 9:57 AM, 3 minutes ago",
-    ].join("\n"));
+    expect(await chatLogRows(data, "frank", "SELECT id, label, purpose, pins, kind, created_at, created_by, last_user_message_at FROM threads")).toEqual([
+      { id: "main", label: null, purpose: null, pins: "[]", kind: "home", created_at: expect.any(String) as string, created_by: null, last_user_message_at: null },
+      {
+        id: "lighthouse", label: "The lighthouse", purpose: "A story we write a chapter at a time.", pins: '["stories/lighthouse.md"]', kind: null,
+        created_at: "2026-11-01 10:00:00", created_by: "character", last_user_message_at: "2026-11-01 09:57:00",
+      },
+    ]);
   });
 });
 
@@ -266,15 +253,10 @@ describe("an own-time thread kept from an older Shore, in the character's list o
       version: 1 as const, home: "main", heartbeat: "own-time",
       threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "own-time", label: "Own time", created_at: NOW, compaction: false }],
     } as ThreadsIndex);
-    const listed = (await handleListThreads({ texts: new Texts(), dataDir: data, character: "frank", userName: "sam", timeZone: "UTC", now: () => Date.parse(NOW) })).split("\n\n");
-    expect(listed[0]).toBe('Your home thread is "main". You\'re in it.');
-    expect(listed[1]).toStartWith("main (home, you're here) · compaction on\n  started by sam on ");
-    expect(listed[2]).toBe([
-      'own-time "Own time" · compaction off',
-      "  started by sam on Sunday 2026-11-01 · 10:00 AM",
-      "  sam hasn't written here yet",
-    ].join("\n"));
-    expect(listed).toHaveLength(3);
+    expect(await chatLogRows(data, "frank", "SELECT id, label, kind FROM threads")).toEqual([
+      { id: "main", label: null, kind: "home" },
+      { id: "own-time", label: "Own time", kind: null },
+    ]);
   });
 
   test("lists the home thread first wherever it sits in the index, the others in the index's order, and says which are locked", async () => {
@@ -284,43 +266,27 @@ describe("an own-time thread kept from an older Shore, in the character's list o
       version: 1, home: "harbor",
       threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "pier", created_at: NOW, compaction: true, locked: true }, { id: "harbor", created_at: NOW, compaction: true }],
     });
-    const listed = (await handleListThreads({ texts: new Texts(), dataDir: data, character: "frank", userName: "sam", timeZone: "UTC", now: () => Date.parse(NOW) })).split("\n\n");
-    expect(listed.slice(1).map((thread) => thread.split("\n")[0])).toEqual(["harbor (home, you're here) · compaction on", "main · compaction on", "pier (locked) · compaction on"]);
+    expect(await chatLogRows(data, "frank", "SELECT id, kind, locked FROM threads")).toEqual([
+      { id: "harbor", kind: "home", locked: 0 },
+      { id: "main", kind: null, locked: 0 },
+      { id: "pier", kind: null, locked: 1 },
+    ]);
   });
 
-  test("leaves out a thread the user put on hold, unless it is the one she's calling from", async () => {
+  test("leaves out a thread the user put on hold", async () => {
     const config = await setup();
     const data = config.dirs.data;
     await writeThreadsIndex(data, "frank", {
       version: 1, home: "main",
       threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "pier", created_at: NOW, compaction: true, on_hold: true }, { id: "harbor", created_at: NOW, compaction: true }],
     });
-    const heads = async (thread?: string) => (await handleListThreads({ texts: new Texts(), dataDir: data, character: "frank", userName: "sam", timeZone: "UTC", now: () => Date.parse(NOW), ...(thread === undefined ? {} : { thread }) }))
-      .split("\n\n").slice(1).map((each) => each.split("\n")[0]);
-    expect(await heads()).toEqual(["main (home, you're here) · compaction on", "harbor · compaction on"]);
-    expect(await heads("pier")).toEqual(["main (home) · compaction on", "pier (you're here) · compaction on", "harbor · compaction on"]);
+    expect(await chatLogRows(data, "frank", "SELECT id FROM threads")).toEqual([{ id: "main" }, { id: "harbor" }]);
   });
 
-  test("says how long ago the user last wrote in each thread, counted to the second and never as less than a minute", async () => {
-    const config = await setup();
-    const data = config.dirs.data;
-    await createThread(data, "frank", "harbor", NOW);
-    await createThread(data, "frank", "pier", NOW);
-    const nowMs = Date.parse("2026-11-02T06:50:00Z");
-    writeConversation(conversationOf(data, "frank", "harbor"), serializeMessages([message("u1", "fish market tomorrow", "2026-11-02T05:20:00Z")]));
-    writeConversation(conversationOf(data, "frank", "pier"), serializeMessages([message("u2", "see you there", "2026-11-02T06:50:30Z")]));
-    const listed = await handleListThreads({ texts: new Texts(), dataDir: data, character: "frank", userName: "sam", timeZone: "UTC", now: () => nowMs });
-    expect(listed).toContain("  sam last wrote here Monday 2026-11-02 · 5:20 AM, 2 hours ago");
-    expect(listed).toContain("  sam last wrote here Monday 2026-11-02 · 6:50 AM, a minute ago");
-    const theirs = Texts.from({ length: "{{#if a_minute}}1 min{{/if}}{{#if hours}}{{hours}} h{{/if}}", weekday: "{{#if monday}}Mon{{/if}}" });
-    const reworded = await handleListThreads({ texts: theirs, dataDir: data, character: "frank", userName: "sam", timeZone: "UTC", now: () => nowMs });
-    expect(reworded).toContain("  sam last wrote here Mon 2026-11-02 · 5:20 AM, 2 h ago");
-    expect(reworded).toContain("  sam last wrote here Mon 2026-11-02 · 6:50 AM, 1 min ago");
-  });
 });
 
 describe("a thread whose messages were archived", () => {
-  test("still knows when the user last wrote there, for list_threads and a wake's note on where the user last wrote", async () => {
+  test("still knows when the user last wrote there, for the chat logs and a wake's note on where the user last wrote", async () => {
     const config = await setup();
     const data = config.dirs.data;
     const at = (day: number, time: string) => `2026-11-0${String(day)}T${time}:00Z`;
@@ -335,17 +301,11 @@ describe("a thread whose messages were archived", () => {
     ], 1);
     const nowMs = Date.parse(at(2, "06:50"));
 
-    const listed = await handleListThreads({ texts: new Texts(), dataDir: data, character: "frank", userName: "sam", timeZone: "UTC", now: () => nowMs });
-    expect(listed).toContain([
-      "main (home, you're here) · compaction on",
-      "  started by sam on Sunday 2026-11-01 · 10:00 AM",
-      "  sam last wrote here Monday 2026-11-02 · 2:16 AM, 5 hours ago",
-    ].join("\n"));
-    expect(listed).toContain([
-      'lighthouse "The lighthouse" · compaction off',
-      "  started by sam on Sunday 2026-11-01 · 10:00 AM",
-      "  sam last wrote here Sunday 2026-11-01 · 5:58 PM, 13 hours ago",
-    ].join("\n"));
+    expect(await chatLogRows(data, "frank", "SELECT id, last_user_message_at FROM threads")).toEqual([
+      { id: "main", last_user_message_at: "2026-11-02 02:16:00" },
+      { id: "lighthouse", last_user_message_at: "2026-11-01 17:58:00" },
+      { id: "harbor", last_user_message_at: "2026-11-01 18:04:00" },
+    ]);
     const index = await readThreadsIndex(data, "frank");
     expect(await lastWroteNote(new Texts(), data, "frank", index, "harbor", "sam", nowMs)).toBe('[sam last wrote to you 5 hours ago, in your home thread "main".]');
     expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs)).toBe("[sam last wrote to you 5 hours ago, in this thread.]");
@@ -620,7 +580,7 @@ describe("a history trimmed to fit", () => {
 });
 
 describe("chat logs across threads", () => {
-  test("the home thread finds a side thread's messages before they're archived, and no thread searches its own context", async () => {
+  test("hold every thread's messages, a side thread's before they're archived too", async () => {
     const config = await setup();
     const data = config.dirs.data;
     await createThread(data, "frank", "story", NOW, { label: "The lighthouse" });
@@ -631,26 +591,11 @@ describe("chat logs across threads", () => {
     writeConversation(conversationOf(data, "frank", "main"), serializeMessages([
       message("u2", "Mara should visit the harbor", NOW),
     ]));
-    const options = (thread: string) => ({
-      texts: new Texts(),
-      character: "frank",
-      dbPath: join(data, HISTORY_DB_FILE),
-      dataDir: data,
-      thread,
-      indexPath: join(config.dirs.cache, "chat_logs.db"),
-      timeZone: "UTC",
-      userName: "user",
-    });
-
-    const fromMain = await handleSearchChatLogs({ query: "Mara", all_time: true }, threadDataDir(data, "frank", "main"), options("main"));
-    expect(fromMain).toContain("[story]");
-    expect(fromMain).toContain("u1");
-    expect(fromMain).not.toContain("u2");
-    expect(await handleReadChatLogs({ around: "u1" }, threadDataDir(data, "frank", "main"), options("main"))).toContain("Mara it is");
-
-    const fromStory = await handleSearchChatLogs({ query: "Mara", all_time: true }, threadDataDir(data, "frank", "story"), options("story"));
-    expect(fromStory).toContain("u2");
-    expect(fromStory).not.toContain("u1");
+    expect(await chatLogRows(data, "frank", "SELECT m.thread, m.message_id FROM messages m JOIN messages_fts f ON f.rowid = m.id WHERE messages_fts MATCH 'mara' ORDER BY m.id")).toEqual([
+      { thread: "main", message_id: "u2" },
+      { thread: "story", message_id: "u1" },
+      { thread: "story", message_id: "a1" },
+    ]);
   });
 
   test("finding a message lists every thread and segment holding a copy, and a copy not archived yet, so the right segment can be excluded", async () => {
@@ -681,151 +626,24 @@ describe("chat logs across threads", () => {
     expect(await outcomeOf(segments(data, "frank", "main", { action: "exclude", index: 0, thread: "../story" }))).toThrow("invalid thread");
   });
 
-  test("the web UI picks out the id of every message a chat log result lists, to look up their segments", async () => {
+
+
+
+  test("a message still in a thread's conversation is marked as from a wake only when it was", async () => {
     const config = await setup();
     const data = config.dirs.data;
-    await createThread(data, "frank", "story", NOW);
-    const at = (time: string) => `2026-11-01T${time}:00Z`;
-    await archive(data, "main", [
-      message("u1", "the keeper's name is Mara", at("09:00")),
-      message("a1", "Mara it is", at("09:01")),
-      message("h1", "Mara keeps the light", at("12:00"), { origin: "autonomous" }),
-    ]);
-    const forked = [message("u3", "Mara rows out at dawn", at("13:00"))];
-    await archive(data, "main", forked);
-    await archive(data, "story", forked);
-    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([message("u4", "and Mara?", at("14:00"))]));
-    const options = { texts: new Texts(), character: "frank", dbPath: join(data, HISTORY_DB_FILE), dataDir: data, thread: "story", indexPath: join(config.dirs.cache, "chat_logs.db"), timeZone: "UTC", userName: "sam" };
-    const listed = (result: string) => result.split("\n").flatMap((line) => chatLogMessageId(line) ?? []);
-
-    const search = await handleSearchChatLogs({ query: "Mara", all_time: true, sort: "oldest" }, threadDataDir(data, "frank", "story"), options);
-    expect(search).toContain("(wake)");
-    expect(search).toContain("also in story");
-    expect(listed(search)).toEqual(["u1", "a1", "h1", "u3", "u4"]);
-    const read = await handleReadChatLogs({ around: "h1", before: 5, after: 5 }, threadDataDir(data, "frank", "story"), options);
-    expect(read).toContain("▶ ");
-    expect(listed(read)).toEqual(["u1", "a1", "h1", "u3", "u4"]);
-  });
-
-  test("the chat_logs tool searches or reads by its action, and refuses a field that goes with the other one", async () => {
-    const config = await setup();
-    const data = config.dirs.data;
-    const at = (time: string) => `2026-11-01T${time}:00Z`;
-    await archive(data, "main", [message("u1", "the keeper's name is Mara", at("09:00")), message("a1", "Mara it is", at("09:01"))]);
-    const options = { texts: new Texts(), character: "frank", dbPath: join(data, HISTORY_DB_FILE), dataDir: data, thread: "story", indexPath: join(config.dirs.cache, "chat_logs.db"), timeZone: "UTC", userName: "sam" };
-    const dir = threadDataDir(data, "frank", "story");
-
-    const found = await handleChatLogs({ action: "search", query: "Mara", all_time: true, sort: "oldest" }, dir, options);
-    expect(found.split("\n").slice(2)).toEqual([
-      "2026-11-01 Sun 09:00  sam    the keeper's name is [Mara]  u1",
-      "2026-11-01 Sun 09:01  frank  [Mara] it is  a1",
-    ]);
-    expect(found).toBe(await handleSearchChatLogs({ query: "Mara", all_time: true, sort: "oldest" }, dir, options));
-    const read = await handleChatLogs({ action: "read", around: "a1", before: 1, after: 0 }, dir, options);
-    expect(read.split("\n").filter((line) => line.endsWith("  u1") || line.endsWith("  a1"))).toEqual([
-      "2026-11-01 Sun 09:00  sam  u1",
-      "▶ 2026-11-01 Sun 09:01  frank  a1",
-    ]);
-    expect(read).toBe(await handleReadChatLogs({ around: "a1", before: 1, after: 0 }, dir, options));
-
-    expect(await outcomeOf(handleChatLogs({ action: "read", query: "Mara" }, dir, options))).toThrow("invalid args: `query` goes with `search`, not `read`");
-    expect(await outcomeOf(handleChatLogs({ action: "search", query: "Mara", around: "a1" }, dir, options))).toThrow("invalid args: `around` goes with `read`, not `search`");
-    expect(await outcomeOf(handleChatLogs({ query: "Mara" }, dir, options))).toThrow("invalid args: action must be one of search, read, list");
-    expect(await outcomeOf(handleChatLogs({ action: "list", query: "Mara" }, dir, options))).toThrow("invalid args: `query` goes with `search`, not `list`");
-  });
-
-  test("an index built when the column marking a wake's messages had its old name is built again, and marks them as before", async () => {
-    const config = await setup();
-    const data = config.dirs.data;
-    await createThread(data, "frank", "story", NOW);
-    const at = (time: string) => `2026-11-01T${time}:00Z`;
-    await archive(data, "main", [message("u1", "where is Mara?", at("09:00")), message("h1", "Mara came back", at("12:00"), { origin: "autonomous" })]);
-    const options = { texts: new Texts(), character: "frank", dbPath: join(data, HISTORY_DB_FILE), dataDir: data, thread: "story", indexPath: join(config.dirs.cache, "chat_logs.db"), timeZone: "UTC", userName: "sam" };
-    const search = async () => await handleSearchChatLogs({ query: "Mara", all_time: true, sort: "oldest" }, threadDataDir(data, "frank", "story"), options);
-
-    const fresh = await search();
-    expect(fresh.split("\n").at(-1)).toBe("2026-11-01 Sun 12:00  frank  (wake) [Mara] came back  h1");
-    const index = new Database(options.indexPath);
-    index.run("ALTER TABLE messages RENAME COLUMN wake TO heartbeat");
-    index.run("UPDATE metadata SET value = '5' || substr(value, 2) WHERE key = 'fingerprint'");
-    index.close();
-    expect(await search()).toBe(fresh);
-  });
-
-  test("a message still in another thread's conversation is marked as from a wake only when it was", async () => {
-    const config = await setup();
-    const data = config.dirs.data;
-    await createThread(data, "frank", "story", NOW);
     const at = (time: string) => `2026-11-01T${time}:00Z`;
     writeConversation(conversationOf(data, "frank", "main"), serializeMessages([
       message("u1", "where is Mara?", at("09:00")),
       message("a1", "Mara is out", at("09:01")),
       message("h1", "Mara came back", at("12:00"), { origin: "autonomous" }),
     ]));
-    const options = { texts: new Texts(), character: "frank", dbPath: join(data, HISTORY_DB_FILE), dataDir: data, thread: "story", indexPath: join(config.dirs.cache, "chat_logs.db"), timeZone: "UTC", userName: "sam" };
-
-    const search = await handleSearchChatLogs({ query: "Mara", all_time: true, sort: "oldest" }, threadDataDir(data, "frank", "story"), options);
-
-    expect(search.split("\n").slice(2)).toEqual([
-      "2026-11-01 Sun 09:00  sam    where is [Mara]?  u1",
-      "2026-11-01 Sun 09:01  frank  [Mara] is out  a1",
-      "2026-11-01 Sun 12:00  frank  (wake) [Mara] came back  h1",
+    expect(await chatLogRows(data, "frank", "SELECT message_id, speaker, wake FROM messages")).toEqual([
+      { message_id: "u1", speaker: "user", wake: 0 },
+      { message_id: "a1", speaker: "character", wake: 0 },
+      { message_id: "h1", speaker: "character", wake: 1 },
     ]);
   });
 
-  test("read back, a message the character sent from a wake is marked as one, and a day's overview says when a stretch held nothing else", async () => {
-    const config = await setup();
-    const data = config.dirs.data;
-    await createThread(data, "frank", "story", NOW);
-    const at = (time: string) => `2026-11-01T${time}:00Z`;
-    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([
-      message("u1", "where is Mara?", at("01:00")),
-      message("a1", "Mara is out", at("01:01")),
-      message("h1", "Mara came back", at("06:00"), { origin: "autonomous" }),
-      message("h2", "The lamp is lit", at("12:00"), { origin: "autonomous" }),
-      message("h3", "Still lit", at("12:30"), { origin: "autonomous" }),
-      message("a2", "As I was saying", at("18:00")),
-      message("h4", "Goodnight", at("18:10"), { origin: "autonomous" }),
-    ]));
-    const options = { texts: new Texts(), character: "frank", dbPath: join(data, HISTORY_DB_FILE), dataDir: data, thread: "story", indexPath: join(config.dirs.cache, "chat_logs.db"), timeZone: "UTC", userName: "sam" };
 
-    const read = await handleReadChatLogs({ around: "h1", before: 1, after: 0 }, threadDataDir(data, "frank", "story"), options);
-    expect(read.split("\n").filter((line) => line.endsWith("  a1") || line.endsWith("  h1"))).toEqual([
-      "2026-11-01 Sun 01:01  frank  a1",
-      "▶ 2026-11-01 Sun 06:00  frank  (wake)  h1",
-    ]);
-    const overview = await handleReadChatLogs({ overview: "2026-11-01" }, threadDataDir(data, "frank", "story"), options);
-    expect(overview.split("\n")).toEqual([
-      "2026-11-01 Sun: 4 conversations, 7 messages that day (split at gaps of 90+ min, UTC)",
-      "",
-      "01:00 → 01:01  2 msgs  first: where is Mara?",
-      "06:00 → 06:00  1 msg   1 message frank sent from a wake, no reply from sam",
-      "12:00 → 12:30  2 msgs  2 messages frank sent from wakes, no reply from sam",
-      "18:00 → 18:10  2 msgs  2 from frank, none from sam",
-    ]);
-  });
-
-  test("a turn that starts fresh, as a wake does, finds what is still in its own thread's conversation, since none of it is in its context", async () => {
-    const config = await setup();
-    const data = config.dirs.data;
-    await createThread(data, "frank", "story", NOW);
-    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([
-      message("a1", "I repainted the lighthouse door", NOW),
-    ]));
-    const search = async (fresh: boolean | undefined): Promise<string> => await handleSearchChatLogs({ query: "lighthouse door", all_time: true }, threadDataDir(data, "frank", "main"), {
-      texts: new Texts(), userName: "user",
-      character: "frank",
-      dbPath: join(data, HISTORY_DB_FILE),
-      dataDir: data,
-      thread: "main",
-      ...(fresh === undefined ? {} : { fresh }),
-      indexPath: join(config.dirs.cache, "chat_logs.db"),
-      timeZone: "UTC",
-    });
-    expect(await search(undefined)).not.toContain("a1");
-    expect(await search(false)).not.toContain("a1");
-    const found = await search(true);
-    expect(found).toContain("I repainted the [lighthouse] [door]  a1");
-    expect(await search(undefined)).not.toContain("a1");
-  });
 });
