@@ -5,7 +5,7 @@ import {
   isKeylessSdk,
   KEYLESS_CANDIDATE,
   readCandidateEnv,
-  resolveKeyCandidates,
+  keyCandidatesFor,
 } from "./credentials";
 import type { ProviderEntry } from "./credentials";
 import type {
@@ -226,7 +226,7 @@ export function buildRequestWithProviderKeys(
     return { ...built, api_key_name: KEYLESS_CANDIDATE.name };
   }
 
-  const candidates = resolveKeyCandidates(model.provider_key, entry, model.api_key_env);
+  const candidates = keyCandidatesFor(model.sdk, model.provider_key, entry, model.api_key_env);
 
   if (candidates.length === 0) {
     throw new MissingApiKey(`provider '${model.provider_key}' has no enabled keys`);

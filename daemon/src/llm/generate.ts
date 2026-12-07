@@ -19,7 +19,7 @@ import {
 import type { LoadedConfig } from "../config/loader.ts";
 import type { ResolvedModel } from "../config/models.ts";
 import { credentialEntry } from "../handler/tool_context.ts";
-import { describeCandidateSource, isKeylessSdk, readCandidateEnv, resolveKeyCandidates, type KeyCandidate } from "./credentials.ts";
+import { describeCandidateSource, isKeylessSdk, keyCandidatesFor, readCandidateEnv, type KeyCandidate } from "./credentials.ts";
 import { noteCredentialStanding, standingForFailure } from "./credential_standing.ts";
 import { claudeAccountOrder, noClaudeLoginReason, useClaudeAccount } from "../ledger/plan_limits.ts";
 import { MissingApiKey, thinkingEnabled } from "./request.ts";
@@ -86,7 +86,8 @@ export function withResolvedCredential(
   if (isKeylessSdk(request.sdk)) return { ...request, api_key: "" };
   const providerKey = request.provider_key ?? request.sdk;
   const entry = config.providers.get(providerKey);
-  const candidates = resolveKeyCandidates(
+  const candidates = keyCandidatesFor(
+    request.sdk,
     providerKey,
     entry === undefined ? undefined : credentialEntry(entry),
   );
@@ -189,7 +190,8 @@ export async function runGeneration(
     ? claudeAccountCandidates()
     : options.useRequestKey
       ? [{ name: "request", env: "", warn_on_fallback: false }]
-      : resolveKeyCandidates(
+      : keyCandidatesFor(
+          request.sdk,
           resolved.providerKey,
           entry === undefined ? undefined : credentialEntry(entry),
           resolved.apiKeyEnv,

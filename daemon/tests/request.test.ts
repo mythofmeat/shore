@@ -85,6 +85,15 @@ describe("choosing among a provider's configured keys", () => {
     expect(built.request.api_key).toBe("");
     expect(built.api_key_name).toBe("subscription");
   });
+
+  test("a model on agy is sent no key under any provider name, with or without an entry for the provider, and a provider that is off still refuses it", () => {
+    const google = model({ provider_key: "google", sdk: "agy" });
+    for (const provider of [undefined, entry([]), entry([key("unset", "FIX_UNSET_ONE")]), entry([key("set", "FIX_FALLBACK")])]) {
+      const built = buildRequestWithProviderKeys(google, provider, INPUTS, env);
+      expect([built.api_key_name, built.request.api_key, built.request.sdk]).toEqual(["none", "", "agy"]);
+    }
+    expect(() => buildRequestWithProviderKeys(google, entry([], false), INPUTS, env)).toThrow("provider 'google' has no enabled keys");
+  });
 });
 
 describe("the settings a provider is handed with a request", () => {

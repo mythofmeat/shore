@@ -130,6 +130,7 @@ export function haltableProvider(provider: SidecarProvider, halt: Halt): Sidecar
     },
     ...(provider.planLimits === undefined ? {} : { planLimits: provider.planLimits.bind(provider) }),
     ...(provider.signIn === undefined ? {} : { signIn: provider.signIn.bind(provider) }),
+    ...(provider.agyAccount === undefined ? {} : { agyAccount: provider.agyAccount.bind(provider) }),
   };
 }
 

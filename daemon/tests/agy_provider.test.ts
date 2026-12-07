@@ -9,7 +9,7 @@ import { DEFAULT_PROVIDERS } from "../src/llm/providers/table.ts";
 import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
 import { noAgyRuns, noAgyServe } from "./support/agy.ts";
-import { rejectionOf } from "./support/outcome.ts";
+import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
 
@@ -256,16 +256,11 @@ test("a whole reply comes back with its thinking summaries as one block before i
   expect((await provider.generate(request())).content_blocks).toEqual([{ type: "thinking", thinking: "Only thinking." }]);
 });
 
-test("a cache keepalive ping is answered without starting agy, since agy keeps its own cache", async () => {
+test("a cache keepalive ping is refused without starting agy, since it would be a real turn in the conversation agy holds", async () => {
   const { fake, provider } = open();
-  expect(await provider.generate(request({ context: { character: "ada", call_type: "keepalive", thinking_enabled: true } }))).toEqual({
-    content: "",
-    content_blocks: [],
-    finish_reason: "keepalive",
-    usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 },
-    timing: { total_ms: 0, time_to_first_token_ms: 0 },
-    model: "gemini-4-hydrogen",
-  });
+  expect(await outcomeOf(provider.generate(request({ context: { character: "ada", call_type: "keepalive", thinking_enabled: true } })))).toThrow(
+    "agy holds each conversation itself, so it takes no keepalive ping: one would be a real turn in the conversation",
+  );
   expect(fake.started).toEqual([]);
 });
 

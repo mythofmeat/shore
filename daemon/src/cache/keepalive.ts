@@ -50,8 +50,17 @@ export interface PingNowOutcome {
   status: "sent" | "skipped" | "failed";
   cold: boolean;
   usage?: Usage;
-  reason?: "no_prefix" | "budget" | "halted";
+  reason?: "no_prefix" | "budget" | "halted" | "no_pings";
   detail?: string;
+}
+
+const HOLDS_ITS_OWN_SESSION: ReadonlySet<Sdk> = new Set<Sdk>(["agy"]);
+const WAKES_IN_ANOTHER_SESSION: ReadonlySet<Sdk> = new Set<Sdk>(["claude_agent", "agy"]);
+
+export const NO_PINGS_DETAIL = "this model's provider holds the conversation itself, so there is no cached request a ping could keep warm";
+
+export function takesPings(sdk: Sdk): boolean {
+  return !HOLDS_ITS_OWN_SESSION.has(sdk);
 }
 
 export type PingSender = (req: SidecarRequest) => Promise<GenerateResponse>;
@@ -126,7 +135,7 @@ function wakeRefreshedPrefix(
   wake: Pick<SidecarRequest, "sdk" | "model" | "provider_key" | "context">,
   usage: Pick<Usage, "cache_read_tokens">,
 ): boolean {
-  if (wake.sdk === "claude_agent" || haltKey(wake) !== haltKey(armed)) return false;
+  if (WAKES_IN_ANOTHER_SESSION.has(wake.sdk) || haltKey(wake) !== haltKey(armed)) return false;
   if ((wake.context?.thread ?? MAIN_THREAD) !== (armed.context?.thread ?? MAIN_THREAD)) return false;
   const cached = armed.keepalive_cached_tokens ?? 0;
   return cached > 0 && usage.cache_read_tokens >= cached;
@@ -256,7 +265,7 @@ export class KeepaliveService {
     entry.prefix = prefix;
     entry.armedFingerprint = prefixFingerprint(prefix);
     entry.lastCallFingerprint = undefined;
-    const interval = this.haltFor(prefix) === undefined ? prefix.keepalive_interval_ms : undefined;
+    const interval = this.haltFor(prefix) === undefined && takesPings(prefix.sdk) ? prefix.keepalive_interval_ms : undefined;
     entry.keepalive.setMaxPings(prefix.keepalive_pings ?? DEFAULT_KEEPALIVE_PINGS);
     entry.keepalive.setInterval(interval, prefix.model, this.#now(), haltKey(prefix));
     if (warm) entry.keepalive.onPrefixWarmed(this.#now());
@@ -358,6 +367,7 @@ export class KeepaliveService {
     if (halt !== undefined) {
       return { status: "skipped", cold: false, reason: "halted", detail: halt.reason };
     }
+    if (!takesPings(prefix.sdk)) return { status: "skipped", cold: false, reason: "no_pings", detail: NO_PINGS_DETAIL };
     const ping = buildKeepalivePing(prefix, this.#labels(entry));
     await prepareCallAccounting(ping, fetch, this.#now());
     const blocked = budgetBlockFor(ping, this.#now());
@@ -447,7 +457,7 @@ export class KeepaliveService {
     const prefix = entry.prefix;
     if (prefix === undefined) return this.#skip(character, entry, "no cached request");
 
-    if (this.haltFor(prefix) !== undefined) {
+    if (this.haltFor(prefix) !== undefined || !takesPings(prefix.sdk)) {
       entry.keepalive.onCacheInvalidated();
       return;
     }

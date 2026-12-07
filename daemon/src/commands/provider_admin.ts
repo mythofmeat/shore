@@ -317,6 +317,7 @@ export function addProvider(ctx: ProviderAdminContext, args: OperationInput<"add
     throw invalidRequest(`a provider on the ${effectiveSdk} sdk needs a base url, e.g. --base-url http://localhost:11434/v1`);
   }
   if (args.no_auth === true && isKeylessSdk(effectiveSdk)) throw invalidRequest(`${effectiveSdk} signs in with a login; --no-auth doesn't apply`);
+  if (args.no_auth === true && usesOwnSignIn(effectiveSdk)) throw invalidRequest(`${effectiveSdk} uses its own sign-in; --no-auth doesn't apply`);
   const fields: [string, string][] = [];
   if (sdk !== undefined && (!known || sdk !== presetOf(name).sdk)) fields.push(["sdk", toml(sdk)]);
   if (baseUrl !== undefined) fields.push(["base_url", toml(baseUrl)]);
@@ -513,6 +514,11 @@ export function cancelSignIn(ctx: ProviderAdminContext, args: OperationInput<"ca
   return cancelLoginSignIn(requireLoginTarget(ctx, args.provider), args.credential);
 }
 
+function refuseKeyChange(name: string, entry: ProviderEntry): void {
+  const sdk = sdkOf(name, entry);
+  if (usesOwnSignIn(sdk)) throw invalidRequest(`${name} uses ${sdk}'s own sign-in and has no keys to change; sign in with \`${agySignInCommand(name)}\``);
+}
+
 function keyIndex(name: string, entry: ProviderEntry, raw: string): number {
   const key = entry.keys.find((k) => k.name === raw) ?? entry.keys.find((k) => k.name.toLowerCase() === raw.toLowerCase());
   if (key !== undefined) return entry.keys.indexOf(key);
@@ -652,6 +658,7 @@ export async function addCredential(ctx: ProviderAdminContext, args: OperationIn
 
 export async function updateCredential(ctx: ProviderAdminContext, args: OperationInput<"update_credential">): Promise<OperationResult<"update_credential">> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
+  refuseKeyChange(name, entry);
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return loginChanged(ctx, login, updateLogin(ctx, login, args));
   const index = keyIndex(name, entry, args.credential);
@@ -718,6 +725,7 @@ export async function updateCredential(ctx: ProviderAdminContext, args: Operatio
 
 export function removeCredential(ctx: ProviderAdminContext, args: OperationInput<"remove_credential">): OperationResult<"remove_credential"> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
+  refuseKeyChange(name, entry);
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return loginChanged(ctx, login, removeLogin(ctx, login, args.credential));
   const index = keyIndex(name, entry, args.credential);
@@ -756,6 +764,7 @@ export async function testCredential(ctx: ProviderAdminContext, args: OperationI
 
 export function orderCredentials(ctx: ProviderAdminContext, args: OperationInput<"order_credentials">): OperationResult<"order_credentials"> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
+  refuseKeyChange(name, entry);
   if (signsIn(name, entry)) throw invalidRequest(`${name} has no order of logins: it uses one with room, preferring the one whose week resets soonest. To use only one, run \`shore provider auth use ${name} <login>\``);
   const wanted = args.order.map((raw) => keyIndex(name, entry, raw.trim()));
   if (new Set(wanted).size !== wanted.length) throw invalidRequest("each key can appear once in the order");
@@ -768,6 +777,7 @@ export function orderCredentials(ctx: ProviderAdminContext, args: OperationInput
 
 export function selectCredential(ctx: ProviderAdminContext, args: OperationInput<"select_credential">): OperationResult<"select_credential"> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
+  refuseKeyChange(name, entry);
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return loginChanged(ctx, login, pinLogin(ctx, login, args.credential));
   const file = providerFile(ctx.config, name);
@@ -783,6 +793,7 @@ export function selectCredential(ctx: ProviderAdminContext, args: OperationInput
 
 export function setCredentialLimit(ctx: ProviderAdminContext, args: OperationInput<"set_credential_limit">): OperationResult<"set_credential_limit"> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
+  refuseKeyChange(name, entry);
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return loginChanged(ctx, login, limitLogin(ctx, login, args));
   if (args.windows !== undefined) throw invalidRequest(`only a Claude login has session and weekly windows; limit a key's spending instead, e.g. \`shore provider auth set ${name} ${args.credential} --spend 20/month\``);

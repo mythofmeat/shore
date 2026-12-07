@@ -56,6 +56,13 @@ test("a model on a subscription needs no key", async () => {
   expect((await checked('[chat]\nmodel = "sub:opus"\n[providers.sub]\nsdk = "claude_agent"\n[chat."sub:opus"]\nmax_output_tokens = 4000\n')).warnings).toEqual([]);
 });
 
+test("a model on agy needs no key, whether its provider is on agy or the model alone says so", async () => {
+  const model = '[chat."google:gemini"]\nmax_output_tokens = 4000\n';
+  expect((await checked(`[chat]\nmodel = "google:gemini"\n[providers.google]\nsdk = "agy"\n${model}`)).warnings).toEqual([]);
+  expect((await checked(`[chat]\nmodel = "google:gemini"\n[providers.google]\napi_key_env = "G"\n${model}sdk = "agy"\n`)).warnings).toEqual([]);
+  expect((await checked(`[chat]\nmodel = "google:gemini"\n[providers.google]\napi_key_env = "G"\n${model}`)).warnings).toEqual(["API key $G not set (needed by model google:gemini)"]);
+});
+
 test("an MCP server whose bearer token isn't set is named, and one that needs none or has it set is not", async () => {
   const servers = `${ANTHROPIC}[mcp.a]\nurl = "https://a.example"\nbearer_token_env = "TOK"\n[mcp.b]\nurl = "https://b.example"\n`;
   expect((await checked(servers)).warnings).toEqual(["Bearer token env var $TOK not set (needed by MCP server a)"]);

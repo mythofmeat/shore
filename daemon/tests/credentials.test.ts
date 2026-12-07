@@ -5,6 +5,7 @@ import {
   defaultApiKeyEnv,
   describeCandidateSource,
   KEYLESS_CANDIDATE,
+  keyCandidatesFor,
   resolveKeyCandidates,
   shouldRotate,
   usesOwnSignIn,
@@ -97,6 +98,18 @@ test("a provider with no usable key falls back to its default variable, and one 
   expect(resolveKeyCandidates("deepseek", entry([key("a")], { enabled: false }))).toStrictEqual([]);
   expect(resolveKeyCandidates("deepseek", entry([key("a")], { no_auth: true }))).toStrictEqual([{ name: "none", env: "", warn_on_fallback: false, none: true }]);
   expect(KEYLESS_CANDIDATE).toStrictEqual({ name: "subscription", env: "", warn_on_fallback: false });
+});
+
+test("a model on agy needs no key under any provider name, whatever keys that provider has, unless the provider is turned off", () => {
+  const none = [{ name: "none", env: "", warn_on_fallback: false, none: true }];
+  const keyed: ProviderEntry = { enabled: true, keys: [{ name: "work", env: "WORK_KEY", enabled: true, warn_on_fallback: false }] };
+  expect(keyCandidatesFor("agy", "google", undefined)).toStrictEqual(none);
+  expect(keyCandidatesFor("agy", "google", undefined, "MY_KEY")).toStrictEqual(none);
+  expect(keyCandidatesFor("agy", "google", keyed)).toStrictEqual(none);
+  expect(keyCandidatesFor("agy", "google", { ...keyed, enabled: false })).toStrictEqual([]);
+  expect(keyCandidatesFor("openai", "google", undefined, "MY_KEY")).toStrictEqual([{ name: "default", env: "MY_KEY", warn_on_fallback: false }]);
+  expect(keyCandidatesFor("openai", "google", keyed)).toStrictEqual([{ name: "work", env: "WORK_KEY", warn_on_fallback: false }]);
+  expect(keyCandidatesFor("openai", "google", { ...keyed, enabled: false })).toStrictEqual([]);
 });
 
 test("agy signs in by itself, so the provider named for it needs no key even when the config says nothing about it", () => {

@@ -160,6 +160,28 @@ test("while stopped a provider refuses every kind of call before it reaches the 
   }
 });
 
+test("a provider's account readings and sign-in are reached through the guard as the provider's own, stopped or not, and a provider without them gains none", async () => {
+  const halt = new Halt(undefined, AT);
+  const { provider } = recording();
+  const account = { signedIn: true, detail: "", limits: [] };
+  const flow = { url: "https://accounts.example/sign-in", state: "", close: () => {}, submit: () => Promise.resolve({}) };
+  const owners: unknown[] = [];
+  const whole: SidecarProvider = {
+    ...provider,
+    planLimits(this: SidecarProvider) { owners.push(this); return Promise.resolve({ status: "unavailable" }); },
+    signIn(this: SidecarProvider, configDir) { owners.push(this, configDir); return Promise.resolve(flow); },
+    agyAccount(this: SidecarProvider) { owners.push(this); return Promise.resolve(account); },
+  };
+  const guarded = haltableProvider(whole, halt);
+  expect(await guarded.planLimits?.({ name: "work", configDir: "/logins/work" })).toEqual({ status: "unavailable" });
+  expect(await guarded.signIn?.("/logins/work")).toBe(flow);
+  expect(await guarded.agyAccount?.()).toBe(account);
+  expect(owners).toEqual([whole, whole, "/logins/work", whole]);
+  const bare = haltableProvider(provider, halt);
+  expect(Object.keys(bare).toSorted()).toEqual(["generate", "stream", "streamWithTools"]);
+  expect(Object.keys(guarded).toSorted()).toEqual(["agyAccount", "generate", "planLimits", "signIn", "stream", "streamWithTools"]);
+});
+
 test("stopping cuts off a call already under way through the signal its provider was handed, and calls after a resume get a signal of their own", async () => {
   const halt = new Halt();
   const { provider, seen } = recording(new Promise(() => {}));
