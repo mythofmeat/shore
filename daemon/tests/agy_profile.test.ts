@@ -12,6 +12,7 @@ test("agy's folder is in Shore's cache folder, with the profile, the agent file,
     agentFile: "/var/cache/shore-test/agy/profile/config/agents/shore.md",
     cwd: "/var/cache/shore-test/agy/empty",
     log: "/var/cache/shore-test/agy/acp.log",
+    sessions: "/var/cache/shore-test/agy/sessions.json",
   });
 });
 

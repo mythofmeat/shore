@@ -115,10 +115,11 @@ test("a turn with no chunks and no usage counts nothing, and its first token is 
 
 test("the model and the thinking level are set on the session only when they differ from what it starts with", async () => {
   const { fake, provider } = open();
-  await events(provider.stream(request()));
-  await events(provider.stream(request({ provider_options: { reasoning_effort: "high" } })));
+  const inThread = (thread: string) => ({ character: "ada", call_type: "message", thinking_enabled: true, thread });
+  await events(provider.stream(request({ context: inThread("one") })));
+  await events(provider.stream(request({ context: inThread("two"), provider_options: { reasoning_effort: "high" } })));
   expect(sentAfterSessions(fake).map((message) => (message as { method: string }).method)).toEqual(["session/prompt", "session/prompt"]);
-  await events(provider.stream(request({ model: "gemini-5-helium", provider_options: { reasoning_effort: "low" } })));
+  await events(provider.stream(request({ context: inThread("three"), model: "gemini-5-helium", provider_options: { reasoning_effort: "low" } })));
   expect(sentAfterSessions(fake).slice(2)).toEqual([
     { jsonrpc: "2.0", id: 7, method: "session/set_config_option", params: { sessionId: "fake-session-3", configId: "model", value: "gemini-5-helium" } },
     { jsonrpc: "2.0", id: 8, method: "session/set_config_option", params: { sessionId: "fake-session-3", configId: "thought_level", value: "low" } },

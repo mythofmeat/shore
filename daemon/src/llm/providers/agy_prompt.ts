@@ -3,6 +3,7 @@ import type { AcpContent } from "../acp/types.ts";
 import type { WireMessage } from "../types.ts";
 
 export const EARLIER_MESSAGES_OPEN = "This conversation began before this session. Its messages so far, oldest first:\n\n";
+export const ADDED_MESSAGES_OPEN = "These messages were added to this conversation since your last reply, oldest first:\n\n";
 export const EARLIER_MESSAGES_CLOSE = "\nThe conversation goes on from here.\n\n";
 
 class Parts {
@@ -38,11 +39,11 @@ function render(parts: Parts, blocks: readonly ContentBlock[]): void {
   }
 }
 
-export function agyPrompt(messages: readonly WireMessage[]): AcpContent[] {
+export function agyPrompt(messages: readonly WireMessage[], continuing = false): AcpContent[] {
   const parts = new Parts();
   const earlier = messages.at(-1)?.role === "user" ? messages.length - 1 : messages.length;
   if (earlier > 0) {
-    parts.text(EARLIER_MESSAGES_OPEN);
+    parts.text(continuing ? ADDED_MESSAGES_OPEN : EARLIER_MESSAGES_OPEN);
     for (const message of messages.slice(0, earlier)) {
       parts.text(`<message from="${message.role}">\n`);
       render(parts, message.content);

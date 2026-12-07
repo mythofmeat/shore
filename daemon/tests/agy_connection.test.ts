@@ -137,7 +137,7 @@ test("after agy exits, the next session starts it again", async () => {
   const second = await connection.session({ systemPrompt: "x", tools: [] });
   expect(second.client).not.toBe(first.client);
   expect(fake.started).toHaveLength(2);
-  expect(fake.sessions.map((session) => session.sessionId)).toEqual(["fake-session-1", "fake-session-1"]);
+  expect(fake.sessions.map((session) => session.sessionId)).toEqual(["fake-session-1", "fake-session-2"]);
 });
 
 test("left to itself, a connection starts agy with the narrow environment, not the daemon's own", async () => {
@@ -192,6 +192,61 @@ test("an agy that answers in time is left running however long ago that was, and
   } finally {
     jest.useRealTimers();
   }
+});
+
+function asked(fake: FakeAcp): unknown[] {
+  return fake.received.filter((message) => message.method !== "initialize" && message.method !== "session/new").map(({ method, params }) => [method, params]);
+}
+
+test("a session the running agy already holds is handed back as it is, and one it does not hold is loaded into it", async () => {
+  const { fake, connection, root } = open();
+  const made = await connection.session({ systemPrompt: "x", tools: [] });
+  expect(await connection.load("fake-session-1")).toBe(made);
+  expect(asked(fake)).toEqual([]);
+  made.client.close();
+  await made.client.finished;
+  await Bun.sleep(5);
+  const loaded = await connection.load("fake-session-1");
+  expect(loaded.client).toBe(await connection.client());
+  expect(loaded.client).not.toBe(made.client);
+  expect(loaded.session.sessionId).toBe("fake-session-1");
+  expect(loaded.session.configOptions?.map((option) => option.id)).toEqual(["model", "thought_level", "mode"]);
+  expect(await connection.load("fake-session-1", "/home/ada/ws")).toBe(loaded);
+  expect(asked(fake)).toEqual([["session/load", { sessionId: "fake-session-1", cwd: agyPaths(root).cwd, mcpServers: [] }]]);
+  const refused = await rejectionOf(connection.load("never-made", "/home/ada/ws"));
+  expect(refused).toBeInstanceOf(AcpError);
+  expect(asked(fake).slice(1)).toEqual([["session/load", { sessionId: "never-made", cwd: "/home/ada/ws", mcpServers: [] }]]);
+  expect(connection.paths).toEqual(agyPaths(root));
+});
+
+test("an option is set on a session only when it differs from what the session has, and what agy answers is what the session has from then on", async () => {
+  const { fake, connection } = open();
+  const opened = await connection.session({ systemPrompt: "x", tools: [] });
+  await connection.configure(opened, "thought_level", undefined);
+  await connection.configure(opened, "thought_level", "high");
+  await connection.configure(opened, "model", "gemini-4-hydrogen");
+  expect(asked(fake)).toEqual([]);
+  await connection.configure(opened, "thought_level", "low");
+  await connection.configure(opened, "thought_level", "low");
+  expect(asked(fake)).toEqual([["session/set_config_option", { sessionId: "fake-session-1", configId: "thought_level", value: "low" }]]);
+  expect(opened.session.configOptions?.find((option) => option.id === "thought_level")?.currentValue).toBe("low");
+  expect((await connection.load("fake-session-1")).session.configOptions?.find((option) => option.id === "thought_level")?.currentValue).toBe("low");
+  await connection.configure(opened, "thought_level", "high");
+  expect(asked(fake)).toHaveLength(2);
+});
+
+test("ending a session closes it in agy once, and a session agy is not holding is left alone", async () => {
+  const { fake, connection } = open();
+  await connection.session({ systemPrompt: "x", tools: [] });
+  await connection.session({ systemPrompt: "y", tools: [] });
+  connection.end("fake-session-1");
+  connection.end("fake-session-1");
+  connection.end("never-made");
+  expect(asked(fake)).toEqual([["session/close", { sessionId: "fake-session-1" }]]);
+  await connection.load("fake-session-1");
+  expect(asked(fake).slice(1)).toEqual([["session/load", { sessionId: "fake-session-1", cwd: connection.paths.cwd, mcpServers: [] }]]);
+  expect(await connection.load("fake-session-2")).toBe(await connection.load("fake-session-2"));
+  expect(asked(fake)).toHaveLength(2);
 });
 
 test("closing a connection stops the agy it started, and one that never started agy has nothing to stop", async () => {

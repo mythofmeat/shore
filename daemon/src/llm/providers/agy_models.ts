@@ -40,7 +40,7 @@ export async function discoverAgy(
       if (models.length === 0) throw new Error("agy listed no models for the account it is signed in to");
       return { ok: models };
     } finally {
-      await connection.request(client, "session/close", { sessionId }).catch(() => undefined);
+      connection.end(sessionId);
     }
   } catch (error) {
     return { err: { kind: "unavailable", provider: providerKey, message: describeError(error) } };
