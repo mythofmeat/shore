@@ -53,9 +53,11 @@ function from(sessionId: string, name: string): unknown {
   return { name, arguments: {}, _meta: { "antigravity.google/conversation_id": sessionId } };
 }
 
-test("the tools agy is offered through Shore are the ones that come from MCP servers, in Shore's order, and the prompt tells the model how to call each", () => {
-  const all = [{ ...WATER, name: "send_message" }, WATER, { ...PRUNE, name: "bash" }, PRUNE, { ...PRUNE, name: "xmcp__garden__prune" }];
-  expect(agyOffered(all)).toEqual([WATER, PRUNE]);
+test("the tools agy is offered through Shore are all the ones agy does not run itself, Shore's own and those of MCP servers, in Shore's order, and the prompt tells the model how to call each", () => {
+  const send = { ...WATER, name: "send_message" };
+  const odd = { ...PRUNE, name: "constructor" };
+  expect(agyOffered([send, WATER, { ...PRUNE, name: "bash" }, PRUNE, { ...WATER, name: "read" }, odd])).toEqual([send, WATER, PRUNE, odd]);
+  expect(agyOffered([{ ...PRUNE, name: "bash" }, { ...WATER, name: "read" }])).toEqual([]);
   expect(agyOffered([])).toEqual([]);
   expect(agyOffered(undefined)).toEqual([]);
   expect(agyToolGuide([WATER, PRUNE])).toBe(GUIDE);
