@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { findEffectiveModel, listEffectiveModels } from "../src/config/effective_catalog.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import type { ResolvedModel } from "../src/config/models.ts";
+import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, writeCache, type DiscoveredModel } from "../src/llm/discovery.ts";
 import { shoreLog } from "../src/log.ts";
 import { recordRefusedThinkingLevel } from "../src/llm/thinking_levels.ts";
@@ -15,6 +16,8 @@ async function catalog(toml: string[], discovered: Record<string, (string | Part
   model: (name: string) => ResolvedModel;
   list: (includeHidden?: boolean) => unknown[];
   subscriptions: () => unknown[];
+  contexts: () => unknown[];
+  cache: string;
 }> {
   const root = await mkdtemp(testTmp("shore-effective-catalog-"));
   await writeFile(join(root, "config.toml"), `${toml.join("\n")}\n`);
@@ -33,6 +36,8 @@ async function catalog(toml: string[], discovered: Record<string, (string | Part
     model: (name) => findEffectiveModel(config, config.dirs.cache, name, false),
     list: (includeHidden = false) => listEffectiveModels(config, config.dirs.cache, includeHidden).map((model) => [model.resolved.qualifiedName, model.source, model.hidden]),
     subscriptions: () => listEffectiveModels(config, config.dirs.cache, false).map((model) => [model.resolved.qualifiedName, "subscriptionIncluded" in model, model.subscriptionIncluded]),
+    contexts: () => listEffectiveModels(config, config.dirs.cache, false).map((model) => [model.resolved.qualifiedName, model.source, model.resolved.maxContextTokens]),
+    cache: config.dirs.cache,
   };
 }
 
@@ -203,5 +208,34 @@ test("a model a provider offers takes its sdk, address and limits from what was 
   expect([shown("openrouter:anthropic/claude-x"), shown("nanogpt:anthropic/claude-x")]).toEqual([
     ["anthropic", "https://openrouter.ai/api/v1", 200_000, 32_768],
     ["nanogpt", "https://nano-gpt.com/api/v1", 200_000, 32_768],
+  ]);
+});
+
+test("a model with no context size from its settings, its provider or what was found takes the one its provider reported during a turn, and any of those comes before it", async () => {
+  const { model, contexts, cache } = await catalog(
+    [
+      "[providers.agy]", "discover = true",
+      "[providers.openrouter]", 'api_key_env = "K"', "discover = true",
+      '[chat."agy:written"]', "temperature = 0.5",
+      '[chat."agy:set"]', "max_context_tokens = 300000",
+    ],
+    { agy: ["neon", "carbon", { model_id: "sized", context_length: 500_000 }, "written", "set"], openrouter: ["open-a"] },
+  );
+  const before = ["agy:neon", "agy:carbon", "agy:sized", "agy:written", "agy:set", "agy:unlisted", "openrouter:open-a"].map((name) => model(name).maxContextTokens);
+  expect(before).toStrictEqual([undefined, undefined, 500_000, undefined, 300_000, undefined, 200_000]);
+  const said = spyOn(shoreLog, "info").mockImplementation(() => {});
+  try {
+    for (const id of ["neon", "sized", "written", "set", "unlisted"]) recordContextSize(cache, "agy", id, 1_048_576);
+    recordContextSize(cache, "openrouter", "open-a", 1_048_576);
+  } finally {
+    said.mockRestore();
+  }
+  const after = ["agy:neon", "agy:carbon", "agy:sized", "agy:written", "agy:set", "agy:unlisted", "openrouter:open-a"].map((name) => model(name).maxContextTokens);
+  expect(after).toStrictEqual([1_048_576, undefined, 500_000, 1_048_576, 300_000, 1_048_576, 200_000]);
+  expect(model("agy:neon")).toMatchObject({ qualifiedName: "agy:neon", providerKey: "agy", modelId: "neon", sdk: "agy" });
+  expect(contexts()).toStrictEqual([
+    ["agy:set", "static", 300_000], ["agy:written", "static", 1_048_576],
+    ["agy:carbon", "discovered", undefined], ["agy:neon", "discovered", 1_048_576], ["agy:sized", "discovered", 500_000],
+    ["openrouter:open-a", "discovered", 200_000],
   ]);
 });

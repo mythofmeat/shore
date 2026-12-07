@@ -1,6 +1,8 @@
+import { resolveShoreDirs } from "../../config/dirs.ts";
 import { shoreLog } from "../../log.ts";
 import { AbortError } from "../abort.ts";
 import { AcpError } from "../acp/client.ts";
+import { recordContextSize } from "../context_sizes.ts";
 import { describeError } from "../errors.ts";
 import type { AcpContent, AcpUsage, PermissionOutcome, PermissionRequest, SessionUpdate } from "../acp/types.ts";
 import { retryToolStream } from "../tool_loop.ts";
@@ -21,10 +23,13 @@ import { addUsage } from "./generic_loop.ts";
 
 export const AGY_CANCEL_GRACE_MS = 10_000;
 
+export type AgyContextSize = (providerKey: string, model: string, size: number | undefined) => void;
+
 export interface AgyProviderDeps {
   connection?: AgyConnection;
   cancelGraceMs?: number;
   now?: () => number;
+  contextSize?: AgyContextSize;
 }
 
 class Mailbox {
@@ -55,6 +60,7 @@ class Mailbox {
 }
 
 const CHUNKS: Record<string, "text" | "thinking"> = { agent_message_chunk: "text", agent_thought_chunk: "thinking" };
+const RETRYING = "shore_agy_retrying";
 const NO_USAGE = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
 
 function refuse(request: PermissionRequest): PermissionOutcome {
@@ -104,11 +110,21 @@ export class AgyProvider implements SidecarProvider {
   readonly #busy = new Set<string>();
   readonly #cancelGraceMs: number;
   readonly #now: () => number;
+  readonly #contextSize: AgyContextSize;
 
   constructor(deps: AgyProviderDeps = {}) {
     this.#connection = deps.connection ?? sharedAgyConnection();
     this.#cancelGraceMs = deps.cancelGraceMs ?? AGY_CANCEL_GRACE_MS;
     this.#now = deps.now ?? Date.now;
+    this.#contextSize = deps.contextSize ?? ((providerKey, model, size) => {
+      recordContextSize(resolveShoreDirs().cache, providerKey, model, size);
+    });
+  }
+
+  #watch(mailbox: Mailbox): () => void {
+    return this.#connection.watch((notice) => {
+      mailbox.put({ sessionUpdate: RETRYING, content: { type: "text", text: notice } });
+    });
   }
 
   agyAccount(): Promise<AgyAccount> {
@@ -132,6 +148,7 @@ export class AgyProvider implements SidecarProvider {
     const startedAt = this.#now();
     let firstTokenAt = 0;
     let content = "";
+    let size: number | undefined;
     yield { type: "start", model: req.model };
     const spec: AgySessionSpec = { systemPrompt: systemToText(req.system) };
     const key = conversationKey(req);
@@ -144,6 +161,7 @@ export class AgyProvider implements SidecarProvider {
       await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
       const stop = new AbortController();
       const mailbox = new Mailbox();
+      const unwatch = this.#watch(mailbox);
       turn.sent = true;
       const prompted = client.prompt(session.sessionId, agyPrompt(req.messages.slice(turn.seen), turn.continued), {
         update: (update) => {
@@ -159,6 +177,8 @@ export class AgyProvider implements SidecarProvider {
         for await (const update of mailbox) {
           const type = CHUNKS[update.sessionUpdate];
           const text = chunkText(update);
+          size = update.size ?? size;
+          if (update.sessionUpdate === RETRYING) yield { type: "provider_warning", message: text };
           if (type === undefined || text === "") continue;
           if (firstTokenAt === 0) firstTokenAt = this.#now();
           if (type === "text") content += text;
@@ -166,6 +186,7 @@ export class AgyProvider implements SidecarProvider {
         }
       } finally {
         stop.abort();
+        unwatch();
       }
       const result = await prompted.catch((error: unknown) => {
         if (signal?.aborted === true) throw new AbortError();
@@ -184,6 +205,7 @@ export class AgyProvider implements SidecarProvider {
       };
     } finally {
       this.#settle(turn);
+      this.#contextSize(req.provider_key ?? req.sdk, req.model, size);
     }
   }
 
@@ -204,6 +226,7 @@ export class AgyProvider implements SidecarProvider {
     const stopAtCap = options.capBehavior === "stop_after_dispatch";
     let usage: Usage = NO_USAGE;
     let used = 0;
+    let size: number | undefined;
     let assembler = new BlockAssembler();
     let text = "";
     let rounds = 0;
@@ -260,6 +283,7 @@ export class AgyProvider implements SidecarProvider {
           for (const call of calls.values()) call.abandon();
         };
         ending.addEventListener("abort", giveUp);
+        const unwatch = this.#watch(mailbox);
         turn.sent = true;
         const prompted = client.prompt(session.sessionId, prompt, {
           update: (update) => {
@@ -288,6 +312,8 @@ export class AgyProvider implements SidecarProvider {
               yield event;
             }
             used = update.used ?? used;
+            size = update.size ?? size;
+            if (update.sessionUpdate === RETRYING) yield { type: "provider_warning", message: chunk };
             if (update.sessionUpdate !== "tool_call") continue;
             waiting -= 1;
             ended = true;
@@ -329,6 +355,7 @@ export class AgyProvider implements SidecarProvider {
           }
         } finally {
           leg.abort();
+          unwatch();
         }
         const result = await prompted.catch((error: unknown) => {
           if (signal.aborted) throw new AbortError();
@@ -361,6 +388,7 @@ export class AgyProvider implements SidecarProvider {
       };
     } finally {
       this.#settle(turn);
+      this.#contextSize(req.provider_key ?? req.sdk, req.model, size);
     }
   }
 

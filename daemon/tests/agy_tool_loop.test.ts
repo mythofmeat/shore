@@ -1,10 +1,10 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import type { ContentBlock } from "../src/engine/types.ts";
 import type { AcpContent, PermissionOutcome } from "../src/llm/acp/types.ts";
 import { sessionKey } from "../src/llm/providers/agent_sessions.ts";
-import { AgyProvider } from "../src/llm/providers/agy.ts";
+import { AgyProvider, type AgyContextSize } from "../src/llm/providers/agy.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { AGY_NO_TURN, agyPromptWith, agyToolGuide } from "../src/llm/providers/agy_mcp.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
@@ -50,7 +50,7 @@ interface World {
   got: Collected[];
 }
 
-function world(script: FakeAcpScript | ((net: Net) => FakeAcpScript), answerWithinMs?: number): World {
+function world(script: FakeAcpScript | ((net: Net) => FakeAcpScript), answerWithinMs?: number, contextSize?: AgyContextSize): World {
   folders += 1;
   const root = testTmp(`agy-tool-loop-${String(folders)}`);
   const tools = fakeToolServer();
@@ -70,7 +70,7 @@ function world(script: FakeAcpScript | ((net: Net) => FakeAcpScript), answerWith
   const fake = fakeAcp(typeof script === "function" ? script(net) : script);
   const connection = new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: tools.serve, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
   let clock = 0;
-  const provider = new AgyProvider({ connection, cancelGraceMs: 200, now: () => (clock += 10) });
+  const provider = new AgyProvider({ connection, cancelGraceMs: 200, now: () => (clock += 10), ...(contextSize === undefined ? {} : { contextSize }) });
   return { fake, connection, provider, root, book: () => readAgyBook(agyPaths(root).sessions), tools, toolsUrl, got };
 }
 
@@ -715,3 +715,43 @@ test("a call agy makes without asking is answered once Shore has run it: agy's r
   expect(answers(w.fake)).toEqual([]);
   expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [WATER]), true)]);
 }, 3000);
+
+const RETRY_NOTICE = "agy's model call failed (no capacity); agy is trying again in 4s";
+
+test("a turn with tools says when agy waits to try a model call again, in each stretch agy runs of it, hands on the context size agy reported last, and stops watching agy's log after each stretch", async () => {
+  const sizes: unknown[][] = [];
+  const w = world((net) => ({
+    turns: [
+      { steps: [{ tool: net.call("bash", { command: "ls" }) }, { text: "One done. " }, { tool: net.call("bash", { command: "rm -rf /" }) }] },
+      { steps: [{ update: { sessionUpdate: "usage_update", used: 2400, size: 2_000_000 } }, { text: "Here is what I have." }] },
+    ],
+  }), undefined, (...reported) => {
+    sizes.push(reported);
+  });
+  const unwatch = mock(() => {});
+  const watching = spyOn(w.connection, "watch").mockImplementation((report) => {
+    report(RETRY_NOTICE);
+    return unwatch;
+  });
+  const { log, phase } = watched();
+  const all = await events(w.provider, request([user("go")], { max_tool_rounds: 1, provider_key: "google" }), phase);
+  expect(all.map((event) => event.type === "tool_use" ? event.id : event.type === "text" ? event.text : event.type === "provider_warning" ? event.message : event.type)).toEqual([
+    "start", RETRY_NOTICE, "call_1", "One done. ", RETRY_NOTICE, "Here is what I have.", "done",
+  ]);
+  expect(all.at(-1)).toMatchObject({ type: "done", content: "One done. Here is what I have.", context_usage: { input_tokens: 2400 }, timing: { time_to_first_token_ms: 10 } });
+  expect(runs(log)).toEqual([["run", "call_1", "bash", { command: "ls" }]]);
+  expect([watching.mock.calls.length, unwatch.mock.calls.length]).toEqual([2, 2]);
+  expect(sizes).toStrictEqual([["google", "gemini-4-hydrogen", 2_000_000]]);
+});
+
+test("a turn with tools that agy fails stops watching agy's log, and hands on the context size agy had reported by then under agy's own name", async () => {
+  const sizes: unknown[][] = [];
+  const w = world({ turns: [{ error: { code: -32603, message: "Internal error" } }] }, undefined, (...reported) => {
+    sizes.push(reported);
+  });
+  const unwatch = mock(() => {});
+  const watching = spyOn(w.connection, "watch").mockImplementation(() => unwatch);
+  expect((await events(w.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "error", message: "session/prompt: Internal error" });
+  expect([watching.mock.calls.length, unwatch.mock.calls.length]).toEqual([1, 1]);
+  expect(sizes).toStrictEqual([["agy", "gemini-4-hydrogen", 1_048_576]]);
+});

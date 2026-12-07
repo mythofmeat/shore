@@ -1,8 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+
+import { resolveShoreDirs } from "../src/config/dirs.ts";
+import { readLearnedContextSizes } from "../src/llm/context_sizes.ts";
 
 import { AcpError } from "../src/llm/acp/client.ts";
 import { AbortError } from "../src/llm/abort.ts";
-import { AGY_CANCEL_GRACE_MS, AgyProvider } from "../src/llm/providers/agy.ts";
+import { AGY_CANCEL_GRACE_MS, AgyProvider, type AgyContextSize } from "../src/llm/providers/agy.ts";
 import { AgyConnection, AgyUnavailable } from "../src/llm/providers/agy_connection.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { DEFAULT_PROVIDERS } from "../src/llm/providers/table.ts";
@@ -18,15 +22,25 @@ let folders = 0;
 interface Opened {
   fake: FakeAcp;
   provider: AgyProvider;
+  connection: AgyConnection;
   root: string;
 }
 
-function open(script: FakeAcpScript = {}, now?: () => number): Opened {
+interface Extra {
+  logReadEveryMs?: number;
+  contextSize?: AgyContextSize;
+}
+
+function open(script: FakeAcpScript = {}, now?: () => number, extra: Extra = {}): Opened {
   folders += 1;
   const root = testTmp(`agy-provider-${String(folders)}`);
   const fake = fakeAcp(script);
-  const connection = new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}) });
-  return { fake, root, provider: new AgyProvider({ connection, cancelGraceMs: 200, ...(now === undefined ? {} : { now }) }) };
+  const connection = new AgyConnection({
+    agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}),
+    ...(extra.logReadEveryMs === undefined ? {} : { logReadEveryMs: extra.logReadEveryMs }),
+  });
+  const provider = new AgyProvider({ connection, cancelGraceMs: 200, ...(now === undefined ? {} : { now }), ...(extra.contextSize === undefined ? {} : { contextSize: extra.contextSize }) });
+  return { fake, root, connection, provider };
 }
 
 function request(over: Partial<SidecarRequest> = {}): SidecarRequest {
@@ -267,4 +281,82 @@ test("a cache keepalive ping is refused without starting agy, since it would be 
 test("the daemon's provider table has agy, and a cancelled turn gets ten seconds to stop", () => {
   expect(DEFAULT_PROVIDERS.agy).toBeInstanceOf(AgyProvider);
   expect(AGY_CANCEL_GRACE_MS).toBe(10_000);
+});
+
+const NOTICE = "agy's model call failed (no capacity); agy is trying again in 4s";
+const START: StreamEvent = { type: "start", model: "gemini-4-hydrogen" };
+
+test("while agy waits to try a model call again the turn says so as a warning, ahead of what agy sends next and without counting as its first token, and stops watching agy's log when it ends", async () => {
+  const { provider, connection } = open({ turns: [{ steps: [{ thought: "Hm.\n\n" }, { text: "Hi." }] }] }, ticking(100, 130, 190));
+  const unwatch = mock(() => {});
+  const watching = spyOn(connection, "watch").mockImplementation((report) => {
+    report(NOTICE);
+    return unwatch;
+  });
+  expect(await events(provider.stream(request()))).toEqual([
+    START,
+    { type: "provider_warning", message: NOTICE },
+    { type: "thinking", text: "Hm.\n\n" },
+    { type: "text", text: "Hi." },
+    {
+      type: "done", content: "Hi.", finish_reason: "end_turn",
+      usage: { input_tokens: 1355, output_tokens: 54, cache_read_tokens: 0, cache_creation_tokens: 0 },
+      timing: { total_ms: 90, time_to_first_token_ms: 30 },
+    },
+  ]);
+  expect(watching).toHaveBeenCalledTimes(1);
+  expect(unwatch).toHaveBeenCalledTimes(1);
+});
+
+test("a turn that fails stops watching agy's log all the same, and one that never reaches agy never watches it", async () => {
+  const failing = open({ turns: [{ error: { code: -32603, message: "Internal error" } }] });
+  const unwatch = mock(() => {});
+  const watching = spyOn(failing.connection, "watch").mockImplementation(() => unwatch);
+  expect(await rejectionOf(events(failing.provider.stream(request())))).toBeInstanceOf(AcpError);
+  expect([watching.mock.calls.length, unwatch.mock.calls.length]).toEqual([1, 1]);
+  const signedOut = open({ signedOut: true });
+  const never = spyOn(signedOut.connection, "watch");
+  expect(await rejectionOf(events(signedOut.provider.stream(request())))).toBeInstanceOf(AgyUnavailable);
+  expect(never).not.toHaveBeenCalled();
+});
+
+test("a line agy writes in its log about trying a model call again reaches the reader of the turn while the turn still waits", async () => {
+  const line = "I1207 16:09:57.135611     374 run.go:308] Run: attempt 1 failed (no capacity), retrying in 4s";
+  const { provider } = open({ turns: [{ steps: [{ log: line }, { hold: true }] }] }, undefined, { logReadEveryMs: 5 });
+  const stop = new AbortController();
+  const seen: StreamEvent[] = [];
+  const reading = (async () => {
+    for await (const event of provider.stream(request(), stop.signal)) {
+      seen.push(event);
+      if (event.type === "provider_warning") stop.abort();
+    }
+  })();
+  expect(await rejectionOf(reading)).toBeInstanceOf(AbortError);
+  expect(seen).toEqual([START, { type: "provider_warning", message: NOTICE }]);
+});
+
+test("a turn hands on the context size agy reports for its model, under the name its provider has in Shore, the last one agy reported, and none when agy reported none", async () => {
+  const sizes: unknown[][] = [];
+  const contextSize: AgyContextSize = (...reported) => {
+    sizes.push(reported);
+  };
+  const { provider } = open({
+    turns: [
+      { steps: [{ text: "one" }] },
+      { steps: [{ update: { sessionUpdate: "usage_update", used: 12, size: 2_000_000 } }, { text: "two" }, { update: { sessionUpdate: "session_info_update", title: "Sizes" } }] },
+    ],
+  }, undefined, { contextSize });
+  await events(provider.stream(request()));
+  await events(provider.stream(request({ provider_key: "google", model: "gemini-4-neon" })));
+  expect(sizes).toStrictEqual([["agy", "gemini-4-hydrogen", 1_048_576], ["google", "gemini-4-neon", 2_000_000]]);
+  const signedOut = open({ signedOut: true }, undefined, { contextSize });
+  await rejectionOf(events(signedOut.provider.stream(request())));
+  expect(sizes.slice(2)).toStrictEqual([["agy", "gemini-4-hydrogen", undefined]]);
+});
+
+test("left to itself, a provider keeps the context size agy reports where Shore reads it for the turns after", async () => {
+  const { provider } = open({ turns: [{ steps: [{ text: "hi" }] }] });
+  const key = `agy-sizes-${randomUUID()}`;
+  await events(provider.stream(request({ provider_key: key })));
+  expect(readLearnedContextSizes(resolveShoreDirs().cache, key)).toStrictEqual({ "gemini-4-hydrogen": 1_048_576 });
 });

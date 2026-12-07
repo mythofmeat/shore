@@ -20,6 +20,7 @@ import {
 } from "../llm/nanogpt_subscription.ts";
 import { isNanoGptProvider, NANOGPT_PROVIDER } from "../llm/providers/nanogpt_config.ts";
 import { defaultBaseUrl } from "../llm/request.ts";
+import { readLearnedContextSizes } from "../llm/context_sizes.ts";
 import { readLearnedImageSupport } from "../llm/image_support.ts";
 import { toRfc3339 } from "../ledger/zoned.ts";
 import { defaultSdk } from "../config/models.ts";
@@ -193,14 +194,14 @@ export async function refreshAllProviderModels(ctx: ProvidersContext): Promise<O
   return { results, skipped };
 }
 
-function discoveredToJson(m: DiscoveredModel, learned: Record<string, boolean>): ProviderDiscoveredModel {
+function discoveredToJson(m: DiscoveredModel, learned: Record<string, boolean>, sizes: Record<string, number>): ProviderDiscoveredModel {
   return {
     source: "discovered",
     model_id: m.model_id,
     display_name: m.display_name ?? null,
     sdk: m.sdk,
     owned_by: m.owned_by ?? null,
-    context_length: m.context_length ?? null,
+    context_length: m.context_length ?? sizes[m.model_id] ?? null,
     max_output_tokens: m.max_output_tokens ?? null,
     supports_tools: m.supports_tools ?? null,
     supports_images: m.supports_images ?? learned[m.model_id] ?? null,
@@ -230,12 +231,13 @@ export function listProviderModels(ctx: ProvidersContext, args: OperationInput<"
 
   const cache = readCacheSync(cachePath(ctx.config.dirs.cache, provider));
   const learned = readLearnedImageSupport(ctx.config.dirs.cache, provider);
+  const sizes = readLearnedContextSizes(ctx.config.dirs.cache, provider);
   const discovered: ProviderDiscoveredModel[] = [];
   const hidden: ProviderDiscoveredModel[] = [];
   for (const m of cache?.models ?? []) {
     const visible = entry === undefined || isVisible(entry.ignoreModels, m.model_id);
-    if (visible || includeHidden) discovered.push(discoveredToJson(m, learned));
-    else hidden.push(discoveredToJson(m, learned));
+    if (visible || includeHidden) discovered.push(discoveredToJson(m, learned, sizes));
+    else hidden.push(discoveredToJson(m, learned, sizes));
   }
 
   const staticModels = [...ctx.config.models.chat.values()]

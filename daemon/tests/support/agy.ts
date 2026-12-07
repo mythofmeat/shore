@@ -5,7 +5,7 @@ import type { AgyRun } from "../../src/llm/providers/agy_profile.ts";
 
 export const noAgyRuns: AgyRun = () => Promise.resolve();
 
-export const agyOnPath: AgyLocator = { installed: () => Promise.resolve("agy"), executable: () => Promise.resolve("agy") };
+export const agyOnPath: AgyLocator = { installed: () => Promise.resolve("agy"), executable: () => Promise.resolve("agy"), updated: () => Promise.resolve(undefined) };
 
 export interface FakeLogin {
   wire: AcpWire;

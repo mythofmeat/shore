@@ -29,7 +29,7 @@ export function agyToolGuide(offered: readonly ToolDefinition[]): string {
   return [
     "# Tools",
     "",
-    `You have the tools below. To use one, call \`${AGY_MCP_TOOL}\` with \`ServerName\` set to \`${AGY_MCP_SERVER}\`, \`ToolName\` set to the tool's name as it is written here, and \`Arguments\` set to a JSON object of its arguments, \`{}\` when it takes none.`,
+    `You have the tools below. To use one, call \`${AGY_MCP_TOOL}\` with \`ServerName\` set to \`${AGY_MCP_SERVER}\`, \`ToolName\` set to the tool's name as it is written here, and \`Arguments\` set to a JSON object of its arguments, \`{}\` when it takes none. \`${AGY_MCP_SERVER}\` has no resources, so \`list_resources\` and \`read_resource\` find nothing there.`,
     "",
     offered.map(described).join("\n\n"),
   ].join("\n");

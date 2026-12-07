@@ -1,10 +1,10 @@
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { shoreLog } from "../src/log.ts";
 import { AcpError } from "../src/llm/acp/client.ts";
-import { AgyConnection, AgyUnavailable, closeAgy, sharedAgyConnection, type AgyLocator } from "../src/llm/providers/agy_connection.ts";
+import { AGY_IDLE_STOP_MS, AGY_LOG_READ_EVERY_MS, AgyConnection, AgyUnavailable, closeAgy, sharedAgyConnection, type AgyLocator } from "../src/llm/providers/agy_connection.ts";
 import { AGY_NO_TURN } from "../src/llm/providers/agy_mcp.ts";
 import { agentFile, agyDataRoot, agyEnvironment, agyPaths, agyRoot, type AgyRun } from "../src/llm/providers/agy_profile.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
@@ -45,6 +45,7 @@ function found(looked: string[] = []): AgyLocator {
       looked.push("executable");
       return Promise.resolve(AGY);
     },
+    updated: agyOnPath.updated,
   };
 }
 
@@ -151,6 +152,7 @@ test("an agy that can't be started fails as unavailable with the reason, and the
         looked += 1;
         return Promise.resolve("agy");
       },
+      updated: agyOnPath.updated,
     },
     root: () => testTmp("agy-connection-missing"),
     env: () => ({}),
@@ -215,6 +217,7 @@ test("when no agy can be found or downloaded, what needed it fails as unavailabl
         const answer = required(answers.shift());
         return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
       },
+      updated: agyOnPath.updated,
     },
     run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}),
   });
@@ -239,6 +242,7 @@ test("a session ended before Shore has looked for agy is removed by an agy that 
         return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
       },
       executable: () => Promise.reject(new Error("an agy to run was looked for")),
+      updated: agyOnPath.updated,
     },
     run: (command) => {
       ran.push(command);
@@ -748,4 +752,342 @@ test("before agy starts, Shore names its own MCP endpoint in agy's list of serve
   expect(next).toMatch(/^http:\/\/127\.0\.0\.1:4821\/[0-9a-f-]{36}$/);
   expect(next).not.toBe(url);
   expect([tools.handlers.length, tools.closed()]).toStrictEqual([2, 1]);
+});
+
+const STOPPED_IDLE = "agy: stopped it after a while with nothing to do; Shore starts it again when it is next needed";
+const NOBODY = { update: () => {}, permission: () => ({ outcome: "cancelled" as const }) };
+
+test("an agy with nothing to do for ten minutes is stopped, counted from its last answer, never while a turn is running, and the next session starts it again", async () => {
+  expect(AGY_IDLE_STOP_MS).toBe(600_000);
+  const { fake, connection } = open({ turns: [{ steps: [{ hold: true }] }] });
+  const info = spyOn(shoreLog, "info").mockImplementation(() => {});
+  jest.useFakeTimers();
+  try {
+    const first = await connection.session({ systemPrompt: "x" });
+    jest.advanceTimersByTime(599_999);
+    expect(fake.kills).toBe(0);
+    await connection.configure(first, "thought_level", "low");
+    jest.advanceTimersByTime(599_999);
+    expect(fake.kills).toBe(0);
+    const stop = new AbortController();
+    const prompted = first.client.prompt(first.session.sessionId, [{ type: "text", text: "hello" }], NOBODY, { signal: stop.signal, cancelGraceMs: 200 });
+    jest.advanceTimersByTime(3_600_000);
+    expect(fake.kills).toBe(0);
+    stop.abort();
+    expect((await prompted).stopReason).toBe("cancelled");
+    jest.advanceTimersByTime(599_999);
+    expect(fake.kills).toBe(0);
+    expect(info).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(fake.kills).toBe(1);
+    await first.client.finished;
+    expect(info.mock.calls.map((args: unknown[]) => String(args[0]))).toEqual([STOPPED_IDLE]);
+    await turnOfTheLoop();
+    const again = await connection.session({ systemPrompt: "x" });
+    expect(again.client).not.toBe(first.client);
+    expect(fake.started).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+    info.mockRestore();
+  }
+});
+
+test("an agy told to stop for having nothing to do is given no more work: the next session waits for it to end, starts another, and that one is kept once the first has gone", async () => {
+  const fake = fakeAcp();
+  const root = fresh();
+  const ending: (() => void)[] = [];
+  const connection = new AgyConnection({
+    agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, root: () => root, env: () => ({}),
+    start: (command) => {
+      const wire = fake.start(command);
+      return {
+        ...wire,
+        kill: () => {
+          ending.push(() => {
+            wire.kill();
+          });
+        },
+      };
+    },
+  });
+  const info = spyOn(shoreLog, "info").mockImplementation(() => {});
+  jest.useFakeTimers();
+  try {
+    const first = await connection.session({ systemPrompt: "x" });
+    jest.advanceTimersByTime(600_000);
+    expect(ending).toHaveLength(1);
+    const next = connection.session({ systemPrompt: "x" });
+    await turnOfTheLoop();
+    await turnOfTheLoop();
+    expect(fake.started).toHaveLength(1);
+    expect(fake.sessions).toHaveLength(1);
+    required(ending[0])();
+    const second = await next;
+    expect(second.client).not.toBe(first.client);
+    expect(fake.started).toHaveLength(2);
+    await turnOfTheLoop();
+    const third = await connection.session({ systemPrompt: "x" });
+    expect(third.client).toBe(second.client);
+    expect(fake.started).toHaveLength(2);
+    expect(ending).toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+    info.mockRestore();
+  }
+});
+
+test("an agy that has ended is not stopped again when its ten minutes are over, and the wait for one to go quiet holds no process open", async () => {
+  const info = spyOn(shoreLog, "info").mockImplementation(() => {});
+  const set = spyOn(globalThis, "setTimeout");
+  try {
+    const quiet = open();
+    await quiet.connection.session({ systemPrompt: "x" });
+    const waits = set.mock.results.filter((_, at) => set.mock.calls[at]?.[1] === 600_000).map((result) => (result.value as ReturnType<typeof setTimeout>).hasRef());
+    expect(waits).toEqual([false, false]);
+    set.mockRestore();
+    quiet.connection.close();
+    jest.useFakeTimers();
+    const { fake, connection } = open();
+    const { client } = await connection.session({ systemPrompt: "x" });
+    connection.close();
+    await client.finished;
+    await turnOfTheLoop();
+    jest.advanceTimersByTime(600_000);
+    expect(fake.kills).toBe(1);
+    expect(info).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+    set.mockRestore();
+    info.mockRestore();
+  }
+});
+
+function retrying(attempt: number, wait: string): string {
+  return `I1207 17:06:00.840503     417 run.go:308] Run: attempt ${String(attempt)} failed (no capacity), retrying in ${wait}`;
+}
+
+function notice(wait: string): string {
+  return `agy's model call failed (no capacity); agy is trying again in ${wait}`;
+}
+
+test("whoever watches agy's log is told of each call agy will try again, once, from the lines written after the watching began, and a line is told when it is whole", async () => {
+  const { connection, root } = open();
+  const log = agyPaths(root).log;
+  mkdirSync(root, { recursive: true });
+  writeFileSync(log, `${retrying(1, "1s")}\n`);
+  await connection.relay();
+  const one: string[] = [];
+  const two: string[] = [];
+  const unwatchOne = connection.watch((told) => one.push(told));
+  const unwatchTwo = connection.watch((told) => two.push(told));
+  await connection.relay();
+  expect(one).toEqual([]);
+  const whole = retrying(3, "8s");
+  appendFileSync(log, `I1207 17:46:39.387672      69 server.go:1211] Creating new cascade trajectory\n${retrying(2, "4s")}\n${whole.slice(0, 60)}`);
+  await connection.relay();
+  await connection.relay();
+  expect(one).toEqual([notice("4s")]);
+  appendFileSync(log, `${whole.slice(60)}\n`);
+  await Promise.all([connection.relay(), connection.relay()]);
+  await connection.relay();
+  expect(one).toEqual([notice("4s"), notice("8s")]);
+  expect(two).toEqual([notice("4s"), notice("8s")]);
+  unwatchOne();
+  appendFileSync(log, `${retrying(4, "16s")}\n`);
+  await connection.relay();
+  expect(one).toEqual([notice("4s"), notice("8s")]);
+  expect(two).toEqual([notice("4s"), notice("8s"), notice("16s")]);
+  unwatchTwo();
+});
+
+test("agy's log is read every second for as long as someone watches it, without holding the daemon open, and from where it then ends when watching starts again", async () => {
+  expect(AGY_LOG_READ_EVERY_MS).toBe(1000);
+  const { connection, root } = open();
+  const log = agyPaths(root).log;
+  const set = spyOn(globalThis, "setInterval");
+  const cleared = spyOn(globalThis, "clearInterval");
+  const relayed = spyOn(connection, "relay");
+  try {
+    const told: string[] = [];
+    const unwatchOne = connection.watch((line) => told.push(line));
+    const unwatchTwo = connection.watch(() => {});
+    const timers = set.mock.results.filter((_, at) => set.mock.calls[at]?.[1] === 1000).map((result) => result.value as ReturnType<typeof setInterval>);
+    expect(timers).toHaveLength(1);
+    expect(timers[0]?.hasRef()).toBe(false);
+    expect(relayed).not.toHaveBeenCalled();
+    const tick = required(set.mock.calls.find((call) => call[1] === 1000))[0] as () => void;
+    tick();
+    expect(relayed).toHaveBeenCalledTimes(1);
+    await connection.relay();
+    unwatchOne();
+    expect(cleared.mock.calls.filter(([timer]) => timer === timers[0])).toHaveLength(0);
+    unwatchTwo();
+    expect(cleared.mock.calls.filter(([timer]) => timer === timers[0])).toHaveLength(1);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(log, `${retrying(1, "1s")}\n`);
+    const unwatchThree = connection.watch((line) => told.push(line));
+    expect(set.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(2);
+    appendFileSync(log, `${retrying(2, "2s")}\n`);
+    await connection.relay();
+    expect(told).toEqual([notice("2s")]);
+    unwatchThree();
+  } finally {
+    set.mockRestore();
+    cleared.mockRestore();
+    relayed.mockRestore();
+  }
+});
+
+test("when agy starts again and its log starts over, what it writes there from then on is still told", async () => {
+  const { connection, root } = open();
+  const log = agyPaths(root).log;
+  mkdirSync(root, { recursive: true });
+  writeFileSync(log, "an earlier agy's line\n".repeat(40));
+  const told: string[] = [];
+  const unwatch = connection.watch((line) => told.push(line));
+  writeFileSync(log, "I1207 fake agy started\n");
+  await connection.relay();
+  appendFileSync(log, `${retrying(1, "4s")}\n`);
+  await connection.relay();
+  expect(told).toEqual([notice("4s")]);
+  rmSync(log);
+  await connection.relay();
+  writeFileSync(log, `${retrying(2, "8s")}\n`);
+  await connection.relay();
+  expect(told).toEqual([notice("4s"), notice("8s")]);
+  unwatch();
+});
+
+function brains(root: string): string {
+  return join(agyPaths(root).profile, "antigravity-cli", "brain");
+}
+
+function leftBy(root: string, sessionId: string): string {
+  const folder = join(brains(root), sessionId);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "task.md"), "what agy noted for the conversation\n");
+  return folder;
+}
+
+test("after agy's own command has removed an ended session, Shore removes the folder of notes it leaves behind, for an id of agy's kind only and with no agy to run too", async () => {
+  const there: boolean[] = [];
+  const { connection, root } = open({ uuids: true }, undefined, (command) => {
+    there.push(existsSync(join(brains(root), String(command.at(-1)))));
+    return Promise.resolve();
+  });
+  await connection.session({ systemPrompt: "x" });
+  const first = leftBy(root, SESSION_1);
+  const second = leftBy(root, SESSION_2);
+  const other = leftBy(root, "not-an-agy-id");
+  connection.end(SESSION_1);
+  await until(() => !existsSync(first), "the first session's notes going");
+  connection.end("not-an-agy-id");
+  connection.end(SESSION_2);
+  await until(() => !existsSync(second), "the second session's notes going");
+  expect(there).toEqual([true, true]);
+  expect(readdirSync(brains(root))).toEqual(["not-an-agy-id"]);
+  expect(readFileSync(join(other, "task.md"), "utf8")).toBe("what agy noted for the conversation\n");
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    connection.end(NEVER_HELD);
+    await connection.tidy();
+    expect(warned).not.toHaveBeenCalled();
+  } finally {
+    warned.mockRestore();
+  }
+
+  const bare = fresh();
+  const none = new AgyConnection({ agy: { ...agyOnPath, installed: () => Promise.resolve(undefined) }, run: () => Promise.reject(new Error("agy was run")), serve: noAgyServe, root: () => bare, env: () => ({}) });
+  const kept = leftBy(bare, SESSION_1);
+  none.end(SESSION_1);
+  await until(() => !existsSync(kept), "the notes going with no agy to run");
+});
+
+test("tidying also removes the notes of conversations that are gone, and leaves those of conversations agy still has, of sessions the running agy holds, and what is no conversation's", async () => {
+  const { connection, root } = open({ uuids: true });
+  await connection.tidy();
+  const held = await connection.session({ systemPrompt: "x" });
+  expect(held.session.sessionId).toBe(SESSION_1);
+  await connection.tidy();
+  expect(existsSync(brains(root))).toBe(false);
+  leftBy(root, SESSION_1);
+  leftBy(root, SESSION_2);
+  leftBy(root, NEVER_HELD);
+  leftBy(root, "notes");
+  const conversations = join(agyPaths(root).profile, "antigravity-cli", "conversations");
+  mkdirSync(conversations, { recursive: true });
+  writeFileSync(join(conversations, `${SESSION_2}.db`), "");
+  await connection.tidy();
+  expect(readdirSync(brains(root)).sort()).toEqual([SESSION_1, SESSION_2, "notes"].sort());
+  held.client.close();
+  await held.client.finished;
+  await turnOfTheLoop();
+  await connection.tidy();
+  expect(readdirSync(brains(root)).sort()).toEqual([SESSION_2, "notes"].sort());
+});
+
+test("Shore looks for a newer agy only when it has downloaded one, says which version it fetched, and a failed look is a warning that leaves the one it has", async () => {
+  const root = fresh();
+  const stops: (AbortSignal | undefined)[] = [];
+  const answers: (string | undefined | Error)[] = [undefined, "1.5.25", new Error("the release server answered 503")];
+  const connection = new AgyConnection({
+    agy: {
+      ...agyOnPath,
+      updated: (stop) => {
+        stops.push(stop);
+        const answer = answers.shift();
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      },
+    },
+    run: noAgyRuns, serve: noAgyServe, root: () => root, env: () => ({}),
+  });
+  const info = spyOn(shoreLog, "info").mockImplementation(() => {});
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    await connection.update();
+    expect(stops).toHaveLength(0);
+    program(join(root, "bin"), "agy");
+    const stop = new AbortController();
+    await connection.update(stop.signal);
+    expect(stops).toStrictEqual([stop.signal]);
+    expect(info).not.toHaveBeenCalled();
+    await connection.update();
+    expect(info.mock.calls.map((args: unknown[]) => String(args[0]))).toEqual(["agy: downloaded agy 1.5.25; Shore runs it the next time it starts agy"]);
+    expect(warned).not.toHaveBeenCalled();
+    await connection.update();
+    expect(warned.mock.calls.map((args: unknown[]) => String(args[0]))).toEqual(["agy: could not look for a newer agy, so Shore keeps the one it has: the release server answered 503"]);
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(stops).toStrictEqual([stop.signal, undefined, undefined]);
+  } finally {
+    info.mockRestore();
+    warned.mockRestore();
+  }
+});
+
+test("left to itself, a connection that runs the agy on the daemon's PATH looks for no newer one, whatever it once downloaded", async () => {
+  const bin = fresh();
+  program(bin, "agy");
+  setTestEnv("PATH", bin);
+  const root = fresh();
+  const downloaded = program(join(root, "bin"), "agy");
+  const probed: string[] = [];
+  const connection = new AgyConnection({
+    run: noAgyRuns, serve: noAgyServe, root: () => root, env: () => ({}), ambient: () => false,
+    read: (command) => {
+      probed.push(String(command[0]));
+      return Promise.resolve({ code: 0, out: "1.5.22\n", err: "" });
+    },
+  });
+  const fetched = spyOn(globalThis, "fetch");
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    await connection.update();
+    expect(probed).toEqual([join(bin, "agy")]);
+    expect(fetched).not.toHaveBeenCalled();
+    expect(warned).not.toHaveBeenCalled();
+    expect(readFileSync(downloaded, "utf8")).toBe("#!/bin/sh\n");
+  } finally {
+    fetched.mockRestore();
+    warned.mockRestore();
+  }
 });

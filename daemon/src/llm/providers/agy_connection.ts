@@ -8,10 +8,11 @@ import type { AcpConfigOption, AcpStart, AcpWire, InitializeResult, SessionResul
 import { describeError } from "../errors.ts";
 import { shoreLog } from "../../log.ts";
 import { hasAmbientCapabilities } from "../../tools/character_user.ts";
-import { AGY_PATH_ENV, agyExecutable, agyVersionReader, installedAgy, withoutCapabilities, type AgyLocation } from "./agy_executable.ts";
+import { AGY_PATH_ENV, agyExecutable, agyVersionReader, downloadedAgyPath, installedAgy, updatedAgy, withoutCapabilities, type AgyLocation } from "./agy_executable.ts";
+import { agyRetryNotice } from "./agy_log.ts";
 import { AGY_LOGIN_FINISH_WITHIN_MS, agyLogin, type AgyLogin } from "./agy_login.ts";
 import { AgyToolDesk, agyMcpConfig, agyToolServer, serveAgyTools, type AgyServe, type AgyToolServer } from "./agy_mcp.ts";
-import { AGY_AGENT, AGY_MIN_VERSION, agentFile, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyDataRoot, agyEnvironment, agyLoginCommand, agyPaths, agyRoot, agyUsageCommand, moveAgyState, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
+import { AGY_AGENT, AGY_MIN_VERSION, agentFile, agyBrain, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyDataRoot, agyEnvironment, agyLoginCommand, agyPaths, agyRoot, agyStrayBrains, agyUsageCommand, moveAgyState, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
 import { AGY_SIGNED_OUT, agyAccountOf, type AgyAccount } from "./agy_usage.ts";
 
 const INITIALIZE = {
@@ -22,6 +23,8 @@ const INITIALIZE = {
 const AUTHENTICATION_REQUIRED = -32000;
 
 export const AGY_ANSWER_WITHIN_MS = 30_000;
+export const AGY_IDLE_STOP_MS = 600_000;
+export const AGY_LOG_READ_EVERY_MS = 1000;
 const AGENT_REFUSED = `Agent "${AGY_AGENT}" not found`;
 
 export class AgyUnavailable extends Error {
@@ -36,6 +39,7 @@ export class AgyUnavailable extends Error {
 export interface AgyLocator {
   installed: () => Promise<string | undefined>;
   executable: () => Promise<string>;
+  updated: (stop?: AbortSignal) => Promise<string | undefined>;
 }
 
 export interface AgyConnectionDeps {
@@ -47,6 +51,8 @@ export interface AgyConnectionDeps {
   env?: () => Record<string, string | undefined>;
   answerWithinMs?: number;
   signInWithinMs?: number;
+  idleStopMs?: number;
+  logReadEveryMs?: number;
   run?: AgyRun;
   read?: AgyRead;
   serve?: AgyServe;
@@ -78,6 +84,8 @@ export class AgyConnection {
   readonly #env: () => Record<string, string | undefined>;
   readonly #answerWithinMs: number;
   readonly #signInWithinMs: number;
+  readonly #idleStopMs: number;
+  readonly #logReadEveryMs: number;
   readonly #run: AgyRun;
   readonly #read: AgyRead;
   readonly #serve: AgyServe;
@@ -89,7 +97,12 @@ export class AgyConnection {
   readonly #creating = new KeyedMutex();
   readonly #held = new Map<string, AgySession>();
   #live: Promise<AcpClient> | undefined;
+  #ended: Promise<unknown> = Promise.resolve();
   #cleaning: Promise<void> = Promise.resolve();
+  readonly #watchers = new Set<(notice: string) => void>();
+  #reading: ReturnType<typeof setInterval> | undefined;
+  #logged = Number.POSITIVE_INFINITY;
+  #relayed: Promise<void> = Promise.resolve();
 
   constructor(deps: AgyConnectionDeps = {}) {
     this.#start = deps.start ?? spawnAcp;
@@ -98,6 +111,8 @@ export class AgyConnection {
     this.#env = deps.env ?? agyEnvironment;
     this.#answerWithinMs = deps.answerWithinMs ?? AGY_ANSWER_WITHIN_MS;
     this.#signInWithinMs = deps.signInWithinMs ?? AGY_LOGIN_FINISH_WITHIN_MS;
+    this.#idleStopMs = deps.idleStopMs ?? AGY_IDLE_STOP_MS;
+    this.#logReadEveryMs = deps.logReadEveryMs ?? AGY_LOG_READ_EVERY_MS;
     this.#run = deps.run ?? runAgy;
     this.#read = deps.read ?? readAgy;
     this.#serve = deps.serve ?? serveAgyTools;
@@ -107,7 +122,7 @@ export class AgyConnection {
       mkdirSync(home, { recursive: true });
       return { root: this.#root(), version: agyVersionReader({ ...this.#env(), HOME: home }, this.#read, this.#ambient) };
     };
-    this.#locator = deps.agy ?? { installed: () => installedAgy(location()), executable: () => agyExecutable(location()) };
+    this.#locator = deps.agy ?? { installed: () => installedAgy(location()), executable: () => agyExecutable(location()), updated: (stop) => updatedAgy(location(), stop) };
   }
 
   #located(): Promise<string> {
@@ -163,7 +178,7 @@ export class AgyConnection {
     if (this.#live === undefined) {
       const opening = this.#open();
       const forget = (): void => {
-        this.#live = undefined;
+        if (this.#live === opening) this.#live = undefined;
       };
       this.#live = opening;
       opening.then((client) => client.finished).then(forget, forget);
@@ -186,7 +201,55 @@ export class AgyConnection {
   }
 
   tidy(): Promise<void> {
-    return existsSync(this.paths.profile) ? this.#clean(agyCleanUnusedCommand) : Promise.resolve();
+    const paths = this.paths;
+    if (!existsSync(paths.profile)) return Promise.resolve();
+    return this.#clean(agyCleanUnusedCommand, Promise.resolve(), () => {
+      for (const sessionId of agyStrayBrains(paths)) if (!this.#held.has(sessionId)) this.#forgetBrain(paths, sessionId);
+    });
+  }
+
+  async update(stop?: AbortSignal): Promise<void> {
+    if (!existsSync(downloadedAgyPath(this.#root()))) return;
+    try {
+      const version = await this.#locator.updated(stop);
+      if (version !== undefined) shoreLog.info(`agy: downloaded agy ${version}; Shore runs it the next time it starts agy`);
+    } catch (error) {
+      shoreLog.warn(`agy: could not look for a newer agy, so Shore keeps the one it has: ${describeError(error)}`);
+    }
+  }
+
+  watch(report: (notice: string) => void): () => void {
+    this.#watchers.add(report);
+    if (this.#reading === undefined) {
+      this.#logged = Bun.file(this.paths.log).size;
+      this.#reading = setInterval(() => {
+        void this.relay();
+      }, this.#logReadEveryMs);
+      this.#reading.unref();
+    }
+    return () => {
+      this.#watchers.delete(report);
+      if (this.#watchers.size > 0) return;
+      clearInterval(this.#reading);
+      this.#reading = undefined;
+    };
+  }
+
+  relay(): Promise<void> {
+    this.#relayed = this.#relayed.then(() => this.#relay());
+    return this.#relayed;
+  }
+
+  async #relay(): Promise<void> {
+    const path = this.paths.log;
+    this.#logged = Math.min(this.#logged, Bun.file(path).size);
+    const written = await writtenSince(path, this.#logged);
+    const lines = written.split("\n");
+    this.#logged += Buffer.byteLength(written) - Buffer.byteLength(lines.pop() ?? "");
+    for (const line of lines) {
+      const notice = agyRetryNotice(line);
+      if (notice !== undefined) for (const report of this.#watchers) report(notice);
+    }
   }
 
   close(): void {
@@ -223,15 +286,24 @@ export class AgyConnection {
     const held = this.#held.get(sessionId);
     this.#held.delete(sessionId);
     const closed = held === undefined ? Promise.resolve() : this.request(held.client, "session/close", { sessionId }).then(() => undefined, () => undefined);
-    void this.#clean((agy) => agyCleanCommand(agy, sessionId), closed);
+    const paths = this.paths;
+    void this.#clean((agy) => agyCleanCommand(agy, sessionId), closed, () => {
+      this.#forgetBrain(paths, sessionId);
+    });
   }
 
-  #clean(cleaning: (agy: string) => string[] | undefined, after: Promise<void> = Promise.resolve()): Promise<void> {
+  #forgetBrain(paths: AgyPaths, sessionId: string): void {
+    const brain = agyBrain(paths, sessionId);
+    if (brain !== undefined) rmSync(brain, { recursive: true, force: true });
+  }
+
+  #clean(cleaning: (agy: string) => string[] | undefined, after: Promise<void>, leftovers: () => void): Promise<void> {
     const env = { ...this.#env(), HOME: this.paths.home };
     this.#cleaning = Promise.all([after, this.#cleaning]).then(async () => {
       const agy = await (this.#agy ?? this.#locator.installed());
       const command = agy === undefined ? undefined : cleaning(agy);
       if (command !== undefined) await this.#run(this.#bare(command), env);
+      leftovers();
     }).catch((error: unknown) => {
       shoreLog.warn(`agy: could not have agy remove conversations it has stored (${describeError(error)}); they stay in ${this.paths.profile}`);
     });
@@ -274,14 +346,35 @@ export class AgyConnection {
     });
   }
 
+  #started(wire: AcpWire): AcpClient {
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const client: AcpClient = new AcpClient(wire, (quiet) => {
+      clearTimeout(idle);
+      if (!quiet) return;
+      idle = setTimeout(() => {
+        shoreLog.info("agy: stopped it after a while with nothing to do; Shore starts it again when it is next needed");
+        this.#live = undefined;
+        this.#ended = client.finished;
+        client.close();
+      }, this.#idleStopMs);
+      idle.unref();
+    });
+    void client.finished.then(() => {
+      clearTimeout(idle);
+      this.#held.clear();
+    });
+    return client;
+  }
+
   async #open(): Promise<AcpClient> {
+    await this.#ended;
     const paths = this.paths;
     mkdirSync(dirname(paths.agentFile), { recursive: true });
     mkdirSync(paths.cwd, { recursive: true });
     rmSync(paths.log, { force: true });
     this.#served ??= agyToolServer(this.tools, this.#serve);
     writeFileSync(paths.mcpConfig, agyMcpConfig(this.#served.url));
-    const client = new AcpClient(this.#spawn(agyCommand(await this.#located(), paths), paths));
+    const client = this.#started(this.#spawn(agyCommand(await this.#located(), paths), paths));
     const hello = await this.request<InitializeResult>(client, "initialize", INITIALIZE);
     const version = hello.agentInfo?.version ?? "0";
     if (!versionAtLeast(version, AGY_MIN_VERSION)) {

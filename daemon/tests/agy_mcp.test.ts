@@ -17,7 +17,7 @@ const WATER: ToolDefinition = {
 };
 const PRUNE: ToolDefinition = { name: "mcp__garden__prune", description: "Cut a plant back.", input_schema: { type: "object", properties: {} } };
 
-const HOW = "You have the tools below. To use one, call `call_mcp_tool` with `ServerName` set to `shore`, `ToolName` set to the tool's name as it is written here, and `Arguments` set to a JSON object of its arguments, `{}` when it takes none.";
+const HOW = "You have the tools below. To use one, call `call_mcp_tool` with `ServerName` set to `shore`, `ToolName` set to the tool's name as it is written here, and `Arguments` set to a JSON object of its arguments, `{}` when it takes none. `shore` has no resources, so `list_resources` and `read_resource` find nothing there.";
 const GUIDE = [
   "# Tools",
   "",

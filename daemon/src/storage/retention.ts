@@ -74,6 +74,7 @@ export function startDiagnosticRetention(
   gate: SnapshotGate,
   intervalMs = SWEEP_INTERVAL_MS,
   tidyAgy: () => Promise<void> = () => sharedAgyConnection().tidy(),
+  updateAgy: (stop: AbortSignal) => Promise<void> = (stop) => sharedAgyConnection().update(stop),
 ): { stop(): Promise<void> } {
   const stopping = new AbortController();
   let running: Promise<void> | undefined;
@@ -90,6 +91,7 @@ export function startDiagnosticRetention(
         if (stats.unreadableTraces > 0) shoreLog.warn(`shore: diagnostic retention preserved ${stats.unreadableTraces} unreadable subagent traces`);
         if (!stopping.signal.aborted) await tidyAgy();
       });
+      if (!stopping.signal.aborted) await updateAgy(stopping.signal);
     } catch (error) {
       shoreLog.warn(`shore: diagnostic retention failed: ${String(error)}`);
     }
