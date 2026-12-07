@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { PermissionRequest, SessionUpdate } from "../src/llm/acp/types.ts";
-import { AGY_CALL_ABANDONED, AgyCall, agyToolsFor, harnessRun, shoreCall } from "../src/llm/providers/agy_tools.ts";
+import { AGY_CALL_ABANDONED, AgyCall, agyRunsItself, agyToolsFor, harnessRun, shoreCall } from "../src/llm/providers/agy_tools.ts";
 import type { ToolDefinition } from "../src/llm/types.ts";
 
 function tool(name: string): ToolDefinition {
@@ -27,6 +27,7 @@ test("agy is given its shell for Shore's bash and its reader for Shore's read, i
   expect(agyToolsFor([tool("bash")])).toEqual(["run_command"]);
   expect(agyToolsFor([tool("edit"), tool("toString")])).toEqual([]);
   expect(agyToolsFor(undefined)).toEqual([]);
+  expect(["bash", "read", "edit", "send_message", "run_command", "constructor", ""].map(agyRunsItself)).toEqual([true, true, false, false, false, false, false]);
 });
 
 test("a shell call is written down as Shore's bash and a read as Shore's read with its line bounds, and any other call under agy's own name", () => {

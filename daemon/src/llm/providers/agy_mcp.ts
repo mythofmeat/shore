@@ -4,13 +4,12 @@ import { shoreLog } from "../../log.ts";
 import type { SessionUpdate } from "../acp/types.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { toolResultText, type ToolDefinition } from "../types.ts";
-import type { ShoreCall } from "./agy_tools.ts";
+import { agyRunsItself, type ShoreCall } from "./agy_tools.ts";
 
 export const AGY_MCP_SERVER = "shore";
 export const AGY_MCP_TOOL = "call_mcp_tool";
 export const AGY_LIST_TOOL = "list_tools";
 
-const OFFERED = "mcp__";
 const CONVERSATION = "antigravity.google/conversation_id";
 const MCP_VERSION = "2025-06-18";
 const METHOD_NOT_FOUND = -32601;
@@ -24,7 +23,7 @@ export const AGY_NO_TURN = "Shore is not running a turn in this conversation, so
 export const AGY_NO_RESULT = "Shore has no result for this call. It answers a call here only once it has run it.";
 
 export function agyOffered(tools: readonly ToolDefinition[] | undefined): ToolDefinition[] {
-  return (tools ?? []).filter((tool) => tool.name.startsWith(OFFERED));
+  return (tools ?? []).filter((tool) => !agyRunsItself(tool.name));
 }
 
 function described(tool: ToolDefinition): string {

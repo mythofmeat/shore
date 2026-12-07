@@ -61,7 +61,7 @@ function request(messages: WireMessage[], over: Partial<SidecarRequest> = {}): S
   return {
     sdk: "agy", model: "gemini-4-hydrogen", api_key: "", messages,
     system: [{ text: "You are Ada.", label: "character" }],
-    tools: [tool("send_message"), tool("bash"), tool("read")],
+    tools: [tool("bash"), tool("read")],
     max_tokens: 1000, reasoning_replay: "none", context: SIDE,
     ...over,
   };
@@ -222,7 +222,7 @@ test("agy runs its own shell and reader in a turn: Shore allows each command whe
   expect(w.fake.sessions).toHaveLength(1);
 });
 
-test("a turn with tools Shore can't hand to agy still runs with its hooks, and a call agy makes anyway, failed or told in one piece, is recorded under agy's name", async () => {
+test("a turn with no tools at all still runs with its hooks, and a call agy makes anyway, failed or told in one piece, is recorded under agy's name", async () => {
   const w = world({
     turns: [{
       steps: [
@@ -235,7 +235,7 @@ test("a turn with tools Shore can't hand to agy still runs with its hooks, and a
     }, { steps: [{ text: "plain" }], stopReason: "max_tokens" }],
   });
   const { log, phase } = watched();
-  const all = await events(w.provider, request([user("go")], { tools: [tool("send_message")] }), phase);
+  const all = await events(w.provider, request([user("go")], { tools: [] }), phase);
   expect(all.map((event) => event.type === "tool_use" ? [event.id, event.name, event.input] : event.type)).toEqual([
     "start", ["c7", "read", { file_path: "note.txt" }], ["c8", "manage_task", { Action: "list" }], "text", "done",
   ]);
@@ -500,7 +500,10 @@ const WATER: ToolDefinition = {
   input_schema: { type: "object", properties: { plant: { type: "string" } }, required: ["plant"] },
 };
 const PRUNE: ToolDefinition = { name: "mcp__garden__prune", description: "Cut a plant back.", input_schema: { type: "object", properties: {} } };
-const GARDEN = [tool("send_message"), WATER, tool("bash"), tool("read"), PRUNE];
+const SEND: ToolDefinition = {
+  name: "send_message", description: "Send a message to the user.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+};
+const GARDEN = [SEND, WATER, tool("bash"), tool("read"), PRUNE];
 
 interface Collected {
   content: { type: string; text: string }[];
@@ -536,7 +539,7 @@ function results(log: unknown[]): unknown[] {
   return log.filter((entry) => (entry as unknown[])[0] === "record" && (entry as unknown[])[1] === "user").map((entry) => (entry as unknown[])[2]);
 }
 
-test("a tool from an MCP server is run by Shore before agy is allowed to go on, agy collects Shore's result through its own MCP tool, and the next turn in the thread does the same", async () => {
+test("a tool agy does not run itself, Shore's own or one from an MCP server, is run by Shore before agy is allowed to go on, agy collects Shore's result through its MCP tool, and the next turn in the thread does the same", async () => {
   const got: Collected[] = [];
   const first: FakeAcpStep[] = [];
   const second: FakeAcpStep[] = [];
@@ -544,14 +547,14 @@ test("a tool from an MCP server is run by Shore before agy is allowed to go on, 
   first.push(...[
     { text: "Watering. " }, { tool: viaMcp(w, WATER.name, { plant: "fern" }, got) }, { tool: LS }, { tool: viaMcp(w, PRUNE.name, {}, got) }, { text: "Done." },
   ] satisfies FakeAcpStep[]);
-  second.push({ tool: viaMcp(w, WATER.name, { plant: "moss" }, got) }, { text: "Again." });
+  second.push({ tool: viaMcp(w, SEND.name, { text: "The garden is tended." }, got) }, { text: "Again." });
   const shears: ContentBlock = { type: "tool_result", tool_use_id: "call_3", is_error: true, content: [{ type: "text", text: "no shears" }, { type: "text", text: "find some" }] };
   const { log, phase } = watched();
-  phase.runTool = shoreRuns(w, log, [result("call_1", "watered the fern"), shears, { type: "tool_result", tool_use_id: "call_4", content: "watered the moss" }]);
+  phase.runTool = shoreRuns(w, log, [result("call_1", "watered the fern"), shears, { type: "tool_result", tool_use_id: "call_4", content: "It will be posted when the turn ends." }]);
   const req = request([user("tend the garden")], { tools: GARDEN });
   const all = await events(w.provider, req, phase);
 
-  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [WATER, PRUNE]), ["run_command", "read_file"], true)]);
+  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [SEND, WATER, PRUNE]), ["run_command", "read_file"], true)]);
   expect(all.map((event) => event.type === "tool_use" ? [event.id, event.name, event.input] : event.type)).toEqual([
     "start", "text", ["call_1", WATER.name, { plant: "fern" }], ["call_2", "bash", { command: "ls" }], ["call_3", PRUNE.name, {}], "text", "done",
   ]);
@@ -570,12 +573,12 @@ test("a tool from an MCP server is run by Shore before agy is allowed to go on, 
   const late = { name: WATER.name, arguments: {}, _meta: { "antigravity.google/conversation_id": "fake-session-1" } };
   expect(await w.tools.ask(w.toolsUrl(), "tools/call", late)).toEqual({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: AGY_NO_TURN }], isError: true } });
 
-  const next = request([...req.messages, assistant("Done."), user("and the moss")], { tools: GARDEN });
+  const next = request([...req.messages, assistant("Done."), user("tell me when it is done")], { tools: GARDEN });
   const more = await events(w.provider, next, phase);
   expect(more.at(-1)).toMatchObject({ type: "done", content: "Again." });
   expect(w.fake.sessions).toHaveLength(1);
-  expect(got[2]).toEqual({ content: [{ type: "text", text: "watered the moss" }], isError: false });
-  expect(runs(log).at(-1)).toEqual(["run", "call_4", WATER.name, { plant: "moss" }, "shore", 3]);
+  expect(got[2]).toEqual({ content: [{ type: "text", text: "It will be posted when the turn ends." }], isError: false });
+  expect(runs(log).at(-1)).toEqual(["run", "call_4", "send_message", { text: "The garden is tended." }, "shore", 3]);
 });
 
 test("a call through agy's MCP tool that names no tool of the conversation is left to agy and answered by Shore's endpoint, and one to another server stays agy's own", async () => {

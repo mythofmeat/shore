@@ -7,6 +7,10 @@ const CANCELLED: PermissionOutcome = { outcome: "cancelled" };
 
 export const AGY_CALL_ABANDONED = "agy stopped before this call finished, so Shore has no result for it.";
 
+export function agyRunsItself(tool: string): boolean {
+  return AGY_TOOL.has(tool);
+}
+
 export function agyToolsFor(tools: readonly ToolDefinition[] | undefined): string[] {
   return (tools ?? []).flatMap((tool) => AGY_TOOL.get(tool.name) ?? []);
 }
