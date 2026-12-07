@@ -115,13 +115,13 @@ test("a row's icon, name, lock, unsent message and time sit on one line inside i
   const folder = page.getByRole("group", { name: "Folder Shelf" });
   await row.dragTo(folder.getByRole("button", { name: "Shelf", exact: true }));
   await expect(folder.getByText(long, { exact: true })).toBeVisible();
-  await folder.getByRole("button", { name: "Shelf", exact: true }).click();
-  const shelf = folder.locator(".folder-row");
-  await expect(shelf.locator(".sidebar-unread [aria-hidden]")).toHaveText("1");
-  await shelf.hover();
-  const [count, options] = await Promise.all([edgesOf(shelf.locator(".sidebar-unread")), edgesOf(shelf.locator(".thread-more"))]);
-  expect(count.right, "a shut folder's options button leaves its count showing").toBeLessThanOrEqual(options.left);
-  await folder.getByRole("button", { name: /^Shelf/ }).click();
+  const shelf = folder.getByRole("button", { name: "Shelf", exact: true });
+  await shelf.click();
+  await expect(shelf).toHaveAttribute("aria-expanded", "false");
+  await expect(row, "a shut folder keeps a thread with unread messages in view").toBeVisible();
+  await expect(row.locator(".sidebar-icon"), "still orange").toHaveCSS("color", accent);
+  await expect(folder.locator(".folder-row .sidebar-unread"), "so the folder counts none itself").toHaveCount(0);
+  await shelf.click();
   await expect(row).toBeVisible();
 
   await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");

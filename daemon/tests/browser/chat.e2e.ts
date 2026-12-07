@@ -364,7 +364,7 @@ test("a thread's menu changes its settings without opening it, and archiving the
   await finish();
 });
 
-test("threads can be dragged into order and into folders, the layout survives a reload, and a collapsed folder still shows its unread count", async ({ page }) => {
+test("threads can be dragged into order and into folders, the layout survives a reload, and a collapsed folder keeps a thread with an unread message in view", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "marten");
@@ -422,7 +422,11 @@ test("threads can be dragged into order and into folders, the layout survives a 
   await other.goto("/workspace/marten/second");
   await send(other, "written from another tab");
   await other.close();
-  await expect(folder.getByRole("button", { name: "Stories (1 unread message)" })).toBeVisible();
+  const second = folder.locator(".thread-row:not(.folder-row)", { has: page.getByText("second", { exact: true }) });
+  await expect(second.locator(".sidebar-item > .sr-only"), "the thread with the new message comes into view").toHaveText("(1 unread message)");
+  await expect(rows()).toHaveText(["main", "third", "second"]);
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(page.locator(".topbar-thread"), "and Alt and the arrows reach it").toHaveText("second");
   await finish();
 });
 

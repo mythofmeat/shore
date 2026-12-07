@@ -31,7 +31,7 @@ export function totalUnread(threads: readonly ThreadView[]): number {
 }
 
 export function staysInView(thread: ThreadView, open: string | null): boolean {
-  return thread.id === open || thread.later !== undefined;
+  return thread.id === open || thread.later !== undefined || (thread.unread ?? 0) > 0;
 }
 
 export function laterIn(threads: readonly ThreadView[]): number {

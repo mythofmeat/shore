@@ -60,6 +60,9 @@ describe("the sidebar's thread order", () => {
     const marked = held.map((each) => ["placed2", "resting", "stalled"].includes(each.id) ? { ...each, later: "2026-11-27T10:00:00Z" } : each);
     expect(ids(threadsOnScreen(marked, folders, new Set(), null)), "a thread marked for later stays in reach under a shut On hold group").toEqual(["main", "busy", "orphan", "old", "pinned", "stalled", "unplaced", "placed1", "placed2", "resting", "story"]);
     expect(ids(threadsOnScreen(marked, folders, new Set(["work"]), "paused")), "and under a shut folder, in the order the sidebar draws them").toEqual(["main", "busy", "orphan", "old", "pinned", "stalled", "placed2", "resting", "paused", "story"]);
+    const unread = held.map((each) => each.id === "resting" || each.id === "placed2" ? { ...each, unread: 1 } : each.id === "placed1" ? { ...each, unread: 0 } : each);
+    expect(ids(threadsOnScreen(unread, folders, new Set(), null)), "so does a thread with unread messages").toEqual(["main", "busy", "orphan", "old", "pinned", "unplaced", "placed1", "placed2", "resting", "story"]);
+    expect(ids(threadsOnScreen(unread, folders, new Set(["work"]), null)), "but not one whose messages are all read").toEqual(["main", "busy", "orphan", "old", "pinned", "placed2", "resting", "story"]);
   });
 
   test("the wakes thread leaves its section for a place of its own after the folders and before the archived threads, shown whatever is shut", () => {
