@@ -802,7 +802,7 @@ describe("completing provider command lines", () => {
           schema("providers.<name>.temperature", { type: "number" }),
           schema("providers.solo.reasoning", { values: ["mid"] }),
         ],
-        sources: { chat_models: ["anthropic:opus"], tools: [], subagents: [], characters: [], providers: [] },
+        sources: { chat_models: ["anthropic:opus"], tools: [], characters: [], providers: [] },
       };
     });
     const lookup2 = daemonLookup(captured(daemon.env));

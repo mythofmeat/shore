@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
+import { chatLogRows } from "./support/chat_logs.ts";
 import { dirname, join } from "node:path";
 
 import { changePresence, lastSeen, presence, presenceState } from "../src/autonomy/presence.ts";
@@ -7,7 +8,7 @@ import { ThreadUnreadTracker } from "../src/handler/thread_unread.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { type ShoreRuntime } from "../src/runtime.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { MINUTE, T0, at, firedOf, lastToolResult, textOf, times, withCharacter, withTriggers } from "./support/wakes.ts";
+import { MINUTE, T0, at, firedOf, textOf, times, withCharacter, withTriggers } from "./support/wakes.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -170,21 +171,17 @@ test("the activity record a start rebuilds holds the user's messages of the last
   }, undefined, root);
 });
 
-test("the activity heatmap tells the character how many messages the user has sent, the figure the status shows", async () => {
-  await withCharacter(async ({ runtime, script, say, thread }) => {
+test("the character's chat logs count the user's messages as the status does", async () => {
+  await withCharacter(async ({ runtime, data, say }) => {
     await say("hello");
     at(1);
     await say("the beans are up");
-    script.replyTool = { name: "activity_heatmap", input: { days: 7 } };
     at(2);
     await say("how often do we talk?");
     expect(runtime.autonomy.activityStats("ada", T0)?.messageCount).toBe(3);
-    expect(String(lastToolResult(await thread("main"))?.text).split("\n")[0]).toBe("Activity over 7 days: 3 messages (3 total)");
-  }, (app) => {
-    app.tools.enabled = [...app.tools.enabled, "activity_heatmap"];
+    expect(await chatLogRows(data, "ada", "SELECT count(*) AS n FROM messages WHERE speaker = 'user'")).toEqual([{ n: 3 }]);
   });
 });
-
 test("a message is counted once in the character's activity record, whether it is the first after a start or follows a restart in the middle of a conversation", async () => {
   const counted = (runtime: ShoreRuntime): number | undefined => runtime.autonomy.activityStats("ada", T0)?.messageCount;
   let root = "";

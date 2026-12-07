@@ -1,10 +1,9 @@
 import type { OperationInput, OperationName } from "../operations/types.ts";
-import { abbreviateModel, formatDurationMs, painted, primaryToolArg, processBody, screenOf, SIGIL, sigilHeader, type Screen } from "./drawing.ts";
+import { abbreviateModel, formatDurationMs, painted, screenOf, type Screen } from "./drawing.ts";
 import { field, listed, natural, present, signed, text, textOr, whole } from "./fields.ts";
 import { connect } from "./session.ts";
 import { flag, optional, text as given, U32_MAX, wholeNumber, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { printJson, type Tone } from "./terminal.ts";
-import { formatToolInput, formatToolOutput, MAX_TOOL_INPUT } from "./tool_display.ts";
 import { formatTime, parseTimestamp } from "./transcript.ts";
 import { bytes, count, empty, note, padEnd, section } from "./vocab.ts";
 
@@ -211,48 +210,6 @@ export function transcriptText(screen: Screen, data: unknown): string {
   return heading + entries.map((entry) => transcriptEntry(screen, entry, stamp)).join("");
 }
 
-function subagentBlock(screen: Screen, block: unknown): string {
-  const kind = text(block, "type");
-  if (kind === "thinking" || kind === "text") {
-    const body = text(block, kind).trim();
-    if (body === "") return "";
-    return (kind === "thinking" ? sigilHeader(screen, SIGIL.thinking, "Thinking", "thinking") : sigilHeader(screen, SIGIL.subagent, "answer", "active")) + processBody(screen, body);
-  }
-  if (kind === "tool_use") {
-    const name = textOr(block, "name", "?");
-    const arg = primaryToolArg(field(block, "input"));
-    const input = formatToolInput(field(block, "input") ?? null, MAX_TOOL_INPUT);
-    return sigilHeader(screen, SIGIL.tool, arg === undefined ? name : `${name} · ${arg}`, "warn") + (input === undefined ? "" : processBody(screen, input));
-  }
-  if (kind !== "tool_result") return "";
-  const failed = field(block, "is_error") === true;
-  const content = field(block, "content");
-  const body = typeof content === "string" ? content : JSON.stringify(content ?? null);
-  return sigilHeader(screen, failed ? SIGIL.error : SIGIL.ok, failed ? "error" : "result", failed ? "bad" : "good") + processBody(screen, formatToolOutput(body));
-}
-
-function subagentRun(screen: Screen, entry: unknown, stamp: (stamp: string) => string): string {
-  let drawn = `${painted(screen, "muted", `  ${padEnd(stamp(text(entry, "ts")), 14)}`)}${painted(screen, "active", `ask_${textOr(entry, "subagent", "?")}`)}${painted(screen, "thinking", `  ${abbreviateModel(textOr(entry, "model", "?"))}`)}\n`
-    + `${painted(screen, "muted", `${ENTRY}${textOr(entry, "parent_tool_use_id", "?")}`)}\n`;
-  for (const message of listed(entry, "messages")) drawn += listed(message, "content_blocks").map((block) => subagentBlock(screen, block)).join("");
-  const error = field(entry, "error");
-  const result = field(entry, "result");
-  if (typeof error === "string") drawn += `${painted(screen, "bad", `${ENTRY}failed: `)}${flattened(error, RESULT_PREVIEW)}\n`;
-  else if (typeof result === "string") drawn += `${painted(screen, "heading", `${ENTRY}answer: `)}${flattened(result, RESULT_PREVIEW)}\n`;
-  return `${drawn}\n`;
-}
-
-export function subagentTraceText(screen: Screen, data: unknown): string {
-  const heading = section(screen, "subagent runs", textOr(data, "character", "?"));
-  const entries = listed(data, "entries");
-  if (entries.length === 0) {
-    const [asked] = listed(data, "requested_ids");
-    return heading + empty(screen, asked === undefined ? "no subagent runs recorded yet" : `no subagent run with id ${typeof asked === "string" ? asked : "?"}; \`shore trace subagent\` lists them`);
-  }
-  const stamp = stamper(16);
-  return heading + entries.map((entry) => subagentRun(screen, entry, stamp)).join("");
-}
-
 export function wakeLogText(screen: Screen, data: unknown): string {
   const events = listed(data, "events");
   if (events.length === 0) return section(screen, "wake events") + empty(screen, "no wake events");
@@ -320,11 +277,6 @@ async function traceCalls(invocation: Invocation): Promise<void> {
   }, callLogText);
 }
 
-async function traceSubagent(invocation: Invocation): Promise<void> {
-  const id = given(invocation, "id");
-  await show(invocation, "subagent_trace", id === undefined ? { count: counted(invocation) } : { ids: [id] }, subagentTraceText);
-}
-
 function countOption(help: string): OptionSpec {
   return { long: "count", short: "n", value: "COUNT", default: "20", check: wholeNumber(U32_MAX), help };
 }
@@ -333,7 +285,7 @@ const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 
 export const TRACE: CommandSpec = {
   name: "trace",
-  about: "Show model calls, wakes, subagent runs and errors",
+  about: "Show model calls, wakes and errors",
   commands: [
     {
       name: "calls",
@@ -342,7 +294,7 @@ export const TRACE: CommandSpec = {
       args: [{ name: "ID", optional: true, completes: "calls", check: wholeNumber(ID_LIMIT), help: "The call to show, by its number in the list" }],
       options: [
         countOption("How many calls to list"),
-        { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Only calls made for this, such as message, wake or subagent" },
+        { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Only calls made for this, such as message, wake or compaction" },
         { long: "diff", requires: "id", help: "Also show what changed since the call before it" },
         { long: "against", value: "ID", requires: "diff", completes: "calls", check: wholeNumber(ID_LIMIT), help: "With --diff, compare with this call instead" },
         { long: "wire", requires: "id", help: "Also show the HTTP request and response bodies, untruncated" },
@@ -368,13 +320,6 @@ export const TRACE: CommandSpec = {
       more: "These are kept from when the daemon started; restarting it clears them.",
       options: [countOption("How many entries to show"), JSON_OPTION],
       run: (invocation) => show(invocation, "error_log", { count: counted(invocation) }, errorLogText),
-    },
-    {
-      name: "subagent",
-      about: "List recent subagent runs, or show one's tools and answer",
-      args: [{ name: "ID", optional: true, completes: "subagent-runs", help: "The run to show, by its id in the list" }],
-      options: [countOption("How many runs to list"), JSON_OPTION],
-      run: traceSubagent,
     },
   ],
 };

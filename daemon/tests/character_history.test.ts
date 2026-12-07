@@ -66,14 +66,14 @@ describe("a character's whole archive", () => {
     const data = archived({ main: [said("u-home")], side: [said("u-side")] });
     const reader = await CharacterHistoryReader.load(refFor(data));
     opened.push(reader);
-    expect((JSON.parse(reader.archiveDigest()) as [string, string][]).map(([key]) => key)).toEqual(["ada", "ada/side"]);
+    expect(reader.archiveKeys()).toEqual(["ada", "ada/side"]);
   });
 
   test("with no history database reads as empty and makes none", async () => {
     const data = dataDir();
     const reader = await CharacterHistoryReader.load(refFor(data));
     opened.push(reader);
-    expect([reader.entries(), await reader.readSegment("ada/side", 0), reader.readSegmentOrdinals("ada/side", 0, [0]).size]).toEqual([[], [], 0]);
+    expect([reader.archiveKeys(), await reader.readSegment("ada/side", 0), reader.readSegmentOrdinals("ada/side", 0, [0]).size]).toEqual([["ada"], [], 0]);
     expect(existsSync(join(data, HISTORY_DB_FILE))).toBe(false);
   });
 

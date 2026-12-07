@@ -1,4 +1,7 @@
-import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import type { HookEvent, HookInput, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
@@ -23,6 +26,7 @@ interface FakeToolCall {
   input?: Record<string, unknown>;
   invokedWith?: Record<string, unknown>;
   id?: string;
+  invokedAs?: string;
 }
 
 interface FakeRound {
@@ -68,6 +72,8 @@ interface FakeToolOutcome {
   denial?: string;
   output?: unknown;
   isError?: boolean;
+  ran?: Record<string, unknown>;
+  context?: string;
 }
 
 export interface FakeAgent {
@@ -198,11 +204,18 @@ function deltaUsageBlock(usage: FakeUsage): unknown {
   return out;
 }
 
-function requestedBlocks(round: FakeRound, index: number): FakeBlock[] {
+const NATIVE: Readonly<Record<string, string>> = { bash: "Bash", read: "Read" };
+
+function nativeName(bare: string, options: Options | undefined): string | undefined {
+  const name = NATIVE[bare];
+  return name !== undefined && options?.tools !== undefined && Array.isArray(options.tools) && options.tools.includes(name) ? name : undefined;
+}
+
+function requestedBlocks(round: FakeRound, index: number, options?: Options): FakeBlock[] {
   const asked = (round.toolCalls ?? []).map<FakeBlock>((call, n) => ({
     kind: "tool_use",
     id: call.id ?? `toolu_${String(index)}_${String(n)}`,
-    name: `mcp__shore__${call.name}`,
+    name: nativeName(call.name, options) ?? `mcp__shore__${call.name}`,
     input: call.input ?? {},
   }));
   return [...round.blocks, ...asked];
@@ -248,6 +261,7 @@ function* roundFrames(
   round: FakeRound,
   index: number,
   sessionId: string,
+  options?: Options,
 ): Generator<Record<string, unknown>> {
   const messageId = `msg_${String(index)}`;
   const parent = round.nested === true ? `toolu_nested_${String(index)}` : null;
@@ -271,7 +285,7 @@ function* roundFrames(
         type: "message",
         role: "assistant",
         model: round.synthetic === true ? "<synthetic>" : "claude-opus-5",
-        content: requestedBlocks(round, index).map(finishedBlock),
+        content: requestedBlocks(round, index, options).map(finishedBlock),
         container: null,
         context_management: null,
         stop_reason: stopReasonOf(round),
@@ -287,7 +301,7 @@ function* roundFrames(
     return;
   }
 
-  yield* streamedBlocks(messageId, requestedBlocks(round, index), round.startUsage ?? {}, wrap, parent, sessionId);
+  yield* streamedBlocks(messageId, requestedBlocks(round, index, options), round.startUsage ?? {}, wrap, parent, sessionId);
 
   yield wrap(
     {
@@ -329,11 +343,72 @@ interface CallsMade {
   interrupted: boolean;
 }
 
+type HookOutput = { hookSpecificOutput?: Record<string, unknown> };
+
+async function runHooks(options: Options, event: HookEvent, input: Record<string, unknown>, id: string): Promise<HookOutput[]> {
+  const outputs: HookOutput[] = [];
+  const hookInput = { session_id: "session-fake", transcript_path: "", cwd: options.cwd ?? "", hook_event_name: event, tool_use_id: id, ...input } as unknown as HookInput;
+  for (const matcher of options.hooks?.[event] ?? []) {
+    if (matcher.matcher !== undefined && !new RegExp(matcher.matcher).test(String(input["tool_name"]))) continue;
+    for (const hook of matcher.hooks) outputs.push(await hook(hookInput, id, { signal: new AbortController().signal }) as HookOutput);
+  }
+  return outputs;
+}
+
+const PICTURES: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
+async function runNative(name: string, input: Record<string, unknown>, options: Options): Promise<{ response: unknown } | { error: string }> {
+  const cwd = options.cwd ?? process.cwd();
+  if (name === "Bash") {
+    const child = Bun.spawn(["bash", "-c", String(input["command"])], { cwd, env: options.env ?? {}, stdout: "pipe", stderr: "pipe" });
+    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    const out = stdout.replace(/\n$/, "");
+    const err = stderr.replace(/\n$/, "");
+    if (code !== 0) return { error: [`Exit code ${String(code)}`, out, err].filter((part) => part !== "").join("\n") };
+    return { response: { stdout: out, stderr: err, interrupted: false } };
+  }
+  const path = resolve(cwd, String(input["file_path"]));
+  try {
+    const mime = PICTURES[path.split(".").at(-1)?.toLowerCase() ?? ""];
+    if (mime !== undefined) return { response: { type: "image", file: { base64: (await readFile(path)).toString("base64"), type: mime, originalSize: 0 } } };
+    const content = await readFile(path, "utf8");
+    return { response: { type: "text", file: { filePath: path, content, numLines: content.split("\n").length, startLine: 1, totalLines: content.split("\n").length } } };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function callNative(name: string, id: string, input: Record<string, unknown>, options: Options, outcomes: FakeToolOutcome[]): Promise<unknown> {
+  const before = (await runHooks(options, "PreToolUse", { tool_name: name, tool_input: input }, id)).map((output) => output.hookSpecificOutput ?? {});
+  const denied = before.find((output) => output["permissionDecision"] === "deny");
+  if (denied !== undefined) {
+    const reason = String(denied["permissionDecisionReason"]);
+    outcomes.push({ name, allowed: false, denial: reason });
+    return { type: "tool_result", tool_use_id: id, content: reason, is_error: true };
+  }
+  const ran = (before.find((output) => output["updatedInput"] !== undefined)?.["updatedInput"] ?? input) as Record<string, unknown>;
+  if (!before.some((output) => output["permissionDecision"] === "allow")) {
+    const verdict = await options.canUseTool?.(name, input, { signal: new AbortController().signal, toolUseID: id, requestId: `req_${id}` });
+    if (verdict?.behavior === "deny") {
+      outcomes.push({ name, allowed: false, denial: verdict.message });
+      return { type: "tool_result", tool_use_id: id, content: verdict.message, is_error: true };
+    }
+  }
+  const result = await runNative(name, ran, options);
+  const after = "error" in result
+    ? await runHooks(options, "PostToolUseFailure", { tool_name: name, tool_input: input, error: result.error, is_interrupt: false }, id)
+    : await runHooks(options, "PostToolUse", { tool_name: name, tool_input: input, tool_response: result.response, duration_ms: 1 }, id);
+  const context = after.flatMap((output) => typeof output.hookSpecificOutput?.["additionalContext"] === "string" ? [output.hookSpecificOutput["additionalContext"]] : []).join("\n");
+  const output = "error" in result ? result.error : result.response;
+  outcomes.push({ name, allowed: true, output, isError: "error" in result, ran, ...(context === "" ? {} : { context }) });
+  return { type: "tool_result", tool_use_id: id, content: typeof output === "string" ? output : JSON.stringify(output), ...("error" in result ? { is_error: true } : {}) };
+}
+
 async function callTools(
   asked: readonly FakeToolCall[],
   index: number,
   options: Options,
-  client: Client,
+  client: Client | undefined,
   together: boolean,
   outcomes: FakeToolOutcome[],
 ): Promise<CallsMade> {
@@ -341,6 +416,9 @@ async function callTools(
   const one = async (call: FakeToolCall, n: number): Promise<unknown> => {
     const id = call.id ?? `toolu_${String(index)}_${String(n)}`;
     const input = call.input ?? {};
+    const native = nativeName(call.name, options);
+    if (native !== undefined) return await callNative(native, call.invokedAs ?? id, call.invokedWith ?? input, options, outcomes);
+    if (client === undefined) throw new Error(`the fake agent has no shore server for ${call.name}`);
     const verdict = await options.canUseTool?.(wireName(call.name), input, {
       signal: new AbortController().signal,
       toolUseID: id,
@@ -386,15 +464,15 @@ export function fakeAgent(scripts: FakeScript | readonly FakeScript[]): FakeAgen
 
     for (const [index, round] of script.rounds.entries()) {
       await live(Promise.resolve(round.before?.(options)));
-      const own = [...roundFrames(round, index, sessionId), ...(round.frames ?? [])];
+      const own = [...roundFrames(round, index, sessionId, options), ...(round.frames ?? [])];
       const asked = round.toolCalls ?? [];
       const early = round.callsBeforeStop === true ? own.length - 2 - (round.frames ?? []).length : own.length;
       for (const value of own.slice(0, early)) {
         yield frame(value);
         await Promise.resolve();
       }
-      if (asked.length > 0) client ??= await shoreClient(options);
-      const calling = asked.length === 0 || client === undefined
+      if (asked.some((call) => nativeName(call.name, options) === undefined)) client ??= await shoreClient(options);
+      const calling = asked.length === 0 || (client === undefined && asked.every((call) => nativeName(call.name, options) === undefined))
         ? undefined
         : callTools(asked, index, options, client, round.callsTogether === true, toolOutcomes);
       calling?.catch(() => {});

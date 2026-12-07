@@ -45,8 +45,8 @@ Setup:
 Inspection:
   status          Show what the character and the daemon are doing
   usage           Show token usage and costs
-  trace           Show model calls, wakes, subagent runs and errors
-  debug           Run a tool or ask a subagent by hand, or ping the cache
+  trace           Show model calls, wakes and errors
+  debug           Run a tool by hand, or ping the cache
 
 Control:
   stop            Stop all model calls, wakes and trigger checks until \`shore resume\`

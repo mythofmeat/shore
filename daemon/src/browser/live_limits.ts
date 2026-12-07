@@ -29,6 +29,6 @@ export function inspectionPreview(value: unknown): unknown {
   const text = JSON.stringify(value);
   if (text === undefined || text.length <= MAX_ACTIVITY_CHARS) return value;
   const fields = typeof value === "object" ? value as Record<string, unknown> : {};
-  const scope = Object.fromEntries(["type", "rid", "subagent", "task_id"].flatMap((key) => typeof fields[key] === "string" ? [[key, fields[key].slice(0, 256)]] : []));
+  const scope = Object.fromEntries(["type", "rid"].flatMap((key) => typeof fields[key] === "string" ? [[key, fields[key].slice(0, 256)]] : []));
   return { ...scope, previewLimited: true, preview: recentText(text, MAX_ACTIVITY_CHARS) };
 }

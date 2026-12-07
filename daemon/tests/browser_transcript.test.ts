@@ -226,19 +226,18 @@ describe("a reply still arriving", () => {
       .toEqual([toolUse("t_5")]);
   });
 
-  test("only the main reply's streams show, and a finished one only until its message is saved", () => {
-    const live = { subagent: null, final: false, msgId: null, rid: "r_1" };
-    const done = { subagent: null, final: true, msgId: "m_3", rid: "r_2" };
-    const helper = { subagent: "memory", final: false, msgId: null, rid: "r_3" };
-    const orphan = { subagent: null, final: true, msgId: "m_4", rid: null };
-    expect(visibleStreams([live, done, helper, orphan], [], new Set(["r_2"]))).toEqual([live, done]);
+  test("a reply's stream shows while it runs, and a finished one only while it is awaited and until its message is saved", () => {
+    const live = { final: false, msgId: null, rid: "r_1" };
+    const done = { final: true, msgId: "m_3", rid: "r_2" };
+    const orphan = { final: true, msgId: "m_4", rid: null };
+    expect(visibleStreams([live, done, orphan], [], new Set(["r_2"]))).toEqual([live, done]);
     expect(visibleStreams([{ ...live, after: "m_3" }, done], [message("m_3", "assistant", [text("saved")])], new Set(["r_2"]))).toEqual([{ ...live, after: "m_3" }]);
     expect(visibleStreams([done], [], new Set()), "no longer awaited").toEqual([]);
   });
 
   test("a reply's row goes as soon as its finished reply is saved, before its stream ends", () => {
     const asked = message("m_1", "user", [text("hi")]);
-    const live = { subagent: null, final: false, msgId: null, rid: "r_1", after: "m_1" };
+    const live = { final: false, msgId: null, rid: "r_1", after: "m_1" };
     const answered = [asked, message("m_2", "assistant", [thinking("hm"), text("hello")])];
     expect(replySaved(live, answered)).toBe(true);
     expect(visibleStreams([live], answered, new Set(["r_1"]))).toEqual([]);
@@ -250,7 +249,7 @@ describe("a reply still arriving", () => {
 
   test("a saved tool round, or the reply that was newest when the stream started, keeps the stream's row", () => {
     const asked = message("m_1", "user", [text("hi")]);
-    const live = { subagent: null, final: false, msgId: null, rid: "r_1", after: "m_1" };
+    const live = { final: false, msgId: null, rid: "r_1", after: "m_1" };
     expect(replySaved(live, [asked, message("m_2", "assistant", [thinking("hm"), text("let me look"), toolUse("t_1")])]), "waiting on its tool").toBe(false);
     expect(replySaved(live, [asked, message("m_2", "assistant", [text("let me look"), toolUse("t_1"), toolResult("t_1", "ok")])]), "waiting on the next round").toBe(false);
     const earlier = [asked, message("m_2", "assistant", [text("the reply being redone")])];

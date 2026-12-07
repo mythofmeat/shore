@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
+import { chatLogsPath } from "../src/config/dirs.ts";
 import { join } from "node:path";
 
 import { CharacterRegistry } from "../src/characters.ts";
@@ -29,7 +30,7 @@ import { databasePath, withStorage } from "../src/storage/store.ts";
 import { moveThreadFilesToPins } from "../src/storage/thread_pins_migration.ts";
 import { readDocument } from "../src/storage/documents.ts";
 import { CharacterWorkspace, characterWorkspace } from "../src/tools/character_workspace.ts";
-import { dispatchTool } from "../src/tools/dispatch.ts";
+import { selfCommand } from "./support/self.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { required } from "../src/util/required.ts";
@@ -99,6 +100,12 @@ describe("a command pin", () => {
     await createThread(dirs.data, "frank", "story", NOW, { pins: ["notes/plan.md", "!cat notes/plan.md | tr a-z A-Z; echo done >&2"] });
 
     expect(await system()).toContain(`${HEADER}\n\n## notes/plan.md\n\nChapter three next.\n\n## $ cat notes/plan.md | tr a-z A-Z; echo done >&2\n\nCHAPTER THREE NEXT.\ndone`);
+  });
+
+  test("can read the character's chat logs", async () => {
+    const { config, dirs, system } = await setup();
+    await createThread(dirs.data, "frank", "story", NOW, { pins: ["!echo \"$SHORE_CHAT_LOGS\""] });
+    expect(await system()).toContain(`## $ echo "$SHORE_CHAT_LOGS"\n\n${chatLogsPath(config.dirs.cache, "frank")}`);
   });
 
   test("keeps what it printed until the thread's prompt is refreshed, and then runs again", async () => {
@@ -337,7 +344,7 @@ describe("setting pins", () => {
     const { config, dirs } = await setup({ files: { "notes.md": "Notes." }, tools: ["threads"] });
     const registry = await CharacterRegistry.create(config.dirs.config, config.dirs.data, config);
     const edit = async (input: Record<string, unknown>): Promise<unknown> =>
-      await dispatchTool("threads", { action: "edit", name: "story", ...input }, await buildToolContext(config, dirs.data, "frank", {
+      await selfCommand("thread", { action: "edit", name: "story", ...input }, await buildToolContext(config, dirs.data, "frank", {
         editThread: (character, request) => editCharacterThread({ registry }, character, request),
       }));
     await registry.createThread("frank", "story", { pins: ["!date"] });

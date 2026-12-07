@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { resultCharsFor, subagentEnabled, timeoutFor, toolGrants } from "../src/config/app.ts";
+import { resultCharsFor, timeoutFor, toolGrants } from "../src/config/app.ts";
 import { loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
 import { resolvedReasoningReplay } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
@@ -95,19 +95,14 @@ test("[marks] and [matrix] are read from the file, and a section with nothing un
   ]);
 });
 
-test("a model named in [chat], [triggers] or [subagents] that can't be found is warned about under that section's key", async () => {
+test("a model named in [chat] or [triggers] that can't be found is warned about under that section's key", async () => {
   const root = await mkdtemp(testTmp("shore-config-sections-"));
-  await writeFile(join(root, "config.toml"), [
-    '[chat]\nmodel = "nope"\n[triggers]\nmodel = "nope-a"',
-    '[subagents]\nmodel = "ghost:nope-d"\n[subagents.scout]\ndescription = "looks"\nprompt = "look"\nmodel = "nope-e"\n',
-  ].join("\n"));
+  await writeFile(join(root, "config.toml"), '[chat]\nmodel = "nope"\n[triggers]\nmodel = "ghost:nope-a"\n');
   const warned: (readonly (readonly [string, string])[])[] = [];
   loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: (_message, fields) => { warned.push(fields); } });
   expect(warned).toEqual([
     [["field", "chat.model"], ["name", "nope"]],
-    [["field", "triggers.model"], ["name", "nope-a"]],
-    [["field", "subagents.model"], ["name", "ghost:nope-d"], ["provider", "ghost"]],
-    [["field", "subagents.scout.model"], ["name", "nope-e"]],
+    [["field", "triggers.model"], ["name", "ghost:nope-a"], ["provider", "ghost"]],
   ]);
 });
 
@@ -210,32 +205,33 @@ test("[tools] holds the tools that are on, the limits for all of them, and a tab
   expect(await outcomeOf(load('[tools.config.bash]\ntimeout = "1m"\n'))).toThrow("unknown field `tools.config.bash`");
 });
 
-test("[subagents] holds the model they share, the ones that are on, and a table defining each", async () => {
-  const { load } = await sections();
-  const providers = '[providers.anthropic]\napi_key_env = "K"\n';
-  const { app } = await load([
+test("a config from before sub-agents and their texts were removed still loads, and the daemon names each thing it no longer reads", async () => {
+  const { root, load } = await sections();
+  const noted: (readonly [string, readonly (readonly [string, string])[]])[] = [];
+  const read = (): ReturnType<typeof loadConfig> => loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root, K: "k" }, onWarn: (message, fields) => { noted.push([message, fields]); } });
+  await writeFile(join(root, "config.toml"), [
     "[subagents]", 'model = "anthropic:claude-x"', 'enabled = ["scout"]',
-    "[subagents.scout]", 'description = "looks"', 'prompt = "look"', 'tools = ["read"]', "max_tool_rounds = 4", 'timeout = "2m"',
-    "[subagents.idle]", 'description = "rests"', 'prompt = "rest"', 'model = "anthropic:claude-y"',
-    providers,
+    "[subagents.scout]", 'description = "looks"', 'prompt = "look"', 'tools = ["read"]', "max_iterations = 3",
+    "[texts]", 'subagent_system = "who.md"', "subagent_images = false", "wake_running = false",
+    "[tools]", 'enabled = ["read"]', "",
   ].join("\n"));
-  expect([app.subagents.model, app.subagents.enabled, [...app.subagents.agents.keys()]]).toEqual(["anthropic:claude-x", ["scout"], ["idle", "scout"]]);
-  const scout = app.subagents.agents.get("scout");
-  expect([scout?.description, scout?.prompt, scout?.tools, scout?.model, scout?.max_tool_rounds, scout?.timeout?.asMillis()]).toEqual(["looks", "look", ["read"], undefined, 4, 120_000]);
-  expect(app.subagents.agents.get("idle")?.model).toBe("anthropic:claude-y");
-  expect([subagentEnabled(app.subagents, "scout"), subagentEnabled(app.subagents, "idle")]).toEqual([true, false]);
-  expect(toolLimitsFrom(app.tools, app.subagents.agents).config).toEqual({ ask_idle: { timeout_ms: 3_600_000 }, ask_scout: { timeout_ms: 120_000 } });
+  const { app } = read();
+  const gone = "the config sets something Shore no longer reads; delete it";
+  expect(noted).toEqual([[gone, [["key", "subagents"]]], [gone, [["key", "texts.subagent_system"]]], [gone, [["key", "texts.subagent_images"]]]]);
+  expect(["subagents" in app, app.texts, app.tools.enabled]).toEqual([false, { wake_running: false }, ["read"]]);
 
-  const bare = (await load("[subagents]\n")).app.subagents;
-  expect([bare.model, bare.enabled, [...bare.agents]]).toEqual([undefined, [], []]);
-
-  const scoutOn = '[subagents]\nenabled = ["scout"]\n[subagents.scout]\ndescription = "looks"\nprompt = "look"\n';
-  expect(await outcomeOf(load(scoutOn))).toThrow("subagents.scout is enabled but resolves to no model; set subagents.scout.model, subagents.model, or chat.model");
-  expect(await outcomeOf(load(`${scoutOn}model = "ghost:nope"\n`))).toThrow('subagents.scout resolves to model "ghost:nope"');
-  expect((await load(`${scoutOn}[chat]\nmodel = "anthropic:claude-x"\n${providers}`)).app.subagents.enabled).toEqual(["scout"]);
-  expect(await outcomeOf(load('[subagents.scout]\ndescription = "looks"\n'))).toThrow("missing field `prompt`");
-  expect(await outcomeOf(load('[subagents.scout]\ndescription = "looks"\nprompt = "look"\nmax_iterations = 3\n'))).toThrow("unknown field `subagents.scout.max_iterations`");
+  noted.length = 0;
+  expect((await load('[tools]\nenabled = ["bash"]\n')).app.tools.enabled).toEqual(["bash"]);
+  read();
+  expect(noted, "a config with nothing left over is not warned about").toEqual([]);
+  expect(await outcomeOf(load('[texts]\nsubagent_sistem = "who.md"\n'))).toThrow("unknown field `texts.subagent_sistem`");
+  expect(await outcomeOf(load('[subagent]\nmodel = "anthropic:claude-x"\n'))).toThrow("unknown field `subagent`, expected one of ");
   expect(await outcomeOf(load('[defaults]\nsubagent_model = "anthropic:claude-x"\n'))).toThrow("unknown field `defaults`, expected one of ");
+
+  await mkdir(join(root, "characters", "ada"), { recursive: true });
+  await writeFile(join(root, "characters", "ada", "config.toml"), '[subagents]\nenabled = ["scout"]\n[texts]\ntool_ask_query = "ask.md"\n[tools]\nenabled = ["bash"]\n');
+  const global = await load("");
+  expect(loadCharacterConfig(global, "ada")?.app.tools.enabled).toEqual(["bash"]);
 });
 
 test("[mcp.<name>] is read under the names in the file, and a server starts in its working_dir", async () => {
@@ -286,28 +282,24 @@ test("a config that still has an [image] or [image_generation] section is refuse
   expect(await outcomeOf(load('[image_generation."openai:gpt-image"]\nsize = "1024x1024"\n'))).toThrow("unknown field `image_generation`, expected one of ");
 });
 
-test("the tools a reply runs are given a way to ask a sub-agent only when one is defined, and whatever else the caller offers", async () => {
+test("the tools a reply runs are given whatever the caller offers, and nothing it doesn't", async () => {
   const { root, load } = await sections();
-  const context = async (toml: string) => {
-    const loaded = await load(toml);
-    return await buildToolContext({ ...loaded, dirs: { ...loaded.dirs, data: join(root, "data"), cache: join(root, "cache") } }, join(root, "data"), "ada", { runSubagent: () => async () => "asked" });
-  };
-  const plain = await context("");
-  expect(plain.runSubagent).toBeUndefined();
+  const bare = await load("");
+  const plain = await buildToolContext({ ...bare, dirs: { ...bare.dirs, data: join(root, "data"), cache: join(root, "cache") } }, join(root, "data"), "ada", {});
 
-  const withAgent = await context('[subagents.scout]\ndescription = "looks"\nprompt = "look"\n');
-  expect(await withAgent.runSubagent?.("scout", "find it")).toBe("asked");
-
-  const offered = ["dryRun", "modelHistoryQuery", "deferEdit", "sendMessage"] as const;
+  const offered = ["dryRun", "historyUpToDate", "deferEdit", "sendMessage"] as const;
   expect(offered.filter((key) => key in plain)).toEqual([]);
-  const history: NonNullable<ToolContext["modelHistoryQuery"]> = async () => { throw new Error("no call expected"); };
+  const asked: string[] = [];
+  const upToDate = async (character: string): Promise<void> => { asked.push(character); };
   const defer = async (): Promise<void> => {};
   const send: NonNullable<ToolContext["sendMessage"]> = async () => "queued";
   const loaded = await load("");
   const given = await buildToolContext({ ...loaded, dirs: { ...loaded.dirs, data: join(root, "data"), cache: join(root, "cache") } }, join(root, "data"), "ada", {
-    dryRun: true, modelHistoryQuery: history, deferEdit: defer, sendMessage: send,
+    dryRun: true, historyUpToDate: upToDate, deferEdit: defer, sendMessage: send,
   });
-  expect(offered.map((key) => given[key])).toEqual([true, history, defer, send]);
+  expect([given.dryRun, given.deferEdit, given.sendMessage]).toEqual([true, defer, send]);
+  await given.historyUpToDate?.();
+  expect(asked).toEqual(["ada"]);
 });
 
 test("the Matrix bridge signs in to [matrix]'s homeserver_url as its user_id", async () => {
@@ -577,7 +569,7 @@ test("a value of the wrong type is refused naming its key as written, in a named
     ['[tools]\nmax_result_chars = -1\n', `${file}: tools.max_result_chars: invalid value: integer \`-1\`, expected an integer from 0`],
     ['[mcp.search]\ncommand = "srch"\n[mcp.search.env]\nTOKEN = 5\n', `${file}: mcp.search.env.TOKEN: invalid type: integer \`5\`, expected string`],
     ['[chat."anthropic:claude-x"]\ntemperature = "hot"\n', `${file}: chat."anthropic:claude-x".temperature: invalid type: string "hot", expected number`],
-    ['[subagents.scout]\ndescription = "looks"\n', "subagents.scout: missing field `prompt`"],
+    ['[mcp.search]\ncommand = 5\n', `${file}: mcp.search.command: invalid type: integer \`5\`, expected string`],
   ] as const) {
     expect(await outcomeOf(load(toml))).toThrow(refusal);
   }

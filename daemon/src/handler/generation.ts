@@ -78,7 +78,6 @@ import {
   type TurnEngine,
 } from "./turn.ts";
 import type { ServerMessage } from "../protocol/server.ts";
-import { MAX_HISTORY_MESSAGES } from "../tools/subagent.ts";
 import type { McpRegistry } from "../tools/mcp_registry.ts";
 import { schemasFrom } from "../tools/validate.ts";
 import { pruneTurns, redoTurns, replyVersions, undoTurns, WorkspaceRecorder, workspaceTurnsFor } from "../tools/workspace_turns.ts";
@@ -151,7 +150,7 @@ export interface GenerationDeps {
   newlyCrossedUsageBudgetWarnings: PersistContext["newlyCrossedUsageBudgetWarnings"];
   newlyCrossedPlanLimitWarnings: PersistContext["newlyCrossedPlanLimitWarnings"];
   ledgerPath?: string;
-  tools?: (charName: string, turn: SubagentTurn) => ToolContextDeps;
+  tools?: (charName: string, turn: ToolTurn) => ToolContextDeps;
   now?: () => string;
   newMessageId?: () => string;
   monotonicMs?: () => number;
@@ -368,8 +367,6 @@ async function runGenerationCore(
 
     await engine.saveNotes(withAttemptNoted(built.sent, plan.note));
 
-    const subagentHistory: Message[] = [...engine.messages()].slice(-MAX_HISTORY_MESSAGES);
-
     let intermediatePersisted = false;
     const persistIntermediate = async (message: Message): Promise<void> => {
       const persisted = message.role === "assistant"
@@ -395,7 +392,6 @@ async function runGenerationCore(
       resolved,
       request,
       regen: regen && { replaces },
-      conversation: subagentHistory,
       send: (message) => void params.send(message),
       ...(params.rid === null ? {} : { rid: params.rid }),
       signal: params.signal,
@@ -557,9 +553,8 @@ async function threadArrival(
   };
 }
 
-export interface SubagentTurn {
+export interface ToolTurn {
   thread?: string;
-  conversation: readonly Message[];
   send: (message: ServerMessage) => void;
   rid?: string;
   now: () => string;
@@ -573,7 +568,6 @@ interface StreamTurnParams {
   resolved: ResolvedModel;
   request: SidecarRequest;
   regen: RegenStart;
-  conversation: Message[];
   send: (message: ServerMessage) => void;
   rid?: string;
   signal: AbortSignal;
@@ -596,7 +590,6 @@ async function streamTurn(
         charName,
         { ...deps.tools?.(charName, {
           ...(request.context?.thread === undefined ? {} : { thread: request.context.thread }),
-          conversation: params.conversation,
           send: params.send,
           ...(params.rid === undefined ? {} : { rid: params.rid }),
           now: params.now,
@@ -724,7 +717,7 @@ function callContext(
 }
 
 function toolLimits(config: LoadedConfig): ToolLimitsView {
-  return toolLimitsFrom(config.app.tools, config.app.subagents.agents);
+  return toolLimitsFrom(config.app.tools);
 }
 
 function resolvedReasoningEffort(opts: ProviderOptions | undefined): string | undefined {

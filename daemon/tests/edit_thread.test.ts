@@ -18,10 +18,10 @@ import { buildToolContext } from "../src/handler/tool_context.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
-import { dispatchTool } from "../src/tools/dispatch.ts";
 import { editThreadRequest, handleEditThread } from "../src/tools/edit_thread.ts";
-import { handleListThreads } from "../src/tools/list_threads.ts";
+import { chatLogRows } from "./support/chat_logs.ts";
 import { handleStartThread, startThreadRequest } from "../src/tools/start_thread.ts";
+import { selfCommand } from "./support/self.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
@@ -68,7 +68,7 @@ async function setup(files: Record<string, string>, texts: Record<string, string
   const registry = await CharacterRegistry.create(dirs.config, dirs.data, config);
   const events: ServerMessage[] = [];
   const edit = async (input: Record<string, unknown>): Promise<unknown> =>
-    await dispatchTool("threads", { action: "edit", ...input }, await buildToolContext(config, dirs.data, "frank", {
+    await selfCommand("thread", { action: "edit", ...input }, await buildToolContext(config, dirs.data, "frank", {
       editThread: (character, request) => editCharacterThread({ registry, emitEvent: (event) => events.push(event) }, character, request),
     }));
   const stored = async (id: string): Promise<ThreadRecord | undefined> =>
@@ -156,8 +156,7 @@ describe("the character editing a thread", () => {
     expect(await outcomeOf(edit({ name: "story", purpose: "Mine now" })))
       .toThrow('Nothing changed: Sam locked the thread "story", so its label, purpose and prompt files change only when Sam changes them.');
     expect((await stored("story"))?.purpose).toBe("A story.");
-    expect(await handleListThreads({ texts: new Texts(), dataDir: dirs.data, character: "frank", userName: "Sam", timeZone: "UTC", now: () => Date.parse(NOW) }))
-      .toContain('story "Lighthouse" (locked) · compaction off');
+    expect(await chatLogRows(dirs.data, "frank", "SELECT label, locked FROM threads WHERE id = 'story'")).toEqual([{ label: "Lighthouse", locked: 1 }]);
 
     await registry.setThreadPurpose("frank", "story", "Sam's call");
     expect(await stored("story")).toMatchObject({ purpose: "Sam's call", locked: true });
@@ -182,20 +181,20 @@ describe("the character editing a thread", () => {
 
 describe("what the threads tool is given", () => {
   test("an edit needs the thread's name and something to change, and pins given as a list of text", () => {
-    expect(() => editThreadRequest(new Texts(), { label: "Lighthouse" })).toThrow("name is required: the id of the thread to change");
-    expect(() => editThreadRequest(new Texts(), { name: "story" })).toThrow("give at least one of label, purpose or pins to change");
+    expect(() => editThreadRequest(new Texts(), { label: "Lighthouse" })).toThrow("the thread to change is required, by its id");
+    expect(() => editThreadRequest(new Texts(), { name: "story" })).toThrow("give at least one of --label, --purpose or --file to change, or --no-label, --no-purpose or --no-files to clear one");
     for (const pins of ["notes.md", [1]]) {
-      expect(() => editThreadRequest(new Texts(), { name: "story", pins })).toThrow("pins must be a list of workspace paths and !commands");
+      expect(() => editThreadRequest(new Texts(), { name: "story", pins })).toThrow("--file takes a workspace path or a !command");
     }
   });
 
   test("a new thread needs a name it can be stored under and a label, and pins given as a list of text", () => {
-    const named = "name must be letters, digits, dot, dash or underscore, starting with a letter or digit, at most";
+    const named = "a thread's id must be letters, digits, dot, dash or underscore, starting with a letter or digit, at most";
     expect(() => startThreadRequest(new Texts(), { label: "Lighthouse" })).toThrow(named);
     expect(() => startThreadRequest(new Texts(), { name: "../story", label: "Lighthouse" })).toThrow(named);
-    expect(() => startThreadRequest(new Texts(), { name: "story" })).toThrow("label is required");
+    expect(() => startThreadRequest(new Texts(), { name: "story" })).toThrow("--label is required");
     for (const pins of ["notes.md", [1]]) {
-      expect(() => startThreadRequest(new Texts(), { name: "story", label: "Lighthouse", pins })).toThrow("pins must be a list of workspace paths and !commands");
+      expect(() => startThreadRequest(new Texts(), { name: "story", label: "Lighthouse", pins })).toThrow("--file takes a workspace path or a !command");
     }
   });
 

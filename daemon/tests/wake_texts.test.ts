@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
+import { selfCommand } from "./support/self.ts";
+import { SELF } from "../src/cli/self.ts";
 import { join } from "node:path";
 
 import { appendWrapUpNudge, spanPhrase, triggerFiredNote, type WireMessageLike } from "../src/autonomy/wake_shape.ts";
@@ -100,16 +102,16 @@ test("a hand-off needs a thread's id and a reason, and takes a limit of a minute
   expect(ask({ thread: "ring", reason: "r", limit: "2h", overwrite: true })).toEqual({ thread: "ring", reason: "r", limitMs: 120 * MINUTE, overwrite: true, startsAt: undefined });
   expect(ask({ thread: "ring", reason: "r", overwrite: true }).overwrite).toBe(true);
   expect(ask({ thread: "ring", reason: "r", overwrite: "yes" }).overwrite).toBe(false);
-  const thread = "invalid args: thread must be a thread's id, as `threads` lists it";
+  const thread = "invalid args: a thread is named by its id, as the `threads` view in your chat logs lists it";
   expect(refusal(() => ask({ reason: "r" }))).toContain(thread);
   expect(refusal(() => ask({ thread: 5, reason: "r" }))).toContain(thread);
   expect(refusal(() => ask({ thread: "the ring", reason: "r" }))).toContain(thread);
-  const reason = "reason must be a non-empty string";
+  const reason = "a reason is required: what the wake is for";
   expect(refusal(() => ask({ thread: "ring" }))).toContain(reason);
   expect(refusal(() => ask({ thread: "ring", reason: 5 }))).toContain(reason);
   expect(refusal(() => ask({ thread: "ring", reason: " " }))).toContain(reason);
-  expect(refusal(() => ask({ thread: "ring", reason: "r", limit: "soon" }))).toContain('limit must be a length of time, like "45m" or "2h"');
-  expect(refusal(() => ask({ thread: "ring", reason: "r", limit: "59s" }))).toContain("limit can't be shorter than a minute");
+  expect(refusal(() => ask({ thread: "ring", reason: "r", limit: "soon" }))).toContain('--limit must be a length of time, like "45m" or "2h"');
+  expect(refusal(() => ask({ thread: "ring", reason: "r", limit: "59s" }))).toContain("--limit can't be shorter than a minute");
 });
 
 test("a hand-off answers with where and for how long, and refuses the thread it is called from before anything is queued", () => {
@@ -145,13 +147,13 @@ test("a hand-off's `when` is a local date with a 24-hour or 12-hour time, or a l
   expect(startsAt(undefined)).toBeUndefined();
   expect(startsAt(null)).toBeUndefined();
 
-  const unreadable = 'invalid args: when must be a local date and time, like "2026-11-19 13:00" or "2026-11-19 1:00PM", or a length of time from now, like "in 5 hours" or "90m"';
+  const unreadable = 'invalid args: --when must be a local date and time, like "2026-11-19 13:00" or "2026-11-19 1:00PM", or a length of time from now, like "in 5 hours" or "90m"';
   for (const when of ["soon", "tomorrow", "", 5, true, "in 5 weeks", "30s", "in 999999999 days", "in 99999999999999999999 days", "in five hours", "2026-10-30 0:30AM", "2026-10-30 13:00PM", "2026-10-30 24:00", "2026-02-30 10:00", "2026-10-30 9:5", "2026-10-30", "13:00"]) {
     expect(refusal(() => startsAt(when))).toBe(`InvalidArgs: ${unreadable}`);
   }
-  expect(refusal(() => startsAt("2026-10-30 12:00"))).toBe("InvalidArgs: invalid args: when must be a time still to come, and Friday 2026-10-30 · 12:00 PM is not: it is Friday 2026-10-30 · 12:00 PM now");
-  expect(refusal(() => startsAt("2026-10-30 11:59AM"))).toBe("InvalidArgs: invalid args: when must be a time still to come, and Friday 2026-10-30 · 11:59 AM is not: it is Friday 2026-10-30 · 12:00 PM now");
-  expect(refusal(() => startsAt("in 0 minutes"))).toBe("InvalidArgs: invalid args: when must be a time still to come, and Friday 2026-10-30 · 12:00 PM is not: it is Friday 2026-10-30 · 12:00 PM now");
+  expect(refusal(() => startsAt("2026-10-30 12:00"))).toBe("InvalidArgs: invalid args: --when must be a time still to come, and Friday 2026-10-30 · 12:00 PM is not: it is Friday 2026-10-30 · 12:00 PM now");
+  expect(refusal(() => startsAt("2026-10-30 11:59AM"))).toBe("InvalidArgs: invalid args: --when must be a time still to come, and Friday 2026-10-30 · 11:59 AM is not: it is Friday 2026-10-30 · 12:00 PM now");
+  expect(refusal(() => startsAt("in 0 minutes"))).toBe("InvalidArgs: invalid args: --when must be a time still to come, and Friday 2026-10-30 · 12:00 PM is not: it is Friday 2026-10-30 · 12:00 PM now");
   expect(refusal(() => startsAt("2026-10-31 09:00", "Australia/Sydney"))).toBe("");
 });
 
@@ -172,15 +174,15 @@ test("a hand-off with `when` may be for the thread it is called from, and says w
     { thread: "ring", reason: "Look again.", limitMs: undefined, overwrite: false, startsAt: T0 + 21 * 60 * MINUTE },
   ]);
   expect(refusal(() => handleWakeInThread(new Texts(), { thread: "ring", reason: "r" }, "ring", { handOff: queue }, "eve", "UTC", T0))).toBe(
-    'ToolIoError: io: you are in "ring" now, so there is nothing to hand over. To be woken here later, give `when`.',
+    'ToolIoError: io: you are in "ring" now, so there is nothing to hand over. To be woken here later, give `--when`.',
   );
-  expect(refusal(() => handleWakeInThread(new Texts(), { thread: "ring", reason: "r", when: "in 0 hours" }, "ring", { handOff: queue }, "eve", "UTC", T0))).toContain("when must be a time still to come");
+  expect(refusal(() => handleWakeInThread(new Texts(), { thread: "ring", reason: "r", when: "in 0 hours" }, "ring", { handOff: queue }, "eve", "UTC", T0))).toContain("--when must be a time still to come");
   expect(asked).toHaveLength(2);
 
   const waiting = { from: "main", reason: "Tell part two.", at: T0 + 20 * MINUTE, startsAt: T0 + 6 * 60 * MINUTE };
   expect(refusal(() => handleWakeInThread(new Texts(), { thread: "ring", reason: "Tell part three." }, "main", { handOff: () => ({ kind: "waiting", waiting }) }, "eve", "UTC", T0))).toBe(
     'ToolIoError: io: you already have a wake waiting in "ring", asked for from "main" at Friday 2026-10-30 · 12:20 PM to start at Friday 2026-10-30 · 6:00 PM: Tell part two.\n' +
-    "Nothing was changed. To put this one in its place, call again with `overwrite` set to true.",
+    "Nothing was changed. To put this one in its place, run it again with `--overwrite`.",
   );
   expect(handleWakeInThread(new Texts(), { thread: "ring", reason: "Tell part three.", overwrite: true }, "main", { handOff: () => ({ kind: "queued", limitMs: undefined, replaced: waiting }) }, "eve", "UTC", T0)).toBe(
     'Shore will wake you in "ring" for up to 30 minutes, once this turn is over and eve has been quiet there for 10 minutes.\n' +
@@ -188,18 +190,13 @@ test("a hand-off with `when` may be for the thread it is called from, and says w
   );
 });
 
-test("the character is told in these words that `call_off` takes back a wake it asked for that hasn't started, and that it needs no reason", () => {
-  const def = renderToolDefs(new Texts(), { enabled: ["wake_in_thread"] }, "Ada", "eve").find((each) => each.name === "wake_in_thread");
-  expect(def?.description).toContain("Without `when` it can't be the thread you are in. A thread holds one wake you asked for at a time, and `call_off` takes it back if it hasn't started.");
-  expect(def?.input_schema).toMatchObject({
-    required: ["thread"],
-    properties: {
-      reason: { type: "string", minLength: 1, description: "What the wake is for. Shown to you when it starts. Not needed with `call_off`." },
-      call_off: { type: "boolean", description: "Call off the wake you asked for in that thread, if it hasn't started, and ask for none. With it, `thread` is all that's needed, and `when` and `overwrite` can't be given." },
-    },
-  });
+test("the character is told that --call-off takes back a wake it asked for that hasn't started, and that it needs no reason", () => {
+  const wake = SELF.commands?.find((command) => command.name === "wake");
+  expect(wake?.args?.find((arg) => arg.name === "REASON")?.optional).toBe(true);
+  expect(wake?.options?.find((option) => option.long === "call-off")).toMatchObject({ help: "Call off the wake waiting in that thread instead", conflicts: ["when", "limit", "overwrite"] });
+  const bash = renderToolDefs(new Texts(), { enabled: ["bash"] }, "Ada", "eve")[0]?.description ?? "";
+  expect(bash).toContain("`--overwrite` replaces one already waiting there, and `--call-off` takes back one waiting there.");
 });
-
 test("a call-off says what it took back, needs nothing but the thread, and is refused where nothing is waiting, with `when` or `overwrite`, or where no wake can be called off", () => {
   const waiting = { from: "main", reason: "Tell part two.", at: T0 + 20 * MINUTE, startsAt: T0 + 6 * 60 * MINUTE };
   const taken: string[] = [];
@@ -218,10 +215,10 @@ test("a call-off says what it took back, needs nothing but the thread, and is re
   expect(refusal(() => handleWakeInThread(new Texts(), { thread: "garden", call_off: true }, "main", { callOff }, "eve", "UTC", T0))).toBe(
     "ToolIoError: io: you have no wake waiting in \"garden\" to call off: only a wake you asked for that hasn't started can be",
   );
-  const alone = "InvalidArgs: invalid args: `call_off` takes back the wake waiting in that thread and asks for none, so it can't be given with `when` or `overwrite`. To be woken there at another time instead, leave out `call_off` and set `overwrite` to true.";
+  const alone = "InvalidArgs: invalid args: `--call-off` takes back the wake waiting in that thread and asks for none, so it can't be given with `--when` or `--overwrite`. To be woken there at another time instead, leave out `--call-off` and give `--overwrite`.";
   expect(refusal(() => handleWakeInThread(new Texts(), { thread: "ring", call_off: true, when: "in 1 hour" }, "main", { callOff }, "eve", "UTC", T0))).toBe(alone);
   expect(refusal(() => handleWakeInThread(new Texts(), { thread: "ring", call_off: true, overwrite: true }, "main", { callOff }, "eve", "UTC", T0))).toBe(alone);
-  expect(refusal(() => handleWakeInThread(new Texts(), { thread: "the ring", call_off: true }, "main", { callOff }, "eve", "UTC", T0))).toBe("InvalidArgs: invalid args: thread must be a thread's id, as `threads` lists it");
+  expect(refusal(() => handleWakeInThread(new Texts(), { thread: "the ring", call_off: true }, "main", { callOff }, "eve", "UTC", T0))).toBe("InvalidArgs: invalid args: a thread is named by its id, as the `threads` view in your chat logs lists it");
   expect(refusal(() => handleWakeInThread(new Texts(), { thread: "ring", call_off: true }, "main", { handOff }, "eve", "UTC", T0))).toBe("ToolIoError: io: a wake can't be called off from here");
   expect(taken).toEqual(["ring", "ring", "garden"]);
 });
@@ -230,7 +227,7 @@ test("a hand-off into a thread where one is already waiting is refused with what
   const waiting = { from: "main", reason: "Tell part two.", at: T0 + 20 * MINUTE };
   expect(refusal(() => handleWakeInThread(new Texts(), { thread: "ring", reason: "Tell part three." }, "main", { handOff: () => ({ kind: "waiting", waiting }) }, "eve", "UTC"))).toBe(
     'ToolIoError: io: you already have a wake waiting in "ring", asked for from "main" at Friday 2026-10-30 · 12:20 PM: Tell part two.\n' +
-    "Nothing was changed. To put this one in its place, call again with `overwrite` set to true.",
+    "Nothing was changed. To put this one in its place, run it again with `--overwrite`.",
   );
   expect(handleWakeInThread(new Texts(), { thread: "ring", reason: "Tell part three.", overwrite: true }, "main", { handOff: () => ({ kind: "queued", limitMs: undefined, replaced: waiting }) }, "eve", "UTC")).toBe(
     'Shore will wake you in "ring" for up to 30 minutes, once this turn is over and eve has been quiet there for 10 minutes.\n' +
@@ -259,21 +256,22 @@ test("a dry run doesn't hand a wake over, start a thread or call an outside tool
     },
     triggers: async () => ({ enabled: false, problems: [], triggers: [], asked: [] }),
   };
-  const blocked = async (name: string, input: unknown): Promise<string> => {
+  const blocked = async (work: () => Promise<unknown>): Promise<string> => {
     try {
-      await dispatchTool(name, input, ctx);
+      await work();
     } catch (error) {
       return String(error);
     }
     return "";
   };
-  expect(await blocked("wake_in_thread", { thread: "ring", reason: "r" })).toContain("wake_in_thread blocked: dry-run tools cannot change files or external state");
-  expect(await blocked("threads", { action: "start", name: "ring", label: "Ring" })).toContain("threads start blocked: dry-run tools cannot change files or external state");
-  expect(await blocked("threads", { action: "edit", name: "ring", label: "Ring" })).toContain("threads edit blocked: dry-run tools cannot change files or external state");
-  expect(await blocked("mcp__weather__look", {})).toContain("mcp__weather__look blocked: dry-run tools cannot change files or external state");
+  expect(await blocked(() => selfCommand("wake", { thread: "ring", reason: "r" }, ctx))).toContain("shore self wake blocked: dry-run tools cannot change files or external state");
+  expect(await blocked(() => selfCommand("thread", { action: "start", name: "ring", label: "Ring" }, ctx))).toContain("shore self thread start blocked: dry-run tools cannot change files or external state");
+  expect(await blocked(() => selfCommand("thread", { action: "edit", name: "ring", label: "Ring" }, ctx))).toContain("shore self thread edit blocked: dry-run tools cannot change files or external state");
+  expect(await blocked(() => dispatchTool("mcp__weather__look", {}, ctx))).toContain("mcp__weather__look blocked: dry-run tools cannot change files or external state");
+  expect(await blocked(() => dispatchTool("bash", { command: "true" }, ctx))).toContain("bash blocked: dry-run tools cannot change files or external state");
   expect(asked).toEqual([]);
-  expect(String(await dispatchTool("list_triggers", {}, ctx))).toContain("You have none there yet, so no trigger wakes you.");
-  expect(await dispatchTool("wake_in_thread", { thread: "ring", reason: "r" }, { ...ctx, dryRun: false })).toBe(
+  expect(await selfCommand("triggers", {}, ctx)).toContain("You have none there yet, so no trigger wakes you.");
+  expect(await selfCommand("wake", { thread: "ring", reason: "r" }, { ...ctx, dryRun: false })).toBe(
     'Shore will wake you in "ring" for up to 30 minutes, once this turn is over and eve has been quiet there for 10 minutes.',
   );
   expect(asked).toEqual([{ thread: "ring", reason: "r", limitMs: undefined, overwrite: false }]);

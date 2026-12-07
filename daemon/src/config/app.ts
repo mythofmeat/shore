@@ -7,7 +7,7 @@ import { DEFAULT_MAX_INLINE_IMAGE_BYTES } from "../tools/media.ts";
 import { DEFAULT_IMAGE_CACHE_BYTES } from "../storage/image_cache.ts";
 import { parseToolsUser } from "../tools/character_user.ts";
 import { normalizeWorkspacePath, pathComponents } from "../tools/workspace_path.ts";
-import { TEXTS as TEXT_LIST } from "../texts/registry.ts";
+import { RETIRED_TEXTS, TEXTS as TEXT_LIST } from "../texts/registry.ts";
 import type { TextSetting } from "../texts/texts.ts";
 import {
   API_MAX_IMAGE_EDGE,
@@ -244,7 +244,6 @@ function suggests<T>(inner: Reader<T>, source: ConfigValueSource): Reader<T> {
 
 const readChatModelName = suggests(readString, "chat_models");
 const readToolNameSeq = readSeq(suggests(readString, "tools"));
-const readSubagentNameSeq = readSeq(suggests(readString, "subagents"));
 
 function readEnum<T extends string>(variants: readonly T[]): Reader<T> {
   return typed(
@@ -483,14 +482,26 @@ const TOOLS: StructSpec<ToolsConfig> = {
   },
 };
 
-export const TOOLS_NOW_PART_OF: ReadonlyMap<string, string> = new Map([
-  ["list_threads", "threads"],
-  ["start_thread", "threads"],
-  ["start_sealed_thread", "threads"],
-  ["edit_thread", "threads"],
-  ["search_chat_logs", "chat_logs"],
-  ["read_chat_logs", "chat_logs"],
-  ["send_push", "send_message"],
+const CHAT_LOGS = "the SQLite database at `$SHORE_CHAT_LOGS`";
+
+export const TOOLS_NOW_IN_THE_SHELL: ReadonlyMap<string, string> = new Map([
+  ["edit", "`bash`"],
+  ["apply_patch", "`bash`"],
+  ["chat_logs", CHAT_LOGS],
+  ["search_chat_logs", CHAT_LOGS],
+  ["read_chat_logs", CHAT_LOGS],
+  ["model_history", CHAT_LOGS],
+  ["activity_heatmap", CHAT_LOGS],
+  ["list_threads", CHAT_LOGS],
+  ["threads", `\`shore self thread\` and ${CHAT_LOGS}`],
+  ["start_thread", "`shore self thread start`"],
+  ["start_sealed_thread", "`shore self thread start`"],
+  ["edit_thread", "`shore self thread edit`"],
+  ["send_message", "`shore self send`"],
+  ["send_push", "`shore self send --push`"],
+  ["wake_in_thread", "`shore self wake`"],
+  ["list_triggers", "`shore self triggers`"],
+  ["guide", "`shore self guide`"],
 ]);
 
 export function toolPatternMatches(pattern: string, name: string): boolean {
@@ -507,12 +518,8 @@ export function toolEnabled(tools: ToolsConfig, name: string): boolean {
   return toolGrants(tools).some((p) => toolPatternMatches(p, name));
 }
 
-export function subagentEnabled(subagents: Pick<SubagentsConfig, "enabled">, name: string): boolean {
-  return subagents.enabled.includes(name);
-}
-
-export function anyToolEnabled(app: Pick<AppConfig, "tools" | "subagents">): boolean {
-  return app.tools.enabled.length > 0 || app.tools.mcp.length > 0 || app.subagents.enabled.length > 0;
+export function anyToolEnabled(app: Pick<AppConfig, "tools">): boolean {
+  return app.tools.enabled.length > 0 || app.tools.mcp.length > 0;
 }
 
 export function resultCharsFor(tools: ToolsConfig, name: string): number {
@@ -1018,58 +1025,6 @@ const USAGE: StructSpec<UsageConfig> = {
   fields: { timezone: readString },
 };
 
-export interface SubagentConfig {
-  description: string;
-  prompt: string;
-  tools: string[];
-  model: string | undefined;
-  max_tool_rounds: number | undefined;
-  timeout: ConfigDuration | undefined;
-}
-
-const SUBAGENT: StructSpec<SubagentConfig> = {
-  name: "SubagentConfig",
-  required: ["description", "prompt"],
-  make: () => ({
-    description: "",
-    prompt: "",
-    tools: [],
-    model: undefined,
-    max_tool_rounds: undefined,
-    timeout: undefined,
-  }),
-  fields: {
-    description: readString,
-    prompt: readString,
-    tools: readToolNameSeq,
-    model: optional(readChatModelName),
-    max_tool_rounds: optional(readU32),
-    timeout: optional(readDuration),
-  },
-};
-
-export interface SubagentsConfig {
-  model: string | undefined;
-  enabled: string[];
-  agents: Map<string, SubagentConfig>;
-}
-
-export const defaultSubagentsConfig = (): SubagentsConfig => ({
-  model: undefined,
-  enabled: [],
-  agents: new Map(),
-});
-
-const SUBAGENTS: StructSpec<SubagentsConfig> = {
-  name: "SubagentsConfig",
-  make: defaultSubagentsConfig,
-  others: { into: "agents", read: struct(SUBAGENT) },
-  fields: {
-    model: optional(readChatModelName),
-    enabled: readSubagentNameSeq,
-  },
-};
-
 export interface McpServerConfig {
   command: string | undefined;
   args: string[];
@@ -1177,9 +1132,22 @@ const readNeededText: Reader<TextSetting> = typed(
 
 const TEXTS: StructSpec<Record<string, TextSetting | undefined>> = {
   name: "Texts",
+  alsoAccepted: RETIRED_TEXTS,
   make: () => ({}),
   fields: Object.fromEntries(TEXT_LIST.map((spec) => [spec.name, spec.required ? readNeededText : readTextOrOff])),
 };
+
+const SECTIONS_NO_LONGER_READ: readonly string[] = ["subagents"];
+const NO_LONGER_READ: ReadonlySet<string> = new Set([...SECTIONS_NO_LONGER_READ, ...RETIRED_TEXTS.map((name) => `texts.${name}`)]);
+
+export function noLongerRead(path: readonly (string | number)[]): boolean {
+  return NO_LONGER_READ.has(path.join("."));
+}
+
+export function keysNoLongerRead(table: Table): string[] {
+  const texts = isTable(table.texts) ? Object.keys(table.texts).map((name) => `texts.${name}`) : [];
+  return [...Object.keys(table), ...texts].filter((key) => NO_LONGER_READ.has(key));
+}
 
 export interface AppConfig {
   daemon: DaemonConfig;
@@ -1191,7 +1159,6 @@ export interface AppConfig {
   marks: MarksConfig;
   compaction: CompactionConfig;
   tools: ToolsConfig;
-  subagents: SubagentsConfig;
   budgets: UsageBudgetConfig[];
   plan_limits: PlanLimitsConfig;
   notifications: NotificationsConfig;
@@ -1210,7 +1177,6 @@ export const defaultAppConfig = (): AppConfig => ({
   marks: defaultMarksConfig(),
   compaction: defaultCompactionConfig(),
   tools: defaultToolsConfig(),
-  subagents: defaultSubagentsConfig(),
   budgets: [],
   plan_limits: defaultPlanLimitsConfig(),
   notifications: defaultNotificationsConfig(),
@@ -1221,7 +1187,7 @@ export const defaultAppConfig = (): AppConfig => ({
 
 const APP: StructSpec<AppConfig> = {
   name: "AppConfig",
-  alsoAccepted: ["providers"],
+  alsoAccepted: ["providers", ...SECTIONS_NO_LONGER_READ],
   make: defaultAppConfig,
   fields: {
     daemon: struct(DAEMON),
@@ -1233,7 +1199,6 @@ const APP: StructSpec<AppConfig> = {
     marks: struct(MARKS),
     compaction: struct(COMPACTION),
     tools: struct(TOOLS),
-    subagents: struct(SUBAGENTS),
     budgets: readSeq(struct(BUDGET)),
     plan_limits: struct(PLAN_LIMITS),
     notifications: struct(NOTIFICATIONS),
@@ -1245,14 +1210,6 @@ const APP: StructSpec<AppConfig> = {
 
 export function parseAppConfig(table: TomlValue): ParseResult<AppConfig> {
   return readStruct(APP, table);
-}
-
-export function validateAppConfigLayer(table: Table): ParseResult<AppConfig> {
-  const complete = structuredClone(table);
-  if (isTable(complete.subagents)) for (const value of Object.values(complete.subagents)) {
-    if (isTable(value)) { value.description ??= ""; value.prompt ??= ""; }
-  }
-  return parseAppConfig(complete);
 }
 
 export function appConfigShape(): TableShape {

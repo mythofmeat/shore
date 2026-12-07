@@ -10,7 +10,6 @@ import { segments } from "./segments.ts";
 import { status, errorLog, wakeLog, wakeNow, setDormant, setActive } from "./status.ts";
 import { statusContext } from "./status_context.ts";
 import { callLog, transcript } from "./call_log.ts";
-import { subagentTrace } from "./subagent_trace.ts";
 import { keepalivePingNowCommand } from "./keepalive.ts";
 import { sessionActivateCommand } from "./activate.ts";
 import type { OperationPrerequisite } from "../protocol/operations.ts";
@@ -136,7 +135,6 @@ const modelPresentation = { category: "Models", scope: "optional_character", pre
 const modelTargetFields = {
   name: { label: "Model", choices: "models", hint: "Omit for the active model; do not combine with role selectors" },
   background_task: { label: "Wakes", hint: "all or wake; both mean the model wakes run on" },
-  subagent: { label: "Subagent", choices: "subagents", hint: "A configured name, or all for the shared subagent model" },
 } as const;
 const modelHiddenField = { label: "Include hidden models", hint: "Allow a model excluded by discovery filters" } as const;
 const modelSettingField = { label: "Setting key", choices: "model_settings" } as const;
@@ -190,7 +188,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     last: { label: "Period", hint: "today, week, month, all, or a count such as 4h, 7d, 2w, 1M; omit for the current budget window or today" },
     character: { label: "Character filter", choices: "characters", hint: "Omit for all characters, including when a conversation is selected" },
     provider: { label: "Provider filter", choices: "providers" }, api_key: { label: "API key name", hint: "Configured name, not a credential; unknown matches older records" },
-    model: { label: "Model filter", hint: "Ledger model ID" }, call_type: { label: "Call type", hint: "For example message, tool_loop, wake, or subagent" },
+    model: { label: "Model filter", hint: "Ledger model ID" }, call_type: { label: "Call type", hint: "For example message, tool_loop, or wake" },
     group_by: { label: "Group by" }, budget: { label: "Budgets only", hint: "Reports configured budget scopes independently of the report filters; takes precedence over other modes" },
     anomalies: { label: "Cache anomalies", hint: "today uses a seven-day lookback; exports and grouping take precedence" },
     export_csv: { label: "Export CSV", hint: "Full filtered ledger; takes precedence over grouping and anomalies" }, export_tsv: { label: "Export TSV", hint: "Full filtered ledger; takes precedence over CSV" },
@@ -199,14 +197,14 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent" }, args);
   }),
   run_tool: register("run_tool", { category: "Tools", scope: "character", prerequisites: ["tool_execution"], effects: ["workspace_write", "history_write", "config_write", "provider_call"], confirmation: "execute", label: "Run tool", fields: {
-    tool: { label: "Tool", choices: "tools", hint: "Built-in tool, configured ask_<subagent>, or connected MCP tool" },
+    tool: { label: "Tool", choices: "tools", hint: "Built-in tool or connected MCP tool" },
     input: { label: "Tool input", hint: "Structured arguments; the daemon validates them using the selected tool's schema" },
     pairs: { label: "Argument overrides", hint: "Text values are converted using the tool schema and override matching Tool input fields" },
-    raw: { label: "Include full output", hint: "Keep the complete result and nested tool inputs/outputs, including text omitted from the normal window" },
+    raw: { label: "Include full output", hint: "Keep the complete result, including text omitted from the normal window" },
     describe: { label: "Describe only", hint: "Read the tool definition without running it" },
   }, policies: [{ condition: { kind: "equals", field: "describe", value: true }, effects: ["read"], confirmation: "none" }] }, (context, args) => {
     const engine = engineOf(context);
-    const toolContext = { ...required(context.deps.runTool), config: context.session.config, dataDir: context.session.dataDir, conversation: engine.messages(), ...(context.session.emit === undefined ? {} : { emit: context.session.emit }), ...(context.session.signal === undefined ? {} : { signal: context.session.signal }) };
+    const toolContext = { ...required(context.deps.runTool), config: context.session.config, dataDir: context.session.dataDir, ...(context.session.emit === undefined ? {} : { emit: context.session.emit }), ...(context.session.signal === undefined ? {} : { signal: context.session.signal }) };
     return args.describe === true ? describeTool(engine.characterName, toolContext, args) : runTool(engine.characterName, toolContext, args);
   }),
   compact: register("compact", { category: "Memory", scope: "character", prerequisites: ["compaction"], effects: ["history_write", "workspace_write", "provider_call"], confirmation: "archive", label: "Compact active context", fields: {
@@ -250,8 +248,6 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   } }, (context, args) => callLog({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
   transcript: register("transcript", { ...diagnosticPresentation, label: "Read transcripts", fields: { source: { label: "Transcript source", hint: "wake" }, count: storedDiagnosticCount } },
     (context, args) => transcript({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
-  subagent_trace: register("subagent_trace", { ...diagnosticPresentation, label: "Stored subagent runs", fields: { ids: { label: "Parent tool-use IDs", hint: "Omit to list recent runs" }, count: storedDiagnosticCount } },
-    (context, args) => subagentTrace({ characterName: engineOf(context).characterName, dataDir: context.session.dataDir }, args)),
   wake_now: register("wake_now", { ...wakePresentation, label: "Start a wake now", effects: ["runtime_write", "provider_call"], fields: {} },
     (context) => wakeNow(statusContext(engineOf(context), context.session, context.deps))),
   presence: register("presence", { category: "Application", scope: "optional_character", prerequisites: [], effects: ["runtime_write"], confirmation: "none", label: "Your status", fields: {
@@ -280,7 +276,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ({ session }, args) => modelInfo(session, args)),
   switch_model: register("switch_model", { ...modelPresentation, label: "Select model", effects: ["model_selection", "config_write"], fields: { ...modelTargetFields, name: { ...modelTargetFields.name, hint: "Model to select. Chat selection sets the character's model, which every thread without its own model uses; roles write global configuration." }, include_hidden: modelHiddenField } },
     ({ session }, args) => switchModel(session, args)),
-  reset_model: register("reset_model", { ...modelPresentation, label: "Reset model selection", effects: ["model_selection", "config_write"], fields: { background_task: modelTargetFields.background_task, subagent: modelTargetFields.subagent } },
+  reset_model: register("reset_model", { ...modelPresentation, label: "Reset model selection", effects: ["model_selection", "config_write"], fields: { background_task: modelTargetFields.background_task } },
     ({ session }, args) => resetModel(session, args)),
   model_settings: register("model_settings", { ...modelPresentation, label: "Inspect model settings", fields: { ...modelTargetFields, key: modelSettingField, overview: { label: "Role overview", hint: "Show saved settings across roles" } } },
     ({ session }, args) => modelSettings(session, args)),

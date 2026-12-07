@@ -1,5 +1,7 @@
 import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
+import { chatLogRows } from "./support/chat_logs.ts";
+import { shellCall } from "./support/self.ts";
 import { join } from "node:path";
 
 import { estimateHistoryTokens } from "../src/engine/prompt.ts";
@@ -151,20 +153,21 @@ test("the open thread's context use says how far it is from its next compaction 
 });
 
 test("an archived thread is kept to read: the character can't see or reach it, its name stays taken, the user can't write, move, hold or make it home, no wake runs there, and unarchiving brings it back for every client", async () => {
-  await withCharacter(async ({ runtime, script, say, thread, command, events }) => {
+  await withCharacter(async ({ runtime, script, data, say, thread, command, events }) => {
     await runtime.registry.createThread("ada", "garden", { label: "Beans", purpose: "Watering" });
     await say("the beans are up", "garden");
     await say("hello");
     const archived = listedThread(await command("archive_thread", { name: "garden" }), "garden") as { archived?: string; label?: string; purpose?: string };
     expect([Number.isNaN(Date.parse(archived.archived ?? "")), archived.label, archived.purpose]).toEqual([false, "Beans", "Watering"]);
     const answer = async (name: string, input: Record<string, unknown>) => {
-      script.replyTool = { name, input };
+      script.replyTool = shellCall(name, input);
       await say("go on");
       return lastToolResult(await thread("main"));
     };
-    expect((await answer("threads", { action: "list" }))?.text).not.toContain("garden");
-    expect(await answer("send_message", { text: "More beans.", thread: "garden" })).toEqual({ text: 'io: you have no thread "garden" to send it in; `threads` lists the ones you have', failed: true });
-    expect(await answer("wake_in_thread", { thread: "garden", reason: "Water them." })).toEqual({ text: 'io: you have no thread "garden" to be woken in; `threads` lists the ones you have', failed: true });
+    const listed = async () => (await chatLogRows<{ id: string; label: string | null }>(data, "ada", "SELECT id, label FROM threads")).map((row) => `${row.id} ${String(row.label)}`);
+    expect(await listed()).toEqual(["main null"]);
+    expect(await answer("send_message", { text: "More beans.", thread: "garden" })).toEqual({ text: 'io: you have no thread "garden" to send it in; the `threads` view in your chat logs lists the ones you have', failed: true });
+    expect(await answer("wake_in_thread", { thread: "garden", reason: "Water them." })).toEqual({ text: 'io: you have no thread "garden" to be woken in; the `threads` view in your chat logs lists the ones you have', failed: true });
     expect(await answer("threads", { action: "edit", name: "garden", label: "Peas" })).toEqual({ text: 'io: no thread "garden" for ada', failed: true });
     expect(await answer("threads", { action: "start", name: "garden", label: "Peas" })).toEqual({ text: 'io: Not started: peggy has an archived thread named "garden", so that name is taken. Choose another.', failed: true });
 
@@ -187,25 +190,26 @@ test("an archived thread is kept to read: the character can't see or reach it, i
     expect(events.filter((event) => event.type === "threads_changed")).toEqual([{ type: "threads_changed", character: "ada", thread: "garden" }]);
     expect(await command("unarchive_thread", { name: "garden" })).toMatchObject({ type: "error", message: 'thread "garden" for ada isn\'t archived' });
     expect(await command("unarchive_thread", { name: "nowhere" })).toMatchObject({ type: "error", code: "not_found" });
-    expect((await answer("threads", { action: "list" }))?.text).toContain('garden "Beans"');
+    expect(await listed()).toEqual(["main null", "garden Beans"]);
     await say("back to the beans", "garden");
     expect((await thread("garden")).map((message) => message.content)).toEqual(["back to the beans", "reply to: back to the beans"]);
-  }, handOff("threads"));
+  }, handOff());
 });
 
 test("the character can't see a thread on hold: her list leaves it out, and a message, a hand-off, an edit or a new thread of its name is refused, until the user writes there and brings it back for every client", async () => {
-  await withCharacter(async ({ runtime, script, say, thread, command, fromReplies }) => {
+  await withCharacter(async ({ runtime, script, data, say, thread, command, fromReplies }) => {
     await runtime.registry.createThread("ada", "garden", { label: "Beans" });
     await say("hello");
     await command("thread_hold", { name: "garden", on_hold: true });
     const answer = async (name: string, input: Record<string, unknown>) => {
-      script.replyTool = { name, input };
+      script.replyTool = shellCall(name, input);
       await say("go on");
       return lastToolResult(await thread("main"));
     };
-    expect((await answer("threads", { action: "list" }))?.text).not.toContain("garden");
-    expect(await answer("send_message", { text: "The beans are up.", thread: "garden" })).toEqual({ text: 'io: you have no thread "garden" to send it in; `threads` lists the ones you have', failed: true });
-    expect(await answer("wake_in_thread", { thread: "garden", reason: "Water them." })).toEqual({ text: 'io: you have no thread "garden" to be woken in; `threads` lists the ones you have', failed: true });
+    const listed = async () => (await chatLogRows<{ id: string; label: string | null }>(data, "ada", "SELECT id, label FROM threads")).map((row) => `${row.id} ${String(row.label)}`);
+    expect(await listed()).toEqual(["main null"]);
+    expect(await answer("send_message", { text: "The beans are up.", thread: "garden" })).toEqual({ text: 'io: you have no thread "garden" to send it in; the `threads` view in your chat logs lists the ones you have', failed: true });
+    expect(await answer("wake_in_thread", { thread: "garden", reason: "Water them." })).toEqual({ text: 'io: you have no thread "garden" to be woken in; the `threads` view in your chat logs lists the ones you have', failed: true });
     expect(await answer("threads", { action: "edit", name: "garden", label: "Peas" })).toEqual({ text: 'io: no thread "garden" for ada', failed: true });
     expect(await answer("threads", { action: "start", name: "garden", label: "Peas" })).toEqual({ text: 'io: Not started: peggy has a thread named "garden" on hold, so that name is taken. Choose another.', failed: true });
     expect(await answer("threads", { action: "start", name: "garden", label: "Peas", sealed_until: "2026-12-24 08:00" })).toEqual({ text: 'io: Not started: peggy has a thread named "garden" on hold, so that name is taken. Choose another.', failed: true });
@@ -216,8 +220,8 @@ test("the character can't see a thread on hold: her list leaves it out, and a me
     await say("back to the beans", "garden");
     expect(runtime.registry.listThreads("ada").find((record) => record.id === "garden")).not.toHaveProperty("on_hold");
     expect(fromReplies.filter((event) => event.type === "threads_changed")).toEqual([{ type: "threads_changed", character: "ada", thread: "garden" }]);
-    expect((await answer("threads", { action: "list" }))?.text).toContain('garden "Beans"');
-  }, handOff("threads"));
+    expect(await listed()).toEqual(["main null", "garden Beans"]);
+  }, handOff());
 });
 
 test("coming back home, the note on where the user was counts side-thread messages after home's last one and up to this one, passes over a thread they never wrote in, and at a tie names the thread made first", async () => {

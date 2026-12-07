@@ -463,13 +463,12 @@ test("effort and model sit together in the message box, a change shows at once a
   await finish();
 });
 
-test("a chat log search shows the segment each message it found is in, and the segment can be excluded and included from there", async ({ page }) => {
+test("a chat log search from before the reading database shows the segment each message it found is in, and the segment can be excluded and included from there", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "recovery");
-  await send(page, "chat log fixture");
   const reply = page.locator("article.message.assistant").last();
-  await reply.getByRole("button", { name: /used 1 tool/ }).click();
+  await expect(reply).toContainText("Found it with the chat log fixture.");
   await reply.locator(".tool-head", { hasText: "chat_logs" }).click();
   const copy = reply.locator(".message-copy");
   await expect(copy).toHaveText("main segment 0Exclude");
@@ -759,8 +758,8 @@ test("a reply stays one row from its first frame to its saved message when the e
     browser = socket;
     const server = socket.connectToServer();
     server.onMessage((frame) => {
-      const message = JSON.parse(frame.toString()) as { type?: unknown; role?: unknown; is_final?: unknown; subagent?: unknown };
-      if (holding && late === undefined && message.type === "stream_end" && message.is_final === true && (message.subagent ?? null) === null) late = [];
+      const message = JSON.parse(frame.toString()) as { type?: unknown; role?: unknown; is_final?: unknown };
+      if (holding && late === undefined && message.type === "stream_end" && message.is_final === true) late = [];
       if (late !== undefined) { late.push(frame); return; }
       socket.send(frame);
       if (message.type === "new_message" && message.role === "assistant") saved += 1;

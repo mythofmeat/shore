@@ -47,12 +47,33 @@ describe("a character's workspace without a user of its own", () => {
     expect(setpriv.runs()).toEqual([]);
   });
 
+  test("puts a folder first on the PATH, or makes it the whole PATH when there is none", async () => {
+    daemonCapabilities(NO_CAPABILITIES);
+    standInSetpriv(await tmp("bin"));
+    const workspace = new CharacterWorkspace(await tmp("dir"));
+    const path = async (env: Record<string, string | undefined>) => (await workspace.run("/bin/sh", ["-c", "printf '%s' \"$PATH\""], { env, pathFirst: "/launcher" })).stdout;
+    expect(await path({ PATH: "/usr/bin" })).toBe("/launcher:/usr/bin");
+    expect(await path({ PATH: "" })).toBe("/launcher");
+    expect(await path({ PATH: undefined })).toBe("/launcher");
+  });
+
   test("drops the daemon's ambient capabilities from the commands it runs", async () => {
     daemonCapabilities(WITH_AMBIENT);
     const setpriv = standInSetpriv(await tmp("bin"));
     const workspace = new CharacterWorkspace(await tmp("dir"));
     expect((await workspace.run("sh", ["-c", "echo hi"])).stdout).toBe("hi\n");
     expect(setpriv.runs().map((run) => run.args)).toEqual([["--inh-caps=-all", "--ambient-caps=-all", "--", "sh", "-c", "echo hi"]]);
+  });
+
+  test("leaves another program's shell command alone, unless it must drop the daemon's ambient capabilities from it", async () => {
+    daemonCapabilities(NO_CAPABILITIES);
+    const setpriv = standInSetpriv(await tmp("bin"));
+    const workspace = new CharacterWorkspace(await tmp("dir"));
+    expect(await workspace.shellLine("bash", ["-c", "echo hi"])).toBeUndefined();
+    daemonCapabilities(WITH_AMBIENT);
+    const line = required(await workspace.shellLine("bash", ["-c", "echo \"it's\""]));
+    expect(line).toBe(`${setpriv.path} --inh-caps=-all --ambient-caps=-all -- bash -c 'echo "it'\\''s"'`);
+    expect(Bun.spawnSync(["bash", "-c", line]).stdout.toString()).toBe("it's\n");
   });
 
   test("starts detached commands in a process group of their own, and doesn't wait for them to exit", async () => {
@@ -124,6 +145,22 @@ describe("a character's workspace with a user of its own", () => {
       [...identity, `--chdir=${home}`, "--", "pwd"],
       [...identity, `--chdir=${elsewhere}`, "--", "pwd"],
     ]);
+  });
+
+  test.skipIf(process.platform !== "linux")("wraps another program's shell command to run as that user, where that shell is, with that user's environment and the changes asked for", async () => {
+    daemonCapabilities(CAN_SWITCH_USERS);
+    const setpriv = standInSetpriv(await tmp("bin"));
+    const user = ownUserAs("ada", await tmp("home"));
+    setTestEnv("SHORE_PROBE", "inherited");
+    const elsewhere = await tmp("elsewhere");
+    const workspace = new CharacterWorkspace(await tmp("dir"), toolsAs("ada"));
+    const line = required(await workspace.shellLine("bash", ["-c", "pwd; echo \"${SHORE_PROBE-unset} $SHORE_EXTRA\"; echo \"$PATH\""], { env: { SHORE_EXTRA: "added" }, pathFirst: "/launcher" }));
+    const ran = Bun.spawnSync(["bash", "-c", line], { cwd: elsewhere });
+    const [where, values, path = ""] = ran.stdout.toString().split("\n");
+    expect([where, values]).toEqual([elsewhere, "unset added"]);
+    expect(path.startsWith("/launcher:")).toBe(true);
+    const identity = [`--reuid=${String(user.uid)}`, `--regid=${String(user.gid)}`, "--init-groups", "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--", "env", "-i"];
+    expect(setpriv.runs().map((run) => run.args.slice(0, identity.length + 1))).toEqual([[...identity, `--chdir=${elsewhere}`]]);
   });
 
   test("does its file operations in one helper started as that user, until the helpers are closed", async () => {

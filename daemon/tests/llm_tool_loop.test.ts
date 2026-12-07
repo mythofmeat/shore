@@ -129,9 +129,10 @@ describe("retrying a provider's own tool loop", () => {
     expect(announced).toEqual([[refusal, 0, 100]]);
   });
 
-  test("a failure after text, a turn or a tool run is not retried, and the turn and tool still reach the caller's phase", async () => {
+  test("a failure after text, a turn, a tool run or a run of the harness's own tool is not retried, and the turn and tools still reach the caller's phase", async () => {
     const turns: unknown[] = [];
     const ran: string[] = [];
+    const began: string[] = [];
     const turn = { content: "", content_blocks: [], finish_reason: "tool_use", usage: USAGE, timing: TIMING, model: "m" } satisfies GenerateResponse;
     const failures: Array<(tools: ToolPhase) => AsyncIterable<StreamEvent>> = [
       async function* () {
@@ -148,10 +149,16 @@ describe("retrying a provider's own tool loop", () => {
         if (ran.length > 5) yield { type: "ping" };
         throw busy();
       },
+      async function* (tools) {
+        expect(await tools.native?.begin({ id: "t2", name: "bash", input: {} })).toEqual({ refused: "no" });
+        if (began.length > 5) yield { type: "ping" };
+        throw busy();
+      },
     ];
     const tools = phase({
       onTurn: (seen) => { turns.push(seen); },
       runTool: (use) => { ran.push(use.id); return Promise.resolve({ type: "tool_result", tool_use_id: use.id, content: "ran" }); },
+      native: { shell: () => Promise.resolve({ env: {}, close: () => {} }), begin: (use) => { began.push(use.id); return Promise.resolve({ refused: "no" }); } },
     });
     for (const failure of failures) {
       const run = starting([failure, replying]);
@@ -161,6 +168,7 @@ describe("retrying a provider's own tool loop", () => {
     }
     expect(turns).toEqual([turn]);
     expect(ran).toEqual(["t1"]);
+    expect(began).toEqual(["t2"]);
   });
 
   test("an error the loop reports is passed on as it was, and when the retries run out the last failure is the one reported", async () => {

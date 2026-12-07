@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 
 import { defaultToolsConfig, defaultTriggersConfig, promptWorkspaceFiles, type ToolsConfig, type TriggersConfig } from "../config/app.ts";
-import { characterWorkspaceDir } from "../config/dirs.ts";
+import { characterWorkspaceDir, chatLogsPath } from "../config/dirs.ts";
 import { loadCharacterConfig, type LoadedConfig } from "../config/loader.ts";
 import { shoreLog } from "../log.ts";
 import {
@@ -27,12 +27,14 @@ export interface CharacterTools {
   readonly passEnv: readonly string[];
   readonly noNewPrivs: boolean;
   readonly checkLimitMs: number;
+  readonly chatLogs?: string | undefined;
 }
 
 export interface CharacterRunOptions {
   cwd?: string | undefined;
   stdin?: string | undefined;
   env?: Readonly<Record<string, string | undefined>> | undefined;
+  pathFirst?: string | undefined;
   signal?: AbortSignal | undefined;
   stopped?: ((output: ProcessStreams) => void) | undefined;
 }
@@ -68,12 +70,17 @@ export function warnIfNoNewPrivsInherited(tools: CharacterTools, user: Character
   shoreLog.warn(`shore: tools run as ${user.spec} may raise privileges (tools.no_new_privs = false), but the daemon itself runs with no_new_privs, so they cannot`);
 }
 
-function withChanges(base: NodeJS.ProcessEnv, changes: CharacterRunOptions["env"]): NodeJS.ProcessEnv {
+function shellWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+function withChanges(base: NodeJS.ProcessEnv, changes: CharacterRunOptions["env"], pathFirst?: string): NodeJS.ProcessEnv {
   const env = { ...base };
   for (const [name, value] of Object.entries(changes ?? {})) {
     if (value === undefined) delete env[name];
     else env[name] = value;
   }
+  if (pathFirst !== undefined) env.PATH = env.PATH === undefined || env.PATH === "" ? pathFirst : `${pathFirst}:${env.PATH}`;
   return env;
 }
 
@@ -141,17 +148,29 @@ export class CharacterWorkspace {
     return child;
   }
 
-  async #launch(program: string, args: readonly string[], options: Pick<CharacterRunOptions, "cwd" | "env">): Promise<Launch> {
+  async #launch(program: string, args: readonly string[], options: Pick<CharacterRunOptions, "cwd" | "env" | "pathFirst">): Promise<Launch> {
     const user = await this.user();
     if (user === undefined) {
-      const env = withChanges(envWithoutInheritedGitRepo(), options.env);
+      const env = withChanges(envWithoutInheritedGitRepo(), options.env, options.pathFirst);
       return hasAmbientCapabilities()
         ? { command: setprivFor(env.PATH), args: [...setprivArgs(undefined), "--", program, ...args], cwd: options.cwd, env }
         : { command: program, args: [...args], cwd: options.cwd, env };
     }
-    const env = withChanges(characterEnv(user, process.env, this.tools.passEnv), options.env);
+    const env = withChanges(characterEnv(user, process.env, this.tools.passEnv), options.env, options.pathFirst);
     const cwd = options.cwd ?? user.home ?? "/";
     return { command: setprivFor(env.PATH), args: [...setprivArgs(user, this.tools.noNewPrivs), "--", "env", `--chdir=${cwd}`, "--", program, ...args], cwd: "/", env };
+  }
+
+  async shellLine(program: string, args: readonly string[], options: Pick<CharacterRunOptions, "env" | "pathFirst"> = {}): Promise<string | undefined> {
+    const user = await this.user();
+    if (user === undefined) {
+      if (!hasAmbientCapabilities()) return undefined;
+      return [setprivFor(process.env.PATH), ...setprivArgs(undefined), "--", program, ...args].map(shellWord).join(" ");
+    }
+    const env = withChanges(characterEnv(user, process.env, this.tools.passEnv), options.env, options.pathFirst);
+    const settings = Object.entries(env).flatMap(([name, value]) => value === undefined ? [] : [`${name}=${value}`]);
+    const head = [setprivFor(env.PATH), ...setprivArgs(user, this.tools.noNewPrivs), "--", "env", "-i"].map(shellWord);
+    return [...head, '--chdir="$PWD"', ...[...settings, program, ...args].map(shellWord)].join(" ");
   }
 
   async make(signal?: AbortSignal): Promise<void> {
@@ -209,7 +228,7 @@ const setupCache = new WeakMap<LoadedConfig, Map<string, CharacterSetup>>();
 function setupOnDisk(config: LoadedConfig, name: string): CharacterSetup {
   const effective = loadCharacterConfig(config, name, () => {}) ?? config;
   const { tools, triggers, prompt } = effective.app;
-  return { tools: toolsFrom(tools, triggers), promptFiles: promptWorkspaceFiles(prompt), texts: effective };
+  return { tools: { ...toolsFrom(tools, triggers), chatLogs: chatLogsPath(config.dirs.cache, name) }, promptFiles: promptWorkspaceFiles(prompt), texts: effective };
 }
 
 function characterSetup(config: LoadedConfig, name: string): CharacterSetup {

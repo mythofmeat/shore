@@ -18,10 +18,10 @@ function progress(indexPath: string, extra: Partial<HistoryIndexProgress> = {}):
   return { character: "frank", conversationDir: "", dbPath: "", indexPath, failures: 0, retryAt: 0, lastError: undefined, ...extra };
 }
 
-function indexWith(path: string, metadata: Record<string, string>): void {
+function indexWith(path: string, kinds: readonly string[]): void {
   const db = new Database(path);
-  db.run("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT)");
-  for (const [key, value] of Object.entries(metadata)) db.query("INSERT INTO metadata (key, value) VALUES (?1, ?2)").run(key, value);
+  db.run("CREATE TABLE entries (id INTEGER PRIMARY KEY, kind TEXT NOT NULL)");
+  for (const kind of kinds) db.query("INSERT INTO entries (kind) VALUES (?1)").run(kind);
   db.close();
 }
 
@@ -30,15 +30,15 @@ test("there is no section without an index service or a character it indexes", (
   expect(historyIndexSection({ progressFor: () => undefined }, "frank")).toBeNull();
 });
 
-test("an index not built yet, or not counted yet, holds no messages, and one that is counted says how many, leaving the index closed", async () => {
+test("an index not built yet, or empty, holds no messages, and one that holds some counts only its messages, leaving the index closed", async () => {
   const dir = await place();
   const path = join(dir, "chat_logs.db");
   expect(historyIndexSection({ progressFor: () => progress(path), now: () => 0 }, "frank")).toStrictEqual({ path, messages: 0, background: { failures: 0 } });
-  indexWith(path, {});
+  indexWith(path, []);
   expect(historyIndexSection({ progressFor: () => progress(path), now: () => 0 }, "frank")).toMatchObject({ messages: 0 });
   const counted = join(dir, "counted.db");
-  indexWith(counted, { messages: "7" });
-  expect(historyIndexSection({ progressFor: () => progress(counted), now: () => 0 }, "frank")).toMatchObject({ messages: 7 });
+  indexWith(counted, ["message", "thinking", "message", "tool_call", "message"]);
+  expect(historyIndexSection({ progressFor: () => progress(counted), now: () => 0 }, "frank")).toMatchObject({ messages: 3 });
   expect(handlesUnder(dir)).toBe(0);
 });
 

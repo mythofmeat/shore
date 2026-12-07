@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 import { readFile, writeFile } from "node:fs/promises";
+import { shellCall } from "./support/self.ts";
 import { dirname, join } from "node:path";
 
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
@@ -19,7 +20,7 @@ test("a reply asks to be woken in its own thread at a time, and the wake starts 
   let root = "";
   await withCharacter(async ({ runtime, script, data, say, thread }) => {
     root = dirname(data);
-    script.replyTool = { name: "wake_in_thread", input: { thread: "main", reason: "See how the bread rose.", when: "in 3 hours" } };
+    script.replyTool = shellCall("wake_in_thread", { thread: "main", reason: "See how the bread rose.", when: "in 3 hours" });
     await say("remind yourself to check the bread");
     expect(lastToolResult(await thread("main"))).toEqual({
       text: 'Shore will wake you in "main" for up to 30 minutes at Friday 2026-10-30 · 3:00 PM. If peggy has written there in the 10 minutes before, it waits until they have been quiet there that long. If you are dormant then, or peggy has switched your triggers off, it is dropped.',
@@ -52,7 +53,7 @@ test("a wake handed to a thread that the user then puts on hold is skipped when 
   await withCharacter(async ({ runtime, script, say, command }) => {
     await runtime.registry.createThread("ada", "garden");
     await say("hello");
-    script.replyTool = { name: "wake_in_thread", input: { thread: "garden", reason: "Water them." } };
+    script.replyTool = shellCall("wake_in_thread", { thread: "garden", reason: "Water them." });
     await say("off you go");
     await command("thread_hold", { name: "garden", on_hold: true });
     script.sends = undefined; script.closing = "Done.";
@@ -67,7 +68,7 @@ test("from a wake in home the character hands off into another thread, and is wo
   await withCharacter(async ({ runtime, script, say, wakeNow, thread }) => {
     await runtime.registry.createThread("ada", "ring");
     await say("hello");
-    script.beatTool = { name: "wake_in_thread", input: { thread: " ring ", reason: " Tell part two. ", limit: "6h" } };
+    script.beatTool = shellCall("wake_in_thread", { thread: " ring ", reason: " Tell part two. ", limit: "6h" });
     script.sends = undefined; script.closing = "Done.";
     at(10);
     await wakeNow();
@@ -86,12 +87,12 @@ test("from a wake in home the character hands off into another thread, and is wo
     expect((await thread("ring")).at(-1)?.content).toBe("Part two: the gate opened.");
     expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").at(-1)?.detail).toBe('Woken in "ring" by a hand-off from "main"');
 
-    script.beatTool = { name: "wake_in_thread", input: { thread: "ring", reason: "Tell part three." } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "ring", reason: "Tell part three." });
     script.sends = undefined; script.closing = "Done.";
     at(30);
     await wakeNow();
     expect(lastToolResult(await thread("wakes"))?.text).toBe('Shore will wake you in "ring" for up to 30 minutes, once this turn is over and peggy has been quiet there for 10 minutes.');
-    script.beatTool = { name: "wake_in_thread", input: { thread: "main", reason: "And tell them." } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "main", reason: "And tell them." });
     at(31);
     await runtime.autonomy.runDue();
     expect(turnsOf(script.wakes.at(-2)).at(-1)?.[1]).toContain("A wake here can run for up to 30 minutes. After 25 minutes,");
@@ -108,29 +109,28 @@ test("a hand-off is refused for a thread the character doesn't have, the one it 
     await runtime.registry.createThread("ada", "ring");
     await say("hello");
     const refused = async (input: Record<string, unknown>): Promise<unknown> => {
-      script.replyTool = { name: "wake_in_thread", input };
+      script.replyTool = shellCall("wake_in_thread", input);
       await say("go on");
       const result = lastToolResult(await thread("main"));
       expect(result?.failed).toBe(true);
       return result?.text;
     };
-    expect(await refused({ thread: "nowhere", reason: "r" })).toBe('io: you have no thread "nowhere" to be woken in; `threads` lists the ones you have');
-    expect(await refused({ thread: "main", reason: "r" })).toBe('io: you are in "main" now, so there is nothing to hand over. To be woken here later, give `when`.');
-    expect(await refused({ thread: "the ring", reason: "r" })).toContain("thread must be a thread's id, as `threads` lists it");
-    expect(await refused({ thread: "  ", reason: "r" })).toContain("thread must be a thread's id, as `threads` lists it");
-    expect(await refused({ thread: "ring", reason: "  " })).toContain("reason must be a non-empty string");
-    expect(await refused({ thread: "ring", reason: "r", limit: "soon" })).toContain('limit must be a length of time, like "45m" or "2h"');
-    expect(await refused({ thread: "ring", reason: "r", limit: "59s" })).toContain("limit can't be shorter than a minute");
-    expect(await refused({ thread: "r", reason: "r" })).toBe('io: you have no thread "r" to be woken in; `threads` lists the ones you have');
-    expect(await refused({ thread: "t".repeat(64), reason: "r" })).toBe(`io: you have no thread "${"t".repeat(64)}" to be woken in; \`threads\` lists the ones you have`);
-    expect(await refused({ thread: "t".repeat(65), reason: "r" })).toStartWith("The call to wake_in_thread was not run because argument `thread` must NOT have more than 64 characters.");
-    expect(await refused({ thread: "ring", reason: "r", urgent: true })).toStartWith("The call to wake_in_thread was not run because argument `urgent` is not allowed.");
+    expect(await refused({ thread: "nowhere", reason: "r" })).toBe('io: you have no thread "nowhere" to be woken in; the `threads` view in your chat logs lists the ones you have');
+    expect(await refused({ thread: "main", reason: "r" })).toBe('io: you are in "main" now, so there is nothing to hand over. To be woken here later, give `--when`.');
+    expect(await refused({ thread: "the ring", reason: "r" })).toContain("a thread is named by its id, as the `threads` view in your chat logs lists it");
+    expect(await refused({ thread: "  ", reason: "r" })).toContain("a thread is named by its id, as the `threads` view in your chat logs lists it");
+    expect(await refused({ thread: "ring", reason: "  " })).toContain("a reason is required: what the wake is for");
+    expect(await refused({ thread: "ring", reason: "r", limit: "soon" })).toContain('--limit must be a length of time, like "45m" or "2h"');
+    expect(await refused({ thread: "ring", reason: "r", limit: "59s" })).toContain("--limit can't be shorter than a minute");
+    expect(await refused({ thread: "r", reason: "r" })).toBe('io: you have no thread "r" to be woken in; the `threads` view in your chat logs lists the ones you have');
+    expect(await refused({ thread: "t".repeat(64), reason: "r" })).toBe(`io: you have no thread "${"t".repeat(64)}" to be woken in; the \`threads\` view in your chat logs lists the ones you have`);
+    expect(await refused({ thread: "t".repeat(65), reason: "r" })).toBe("invalid args: a thread is named by its id, as the `threads` view in your chat logs lists it");
     script.sends = undefined; script.closing = "Done.";
     at(20);
     await runtime.autonomy.runDue();
     expect(script.wakes).toEqual([]);
 
-    script.replyTool = { name: "wake_in_thread", input: { thread: "ring", reason: "Tell the next part.", limit: "1m" } };
+    script.replyTool = shellCall("wake_in_thread", { thread: "ring", reason: "Tell the next part.", limit: "1m" });
     await say("off you go");
     expect(lastToolResult(await thread("main"))).toEqual({
       text: 'Shore will wake you in "ring" for up to 1 minute, once this turn is over and peggy has been quiet there for 10 minutes.', failed: false,
@@ -148,7 +148,7 @@ test("a second wake asked for in a thread is refused while the first is still wa
     await runtime.registry.createThread("ada", "garden");
     await say("hello");
     const ask = async (input: Record<string, unknown>): Promise<{ text: unknown; failed: boolean } | undefined> => {
-      script.replyTool = { name: "wake_in_thread", input };
+      script.replyTool = shellCall("wake_in_thread", input);
       await say("go on");
       return lastToolResult(await thread("main"));
     };
@@ -162,7 +162,7 @@ test("a second wake asked for in a thread is refused while the first is still wa
 
     at(21);
     expect(await ask({ thread: "ring", reason: "Tell part three." })).toEqual({
-      text: `io: you already have a wake waiting in "ring", ${waiting}\nNothing was changed. To put this one in its place, call again with \`overwrite\` set to true.`, failed: true,
+      text: `io: you already have a wake waiting in "ring", ${waiting}\nNothing was changed. To put this one in its place, run it again with \`--overwrite\`.`, failed: true,
     });
     expect(await ask({ thread: "ring", reason: "Tell part three.", overwrite: "yes" })).toMatchObject({ failed: true });
     at(22);
@@ -194,7 +194,7 @@ test("the character calls off a wake it asked for that hasn't started, from a re
     await runtime.registry.createThread("ada", "garden");
     await say("hello");
     const reply = async (input: Record<string, unknown>): Promise<{ text: unknown; failed: boolean } | undefined> => {
-      script.replyTool = { name: "wake_in_thread", input };
+      script.replyTool = shellCall("wake_in_thread", input);
       await say("go on");
       return lastToolResult(await thread("main"));
     };
@@ -210,7 +210,7 @@ test("the character calls off a wake it asked for that hasn't started, from a re
     at(2);
     expect(await reply({ thread: "garden", reason: "Water the beans.", when: "in 3 hours" })).toMatchObject({ failed: false });
     expect(await reply({ thread: "ring", reason: "Tell part two." })).toMatchObject({ failed: false });
-    script.beatTool = { name: "wake_in_thread", input: { thread: "garden", call_off: true } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "garden", call_off: true });
     script.sends = undefined; script.closing = "Done.";
     at(20);
     await runtime.autonomy.runDue();
@@ -240,7 +240,7 @@ test("a wake the character asked for and the user interrupted is not a request s
     await runtime.registry.createThread("ada", "ring");
     await say("hello");
     const ask = async (input: Record<string, unknown>): Promise<{ text: unknown; failed: boolean } | undefined> => {
-      script.replyTool = { name: "wake_in_thread", input };
+      script.replyTool = shellCall("wake_in_thread", input);
       await say("go on");
       return lastToolResult(await thread("main"));
     };
@@ -268,7 +268,7 @@ test("a wake the character asked for and the user interrupted is not a request s
     at(14);
     const later = 'asked for from "main" at Friday 2026-10-30 · 12:13 PM: And the fox\'s name.';
     expect(await ask({ thread: "ring", reason: "Tell part three." })).toEqual({
-      text: `io: you already have a wake waiting in "ring", ${later}\nNothing was changed. To put this one in its place, call again with \`overwrite\` set to true.`, failed: true,
+      text: `io: you already have a wake waiting in "ring", ${later}\nNothing was changed. To put this one in its place, run it again with \`--overwrite\`.`, failed: true,
     });
     expect(await ask({ thread: "ring", reason: "Tell part three.", overwrite: true })).toEqual({
       text: `${granted}\nThis takes the place of the wake you had waiting there, ${later}`, failed: false,
@@ -307,7 +307,7 @@ test("a one-off whose wake the user stopped in its thread isn't picked up once t
     const waking = runtime.autonomy.runDue();
     await held.started.promise;
     at(6);
-    script.replyTool = { name: "edit", input: { file_path: "TRIGGERS.toml", old_string: local(5), new_string: local(8 * 60) } };
+    script.replyTool = { name: "bash", input: { command: `sed -i 's/${local(5)}/${local(8 * 60)}/' TRIGGERS.toml` } };
     const asking = say("do that tonight instead, it saves usage", "ring");
     held.release.resolve();
     await waking;
@@ -342,7 +342,7 @@ test("a hand-off is refused when the character's triggers are switched off", asy
   await withCharacter(async ({ script, say, thread, runtime }) => {
     await runtime.registry.createThread("ada", "ring");
     await say("hello");
-    script.replyTool = { name: "wake_in_thread", input: { thread: "ring", reason: "r" } };
+    script.replyTool = shellCall("wake_in_thread", { thread: "ring", reason: "r" });
     await say("go on");
     expect(lastToolResult(await thread("main"))).toEqual({ text: "io: peggy has your triggers switched off, so nothing would wake you", failed: true });
   }, (app) => {

@@ -12,11 +12,6 @@ import { followedMessage, followedReplyStart, segmentBoundary, type LogFilter } 
 const SPIN_MS = 200;
 const CLEAR_LINE = "\r\u001B[2K";
 
-export function tagOf(frame: ServerMessage, key: "subagent" | "task_id"): string | undefined {
-  const value = (frame as Partial<Record<string, unknown>>)[key];
-  return typeof value === "string" ? value : undefined;
-}
-
 function phaseLabel(phase: string): string {
   return phase === "thinking" ? "thinking..." : phase;
 }
@@ -177,28 +172,16 @@ export class ReplyWriter {
     this.#write(sigilHeader(this.#screen, sigil, text, tone) + body);
   }
 
-  subagentBegin(name: string): void {
-    this.#process(SIGIL.subagent, `${name} (subagent)`, "active", "");
-  }
-
-  subagentEnd(name: string): void {
-    this.#process(SIGIL.subagent, `${name} done`, "active", "");
-  }
-
-  subagentChunk(chunk: Pick<StreamChunk, "text">): void {
-    this.#streamThinking(chunk.text);
-  }
-
-  toolCall(call: Pick<ToolCall, "tool_name" | "input">, tone: Tone): void {
+  toolCall(call: Pick<ToolCall, "tool_name" | "input">): void {
     const arg = primaryToolArg(call.input);
     const input = formatToolInput(call.input, MAX_TOOL_INPUT);
-    this.#process(SIGIL.tool, arg === undefined ? call.tool_name : `${call.tool_name} · ${arg}`, tone, input === undefined ? "" : processBody(this.#screen, input));
+    this.#process(SIGIL.tool, arg === undefined ? call.tool_name : `${call.tool_name} · ${arg}`, "warn", input === undefined ? "" : processBody(this.#screen, input));
   }
 
-  toolResult(result: Pick<ToolResult, "output" | "is_error">, ok: Tone): void {
+  toolResult(result: Pick<ToolResult, "output" | "is_error">): void {
     const body = processBody(this.#screen, formatToolOutput(result.output));
     if (result.is_error) this.#process(SIGIL.error, "error", "bad", body);
-    else this.#process(SIGIL.ok, "result", ok, body);
+    else this.#process(SIGIL.ok, "result", "good", body);
   }
 
   streamEnd(end: Pick<StreamEnd, "metadata" | "finish_reason">): void {
@@ -235,7 +218,6 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
   };
   const reply = new ReplyWriter(screen, write, replyNotes(terminal));
   const spinner = new Spinner(screen, terminal.outIsTerminal, write, now);
-  let subagent: string | undefined;
   let done = false;
   spinner.start();
   try {
@@ -250,13 +232,6 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
         throw new Error(`the reply was ${outcome} before it finished`);
       }
       if (done) continue;
-      const tag = tagOf(frame, "subagent");
-      if (tag !== subagent) {
-        spinner.clear();
-        if (subagent !== undefined) reply.subagentEnd(subagent);
-        if (tag !== undefined) reply.subagentBegin(tag);
-        subagent = tag;
-      }
       if (frame.type === "error") {
         spinner.clear();
         throw failed(terminal, frame.message);
@@ -266,19 +241,18 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
         warn(terminal, frame);
       } else if (frame.type === "stream_chunk") {
         spinner.clear();
-        if (tag === undefined) reply.chunk(frame);
-        else reply.subagentChunk(frame);
+        reply.chunk(frame);
       } else if (frame.type === "stream_end") {
         spinner.clear();
-        if (tag !== undefined || frame.finish_reason === "tool_use") spinner.start();
+        if (frame.finish_reason === "tool_use") spinner.start();
         else {
           reply.streamEnd(frame);
           done = true;
         }
       } else if (frame.type === "tool_call") {
         spinner.clear();
-        reply.toolCall(frame, tag === undefined ? "warn" : "active");
-      } else if (frame.type === "tool_result") reply.toolResult(frame, tag === undefined ? "good" : "active");
+        reply.toolCall(frame);
+      } else if (frame.type === "tool_result") reply.toolResult(frame);
       else if (frame.type === "send_image") write(picture(terminal.env, frame.path, frame.caption, frame.data));
       else if (frame.type === "phase") spinner.setPhase(frame);
     }
@@ -310,10 +284,8 @@ export async function followEvents(events: AsyncIterable<ServerMessage>, termina
   let streaming = false;
   let previous = following.previousSegment;
   for await (const frame of events) {
-    const subagent = tagOf(frame, "subagent");
-    const main = subagent === undefined && tagOf(frame, "task_id") === undefined;
-    if (frame.type === "stream_start") streaming ||= main;
-    else if (frame.type === "stream_end") streaming &&= !(main && isFinal(frame));
+    if (frame.type === "stream_start") streaming = true;
+    else if (frame.type === "stream_end") streaming &&= !isFinal(frame);
     else if (frame.type === "error") {
       streaming = false;
       if (frame.code === "busy") throw failed(terminal, frame.message);
@@ -323,16 +295,16 @@ export async function followEvents(events: AsyncIterable<ServerMessage>, termina
       if (latest !== undefined && latest !== previous) write(segmentBoundary(screen, latest));
       previous = latest;
     } else if (frame.type === "new_message" && !(streaming && frame.role === "assistant") && shows(frame.role)) write(followedMessage(screen, terminal.env, frame, frame.character ?? name));
-    if ((subagent !== undefined && !filter.subagentTools) || !shows("assistant")) continue;
+    if (!shows("assistant")) continue;
     if (frame.type === "stream_start") {
       reply.reset();
       write(followedReplyStart(screen, name, new Date(), frame.regen));
     } else if (frame.type === "stream_chunk" && (frame.content_type !== "thinking" || filter.reasoning)) reply.chunk(frame);
     else if (frame.type === "stream_end") {
       reply.streamEnd(frame);
-      if (main && isFinal(frame)) write("\n");
-    } else if (frame.type === "tool_call" && filter.tools) reply.toolCall(frame, "warn");
-    else if (frame.type === "tool_result" && filter.tools) reply.toolResult(frame, "good");
+      if (isFinal(frame)) write("\n");
+    } else if (frame.type === "tool_call" && filter.tools) reply.toolCall(frame);
+    else if (frame.type === "tool_result" && filter.tools) reply.toolResult(frame);
   }
   throw new DaemonError("disconnected", "lost the connection to the daemon");
 }

@@ -187,8 +187,8 @@ test("a NanoGPT subscription that can't be fetched leaves the cached one in plac
 });
 
 test("a tool loop's next round is a tool loop of the same kind, and other calls keep their own kind", () => {
-  expect(["message", "tool_loop", "subagent", "wake", "wake_tool_loop", "keepalive"].map(continuationOf)).toEqual([
-    "tool_loop", "tool_loop", "tool_loop", "wake_tool_loop", "wake_tool_loop", "keepalive",
+  expect(["message", "tool_loop", "wake", "wake_tool_loop", "keepalive", "subagent"].map(continuationOf)).toEqual([
+    "tool_loop", "tool_loop", "wake_tool_loop", "wake_tool_loop", "keepalive", "subagent",
   ]);
   expect(["5m", "1h", "1d", undefined].map(cacheTtlSeconds)).toEqual([300, 3600, undefined, undefined]);
 });

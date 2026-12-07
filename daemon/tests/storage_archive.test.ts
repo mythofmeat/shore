@@ -6,11 +6,10 @@ import { tmpdir } from "node:os";
 
 import { CallStore, capturesPath, ZERO_USAGE } from "../src/call_store.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { closeStorageConnections, databasePath, insertEvent, pack, withStorage } from "../src/storage/store.ts";
+import { closeStorageConnections, databasePath, insertEvent, pack, readEvents, withStorage } from "../src/storage/store.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import type { Message } from "../src/engine/types.ts";
-import { appendSubagentTrace, readSubagentTraces } from "../src/tools/subagent_trace.ts";
 import { exportUnifiedDatabase, importUnifiedDatabase, removeStoredCharacter } from "../src/storage/archive.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { loadActivePromptFile, pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
@@ -37,9 +36,9 @@ function capture(path: string, ...ids: string[]) {
 test("unified exports include a character's diagnostics and state, never another character's, and leave captured traffic behind", async () => {
   const source = dirs();
   initializeDatabase(source.data);
-  for (const character of ["ada", "adam"]) {
-    await appendSubagentTrace(join(source.data, character), { subagent: "helper", parent_tool_use_id: character, model: "model", messages: [] });
-  }
+  withStorage(source.data, db => {
+    for (const character of ["ada", "adam"]) insertEvent(db, { character, kind: "wake", timestamp: "2026-11-01T00:00:00.000Z", content: `a wake of ${character}'s` });
+  });
   capture(capturesPath(source.cache), "ada-call");
   withStorage(source.data, db => {
     db.query("INSERT INTO pricing_catalog_checks (url, fetched_at) VALUES (?1, ?2)")
@@ -53,8 +52,8 @@ test("unified exports include a character's diagnostics and state, never another
   exported.close();
   const target = dirs();
   importUnifiedDatabase(databasePath(target.data), archive, "ada", source.data, target.data);
-  expect(await readSubagentTraces(join(target.data, "ada"))).toHaveLength(1);
-  expect(await readSubagentTraces(join(target.data, "adam"))).toEqual([]);
+  expect(readEvents(target.data, "ada", "wake")).toEqual(["a wake of ada's"]);
+  expect(readEvents(target.data, "adam", "wake")).toEqual([]);
   const db = new Database(databasePath(target.data), { readonly: true });
   expect(db.query("SELECT name FROM sqlite_master WHERE name GLOB 'capture_*'").all()).toEqual([]);
   db.close();

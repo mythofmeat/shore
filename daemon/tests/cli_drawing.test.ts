@@ -5,10 +5,9 @@ import { join } from "node:path";
 import { abbreviateModel, ellipsize, formatDurationMs, painted, primaryToolArg, processBody, processWrapWidth, sectionHeader, speakerTone, textLines, thinkingLine, wrapLine, type Screen } from "../src/cli/drawing.ts";
 import { picture, pictures, protocolOf, surroundings } from "../src/cli/pictures.ts";
 import { reflowReasoning, settledReasoning } from "../src/cli/reasoning.ts";
-import { ReplyWriter, Spinner, spinnerLine, tagOf } from "../src/cli/reply.ts";
+import { ReplyWriter, Spinner, spinnerLine } from "../src/cli/reply.ts";
 import { formatToolInput, formatToolOutput } from "../src/cli/tool_display.ts";
 import { followedMessage, followedReplyStart, messageWords } from "../src/cli/transcript.ts";
-import type { ServerMessage } from "../src/protocol/server.ts";
 import type { ImageRef } from "../src/protocol/types.ts";
 import { testRunRoot } from "./support/tmp.ts";
 
@@ -271,18 +270,13 @@ describe("the spinner", () => {
 const NO_NOTES = { summary: () => {}, warn: () => {} };
 
 describe("reply pieces", () => {
-  test("a frame's subagent and task are read only when they are names", () => {
-    const frame = { type: "stream_chunk", text: "", subagent: "scout", task_id: 3 } as unknown as ServerMessage;
-    expect([tagOf(frame, "subagent"), tagOf(frame, "task_id")]).toEqual(["scout", undefined]);
-  });
-
   test("a reply writer ends a line of text before a block, and a new reply starts afresh", () => {
     let shown = "";
     const reply = new ReplyWriter(PLAIN, (text) => {
       shown += text;
     }, NO_NOTES);
     reply.chunk({ text: "Hi", content_type: "text" });
-    reply.toolResult({ output: "fine", is_error: false }, "good");
+    reply.toolResult({ output: "fine", is_error: false });
     reply.reset();
     reply.chunk({ text: "Again\n", content_type: "text" });
     reply.chunk({ text: "", content_type: "thinking" });
@@ -308,7 +302,7 @@ describe("reply pieces", () => {
 
   test("a reply that opens with a tool runs its next block down the same channel, and its summary is a note", () => {
     const { reply, shown, noted } = writer();
-    reply.toolCall({ tool_name: "read", input: {} }, "warn");
+    reply.toolCall({ tool_name: "read", input: {} });
     reply.chunk({ text: "hm", content_type: "thinking" });
     reply.streamEnd(ended);
     expect(shown()).toBe(" │ → read\n │\n │ ◌ Thinking\n │   hm\n");
@@ -324,7 +318,7 @@ describe("reply pieces", () => {
     const { reply, shown, noted } = writer();
     reply.chunk({ text: "Looking", content_type: "text" });
     reply.streamEnd({ ...ended, finish_reason: "tool_use", metadata: { ...ended.metadata, tokens: { input: 1, output: 2, cache_read: 1, cache_write: 1 } } });
-    reply.toolCall({ tool_name: "read", input: {} }, "warn");
+    reply.toolCall({ tool_name: "read", input: {} });
     expect(shown()).toBe("Looking\n\n │ → read\n");
     expect(noted()).toBe("opus · in 1 · out 2 · cache read 1 · cache write 1 · 0ms, first token 0ms\n");
   });
@@ -347,7 +341,7 @@ describe("reply pieces", () => {
     reply.reset();
     reply.chunk({ text: "x\ny", content_type: "thinking" });
     reply.reset();
-    reply.toolCall({ tool_name: "read", input: {} }, "warn");
+    reply.toolCall({ tool_name: "read", input: {} });
     reply.chunk({ text: "z\nw", content_type: "thinking" });
     expect(shown().slice(before.length)).toBe(" │ ◌ Thinking\n │   x\n │ → read\n │\n │ ◌ Thinking\n │   z\n");
   });
@@ -364,7 +358,7 @@ describe("reply pieces", () => {
     const { reply, shown } = writer();
     reply.chunk({ text: "Line\n", content_type: "text" });
     reply.chunk({ text: "", content_type: "text" });
-    reply.toolResult({ output: "ok", is_error: false }, "good");
+    reply.toolResult({ output: "ok", is_error: false });
     expect(shown()).toBe("Line\n\n │ ✓ result\n │   ok\n");
   });
 

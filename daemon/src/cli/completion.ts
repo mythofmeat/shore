@@ -21,7 +21,6 @@ const SCRIPTS: Readonly<Record<Shell, string>> = { bash, fish, zsh };
 const LOOKUP_DEADLINE_MS = 4000;
 const RECENT_MESSAGES = 20;
 const RECENT_CALLS = 20;
-const RECENT_RUNS = 10;
 const SNIPPET_CHARS = 48;
 
 export function registration(shell: Shell): string {
@@ -66,7 +65,7 @@ function walk(root: CommandSpec, words: readonly string[]): Line {
       const [name = "", value] = long ? word.slice(2).split(/=(.*)/s) : [word.charAt(1), word.slice(2) || undefined];
       const found = option((candidate) => (long ? candidate.long : candidate.short) === name);
       if (found === undefined) continue;
-      const given = value ?? (found.value === undefined ? "" : found.missing);
+      const given = value ?? (found.value === undefined ? "" : undefined);
       if (given === undefined) line.pending = found;
       else line.given.set(found.long, given);
     }
@@ -82,20 +81,9 @@ async function values(source: { readonly choices?: readonly string[]; readonly s
   return source.completes === undefined ? suggested : [...suggested, ...(await lookup(source.completes, line))];
 }
 
-async function spelledOut(option: OptionSpec, current: string, line: Line, lookup: Lookup): Promise<readonly Candidate[]> {
-  const prefix = `--${option.long}=`;
-  if (option.missing === undefined || !current.startsWith("-") || !(prefix.startsWith(current) || current.startsWith(prefix))) return [];
-  return (await values(option, line, lookup)).map((candidate) => ({ value: `${prefix}${candidate.value}`, help: candidate.help }));
-}
-
-async function flags(options: readonly OptionSpec[], current: string, line: Line, lookup: Lookup): Promise<readonly Candidate[]> {
-  const shown = options.filter((option) => option.hidden !== true);
+function flags(options: readonly OptionSpec[], current: string): readonly Candidate[] {
   const long = current.startsWith("--") || current === "";
-  const forms = await Promise.all(shown.map(async (option) => [
-    { value: long || option.short === undefined ? `--${option.long}` : `-${option.short}`, help: option.help },
-    ...(await spelledOut(option, current, line, lookup)),
-  ]));
-  return forms.flat();
+  return options.filter((option) => option.hidden !== true).map((option) => ({ value: long || option.short === undefined ? `--${option.long}` : `-${option.short}`, help: option.help }));
 }
 
 function offeredOptions(path: Path): OptionSpec[] {
@@ -107,12 +95,12 @@ export async function candidates(root: CommandSpec, words: readonly string[], cu
   const leaf = leafOf(line.path);
   let offered: readonly Candidate[];
   if (line.pending !== undefined) offered = await values(line.pending, line, lookup);
-  else if (current.startsWith("-")) offered = await flags(offeredOptions(line.path), current, line, lookup);
+  else if (current.startsWith("-")) offered = flags(offeredOptions(line.path), current);
   else {
     const commands = line.position === 0 ? (leaf.commands ?? []).filter((command) => command.hidden !== true).map((command) => ({ value: command.name, help: command.about })) : [];
     const arg: ArgSpec | undefined = leaf.args?.[line.position];
     const offers = [...commands, ...(arg === undefined ? [] : await values(arg, line, lookup))];
-    offered = offers.length > 0 ? offers : await flags(offeredOptions(line.path), current, line, lookup);
+    offered = offers.length > 0 ? offers : flags(offeredOptions(line.path), current);
   }
   return offered.filter((candidate) => candidate.value.startsWith(current));
 }
@@ -149,7 +137,6 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       }
       if (completes === "models") return modelsByProvider(await connection.operation("list_models", {}, terminal)).map((model) => ({ value: model.name, help: model.provider }));
       if (completes === "setting-keys" || completes === "setting-values") return settingCandidates(completes, await connection.operation("model_settings", settingsTarget(line.given), terminal), line.given);
-      if (completes === "subagents") return (await connection.operation("tools", {}, terminal)).subagents.map((subagent) => ({ value: subagent.name }));
       if (completes === "providers" || completes === "credentials") return providerCandidates(completes, await connection.operation("list_providers", {}, terminal), line.given);
       if (completes === "provider-presets" || completes === "sdks") return presetCandidates(completes, await connection.operation("provider_presets", {}, terminal));
       if (completes === "provider-settings" || completes === "provider-defaults") return providerSettingCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
@@ -165,7 +152,6 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
         return tool === undefined ? [] : toolArguments(await connection.operation("run_tool", { tool, describe: true }, terminal), line.gathered?.get("<ARGS>") ?? []);
       }
       if (completes === "calls") return callCandidates(await connection.operation("call_log", { count: RECENT_CALLS }, terminal));
-      if (completes === "subagent-runs") return (await connection.operation("subagent_trace", { count: RECENT_RUNS }, terminal)).entries.map((run) => ({ value: run.parent_tool_use_id, help: `${run.subagent} · ${run.ts}` }));
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
       if (completes === "folders") return (listing.folders ?? []).map((folder) => ({ value: folder.name }));
@@ -177,7 +163,7 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
 }
 
 function toolCandidates(access: ToolAccessResult): Candidate[] {
-  const names = [...access.tools.map((tool) => tool.tool), ...access.mcp, ...access.subagents.map((subagent) => `ask_${subagent.name}`)];
+  const names = [...access.tools.map((tool) => tool.tool), ...access.mcp];
   return [...new Set(names)].toSorted().map((value) => ({ value }));
 }
 
@@ -223,7 +209,7 @@ function usageGroups(rows: readonly GroupedUsageRow[], underProvider: boolean): 
 }
 
 function settingsTarget(given: ReadonlyMap<string, string>): OperationInput<"model_settings"> {
-  return { ...optional("name", given.get("model")), ...optional("background_task", given.has("wake") ? ("wake" as const) : undefined), ...optional("subagent", given.get("subagent")) };
+  return { ...optional("name", given.get("model")), ...optional("background_task", given.has("wake") ? ("wake" as const) : undefined) };
 }
 
 function settingCandidates(completes: "setting-keys" | "setting-values", settings: ModelSettingsResult, given: ReadonlyMap<string, string>): Candidate[] {

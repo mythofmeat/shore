@@ -630,7 +630,7 @@ function world(options: WorldOptions) {
 }
 
 const start = (rid: string | null, regen = false): ServerMessage => ({ type: "stream_start", rid, regen });
-const chunk = (text: string, extra: { content_type?: string; subagent?: string; task_id?: string } = {}): ServerMessage =>
+const chunk = (text: string, extra: { content_type?: string } = {}): ServerMessage =>
   ({ type: "stream_chunk", rid: "r1", text, content_type: "text", ...extra });
 const end = (content: string, rid = "r1"): ServerMessage => ({
   type: "stream_end",
@@ -731,12 +731,10 @@ describe("replies", () => {
         await params.send({ type: "phase", rid: "r1", phase: "thinking" });
         await params.send(start("r1"));
         await params.send(chunk("Hel"));
-        await params.send({ type: "stream_chunk", rid: "r1", text: "lo", content_type: "text", subagent: null, task_id: null });
+        await params.send({ type: "stream_chunk", rid: "r1", text: "lo", content_type: "text" });
         await params.send(chunk("hmm", { content_type: "thinking" }));
         await params.send(tool);
         await params.send(roundEnd);
-        await params.send(chunk("from a helper", { subagent: "memory" }));
-        await params.send(chunk("from a task", { task_id: "t9" }));
         parked.resolve();
         await more.promise;
         await params.send(chunk("!"));

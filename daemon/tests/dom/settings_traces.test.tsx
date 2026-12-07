@@ -20,7 +20,6 @@ const message = (id: string, role: string, content: string) => ({ msg_id: id, ro
 const page = (messages: unknown[], total: number) => ({ messages, cursor: 0, next_before: 0, has_more_before: false, total_turns: total, segment: null, previous_segment: null, next_segment: null });
 const transcript = (source: string, entries: unknown[], enabled = true) => ({ enabled, source, entries });
 const row = (id: number, extra: Record<string, unknown> = {}) => ({ id, ts: DAY, source: "wake", character: "ada", call_type: "wake", iteration: 2, model: "opus", provider: "anthropic", finish_reason: "end_turn", usage, entry: { said: "hello" }, ...extra });
-const trace = (extra: Record<string, unknown> = {}) => ({ ts: DAY, subagent: "helper", parent_tool_use_id: "toolu_1", model: "haiku", messages: [], ...extra });
 
 async function traces(character: string | null = "ada", thread: string | null = "story") {
   const { TracesPage } = await import("../../src/browser/settings/Traces.tsx");
@@ -55,7 +54,8 @@ describe("the traces page", () => {
     expect([none.host.textContent, asked(before)]).toEqual(["Choose a character in the sidebar first; these settings belong to a character.", []]);
     const view = await traces();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Stored diagnostics for ada: model calls, background activity and errors.");
-    const names = ["Model calls", "Thread log", "Wake transcript", "Wake events", "Errors", "Subagents"];
+    const names = ["Model calls", "Thread log", "Wake transcript", "Wake events", "Errors"];
+    expect([...view.host.querySelectorAll("[role=tab]")].map((item) => item.textContent)).toEqual(names);
     const selected = () => names.map((name) => button(view.host, name).getAttribute("aria-selected"));
     expect(names.map((name) => button(view.host, name).hasAttribute("aria-checked")), "a tab is selected, not checked").toEqual(names.map(() => false));
     expect(selected()).toEqual(["true", ...names.slice(1).map(() => "false")]);
@@ -68,7 +68,7 @@ describe("the traces page", () => {
     expect(selected().at(-1)).toBe("true");
     expect(reads).toEqual([
       [["call_log", { count: 25 }]], [["log", { turns: 10 }]], [["transcript", { count: 25 }]],
-      [["wake_log", { count: 25 }]], [["error_log", { count: 25 }]], [["subagent_trace", { count: 25 }]],
+      [["wake_log", { count: 25 }]], [["error_log", { count: 25 }]],
     ]);
   });
 
@@ -85,7 +85,7 @@ describe("the traces page", () => {
     const count = view.host.querySelector("select[aria-label='Entries to show']");
     const kind = view.host.querySelector("select[aria-label='For']");
     expect([options(count), (count as HTMLSelectElement | null)?.value]).toEqual([[["10", "Last 10"], ["25", "Last 25"], ["50", "Last 50"], ["100", "Last 100"]], "25"]);
-    expect(options(kind)).toEqual([["", "Every kind of call"], ["message", "Reply"], ["wake", "Wake"], ["compaction", "Compaction"], ["subagent", "Subagent"], ["keepalive", "Cache keepalive"]]);
+    expect(options(kind)).toEqual([["", "Every kind of call"], ["message", "Reply"], ["wake", "Wake"], ["compaction", "Compaction"], ["keepalive", "Cache keepalive"]]);
     expect([...view.host.querySelectorAll("thead th")].map((cell) => [cell.textContent, cell.className])).toEqual([["#", "number"], ["When", ""], ["For", ""], ["Model", ""], ["In", "number"], ["Out", "number"], ["ms", "number"], ["Result", ""]]);
     const n = (value: number) => [value.toLocaleString(), "number"];
     expect(cells(view.host)).toEqual([
@@ -250,53 +250,14 @@ describe("the traces page", () => {
     expect([tables().length, view.host.querySelector(".tool-label")?.textContent]).toEqual([2, "API key fallbacks"]);
   });
 
-  test("subagent runs can be filtered by tool call and show their result, failure and messages", async () => {
-    const time = await formats();
-    const answers: unknown[] = [
-      { character: "ada", entries: [
-        trace({ result: "found **it**", messages: [message("s_1", "user", "look"), message("s_2", "assistant", "*found*")] }),
-        trace({ subagent: "scout", error: "timed out", messages_expired: true }),
-        trace({ messages_expired: false, messages: [message("s_3", "system", "noted")] }),
-      ] },
-      { character: "ada", entries: [] },
-      { character: "ada", entries: [trace()] },
-    ];
-    app.answer((request) => request["name"] === "subagent_trace" ? answers.shift() : undefined);
-    const view = await traces();
-    const before = app.socket().sent.length;
-    expect(view.host.querySelector("input[aria-label='Tool call IDs']")).toBeNull();
-    await tab(view.host, "Subagents");
-    const runs = () => [...view.host.querySelectorAll(".settings-section details.payload")].map((item) => ({
-      summary: item.querySelector("summary")?.textContent,
-      result: item.querySelector(".prose-readout strong")?.textContent ?? null,
-      error: item.querySelector(".form-error")?.textContent ?? null,
-      expired: item.querySelector(":scope > .setting-description")?.textContent ?? null,
-      messages: [...item.querySelectorAll(".segment-message")].map((said) => [said.querySelector(".setting-label")?.textContent, said.textContent?.slice(said.querySelector(".setting-label")?.textContent?.length ?? 0)]),
-    }));
-    expect([runs(), empty(view.host)]).toEqual([[
-      { summary: `${time(DAY)} · helper · haiku`, result: "it", error: null, expired: null, messages: [["user", "look"], ["assistant", "found"]] },
-      { summary: `${time(DAY)} · scout · haiku · failed`, result: null, error: "timed out", expired: "The subagent’s messages have expired.", messages: [] },
-      { summary: `${time(DAY)} · helper · haiku`, result: null, error: null, expired: null, messages: [["system", "noted"]] },
-    ], []]);
-    expect(view.host.querySelector(".prose-readout")?.className).toBe("readout prose-readout");
-    const ids = view.host.querySelector("input[aria-label='Tool call IDs']");
-    await type(ids, "toolu_1, toolu_2  toolu_3,");
-    await settle();
-    expect([runs(), empty(view.host)]).toEqual([[], ["No subagent runs recorded."]]);
-    await type(ids, "   ");
-    await settle();
-    expect([runs().length, empty(view.host)]).toEqual([1, []]);
-    expect(asked(before)).toEqual([["subagent_trace", { count: 25 }], ["subagent_trace", { count: 25, ids: ["toolu_1", "toolu_2", "toolu_3"] }], ["subagent_trace", { count: 25 }]]);
-  });
-
   test("each trace says why it could not be read", async () => {
     app.answer((request) => { if (!["list_threads", "discover_operations", "list_characters"].includes(String(request["name"]))) throw new Error(`no ${String(request["name"])}`); return undefined; });
     const view = await traces();
     const alerts: unknown[] = [view.host.querySelector("[role=alert]")?.textContent];
-    for (const name of ["Thread log", "Wake transcript", "Wake events", "Errors", "Subagents"]) {
+    for (const name of ["Thread log", "Wake transcript", "Wake events", "Errors"]) {
       await tab(view.host, name);
       alerts.push(view.host.querySelector("[role=alert]")?.textContent);
     }
-    expect(alerts).toEqual(["no call_log", "no log", "no transcript", "no wake_log", "no error_log", "no subagent_trace"]);
+    expect(alerts).toEqual(["no call_log", "no log", "no transcript", "no wake_log", "no error_log"]);
   });
 });

@@ -22,8 +22,8 @@ export function inspectableRequest(request: Interrupted["request"]): Interrupted
 }
 
 export interface LiveRound { reasoning: string; text: string; tools: string[] }
-export interface LiveTurn { key: string; rid: string | null; subagent: string | null; text: string; reasoning: string; blocks: ContentBlock[]; tools: string[]; round: LiveRound; final: boolean; msgId: string | null; after: string | undefined; metadata: StreamMetadata | null; previewLimited?: boolean; replaces?: string[] }
-export const liveTurn = (key: string, rid: string | null, subagent: string | null, after?: string): LiveTurn => ({ key, rid, subagent, after, text: "", reasoning: "", blocks: [], tools: [], round: { reasoning: "", text: "", tools: [] }, final: false, msgId: null, metadata: null });
+export interface LiveTurn { key: string; rid: string | null; text: string; reasoning: string; blocks: ContentBlock[]; tools: string[]; round: LiveRound; final: boolean; msgId: string | null; after: string | undefined; metadata: StreamMetadata | null; previewLimited?: boolean; replaces?: string[] }
+export const liveTurn = (key: string, rid: string | null, after?: string): LiveTurn => ({ key, rid, after, text: "", reasoning: "", blocks: [], tools: [], round: { reasoning: "", text: "", tools: [] }, final: false, msgId: null, metadata: null });
 export interface Activity { id: number; type: string; data: unknown; previewLimited: boolean }
 export interface SegmentView { segment: SegmentSummary; previous: SegmentSummary | null; next: SegmentSummary | null; messages: Message[]; before: number; hasEarlier: boolean; seenLive: string | null }
 export const SEGMENT_PAGE_TURNS = 32;
@@ -275,8 +275,8 @@ export class Workspace {
   }
   #stream(message: Extract<ServerMessage, { type: "stream_start" | "stream_chunk" | "stream_end" | "tool_call" | "tool_result" }>): void {
     const manual = this.actions.pendingOperation(message.rid) === "run_tool";
-    const key = JSON.stringify([message.rid ?? null, message.subagent ?? null, message.task_id ?? null]);
-    const current: LiveTurn = this.#state.streams.find((stream) => stream.key === key) ?? liveTurn(key, message.rid ?? null, message.subagent ?? null, this.#state.messages.at(-1)?.msg_id);
+    const key = JSON.stringify(message.rid ?? null);
+    const current: LiveTurn = this.#state.streams.find((stream) => stream.key === key) ?? liveTurn(key, message.rid ?? null, this.#state.messages.at(-1)?.msg_id);
     const next = { ...current };
     let media = this.#state.media;
     let mediaLimited = this.#state.mediaLimited;
@@ -309,7 +309,7 @@ export class Workspace {
         for (const image of message.images ?? []) {
           const original = media.find((item) => item.path === image.path);
           const sameRequest = (original?.rid ?? null) === (message.rid ?? null);
-          const retained = retainLiveImages([...media.filter((item) => item.path !== image.path), { ...image, ...(manual ? { manual: true } : {}), rid: message.rid ?? null, subagent: message.subagent ?? null, task_id: message.task_id ?? null, toolId: message.tool_id, previewData: image.data, ...(sameRequest && original?.toolId === message.tool_id && original.messageId !== undefined ? { messageId: original.messageId } : {}), data: sameRequest ? original?.data ?? image.data ?? null : image.data ?? null }]);
+          const retained = retainLiveImages([...media.filter((item) => item.path !== image.path), { ...image, ...(manual ? { manual: true } : {}), rid: message.rid ?? null, toolId: message.tool_id, previewData: image.data, ...(sameRequest && original?.toolId === message.tool_id && original.messageId !== undefined ? { messageId: original.messageId } : {}), data: sameRequest ? original?.data ?? image.data ?? null : image.data ?? null }]);
           media = retained.items;
           mediaLimited ||= retained.limited;
         }
@@ -326,9 +326,9 @@ export class Workspace {
       next.blocks = retained.items;
       next.previewLimited ||= retained.limited;
     }
-    const metadata = message.type === "stream_end" && message.is_final && next.subagent === null && next.msgId !== null && next.metadata !== null
+    const metadata = message.type === "stream_end" && message.is_final && next.msgId !== null && next.metadata !== null
       ? Object.fromEntries([...Object.entries(this.#state.metadata).filter(([id]) => id !== next.msgId), [next.msgId, next.metadata] as const].slice(-256)) : this.#state.metadata;
-    this.#patch({ metadata, media, mediaLimited, streams: manual && next.subagent === null ? this.#state.streams : [...this.#state.streams.filter((stream) => stream.key !== key), next].slice(-32) }, message.type === "stream_chunk");
+    this.#patch({ metadata, media, mediaLimited, streams: manual ? this.#state.streams : [...this.#state.streams.filter((stream) => stream.key !== key), next].slice(-32) }, message.type === "stream_chunk");
   }
   #receive(update: ConnectionUpdate): void {
     if (update.kind === "status") {

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
 import { join } from "node:path";
+import { shellCall } from "./support/self.ts";
 import { wakeRecord } from "../src/autonomy/wake_record.ts";
 import type { WakeEvent } from "../src/autonomy/wake_log.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -25,11 +26,11 @@ type Script = (request: SidecarRequest, wake: number) => Round;
 const READ_SOUL: Round["blocks"] = [{ type: "tool_use", id: "read", name: "read", input: { file_path: "SOUL.md" } }];
 
 function sending(text: string, thread?: string): Round["blocks"] {
-  return [{ type: "tool_use", id: "send", name: "send_message", input: { text, ...(thread === undefined ? {} : { thread }) } }];
+  return [{ type: "tool_use", id: "send", ...shellCall("send_message", { text, ...(thread === undefined ? {} : { thread }) }) }];
 }
 
 function sent(request: SidecarRequest): boolean {
-  return request.messages.some((message) => message.content.some((block) => block.type === "tool_use" && block.name === "send_message"));
+  return request.messages.some((message) => message.content.some((block) => block.type === "tool_use" && block.name === "bash" && JSON.stringify(block.input).includes("shore self send")));
 }
 
 function textOf(request: SidecarRequest): string {
@@ -78,7 +79,7 @@ async function afterOneChat(script: Script, seen: SidecarRequest[], ownTime: (h:
     name: "wake-time-limit-own",
     keyEnv: KEY_ENV,
     provider: slowProvider(script, seen),
-    tools: ["read", "send_message"],
+    tools: ["read", "bash"],
     autonomy: true,
   }, async ({ runtime }) => {
     jest.useFakeTimers();
@@ -185,7 +186,7 @@ async function wokenInRing(script: Script, seen: SidecarRequest[], limitMs: numb
     name: "wake-time-limit",
     keyEnv: KEY_ENV,
     provider: slowProvider(script, seen),
-    tools: ["read", "send_message"],
+    tools: ["read", "bash"],
     autonomy: true,
     ...(maxToolRounds === undefined ? {} : { model: { maxToolRounds } }),
     ...(wrapUpRounds === undefined ? {} : { tune: (app) => { app.triggers.max_wrap_up_rounds = wrapUpRounds; } }),

@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import type { ShoreRuntime } from "../../src/runtime.ts";
 import { ZERO_USAGE } from "../../src/call_store.ts";
-import { appendSubagentTrace } from "../../src/tools/subagent_trace.ts";
 import { redactHeaders } from "../../src/llm/redact.ts";
 import { WakeLog } from "../../src/autonomy/wake_log.ts";
 import { WAKE_LOG_FILENAME } from "../../src/autonomy/service.ts";
@@ -21,6 +20,4 @@ export async function seedDiagnosticFixture(runtime: ShoreRuntime, character: st
   const log = await WakeLog.load(join(characterDir, WAKE_LOG_FILENAME));
   log.push("wake", "Fixture wake", ts.toISOString());
   await log.flushIfDirty();
-  await appendSubagentTrace(characterDir, { ts: ts.toISOString(), subagent: "worker", parent_tool_use_id: "parent-fixture", rid: "parent-request", model: "fixture", messages: [{ msg_id: "fixture-message", role: "assistant", content: "Stored worker message", content_blocks: [{ type: "text", text: "Stored worker message" }], images: [], timestamp: ts.toISOString() }], result: "Stored worker result" });
-  await appendSubagentTrace(characterDir, { ts: ts.toISOString(), subagent: "expired-worker", parent_tool_use_id: "parent-expired", model: "fixture", messages: [], messages_expired: true, result: "Retained result after expiry" });
 }

@@ -26,7 +26,8 @@ import { toolLimitsFrom } from "../tools/dispatch.ts";
 import { imageLimitsFor, type ImageLimits } from "../llm/prepare_images.ts";
 import type { CallStore } from "../call_store.ts";
 import { recordTranscript } from "../transcript_capture.ts";
-import { runToolUse, type ToolExecution, type ToolPhase } from "../tools/execute.ts";
+import type { ToolConversation } from "../handler/tool_context.ts";
+import { lazyNative, nativeTools, runToolUse, type ToolExecution, type ToolPhase } from "../tools/execute.ts";
 import { schemasFrom } from "../tools/validate.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
 import type { CompactionRunner } from "../handler/turn.ts";
@@ -82,14 +83,13 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
         ...(rest.push === undefined ? {} : { push: async (message) => await rest.push?.(character, message) ?? { kind: "not_set_up" } }),
         generate: calls.generate,
         dispatch: async (name, input, toolUseId, tools, conversation) => {
-          toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread, conversation: conversation.conversation, fresh: true });
-          const ctx = {
-            ...await toolCtx,
-            ...(conversation.recordWorkspaceWrite === undefined ? {} : { recordWorkspaceWrite: conversation.recordWorkspaceWrite }),
-            ...(conversation.sendMessage === undefined ? {} : { sendMessage: conversation.sendMessage }),
-          };
-          return await runLoopTool(ctx, config, calls.imageLimits(), { id: toolUseId ?? `wk_${crypto.randomUUID()}`, name, input }, tools);
+          toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread });
+          return await runLoopTool(await loopToolContext(toolCtx, conversation), config, calls.imageLimits(), { id: toolUseId ?? `wk_${crypto.randomUUID()}`, name, input }, tools);
         },
+        native: (tools, conversation) => lazyNative(async () => {
+          toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread });
+          return nativeTools(loopExecution(await loopToolContext(toolCtx, conversation), config, calls.imageLimits(), tools));
+        }),
         ...this.#transcripts("wake", character),
         engine: async (name, thread) => this.#deps.registry.listThreads(name).some((record) => record.id === thread && record.archived === undefined)
           ? await this.#deps.registry.getOrCreate(name, thread)
@@ -225,6 +225,26 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
   }
 }
 
+async function loopToolContext(built: Promise<ToolContext>, conversation: ToolConversation): Promise<ToolContext> {
+  return {
+    ...await built,
+    ...(conversation.recordWorkspaceWrite === undefined ? {} : { recordWorkspaceWrite: conversation.recordWorkspaceWrite }),
+    ...(conversation.sendMessage === undefined ? {} : { sendMessage: conversation.sendMessage }),
+  };
+}
+
+function loopExecution(ctx: ToolContext, config: LoadedConfig, imageLimits: ImageLimits | undefined, tools: readonly ToolDefinition[] | undefined): ToolExecution {
+  return {
+    sendDirect: () => {},
+    ctx,
+    limits: toolLimitsFrom(config.app.tools),
+    imageLimits,
+    now: () => new Date().toISOString(),
+    newMessageId: () => `m_${crypto.randomUUID()}`,
+    schemas: schemasFrom(tools),
+  };
+}
+
 async function runLoopTool(
   ctx: ToolContext,
   config: LoadedConfig,
@@ -232,16 +252,7 @@ async function runLoopTool(
   use: { id: string; name: string; input: unknown },
   tools: readonly ToolDefinition[] | undefined,
 ): Promise<LoopToolResult> {
-  const exec: ToolExecution = {
-    sendDirect: () => {},
-    ctx,
-    limits: toolLimitsFrom(config.app.tools, config.app.subagents.agents),
-    imageLimits,
-    now: () => new Date().toISOString(),
-    newMessageId: () => `m_${crypto.randomUUID()}`,
-    schemas: schemasFrom(tools),
-  };
-  const run = await runToolUse(use, exec);
+  const run = await runToolUse(use, loopExecution(ctx, config, imageLimits, tools));
   return { output: run.output, isError: run.isError, block: run.block };
 }
 

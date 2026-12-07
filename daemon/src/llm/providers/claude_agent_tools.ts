@@ -12,6 +12,16 @@ import type { ToolDefinition } from "../types.ts";
 
 export const SHORE_MCP_SERVER = "shore";
 
+export const NATIVE_TOOLS: ReadonlyMap<string, string> = new Map([["bash", "Bash"], ["read", "Read"]]);
+
+export function nativeToolsOf(defs: readonly ToolDefinition[], native = true): string[] {
+  return native ? defs.flatMap((def) => NATIVE_TOOLS.get(def.name) ?? []) : [];
+}
+
+export function servedTools(defs: readonly ToolDefinition[], native = true): ToolDefinition[] {
+  return native ? defs.filter((def) => !NATIVE_TOOLS.has(def.name)) : [...defs];
+}
+
 export const CLI_KEEPS_RESULT_CHARS = 500_000;
 
 export const MCP_RESULT_CEILING_CHARS = 240_000;
@@ -46,9 +56,9 @@ export class ToolNames {
   readonly #wireOf = new Map<string, string>();
   readonly #bareOf = new Map<string, string>();
 
-  constructor(defs: readonly ToolDefinition[]) {
+  constructor(defs: readonly ToolDefinition[], native = true) {
     for (const def of defs) {
-      const wire = `mcp__${SHORE_MCP_SERVER}__${sanitize(def.name)}`;
+      const wire = (native ? NATIVE_TOOLS.get(def.name) : undefined) ?? `mcp__${SHORE_MCP_SERVER}__${sanitize(def.name)}`;
       if (wire.length > MAX_MCP_NAME) throw new ToolNameTooLong(def.name, wire);
       const clash = this.#bareOf.get(wire);
       if (clash !== undefined) throw new DuplicateToolName(wire, clash, def.name);

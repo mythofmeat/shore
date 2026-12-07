@@ -167,35 +167,15 @@ export function configCheck(screen: Screen, data: ConfigCheckResult): string {
   return `${section(screen, "config check")}${rows.drawn(screen)}\n${found}`;
 }
 
-function quotedSubject(problem: string): string | undefined {
-  const parts = problem.split("'");
-  return parts.length > 2 ? parts[1] : undefined;
-}
-
 export function toolAccess(screen: Screen, data: ToolAccessResult): string {
-  const about = (subject: string): string[] => data.warnings.filter((problem) => quotedSubject(problem) === subject);
-  const warned = (problems: readonly string[]): string => problems.map((problem) => warning(screen, problem)).join("");
   let drawn = section(screen, "tools");
   if (data.tools.length === 0) drawn += empty(screen, "no tools registered");
   else {
     const rows = new Rows();
-    for (const tool of data.tools) rows.add(tool.tool, tool.subagents.join(", "), { mark: tool.main ? "on" : "off", tone: tool.main ? "plain" : "muted" });
+    for (const tool of data.tools) rows.add(tool.tool, "", { mark: tool.main ? "on" : "off", tone: tool.main ? "plain" : "muted" });
     drawn += rows.drawn(screen);
   }
-  const names = data.subagents.map((subagent) => subagent.name);
-  if (names.length > 0) {
-    const rows = new Rows();
-    for (const subagent of data.subagents) {
-      const mark = about(subagent.name).length > 0 ? "warn" : subagent.enabled ? "on" : "off";
-      rows.add(subagent.name, subagent.tools.join(", "), { mark, tone: subagent.enabled ? "plain" : "muted" });
-    }
-    drawn += `\n${section(screen, "subagents")}${rows.drawn(screen)}${warned(names.flatMap(about))}`;
-  }
-  const orphans = data.warnings.filter((problem) => {
-    const subject = quotedSubject(problem);
-    return subject === undefined || !names.includes(subject);
-  });
-  return orphans.length === 0 ? drawn : `${drawn}\n${warned(orphans)}`;
+  return data.warnings.length === 0 ? drawn : `${drawn}\n${data.warnings.map((problem) => warning(screen, problem)).join("")}`;
 }
 
 function whose(entry: TextEntry): string {
@@ -408,7 +388,7 @@ export const CONFIG: CommandSpec = {
     },
     {
       name: "tools",
-      about: "Show which tools are on, and which subagent each belongs to",
+      about: "Show which tools are on",
       more: "It also warns about config entries that name a tool that doesn't exist.",
       options: [JSON_OPTION],
       run: listTools,

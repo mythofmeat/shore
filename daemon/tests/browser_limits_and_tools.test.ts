@@ -36,12 +36,12 @@ describe("what a live view keeps of a long stream", () => {
     expect(JSON.stringify(fits).length).toBe(64 * 1024);
     expect(inspectionPreview(fits)).toBe(fits);
     expect(inspectionPreview({ type: "x", text: "a".repeat(64 * 1024 - 21) })).toMatchObject({ previewLimited: true });
-    const large = { type: "stream_chunk", rid: "r".repeat(300), subagent: "memory", task_id: 7, text: "a".repeat(64 * 1024) };
+    const large = { type: "stream_chunk", rid: "r".repeat(300), extra: "memory", text: "a".repeat(64 * 1024) };
     const preview = inspectionPreview(large) as Record<string, unknown>;
     expect(preview["type"]).toBe("stream_chunk");
     expect(preview["rid"]).toBe("r".repeat(256));
-    expect(preview["subagent"]).toBe("memory");
-    expect(preview["task_id"]).toBeUndefined();
+    expect(Object.keys(preview).sort()).toEqual(["preview", "previewLimited", "rid", "type"]);
+    expect(Object.keys(inspectionPreview({ ...large, rid: 7 }) as object).sort(), "a request id that is no text is left out").toEqual(["preview", "previewLimited", "type"]);
     expect(preview["previewLimited"]).toBe(true);
     expect(preview["preview"]).toBe(JSON.stringify(large).slice(-64 * 1024));
     const text = inspectionPreview("b".repeat(64 * 1024 + 5)) as Record<string, unknown>;
@@ -50,11 +50,11 @@ describe("what a live view keeps of a long stream", () => {
 });
 
 describe("running a tool by hand from the web", () => {
-  test("lists every tool by its call name, sub-agents as ask_ tools, once each and in order", () => {
+  test("lists every tool by its call name, built in or from an MCP server, once each and in order", () => {
     const access = {
-      tools: [{ tool: "read" }, { tool: "bash" }], subagents: [{ name: "memory" }], mcp: ["mcp__notes__find", "read"], warnings: [],
-    } as unknown as ToolAccessResult;
-    expect(toolNames(access)).toEqual(["ask_memory", "bash", "mcp__notes__find", "read"]);
+      tools: [{ tool: "read", main: true }, { tool: "bash", main: false }], mcp: ["mcp__notes__find", "read"], warnings: [],
+    } satisfies ToolAccessResult;
+    expect(toolNames(access)).toEqual(["bash", "mcp__notes__find", "read"]);
   });
 
   test("edits free text in a box of several lines, wherever it sits in the arguments, but keeps choices as choices", () => {

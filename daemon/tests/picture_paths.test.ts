@@ -196,7 +196,7 @@ test("starting up opens each character's pictures to its tools user, and says so
     }
     expect(modeOf(cache)).toBe(0o710);
     expect(warned.mock.calls.map(([line]) => String(line))).toEqual([
-      `shore: bea's tools run as ${String(uid)}:${String(gid)}, and that user cannot reach ${pictures("bea")}, so the picture paths bea is given will not open. ` +
+      `shore: bea's tools run as ${String(uid)}:${String(gid)}, and that user cannot reach ${pictures("bea")}, so the picture paths bea is given will not open, and neither will its chat logs. ` +
         `It has to be in the daemon's group (gid ${String(gid)}) and able to pass every folder above ${cache}.`,
     ]);
   } finally {
@@ -228,9 +228,9 @@ test("starting up closes every character's cache folder, and says so when a tool
     expect(modeOf(cache)).toBe(0o700);
     const dotFolder = characterCacheDir(cache, "dot");
     expect(warned.mock.calls.map(([line]) => String(line))).toEqual([
-      "shore: could not open bea's pictures to shore-no-such-user, so the picture paths bea is given will not open: " +
+      "shore: could not open bea's pictures and chat logs to shore-no-such-user, so the picture paths bea is given will not open, and neither will its chat logs: " +
         "CharacterUserError: tools.user names shore-no-such-user, but this system has no user by that name.",
-      `shore: could not open dot's pictures to ${String(uid)}:4000000000, so the picture paths dot is given will not open: ` +
+      `shore: could not open dot's pictures and chat logs to ${String(uid)}:4000000000, so the picture paths dot is given will not open, and neither will its chat logs: ` +
         `Error: EPERM: operation not permitted, chown '${dotFolder}'. The daemon's user has to be in that user's group.`,
     ]);
   } finally {

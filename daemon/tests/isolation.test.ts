@@ -153,7 +153,7 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
     expect(env.get("XDG_RUNTIME_DIR")).toBe(`/run/user/${String(user.uid)}`);
   });
 
-  test("reads and edits files with the character's permissions", async () => {
+  test("reads files with the character's permissions", async () => {
     const user = await ownUser();
     const workspace = await freshWorkspace();
     const ctx = await context(workspace);
@@ -161,9 +161,6 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
     expect(String(await dispatchTool("read", { file_path: "note.md" }, ctx))).toContain("1\told text");
     expect(await failure(dispatchTool("read", { file_path: "leak.md" }, ctx))).toContain("EACCES");
     expect(await failure(dispatchTool("read", { file_path: SECRET }, ctx))).toContain("EACCES");
-    expect(await failure(dispatchTool("edit", { file_path: SECRET, old_string: "isolation", new_string: "changed" }, ctx))).toContain("EACCES");
-    expect(await dispatchTool("edit", { file_path: "note.md", old_string: "old", new_string: "new" }, ctx)).toContain("replaced 1 exact occurrence");
-    expect(readFileSync(join(workspace.dir, "note.md"), "utf8")).toBe("new text\n");
     expect(statSync(join(workspace.dir, "note.md")).uid).toBe(user.uid);
     expect(readFileSync(SECRET, "utf8")).toBe("isolation-secret\n");
   });
@@ -190,7 +187,7 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
     };
     const [own, others, unshared] = [await sent(USER), await sent(OTHER), await sent("cal")];
     const chatLogs = historyIndexPath(cache, USER);
-    await refreshHistoryIndex({ character: USER, dbPath: join(base, "data", "shore.db"), mainConversationDir: join(base, "data", USER, "threads", "main") }, chatLogs, true);
+    await refreshHistoryIndex({ character: USER, dbPath: join(base, "data", "shore.db"), mainConversationDir: join(base, "data", USER, "threads", "main") }, chatLogs);
 
     await sharePictureFolders(config, [USER, OTHER, "cal"]);
 
@@ -201,9 +198,10 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
     const result = await bash(workspace, [
       `cp '${shown}' kept.png && cmp '${shown}' kept.png && echo copied`,
       `echo more >> '${shown}'`, `rm -f '${shown}'`, `touch '${join(dirname(shown), "added.png")}'`,
-      `cat '${others.images[0]?.path ?? ""}'`, `cat '${unshared.images[0]?.path ?? ""}'`, `cat '${chatLogs}'`, `ls '${dirname(chatLogs)}'`, "echo done",
+      `cat '${others.images[0]?.path ?? ""}'`, `cat '${unshared.images[0]?.path ?? ""}'`, `head -c 15 '${chatLogs}'; echo`, `ls '${dirname(chatLogs)}'`,
+      `echo x >> '${chatLogs}'`, "echo done",
     ].join("; "));
-    expect(result.stdout).toBe("copied\ndone\n");
+    expect(result.stdout).toBe("copied\nSQLite format 3\ndone\n");
     expect(result.stderr.match(/Permission denied/g)).toHaveLength(7);
     expect(statSync(join(workspace.dir, "kept.png")).uid).toBe(user.uid);
     expect(readFileSync(shown)).toEqual(png);
@@ -283,18 +281,6 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
     const replaced = await bash(workspace, "rm SOUL.md && printf 'You are Ada.\\n' > SOUL.md");
     expect(replaced).toMatchObject({ exit_code: 0, prompt_files_changed: ["SOUL.md"] });
     expect(await loadPromptFileFromWorkspace(data, workspace, "SOUL.md")).toBe("You are Ada.\n");
-  });
-
-  test("applies patches as the character", async () => {
-    const user = await ownUser();
-    const workspace = await freshWorkspace();
-    const ctx = await context(workspace);
-    const added = await dispatchTool("apply_patch", { patch: "*** Begin Patch\n*** Add File: patched.txt\n+hello\n*** End Patch" }, ctx);
-    expect(added).toMatchObject({ exit_code: 0, stdout: "Success. Updated the following files:\nA patched.txt\n", stderr: "" });
-    expect(statSync(join(workspace.dir, "patched.txt")).uid).toBe(user.uid);
-    const refused = await dispatchTool("apply_patch", { patch: `*** Begin Patch\n*** Update File: ${SECRET}\n@@\n-isolation-secret\n+changed\n*** End Patch` }, ctx);
-    expect(refused).toMatchObject({ exit_code: 1, stdout: "", stderr: `Failed to read file to update ${SECRET}: Permission denied (os error 13)\n` });
-    expect(readFileSync(SECRET, "utf8")).toBe("isolation-secret\n");
   });
 
   test("a timeout stops the character's command", async () => {
@@ -534,8 +520,9 @@ describe("tools.no_new_privs", () => {
       onWarn: () => {},
     });
     expect(config.app.tools.no_new_privs).toBe(true);
-    expect(characterToolsFor(config, "ada")).toEqual({ user: "ada", passEnv: [], noNewPrivs: false, checkLimitMs: 60_000 });
-    expect(characterToolsFor(config, "bea")).toEqual({ user: "bea", passEnv: [], noNewPrivs: true, checkLimitMs: 60_000 });
+    const chatLogs = (name: string): string => join(root, "cache", "characters", name, "chat_logs.db");
+    expect(characterToolsFor(config, "ada")).toEqual({ user: "ada", passEnv: [], noNewPrivs: false, checkLimitMs: 60_000, chatLogs: chatLogs("ada") });
+    expect(characterToolsFor(config, "bea")).toEqual({ user: "bea", passEnv: [], noNewPrivs: true, checkLimitMs: 60_000, chatLogs: chatLogs("bea") });
     expect(() => characterToolsFor(config, "cy")).toThrow("tools.no_new_privs: invalid type: string \"false\", expected boolean");
   });
 

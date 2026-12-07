@@ -14,7 +14,7 @@ import { createThread, readThreadsIndex, ThreadError, threadReadMark } from "../
 import { withCallCapture } from "../src/llm/capture.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { writeDocument } from "../src/storage/documents.ts";
-import { handleListThreads } from "../src/tools/list_threads.ts";
+import { chatLogRows } from "./support/chat_logs.ts";
 import { handleStartSealedThread, sealedThreadRequest } from "../src/tools/start_sealed_thread.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -108,7 +108,7 @@ test("the character's other turns are told of a sealed thread only its name, its
   const later = { id: "later", label: "Later", unseal_at: "2026-12-24T18:30:00.000Z", created_at: "2026-10-30T12:00:00.000Z" };
   expect(sealedListNote(new Texts(), [], "UTC")).toBeUndefined();
   expect(sealedListNote(new Texts(), [gift, later], "UTC")).toBe(
-    "[Your sealed threads. Only a wake inside one can see what is in it, and `wake_in_thread` takes you there.\n" +
+    "[Your sealed threads. Only a wake inside one can see what is in it, and `shore self wake` takes you there.\n" +
     '- `gift` "Something for you", opens Saturday 2026-10-31 · 8:00 AM\n- `later` "Later", opens Thursday 2026-12-24 · 6:30 PM]',
   );
   expect(sealedWakeNote(new Texts(), gift, "/home/ada/sealed/gift", "eve", "UTC")).toBe(
@@ -127,14 +127,14 @@ test("the tool that seals a thread needs a name, a label and a local time to ope
   expect(sealedThreadRequest(new Texts(), { name: " gift ", label: " Something for you ", sealed_until: " 2026-12-24 08:00 " }, "UTC")).toEqual({ id: "gift", label: "Something for you", unsealAt: Date.UTC(2026, 11, 24, 8) });
   expect(sealedThreadRequest(new Texts(), { name: "gift", label: "A", sealed_until: "2026-12-24T08:00" }, "America/New_York").unsealAt).toBe(Date.UTC(2026, 11, 24, 13));
   const wrong = async (input: Record<string, unknown>): Promise<string> => await refusal(() => sealedThreadRequest(new Texts(), input, "UTC"));
-  const name = "name must be letters, digits, dot, dash or underscore, starting with a letter or digit, at most 64 characters";
+  const name = "a thread's id must be letters, digits, dot, dash or underscore, starting with a letter or digit, at most 64 characters";
   expect(await wrong({ label: "A", sealed_until: "2026-12-24 08:00" })).toContain(name);
   expect(await wrong({ name: 5, label: "A", sealed_until: "2026-12-24 08:00" })).toContain(name);
   expect(await wrong({ name: "the gift", label: "A", sealed_until: "2026-12-24 08:00" })).toContain(name);
-  expect(await wrong({ name: "gift", sealed_until: "2026-12-24 08:00" })).toContain("label is required");
-  expect(await wrong({ name: "gift", label: 5, sealed_until: "2026-12-24 08:00" })).toContain("label is required");
-  expect(await wrong({ name: "gift", label: " ", sealed_until: "2026-12-24 08:00" })).toContain("label is required");
-  const opens = 'sealed_until must be a local date and 24-hour time, like "2026-12-24 08:00"';
+  expect(await wrong({ name: "gift", sealed_until: "2026-12-24 08:00" })).toContain("--label is required");
+  expect(await wrong({ name: "gift", label: 5, sealed_until: "2026-12-24 08:00" })).toContain("--label is required");
+  expect(await wrong({ name: "gift", label: " ", sealed_until: "2026-12-24 08:00" })).toContain("--label is required");
+  const opens = '--sealed-until must be a local date and 24-hour time, like "2026-12-24 08:00"';
   for (const value of [undefined, 5, "tomorrow", "2026-02-30 08:00", "2026-12-24 8:00", "2026-12-24 25:00"]) {
     expect(await wrong({ name: "gift", label: "A", sealed_until: value })).toContain(opens);
   }
@@ -146,7 +146,7 @@ test("the tool that seals a thread needs a name, a label and a local time to ope
     return { unsealAt: new Date(wanted.unsealAt).toISOString(), filesDir: "/home/ada/sealed/gift" };
   }, "eve", "UTC")).toBe(
     'Sealed the thread "gift" (Something for you) until Thursday 2026-12-24 · 8:00 AM. eve can\'t see it until then, and your other turns are shown only its label and that time. ' +
-    "`wake_in_thread` takes you into it. Keep what you make for it in /home/ada/sealed/gift, which is outside your workspace.",
+    "`shore self wake` takes you into it. Keep what you make for it in /home/ada/sealed/gift, which is outside your workspace.",
   );
   expect(asked).toEqual([{ id: "gift", label: "Something for you", unsealAt: Date.UTC(2026, 11, 24, 8) }]);
   expect(await refusal(handleStartSealedThread(new Texts(), input, undefined, "eve", "UTC"))).toContain("sealed threads can't be started from here");
@@ -154,18 +154,12 @@ test("the tool that seals a thread needs a name, a label and a local time to ope
   expect(await refusal(handleStartSealedThread(new Texts(), input, async () => { throw new Error("the disk is full"); }, "eve", "UTC"))).toBe("the disk is full");
 });
 
-test("from inside a sealed thread the list of threads says where the character is, and marks no other thread as that place", async () => {
+test("the chat logs list a sealed thread by its label and when it opens, and hold nothing said in it", async () => {
   const { data } = await world();
   await sealThread(data, "ada", { id: "gift", label: "Something for you", unsealAt: T0 + HOUR }, T0);
-  const listed = await handleListThreads({ texts: new Texts(), dataDir: data, character: "ada", thread: "gift", userName: "eve", timeZone: "UTC", now: () => T0 });
-  expect(listed).toStartWith('Your home thread is "main". You\'re in "gift", which is sealed.\n\nmain (home) · compaction on');
-  expect(listed).not.toContain("you're here");
-  expect(listed).toEndWith('- `gift` "Something for you", opens Friday 2026-10-30 · 1:00 PM]');
-  const elsewhere = await handleListThreads({ texts: new Texts(), dataDir: data, character: "ada", thread: "ring", userName: "eve", timeZone: "UTC", now: () => T0 });
-  expect(elsewhere).toStartWith('Your home thread is "main". You\'re in "ring".\n\n');
-  expect(elsewhere).toContain("ring (you're here) · compaction off");
-  const nowhere = await handleListThreads({ texts: new Texts(), dataDir: data, character: "ada", thread: "ghost", userName: "eve", timeZone: "UTC", now: () => T0 });
-  expect(nowhere).toStartWith('Your home thread is "main". You\'re in it.\n\nmain (home, you\'re here) · compaction on');
+  expect(await chatLogRows(data, "ada", "SELECT id, kind FROM threads ORDER BY id")).toEqual([{ id: "main", kind: "home" }, { id: "ring", kind: null }]);
+  expect(await chatLogRows(data, "ada", "SELECT id, label, unseal_at FROM sealed")).toEqual([{ id: "gift", label: "Something for you", unseal_at: "2026-10-30 13:00:00" }]);
+  expect(await chatLogRows(data, "ada", "SELECT count(*) AS n FROM entries WHERE thread = 'gift'")).toEqual([{ n: 0 }]);
 });
 
 function request(sealed: boolean): SidecarRequest {

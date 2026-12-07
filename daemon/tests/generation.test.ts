@@ -440,8 +440,8 @@ describe("a reply's turn", () => {
     const from: string[] = [];
     const run = await runTurn({
       history: [], regen: false, thread: "ring", events: answered, sideThreads: ["ring", "garden"],
-      tools: ["wake_in_thread"],
-      toolRound: [{ type: "tool_use", id: "tool_hand", name: "wake_in_thread", input: { thread: "garden", reason: "Carry on." } }],
+      tools: ["bash"],
+      toolRound: [{ type: "tool_use", id: "tool_hand", name: "bash", input: { command: "shore self wake garden 'Carry on.'" } }],
       adjust: (generation) => {
         generation.tools = (_character, turn) => {
           handed.push(turn.thread);

@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { defaultImagesConfig, type SubagentConfig, type ToolsConfig } from "../src/config/app.ts";
+import { defaultImagesConfig, type ToolsConfig } from "../src/config/app.ts";
 import { shoreLog } from "../src/log.ts";
 import { pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
@@ -13,8 +13,6 @@ import { testTmp } from "./support/tmp.ts";
 import { toolMediaOf } from "../src/tools/media.ts";
 import { transparentPng } from "./support/test_images.ts";
 import { Texts } from "../src/texts/texts.ts";
-import { schemaViolation } from "../src/tools/validate.ts";
-import { SUBAGENT_INPUT_SCHEMA } from "../src/tools/registry.ts";
 
 async function refused(work: Promise<unknown>): Promise<string> {
   try {
@@ -56,36 +54,24 @@ test("a read is held to the result size, the inline picture budget and the pictu
   );
 });
 
-test("a tool whose service the turn doesn't have says so, and a name that is no tool is said to be none", async () => {
+test("an outside tool the turn has no way to call, and a name that is no tool, are said to be none", async () => {
   const ctx = await workspace();
-  expect(await refused(dispatchTool("model_history", {}, ctx))).toBe("io: the usage ledger is not available in this context");
-  expect(await refused(dispatchTool("activity_heatmap", {}, ctx))).toBe("io: activity history is not available in this context");
+  expect(await refused(dispatchTool("model_history", {}, ctx))).toBe("model_history: not yet implemented");
   expect(await refused(dispatchTool("mcp__weather__look", { place: "quay" }, ctx))).toBe("mcp__weather__look: not yet implemented");
   expect(await refused(dispatchTool("ask_scout", { query: "where is the log?" }, ctx))).toBe("ask_scout: not yet implemented");
   expect(await refused(dispatchTool("frobnicate", {}, ctx))).toBe("frobnicate: not yet implemented");
   expect(await refused(dispatchTool("generate_image", { prompt: "a lamp" }, ctx))).toBe("generate_image: not yet implemented");
 });
 
-test("a sub-agent is asked by its name with the query, and an outside tool is called with what it was given", async () => {
+test("an outside tool is called with what it was given and the turn's signal, and a name a sub-agent once had is no tool", async () => {
   const ctx = await workspace();
   const asked: unknown[] = [];
   const signal = new AbortController().signal;
-  const wired: ToolContext = {
-    ...ctx,
-    signal,
-    toolUseId: "tu_1",
-    runSubagent: async (...given) => { asked.push(["subagent", ...given]); return "the scout's answer"; },
-    mcpCall: async (...given) => { asked.push(["mcp", ...given]); return "sunny"; },
-  };
-  expect(await dispatchTool("ask_scout", { query: "where is the log?" }, wired)).toBe("the scout's answer");
+  const wired: ToolContext = { ...ctx, signal, mcpCall: async (...given) => { asked.push(given); return "sunny"; } };
   expect(await dispatchTool("mcp__weather__look", { place: "quay" }, wired)).toBe("sunny");
-  expect(asked).toEqual([
-    ["subagent", "scout", "where is the log?", signal, "tu_1"],
-    ["mcp", "mcp__weather__look", { place: "quay" }, signal],
-  ]);
-  expect(schemaViolation(new Texts(), SUBAGENT_INPUT_SCHEMA, { query: 5 })).toBe("argument `query` must be a string");
-  expect(schemaViolation(new Texts(), SUBAGENT_INPUT_SCHEMA, {})).toBe("the required argument `query` was missing");
-  expect(asked).toHaveLength(2);
+  expect(asked).toEqual([["mcp__weather__look", { place: "quay" }, signal]]);
+  expect(await refused(dispatchTool("ask_scout", { query: "where is the log?" }, wired))).toBe("ask_scout: not yet implemented");
+  expect(asked).toHaveLength(1);
 });
 
 test("an edit to a prompt file is queued in the character's data folder, and a queue that fails is only warned of", async () => {
@@ -104,11 +90,13 @@ test("an edit to a prompt file is queued in the character's data folder, and a q
   }
 });
 
-test("a sub-agent's tool keeps a timeout set for it by name, and otherwise takes the agent's own or an hour", () => {
+test("each tool's own limits are the ones set for it by name, and nothing is made up for a tool that has none", () => {
   const after = (ms: number) => ({ asMillis: () => ms });
-  const tools = { per_tool: new Map([["ask_scout", { timeout: after(300_000) }]]), max_result_chars: 100, timeout: after(90_000) } as unknown as ToolsConfig;
-  const agents = new Map([["scout", { timeout: after(120_000) }], ["guide", { timeout: after(60_000) }], ["idle", {}]]) as unknown as ReadonlyMap<string, SubagentConfig>;
-  expect(toolLimitsFrom(tools, agents).config).toEqual({ ask_scout: { timeout_ms: 300_000 }, ask_guide: { timeout_ms: 60_000 }, ask_idle: { timeout_ms: 3_600_000 } });
+  const tools = { per_tool: new Map([["bash", { timeout: after(300_000) }], ["read", { max_result_chars: 40, max_inline_image_bytes: 9 }], ["edit", {}]]), max_result_chars: 100, max_inline_image_bytes: 7, timeout: after(90_000) } as unknown as ToolsConfig;
+  expect(toolLimitsFrom(tools)).toEqual({
+    max_result_chars: 100, max_inline_image_bytes: 7, timeout_ms: 90_000,
+    config: { bash: { timeout_ms: 300_000 }, read: { max_result_chars: 40, max_inline_image_bytes: 9 }, edit: {} },
+  });
 });
 
 test("a tool's timeout is its own or the shared one, and none at all when that is zero", () => {

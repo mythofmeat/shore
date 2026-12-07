@@ -10,10 +10,6 @@ export interface CharacterHistoryRef {
   mainConversationDir: string;
 }
 
-export interface CharacterSegment extends SegmentRecord {
-  archiveKey: string;
-}
-
 export class CharacterHistoryReader {
   private constructor(
     readonly ref: CharacterHistoryRef,
@@ -37,13 +33,16 @@ export class CharacterHistoryReader {
     }
   }
 
-  entries(): CharacterSegment[] {
-    const entries = this.main.entries().map((entry) => ({ ...entry, archiveKey: this.ref.character }));
-    for (const archiveKey of this.store?.archiveKeys(this.ref.character) ?? []) {
-      if (archiveKey === this.ref.character) continue;
-      for (const entry of this.store?.entries(archiveKey) ?? []) entries.push({ ...entry, archiveKey });
-    }
-    return entries;
+  archiveKeys(): string[] {
+    return [this.ref.character, ...(this.store?.archiveKeys(this.ref.character) ?? []).filter((key) => key !== this.ref.character)];
+  }
+
+  segments(archiveKey: string): readonly SegmentRecord[] {
+    return archiveKey === this.ref.character ? this.main.entries() : this.store?.entries(archiveKey) ?? [];
+  }
+
+  segmentStamps(archiveKey: string): Map<number, string> {
+    return this.store?.segmentStamps(archiveKey) ?? new Map<number, string>();
   }
 
   async readSegment(archiveKey: string, segment: number): Promise<Message[]> {
@@ -62,13 +61,8 @@ export class CharacterHistoryReader {
     return this.store?.readSegmentOrdinals(archiveKey, segment, ordinals) ?? new Map<number, Message>();
   }
 
-  archiveDigest(): string {
-    return JSON.stringify([
-      [this.ref.character, this.main.archiveDigest()],
-      ...(this.store?.archiveKeys(this.ref.character) ?? [])
-        .filter((key) => key !== this.ref.character)
-        .map((key) => [key, this.store?.archiveDigest(key)]),
-    ]);
+  archiveDigest(archiveKey: string): string {
+    return archiveKey === this.ref.character ? this.main.archiveDigest() : this.store?.archiveDigest(archiveKey) ?? "";
   }
 
   close(): void {

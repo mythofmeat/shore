@@ -17,6 +17,7 @@ import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { MINUTE, T0, archivedIn, at, byHand, hold, lastToolResult, stored, textOf, times, turnsOf, withCharacter } from "./support/wakes.ts";
+import { printed, selfLine } from "./support/self.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -92,10 +93,10 @@ test("a wake in home leaves there how it opened, a line saying where its working
       { type: "text", text: "Done." },
     ]);
     expect(working[1]?.content_blocks.flatMap((block) => block.type === "tool_use" ? [[block.name, block.input]] : [])).toEqual([
-      ["send_message", { text: "I found the keeper's log." }],
+      ["bash", { command: "shore self send 'I found the keeper'\\''s log.'" }],
       ["read", { file_path: "SOUL.md" }],
     ]);
-    expect(working[2]?.content_blocks.flatMap((block) => block.type === "tool_result" ? [block.content] : []).at(0)).toBe("It will be posted in this thread when this wake ends.");
+    expect(printed(working[2]?.content_blocks.flatMap((block) => block.type === "tool_result" ? [block.content] : []).at(0))).toBe("It will be posted in this thread when this wake ends.");
     const first = script.wakes[0] as SidecarRequest;
     expect(first.messages).toHaveLength(1);
     expect(textOf(first)).toStartWith("[wake]\n\nThe last of what was said in this thread:\n\n");
@@ -153,77 +154,56 @@ test("what Shore puts with each message for the model is saved on it and reaches
   }, (app) => { app.chat.user_timestamps = "always"; });
 });
 
-test("a wake's chat logs hold what is still in its own thread's conversation, since a wake isn't shown it, while a reply there searches only the other threads", async () => {
+test("a turn's shell has its chat logs, brought up to date with its own thread's conversation before the command runs", async () => {
   await withCharacter(async ({ script, say, wakeNow, thread }) => {
     await say("the keeper's name is Mara");
-    script.replyTool = { name: "chat_logs", input: { action: "search", query: "Mara" } };
+    const count = (words: string) => ({ name: "bash", input: { command: `grep -a -c "${words}" "$SHORE_CHAT_LOGS"` } });
+    script.replyTool = count("keeper's name is Mara");
     at(1);
     await say("what did I call the keeper?");
-    expect(lastToolResult(await thread("main"))?.text).toStartWith("Mara: 0 matches.\nThere is nothing to search yet; this thread's messages in your context aren't searched.");
+    expect(lastToolResult(await thread("main"))).toEqual({ text: "1", failed: false });
 
-    script.beatTool = { name: "chat_logs", input: { action: "search", query: "Mara" } };
-    at(20);
-    await wakeNow();
-    expect(lastToolResult(await thread("main"))?.text).toStartWith("Mara: 0 matches.");
-    const found = lastToolResult(await thread("wakes"));
-    expect(found?.failed).toBe(false);
-    expect(found?.text).toContain("the keeper's name is [Mara]");
-  }, (app) => { app.tools.enabled.push("chat_logs"); });
-});
-
-test("a reply finds what a wake wrote while working only when its search names the wakes thread, where that working is kept", async () => {
-  await withCharacter(async ({ script, say, wakeNow, thread }) => {
-    await say("hello");
     script.closing = "The cellar key is under the heron stone.";
     at(20);
     await wakeNow();
-    script.replyTool = { name: "chat_logs", input: { action: "search", query: "heron" } };
+    script.replyTool = count("under the heron stone");
     at(40);
     await say("where did you leave the cellar key?");
-    const unasked = lastToolResult(await thread("main"));
-    expect([unasked?.failed, String(unasked?.text).split("\n")[0]]).toEqual([false, "heron: 0 matches."]);
-    script.replyTool = { name: "chat_logs", input: { action: "search", query: "heron", thread: "wakes" } };
-    at(41);
-    await say("and while you were working?");
-    const found = lastToolResult(await thread("main"));
-    expect(found?.failed).toBe(false);
-    expect(found?.text).toContain("under the [heron] stone");
-  }, (app) => { app.tools.enabled.push("chat_logs"); });
+    expect(lastToolResult(await thread("main"))?.text).toMatch(/^[1-9]\d*$/);
+  });
 });
-
-test("a call under a tool's old name is answered with the tool it became, stays in the thread as it was made, and the conversation goes on with it", async () => {
+test("a call under an old tool's name is answered with what in the shell does its work now, stays in the thread as it was made, and the conversation goes on with it", async () => {
   await withCharacter(async ({ script, say, thread }) => {
     await say("hello");
-    script.replyTool = { name: "search_chat_logs", input: { query: "Mara" } };
+    script.replyTool = { name: "chat_logs", input: { action: "search", query: "Mara" } };
     at(1);
     await say("what did I call the keeper?");
     expect(lastToolResult(await thread("main"))).toEqual({
-      text: "The call to search_chat_logs was not run because it is part of the `chat_logs` tool now, which takes an `action`. Nothing was executed and no state changed. Issue the call again with complete, well-formed arguments.",
+      text: "The call to chat_logs was not run because Shore no longer has this tool. In your shell, use the SQLite database at `$SHORE_CHAT_LOGS`. Nothing was executed and no state changed. Issue the call again with complete, well-formed arguments.",
       failed: true,
     });
 
     at(2);
     await say("and now?");
     const sent = script.replies.at(-1) as SidecarRequest;
-    expect(sent.messages.flatMap((message) => message.content).flatMap((block) => block.type === "tool_use" ? [block.name] : [])).toEqual(["search_chat_logs"]);
-    expect(sent.tools?.map((tool) => tool.name)).toEqual(["read", "chat_logs", "send_message"]);
+    expect(sent.messages.flatMap((message) => message.content).flatMap((block) => block.type === "tool_use" ? [block.name] : [])).toEqual(["chat_logs"]);
+    expect(sent.tools?.map((tool) => tool.name)).toEqual(["read", "bash"]);
     expect((await thread("main")).at(-1)?.content).toBe("reply to: and now?");
-  }, (app) => { app.tools.enabled.push("chat_logs"); });
+  });
 });
-
 test("a wake sends as many messages as it calls for, each in the thread it names, and one for another thread lands there unread once the wake is over", async () => {
   await withCharacter(async ({ runtime, script, data, emitted, say, wakeNow, thread }) => {
     await runtime.registry.createThread("ada", "garden");
     markThreadRead(data, "ada", "garden", 0);
     await say("hello");
     script.sends = "The lamp is lit.";
-    script.beatTool = { name: "send_message", input: { text: "The beans are up.", thread: "garden" } };
+    script.beatTool = { name: "bash", input: { command: selfLine("send", "--to", "garden", "The beans are up.") } };
     script.closing = "Lit the lamp, looked at the beans.";
     emitted.length = 0;
     at(10);
     await wakeNow();
 
-    expect((await thread("wakes")).flatMap((message) => message.content_blocks).flatMap((block) => block.type === "tool_result" ? [[block.content, block.is_error]] : [])).toEqual([
+    expect((await thread("wakes")).flatMap((message) => message.content_blocks).flatMap((block) => block.type === "tool_result" ? [[printed(block.content), block.is_error]] : [])).toEqual([
       ["It will be posted in this thread when this wake ends.", false],
       ['It will be posted in "garden" when this wake ends.', false],
     ]);
@@ -254,7 +234,7 @@ test("a wake's message for a thread that is archived before the wake ends isn't 
     await runtime.registry.createThread("ada", "garden");
     await say("hello");
     script.sends = undefined; script.closing = "Done.";
-    script.beatTool = { name: "send_message", input: { text: "The beans are up.", thread: "garden" } };
+    script.beatTool = { name: "bash", input: { command: selfLine("send", "--to", "garden", "The beans are up.") } };
     const end = hold();
     script.endHeld = end;
     at(10);
@@ -376,23 +356,23 @@ test("a picture in the opening of a thread the character starts is on that messa
   await withCharacter(async ({ runtime, script, workspace, say, thread }) => {
     await writeFile(join(workspace, "lamp.png"), await sizedImage(8, 8));
     await say("hello");
-    script.replyTool = { name: "threads", input: { action: "start", name: "nights", label: "Nights", opening: "The lamp tonight\n![[missing.png]]" } };
+    script.replyTool = { name: "bash", input: { command: selfLine("thread", "start", "nights", "--label", "Nights", "--opening", "The lamp tonight\n![[missing.png]]") } };
     await say("start it");
     const refused = lastToolResult(await thread("main"));
     expect(refused?.failed).toBe(true);
-    expect(String(refused?.text)).toStartWith("io: not started: these pictures in the opening could not be sent:\n- ![[missing.png]]: ");
-    expect(String(refused?.text)).toEndWith("\nStart it again with the names fixed.");
+    expect(printed(refused?.text)).toStartWith("io: not started: these pictures in the opening could not be sent:\n- ![[missing.png]]: ");
+    expect(printed(refused?.text)).toEndWith("\nStart it again with the names fixed.");
     expect(runtime.registry.listThreads("ada").map((each) => each.id)).toEqual(["main"]);
 
     await writeFile(join(workspace, "lamp.md"), "Trim the wick at dusk.\n");
-    script.replyTool = { name: "threads", input: { action: "start", name: "nights", label: "Nights", purpose: "Notes on the lamp.", pins: ["lamp.md"], opening: "The lamp tonight\n![[lamp.png]]" } };
+    script.replyTool = { name: "bash", input: { command: selfLine("thread", "start", "nights", "--label", "Nights", "--purpose", "Notes on the lamp.", "--file", "lamp.md", "--opening", "The lamp tonight\n![[lamp.png]]") } };
     await say("start it again");
     expect(lastToolResult(await thread("main"))?.failed).toBe(false);
     expect(runtime.registry.listThreads("ada").find((each) => each.id === "nights")).toMatchObject({ label: "Nights", purpose: "Notes on the lamp.", pins: ["lamp.md"] });
     expect((await thread("nights")).map((message) => [message.content, message.images])).toEqual([
       ["The lamp tonight\n![[lamp.png]]", [{ path: expect.stringContaining("/sent/") as string, embed: "![[lamp.png]]", name: "lamp.png" }]],
     ]);
-  }, (app) => { app.tools.enabled.push("threads"); });
+  });
 });
 
 test("a picture a wake sends is on the message it posts in home, and one it only mentions is nowhere", async () => {

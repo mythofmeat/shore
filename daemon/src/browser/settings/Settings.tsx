@@ -17,7 +17,6 @@ export const GLOSSARY: readonly (readonly [string, string])[] = [
   ["Wake", "A turn the character takes on its own, without a message from you. Its triggers decide when."],
   ["Dormant", "Not waking on its own. After a run of wakes without you, a character goes dormant until you write again."],
   ["Prompt files", "Files, and the output of commands, kept in a thread’s prompt."],
-  ["Subagent", "A separate model the character can hand a task to."],
 ];
 
 function Glossary() {

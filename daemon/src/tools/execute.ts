@@ -1,4 +1,7 @@
-import type { BashResult } from "./bash.ts";
+import { resolve } from "node:path";
+
+import { BASH_ARGS, bashEnvironment, withPromptChanges, type BashResult } from "./bash.ts";
+import { CharacterWorkspace } from "./character_workspace.ts";
 import { formatToolOutput } from "./output.ts";
 import { shoreLog } from "../log.ts";
 import {
@@ -10,7 +13,7 @@ import {
   type ReducedImage,
 } from "../llm/prepare_images.ts";
 import { resolveImageBlock } from "../llm/images.ts";
-import { defaultImagesConfig, imageSettingsFor, TOOLS_NOW_PART_OF } from "../config/app.ts";
+import { defaultImagesConfig, imageSettingsFor, TOOLS_NOW_IN_THE_SHELL } from "../config/app.ts";
 import { keepCachedImage, noteCachedImages, toolImageCacheDir } from "../storage/image_cache.ts";
 import { insideWorkspace } from "../storage/image_locations.ts";
 
@@ -21,6 +24,7 @@ import type { ToolUseEvent } from "../engine/tool_loop.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 import {
   dispatchWithinDeadline,
+  openShell,
   inlineImageBytesFor,
   resultCharsFor,
   timeoutFor,
@@ -50,7 +54,6 @@ export interface ToolExecution {
   limits: ToolLimitsView;
   imageLimits?: ImageLimits | undefined;
   rid?: string;
-  subagent?: string;
   now: () => string;
   newMessageId: () => string;
   monotonicMs?: () => number;
@@ -108,7 +111,7 @@ export async function runToolUse(
     const dispatch = async () => await dispatchWithinDeadline(
       toolUse.name,
       toolUse.input,
-      { ...exec.ctx, toolUseId: toolUse.id, maxResultChars, maxInlineImageBytes: inlineImageBytesFor(exec.limits, toolUse.name) },
+      { ...exec.ctx, maxResultChars, maxInlineImageBytes: inlineImageBytesFor(exec.limits, toolUse.name) },
       timeoutFor(exec.limits, toolUse.name),
     );
     const record = exec.ctx.recordWorkspaceWrite;
@@ -116,11 +119,9 @@ export async function runToolUse(
     payload = toolMediaOf(value);
     const okValue = payload === undefined ? value : payload.value;
     rawOutput = joinLines([formatToolOutput(exec.ctx.texts, toolUse.name, okValue), ...(payload?.extra ?? [])]);
-    isError = ["bash", "apply_patch"].includes(toolUse.name) && (okValue as BashResult).exit_code !== 0;
+    isError = toolUse.name === "bash" && (okValue as BashResult).exit_code !== 0;
   } catch (e) {
     rawOutput = errorText(exec.ctx.texts, e);
-    const patchNote = toolUse.name === "apply_patch" ? exec.ctx.texts.render("patch_failed") : undefined;
-    if (patchNote !== undefined) rawOutput += `\n${patchNote}`;
     isError = true;
   }
   const dispatchMs = clock() - startedAt;
@@ -318,9 +319,9 @@ async function saveToolMedia(
 }
 
 function notOffered(texts: Texts, name: string, schemas: ToolSchemas): string {
-  const now = TOOLS_NOW_PART_OF.get(name);
-  return now !== undefined && schemas.has(now)
-    ? texts.always("tool_merged", { tool: now, push: now === "send_message" ? "yes" : undefined })
+  const now = TOOLS_NOW_IN_THE_SHELL.get(name);
+  return now !== undefined && schemas.has("bash")
+    ? texts.always("tool_in_shell", { instead: now })
     : texts.always("tool_not_offered");
 }
 
@@ -375,6 +376,26 @@ export function recordReportedMessage(
   return exec.onRecordTurn?.(message);
 }
 
+export interface NativeShell {
+  env: Record<string, string>;
+  close: () => void;
+}
+
+export interface NativeOutcome {
+  output: string;
+  isError: boolean;
+  media?: ToolMediaItem[];
+}
+
+export type NativeStart =
+  | { refused: string }
+  | { command?: string; finish: (outcome: NativeOutcome) => Promise<string | undefined> };
+
+export interface NativeTools {
+  shell: () => Promise<NativeShell>;
+  begin: (toolUse: ToolUseEvent) => Promise<NativeStart>;
+}
+
 export interface ToolPhase {
   onTurn?: (turn: import("../llm/types.ts").GenerateResponse) => void | Promise<void>;
   afterTurn?: (turn: import("../llm/types.ts").GenerateResponse) => void | Promise<void>;
@@ -383,6 +404,143 @@ export interface ToolPhase {
   readonly messages: Message[];
   runTool: (toolUse: ToolUseEvent) => Promise<ContentBlock>;
   recordTurn: (role: Role, blocks: ContentBlock[]) => void | Promise<void>;
+  native?: NativeTools;
+}
+
+
+const PASSED_TO_COMMANDS = /^(LANG|LANGUAGE|LC_\w+|USER|LOGNAME)$/;
+
+function passedThrough(): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => PASSED_TO_COMMANDS.test(name)));
+}
+
+export function lazyNative(make: () => Promise<NativeTools>): NativeTools {
+  let made: Promise<NativeTools> | undefined;
+  const tools = async (): Promise<NativeTools> => await (made ??= make());
+  return {
+    shell: async () => await (await tools()).shell(),
+    begin: async (toolUse) => await (await tools()).begin(toolUse),
+  };
+}
+
+export function watchedNative(native: NativeTools, ran: (toolUse: ToolUseEvent, outcome: NativeOutcome) => void, began: () => void = () => {}): NativeTools {
+  return {
+    shell: native.shell,
+    begin: async (toolUse) => {
+      began();
+      const start = await native.begin(toolUse);
+      if ("refused" in start) {
+        ran(toolUse, { output: start.refused, isError: true });
+        return start;
+      }
+      return {
+        ...start,
+        finish: async (outcome) => {
+          ran(toolUse, outcome);
+          return await start.finish(outcome);
+        },
+      };
+    },
+  };
+}
+
+export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: ImageRef[]) => void = () => {}): NativeTools {
+  const { ctx } = exec;
+  const workspace = ctx.workspace ?? new CharacterWorkspace(ctx.workspaceDir);
+  const root = resolve(workspace.dir);
+  let shell: { env: Record<string, string | undefined>; pathFirst: string | undefined } = { env: {}, pathFirst: undefined };
+
+  const kept = async (toolUse: ToolUseEvent, media: readonly ToolMediaItem[]): Promise<ImageRef[]> => {
+    const pictures: ImageRef[] = [];
+    for (const item of media) {
+      const saved = await saveToolMedia(item, exec, toolUse);
+      if (saved === undefined) continue;
+      exec.sendDirect({ type: "send_image", ...(exec.rid !== undefined ? { rid: exec.rid } : {}), path: saved.path, caption: item.label, data: item.data });
+      pictures.push({ path: saved.path, caption: item.label, data: item.data, sha256: saved.sha256 });
+    }
+    return pictures;
+  };
+
+  const refuse = (toolUse: ToolUseEvent, why: string): NativeStart => {
+    emitToolResult(exec, toolUse, why, true);
+    return { refused: why };
+  };
+
+  const bash = async (toolUse: ToolUseEvent, input: Record<string, unknown>): Promise<NativeStart> => {
+    if (ctx.dryRun === true) return refuse(toolUse, ctx.texts.always("tool_dry_run", { tool: "bash" }));
+    if (input["run_in_background"] === true) return refuse(toolUse, ctx.texts.always("bash_background"));
+    try {
+      await ctx.historyUpToDate?.();
+    } catch (error) {
+      shoreLog.warn(`shore: could not bring ${ctx.characterName}'s chat logs up to date before a command: ${String(error)}`);
+    }
+    const command = typeof input["command"] === "string" ? input["command"] : "";
+    const wrapped = await workspace.shellLine("bash", [...BASH_ARGS, command], { env: shell.env, pathFirst: shell.pathFirst });
+    const ran = Promise.withResolvers<undefined>();
+    const started = Promise.withResolvers<undefined>();
+    const write = async () => await withPromptChanges(ctx.texts, workspace, async () => {
+      started.resolve(undefined);
+      await ran.promise;
+    }, ctx.deferEdit);
+    const tracked = ctx.trackWorkspaceWrite === undefined ? write : async () => await ctx.trackWorkspaceWrite?.("bash", toolUse.input, write);
+    const work = ctx.recordWorkspaceWrite === undefined ? tracked() : ctx.recordWorkspaceWrite(tracked);
+    await Promise.race([started.promise, work.catch(() => undefined)]);
+    return {
+      ...(wrapped === undefined ? {} : { command: wrapped }),
+      finish: async (outcome) => {
+        ran.resolve(undefined);
+        let changed: string[] = [];
+        try {
+          changed = ((await work) as { prompt_files_changed?: string[] } | undefined)?.prompt_files_changed ?? [];
+        } catch (error) {
+          shoreLog.warn(`shore: could not look at ${ctx.characterName}'s prompt files after a command: ${String(error)}`);
+        }
+        const note = changed.length === 0 ? undefined : ctx.texts.render("prompt_reload", { files: changed.join(", ") });
+        emitToolResult(exec, toolUse, joinLines([outcome.output, ...(note === undefined ? [] : [note])]), outcome.isError);
+        return note;
+      },
+    };
+  };
+
+  const read = async (toolUse: ToolUseEvent, input: Record<string, unknown>): Promise<NativeStart> => {
+    const path = typeof input["file_path"] === "string" ? input["file_path"] : "";
+    if (workspace.tools.user !== undefined) {
+      const [readable] = await workspace.call("readable", { paths: [resolve(root, path)] });
+      if (readable !== true) return refuse(toolUse, ctx.texts.always("read_unreadable", { path }));
+    }
+    return {
+      finish: async (outcome) => {
+        const pictures = await kept(toolUse, outcome.media ?? []);
+        keep(toolUse.id, pictures);
+        emitToolResult(exec, toolUse, outcome.output, outcome.isError, pictures);
+        return undefined;
+      },
+    };
+  };
+
+  return {
+    shell: async () => {
+      const opened = await openShell(ctx);
+      const env = { ...passedThrough(), ...bashEnvironment(ctx.characterName, root, root, opened.env) };
+      shell = { env: { ...env, PWD: undefined }, pathFirst: opened.pathFirst };
+      const path = opened.pathFirst === undefined ? undefined : `${opened.pathFirst}:${process.env.PATH ?? ""}`;
+      return {
+        env: Object.fromEntries(Object.entries({ ...env, PWD: undefined, ...(path === undefined ? {} : { PATH: path }) }).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+        close: opened.close,
+      };
+    },
+    begin: async (toolUse) => {
+      exec.sendDirect({ type: "tool_call", ...(exec.rid !== undefined ? { rid: exec.rid } : {}), tool_id: toolUse.id, tool_name: toolUse.name, input: toolUse.input });
+      const input = (toolUse.input ?? {}) as Record<string, unknown>;
+      try {
+        if (toolUse.name === "bash") return await bash(toolUse, input);
+        if (toolUse.name === "read") return await read(toolUse, input);
+      } catch (error) {
+        return refuse(toolUse, errorText(ctx.texts, error));
+      }
+      throw new Error(`${toolUse.name} is not a tool Claude Code runs for Shore`);
+    },
+  };
 }
 
 export function toolPhase(exec: ToolExecution, messages: Message[] = []): ToolPhase {
@@ -395,6 +553,7 @@ export function toolPhase(exec: ToolExecution, messages: Message[] = []): ToolPh
   return {
     messages,
     ...(exec.ctx.trackWorkspaceWrite === undefined ? {} : { parallel: false }),
+    native: nativeTools(exec, (id, shown) => { pictures.set(id, shown); }),
     runTool: async (toolUse) => {
       const run = await runToolUse(toolUse, exec);
       pictures.set(toolUse.id, run.pictures);

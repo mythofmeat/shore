@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { BASH_ARGS, bashEnvironment } from "../tools/bash.ts";
+import { BASH_ARGS, bashEnvironment, chatLogsEnvironment } from "../tools/bash.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import type { ProcessOutput } from "../tools/process.ts";
 import type { Texts } from "../texts/texts.ts";
@@ -40,7 +40,7 @@ export async function runCheck(run: CheckRun): Promise<CheckOutcome> {
   try {
     output = await run.workspace.run("bash", [...BASH_ARGS, run.command], {
       cwd: root,
-      env: { ...bashEnvironment(run.character, root, root), ...run.env, SHORE_TRIGGER: run.trigger },
+      env: { ...bashEnvironment(run.character, root, root, chatLogsEnvironment(run.workspace.tools.chatLogs)), ...run.env, SHORE_TRIGGER: run.trigger },
       stdin: JSON.stringify(run.facts),
       signal: run.signal === undefined ? limit : AbortSignal.any([run.signal, limit]),
     });

@@ -120,12 +120,12 @@ describe("after a chat model change", () => {
     expect(refreshed).toEqual([["ada", "model_change", "side"], ["ada", "model_change", "main"]]);
   });
 
-  test("a switch with no model named, arguments that aren't an object, or one for background tasks or subagents leaves the chat's request alone", async () => {
+  test("a switch with no model named, arguments that aren't an object, or one for a background task leaves the chat's request alone", async () => {
     const { ctx, refreshed } = world();
     const data = { model: "fast" };
     for (const [name, args] of [
       ["switch_model", {}], ["switch_model", "fast"], ["reset_model", "fast"], ["reset_model", null],
-      ["switch_model", { name: "fast", background_task: "label" }], ["reset_model", { subagent: "scout" }],
+      ["switch_model", { name: "fast", background_task: "label" }], ["reset_model", { background_task: "wake" }],
     ] as const) {
       expect(await afterCommand(name, args, data, ctx)).toBe(data);
     }
@@ -141,7 +141,6 @@ describe("after a chat model change", () => {
     expect(await run({ scope: "global" })).toEqual([["ada", "model_setting_change", "main"], ["bo", "model_setting_change", "bo-warm"], ["cy", "model_setting_change", "cy-warm"]]);
     expect(await run({ scope: "character" })).toEqual([["ada", "model_setting_change", "main"]]);
     expect(await run({ scope: "global", background_task: "label" })).toEqual([["ada", "model_setting_change", "main"]]);
-    expect(await run({ scope: "global", subagent: "scout" })).toEqual([["ada", "model_setting_change", "main"]]);
     expect(await run({ name: "fast", scope: "global" }, "switch_model")).toEqual([["ada", "model_change", "main"]]);
   });
 

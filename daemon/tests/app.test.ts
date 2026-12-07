@@ -10,7 +10,6 @@ import {
   parseDayWindow,
   timeoutFor,
   toolPatternMatches,
-  validateAppConfigLayer,
   validateCompaction,
   validateImages,
   type ImagesConfig,
@@ -126,23 +125,13 @@ describe("a section that holds named tables beside its settings", () => {
     expect(rejected("[tools]\nbash = 5\n")).toBe("invalid type: integer `5`, expected table");
   });
 
-  test("a table under [subagents] that isn't one of its settings defines a sub-agent", () => {
-    const { subagents } = parsed('[subagents]\nenabled = ["scout"]\n[subagents.scout]\ndescription = "looks"\nprompt = "look"\nmax_tool_rounds = 2\n') as { subagents: Record<string, unknown> };
-    expect(subagents).toEqual({
-      model: null,
-      enabled: ["scout"],
-      agents: { scout: { description: "looks", prompt: "look", tools: [], model: null, max_tool_rounds: 2, timeout: null } },
-    });
-    expect(rejected('[subagents.scout]\ndescription = "looks"\n')).toBe("missing field `prompt`");
-  });
-
-  test("a tool, an MCP server or a sub-agent that is on each counts as tools being on", () => {
+  test("a tool or an MCP server that is on counts as tools being on, and the sub-agents an old config turns on do not", () => {
     const on = (toml: string): boolean => {
       const result = parseAppConfig(parseToml(toml));
       if ("err" in result) throw new Error(result.err);
       return anyToolEnabled(result.ok);
     };
-    expect([on('[tools]\nenabled = ["bash"]\n'), on('[tools]\nmcp = ["search"]\n'), on('[subagents]\nenabled = ["scout"]\n'), on('[tools]\ntimeout = "1m"\n')]).toEqual([true, true, true, false]);
+    expect([on('[tools]\nenabled = ["bash"]\n'), on('[tools]\nmcp = ["search"]\n'), on('[subagents]\nenabled = ["scout"]\n'), on('[tools]\ntimeout = "1m"\n')]).toEqual([true, true, false, false]);
   });
 });
 
@@ -189,13 +178,6 @@ describe("settings read by the rest of the daemon", () => {
       usage_kinds: [], allow_compaction: false, reset_hour: undefined, reset_day_of_week: undefined, reset_day_of_month: undefined,
       pace_period: undefined, pace_action: undefined, pace_warn_fractions: undefined, warn_action: undefined, pace_warn_action: undefined,
     });
-  });
-
-  test("one layer of the config may give only part of a sub-agent, its description and prompt left to another layer", () => {
-    const layer = validateAppConfigLayer({ subagents: { scout: { model: "fixture" } } });
-    if ("err" in layer) throw new Error(layer.err);
-    expect(layer.ok.subagents.agents.get("scout")).toMatchObject({ description: "", prompt: "", model: "fixture" });
-    expect(rejected('[subagents.scout]\nmodel = "fixture"\n')).toBe("missing field `description`");
   });
 });
 

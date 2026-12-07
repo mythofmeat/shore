@@ -231,7 +231,7 @@ describe("thinking params per model", () => {
 
 describe("inline system messages", () => {
   test("role:system turn becomes a user block without changing its text", () => {
-    const guidance = "Please use ask_memory before responding.";
+    const guidance = "Please check your notes before responding.";
     const p = buildAnthropicParams(
       req({
         messages: [

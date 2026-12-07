@@ -1,2 +1,2 @@
-[Your sealed threads. Only a wake inside one can see what is in it, and `wake_in_thread` takes you there.
+[Your sealed threads. Only a wake inside one can see what is in it, and `shore self wake` takes you there.
 {{threads}}]

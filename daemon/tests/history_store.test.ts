@@ -1,7 +1,7 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
-import { access, chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
@@ -10,7 +10,7 @@ import type { Message } from "../src/engine/types.ts";
 import { bookPathIn, readBook, sessionKey, SESSION_BOOK_VERSION, writeBook, type SessionRecord } from "../src/llm/providers/agent_sessions.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { handleReadChatLogs, handleSearchChatLogs } from "../src/tools/history.ts";
+import { chatLogRows } from "./support/chat_logs.ts";
 import { testTmp } from "./support/tmp.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { Texts, useCharacterTexts } from "../src/texts/texts.ts";
@@ -203,24 +203,13 @@ test("a compaction remains readable after its JSONL recovery copy is removed", a
   expect(await reader.readSegment(0)).toEqual(messages);
   reader.close();
 
-  const options = { texts: new Texts(), userName: "user", character: "ada", dbPath, timeZone: "Australia/Canberra" };
-  expect(await handleSearchChatLogs({ query: "hello", all_time: true }, characterDir, options)).toBe([
-    "hello: 1 match, showing 1–1, best match first",
-    "",
-    "2026-08-13 Thu 10:00  user  [hello]  u1",
-  ].join("\n"));
-  expect(await handleReadChatLogs({ around: "u1" }, characterDir, options)).toBe([
-    "u1 in main: 0 before, 1 after (Australia/Canberra)",
-    "",
-    "▶ 2026-08-13 Thu 10:00  user  u1",
-    "hello",
-    "",
-    "2026-08-13 Thu 10:00  ada  a1",
-    "hi",
-  ].join("\n"));
+  expect(await chatLogRows(dataDir, "ada", "SELECT message_id, speaker, at, text FROM messages", "Australia/Canberra")).toEqual([
+    { message_id: "u1", speaker: "user", at: "2026-08-13 10:00:00", text: "hello" },
+    { message_id: "a1", speaker: "character", at: "2026-08-13 10:00:00", text: "hi" },
+  ]);
 });
 
-test("chat logs show where each picture the user sent is kept, or just its name once the file is gone, and search by name alone", async () => {
+test("chat logs show where each picture the user sent is kept, or just its name when the file is gone, and leave out a tool's pictures", async () => {
   const dataDir = testTmp(`history-pictures-${crypto.randomUUID()}`);
   const characterDir = join(dataDir, "ada");
   const dbPath = join(dataDir, HISTORY_DB_FILE);
@@ -250,34 +239,18 @@ test("chat logs show where each picture the user sent is kept, or just its name 
     "compact-2",
   );
 
-  const options = { texts: new Texts(), userName: "user", character: "ada", dbPath, timeZone: "Australia/Canberra" };
-  expect(await handleSearchChatLogs({ query: "IMG_0955", all_time: true }, characterDir, options)).toBe([
-    "IMG_0955: 1 match, showing 1–1, best match first",
-    "",
-    "2026-08-13 Thu 10:00  user  [picture: [IMG_0955].jpeg]  u1",
-  ].join("\n"));
-  for (const query of ["attachments", "3f2a91c0"]) {
-    expect(await handleSearchChatLogs({ query, match: "substring", all_time: true }, characterDir, options), query).not.toContain("u1");
-  }
-  const read = (first: string) => [
-    "u1 in main: 0 before, 2 after (Australia/Canberra)",
-    "",
-    "▶ 2026-08-13 Thu 10:00  user  u1",
-    first,
-    "",
-    "2026-08-13 Thu 10:00  user  u2",
-    "[picture: IMG_0956.jpeg]",
-    "look at this one",
-    "",
-    "2026-08-13 Thu 10:00  ada  a1",
-    "mine [picture: cat.png]",
-  ].join("\n");
-  expect(await handleReadChatLogs({ around: "u1" }, characterDir, options)).toBe(read(`[picture: ${kept}]`));
+  const said = async () => await chatLogRows<{ message_id: string; text: string }>(dataDir, "ada", "SELECT message_id, text FROM messages");
+  expect(await said()).toEqual([
+    { message_id: "u1", text: `[picture: ${kept}]` },
+    { message_id: "u2", text: "[picture: IMG_0956.jpeg]\nlook at this one" },
+    { message_id: "a1", text: "mine [picture: cat.png]" },
+  ]);
+  expect(await chatLogRows(dataDir, "ada", "SELECT m.message_id FROM messages m JOIN messages_fts f ON f.rowid = m.id WHERE messages_fts MATCH 'IMG_0956'")).toEqual([{ message_id: "u2" }]);
   await rm(kept);
-  expect(await handleReadChatLogs({ around: "u1" }, characterDir, options)).toBe(read("[picture: IMG_0955.jpeg]"));
+  expect((await said())[0]).toEqual({ message_id: "u1", text: "[picture: IMG_0955.jpeg]" });
 });
 
-test("chat logs show and search pictures in the user's wording of picture, embed_sent and embed_not_sent, see a change of wording at once, and leave out what is switched off", async () => {
+test("chat logs show pictures in the user's wording of picture, embed_sent and embed_not_sent, and leave out what is switched off", async () => {
   const dirs = historyDirs();
   const kept = join(dirs.dataDir, "attachments", "lamp.jpeg");
   await mkdir(join(dirs.dataDir, "attachments"), { recursive: true });
@@ -299,21 +272,18 @@ test("chat logs show and search pictures in the user's wording of picture, embed
   await writeFile(join(config, "picture.md"), "(photo {{path}})\n");
   await writeFile(join(config, "sent.md"), "(sent {{#if video}}clip{{else}}photo{{/if}} {{name}})\n");
   await writeFile(join(config, "unsent.md"), "(missing {{#if video}}clip{{else}}photo{{/if}} {{name}})\n");
-  const options = (texts: Texts) => ({ texts, userName: "user", character: "ada", dbPath: dirs.dbPath, timeZone: "Australia/Canberra" });
   const using = (texts: Texts): Texts => {
     useCharacterTexts((character) => character === "ada" ? texts : new Texts());
     return texts;
   };
   try {
     const theirs = using(new Texts({ picture: "picture.md", embed_sent: "sent.md", embed_not_sent: "unsent.md" }, config));
-    const read = async (texts: Texts) => (await handleReadChatLogs({ around: "u1" }, dirs.characterDir, options(texts))).split("\n").slice(3).filter((line) => line !== "" && !line.includes("  ada  "));
+    const read = async (_texts: Texts) => (await chatLogRows<{ text: string }>(dirs.dataDir, "ada", "SELECT text FROM messages")).flatMap((row) => row.text.split("\n"));
     expect(await read(theirs)).toEqual([`(photo ${kept})`, "(photo gone.png)", "the lamp", "mine (sent photo cat.png) and (sent clip walk.mp4) but not (missing photo lost.png) or (missing clip lost.webm)"]);
-    expect(await handleSearchChatLogs({ query: "photo", all_time: true }, dirs.characterDir, options(theirs))).toContain("u1");
 
     await writeFile(join(config, "picture.md"), "(snap {{path}})\n");
     const changed = using(new Texts({ picture: "picture.md", embed_sent: false, embed_not_sent: false }, config));
-    expect(await read(changed)).toEqual([`(snap ${kept})`, "(snap gone.png)", "the lamp", "mine  and  but not  or"]);
-    expect(await handleSearchChatLogs({ query: "snap", all_time: true }, dirs.characterDir, options(changed))).toContain("u1");
+    expect(await read(changed)).toEqual([`(snap ${kept})`, "(snap gone.png)", "the lamp", "mine  and  but not  or "]);
     expect(await read(using(new Texts({ picture: false }, config)))).toEqual(["the lamp", "mine [picture: cat.png] and [video: walk.mp4] but not [picture not sent: lost.png] or [video not sent: lost.webm]"]);
   } finally {
     useCharacterTexts(() => new Texts());
@@ -337,59 +307,6 @@ async function archiveMain(dirs: { characterDir: string; dbPath: string }, messa
     "compact-2",
   );
 }
-
-function modeOf(path: string): number {
-  return fs.statSync(path).mode & 0o777;
-}
-
-test("a page of chat logs holds what fits in 12,000 characters as they are shown, picture paths and all", async () => {
-  const dirs = historyDirs();
-  const { dataDir, characterDir, dbPath } = dirs;
-  await mkdir(dataDir, { recursive: true });
-  const sha256 = `5e${"0".repeat(62)}`;
-  const kept = join(dataDir, `${sha256}.jpeg`);
-  await writeFile(kept, "jpeg");
-  const head = "2026-08-13 Thu 10:00  user  u01";
-  const label = `[picture: ${kept}]`;
-  const text = "x".repeat(272 - head.length - label.length - 1 - 3);
-  const messages = Array.from({ length: 45 }, (_, i) => ({
-    ...message(`u${String(i + 1).padStart(2, "0")}`, text),
-    images: [{ path: kept, name: "IMG_0957.jpeg", sha256 }],
-  }));
-  await archiveMain(dirs, messages);
-
-  const page = (await handleReadChatLogs({ start: "2026-08-13", end: "2026-08-13" }, characterDir, { texts: new Texts(), userName: "user", character: "ada", dbPath, timeZone: "Australia/Canberra" })).split("\n");
-
-  expect(page[0]).toBe("main, 2026-08-13 → 2026-08-13: messages 1–44 of 45 (Australia/Canberra)");
-  expect(page.filter((line) => line === label)).toHaveLength(44);
-  expect(page.at(-1)).toBe("Next page: offset=44");
-});
-
-test("the chat log index is put in place readable by the daemon alone, and closed again when it is found open", async () => {
-  const dirs = historyDirs();
-  const { dataDir, characterDir, dbPath } = dirs;
-  await archiveMain(dirs, [message("u1", "hello"), message("a1", "hi")]);
-  const options = { texts: new Texts(), userName: "user", character: "ada", dbPath, timeZone: "Australia/Canberra", indexPath: join(dataDir, "chat_logs.db") };
-  const renameSync = fs.renameSync;
-  const modesPutInPlace: number[] = [];
-  const placing = spyOn(fs, "renameSync").mockImplementation((from, to) => {
-    if (String(to) === options.indexPath) modesPutInPlace.push(modeOf(String(from)));
-    renameSync(from, to);
-  });
-  try {
-    await handleSearchChatLogs({ query: "hello", all_time: true }, characterDir, options);
-    expect(modesPutInPlace).toEqual([0o600]);
-    expect(modeOf(options.indexPath)).toBe(0o600);
-
-    await chmod(options.indexPath, 0o644);
-    await handleSearchChatLogs({ query: "hello", all_time: true }, characterDir, options);
-  } finally {
-    placing.mockRestore();
-  }
-
-  expect(modesPutInPlace).toHaveLength(1);
-  expect(modeOf(options.indexPath)).toBe(0o600);
-});
 
 test("each archived conversation is listed with its turns, its first and last times, and only the details it was given", () => {
   const store = HistoryStore.openInMemory();

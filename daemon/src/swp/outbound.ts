@@ -35,8 +35,7 @@ export class OutboundQueue {
     const limits = this.limits;
     const last = this.#items.at(-1);
     if (limits?.coalesceStreams === true && last?.message.type === "stream_chunk" && message.type === "stream_chunk" &&
-      last.message.rid === message.rid && last.message.content_type === message.content_type &&
-      last.message.subagent === message.subagent && last.message.task_id === message.task_id) {
+      last.message.rid === message.rid && last.message.content_type === message.content_type) {
       const merged = { ...last.message, text: last.message.text + message.text };
       const bytes = last.bytes + Buffer.byteLength(JSON.stringify(message.text)) - 2;
       if (this.#bytes - last.bytes + bytes > limits.bytes) return false;

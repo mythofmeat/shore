@@ -442,6 +442,22 @@ export class HistoryStore {
     return `rev:${row?.revision ?? 0}`;
   }
 
+  segmentStamps(character: string): Map<number, string> {
+    const rows = this.#db
+      .query("SELECT segment, ordinal, msg_id, blocks_hash FROM history_messages WHERE character = ?1 ORDER BY segment, ordinal")
+      .values(character) as [number, number, string, string][];
+    const hashes = new Map<number, ReturnType<typeof createHash>>();
+    for (const [segment, ordinal, msgId, blocks] of rows) {
+      let hash = hashes.get(segment);
+      if (hash === undefined) {
+        hash = createHash("sha256");
+        hashes.set(segment, hash);
+      }
+      hash.update(`${String(ordinal)}\0${msgId}\0${blocks}\0`);
+    }
+    return new Map([...hashes].map(([segment, hash]) => [segment, hash.digest("base64url")]));
+  }
+
   entries(character: string): SegmentRecord[] {
     return this.#segmentRecords("ORDER BY s.idx", character);
   }
@@ -570,7 +586,7 @@ export class HistoryStore {
   setLabel(character: string, idx: number, label: string | null): boolean {
     return this.#db
       .query(
-        `UPDATE history_segments SET label = ?3
+        `UPDATE history_segments SET label = ?3, excluded = excluded
          WHERE character = ?1 AND idx = ?2 AND committed = 1`,
       )
       .run(character, idx, label).changes > 0;
@@ -579,7 +595,7 @@ export class HistoryStore {
   setNote(character: string, idx: number, note: string | null): boolean {
     return this.#db
       .query(
-        `UPDATE history_segments SET note = ?3
+        `UPDATE history_segments SET note = ?3, excluded = excluded
          WHERE character = ?1 AND idx = ?2 AND committed = 1`,
       )
       .run(character, idx, note).changes > 0;

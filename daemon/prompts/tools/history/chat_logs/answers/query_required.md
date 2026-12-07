@@ -1,1 +1,0 @@
-query is required

@@ -44,7 +44,7 @@ function lines(text: string): string[] {
 function report(more: Record<string, unknown> = {}): RunToolResult {
   return {
     tool: "read", character: "ada", kind: "builtin", enabled: true, input: { path: "notes.md" }, ok: true, rejected: false,
-    duration_ms: 3, output: "the lamp", truncated: false, result_chars: 8, raw: null, calls: [], ...more,
+    duration_ms: 3, output: "the lamp", truncated: false, result_chars: 8, raw: null, ...more,
   };
 }
 
@@ -184,28 +184,14 @@ describe("running a tool by hand", () => {
     expect(daemon.calls).toEqual([]);
   });
 
-  test("says how it went, what was held back, and what it called", () => {
-    const run = report({
-      tool: "search", kind: "mcp", ok: false, duration_ms: 1500, result_chars: 12, rejected: true, truncated: true, output: "hello", raw: null, enabled: false,
-      calls: [
-        { tool: "read", subagent: "librarian", ok: true, input: "path=a", output: "line1\nline2" },
-        { tool: "bash", subagent: null, ok: false, input: "ls", output: "" },
-      ],
-    });
+  test("says how it went and what was held back", () => {
+    const run = report({ tool: "search", kind: "mcp", ok: false, duration_ms: 1500, result_chars: 12, rejected: true, truncated: true, output: "hello", raw: null, enabled: false });
     expect(shown(runToolText(PLAIN, run))).toEqual([
       "── search · mcp",
       "failed · 1.5s · 12 characters",
       "refused before it ran; nothing changed",
       "cut short: the model would see 5 of 12 characters; --raw prints the rest",
       "this tool is off for this character: it ran here, but the model can't call it (see `shore config tools`)",
-      "",
-      "── nested calls · 2",
-      "• read (ask_librarian)",
-      "path=a",
-      "→ line1",
-      "→ line2",
-      "• bash",
-      "ls",
       "",
       "hello",
     ]);
@@ -214,21 +200,15 @@ describe("running a tool by hand", () => {
     ]);
     expect(shown(runToolText(PLAIN, report({ result_chars: 0, output: "" })))).toEqual(["── read", "ok · 3ms · 0 characters", "", "(the tool returned nothing)"]);
     expect(runToolText(PLAIN, report({ output: "one\ntwo" })).endsWith("\n\n  one\n  two\n")).toBe(true);
-    const single = shown(runToolText(PLAIN, report({ calls: [{ tool: "grep", subagent: null, ok: true, input: "x", output: "y" }] })));
-    expect(single.slice(2, 8)).toEqual(["", "── nested calls · 1", "• grep", "x", "→ y", ""]);
   });
 
-  test("a result that is JSON is laid out, a subagent says so, and a duration that is not whole shows as 0ms", () => {
-    expect(shown(runToolText(PLAIN, report({ kind: "subagent", tool: "ask_librarian", output: "{\"hits\":2}\n", duration_ms: 2.5 })))).toEqual(["── ask_librarian · subagent", "ok · 0ms · 8 characters", "", "hits: 2"]);
+  test("a result that is JSON is laid out, an MCP tool says so, and a duration that is not whole shows as 0ms", () => {
+    expect(shown(runToolText(PLAIN, report({ kind: "mcp", tool: "mcp__notes__find", output: "{\"hits\":2}\n", duration_ms: 2.5 })))).toEqual(["── mcp__notes__find · mcp", "ok · 0ms · 8 characters", "", "hits: 2"]);
   });
 
-  test("how it went, and each nested call, has its own tone", () => {
-    const calls = [{ tool: "read", subagent: "librarian", ok: true, input: "path=a", output: "" }, { tool: "bash", subagent: null, ok: false, input: "ls", output: "" }];
-    const failed = runToolText(COLOURED, report({ ok: false, calls }));
+  test("how it went has its own tone", () => {
+    const failed = runToolText(COLOURED, report({ ok: false }));
     expect(failed).toContain(toned("bad", "  failed"));
-    expect(failed).toContain(`${toned("good", "  • ")}${toned("active", "read")}`);
-    expect(failed).toContain(`${toned("bad", "  • ")}${toned("active", "bash")}`);
-    expect(failed).toContain(toned("muted", "  (ask_librarian)"));
     expect(failed).toContain(toned("muted", " · 3ms · 8 characters"));
     expect(runToolText(COLOURED, report())).toContain(toned("good", "  ok"));
   });
@@ -260,46 +240,30 @@ describe("running a tool by hand", () => {
     expect(ran).toEqual(["── read · builtin", "Read a file.", "── input schema", "{", "\"type\": \"object\"", "}"]);
   });
 
-  test("--json prints what the daemon sent, for a tool and a subagent", async () => {
+  test("--json prints what the daemon sent", async () => {
     const daemon = answering(() => report());
-    for (const argv of [["tool", "read", "--json"], ["subagent", "librarian", "hi", "--json"]]) {
-      const ran = await daemon.run(["debug", ...argv]);
-      expect(JSON.parse(ran.stdout)).toEqual(report());
-    }
-  });
-});
-
-describe("asking a subagent directly", () => {
-  test("sends the words as one query to its ask_ tool", async () => {
-    const daemon = answering(() => report({ tool: "ask_librarian", kind: "subagent" }));
-    expect(lines((await daemon.run(["debug", "subagent", "librarian", "what", "did", "we", "decide"])).stdout)[0]).toBe("── ask_librarian · subagent");
-    await daemon.run(["debug", "subagent", "librarian", "again", "--raw"]);
-    expect(sent(daemon).map(([, args]) => args)).toEqual([
-      { tool: "ask_librarian", input: { query: "what did we decide" }, pairs: {}, raw: false },
-      { tool: "ask_librarian", input: { query: "again" }, pairs: {}, raw: true },
-    ]);
+    expect(JSON.parse((await daemon.run(["debug", "tool", "read", "--json"])).stdout)).toEqual(report());
   });
 
-  test("needs a query", async () => {
+  test("the commands for sub-agents are gone", async () => {
     const daemon = answering(() => report());
-    expect((await daemon.run(["debug", "subagent", "librarian"])).code).toBe(2);
+    expect((await daemon.run(["debug", "subagent", "librarian", "hi"])).code).toBe(2);
+    expect((await daemon.run(["trace", "subagent"])).code).toBe(2);
     expect(daemon.calls).toEqual([]);
   });
 });
 
 describe("completing debug command lines", () => {
   const ACCESS = {
-    tools: [{ tool: "read", main: true, subagents: [] }, { tool: "bash", main: true, subagents: [] }, { tool: "grep", main: false, subagents: ["memory"] }],
-    subagents: [{ name: "music", enabled: true, tools: [], model: null }, { name: "memory", enabled: true, tools: ["grep"], model: "haiku" }],
+    tools: [{ tool: "read", main: true }, { tool: "bash", main: true }, { tool: "grep", main: false }],
     mcp: ["mcp__notes__find", "read"],
     warnings: [],
   };
 
-  test("offers every tool, the ask_ tool of each subagent, and each subagent by name", async () => {
+  test("offers every tool, built in or from an MCP server, each once", async () => {
     const daemon = answering(() => ACCESS);
     const offered = async (words: string[]): Promise<string[]> => (await candidates(ROOT, words, "", daemonLookup(captured(daemon.env)))).map((candidate) => candidate.value);
-    expect(await offered(["debug", "tool"])).toEqual(["ask_memory", "ask_music", "bash", "grep", "mcp__notes__find", "read"]);
-    expect(await offered(["debug", "subagent"])).toEqual(["music", "memory"]);
+    expect(await offered(["debug", "tool"])).toEqual(["bash", "grep", "mcp__notes__find", "read"]);
   });
 
   test("tool arguments lead with the required ones and drop those already given", async () => {

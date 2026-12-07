@@ -23,7 +23,7 @@ export class ConversationRequests {
       }
       if (message.type !== "stream_start" && message.type !== "stream_chunk" && message.type !== "stream_end") return;
       const sent = typeof message.rid === "string" ? this.#sent.get(message.rid) : undefined;
-      if (sent === undefined || (message.subagent ?? null) !== null || sent.started) return;
+      if (sent === undefined || sent.started) return;
       sent.started = true;
       this.#set(new Set(this.#active));
     });

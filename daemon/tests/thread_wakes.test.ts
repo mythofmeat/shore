@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { shellCall } from "./support/self.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -629,7 +630,7 @@ test("a message another thread sent to where a wake ran, after it and before the
     at(10);
     await wakeNow();
     script.sends = undefined;
-    script.replyTool = { name: "send_message", input: { text: "The beans are up.", thread: "main" } };
+    script.replyTool = shellCall("send_message", { text: "The beans are up.", thread: "main" });
     at(12);
     await say("how are the beans?", "garden");
     const fromGarden = required((await thread("main")).at(-1));

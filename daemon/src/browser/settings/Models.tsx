@@ -13,18 +13,18 @@ import { sourceLabel } from "./format.ts";
 
 type Inspect = ModelTarget | { kind: "model"; name: string };
 
-function inspectArgs(target: Inspect): { name?: string; background_task?: BackgroundModelTarget; subagent?: string } {
+function inspectArgs(target: Inspect): { name?: string; background_task?: BackgroundModelTarget } {
   return target.kind === "model" ? { name: target.name } : targetArgs(target);
 }
 
-function targetArgs(target: ModelTarget): { background_task?: BackgroundModelTarget; subagent?: string } {
-  return target.kind === "background" ? { background_task: target.task } : target.kind === "subagent" ? { subagent: target.name } : {};
+function targetArgs(target: ModelTarget): { background_task?: BackgroundModelTarget } {
+  return target.kind === "background" ? { background_task: target.task } : {};
 }
 
 
 function targetKey(target: Inspect): string {
   if (target.kind === "model") return `model:${target.name}`;
-  return target.kind === "background" ? `background:${target.task}` : target.kind === "subagent" ? `subagent:${target.name}` : target.kind;
+  return target.kind === "background" ? `background:${target.task}` : target.kind;
 }
 
 const SETTING_LABELS: Readonly<Record<string, string>> = {
@@ -75,7 +75,7 @@ function SamplerRow({ entry, detail, scope, target, saved }: { entry: ModelSetti
     if (!("setting_schema" in result)) return undefined;
     const global = result.saved_global?.[entry.key];
     const own = result.saved_character?.[entry.key];
-    setScopes([own === undefined ? `Not set for ${detail.applies_to ?? "this character"}` : `Set for this character: ${display(own)}`, global === undefined ? "not set for all characters" : `set for all characters: ${display(global)}`, `in effect: ${display(result.effective_sampler[entry.key])}`, result.scopes[entry.key] === null || result.scopes[entry.key] === undefined ? "" : `from ${String(result.scopes[entry.key])}`].filter(Boolean).join("; "));
+    setScopes([own === undefined ? "Not set for this character" : `Set for this character: ${display(own)}`, global === undefined ? "not set for all characters" : `set for all characters: ${display(global)}`, `in effect: ${display(result.effective_sampler[entry.key])}`, result.scopes[entry.key] === null || result.scopes[entry.key] === undefined ? "" : `from ${String(result.scopes[entry.key])}`].filter(Boolean).join("; "));
     return undefined;
   });
   const note = entry.applicability === "ignored" ? "This model’s provider ignores it. Reset it to remove it." : `Current value: ${display(effective)}`;
@@ -113,13 +113,11 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
   const changed = async () => { workspace.noteActiveModel((await reload()).active ?? null); };
   const [picker, setPicker] = useState<{ target: ModelTarget; current: string | null } | null>(null);
   const [inspect, setInspect] = useState<Inspect>({ kind: "character" });
-  const tools = useOperation(state, "tools", {}, []);
   const info = useOperation(state, "model_info", inspectArgs(inspect), [targetKey(inspect), listing]);
   if (state.character === null) return <NeedsCharacter />;
   const thread = state.threads.find((item) => item.id === state.thread);
   const role = (name: string) => listing?.roles.find((item) => item.role === name);
   const chat = role("chat");
-  const subagents = tools.data?.subagents ?? [];
   const row = (target: ModelTarget, model: string | null | undefined, source: string | null | undefined) => <SettingRow key={targetKey(target)} label={targetLabel(target, state.character)} description={sourceLabel(source, state.character)}>
     <button type="button" className="select-button" onClick={() => setPicker({ target, current: model ?? null })}><span className="mono">{model ?? "Not set"}</span></button>
   </SettingRow>;
@@ -136,15 +134,11 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
         {(["wake"] as const).map((task) => { const item = role(task); return row({ kind: "background", task }, item?.model, item?.source); })}
       </div>
     </SettingsSection>
-    {subagents.length === 0 ? null : <SettingsSection title="Subagents">
-      <div className="rows">{subagents.map((agent) => row({ kind: "subagent", name: agent.name }, agent.model ?? role("sub-agents")?.model, agent.model === null ? "inherits" : undefined))}</div>
-    </SettingsSection>}
     <SettingsSection title="Model details" actions={<select className="select" aria-label="Show details for" value={targetKey(inspect)} onChange={(event) => {
       const value = event.target.value;
-      setInspect(value === "character" ? { kind: "character" } : value.startsWith("background:") ? { kind: "background", task: value.slice(11) as "wake" } : value.startsWith("model:") ? { kind: "model", name: value.slice(6) } : { kind: "subagent", name: value.slice(9) });
+      setInspect(value === "character" ? { kind: "character" } : value.startsWith("background:") ? { kind: "background", task: value.slice(11) as "wake" } : { kind: "model", name: value.slice(6) });
     }}>
       <option value="character">Chat</option><option value="background:wake">Wakes</option>
-      {subagents.map((agent) => <option key={agent.name} value={`subagent:${agent.name}`}>Subagent {agent.name}</option>)}
       <optgroup label="Any model">{flattenModels(listing).map((model) => <option key={model.qualified_name} value={`model:${model.qualified_name}`}>{model.qualified_name}</option>)}</optgroup>
     </select>}>
       {info.error === "" ? null : <p className="form-error" role="alert">{info.error}</p>}

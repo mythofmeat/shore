@@ -43,12 +43,6 @@ export const TranscriptArgs = Type.Object({
 }, { additionalProperties: false });
 export type TranscriptArgs = Static<typeof TranscriptArgs>;
 
-export const SubagentTraceArgs = Type.Object({
-  ids: Type.Optional(Nullable(Type.Array(Type.String()))),
-  count: Type.Optional(Nullable(U32())),
-}, { additionalProperties: false });
-export type SubagentTraceArgs = Static<typeof SubagentTraceArgs>;
-
 export const WakeEventKind = Enum(["tick_fired", "call_failed", "message_sent", "message_skipped", "tool_use", "dormant", "wake", "timeout", "dormant_ping", "budget_paused", "recap_written", "recap_missing"]);
 export type WakeEventKind = Static<typeof WakeEventKind>;
 

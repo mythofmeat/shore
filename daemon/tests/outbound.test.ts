@@ -4,8 +4,8 @@ import type { ServerMessage } from "../src/protocol/server.ts";
 import { encodeServerMessage, OutboundQueue } from "../src/swp/outbound.ts";
 import { required } from "../src/util/required.ts";
 
-const chunk = (text: string, stream: { rid?: string; content_type?: string; subagent?: string; task_id?: string } = {}): ServerMessage =>
-  ({ type: "stream_chunk", rid: "r", content_type: "text", subagent: null, task_id: null, ...stream, text });
+const chunk = (text: string, stream: { rid?: string; content_type?: string } = {}): ServerMessage =>
+  ({ type: "stream_chunk", rid: "r", content_type: "text", ...stream, text });
 const history = (padding: string): ServerMessage => ({ type: "history", messages: [], config: padding, revision: 0 });
 const ping: ServerMessage = { type: "ping" };
 const size = (message: ServerMessage): number => encodeServerMessage(message).bytes;
@@ -70,16 +70,15 @@ describe("what a client's outgoing queue holds", () => {
 });
 
 describe("a client's outgoing stream text", () => {
-  test("joins only onto the stream chunk right before it, from the same reply, kind, helper and task", () => {
+  test("joins only onto the stream chunk right before it, from the same reply and of the same kind", () => {
     const other = { rid: "other" };
     const thinking = { ...other, content_type: "thinking" };
-    const helper = { ...thinking, subagent: "helper" };
-    const task = { ...helper, task_id: "task" };
+    const elsewhere = { content_type: "thinking" };
     const queue = new OutboundQueue({ messages: 20, bytes: Infinity, coalesceStreams: true });
     for (const message of [
-      chunk("a"), chunk("b"), chunk("c", other), chunk("d", thinking), chunk("e", helper), chunk("f", task), chunk("g", task), ping, chunk("h", task),
+      chunk("a"), chunk("b"), chunk("c", other), chunk("d", thinking), chunk("e", thinking), ping, chunk("f", thinking), chunk("g", elsewhere),
     ]) expect(queue.push(message)).toBe(true);
-    expect(drain(queue)).toEqual([chunk("ab"), chunk("c", other), chunk("d", thinking), chunk("e", helper), chunk("fg", task), ping, chunk("h", task)]);
+    expect(drain(queue)).toEqual([chunk("ab"), chunk("c", other), chunk("de", thinking), ping, chunk("f", thinking), chunk("g", elsewhere)]);
     const separate = new OutboundQueue({ messages: 20, bytes: Infinity });
     for (const message of [chunk("a"), chunk("b")]) separate.push(message);
     expect(drain(separate)).toEqual([chunk("a"), chunk("b")]);

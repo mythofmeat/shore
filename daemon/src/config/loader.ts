@@ -10,13 +10,13 @@ import {
   budgetPeriodRank,
   chatModelProfiles,
   parseAppConfig,
+  keysNoLongerRead,
   toolGrants,
-  TOOLS_NOW_PART_OF,
+  TOOLS_NOW_IN_THE_SHELL,
   validateCompaction,
   validateMarks,
   validateTriggers,
   validateImages,
-  validateAppConfigLayer,
   type AppConfig,
   type UsageBudgetConfig,
   newUsageBudget,
@@ -281,7 +281,7 @@ export interface LoadedConfig {
 function checkSource(table: TomlTable, source: string): void {
   try {
     validateConfigSource(table, source);
-    const valid = validateAppConfigLayer(table);
+    const valid = parseAppConfig(table);
     if ("err" in valid) throw new Error(`${source}: ${placed(valid)}`);
     ProviderRegistry.fromSection(sectionTable(table.providers));
     for (const [name, entries] of Object.entries(sectionTable(table.chat) ?? {})) {
@@ -333,6 +333,7 @@ export function parseConfigTable(
   }
 
   validateConfig(app, models, providers, onWarn);
+  for (const key of keysNoLongerRead(table)) onWarn("the config sets something Shore no longer reads; delete it", [["key", key]]);
 
   return { app, models, providers, dirs, rawTable, files };
 }
@@ -402,40 +403,6 @@ function validateConfig(
     app.triggers.model,
     onWarn,
   );
-  warnOnUnresolvableModelRef(
-    catalog,
-    providers,
-    "subagents.model",
-    app.subagents.model,
-    onWarn,
-  );
-
-  for (const [name, sub] of app.subagents.agents) {
-    if (app.subagents.enabled.includes(name)) {
-      const resolved = sub.model ?? app.subagents.model ?? app.chat.model;
-      if (resolved === undefined) {
-        throw validationError(
-          `subagents.${name} is enabled but resolves to no model; set ` +
-            `subagents.${name}.model, subagents.model, or chat.model`,
-        );
-      }
-      if (!modelRefResolves(catalog, providers, resolved)) {
-        throw validationError(
-          `subagents.${name} resolves to model "${resolved}", which is not ` +
-            "in the static catalog and is not a `provider:model_id` ref to " +
-            `an enabled provider; ask_${name} would fail on first use`,
-        );
-      }
-    } else {
-      warnOnUnresolvableModelRef(
-        catalog,
-        providers,
-        `subagents.${name}.model`,
-        sub.model,
-        onWarn,
-      );
-    }
-  }
 
   validateMcpServers(app, onWarn);
   validateUsageConfig(app);
@@ -493,14 +460,10 @@ function validateMcpServers(app: AppConfig, onWarn: ConfigWarn): void {
       onWarn("tools.mcp names MCP servers one at a time; an empty or `*` entry matches no tools", [["server", server]]);
     }
   }
-  const referenced = [
-    ...toolGrants(app.tools),
-    ...[...app.subagents.agents.values()].flatMap((s) => s.tools),
-  ];
-  for (const pattern of referenced) {
-    const now = TOOLS_NOW_PART_OF.get(pattern);
+  for (const pattern of toolGrants(app.tools)) {
+    const now = TOOLS_NOW_IN_THE_SHELL.get(pattern);
     if (now !== undefined) {
-      onWarn("the config names a tool that is now part of another; it grants nothing until the config names that one", [["tool", pattern], ["now", now]]);
+      onWarn("the config names a tool Shore no longer has; it grants nothing, and with bash on a character reaches its work from the shell", [["tool", pattern], ["now", now.replaceAll("`", "")]]);
     }
     if (!pattern.startsWith("mcp__")) continue;
     const server = pattern.slice("mcp__".length).split("__")[0] ?? "";

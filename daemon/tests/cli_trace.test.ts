@@ -5,7 +5,7 @@ import { candidates, daemonLookup } from "../src/cli/completion.ts";
 import { renderHelp } from "../src/cli/help.ts";
 import { subcommand, type CommandSpec, type Path } from "../src/cli/spec.ts";
 import type { Screen } from "../src/cli/drawing.ts";
-import { callLogText, errorLogText, subagentTraceText, transcriptText, wakeLogText } from "../src/cli/trace.ts";
+import { callLogText, errorLogText, transcriptText, wakeLogText } from "../src/cli/trace.ts";
 import { captured } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 
@@ -327,70 +327,6 @@ describe("the wake transcript", () => {
   });
 });
 
-describe("stored subagent runs", () => {
-  test("are listed, or said to be missing", async () => {
-    const daemon = answering(() => ({ character: "ada", entries: [] }));
-    expect(under("subagent runs · ada", (await daemon.run(["trace", "subagent"])).stdout)).toEqual(["(no subagent runs recorded yet)"]);
-    await daemon.run(["trace", "subagent", "tu_9"]);
-    expect(sent(daemon)).toEqual([["subagent_trace", { count: 20 }], ["subagent_trace", { ids: ["tu_9"] }]]);
-    expect(under("subagent runs · ada", subagentTraceText(PLAIN, { character: "ada", entries: [], requested_ids: ["tu_9"] }))).toEqual(["(no subagent run with id tu_9; `shore trace subagent` lists them)"]);
-    expect(under("subagent runs · ?", subagentTraceText(PLAIN, { entries: [], requested_ids: [9] }))).toEqual(["(no subagent run with id ?; `shore trace subagent` lists them)"]);
-  });
-
-  test("a run shows what it thought, called and answered", () => {
-    const run = {
-      ts: "not-a-time", subagent: "librarian", model: "claude-haiku-4-5-20251001", parent_tool_use_id: "tu_1",
-      messages: [
-        { content_blocks: [
-          { type: "thinking", thinking: "Let me look." },
-          { type: "thinking", thinking: "  " },
-          { type: "tool_use", name: "search", input: { query: "ttl" } },
-          { type: "tool_result", content: "3 hits", is_error: false },
-          { type: "tool_result", content: "boom", is_error: true },
-          { type: "text", text: "Found it." },
-          { type: "text", text: "" },
-          { type: "image" },
-        ] },
-        { role: "user" },
-      ],
-      result: "Found it.",
-    };
-    expect(shown(subagentTraceText(PLAIN, { character: "ada", entries: [run] }))).toEqual([
-      "── subagent runs · ada",
-      "not-a-time ask_librarian claude-haiku-4-5",
-      "tu_1",
-      "│ ◌ Thinking",
-      "│ Let me look.",
-      "│ → search · ttl",
-      "│ query: ttl",
-      "│ ✓ result",
-      "│ 3 hits",
-      "│ ✗ error",
-      "│ boom",
-      "│ » answer",
-      "│ Found it.",
-      "answer: Found it.",
-      "",
-    ]);
-  });
-
-  test("a failed run says so instead of answering, and a tool without input or text content still shows", () => {
-    const run = { messages: [{ content_blocks: [{ type: "tool_use", name: "list" }, { type: "tool_result", content: { hits: 2 } }] }], error: "line one\nline two", result: "ignored" };
-    const all = shown(subagentTraceText(PLAIN, { entries: [run] }));
-    expect(all.slice(1, 3)).toEqual([" ask_? ?".trim(), "?"]);
-    expect(all.slice(3, 7)).toEqual(["│ → list", "│ null", "│ ✓ result", "│ hits: 2"]);
-    expect(all.at(-2)).toBe("failed: line one line two");
-    const coloured = subagentTraceText(COLOURED, { entries: [run, { ts: "dawn", messages: [{ content_blocks: [{ type: "tool_result", content: "boom", is_error: true }] }] }] });
-    expect(coloured).toContain(toned("bad", `${" ".repeat(16)}failed: `));
-    expect(coloured).toContain(toned("bad", "✗ error"));
-    expect(coloured).toContain(toned("good", "✓ result"));
-    expect(coloured).toContain(toned("muted", `  ${"dawn".padEnd(14)}`));
-    const long = shown(subagentTraceText(PLAIN, { entries: [{ ts: "sometime in the afternoon", result: "y".repeat(650) }] }));
-    expect([long[1], long.at(-2)]).toEqual(["sometime in the ask_? ?", `answer: ${"y".repeat(600)}… (+50 chars)`]);
-    expect(shown(subagentTraceText(PLAIN, { entries: [{ subagent: "a", parent_tool_use_id: "t", model: "m", messages: [] }] })).slice(-2)).toEqual(["t", ""]);
-  });
-});
-
 describe("the wake events", () => {
   test("are listed with how many there are", async () => {
     const daemon = answering(() => ({ events: [{ timestamp: "dawn", kind: "tick_fired", detail: "lamp is due" }, { timestamp: "noon", kind: "message_sent", detail: "said hello" }] }));
@@ -460,10 +396,9 @@ describe("trace on its own", () => {
       transcript: { source: "wake", enabled: true, entries: [] },
       wake_log: { events: [] },
       error_log: { errors: { count: 0, recent: [] }, key_fallbacks: { count: 0, recent: [] } },
-      subagent_trace: { character: "ada", entries: [] },
     };
     const daemon = answering((call) => answers[call.name]);
-    for (const [name, argv] of [["call_log", ["trace", "calls"]], ["transcript", ["trace", "wakes"]], ["wake_log", ["trace", "events"]], ["error_log", ["trace", "errors"]], ["subagent_trace", ["trace", "subagent"]]] as const) {
+    for (const [name, argv] of [["call_log", ["trace", "calls"]], ["transcript", ["trace", "wakes"]], ["wake_log", ["trace", "events"]], ["error_log", ["trace", "errors"]]] as const) {
       const ran = await daemon.run([...argv, "--json"]);
       expect([ran.code, JSON.parse(ran.stdout)]).toEqual([0, answers[name]]);
     }
@@ -471,15 +406,12 @@ describe("trace on its own", () => {
 });
 
 describe("completing trace command lines", () => {
-  test("the daemon supplies recent calls and subagent runs", async () => {
-    const daemon = answering((call) => (call.name === "call_log"
-      ? { enabled: true, entries: [summary(7, { model: "opus", ts: "2026-11-10T01:00:00Z" }), summary(8, { call_type: null, model: null, ts: "2026-11-10T02:00:00Z" })] }
-      : { character: "ada", entries: [{ ts: "2026-11-10T02:00:00Z", subagent: "memory", parent_tool_use_id: "toolu_1", model: "haiku", messages: [] }] }));
+  test("the daemon supplies recent calls", async () => {
+    const daemon = answering(() => ({ enabled: true, entries: [summary(7, { model: "opus", ts: "2026-11-10T01:00:00Z" }), summary(8, { call_type: null, model: null, ts: "2026-11-10T02:00:00Z" })] }));
     const lookup = daemonLookup(captured(daemon.env));
     const none = { given: new Map<string, string>() };
     expect(await lookup("calls", none)).toEqual([{ value: "7", help: "message · opus · 2026-11-10T01:00:00Z" }, { value: "8", help: "2026-11-10T02:00:00Z" }]);
-    expect(await lookup("subagent-runs", none)).toEqual([{ value: "toolu_1", help: "memory · 2026-11-10T02:00:00Z" }]);
-    expect(sent(daemon)).toEqual([["call_log", { count: 20 }], ["subagent_trace", { count: 10 }]]);
+    expect(sent(daemon)).toEqual([["call_log", { count: 20 }]]);
   });
 
   test("a single call offers nothing", async () => {
@@ -493,10 +425,9 @@ describe("completing trace command lines", () => {
       const current = parts.pop() ?? "";
       return (await candidates(ROOT, parts.filter((word) => word !== ""), current, async (completes) => [{ value: completes }])).map((candidate) => candidate.value);
     };
-    expect(await offered("trace ")).toEqual(["calls", "wakes", "events", "errors", "subagent"]);
+    expect(await offered("trace ")).toEqual(["calls", "wakes", "events", "errors"]);
     expect(await offered("trace calls ")).toEqual(["calls"]);
     expect(await offered("trace calls --call-type ")).toEqual(["call-types"]);
     expect(await offered("trace calls 5 --diff --against ")).toEqual(["calls"]);
-    expect(await offered("trace subagent ")).toEqual(["subagent-runs"]);
   });
 });

@@ -1,4 +1,4 @@
-import type { ToolPhase } from "../tools/execute.ts";
+import { watchedNative, type NativeTools, type ToolPhase } from "../tools/execute.ts";
 import { ToolLoopStop } from "../llm/tool_loop_control.ts";
 
 import { appendWrapUpNudge, timeLeftPhrase, type ToolUse } from "./wake_shape.ts";
@@ -38,6 +38,7 @@ export interface BackgroundLoopDeps {
     tools?: readonly ToolDefinition[],
   ) => Promise<LoopToolResult>;
   note: (text: string) => void;
+  native?: (tools?: readonly ToolDefinition[]) => NativeTools;
   recordTranscript?: (round: TranscriptRound) => void;
   wrapUpGrace: number;
   maxToolRounds: number | undefined;
@@ -160,6 +161,12 @@ export async function runBackgroundLoop(
       captured.push(...round.captured);
       return required(round.results[0]);
     },
+    ...(deps.native === undefined ? {} : {
+      native: watchedNative(deps.native(request.tools), (use, outcome) => {
+        captured.push({ name: use.name, input: use.input, output: outcome.output, isError: outcome.isError });
+        deps.note(`Tool: ${use.name} → ${truncateSummary(outcome.output, 80)}`);
+      }),
+    }),
     recordTurn: async (role, blocks) => {
       if (role === "assistant") persisted = true;
       await deps.persist?.({ role, blocks, ...(role === "assistant" && model !== undefined ? { model } : {}) });

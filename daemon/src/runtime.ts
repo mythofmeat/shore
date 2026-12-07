@@ -10,7 +10,6 @@ import { shoreLog } from "./log.ts";
 import { mkdirSync, rmSync } from "node:fs";
 
 import { InProcessAutonomyExecutor } from "./autonomy/in_process.ts";
-import { localWallClock } from "./autonomy/activity.ts";
 import { KeepaliveService, startKeepaliveTimer } from "./cache/keepalive.ts";
 import { LastRequestCache } from "./cache/last_request.ts";
 import { CachedRequestRefresher } from "./cache/refresh.ts";
@@ -33,21 +32,18 @@ import type { LoadedConfig } from "./config/loader.ts";
 import type { HistoryListener } from "./engine/conversation.ts";
 import type { Message } from "./engine/types.ts";
 import type { ServerMessage } from "./protocol/server.ts";
-import type { SubagentTurn } from "./handler/generation.ts";
+import type { ToolTurn } from "./handler/generation.ts";
 import { startSealedThread } from "./handler/sealed_thread.ts";
 import { startCharacterThread } from "./handler/start_thread.ts";
 import { editCharacterThread } from "./handler/edit_thread.ts";
 import type { ToolContextDeps } from "./handler/tool_context.ts";
 import { Diagnostics } from "./diagnostics.ts";
 import { closeWorkspaceHelpers } from "./tools/character_workspace.ts";
-import type { ToolContext } from "./tools/dispatch.ts";
-import { subagentRunner } from "./tools/subagent_loop.ts";
 import { backfillLedgerCosts } from "./ledger/usage.ts";
 import { setNanoGptSubscription, setSubscriptionProviders } from "./ledger/store.ts";
 import { claudeLoginSettingsOf, DEFAULT_SUBSCRIPTION_PROVIDERS } from "./config/providers.ts";
-import { ledgerFor, setNanoGptSubscriptionCacheDir } from "./ledger/record.ts";
+import { setNanoGptSubscriptionCacheDir } from "./ledger/record.ts";
 import { closeLedgers, setCallObserver } from "./ledger/record.ts";
-import { modelUsageSummary } from "./ledger/query.ts";
 import { configureClaudePlanLimits, type ClaudePlanLimitsOptions } from "./ledger/plan_limits.ts";
 import { closeSignIns } from "./llm/sign_in.ts";
 import { configureAgyAccount } from "./llm/agy_account.ts";
@@ -249,10 +245,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
           requestWake: (character, firing, overwrite) => autonomy.requestWake(character, firing, overwrite),
           callOffWake: (character, thread, from) => autonomy.callOffWake(character, thread, from),
         }, {
-          providers,
           registry,
-          callStore,
           env: options.env,
+          historyIndex: () => historyIndex,
         }, { view: (character) => triggers.view(character) }),
         startThread: (character, request) => startCharacterThread(
           { registry, dataDir: config.dirs.data, emitEvent: options.emitEvent },
@@ -479,27 +474,26 @@ async function refreshMcpPromptCaches(
   }
 }
 
-export interface SubagentToolDeps {
-  providers: Partial<Record<SidecarRequest["sdk"], SidecarProvider>>;
+export interface SharedToolDeps {
   registry: Pick<CharacterRegistry, "effectiveConfig" | "listThreads" | "sealThread" | "sealedThreads" | "wakesThread">;
-  callStore?: CallStore | undefined;
+  historyIndex?: (() => Pick<HistoryIndexService, "bringUpToDate"> | undefined) | undefined;
   env?: NodeJS.ProcessEnv | undefined;
-  turn?: SubagentTurn | undefined;
+  turn?: ToolTurn | undefined;
 }
 
 export function sharedToolDeps(
   config: LoadedConfig,
   mcp: McpHolder,
   autonomy: Pick<AutonomyService, "activityStats" | "wakesMayRun" | "requestWake" | "callOffWake">,
-  subagent: SubagentToolDeps,
+  shared: SharedToolDeps,
   triggers?: Pick<TriggerService, "view">,
 ): ToolContextDeps {
-  const { registry, turn } = subagent;
+  const { registry, turn } = shared;
   return {
     ...(triggers === undefined ? {} : { triggersView: (character: string) => triggers.view(character) }),
     push: async (character, message) => {
       const notifications = registry.effectiveConfig(character).app.notifications;
-      const env = subagent.env ?? process.env;
+      const env = shared.env ?? process.env;
       return await pushToUser(characterDataDir(config.dirs.data, character), `Shore - ${character}`, message, {
         url: notifications.url,
         topic: notifications.push_topic,
@@ -507,7 +501,7 @@ export function sharedToolDeps(
         everyMs: notifications.push_every.asMillis(),
       }, Date.now(), async (delivery, title, body) => { await realSink.ntfy(delivery, title, body); });
     },
-    activityStats: (character, days) => autonomy.activityStats(character, localWallClock(Date.now()), days),
+    ...(shared.historyIndex === undefined ? {} : { historyUpToDate: async (character: string) => { await shared.historyIndex?.()?.bringUpToDate(character); } }),
     wakeInThread: (character, from, request) => {
       if (!autonomy.wakesMayRun(character)) return { kind: "off" };
       const known = [...registry.listThreads(character), ...registry.sealedThreads(character)].some((record) => record.id === request.thread);
@@ -523,38 +517,10 @@ export function sharedToolDeps(
       const { sealed, filesDir } = await startSealedThread(registry, character, request);
       return { unsealAt: sealed.unseal_at, filesDir };
     },
-    ...(turn === undefined ? {} : { signal: turn.signal, conversation: turn.conversation }),
+    ...(turn === undefined ? {} : { signal: turn.signal }),
     ...(turn?.thread === undefined ? {} : { thread: turn.thread }),
     mcpRegistry: mcp.callView(),
     mcpToolDefs: (patterns) => mcp.current.toolDefsFiltered(patterns),
-    runSubagent: (parent: ToolContext) => subagentRunner({
-      config: registry.effectiveConfig(parent.characterName),
-      ctx: parent,
-      conversation: parent.conversation,
-      providers: subagent.providers,
-      ...(subagent.callStore === undefined ? {} : { callStore: subagent.callStore }),
-      mcpRegistry: mcp.current,
-      ...(subagent.env === undefined ? {} : { env: subagent.env }),
-      ...(turn === undefined
-        ? {}
-        : {
-            sendDirect: turn.send,
-            ...(turn.rid === undefined ? {} : { rid: turn.rid }),
-            now: turn.now,
-            newMessageId: turn.newMessageId,
-          }),
-    }),
-    modelHistoryQuery: (character, since, until) => {
-      const ledger = ledgerFor(rustJoin(config.dirs.data, "shore.db"));
-      if (ledger === null) throw new Error("the ledger is unavailable");
-      return Promise.resolve(
-        modelUsageSummary(ledger.database, {
-          character,
-          ...(since === undefined ? {} : { since }),
-          ...(until === undefined ? {} : { until }),
-        }),
-      );
-    },
   };
 }
 

@@ -97,3 +97,14 @@ test("a conversation that doesn't end with a user turn can't be continued", asyn
     });
   }
 });
+
+test("a bash or read call is seeded under the name of Claude Code's own tool", async () => {
+  const shellCall: ContentBlock = { type: "tool_use", id: "toolu_3", name: "bash", input: { command: "ls" } };
+  const { entries } = await seeded(request([
+    words("user", "What's here?"),
+    { role: "assistant", content: [shellCall, call] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_3", content: "a" }, result] },
+    words("user", "Thanks!"),
+  ], { tools: [{ name: "bash", description: "Run a command", input_schema: SCHEMA }, { name: "look.up", description: "Look something up", input_schema: SCHEMA }] }));
+  expect(messageOf(entries[1])["content"]).toEqual([{ ...shellCall, name: "Bash" }, { ...call, name: "mcp__shore__look_up" }]);
+});

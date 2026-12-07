@@ -19,7 +19,6 @@ function Report({ report }: { report: ToolRunReport }) {
     <div className={`status-text ${report.ok ? "ok" : "bad"}`}>{report.rejected ? "Rejected before running" : report.ok ? "Finished" : "Failed"} in {formatNumber(report.duration_ms)} ms{report.truncated ? ` · output truncated to ${formatNumber(report.result_chars)} characters` : ""}</div>
     <pre className="readout">{report.output === "" ? "(no output)" : report.output}</pre>
     {images.length === 0 ? null : <div className="images">{images.map((image, index) => <img key={index} className="tool-image" src={image.source} alt={image.caption} />)}</div>}
-    {report.calls.length === 0 ? null : <><div className="tool-label">Nested calls</div>{report.calls.map((call, index) => <details key={index} className="disclosure payload"><summary>{call.subagent === null ? "" : `${call.subagent} → `}{call.tool} {call.ok ? "" : "(failed)"}</summary><pre className="readout">{call.input}{"\n\n"}{call.output}</pre></details>)}</>}
     {report.raw === null ? null : <details className="disclosure payload"><summary>Raw result</summary><pre className="readout">{report.raw}</pre></details>}
   </div>;
 }

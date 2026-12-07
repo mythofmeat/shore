@@ -14,6 +14,7 @@ import { closeLedgers } from "../src/ledger/record.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { createRuntime, type ShoreRuntime } from "../src/runtime.ts";
+import { required } from "../src/util/required.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { NO_MCP } from "./support/rebuild.ts";
@@ -31,6 +32,7 @@ interface Script {
   seen: SidecarRequest[];
   beat: Record<string, unknown>;
   duringBeat?: () => void;
+  harness?: boolean;
 }
 
 function respond(request: SidecarRequest, blocks: GenerateResponse["content_blocks"]): GenerateResponse {
@@ -44,8 +46,27 @@ function respond(request: SidecarRequest, blocks: GenerateResponse["content_bloc
   };
 }
 
+function harnessRun(script: Script): Pick<SidecarProvider, "streamWithTools"> {
+  return {
+    streamWithTools: async function* (request, tools) {
+      script.seen.push(structuredClone(request));
+      const native = required(tools.native);
+      const shell = await native.shell();
+      try {
+        const start = await native.begin({ id: "harness-1", name: "read", input: script.beat });
+        if ("refused" in start) throw new Error(start.refused);
+        await start.finish({ output: "Ada", isError: false });
+      } finally {
+        shell.close();
+      }
+      yield* eventsForResponse(respond(request, [{ type: "text", text: "Done." }]));
+    },
+  };
+}
+
 function scripted(script: Script): SidecarProvider {
   return {
+    ...(script.harness === true ? harnessRun(script) : {}),
     generate: async (request) => respond(request, [{ type: "text", text: "a label" }]),
     stream: async function* (request) {
       script.seen.push(structuredClone(request));
@@ -69,7 +90,7 @@ interface World {
   notices: string[][];
 }
 
-async function withWorld(check: (w: World) => Promise<void>, configure: (app: AppConfig) => void = () => {}, modelId = "claude-sonnet-4-5"): Promise<void> {
+async function withWorld(check: (w: World) => Promise<void>, configure: (app: AppConfig) => void = () => {}, modelId = "claude-sonnet-4-5", harness = false): Promise<void> {
   setTestEnv(KEY_ENV, "fixture-key");
   const root = await mkdtemp(testTmp("shore-in-process-"));
   const app = promptedAppConfig();
@@ -91,7 +112,7 @@ async function withWorld(check: (w: World) => Promise<void>, configure: (app: Ap
   await mkdir(workspace, { recursive: true });
   await writeFile(join(workspace, "SOUL.md"), "Ada");
   await writeFile(join(workspace, "lamp.png"), await sizedImage(2000, 1500));
-  const script: Script = { seen: [], beat: { file_path: "SOUL.md" } };
+  const script: Script = { seen: [], beat: { file_path: "SOUL.md" }, harness };
   const providers = { anthropic: scripted(script) };
   const env = { [KEY_ENV]: "fixture-key" };
   const runtime = await createRuntime({ config, providers, env });
@@ -130,6 +151,13 @@ test("a wake's calls are on the ledger as the character's wake, with the cache t
       { character: "ada", call_type: "wake_tool_loop", cache_ttl: "1h", thinking_enabled: 0 },
     ]);
   });
+});
+
+test("a wake on a harness that runs its own tools has them run as the character's", async () => {
+  await withWorld(async ({ executor, script }) => {
+    expect((await wake(executor)).events.map((event) => [event.kind, event.detail])).toEqual([["tool_use", "Tool: read → Ada"], ["message_skipped", "Wake completed — no message sent"]]);
+    expect(script.seen.map((request) => request.context?.call_type)).toEqual(["wake"]);
+  }, () => {}, "claude-sonnet-4-5", true);
 });
 
 test("a picture a wake reads whole is sent at the size its model takes", async () => {

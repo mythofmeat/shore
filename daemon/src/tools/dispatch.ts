@@ -1,41 +1,31 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { dirname } from "node:path";
 
 import { shoreLog } from "../log.ts";
 
-import { handleActivityHeatmap, type ActivityStatsLookup } from "./activity.ts";
-import { handleApplyPatch } from "./apply_patch.ts";
-import { handleBash, withPromptChanges } from "./bash.ts";
+import { chatLogsEnvironment, handleBash } from "./bash.ts";
 import { CharacterWorkspace } from "./character_workspace.ts";
 import { DEFAULT_MAX_INLINE_IMAGE_BYTES } from "./media.ts";
 import type { ProcessStreams } from "./process.ts";
 import { decodeToolValue } from "./workspace_ops.ts";
 import { InvalidArgs, NotImplemented, ToolIoError, ToolTimedOut } from "./errors.ts";
-import { handleChatLogs, type ChatLogOptions } from "./history.ts";
-import { handleModelHistory, type ModelHistoryQuery } from "./model_history.ts";
-import { handleListTriggers } from "./list_triggers.ts";
 import type { TriggersView } from "../autonomy/trigger_loop.ts";
-import { hostZone } from "../ledger/zoned.ts";
 import type { StartedSealedThread } from "./start_sealed_thread.ts";
 import type { StartThreadRequest } from "./start_thread.ts";
-import { handleSendMessage, type SendMessage } from "./send_message.ts";
-import { handleThreads } from "./threads.ts";
-import { reachableThreads } from "../autonomy/outbox.ts";
-import { handleWakeInThread, type WaitingWake, type WakeHandOff, type WakeInThreadRequest } from "./wake_in_thread.ts";
+import type { SendMessage } from "./send_message.ts";
+import type { WaitingWake, WakeHandOff, WakeInThreadRequest } from "./wake_in_thread.ts";
 import type { EditThreadRequest } from "./edit_thread.ts";
 import type { ToolInput } from "./workspace.ts";
 import { McpCancelled } from "../mcp/client.ts";
-import type { ImagesConfig, SubagentConfig, ToolsConfig } from "../config/app.ts";
-import type { Message } from "../engine/types.ts";
+import type { ImagesConfig, ToolsConfig } from "../config/app.ts";
 import type { NewSealedThread } from "../engine/sealed.ts";
 import type { ThreadRecord } from "../engine/threads.ts";
 import type { Texts } from "../texts/texts.ts";
+import { selfRunner } from "./self_commands.ts";
+import { selfDesk, selfLauncherDir, type OpenSelfTurn } from "./self_desk.ts";
 
 export interface ToolContext {
   texts: Texts;
   thread?: string;
-  conversation?: readonly Message[];
-  fresh?: boolean;
   dryRun?: boolean;
   maxResultChars?: number;
   maxInlineImageBytes?: number;
@@ -49,10 +39,8 @@ export interface ToolContext {
   historyDbPath: string;
   configDir: string;
 
-  modelHistoryQuery?: ModelHistoryQuery;
-  activityStats?: ActivityStatsLookup;
-
   historyIndexPath?: string;
+  historyUpToDate?: () => Promise<void>;
   userName: string;
 
   deferEdit?: (path: string) => Promise<void> | void;
@@ -60,18 +48,7 @@ export interface ToolContext {
   trackWorkspaceWrite?: (name: string, input: unknown, write: () => Promise<unknown>) => Promise<unknown>;
   recordWorkspaceWrite?: <T>(run: () => Promise<T>) => Promise<T>;
 
-  runSubagent?: (
-    name: string,
-    query: string,
-    signal?: AbortSignal,
-    toolUseId?: string,
-  ) => Promise<unknown>;
-
-
-  toolUseId?: string;
-
   mcpCall?: (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
-
 
   triggers?: () => Promise<TriggersView>;
 
@@ -105,21 +82,38 @@ export function deferEditTo(
   };
 }
 
-function chatLogOptions(ctx: ToolContext): ChatLogOptions {
-  return {
-    texts: ctx.texts,
-    character: ctx.characterName,
-    dbPath: ctx.historyDbPath,
-    dataDir: dirname(ctx.historyDbPath),
-    thread: ctx.thread,
-    fresh: ctx.fresh,
-    indexPath: ctx.historyIndexPath,
-    userName: ctx.userName,
-  };
+export function writesWorkspace(name: string): boolean {
+  return name === "bash" || name.startsWith("mcp__");
 }
 
-export function writesWorkspace(name: string): boolean {
-  return ["bash", "edit", "apply_patch"].includes(name) || name.startsWith("mcp__");
+export interface ShellSetting {
+  env: Record<string, string>;
+  pathFirst: string | undefined;
+  close: () => void;
+}
+
+function launcherDir(cacheDir: string | undefined): string | undefined {
+  if (cacheDir === undefined || cacheDir === "") return undefined;
+  try {
+    return selfLauncherDir(cacheDir);
+  } catch (error) {
+    shoreLog.warn(`shore: could not write the shore launcher for characters' shells: ${String(error)}`);
+    return undefined;
+  }
+}
+
+export function shellReadingEnv(ctx: Pick<ToolContext, "historyIndexPath">): Record<string, string> {
+  return chatLogsEnvironment(ctx.historyIndexPath);
+}
+
+export async function openShell(ctx: ToolContext): Promise<ShellSetting> {
+  try {
+    await ctx.historyUpToDate?.();
+  } catch (error) {
+    shoreLog.warn(`shore: could not bring ${ctx.characterName}'s chat logs up to date before a command: ${String(error)}`);
+  }
+  const turn: OpenSelfTurn = selfDesk().open(selfRunner(ctx));
+  return { env: { ...shellReadingEnv(ctx), ...turn.env }, pathFirst: launcherDir(ctx.cacheDir), close: turn.close };
 }
 
 export async function dispatchTool(
@@ -127,7 +121,7 @@ export async function dispatchTool(
   input: unknown,
   ctx: ToolContext,
 ): Promise<unknown> {
-  if (ctx.dryRun && (["bash", "edit", "apply_patch", "wake_in_thread"].includes(name) || name.startsWith("mcp__"))) {
+  if (ctx.dryRun && (name === "bash" || name.startsWith("mcp__"))) {
     throw new ToolIoError(ctx.texts.always("tool_dry_run", { tool: name }));
   }
   const args = (input ?? {}) as ToolInput;
@@ -143,72 +137,21 @@ export async function dispatchTool(
         ...(ctx.maxInlineImageBytes === undefined ? {} : { maxImageBytes: ctx.maxInlineImageBytes }),
         ...(ctx.images === undefined ? {} : { images: ctx.images }),
       }, ctx.signal));
-    case "edit":
-    case "apply_patch": {
-      const write = () => withPromptChanges(ctx.texts, workspace,
-        () => name === "edit" ? workspace.call("edit", { input: args, workspaceDir: ctx.workspaceDir, texts: ctx.texts.overrides() }, ctx.signal) : handleApplyPatch(args, workspace, ctx.signal), ctx.deferEdit);
-      return await (ctx.trackWorkspaceWrite?.(name, input, write) ?? write());
-    }
-    case "chat_logs":
-      return await handleChatLogs(args, ctx.conversationDir, chatLogOptions(ctx));
-
-    case "model_history":
-      return await handleModelHistory(ctx.texts, args, ctx.characterName, ctx.modelHistoryQuery);
-
-    case "activity_heatmap":
-      if (ctx.activityStats === undefined) {
-        throw new ToolIoError(ctx.texts.always("activity_unavailable"));
-      }
-      return handleActivityHeatmap(args, ctx.activityStats);
 
     case "bash": {
-      const write = () => handleBash(args, workspace, ctx.characterName, ctx.signal, ctx.deferEdit, ctx.stoppedOutput);
+      const write = async () => {
+        const shell = await openShell(ctx);
+        try {
+          return await handleBash(args, workspace, ctx.characterName, ctx.signal, ctx.deferEdit, ctx.stoppedOutput, shell);
+        } finally {
+          shell.close();
+        }
+      };
       return ctx.trackWorkspaceWrite === undefined ? await write()
         : await ctx.trackWorkspaceWrite(name, input, write);
     }
 
-    case "threads":
-      return await handleThreads(args, {
-        list: {
-          texts: ctx.texts,
-          dataDir: dirname(ctx.historyDbPath),
-          character: ctx.characterName,
-          userName: ctx.userName,
-          ...(ctx.thread === undefined ? {} : { thread: ctx.thread }),
-        },
-        timeZone: hostZone(),
-        dryRun: ctx.dryRun,
-        start: ctx.startThread,
-        seal: ctx.sealThread,
-        edit: ctx.editThread,
-      });
-
-    case "list_triggers":
-      return handleListTriggers(ctx.texts, ctx.triggers?.(), ctx.userName);
-
-    case "wake_in_thread": {
-      const handOff = ctx.wakeInThread;
-      const reach = await reachableThreads(dirname(ctx.historyDbPath), ctx.characterName);
-      return handleWakeInThread(ctx.texts, args, ctx.thread, {
-        handOff: handOff === undefined ? undefined : (request): WakeHandOff => [...reach.open, ...reach.sealed].includes(request.thread) ? handOff(request) : { kind: "no_thread" },
-        callOff: ctx.callOffWake,
-      }, ctx.userName);
-    }
-
-    case "send_message":
-      return await handleSendMessage(ctx.texts, args, ctx.sendMessage);
-
-    case "guide":
-      if (ctx.guide === undefined) throw new ToolIoError(ctx.texts.always("guide_unavailable"));
-      return ctx.guide(args);
-
     default: {
-      if (name.startsWith("ask_")) {
-        const agent = name.slice("ask_".length);
-        const query = String(args["query"]);
-        if (ctx.runSubagent === undefined) throw new NotImplemented(`ask_${agent}`);
-        return await ctx.runSubagent(agent, query, ctx.signal, ctx.toolUseId);
-      }
       if (name.startsWith("mcp__")) {
         if (ctx.mcpCall === undefined) throw new NotImplemented(name);
         return await ctx.mcpCall(name, input, ctx.signal);
@@ -225,12 +168,7 @@ export interface ToolLimitsView {
   config?: Record<string, { max_result_chars?: number; max_inline_image_bytes?: number; timeout_ms?: number }>;
 }
 
-export const DEFAULT_SUBAGENT_TIMEOUT_MS = 3_600_000;
-
-export function toolLimitsFrom(
-  cfg: ToolsConfig,
-  subagents?: ReadonlyMap<string, SubagentConfig>,
-): ToolLimitsView {
+export function toolLimitsFrom(cfg: ToolsConfig): ToolLimitsView {
   const overrides: NonNullable<ToolLimitsView["config"]> = {};
   for (const [name, override] of cfg.per_tool) {
     overrides[name] = {
@@ -239,15 +177,6 @@ export function toolLimitsFrom(
         : { max_result_chars: override.max_result_chars }),
       ...(override.timeout === undefined ? {} : { timeout_ms: override.timeout.asMillis() }),
       ...(override.max_inline_image_bytes === undefined ? {} : { max_inline_image_bytes: override.max_inline_image_bytes }),
-    };
-  }
-  for (const [name, spec] of subagents ?? []) {
-    const toolName = `ask_${name}`;
-    const explicit = overrides[toolName];
-    if (explicit?.timeout_ms !== undefined) continue;
-    overrides[toolName] = {
-      ...explicit,
-      timeout_ms: spec.timeout?.asMillis() ?? DEFAULT_SUBAGENT_TIMEOUT_MS,
     };
   }
   return {

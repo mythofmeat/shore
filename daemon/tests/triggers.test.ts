@@ -465,7 +465,7 @@ test("the list ends with the wakes the character asked for that haven't started,
   expect(await handleListTriggers(new Texts(), Promise.resolve({ enabled: true, triggers: [], problems: [], asked }), "eve", "UTC")).toBe([
     "Your triggers, from TRIGGERS.toml in your workspace root.",
     "You have none there yet, so no trigger wakes you.",
-    "Wakes you asked for with `wake_in_thread` that haven't started:\n" +
+    "Wakes you asked for with `shore self wake` that haven't started:\n" +
       '"ring": asked for from "main" at Friday 2026-10-30 · 12:00 PM: Tell part two.\n  starts Friday 2026-10-30 · 5:00 PM\n' +
       '"garden": asked for from "ring" at Friday 2026-10-30 · 12:01 PM: Water them.\n  starts as soon as it can',
   ].join("\n\n"));
@@ -497,7 +497,7 @@ test("a trigger can name the thread its wake runs in, and how long its wake may 
   expect(where('thread = "garden"\nlimit = 2')).toBe('`t` isn\'t running: `limit` must be a length of time in quotes, like "90m" or "6h"');
   expect(where('limit = "2h"')).toEqual({ thread: undefined, limitMs: 2 * HOUR });
   expect(where('limit = "2h"\ncheck = "tide.sh"\nwake = false')).toBe("`t` isn't running: `limit` is how long a wake may run, and this trigger doesn't wake you");
-  expect(where('thread = "the garden"')).toBe('`t` isn\'t running: `thread` must be a thread\'s id, as `threads` lists it, and "the garden" can\'t be one');
+  expect(where('thread = "the garden"')).toBe('`t` isn\'t running: `thread` must be a thread\'s id, as the `threads` view in your chat logs lists it, and "the garden" can\'t be one');
   expect(where("thread = 5")).toBe("`t` isn't running: `thread` must be text in quotes");
   expect(where('thread = "garden"\ncheck = "tide.sh"\nwake = false')).toBe("`t` isn't running: `thread` is where a wake runs, and this trigger doesn't wake you");
 });

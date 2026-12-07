@@ -9,7 +9,11 @@ import { tmpdir } from "node:os";
 import {
   query,
   type CanUseTool,
+  type HookCallback,
+  type HookCallbackMatcher,
+  type HookInput,
   type Options,
+  type SyncHookJSONOutput,
   type SDKAssistantMessageError,
   type SDKMessage,
   type SDKUserMessage,
@@ -41,13 +45,14 @@ import {
 } from "./agent_sessions.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { compareByCodePoint } from "../../util/sort.ts";
-import { MCP_RESULT_CEILING_CHARS, SHORE_MCP_SERVER, ToolNames, shoreToolServer } from "./claude_agent_tools.ts";
+import { MCP_RESULT_CEILING_CHARS, SHORE_MCP_SERVER, ToolNames, nativeToolsOf, servedTools, shoreToolServer } from "./claude_agent_tools.ts";
 import { claudeCodeLaunchFailure, claudeCodeOptions } from "./claude_code.ts";
 import { nativeHistoryStore, seedNativeHistory, throwawayHistoryStore } from "./claude_agent_history.ts";
 import { anchorKeys, contextFilterEnvironment, resultAnchor, type SystemNote } from "./claude_agent_injections.ts";
 import { currentWireScope } from "../wire_capture.ts";
 import { withResultCeiling } from "../../tools/dispatch.ts";
-import type { ToolPhase } from "../../tools/execute.ts";
+import type { NativeOutcome, NativeShell, NativeStart, NativeTools, ToolPhase } from "../../tools/execute.ts";
+import { required } from "../../util/required.ts";
 import { budgetBlockFor } from "../../ledger/gate.ts";
 import {
   claudeAccountInUse,
@@ -321,10 +326,28 @@ export function conversationKey(req: SidecarRequest): string {
 }
 
 interface AgentToolSurface {
-  instance: McpServer;
+  instance: McpServer | undefined;
+  native: string[];
   canUseTool: CanUseTool;
   maxTurns: number | undefined;
   timeoutMs: number;
+  hooks?: Options["hooks"];
+  shell?: NativeShell | undefined;
+}
+
+const UNLIMITED_COMMAND_MS = 86_400_000;
+const BASH_OUTPUT_FLOOR = 4000;
+const BASH_OUTPUT_CEILING = 128_000;
+
+function bashSettings(req: SidecarRequest, native: readonly string[]): { env: Record<string, string>; outputChars?: number } {
+  if (!native.includes("Bash")) return { env: {} };
+  const limits = req.tools?.find((def) => def.name === "bash")?.shell;
+  const timeout = String(limits?.timeout_ms ?? UNLIMITED_COMMAND_MS);
+  const chars = limits?.output_chars;
+  return {
+    env: { BASH_DEFAULT_TIMEOUT_MS: timeout, BASH_MAX_TIMEOUT_MS: timeout, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
+    ...(chars === undefined ? {} : { outputChars: Math.min(Math.max(chars, BASH_OUTPUT_FLOOR), BASH_OUTPUT_CEILING) }),
+  };
 }
 
 export function claudeAgentEnvironment(baseUrl?: string, apiKey = "", configDir?: string): Record<string, string> {
@@ -360,8 +383,10 @@ async function buildOptions(
   notes: readonly SystemNote[],
 ): Promise<Options> {
   const account = accountFor(req);
-  const env = { ...claudeAgentEnvironment(req.base_url, req.api_key, account.configDir), ...contextFilterEnvironment(req.base_url, currentWireScope(), notes) };
-  if (surface !== undefined) env.MAX_MCP_OUTPUT_TOKENS = String(MCP_OUTPUT_CEILING_TOKENS);
+  const bash = bashSettings(req, surface?.native ?? []);
+  const env = { ...claudeAgentEnvironment(req.base_url, req.api_key, account.configDir), ...bash.env, ...surface?.shell?.env, ...contextFilterEnvironment(req.base_url, currentWireScope(), notes) };
+  if (surface?.instance !== undefined) env.MAX_MCP_OUTPUT_TOKENS = String(MCP_OUTPUT_CEILING_TOKENS);
+  const outputChars = bash.outputChars;
 
   const system = systemToText(req.system);
   const effort = agentEffort(req.provider_options?.reasoning_effort);
@@ -374,12 +399,12 @@ async function buildOptions(
     ...(system === "" ? {} : { systemPrompt: { type: "custom" as const, prompt: system, snapshot: false } }),
     settingSources: [],
     strictMcpConfig: true,
-    tools: [],
+    tools: surface?.native ?? [],
     skills: [],
     allowedTools: [],
     disallowedTools: NESTED_LOOP_TOOLS,
     permissionMode: "default",
-    settings: { autoCompactEnabled: false, ...(cacheTtl === undefined ? {} : { promptCacheTtl: cacheTtl }) },
+    settings: { autoCompactEnabled: false, ...(cacheTtl === undefined ? {} : { promptCacheTtl: cacheTtl }), ...(outputChars === undefined ? {} : { bashOutputMaxChars: outputChars }) },
     includePartialMessages: true,
     cwd: req.context?.workspace_dir ?? tmpdir(),
     env,
@@ -390,14 +415,17 @@ async function buildOptions(
       : {
           ...(surface.maxTurns === undefined ? {} : { maxTurns: surface.maxTurns }),
           canUseTool: surface.canUseTool,
-          mcpServers: {
-            [SHORE_MCP_SERVER]: {
-              type: "sdk" as const,
-              name: SHORE_MCP_SERVER,
-              instance: surface.instance,
-              timeout: surface.timeoutMs,
+          ...(surface.hooks === undefined ? {} : { hooks: surface.hooks }),
+          ...(surface.instance === undefined ? {} : {
+            mcpServers: {
+              [SHORE_MCP_SERVER]: {
+                type: "sdk" as const,
+                name: SHORE_MCP_SERVER,
+                instance: surface.instance,
+                timeout: surface.timeoutMs,
+              },
             },
-          },
+          }),
         }),
     ...(plan.resume === undefined ? {} : { resume: plan.resume }),
     sessionStore: plan.sessionStore,
@@ -804,8 +832,10 @@ async function unstoredKeepalivePlan(req: SidecarRequest): Promise<NativeTurnPla
 function keepaliveSurface(req: SidecarRequest): AgentToolSurface | undefined {
   const defs = req.tools ?? [];
   if (defs.length === 0) return undefined;
+  const served = servedTools(defs);
   return {
-    instance: shoreToolServer(defs, new ToolNames(defs), () => Promise.reject(new Error(KEEPALIVE_REFUSAL))),
+    instance: served.length === 0 ? undefined : shoreToolServer(served, new ToolNames(defs), () => Promise.reject(new Error(KEEPALIVE_REFUSAL))),
+    native: nativeToolsOf(defs),
     canUseTool: () => Promise.resolve({ behavior: "deny", message: KEEPALIVE_REFUSAL }),
     maxTurns: 1,
     timeoutMs: MCP_TOOL_TIMEOUT_MS,
@@ -1014,6 +1044,79 @@ function withBareName(event: StreamEvent, names: ToolNames): StreamEvent {
   return event.type === "tool_use" ? { ...event, name: names.bareOf(event.name) ?? event.name } : event;
 }
 
+const NATIVE_MATCHER = "^(Bash|Read)$";
+
+export function nativeOutcome(tool: string, input: unknown, response: unknown): NativeOutcome {
+  const record = (typeof response === "object" && response !== null ? response : {}) as Record<string, unknown>;
+  if (tool === "Bash") {
+    const parts = [record["stdout"], record["stderr"]].filter((part): part is string => typeof part === "string" && part.trim() !== "");
+    return { output: parts.join("\n"), isError: record["interrupted"] === true };
+  }
+  const file = (typeof record["file"] === "object" && record["file"] !== null ? record["file"] : {}) as Record<string, unknown>;
+  if (record["type"] === "text" && typeof file["content"] === "string") {
+    const first = typeof file["startLine"] === "number" ? file["startLine"] : 1;
+    return { output: file["content"].split("\n").map((line, index) => `${String(first + index)}\t${line}`).join("\n"), isError: false };
+  }
+  if (record["type"] === "image" && typeof file["base64"] === "string" && typeof file["type"] === "string") {
+    const path = (input as { file_path?: unknown } | undefined)?.file_path;
+    return { output: "", isError: false, media: [{ mime_type: file["type"], data: file["base64"], label: typeof path === "string" ? path.split("/").at(-1) ?? path : "image" }] };
+  }
+  return { output: typeof response === "string" ? response : JSON.stringify(response) ?? "", isError: false };
+}
+
+function hookRefusal(reason: string): SyncHookJSONOutput {
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+}
+
+function hookInput<E extends HookInput["hook_event_name"]>(input: HookInput, _event: E): Extract<HookInput, { hook_event_name: E }> {
+  return input as Extract<HookInput, { hook_event_name: E }>;
+}
+
+const HOOK_TIMEOUT_SECS = MCP_TOOL_TIMEOUT_MS / 1000;
+
+function nativeHooks(
+  round: RoundLog,
+  native: NativeTools,
+  names: ToolNames,
+  refusalNow: (toolName: string) => string | undefined,
+  failed: (error: unknown) => void,
+  signal: AbortSignal,
+): NonNullable<Options["hooks"]> {
+  const on = (hook: HookCallback): HookCallbackMatcher[] => [{ matcher: NATIVE_MATCHER, hooks: [hook], timeout: HOOK_TIMEOUT_SECS }];
+  const finish = async (id: string, outcome: NativeOutcome): Promise<SyncHookJSONOutput> => {
+    try {
+      await round.nativeFinish(id, outcome);
+    } catch (error) {
+      failed(error);
+    }
+    return {};
+  };
+  return {
+    PreToolUse: on(async (event) => {
+      const input = hookInput(event, "PreToolUse");
+      const refusal = refusalNow(input.tool_name);
+      if (refusal !== undefined) return hookRefusal(refusal);
+      try {
+        const start = await round.nativeBegin(native, input.tool_use_id, required(names.bareOf(input.tool_name)), input.tool_input, signal);
+        if ("refused" in start) return hookRefusal(start.refused);
+        const changed = start.command === undefined ? {} : { updatedInput: { ...(input.tool_input as Record<string, unknown>), command: start.command } };
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...changed } };
+      } catch (error) {
+        failed(error);
+        return hookRefusal(error instanceof Error ? error.message : String(error));
+      }
+    }),
+    PostToolUse: on(async (event) => {
+      const input = hookInput(event, "PostToolUse");
+      return await finish(input.tool_use_id, nativeOutcome(input.tool_name, input.tool_input, input.tool_response));
+    }),
+    PostToolUseFailure: on(async (event) => {
+      const input = hookInput(event, "PostToolUseFailure");
+      return await finish(input.tool_use_id, { output: input.error, isError: true });
+    }),
+  };
+}
+
 class RoundLog {
   readonly #phase: ToolPhase;
   readonly #request: SidecarRequest;
@@ -1021,6 +1124,7 @@ class RoundLog {
   #assembler = new BlockAssembler();
   #results: ContentBlock[] = [];
   #claimed = new Set<string>();
+  readonly #running = new Map<string, Extract<NativeStart, { finish: unknown }>>();
   #turn: GenerateResponse | undefined;
   #finished = false;
   #ready: Promise<void>;
@@ -1073,13 +1177,17 @@ class RoundLog {
     }
   }
 
+  async #roundRecorded(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) throw new Error("SDK tool run aborted");
+    await Promise.race([this.#ready, new Promise<never>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("SDK tool run aborted")));
+    })]);
+    if (this.#failure !== undefined) throw this.#failure;
+  }
+
   async runTool(bare: string, input: unknown, signal: AbortSignal): Promise<ContentBlock> {
     const run = async (): Promise<ContentBlock> => {
-      if (signal.aborted) throw new Error("SDK tool run aborted");
-      await Promise.race([this.#ready, new Promise<never>((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(new Error("SDK tool run aborted")));
-      })]);
-      if (this.#failure !== undefined) throw this.#failure;
+      await this.#roundRecorded(signal);
       const turn = this.#turn;
       const use = turn?.content_blocks.find((block) =>
         block.type === "tool_use" && block.name === bare &&
@@ -1088,16 +1196,47 @@ class RoundLog {
       if (use?.type !== "tool_use") throw new Error(`SDK invoked ${bare} without a streamed tool call`);
       this.#claimed.add(use.id);
       const result = await withResultCeiling(MCP_RESULT_CEILING_CHARS, () => this.#phase.runTool({ id: use.id, name: bare, input }));
-      this.#results.push(result);
-      if (this.#results.length === turn?.content_blocks.filter((block) => block.type === "tool_use").length) {
-        await this.finishTools();
-      }
+      await this.#settle(result);
       return result;
     };
     if (this.#phase.parallel !== false) return run();
     const result = this.#serial.then(run);
     this.#serial = result.catch(() => {});
     return result;
+  }
+
+  async #settle(result: ContentBlock): Promise<void> {
+    this.#results.push(result);
+    if (this.#results.length === this.#turn?.content_blocks.filter((block) => block.type === "tool_use").length) {
+      await this.finishTools();
+    }
+  }
+
+  async nativeBegin(native: NativeTools, id: string, bare: string, input: unknown, signal: AbortSignal): Promise<NativeStart> {
+    await this.#roundRecorded(signal);
+    if (this.#claimed.has(id) || !this.#turn?.content_blocks.some((block) => block.type === "tool_use" && block.id === id)) {
+      throw new Error(`SDK invoked ${bare} without a streamed tool call`);
+    }
+    this.#claimed.add(id);
+    const start = await native.begin({ id, name: bare, input });
+    if ("refused" in start) await this.#settle({ type: "tool_result", tool_use_id: id, content: start.refused, is_error: true });
+    else this.#running.set(id, start);
+    return start;
+  }
+
+  async nativeFinish(id: string, outcome: NativeOutcome): Promise<void> {
+    const start = required(this.#running.get(id));
+    this.#running.delete(id);
+    const note = await start.finish(outcome);
+    if (note !== undefined) this.#notes.push({ anchor: resultAnchor(id), text: note });
+    const text = [outcome.output, ...(note === undefined ? [] : [note])].filter((part) => part !== "").join("\n");
+    const pictures: ContentBlock[] = (outcome.media ?? []).map((item) => ({ type: "image", source: { type: "base64", media_type: item.mime_type, data: item.data } }));
+    await this.#settle({
+      type: "tool_result",
+      tool_use_id: id,
+      content: pictures.length === 0 ? text : [...(text === "" ? [] : [{ type: "text" as const, text }]), ...pictures],
+      ...(outcome.isError ? { is_error: true } : {}),
+    });
   }
 
   async finishTools(): Promise<void> {
@@ -1156,6 +1295,18 @@ class RoundLog {
     this.#assistantRounds = 0;
     this.#recordedAssistantRounds = 0;
     return finished;
+  }
+
+  async abandon(): Promise<void> {
+    const running = [...this.#running.values()];
+    this.#running.clear();
+    for (const start of running) {
+      try {
+        await start.finish({ output: "", isError: true });
+      } catch (error) {
+        shoreLog.warn(`shore: a command Claude Code ran for the character never reported back, and closing it failed: ${String(error)}`);
+      }
+    }
   }
 
   async close(acc: TurnAccumulator): Promise<void> {
@@ -1220,38 +1371,41 @@ export async function* claudeAgentToolLoopEvents(
   if (signal?.aborted) abort.abort();
   signal?.addEventListener("abort", () => abort.abort());
 
-  const names = new ToolNames(defs);
+  const native = tools.native;
+  const names = new ToolNames(defs, native !== undefined);
+  const nativeNames = nativeToolsOf(defs, native !== undefined);
+  const served = servedTools(defs, native !== undefined);
   const notes: SystemNote[] = [];
   const round = new RoundLog(tools, req, notes);
   const cap = req.max_tool_rounds;
 
   let toolFailure: unknown;
-  const instance = shoreToolServer(defs, names, async (bare, input) => {
+  const failed = (error: unknown): void => {
+    toolFailure = error;
+    abort.abort();
+  };
+  const instance = served.length === 0 ? undefined : shoreToolServer(served, names, async (bare, input) => {
     try {
       return await round.runTool(bare, input, abort.signal);
     } catch (error) {
-      toolFailure = error;
-      abort.abort();
+      failed(error);
       throw error;
     }
   });
 
-  const canUseTool: CanUseTool = (toolName) => {
-    if (names.bareOf(toolName) === undefined) {
-      return Promise.resolve({
-        behavior: "deny",
-        message: `${toolName} is not one of shore's tools`,
-      });
-    }
-    if (cap !== undefined && round.iterations >= cap) {
-      return Promise.resolve({ behavior: "deny", message: TOOL_BUDGET_SPENT });
-    }
+  const refusalNow = (toolName: string): string | undefined => {
+    if (names.bareOf(toolName) === undefined) return `${toolName} is not one of shore's tools`;
+    if (cap !== undefined && round.iterations >= cap) return TOOL_BUDGET_SPENT;
     const blocked = budgetBlockFor(current);
-    if (blocked !== undefined && blocked.login_limit !== true) {
-      return Promise.resolve({ behavior: "deny", message: blocked.message });
-    }
-    return Promise.resolve({ behavior: "allow" });
+    return blocked !== undefined && blocked.login_limit !== true ? blocked.message : undefined;
   };
+
+  const canUseTool: CanUseTool = (toolName) => {
+    const refusal = refusalNow(toolName);
+    return Promise.resolve(refusal === undefined ? { behavior: "allow" } : { behavior: "deny", message: refusal });
+  };
+
+  const hooks = nativeNames.length === 0 ? undefined : nativeHooks(round, required(native), names, refusalNow, failed, abort.signal);
 
   let release = holdClaudeAccount(accountFor(req));
   try {
@@ -1260,23 +1414,28 @@ export async function* claudeAgentToolLoopEvents(
     const prepared = splitSystemNotes(await limitRequestImages(req));
     Object.assign(req, prepared.request);
     plan = planTurn(record, req.messages);
-    let native = await withNativeHistory(plan, req, path, key, record);
-    plan = native;
-    notes.push(...turnNotes(record, native, req.messages, prepared.notes));
+    let history = await withNativeHistory(plan, req, path, key, record);
+    plan = history;
+    notes.push(...turnNotes(record, history, req.messages, prepared.notes));
     const refused = new Set<string>();
     for (;;) {
       const leg = new AbortController();
       const stopLeg = (): void => { leg.abort(); };
       if (abort.signal.aborted) stopLeg();
       abort.signal.addEventListener("abort", stopLeg);
+      let shell: NativeShell | undefined;
       try {
+        if (hooks !== undefined) shell = await native?.shell();
         const run = (deps.runQuery ?? query)({
-          prompt: agentPrompt(native),
-          options: await buildOptions(current, native, leg, {
+          prompt: agentPrompt(history),
+          options: await buildOptions(current, history, leg, {
             instance,
+            native: nativeNames,
             canUseTool,
             maxTurns: cap === undefined ? undefined : options.capBehavior === "stop_after_dispatch" ? Math.max(1, cap) : cap + 2,
             timeoutMs: MCP_TOOL_TIMEOUT_MS,
+            ...(hooks === undefined ? {} : { hooks }),
+            shell,
           }, notes),
         });
 
@@ -1316,8 +1475,10 @@ export async function* claudeAgentToolLoopEvents(
         acc.usage = emptyUsage();
         current = { ...onAccount(current, next.name), messages: [...current.messages, ...round.handOff()] };
         seen = { account: next.name, subtype: "success", assistantUuids: [] };
-        native = await withNativeHistory(planTurn(record, current.messages), current, path, key, record);
-        plan = native;
+        history = await withNativeHistory(planTurn(record, current.messages), current, path, key, record);
+        plan = history;
+      } finally {
+        shell?.close();
       }
     }
 
@@ -1378,6 +1539,7 @@ export async function* claudeAgentToolLoopEvents(
     yield { ...streamErrorEvent(failure, usageSoFar(), startedAt, firstTokenAt, Date.now), cause: toolFailure ?? failure };
   } finally {
     abort.abort();
+    await round.abandon();
     release();
   }
 }

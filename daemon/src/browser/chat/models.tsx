@@ -7,7 +7,7 @@ import { toasts } from "../ui/toast.tsx";
 import { CONVERSATION_DIALOG_EVENT } from "../app/intents.ts";
 import { errorText, workspace } from "../app/state.ts";
 
-export type ModelTarget = { kind: "thread"; id?: string } | { kind: "character" } | { kind: "background"; task: BackgroundModelTarget } | { kind: "subagent"; name: string };
+export type ModelTarget = { kind: "thread"; id?: string } | { kind: "character" } | { kind: "background"; task: BackgroundModelTarget };
 
 export function useModelListing(state: ChromeSnapshot, includeHidden = false, favoritesOnly = false): { listing: ModelListing | undefined; refresh: () => void; reload: () => Promise<ModelListing>; error: string } {
   const [listing, setListing] = useState<ModelListing>();
@@ -87,7 +87,6 @@ export function targetLabel(target: ModelTarget, character: string | null): stri
     case "thread": return target.id === undefined ? "This thread" : `Thread ${target.id}`;
     case "character": return `${character ?? "Character"}’s default`;
     case "background": return "Wakes";
-    case "subagent": return `Subagent ${target.name}`;
   }
 }
 
@@ -101,10 +100,6 @@ async function applyModel(state: ChromeSnapshot, target: ModelTarget, model: str
     case "background":
       if (model === null) await workspace.actions.run("reset_model", { background_task: target.task });
       else await workspace.actions.run("switch_model", { name: model, background_task: target.task, include_hidden: includeHidden });
-      break;
-    case "subagent":
-      if (model === null) await workspace.actions.run("reset_model", { subagent: target.name });
-      else await workspace.actions.run("switch_model", { name: model, subagent: target.name, include_hidden: includeHidden });
       break;
   }
 }

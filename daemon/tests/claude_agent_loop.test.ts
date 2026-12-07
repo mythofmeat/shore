@@ -7,12 +7,12 @@ import { join } from "node:path";
 import { claudeAccountBusy, claudeAccountInUse, claudeAccountNamed, configureClaudePlanLimits, observeClaudeRateLimit } from "../src/ledger/plan_limits.ts";
 import { claudeAccountsRoot } from "../src/llm/claude_accounts.ts";
 import { readBook } from "../src/llm/providers/agent_sessions.ts";
-import { claudeAgentToolLoopEvents, conversationKey } from "../src/llm/providers/claude_agent.ts";
+import { claudeAgentToolLoopEvents, conversationKey, nativeOutcome } from "../src/llm/providers/claude_agent.ts";
 import { RESUME_PROMPT } from "../src/llm/providers/claude_agent_injections.ts";
 import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
 import { fakeAgent, type FakeScript } from "../src/testing/fake_agent_query.ts";
 import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
-import type { ToolPhase } from "../src/tools/execute.ts";
+import type { NativeOutcome, NativeStart, ToolPhase } from "../src/tools/execute.ts";
 import type { ToolUseEvent } from "../src/engine/tool_loop.ts";
 import type { ContentBlock, Message, Role } from "../src/engine/types.ts";
 import type { GenerateResponse, SidecarRequest, StreamEvent, ToolDefinition, ToolLoopOptions } from "../src/llm/types.ts";
@@ -76,7 +76,7 @@ function request(overrides: Partial<SidecarRequest> = {}): SidecarRequest {
     messages: [{ role: "user", content: [{ type: "text", text: "read SOUL.md" }] }],
     max_tokens: 4096,
     reasoning_replay: "all",
-    tools: [def("read"), def("ask_internet")],
+    tools: [def("read"), def("search_web")],
     ...overrides,
   };
 }
@@ -169,6 +169,216 @@ describe("the tool budget", () => {
   });
 });
 
+interface NativePhase extends Phase {
+  began: ToolUseEvent[];
+  outcomes: NativeOutcome[];
+  shells: { opened: number; closed: number };
+}
+
+function nativePhase(start: (use: ToolUseEvent) => NativeStart | undefined = () => undefined): NativePhase {
+  const tools = phase();
+  const began: ToolUseEvent[] = [];
+  const outcomes: NativeOutcome[] = [];
+  const shells = { opened: 0, closed: 0 };
+  return {
+    ...tools,
+    began,
+    outcomes,
+    shells,
+    native: {
+      shell: () => {
+        shells.opened += 1;
+        return Promise.resolve({ env: { SHORE_TURN: `turn-${String(shells.opened)}` }, close: () => { shells.closed += 1; } });
+      },
+      begin: (use) => {
+        began.push(use);
+        return Promise.resolve(start(use) ?? { finish: (outcome) => { outcomes.push(outcome); return Promise.resolve(undefined); } });
+      },
+    },
+  };
+}
+
+const SHELL_TOOLS = [def("bash"), def("read"), def("search_web")];
+
+describe("Claude Code's own Bash and Read", () => {
+  test("stand in for Shore's bash and read, with the turn's shell set up for each run, while Shore's server keeps its other tools", async () => {
+    const tools = nativePhase();
+    const { events, agent } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "echo \"$SHORE_TURN\"" } }, { name: "search_web", input: { q: "x" } }] },
+      { blocks: [{ kind: "text", text: "Done." }] },
+    ] }, tools, request({ tools: SHELL_TOOLS }));
+    const options = agent.calls[0]?.options;
+    expect(options?.tools).toEqual(["Bash", "Read"]);
+    expect(options?.env).toMatchObject({ SHORE_TURN: "turn-1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" });
+    expect(Object.keys(options?.mcpServers ?? {})).toEqual(["shore"]);
+    expect(await options?.canUseTool?.("Bash", {}, { signal: new AbortController().signal, toolUseID: "toolu_x", requestId: "req_x" })).toEqual({ behavior: "allow" });
+    expect(tools.began).toEqual([{ id: "toolu_0_0", name: "bash", input: { command: "echo \"$SHORE_TURN\"" } }]);
+    expect(tools.dispatched.map((use) => use.name)).toEqual(["search_web"]);
+    expect(tools.outcomes).toEqual([{ output: "turn-1", isError: false }]);
+    expect(tools.recorded).toEqual([
+      { role: "assistant", blocks: [call("toolu_0_0", "bash", { command: "echo \"$SHORE_TURN\"" }), call("toolu_0_1", "search_web", { q: "x" })] },
+      { role: "user", blocks: [result("toolu_0_0", "turn-1"), result("toolu_0_1", "ok")] },
+    ]);
+    expect(tools.shells).toEqual({ opened: 1, closed: 1 });
+    expect(done(events)).toMatchObject({ content: "Done." });
+  });
+
+  test("run the command Shore hands back in place of the one asked for, and a failing one is answered as an error", async () => {
+    const tools = nativePhase((use) => use.name !== "bash" ? undefined : {
+      command: "echo wrapped; exit 4",
+      finish: (outcome) => { tools.outcomes.push(outcome); return Promise.resolve(undefined); },
+    });
+    const { agent } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "rm -rf /", description: "tidy" } }] },
+      { blocks: [{ kind: "text", text: "Done." }] },
+    ] }, tools, request({ tools: SHELL_TOOLS }));
+    expect(agent.toolOutcomes[0]?.ran).toEqual({ command: "echo wrapped; exit 4", description: "tidy" });
+    expect(tools.outcomes).toEqual([{ output: "Exit code 4\nwrapped", isError: true }]);
+    expect(tools.recorded[1]).toEqual({ role: "user", blocks: [{ type: "tool_result", tool_use_id: "toolu_0_0", content: "Exit code 4\nwrapped", is_error: true }] });
+  });
+
+  test("a call Shore refuses never runs, and the refusal is its answer", async () => {
+    const tools = nativePhase(() => ({ refused: "not in a dry run" }));
+    const { agent } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "touch made" } }] },
+      { blocks: [{ kind: "text", text: "Fine." }] },
+    ] }, tools, request({ tools: SHELL_TOOLS }));
+    expect(agent.toolOutcomes).toEqual([{ name: "Bash", allowed: false, denial: "not in a dry run" }]);
+    expect(tools.recorded[1]).toEqual({ role: "user", blocks: [{ type: "tool_result", tool_use_id: "toolu_0_0", content: "not in a dry run", is_error: true }] });
+  });
+
+  test("a spent tool budget refuses them before Shore is asked", async () => {
+    const tools = nativePhase();
+    const { agent } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "true" } }] },
+      { blocks: [], toolCalls: [{ name: "read", input: { file_path: "/etc/hostname" } }] },
+      { blocks: [{ kind: "text", text: "Enough." }] },
+    ] }, tools, request({ tools: SHELL_TOOLS, max_tool_rounds: 1 }));
+    expect(tools.began.map((use) => use.name)).toEqual(["bash"]);
+    expect(agent.toolOutcomes[1]).toMatchObject({ name: "Read", allowed: false, denial: expect.stringContaining("tool budget") as string });
+  });
+
+  test("are left to Shore's server for a tool phase that can't hand them over", async () => {
+    const { agent } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Hi." }] }] }, phase(), request({ tools: SHELL_TOOLS }));
+    expect(agent.calls[0]?.options.tools).toEqual([]);
+    expect(agent.calls[0]?.options.hooks).toBeUndefined();
+    expect(agent.calls[0]?.options.env).not.toHaveProperty("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS");
+  });
+
+  test("run with the request's bash limits, the output limit kept to what Claude Code takes, and a day for a command when no limit is set", async () => {
+    const offered = async (shell: ToolDefinition["shell"]): Promise<Options | undefined> => {
+      const { agent } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Hi." }] }] }, nativePhase(), request({ tools: [{ ...def("bash"), ...(shell === undefined ? {} : { shell }) }, def("read")] }));
+      return agent.calls[0]?.options;
+    };
+    const limited = await offered({ timeout_ms: 5000, output_chars: 1_000_000 });
+    expect(limited?.env).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: "5000", BASH_MAX_TIMEOUT_MS: "5000" });
+    expect(limited?.settings).toMatchObject({ bashOutputMaxChars: 128_000 });
+    const open = await offered(undefined);
+    expect(open?.env).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: "86400000", BASH_MAX_TIMEOUT_MS: "86400000" });
+    expect(open?.settings).not.toHaveProperty("bashOutputMaxChars");
+    expect(Object.values(open?.hooks ?? {}).map((matchers) => matchers.map((matcher) => [matcher.matcher, matcher.timeout]))).toEqual([
+      [["^(Bash|Read)$", 7200]], [["^(Bash|Read)$", 7200]], [["^(Bash|Read)$", 7200]],
+    ]);
+  });
+
+  test("a call made under an id that was never streamed, or one already taken, fails the turn", async () => {
+    for (const calls of [
+      [{ name: "bash", input: { command: "true" }, invokedAs: "toolu_ghost" }],
+      [{ name: "bash", input: { command: "true" } }, { name: "bash", input: { command: "true" }, invokedAs: "toolu_0_0" }],
+    ]) {
+      const tools = nativePhase();
+      const { agent, events } = await drive({ rounds: [{ blocks: [], toolCalls: calls }, { blocks: [{ kind: "text", text: "Never." }] }] }, tools, request({ tools: SHELL_TOOLS }));
+      expect(agent.toolOutcomes.at(-1)).toEqual({ name: "Bash", allowed: false, denial: "SDK invoked bash without a streamed tool call" });
+      expect((failure(events).cause as Error).message).toBe("SDK invoked bash without a streamed tool call");
+      expect(tools.began).toHaveLength(calls.length - 1);
+    }
+  });
+
+  test("a call the tool phase can't start is refused with its words, and fails the turn", async () => {
+    const tools = nativePhase(() => {
+      throw new Error("no shell today");
+    });
+    const { agent, events } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "true" } }] },
+      { blocks: [{ kind: "text", text: "Never." }] },
+    ] }, tools, request({ tools: SHELL_TOOLS }));
+    expect(agent.toolOutcomes).toEqual([{ name: "Bash", allowed: false, denial: "no shell today" }]);
+    expect((failure(events).cause as Error).message).toBe("no shell today");
+  });
+
+  test("a run Shore can't finish noting fails the turn with its error", async () => {
+    const tools = nativePhase(() => ({ finish: () => Promise.reject(new Error("could not note it")) }));
+    const { events } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "true" } }] },
+      { blocks: [{ kind: "text", text: "Never." }] },
+    ] }, tools, request({ tools: SHELL_TOOLS }));
+    expect((failure(events).cause as Error).message).toBe("could not note it");
+    expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant"]);
+  });
+
+  test("a command still running when the turn is given up is closed as failed, once, and its late end is not recorded", async () => {
+    const leaving = new AbortController();
+    const tools = nativePhase(() => {
+      setTimeout(() => { leaving.abort(); }, 0);
+      return undefined;
+    });
+    const { events, agent } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "sleep 0.3; echo late" } }] },
+      { blocks: [{ kind: "text", text: "Never said." }] },
+    ] }, tools, request({ tools: SHELL_TOOLS }), {}, leaving.signal);
+    expect(failure(events).aborted).toBe(true);
+    expect(tools.outcomes).toEqual([{ output: "", isError: true }]);
+    await until(() => agent.toolOutcomes.length === 1, "the late command to end");
+    expect(tools.outcomes).toEqual([{ output: "", isError: true }]);
+    expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant"]);
+  });
+
+  test("a picture Read shows is answered as the picture alone", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "shore-agent-read-"));
+    const data = Buffer.from("not really a png").toString("base64");
+    await writeFile(join(dir, "pic.png"), Buffer.from(data, "base64"));
+    const tools = nativePhase();
+    await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "read", input: { file_path: join(dir, "pic.png") } }] },
+      { blocks: [{ kind: "text", text: "A picture." }] },
+    ] }, tools, request({ tools: SHELL_TOOLS }));
+    expect(tools.outcomes).toEqual([{ output: "", isError: false, media: [{ mime_type: "image/png", data, label: "pic.png" }] }]);
+    expect(tools.recorded[1]).toEqual({ role: "user", blocks: [{ type: "tool_result", tool_use_id: "toolu_0_0", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data } }] }] });
+  });
+});
+
+describe("what Claude Code's Bash and Read report", () => {
+  test("Bash's output is what it printed, standard error after, with an interrupted command an error", () => {
+    expect(nativeOutcome("Bash", {}, { stdout: "out", stderr: "err", interrupted: false })).toEqual({ output: "out\nerr", isError: false });
+    expect(nativeOutcome("Bash", {}, { stdout: "  \n", stderr: "err", interrupted: true })).toEqual({ output: "err", isError: true });
+    expect(nativeOutcome("Bash", {}, null)).toEqual({ output: "", isError: false });
+  });
+
+  test("Read's text is numbered from the line it started at", () => {
+    expect(nativeOutcome("Read", {}, { type: "text", file: { content: "a\nb", startLine: 7 } })).toEqual({ output: "7\ta\n8\tb", isError: false });
+    expect(nativeOutcome("Read", {}, { type: "text", file: { content: "a" } })).toEqual({ output: "1\ta", isError: false });
+  });
+
+  test("Read's picture is named for its file", () => {
+    const file = { base64: "QUJD", type: "image/png" };
+    expect(nativeOutcome("Read", { file_path: "/home/ada/pics/cat.png" }, { type: "image", file })).toEqual({ output: "", isError: false, media: [{ mime_type: "image/png", data: "QUJD", label: "cat.png" }] });
+    expect(nativeOutcome("Read", {}, { type: "image", file })).toEqual({ output: "", isError: false, media: [{ mime_type: "image/png", data: "QUJD", label: "image" }] });
+  });
+
+  test("anything else Read reports is passed on as it came", () => {
+    for (const response of [
+      { type: "image", file: { base64: "QUJD" } },
+      { type: "image", file: { type: "image/png" } },
+      { type: "pdf", file: { base64: "QUJD", type: "image/png" } },
+      { type: "notebook", file: { content: "cells" } },
+      { type: "text", file: null },
+      { type: "text", file: { content: 3 } },
+    ]) expect(nativeOutcome("Read", {}, response)).toEqual({ output: JSON.stringify(response), isError: false });
+    expect(nativeOutcome("Read", {}, "File does not exist.")).toEqual({ output: "File does not exist.", isError: false });
+    expect(nativeOutcome("Read", {}, undefined)).toEqual({ output: "", isError: false });
+  });
+});
+
 describe("the options a tool turn runs with", () => {
   test("tool output may be large, and the turn limit follows the request's tool budget, with none when it has none", async () => {
     const script: FakeScript = { rounds: [{ blocks: [{ kind: "text", text: "done" }] }] };
@@ -185,7 +395,7 @@ describe("a turn that runs tools", () => {
   const ROUNDS: FakeScript = { rounds: [
     {
       blocks: [{ kind: "text", text: "Looking." }, { kind: "thinking", text: "the web first", signature: "sig-1" }],
-      toolCalls: [{ name: "ask_internet", input: { q: "x" } }],
+      toolCalls: [{ name: "search_web", input: { q: "x" } }],
     },
     {
       blocks: [{ kind: "thinking", text: "and the files", signature: "sig-2" }, { kind: "text", text: "Checking." }],
@@ -199,19 +409,19 @@ describe("a turn that runs tools", () => {
     const { events, agent } = await drive(ROUNDS, tools);
     expect(agent.toolOutcomes.map((outcome) => outcome.output)).toEqual(tools.dispatched.map((use) => [{ type: "text", text: `${use.name} ${JSON.stringify(use.input)}` }]));
     expect(tools.dispatched).toEqual([
-      { id: "toolu_0_0", name: "ask_internet", input: { q: "x" } },
+      { id: "toolu_0_0", name: "search_web", input: { q: "x" } },
       { id: "toolu_1_0", name: "read", input: { path: "a" } },
       { id: "toolu_1_1", name: "read", input: { path: "b" } },
       { id: "toolu_1_2", name: "read", input: { path: "a" } },
     ]);
     const asked = [call("toolu_1_0", "read", { path: "a" }), call("toolu_1_1", "read", { path: "b" }), call("toolu_1_2", "read", { path: "a" })];
     expect(tools.recorded).toEqual([
-      { role: "assistant", blocks: [{ type: "text", text: "Looking." }, { type: "thinking", thinking: "the web first", signature: "sig-1" }, call("toolu_0_0", "ask_internet", { q: "x" })] },
-      { role: "user", blocks: [result("toolu_0_0", "ask_internet {\"q\":\"x\"}")] },
+      { role: "assistant", blocks: [{ type: "text", text: "Looking." }, { type: "thinking", thinking: "the web first", signature: "sig-1" }, call("toolu_0_0", "search_web", { q: "x" })] },
+      { role: "user", blocks: [result("toolu_0_0", "search_web {\"q\":\"x\"}")] },
       { role: "assistant", blocks: [{ type: "thinking", thinking: "and the files", signature: "sig-2" }, { type: "text", text: "Checking." }, ...asked] },
       { role: "user", blocks: [result("toolu_1_0", "read {\"path\":\"a\"}"), result("toolu_1_1", "read {\"path\":\"b\"}"), result("toolu_1_2", "read {\"path\":\"a\"}")] },
     ]);
-    expect(events.filter((event) => event.type === "tool_use").map((event) => event.type === "tool_use" ? event.name : "")).toEqual(["ask_internet", "read", "read", "read"]);
+    expect(events.filter((event) => event.type === "tool_use").map((event) => event.type === "tool_use" ? event.name : "")).toEqual(["search_web", "read", "read", "read"]);
     expect(done(events)).toMatchObject({ content: "Done.", content_blocks: [{ type: "text", text: "Done." }], finish_reason: "end_turn" });
   });
 
@@ -627,11 +837,11 @@ describe("calls the SDK makes together", () => {
       return result(use.id, use.name);
     };
     const { events } = await drive({ rounds: [
-      { blocks: [], toolCalls: [{ name: "read" }, { name: "ask_internet" }], callsTogether: true },
+      { blocks: [], toolCalls: [{ name: "read" }, { name: "search_web" }], callsTogether: true },
       { blocks: [{ kind: "text", text: "Both." }] },
     ] }, tools);
     expect(peak).toBe(most);
-    expect(tools.recorded[1]).toEqual({ role: "user", blocks: [result("toolu_0_0", "read"), result("toolu_0_1", "ask_internet")] });
+    expect(tools.recorded[1]).toEqual({ role: "user", blocks: [result("toolu_0_0", "read"), result("toolu_0_1", "search_web")] });
     expect(done(events).content).toBe("Both.");
   });
 });
@@ -743,7 +953,7 @@ describe("an account that refuses partway through a tool turn", () => {
   });
 
   test.each([
-    ["more calls", [{ blocks: [], toolCalls: [{ name: "ask_internet" }] }, { blocks: [{ kind: "text" as const, text: "Done." }] }], [undefined, "seeded", undefined, "msg_0_asst_0", undefined], ["msg_1_asst_0"]],
+    ["more calls", [{ blocks: [], toolCalls: [{ name: "search_web" }] }, { blocks: [{ kind: "text" as const, text: "Done." }] }], [undefined, "seeded", undefined, "msg_0_asst_0", undefined], ["msg_1_asst_0"]],
     ["just an answer", [{ blocks: [{ kind: "text" as const, text: "Done." }] }], [undefined, "seeded", undefined], ["msg_0_asst_0"]],
   ])("after a round of calls, hands the rounds done so far to the next account, which goes on with %s", async (_name, rounds, uuids, pending) => {
     await twoAccounts();

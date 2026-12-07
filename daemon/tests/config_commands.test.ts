@@ -11,7 +11,7 @@ import { initializeDatabase } from "../src/storage/database.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { listModels, modelInfo, modelSettings, resetModel, setModelSetting, switchModel } from "../src/commands/models.ts";
-import { describeTool, resolveTool, type RunToolContext } from "../src/commands/run_tool.ts";
+import { describeTool, type RunToolContext } from "../src/commands/run_tool.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { shoreLog } from "../src/log.ts";
@@ -128,13 +128,10 @@ describe("[chat] in config output", () => {
   });
 });
 
-describe("[tools], [subagents] and [notifications] in config output", () => {
+describe("[tools] and [notifications] in config output", () => {
   const TOML = [
     "[tools]", 'enabled = ["bash", "read", "nope"]', 'mcp = ["search", "gone"]', 'timeout = "90s"',
     "[tools.bash]", 'timeout = "10m"', "max_result_chars = 77",
-    "[subagents]", 'model = "anthropic:claude-x"', 'enabled = ["scout", "ghost"]',
-    "[subagents.scout]", 'description = "looks"', 'prompt = "look"', 'tools = ["read", "mcp__search__find", "mcp__gone__x", "nope"]', "max_tool_rounds = 4",
-    "[subagents.idle]", 'description = "rests"', 'prompt = "rest"', 'model = "anthropic:claude-y"',
     "[mcp.search]", 'command = "srch"', 'working_dir = "tools/search"',
     "[notifications]", 'via = "ntfy"', 'events = ["usage_warning", "error"]', 'min_generation_duration = "30s"',
     "[providers.anthropic]", 'api_key_env = "K"', "",
@@ -147,83 +144,62 @@ describe("[tools], [subagents] and [notifications] in config output", () => {
       enabled: ["bash", "read", "nope"], mcp: ["search", "gone"], max_result_chars: 50_000, max_inline_image_bytes: 5_242_880, timeout: "90s", user: null, pass_env: [], no_new_privs: true,
       bash: { max_result_chars: 77, timeout: "10m" },
     });
-    expect(shown.subagents).toEqual({
-      model: "anthropic:claude-x", enabled: ["scout", "ghost"],
-      idle: { description: "rests", prompt: "rest", tools: [], model: "anthropic:claude-y", max_tool_rounds: null, timeout: null },
-      scout: { description: "looks", prompt: "look", tools: ["read", "mcp__search__find", "mcp__gone__x", "nope"], model: null, max_tool_rounds: 4, timeout: null },
-    });
+    expect(shown.subagents).toBeUndefined();
     expect(shown.mcp).toEqual({ search: { command: "srch", args: [], env: {}, working_dir: "tools/search", user: null, url: null, headers: {}, bearer_token_env: null } });
     expect(shown.notifications).toMatchObject({ via: "ntfy", events: ["error", "usage_warning"], min_generation_duration: "30s", url: "https://ntfy.sh", topic: "" });
     expect(shown.matrix).toBeNull();
 
     expect(config(w.ctx, { key: "tools.bash.timeout" })).toMatchObject({ key: "tools.bash.timeout", config: "10m", defaults: null });
-    expect(config(w.ctx, { key: "subagents.scout.max_tool_rounds" })).toMatchObject({ config: 4 });
     expect(config(w.ctx, { key: "notifications.via" })).toMatchObject({ config: "ntfy", defaults: "off" });
     expect(config(w.ctx, { key: "notifications.events" })).toMatchObject({ defaults: ["autonomous_message", "message_complete"] });
     expect(config(w.ctx, { key: "notifications.min_generation_duration" })).toMatchObject({ defaults: "0s" });
     expect(() => config(w.ctx, { key: "tools.per_tool" })).toThrow("Config section not found: tools.per_tool");
-    expect(() => config(w.ctx, { key: "subagents.agents" })).toThrow("Config section not found: subagents.agents");
+    expect(() => config(w.ctx, { key: "subagents" })).toThrow("Config section not found: subagents");
 
     const plain = (config((await build(undefined, '[chat]\ndisplay_name = "eve"\n')).ctx, {}) as { config: Record<string, Record<string, unknown>>; defaults: Record<string, unknown> });
     expect(Object.keys(plain.config.tools ?? {})).toEqual(["enabled", "mcp", "max_result_chars", "max_inline_image_bytes", "timeout", "user", "pass_env", "no_new_privs"]);
-    expect(plain.config.subagents).toEqual({ model: null, enabled: [] });
-    expect(plain.defaults.subagents).toEqual({ model: null, enabled: [] });
+    expect([plain.config.subagents, plain.defaults.subagents]).toEqual([undefined, undefined]);
   });
 
-  test("the list of settings has a row for every tool and sub-agent written in the file, and marks what needs a restart", async () => {
+  test("the list of settings has a row for every tool written in the file, and marks what needs a restart", async () => {
     const w = await build(undefined, TOML);
     const rows = new Map(schemaOf(w.ctx).map((row) => [row.key, row]));
     const keys = [...rows.keys()];
     expect(keys.filter((key) => /^tools\..+\.timeout$/.test(key))).toEqual(['tools."<name>".timeout', "tools.bash.timeout"]);
-    expect(keys.filter((key) => /^subagents\..+\.prompt$/.test(key))).toEqual(['subagents."<name>".prompt', "subagents.idle.prompt", "subagents.scout.prompt"]);
     expect(keys.filter((key) => key.endsWith(".working_dir"))).toEqual(['mcp."<name>".working_dir', "mcp.search.working_dir"]);
     expect(rows.get("tools.bash")).toMatchObject({ kind: "table", settable: false });
     expect(rows.get("tools")).toMatchObject({ kind: "table", key_source: "tools" });
-    expect(rows.get("subagents")).toMatchObject({ kind: "table", key_source: "subagents" });
-    expect(rows.get("subagents.model")).toMatchObject({ kind: "string", optional: true, source: "chat_models" });
-    expect(rows.get("subagents.enabled")).toMatchObject({ kind: "list", source: "subagents" });
     expect(rows.get("notifications.via")).toMatchObject({ kind: "enum", values: ["off", "notify_send", "ntfy", "command"], settable: true, restart_required: true });
     expect(rows.get("notifications.events")).toMatchObject({
       kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "cache_warning", "compaction_complete", "error", "message_complete", "usage_warning"],
     });
     expect([rows.get("matrix")?.restart_required, rows.get("matrix.homeserver_url")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, true, true]);
     expect([rows.get("tools.enabled")?.restart_required, rows.get("marks.like_tags")?.restart_required, rows.get("marks.dislike_tags")?.restart_required]).toEqual([false, false, false]);
-    for (const gone of ["tools.per_tool", "subagents.agents", "notifications.enabled", "notifications.backend", "notifications.ntfy.url", "matrix.homeserver", "defaults.subagent_model"]) {
+    for (const gone of ["tools.per_tool", "subagents", "notifications.enabled", "notifications.backend", "notifications.ntfy.url", "matrix.homeserver"]) {
       expect(keys.filter((key) => key === gone || key.startsWith(`${gone}.`))).toEqual([]);
     }
   });
 
-  test("shore tools says which tool a name is part of now, for the character's tools and a sub-agent's", async () => {
-    const w = await build(undefined, [
-      "[tools]", 'enabled = ["read", "search_chat_logs", "threads", "nope"]',
-      "[subagents.scout]", 'description = "looks"', 'prompt = "look"', 'tools = ["edit_thread", "chat_logs"]',
-    ].join("\n"));
+  test("shore tools says what in the shell took over a tool Shore no longer has", async () => {
+    const w = await build(undefined, ["[tools]", 'enabled = ["read", "search_chat_logs", "threads", "nope"]'].join("\n"));
     const listed = tools(w.ctx);
     expect(listed.warnings).toEqual([
-      "tools.enabled references 'search_chat_logs', which is now part of 'chat_logs'",
+      "tools.enabled references 'search_chat_logs', which Shore no longer has; with bash on, use the SQLite database at $SHORE_CHAT_LOGS instead",
+      "tools.enabled references 'threads', which Shore no longer has; with bash on, use shore self thread and the SQLite database at $SHORE_CHAT_LOGS instead",
       "tools.enabled references unknown tool 'nope'",
-      "subagent 'scout' references 'edit_thread', which is now part of 'threads'",
     ]);
-    expect(listed.tools.filter((row) => row.main).map((row) => row.tool)).toEqual(["read", "threads"]);
+    expect(listed.tools.filter((row) => row.main).map((row) => row.tool)).toEqual(["read"]);
   });
 
-  test("shore tools lists each tool with who may use it and each sub-agent, and warns about names that lead nowhere", async () => {
+  test("shore tools lists each tool with whether the character may use it, and warns about names that lead nowhere", async () => {
     const w = await build(undefined, TOML);
     const listed = tools(w.ctx, ["mcp__search__find", "mcp__search__add"]);
-    expect(listed.tools.find((row) => row.tool === "read")).toEqual({ tool: "read", main: true, subagents: ["scout"] });
-    expect(listed.tools.find((row) => row.tool === "bash")).toEqual({ tool: "bash", main: true, subagents: [] });
-    expect(listed.tools.find((row) => row.tool === "edit")).toEqual({ tool: "edit", main: false, subagents: [] });
-    expect(listed.subagents).toEqual([
-      { name: "idle", enabled: false, tools: [], model: "anthropic:claude-y" },
-      { name: "scout", enabled: true, tools: ["read", "mcp__search__find", "mcp__gone__x", "nope"], model: null },
-    ]);
+    expect(Object.keys(listed)).toEqual(["tools", "mcp", "warnings"]);
+    expect(listed.tools).toEqual(ALL_TOOLS.map((tool) => ({ tool: tool.name, main: tool.name === "bash" || tool.name === "read" })));
     expect(listed.mcp).toEqual(["mcp__search__add", "mcp__search__find"]);
     expect(listed.warnings).toEqual([
       "tools.enabled references unknown tool 'nope'",
       "tools.mcp references MCP server 'gone' with no [mcp.gone] definition",
-      "subagents.enabled references undefined subagent 'ghost'",
-      "subagent 'scout' references unknown tool 'mcp__gone__x'",
-      "subagent 'scout' references unknown tool 'nope'",
     ]);
   });
 
@@ -279,74 +255,8 @@ describe("[[budgets]] and [plan_limits] in config output", () => {
   });
 });
 
-describe("sub-agents in the model and tool commands", () => {
-  const TOML = [
-    "[chat]", 'model = "anthropic:claude-x"',
-    "[subagents]", 'enabled = ["scout"]',
-    "[subagents.scout]", 'description = "looks for {{user}}"', 'prompt = "look"',
-    "[subagents.idle]", 'description = "rests"', 'prompt = "rest"', 'model = "anthropic:claude-y"',
-    "[providers.anthropic]", 'api_key_env = "K"', "",
-  ].join("\n");
-  const NO_SUBAGENTS = ["[chat]", 'model = "anthropic:claude-x"', "[providers.anthropic]", 'api_key_env = "K"', ""].join("\n");
-
-  test("giving every sub-agent one model writes subagents.model and clears the models that sub-agents had of their own", async () => {
-    const w = await build(undefined, TOML);
-    const models = { ...w.ctx, dataDir: w.ctx.config.dirs.data };
-    const switched = switchModel(models, { name: "anthropic:claude-z", subagent: "all", include_hidden: true });
-    expect(switched).toMatchObject({ target: "role", role: "sub-agents", active: "anthropic:claude-z", config_key: "subagents.model", cleared: ["subagents.idle.model"] });
-    const written = Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8")) as { subagents: Record<string, unknown> };
-    expect(written.subagents).toEqual({
-      enabled: ["scout"], model: "anthropic:claude-z",
-      scout: { description: "looks for {{user}}", prompt: "look" },
-      idle: { description: "rests", prompt: "rest" },
-    });
-
-    expect(() => modelSettings(models, { key: "scout" })).toThrow("scout is a subagent, not a setting; write --subagent=scout to target it");
-    expect(() => modelSettings(models, { key: "bogus" })).toThrow("unknown setting key: bogus; supported: ");
-  });
-
-  test("a setting for a sub-agent with no model to go by, or one naming a model there isn't, is refused saying why", async () => {
-    const bare = await build(undefined, TOML.replace('[chat]\nmodel = "anthropic:claude-x"\n', "").replace('enabled = ["scout"]', "enabled = []"));
-    expect(() => setModelSetting({ ...bare.ctx, dataDir: bare.ctx.config.dirs.data }, { key: "reasoning_effort", value: "low", subagent: "scout" }))
-      .toThrow("subagent 'scout' has no model: subagents.scout.model and defaults.subagent_model are unset, and no character is attached to inherit a chat model from");
-    const unknown = await build(undefined, TOML.replace('model = "anthropic:claude-y"', 'model = "nowhere:nothing"'));
-    expect(() => setModelSetting({ ...unknown.ctx, dataDir: unknown.ctx.config.dirs.data }, { key: "reasoning_effort", value: "low", subagent: "idle" })).toThrow("nowhere");
-  });
-
-  test("a sub-agent that isn't configured is refused by the model and tool commands, naming the ones that are or saying there are none", async () => {
-    const w = await build(undefined, TOML);
-    const models = { ...w.ctx, dataDir: w.ctx.config.dirs.data };
-    expect(() => switchModel(models, { name: "anthropic:claude-z", subagent: "ghost", include_hidden: true })).toThrow("unknown subagent: ghost; known: idle, scout");
-    expect(() => resetModel(models, { subagent: "ghost" })).toThrow("unknown subagent: ghost; known: idle, scout");
-    expect(() => modelSettings(models, { subagent: "ghost" })).toThrow("unknown subagent: ghost; known: idle, scout");
-
-    const none = await build(undefined, NO_SUBAGENTS);
-    const bare = { ...none.ctx, dataDir: none.ctx.config.dirs.data };
-    expect(() => switchModel(bare, { name: "anthropic:claude-x", subagent: "ghost" })).toThrow("unknown subagent: ghost; none are configured");
-    expect(() => resolveTool("ask_ghost", none.ctx.config, [])).toThrow("No subagents are configured, so ask_ghost does not exist");
-  });
-
-  test("every sub-agent at once is refused when there are none, or when they run on different models", async () => {
-    const none = await build(undefined, NO_SUBAGENTS);
-    expect(() => modelSettings({ ...none.ctx, dataDir: none.ctx.config.dirs.data }, { subagent: "all" })).toThrow("no subagents are configured");
-    const split = await build("ada", TOML.replace('enabled = ["scout"]', "enabled = []"));
-    expect(() => modelSettings({ ...split.ctx, dataDir: split.ctx.config.dirs.data }, { subagent: "all" }))
-      .toThrow("subagents use different models (idle → anthropic:claude-y, scout → anthropic:claude-x); target one by name instead of `all`");
-  });
-
-  test("a sub-agent can be looked up as a tool: whether it is on, what it is for, and what it takes", async () => {
-    const w = await build(undefined, TOML);
-    const loaded = w.ctx.config;
-    expect([resolveTool("ask_scout", loaded, []).kind, resolveTool("ask_scout", loaded, []).enabled, resolveTool("ask_idle", loaded, []).enabled]).toEqual(["subagent", true, false]);
-    expect(() => resolveTool("ask_ghost", loaded, [])).toThrow("There is no subagent named 'ghost'. Configured: idle, scout");
-
-    const run = { config: loaded, mcpTools: () => [] } as unknown as RunToolContext;
-    const described = describeTool("Ada", run, { tool: "ask_scout" });
-    expect(described).toMatchObject({ mode: "tool_definition", tool: "ask_scout", kind: "subagent", enabled: true, description: `looks for ${process.env["USER"] ?? "User"}` });
-    expect(Object.keys(described.input_schema["properties"] ?? {})).toEqual(["query"]);
-    expect(describeTool("Ada", run, { tool: "ask_idle" })).toMatchObject({ enabled: false, description: "rests" });
-    expect(() => describeTool("Ada", run, { tool: "ask_ghost" })).toThrow("There is no subagent named 'ghost'. Configured: idle, scout");
-  });
+describe("a tool looked up by name", () => {
+  const TOML = ["[chat]", 'model = "anthropic:claude-x"', "[providers.anthropic]", 'api_key_env = "K"', ""].join("\n");
 
   test("a built-in or MCP tool is looked up with the description the character gets, the user's wording included, whether it is on, and what it takes", async () => {
     const w = await build(undefined, TOML);
@@ -361,10 +271,11 @@ describe("sub-agents in the model and tool commands", () => {
     const read = describeTool("Ada", run, { tool: "read" });
     expect([read.kind, read.enabled, read.description]).toEqual(["builtin", true, "Read a file for Eve."]);
     expect((read.input_schema["properties"] as Record<string, { description?: string }>)["file_path"]?.description).toBe(new Texts().render("tool_read_file_path"));
-    expect([describeTool("Ada", run, { tool: "edit" }).enabled, describeTool("Ada", run, { tool: "edit" }).kind]).toEqual([false, "builtin"]);
+    expect([describeTool("Ada", run, { tool: "bash" }).enabled, describeTool("Ada", run, { tool: "bash" }).kind]).toEqual([false, "builtin"]);
+    expect(() => describeTool("Ada", run, { tool: "edit" })).toThrow("Shore no longer has the tool 'edit'. With bash on, a character uses bash instead.");
     expect(describeTool("Ada", run, { tool: "mcp__web__fetch" })).toMatchObject({ kind: "mcp", enabled: true, description: "Fetches a page" });
     expect(describeTool("Ada", run, { tool: "mcp__web__bare" })).toMatchObject({ kind: "mcp", enabled: false, description: "" });
-    expect(() => describeTool("Ada", run, { tool: "nope" })).toThrow("There is no tool named 'nope'. Built-in tools: read, edit, ");
+    expect(() => describeTool("Ada", run, { tool: "nope" })).toThrow("There is no tool named 'nope'. Built-in tools: read, bash. MCP tools are called as mcp__<server>__<tool>.");
     expect(() => describeTool("Ada", run, { tool: "mcp__web__gone" })).toThrow("There is no MCP tool named 'mcp__web__gone'. Connected: mcp__web__fetch, mcp__web__bare");
   });
 });
@@ -435,7 +346,7 @@ describe("a model's settings in the model commands", () => {
     setModelSetting(models, { key: "reasoning_replay", value: "none", scope: "global" });
     expect(modelSettings(models, { overview: true })).toMatchObject({
       overview: true,
-      roles: [{ role: "chat", model: "anthropic:claude-x", settings: [{ key: "max_tool_rounds", value: 8, scope: "character" }, { key: "reasoning_replay", value: "none", scope: "global" }] }, { role: "sub-agents", settings: [] }],
+      roles: [{ role: "chat", model: "anthropic:claude-x", settings: [{ key: "max_tool_rounds", value: 8, scope: "character" }, { key: "reasoning_replay", value: "none", scope: "global" }] }],
     });
   });
 
@@ -526,7 +437,7 @@ describe("the models wakes run on", () => {
     const { w, models } = await reading(PINNED);
     expect(resetModel(models, { background_task: "wake" })).toEqual({
       target: "role", active: "anthropic:claude-x", role: "wake", cleared: ["triggers.model"], source: "inherits chat", file: w.ctx.configPath,
-      reset_to: "inherits chat", roles: [{ role: "wake", model: "anthropic:claude-x", source: "inherits chat" }],
+      reset_to: "inherits chat",
     });
     expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ triggers: {} });
   });
@@ -745,10 +656,9 @@ describe("reloading the config", () => {
   });
 });
 
-describe("the models and settings for wakes and sub-agents", () => {
+describe("the models and settings for wakes", () => {
   const TOML = [
     "[chat]", 'model = "anthropic:claude-x"',
-    "[subagents]", 'enabled = ["scout"]', "[subagents.scout]", 'description = "d"', 'prompt = "p"', "[subagents.idle]", 'description = "r"', 'prompt = "r"', 'model = "anthropic:claude-y"',
     "[providers.anthropic]", 'api_key_env = "K"', "discover = true", 'ignore_models = ["claude-z"]', "[providers.nanogpt]", 'api_key_env = "K"',
     '[chat."anthropic:claude-x"]', "max_output_tokens = 4000", '[chat."anthropic:claude-y"]', "max_output_tokens = 4000", '[chat."nanogpt:m-1"]', "max_output_tokens = 100", "",
   ].join("\n");
@@ -797,22 +707,6 @@ describe("the models and settings for wakes and sub-agents", () => {
     expect([wake.effective_sampler.cache_ttl, wake.effective_sampler.cache_keepalive, wake.saved_character?.cache_keepalive, wake.scopes.cache_ttl, wake.scopes.cache_keepalive]).toEqual(["5m", "55m", "55m", "character_background", "character_background"]);
   });
 
-  test("a setting for one sub-agent, or for every sub-agent on a model, is kept in its own section, and clearing it drops the section", async () => {
-    const { models } = await world();
-    expect(setModelSetting(models, { key: "max_tool_rounds", value: 3, subagent: "scout" })).toEqual({ changed: true, scope: "character", ...CLAUDE_X, subagent: "scout", key: "max_tool_rounds", value: 3 });
-    expect(setModelSetting(models, { key: "max_tool_rounds", value: 4, subagent: "all" })).toEqual({ changed: true, scope: "character", ...CLAUDE_X, subagent: "all", applies_to: "every subagent on this model", key: "max_tool_rounds", value: 4 });
-    const saved = () => readFileSync(characterPreferencesPath(models.dataDir, "ada"), "utf8");
-    expect([saved().includes('[subagents."scout"]\nmax_tool_rounds = 3\n'), saved().includes('[subagent_models."anthropic:claude-x"]\nmax_tool_rounds = 4\n'), saved().includes("[models.")]).toEqual([true, true, false]);
-    const chat = modelSettings(models, {}) as ModelSettingsDetail;
-    expect([chat.effective_sampler.max_tool_rounds, chat.scopes.max_tool_rounds], "the chat model keeps its own").toEqual([null, null]);
-    const detail = (subagent: string) => modelSettings(models, { subagent }) as ModelSettingsDetail;
-    expect([detail("scout").effective_sampler.max_tool_rounds, detail("scout").saved_character?.max_tool_rounds, detail("scout").saved_global, detail("scout").scopes.max_tool_rounds]).toEqual([3, 3, null, "character_subagent"]);
-    expect([detail("all").effective_sampler.max_tool_rounds, detail("all").saved_character?.max_tool_rounds, detail("all").scopes.max_tool_rounds]).toEqual([4, 4, "character_subagent_model"]);
-    setModelSetting(models, { key: "max_tool_rounds", value: null, subagent: "scout" });
-    expect([saved().includes("[subagents."), saved().includes("[subagent_models.")]).toEqual([false, true]);
-    expect(detail("scout").effective_sampler.max_tool_rounds, "back to every sub-agent's").toBe(4);
-  });
-
   test("NanoGPT models can't be switched to the native Gemini API", async () => {
     const { models } = await world();
     expect(() => setModelSetting(models, { key: "sdk", value: "gemini", name: "nanogpt:m-1" })).toThrow('NanoGPT does not expose the native Gemini API; use sdk = "nanogpt" for Gemini models (OpenAI-compatible chat completions)');
@@ -822,14 +716,11 @@ describe("the models and settings for wakes and sub-agents", () => {
   test("the overview lists each role with its model, where it comes from and what was set for it", async () => {
     const { models } = await world();
     setModelSetting(models, { key: "max_tool_rounds", value: 2, background_task: "wake" });
-    setModelSetting(models, { key: "max_tool_rounds", value: 3, subagent: "scout" });
     expect(modelSettings(models, { overview: true })).toEqual({
-      overview: true, character: "ada", inherited_count: 1,
+      overview: true, character: "ada", inherited_count: 0,
       roles: [
         { role: "chat", flag: "--chat", model: "anthropic:claude-x", source: "character", inherited: false, settings: [], error: null },
         { role: "wake", flag: "--wake", model: "anthropic:claude-x", source: "inherits chat", inherited: true, settings: [{ key: "max_tool_rounds", value: 2, scope: "character" }], error: null },
-        { role: "sub-agent: idle", flag: "--subagent=idle", model: "anthropic:claude-y", source: "subagents.idle.model", inherited: false, settings: [], error: null },
-        { role: "sub-agent: scout", flag: "--subagent=scout", model: "anthropic:claude-x", source: "inherits subagents", inherited: true, settings: [{ key: "max_tool_rounds", value: 3, scope: "character" }], error: null },
       ],
     });
   });
@@ -839,7 +730,6 @@ describe("the models and settings for wakes and sub-agents", () => {
     expect(listModels(models, {}).roles).toEqual([
       { role: "chat", model: "anthropic:claude-x", source: "character" },
       { role: "wake", model: "anthropic:claude-y", source: "triggers.model" },
-      { role: "sub-agents", model: "anthropic:claude-x", source: "inherits chat · 1 override" },
     ]);
   });
 
@@ -849,17 +739,16 @@ describe("the models and settings for wakes and sub-agents", () => {
   });
 });
 
-test("the schema comes with the names a setting can be chosen from: the chat models, tools, sub-agents, characters and providers, each in order", async () => {
+test("the schema comes with the names a setting can be chosen from: the chat models, tools, characters and providers, each in order", async () => {
   const w = await build(undefined, [
     '[chat."anthropic:claude-y"]', "max_output_tokens = 10", '[chat."anthropic:claude-x"]', "max_output_tokens = 20",
     "[providers.local]", 'base_url = "http://localhost:1"', "[providers.anthropic]", 'api_key_env = "K"',
-    "[subagents.scout]", 'description = "looks"', 'prompt = "look"', "[subagents.idle]", 'description = "rests"', 'prompt = "rest"', "",
+    "",
   ].join("\n"), [["config/characters/bo/config.toml", ""], ["config/characters/ada/config.toml", ""]]);
   const { sources } = configSchemaCommand(w.ctx);
   expect(sources).toStrictEqual({
     chat_models: ["anthropic:claude-x", "anthropic:claude-y"],
     tools: ALL_TOOLS.map((tool) => tool.name).toSorted(),
-    subagents: ["idle", "scout"],
     characters: ["ada", "bo"],
     providers: ["anthropic", "local"],
   });

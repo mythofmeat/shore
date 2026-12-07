@@ -84,6 +84,12 @@ export interface ToolDefinition {
   name: string;
   description: string;
   input_schema: Record<string, unknown>;
+  shell?: ShellLimits;
+}
+
+export interface ShellLimits {
+  timeout_ms?: number;
+  output_chars?: number;
 }
 
 

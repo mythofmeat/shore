@@ -9,7 +9,7 @@ const settle = async () => { await acting(() => Bun.sleep(5)); };
 const model = (qualified: string, extra: Record<string, unknown> = {}) => ({ name: qualified.slice(qualified.indexOf(":") + 1), qualified_name: qualified, sdk: "anthropic", model_id: qualified.slice(qualified.indexOf(":") + 1), source: "static", hidden: false, favorite: false, ...extra });
 const LISTING = {
   models: { anthropic: [model("anthropic:opus"), model("anthropic:haiku")] }, active: "anthropic:opus",
-  roles: [{ role: "chat", model: "anthropic:opus", source: "character" }, { role: "wake", model: "anthropic:haiku", source: "triggers.model" }, { role: "sub-agents", model: "anthropic:haiku", source: null }],
+  roles: [{ role: "chat", model: "anthropic:opus", source: "character" }, { role: "wake", model: "anthropic:haiku", source: "triggers.model" }],
   include_hidden: false, favorites_only: false, favorite_count: 0, hidden_count: 0,
 };
 const info = (qualified: string, extra: Record<string, unknown> = {}) => ({
@@ -24,7 +24,6 @@ const detail = (extra: Record<string, unknown> = {}) => ({
   scopes: { temperature: "character", top_p: "global" }, ...extra,
 });
 const changed = (key: string, extra: Record<string, unknown> = {}) => ({ changed: true, scope: "character", model: "anthropic:opus", provider: "anthropic", model_id: "claude-opus", key, value: 1, ...extra });
-const ACCESS = { tools: [], subagents: [{ name: "helper", enabled: true, tools: [], model: "anthropic:sonnet" }, { name: "scout", enabled: true, tools: [], model: null }], mcp: [], warnings: [] };
 
 function serve(overrides: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
   app.answer((request) => {
@@ -33,7 +32,6 @@ function serve(overrides: Record<string, (args: Record<string, unknown>) => unkn
     const own = overrides[name];
     if (own !== undefined) return own(args);
     if (name === "list_models") return LISTING;
-    if (name === "tools") return ACCESS;
     if (name === "model_info") return info(typeof args["name"] === "string" ? args["name"] : "anthropic:opus");
     if (name === "model_settings") return detail();
     return undefined;
@@ -74,16 +72,15 @@ describe("the models page", () => {
     expect(choices(section(view.host, "Chat"))).toEqual([["ada’s default", "anthropic:opus", "Chosen for ada"], ["This thread", "anthropic:haiku", "Chosen for thread story"]]);
     expect(section(view.host, "Wakes")?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Wakes can use a different model or settings from chat.");
     expect(choices(section(view.host, "Wakes"))).toEqual([["Wakes", "anthropic:haiku", "From the configuration (triggers.model)"]]);
-    expect(choices(section(view.host, "Subagents"))).toEqual([["Subagent helper", "anthropic:sonnet", null], ["Subagent scout", "anthropic:haiku", "inherits"]]);
+    expect([...view.host.querySelectorAll(".settings-section h2")].map((title) => title.textContent)).toEqual(["Chat", "Wakes", "Model details", "Settings for opus"]);
     const plain = await page({ thread: "side" });
     expect(choices(section(plain.host, "Chat"))[1]).toEqual(["This thread", "Not set", "Uses ada’s default"]);
-    serve({ tools: () => ({ ...ACCESS, subagents: [] }) });
     const threadless = await page({ thread: null });
-    expect([choices(section(threadless.host, "Chat")).length, section(threadless.host, "Subagents")]).toEqual([1, undefined]);
+    expect(choices(section(threadless.host, "Chat")).length).toBe(1);
   });
 
   test("model details follow the part chosen, or any model, and only a part has settings", async () => {
-    serve({ model_info: (args) => args["subagent"] === "helper" ? info("anthropic:sonnet", { supports_images: false, base_url: "https://proxy.example", top_p: 0.9 }) : args["background_task"] === "wake" ? info("anthropic:haiku", { supports_images: null }) : info(typeof args["name"] === "string" ? args["name"] : "anthropic:opus") });
+    serve({ model_info: (args) => args["background_task"] === "wake" ? info("anthropic:haiku", { supports_images: null }) : args["name"] === "anthropic:haiku" ? info("anthropic:haiku", { supports_images: false, base_url: "https://proxy.example", top_p: 0.9 }) : info("anthropic:opus") });
     const before = app.socket().sent.length;
     const view = await page();
     const details = section(view.host, "Model details");
@@ -95,15 +92,10 @@ describe("the models page", () => {
     expect(details?.querySelector(".setting-label")?.className).toBe("setting-label mono");
     const select = view.host.querySelector<HTMLSelectElement>("select[aria-label='Show details for']");
     expect([...select?.querySelectorAll("option") ?? []].map((option) => [option.getAttribute("value"), option.textContent, option.parentElement?.tagName])).toEqual([
-      ["character", "Chat", "SELECT"], ["background:wake", "Wakes", "SELECT"],
-      ["subagent:helper", "Subagent helper", "SELECT"], ["subagent:scout", "Subagent scout", "SELECT"], ["model:anthropic:haiku", "anthropic:haiku", "OPTGROUP"], ["model:anthropic:opus", "anthropic:opus", "OPTGROUP"],
+      ["character", "Chat", "SELECT"], ["background:wake", "Wakes", "SELECT"], ["model:anthropic:haiku", "anthropic:haiku", "OPTGROUP"], ["model:anthropic:opus", "anthropic:opus", "OPTGROUP"],
     ]);
     expect(select?.querySelector("optgroup")?.getAttribute("label")).toBe("Any model");
     const values = [select?.value];
-    await type(select, "subagent:helper");
-    await settle();
-    values.push(select?.value);
-    expect(facts().filter((fact) => fact?.startsWith("Images") === true || fact?.startsWith("Base URL") === true || fact?.startsWith("Top P") === true)).toEqual(["Top P|0.9|", "Images|Not supported|", "Base URL|https://proxy.example|mono"]);
     await type(select, "background:wake");
     await settle();
     values.push(select?.value);
@@ -111,13 +103,15 @@ describe("the models page", () => {
     await type(select, "model:anthropic:haiku");
     await settle();
     values.push(select?.value);
+    expect(facts().filter((fact) => fact?.startsWith("Images") === true || fact?.startsWith("Base URL") === true || fact?.startsWith("Top P") === true)).toEqual(["Top P|0.9|", "Images|Not supported|", "Base URL|https://proxy.example|mono"]);
     expect([facts()[0], section(view.host, "Model settings"), view.host.querySelector("[aria-label='Save settings for']")]).toEqual(["anthropic:haiku", undefined, null]);
     await type(select, "character");
     await settle();
     values.push(select?.value);
-    expect(values).toEqual(["character", "subagent:helper", "background:wake", "model:anthropic:haiku", "character"]);
-    expect(named(before, "model_info"), "details are read again once the model list arrives").toEqual([{}, {}, { subagent: "helper" }, { background_task: "wake" }, { name: "anthropic:haiku" }, {}]);
-    expect(named(before, "model_settings")).toEqual([{}, { subagent: "helper" }, { background_task: "wake" }, {}]);
+    expect(values).toEqual(["character", "background:wake", "model:anthropic:haiku", "character"]);
+    expect(named(before, "model_info"), "details are read again once the model list arrives").toEqual([{}, {}, { background_task: "wake" }, { name: "anthropic:haiku" }, {}]);
+    expect(named(before, "model_settings")).toEqual([{}, { background_task: "wake" }, {}]);
+    expect(named(before, "tools"), "the page no longer asks which sub-agents there are").toEqual([]);
   });
 
   test("says while model details load or why they could not be read", async () => {
@@ -135,7 +129,7 @@ describe("the models page", () => {
   test("model settings are saved for the character or everyone, reset, and say where a value is set", async () => {
     const toasts = await toastSpy();
     let saving: (args: Record<string, unknown>) => unknown = () => HOLD;
-    let settings = detail({ applies_to: "ada in story" });
+    let settings = detail();
     serve({ set_model_setting: (args) => saving(args), model_settings: (args) => args["key"] === undefined ? settings : detail({ saved_global: { temperature: 0.8 } }) });
     const view = await page();
     const panel = section(view.host, "Settings for opus");
@@ -152,14 +146,14 @@ describe("the models page", () => {
     const before = app.socket().sent.length;
     await click(button(temperature, "Save"));
     expect([button(temperature, "Save").disabled, button(temperature, "Reset").disabled]).toEqual([true, true]);
-    settings = detail({ applies_to: "ada in story", saved_character: { temperature: 0.55 } });
+    settings = detail({ saved_character: { temperature: 0.55 } });
     const held = app.sent(before).find((request) => request["name"] === "set_model_setting");
     app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "set_model_setting", data: changed("temperature") });
     app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
     await settle();
     expect([button(temperature, "Reset").disabled, named(before, "model_settings")]).toEqual([false, [{}]]);
     expect(button(temperature, "Save").disabled, "the field takes the value the daemon kept").toBe(true);
-    settings = detail({ applies_to: "ada in story" });
+    settings = detail();
     saving = (args) => args["value"] === null ? changed("temperature", { warning: "temperature is ignored by this model" }) : changed(String(args["key"]));
     await click(button(temperature, "Reset"));
     await settle();
@@ -178,7 +172,7 @@ describe("the models page", () => {
     expect(labels().find(([label]) => label === "Top P"), "saved for everyone, it shows so it can be reset").toEqual(["Top P", "This model’s provider ignores it. Reset it to remove it.", ["Save", "Reset", ""]]);
     await click(button(settingRow(view.host, "Top P"), "Where is Top P set?"));
     await settle();
-    expect(settingRow(view.host, "Top P").querySelector(".setting-description")?.textContent).toBe("Not set for ada in story; not set for all characters; in effect: 0.9; from global");
+    expect(settingRow(view.host, "Top P").querySelector(".setting-description")?.textContent).toBe("Not set for this character; not set for all characters; in effect: 0.9; from global");
     expect(named(before, "model_settings").slice(-2)).toEqual([{ key: "temperature", name: "anthropic:opus" }, { key: "top_p", name: "anthropic:opus" }]);
     settings = detail({ saved_character: null, saved_global: null, scopes: {} });
     serve({ model_settings: (args) => args["key"] === undefined ? settings : detail({ saved_character: null, saved_global: null, scopes: { thinking: null } }) });
@@ -248,12 +242,12 @@ describe("the models page", () => {
     const seen = [scopes()];
     await click(button(view.host, "All characters"));
     seen.push(scopes());
-    for (const part of ["background:wake", "subagent:helper", "character"]) {
+    for (const part of ["background:wake", "character"]) {
       await type(view.host.querySelector("select[aria-label='Show details for']"), part);
       await settle();
       seen.push(scopes());
       await click(button(view.host, "All characters"));
     }
-    expect(seen).toEqual([["true", "false"], ["false", "true"], ["true", "false"], ["true", "false"], ["true", "false"]]);
+    expect(seen).toEqual([["true", "false"], ["false", "true"], ["true", "false"], ["true", "false"]]);
   });
 });

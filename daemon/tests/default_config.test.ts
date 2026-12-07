@@ -25,21 +25,21 @@ describe("loadConfig", () => {
     expect(readFileSync(configPath, "utf8")).toBe("[chat]\ndisplay_name = \"eve\"\n");
   });
 
-  test("a first run writes a starter config that loads, with the tools a new character starts with and the guide to them", () => {
+  test("a first run writes a starter config that loads without a warning, with the shell and the reader on", () => {
     const root = tempDir();
     const configPath = join(root, "config.toml");
+    const warned: unknown[] = [];
     const loaded = loadConfig(configPath, {
       env: { SHORE_CONFIG_DIR: root },
       createDefault: (configDir) => {
         createDefaultConfig(configDir, () => {});
       },
-      onWarn: () => {},
+      onWarn: (...said) => { warned.push(said); },
     });
     expect(readFileSync(configPath, "utf8")).toStartWith("# Shore configuration. Set ANTHROPIC_API_KEY in the environment or .env.\n");
     expect(loaded.app.chat.model).toBe("anthropic:claude-opus-4-8");
-    expect(loaded.app.tools.enabled).toEqual([
-      "bash", "read", "edit", "apply_patch", "chat_logs", "threads", "send_message", "guide",
-    ]);
+    expect(loaded.app.tools.enabled).toEqual(["bash", "read"]);
+    expect(warned).toEqual([]);
     expect(loaded.files).toEqual([configPath]);
   });
 

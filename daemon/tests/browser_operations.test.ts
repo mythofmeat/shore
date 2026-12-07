@@ -176,7 +176,6 @@ describe("how the settings pages word things", () => {
     expect(sourceLabel("inherits chat (opus)", null)).toBe("Same as chat (opus)");
     expect(sourceLabel("thread story", null)).toBe("Chosen for thread story");
     expect(sourceLabel("first in catalog", null)).toBe("First model in the catalog");
-    expect(sourceLabel("subagent", null)).toBe("Chosen for this subagent");
     expect(sourceLabel("thread-default", "ada")).toBe("Uses ada’s default");
     expect(sourceLabel("thread-default", null)).toBe("Uses the character’s default");
     expect(sourceLabel("chat.model", null)).toBe("From the configuration (chat.model)");

@@ -113,13 +113,12 @@ describe("a conversation's requests in flight", () => {
     stop();
   });
 
-  test("stop waiting for a stream once their own main reply starts streaming", () => {
+  test("stop waiting for a stream once their own reply starts streaming", () => {
     const link = connection();
     const requests = new ConversationRequests(link.fake);
     void requests.submit("message", { text: "hi", stream: true, images: [] });
     let heard = 0;
     const stop = requests.subscribe(() => { heard += 1; });
-    link.frame({ type: "stream_chunk", rid: "r_1", subagent: "memory", text: "x" });
     link.frame({ type: "stream_chunk", rid: "someone-else", text: "x" });
     link.frame({ type: "stream_chunk", text: "no rid" });
     link.frame({ type: "phase", rid: "r_1", phase: "thinking" });

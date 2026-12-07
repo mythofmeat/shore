@@ -1,6 +1,5 @@
 import { Type, type Static } from "typebox";
 import { Enum, F64, I64, Nullable, Omittable, Ref, Tuple, U32, U64, Usize } from "../schema.ts";
-import { Message } from "../types.ts";
 import { TranscriptSource, DiagnosticUsage } from "./status.ts";
 
 export const CallSummary = Type.Object({
@@ -111,26 +110,6 @@ export const TranscriptResult = Type.Object({
   entries: Type.Array(Ref(TranscriptRow)),
 });
 export type TranscriptResult = Static<typeof TranscriptResult>;
-
-export const StoredSubagentTrace = Type.Object({
-  ts: Type.String(),
-  subagent: Type.String(),
-  parent_tool_use_id: Type.String(),
-  rid: Omittable(Type.String()),
-  model: Type.String(),
-  messages: Type.Array(Ref(Message)),
-  messages_expired: Omittable(Type.Boolean()),
-  result: Omittable(Type.String()),
-  error: Omittable(Type.String()),
-});
-export type StoredSubagentTrace = Static<typeof StoredSubagentTrace>;
-
-export const SubagentTraceResult = Type.Object({
-  character: Type.String(),
-  requested_ids: Omittable(Type.Array(Type.String())),
-  entries: Type.Array(Ref(StoredSubagentTrace)),
-});
-export type SubagentTraceResult = Static<typeof SubagentTraceResult>;
 
 export const WakeControlStatus = Enum(["queued", "dormant", "active"]);
 export type WakeControlStatus = Static<typeof WakeControlStatus>;

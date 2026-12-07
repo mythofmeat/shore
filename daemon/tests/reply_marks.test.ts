@@ -255,7 +255,7 @@ describe("regenerating", () => {
   });
 
   test("the note stays in view through the new attempt's tool calls and no further", async () => {
-    const at = await world(["Plain answer.", { tool: "guide" }, "Answer after looking.", "Bye."], { tools: ["guide"] });
+    const at = await world(["Plain answer.", { tool: "read" }, "Answer after looking.", "Bye."], { tools: ["read"] });
     await at.say("What have I been up to?");
     await at.regen({ kind: "another_take" });
     expect(at.sent).toHaveLength(3);
@@ -267,7 +267,7 @@ describe("regenerating", () => {
   });
 
   test("an attempt cut off after its first tool call is still recorded with how it was asked for", async () => {
-    const at = await world(["Plain answer.", { tool: "guide" }, { fail: "connection dropped" }], { tools: ["guide"] });
+    const at = await world(["Plain answer.", { tool: "read" }, { fail: "connection dropped" }], { tools: ["read"] });
     await at.say("What have I been up to?");
     expect(await outcomeOf(at.regen({ kind: "another_take" }))).toThrow("connection dropped");
     const partial = at.engine.messages().find((message) => message.role === "assistant" && message.content_blocks.some((block) => block.type === "tool_use"));
@@ -513,7 +513,7 @@ describe("marks over a conversation's life", () => {
   test("an archived reply from before marks existed gets its attempt when first marked", async () => {
     const at = await world([], { history: [
       { msg_id: "m_ask", role: "user", content: "Hi.", images: [], content_blocks: [{ type: "text", text: "Hi." }], timestamp: NOW },
-      { msg_id: "m_tool", role: "assistant", content: "", images: [], content_blocks: [{ type: "text", text: "Let me look." }, { type: "tool_use", id: "t1", name: "guide", input: {} }], timestamp: NOW },
+      { msg_id: "m_tool", role: "assistant", content: "", images: [], content_blocks: [{ type: "text", text: "Let me look." }, { type: "tool_use", id: "t1", name: "read", input: {} }], timestamp: NOW },
       { msg_id: "m_result", role: "user", content: "", images: [], content_blocks: [{ type: "tool_result", tool_use_id: "t1", content: "a guide" }], timestamp: NOW },
       {
         msg_id: "m_old", role: "assistant", content: "Hello.", images: [], content_blocks: [{ type: "text", text: "Hello." }], timestamp: NOW,
@@ -821,7 +821,7 @@ describe("stamping and storing attempts", () => {
   });
 
   test("a reply written with tool calls, and an attempt swiped back to, keep their ids through later regenerates", async () => {
-    const at = await world([{ tool: "guide" }, "Looked.", "Second.", "Third."], { tools: ["guide"] });
+    const at = await world([{ tool: "read" }, "Looked.", "Second.", "Third."], { tools: ["read"] });
     await at.say("Look it up.");
     const first = attemptsOf(at)[0]?.attempt;
     expect(attemptsOf(at).map((attempt) => attempt.asked)).toEqual(["first"]);

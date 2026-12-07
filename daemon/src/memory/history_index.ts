@@ -1,22 +1,27 @@
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { basename, dirname } from "node:path";
 
-import { characterCacheDir } from "../config/dirs.ts";
+import { archiveKey, characterDataDir, CHAT_LOGS_FILE, chatLogsPath, MAIN_THREAD } from "../config/dirs.ts";
 import { CharacterHistoryReader, type CharacterHistoryRef } from "../engine/character_history.ts";
-import { deriveContentFromBlocks, isToolResultOnly } from "../engine/message_store.ts";
-import { isAutonomousNote } from "../engine/threads.ts";
+import { deriveContentFromBlocks, isToolResultOnly, MessageStore } from "../engine/message_store.ts";
+import { sealedThreads } from "../engine/sealed_list.ts";
+import { folderOf } from "../engine/thread_layout.ts";
+import { homeThread, isAutonomousNote, isWakeOpener, readThreadsIndex, threadsTheCharacterSees, wakesThread, type ThreadsIndex } from "../engine/threads.ts";
 import { pictureText } from "../engine/embeds.ts";
-import type { Message } from "../engine/types.ts";
+import type { ContentBlock, Message } from "../engine/types.ts";
+import { ledgerFor } from "../ledger/record.ts";
+import { hostZone, naiveInZone } from "../ledger/zoned.ts";
+import { conversationMark, conversationOf } from "../storage/conversations.ts";
+import { unpack, withStorage } from "../storage/store.ts";
 import { characterTexts, type Texts } from "../texts/texts.ts";
 import { KeyedMutex } from "../util/keyed_mutex.ts";
 import { letOthersRun } from "../util/let_others_run.ts";
-import { versionOf } from "../engine/versions.ts";
 
-export const HISTORY_INDEX_FILE = "chat_logs.db";
-const LEGACY_INDEX_FILE = "history_search.db";
-const SCHEMA_VERSION = "7";
+export const HISTORY_INDEX_FILE = CHAT_LOGS_FILE;
+const SCHEMA_VERSION = "8";
+const READABLE = 0o644;
 
 const PICTURE_TEXTS = ["picture", "embed_sent", "embed_not_sent"];
 
@@ -29,67 +34,120 @@ CREATE TABLE metadata (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-CREATE TABLE messages (
-  id        INTEGER PRIMARY KEY,
-  msg_id    TEXT    NOT NULL,
-  thread    TEXT    NOT NULL,
-  seq       INTEGER NOT NULL,
-  run       INTEGER NOT NULL,
-  ts        INTEGER NOT NULL,
-  speaker   TEXT    NOT NULL,
-  wake      INTEGER NOT NULL,
-  model     TEXT,
-  also_in   TEXT,
-  copy_of   INTEGER,
-  key       TEXT    NOT NULL,
-  live      INTEGER NOT NULL DEFAULT 0,
-  pictures  TEXT,
-  text      TEXT    NOT NULL
+CREATE TABLE sources (
+  thread  TEXT PRIMARY KEY,
+  archive TEXT NOT NULL,
+  parts   TEXT NOT NULL,
+  live    TEXT NOT NULL
 );
-CREATE INDEX messages_ts ON messages (ts);
-CREATE INDEX messages_thread_seq ON messages (thread, seq);
-CREATE INDEX messages_msg_id ON messages (msg_id);
+CREATE TABLE entries (
+  id           INTEGER PRIMARY KEY,
+  thread       TEXT    NOT NULL,
+  conversation INTEGER,
+  at           TEXT    NOT NULL,
+  instant      INTEGER NOT NULL,
+  kind         TEXT    NOT NULL,
+  message_id   TEXT    NOT NULL,
+  speaker      TEXT,
+  wake         INTEGER NOT NULL,
+  model        TEXT,
+  text         TEXT,
+  tool         TEXT,
+  input        TEXT,
+  result       TEXT,
+  failed       INTEGER,
+  call         TEXT,
+  key          TEXT
+);
+CREATE INDEX entries_thread ON entries (thread, conversation);
+CREATE INDEX entries_instant ON entries (instant);
+CREATE INDEX entries_kind ON entries (kind, thread, instant);
+CREATE INDEX entries_key ON entries (thread, key) WHERE key IS NOT NULL;
+CREATE INDEX entries_call ON entries (thread, call) WHERE call IS NOT NULL;
 CREATE VIRTUAL TABLE messages_fts USING fts5(
-  text, content = 'messages', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2'
+  text, content = 'entries', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2'
 );
+CREATE TRIGGER entries_said_added AFTER INSERT ON entries WHEN new.kind = 'message' BEGIN
+  INSERT INTO messages_fts (rowid, text) VALUES (new.id, new.text);
+END;
+CREATE TRIGGER entries_said_removed AFTER DELETE ON entries WHEN old.kind = 'message' BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, text) VALUES ('delete', old.id, old.text);
+END;
+CREATE TABLE thread_list (
+  id         TEXT PRIMARY KEY,
+  label      TEXT,
+  purpose    TEXT,
+  pins       TEXT NOT NULL,
+  folder     TEXT,
+  kind       TEXT,
+  locked     INTEGER NOT NULL,
+  created_at TEXT,
+  created_by TEXT
+);
+CREATE TABLE sealed (
+  id         TEXT PRIMARY KEY,
+  label      TEXT NOT NULL,
+  unseal_at  TEXT,
+  created_at TEXT
+);
+CREATE TABLE conversations (
+  thread     TEXT    NOT NULL,
+  number     INTEGER NOT NULL,
+  label      TEXT,
+  note       TEXT,
+  started_at TEXT,
+  ended_at   TEXT,
+  turns      INTEGER NOT NULL,
+  PRIMARY KEY (thread, number)
+);
+CREATE TABLE usage (
+  id                 INTEGER PRIMARY KEY,
+  at                 TEXT,
+  model              TEXT    NOT NULL,
+  provider           TEXT    NOT NULL,
+  kind               TEXT    NOT NULL,
+  input_tokens       INTEGER NOT NULL,
+  output_tokens      INTEGER NOT NULL,
+  cache_read_tokens  INTEGER NOT NULL,
+  cache_write_tokens INTEGER NOT NULL,
+  cost               REAL,
+  seconds            REAL    NOT NULL,
+  wake_trigger       TEXT
+);
+CREATE TABLE wake_events (
+  id     INTEGER PRIMARY KEY,
+  at     TEXT,
+  kind   TEXT NOT NULL,
+  detail TEXT NOT NULL
+);
+CREATE VIEW messages AS
+  SELECT id, thread, conversation, at, speaker, wake, model, text, message_id FROM entries WHERE kind = 'message';
+CREATE VIEW thinking AS
+  SELECT id, thread, conversation, at, wake, model, text, message_id FROM entries WHERE kind = 'thinking';
+CREATE VIEW tool_calls AS
+  SELECT id, thread, conversation, at, wake, model, tool, input, result, failed, message_id FROM entries WHERE kind = 'tool_call';
+CREATE VIEW wakes AS
+  SELECT id, thread, conversation, at, text FROM entries WHERE kind = 'wake';
+CREATE VIEW record AS
+  SELECT id, thread, conversation, at, kind, speaker, wake, model, text, tool, input, result, failed, message_id
+  FROM entries ORDER BY instant, id;
+CREATE VIEW threads AS
+  SELECT t.id, t.label, t.purpose, t.pins, t.folder, t.kind, t.locked, t.created_at, t.created_by,
+    (SELECT max(e.at) FROM entries e WHERE e.kind = 'message' AND e.thread = t.id AND e.speaker = 'user') AS last_user_message_at,
+    (SELECT max(e.at) FROM entries e WHERE e.kind = 'message' AND e.thread = t.id) AS last_message_at
+  FROM thread_list t ORDER BY t.rowid;
 `;
 
-export type Speaker = "user" | "character" | "system";
+const ADD_ENTRY = `INSERT INTO entries (thread, conversation, at, instant, kind, message_id, speaker, wake, model, text, tool, input, call, key)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`;
 
-export interface ChatLogMessage {
-  id: number;
-  msg_id: string;
-  thread: string;
-  seq: number;
-  run: number;
-  ts: number;
-  speaker: Speaker;
-  wake: number;
-  model: string | null;
-  also_in: string | null;
-  copy_of: number | null;
-  key: string;
-  live: number;
-  pictures: string | null;
-  text: string;
-}
+const NEW_CALLS = `SELECT id, ts, model, provider, call_type, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_cost,
+  total_ms / 1000.0, wake_trigger FROM calls WHERE character = ?1 AND id > ?2 ORDER BY id`;
 
-export interface ChatLogHit extends ChatLogMessage {
-  snippet: string | null;
-}
-
-export type ChatLogMatch = "words" | "substring";
-export type ChatLogSort = "best" | "oldest" | "newest";
-
-export interface ChatLogFilter {
-  start?: number;
-  end?: number;
-  speaker?: Speaker;
-  thread?: string;
-}
+type Speaker = "user" | "character" | "system";
 
 export function historyIndexPath(cacheDir: string, character: string): string {
-  return join(characterCacheDir(cacheDir, character), HISTORY_INDEX_FILE);
+  return chatLogsPath(cacheDir, character);
 }
 
 const indexLocks = new KeyedMutex();
@@ -98,40 +156,12 @@ export async function withHistoryIndexLock<T>(path: string, run: () => Promise<T
   return await indexLocks.withKey(path, run);
 }
 
-interface Item {
-  msgId: string;
-  thread: string;
-  seq: number;
-  run: number;
-  ts: number;
-  speaker: Speaker;
-  wake: boolean;
-  model: string | null;
-  pictures: string | null;
-  text: string;
-  alsoIn: string[];
-  copyOf: Item | undefined;
-  key: string;
-  id: number;
-}
-
-interface ThreadCursor {
-  seq: number;
-  run: number;
-  ts: number;
-  broken: boolean;
-}
-
-function threadOf(character: string, archiveKey: string): string {
-  return archiveKey === character ? "main" : archiveKey.slice(character.length + 1);
+function threadOf(character: string, key: string): string {
+  return key === character ? MAIN_THREAD : key.slice(character.length + 1);
 }
 
 function speakerOf(role: Message["role"]): Speaker {
   return role === "user" ? "user" : role === "assistant" ? "character" : "system";
-}
-
-function compareKeys(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 const ATTACHMENT_STAMP = /^\d{8}_\d{6}_/;
@@ -144,20 +174,19 @@ function shownPictures(message: Message, texts: Texts): { label: string; path: s
   });
 }
 
-function indexed(message: Message, texts: Texts): { text: string; pictures: string | null } {
+function indexed(message: Message, texts: Texts): { text: string; pictures: string[] } {
   const shown = shownPictures(message, texts);
   const text = pictureText(deriveContentFromBlocks(message.content_blocks, false), message.images,
     ({ name, video, sent }) => texts.render(sent ? "embed_sent" : "embed_not_sent", { name, video: video ? "yes" : undefined }) ?? "");
   return {
     text: [...shown.map((picture) => picture.label), ...(text === "" ? [] : [text])].join("\n"),
-    pictures: shown.length === 0 ? null : JSON.stringify(shown.map((picture) => picture.path)),
+    pictures: shown.map((picture) => picture.path),
   };
 }
 
-function withPictureFiles(text: string, pictures: string | null, texts: Texts): string {
-  if (pictures === null) return text;
+function withPictureFiles(text: string, pictures: readonly string[], texts: Texts): string {
   const lines = text.split("\n");
-  for (const [line, path] of (JSON.parse(pictures) as string[]).entries()) {
+  for (const [line, path] of pictures.entries()) {
     const label = path !== "" && existsSync(path) ? texts.render("picture", { path }) : undefined;
     if (label !== undefined) lines[line] = label;
   }
@@ -169,99 +198,250 @@ export function messageText(message: Message, texts: Texts): string {
   return withPictureFiles(text, pictures, texts);
 }
 
-export function shownText(row: Pick<ChatLogMessage, "text" | "pictures">, texts: Texts): string {
-  return withPictureFiles(row.text, row.pictures, texts);
+export function localTime(stamp: string | null | undefined, zone: string): string | null {
+  const instant = Date.parse(stamp ?? "");
+  return Number.isNaN(instant) ? null : new Date(naiveInZone(instant, zone)).toISOString().replace("T", " ").slice(0, 19);
 }
 
-function messageKey(message: Message, text: string): string {
-  return versionOf(message) ?? `${message.msg_id}\0${createHash("sha256").update(text).digest("hex")}`;
+interface Row {
+  kind: string;
+  text: string | null;
+  tool: string | null;
+  input: string | null;
+  call: string | null;
 }
 
-async function readCorpus(ref: CharacterHistoryRef): Promise<Item[]> {
-  const texts = characterTexts(ref.character);
-  const reader = await CharacterHistoryReader.load(ref);
-  try {
-    const entries = reader.entries();
-    const firstSeen = new Map<string, Item>();
-    const seenInThread = new Set<string>();
-    const cursors = new Map<string, ThreadCursor>();
-    const items: Item[] = [];
-    for (const entry of entries) {
-      await letOthersRun();
-      const thread = threadOf(ref.character, entry.archiveKey);
-      const cursor = cursors.get(thread) ?? { seq: 0, run: 0, ts: 0, broken: false };
-      cursors.set(thread, cursor);
-      if (entry.excluded === true) {
-        cursor.broken = true;
-        continue;
-      }
-      for (const message of await reader.readSegment(entry.archiveKey, entry.idx)) {
-        if (isAutonomousNote(message)) continue;
-        const { text, pictures } = indexed(message, texts);
-        if (text === "") continue;
-        const key = messageKey(message, text);
-        if (seenInThread.has(`${thread}\0${key}`)) continue;
-        seenInThread.add(`${thread}\0${key}`);
-        const original = firstSeen.get(key);
-        if (original !== undefined) original.alsoIn.push(thread);
-        if (cursor.broken) {
-          cursor.run += 1;
-          cursor.broken = false;
-        }
-        cursor.seq += 1;
-        const parsed = Date.parse(message.timestamp);
-        if (!Number.isNaN(parsed)) cursor.ts = parsed;
-        const item: Item = {
-          msgId: message.msg_id,
-          thread,
-          seq: cursor.seq,
-          run: cursor.run,
-          ts: cursor.ts,
-          speaker: speakerOf(message.role),
-          wake: message.origin === "autonomous",
-          model: message.model ?? null,
-          pictures,
-          text,
-          alsoIn: [],
-          copyOf: original,
-          key,
-          id: 0,
-        };
-        if (original === undefined) firstSeen.set(key, item);
-        items.push(item);
+interface Piece {
+  message: Message;
+  rows: Row[];
+  key: string;
+}
+
+function row(kind: string, text: string | null, tool: string | null = null, input: string | null = null, call: string | null = null): Row {
+  return { kind, text, tool, input, call };
+}
+
+function rowsOf(message: Message, texts: Texts): Row[] {
+  const said = messageText(message, texts);
+  if (isAutonomousNote(message)) return said === "" ? [] : [row(isWakeOpener(message) ? "wake" : "note", said)];
+  const rows: Row[] = [];
+  let placed = said === "";
+  for (const block of message.content_blocks) {
+    if (block.type === "thinking" && block.thinking.trim() !== "") rows.push(row("thinking", block.thinking));
+    if (block.type === "tool_use") rows.push(row("tool_call", null, block.name, JSON.stringify(block.input), block.id));
+    if (block.type === "text" && !placed) {
+      rows.push(row("message", said));
+      placed = true;
+    }
+  }
+  return placed ? rows : [row("message", said), ...rows];
+}
+
+function pieceOf(message: Message, texts: Texts): Piece {
+  const rows = rowsOf(message, texts);
+  const told = [message.msg_id, message.timestamp, message.role, message.origin, message.model, rows];
+  return { message, rows, key: createHash("sha256").update(JSON.stringify(told)).digest("base64url") };
+}
+
+function resultsOf(message: Message): Extract<ContentBlock, { type: "tool_result" }>[] {
+  return message.content_blocks.flatMap((block) => block.type === "tool_result" ? [block] : []);
+}
+
+class ThreadWriter {
+  readonly calls = new Map<string, number>();
+  readonly #db: Database;
+  readonly #thread: string;
+  readonly #zone: string;
+  #at = "";
+  #instant = 0;
+
+  constructor(db: Database, thread: string, zone: string) {
+    this.#db = db;
+    this.#thread = thread;
+    this.#zone = zone;
+  }
+
+  write({ message, rows, key }: Piece, conversation: number | null): void {
+    const instant = Date.parse(message.timestamp);
+    if (!Number.isNaN(instant)) {
+      this.#instant = instant;
+      this.#at = localTime(message.timestamp, this.#zone) ?? this.#at;
+    }
+    for (const block of resultsOf(message)) {
+      const id = this.calls.get(block.tool_use_id);
+      if (id !== undefined) {
+        this.#db.query("UPDATE entries SET result = ?1, failed = ?2 WHERE id = ?3").run(deriveContentFromBlocks([block], true), block.is_error === true ? 1 : 0, id);
       }
     }
-    return items;
-  } finally {
-    reader.close();
+    if (this.#db.query("SELECT 1 FROM entries WHERE thread = ?1 AND key = ?2 AND conversation IS NOT NULL").get(this.#thread, key) !== null) return;
+    const speaker = isAutonomousNote(message) ? null : speakerOf(message.role);
+    for (const [index, each] of rows.entries()) {
+      const added = this.#db.query(ADD_ENTRY).run(this.#thread, conversation, this.#at, this.#instant, each.kind, message.msg_id, speaker,
+        message.origin === "autonomous" ? 1 : 0, message.model ?? null, each.text, each.tool, each.input, each.call, index === 0 ? key : null);
+      if (each.call !== null) this.calls.set(each.call, Number(added.lastInsertRowid));
+    }
   }
 }
 
-async function sourceFingerprint(ref: CharacterHistoryRef): Promise<string> {
-  const reader = await CharacterHistoryReader.load(ref);
+interface Source {
+  thread: string;
+  archive: string;
+  parts: string;
+  live: string;
+}
+
+function archivedKeys(db: Database, thread: string): Set<string> {
+  return new Set((db.query("SELECT key FROM entries WHERE thread = ?1 AND conversation IS NOT NULL AND key IS NOT NULL").values(thread) as [string][])
+    .map(([key]) => key));
+}
+
+async function takeInArchive(db: Database, reader: CharacterHistoryReader, thread: string, had: Source | undefined, zone: string, texts: Texts): Promise<string> {
+  const key = archiveKey(reader.ref.character, thread);
+  const segments = reader.segments(key).filter((segment) => segment.excluded !== true);
+  const stamps = reader.segmentStamps(key);
+  const before = JSON.parse(had?.parts ?? "{}") as Record<string, string>;
+  const now: Record<string, string> = Object.fromEntries(segments.map((segment) => [String(segment.idx), stamps.get(segment.idx) ?? ""]));
+  for (const [idx, stamp] of Object.entries(before)) {
+    if (now[idx] !== stamp) db.query("DELETE FROM entries WHERE thread = ?1 AND conversation = ?2").run(thread, Number(idx));
+  }
+  db.query("DELETE FROM conversations WHERE thread = ?1").run(thread);
+  for (const segment of segments) {
+    db.query("INSERT INTO conversations (thread, number, label, note, started_at, ended_at, turns) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+      .run(thread, segment.idx, segment.label ?? null, segment.note ?? null, localTime(segment.first_message_at, zone), localTime(segment.last_message_at, zone), segment.turn_count);
+    if (before[String(segment.idx)] === now[String(segment.idx)]) continue;
+    const writer = new ThreadWriter(db, thread, zone);
+    for (const message of await reader.readSegment(key, segment.idx)) {
+      await letOthersRun();
+      writer.write(pieceOf(message, texts), segment.idx);
+    }
+  }
+  return JSON.stringify(now);
+}
+
+async function takeInLive(db: Database, pieces: readonly Piece[], thread: string, zone: string): Promise<void> {
+  const archived = archivedKeys(db, thread);
+  const current = pieces.filter((piece) => !archived.has(piece.key));
+  const keyed = current.filter((piece) => piece.rows.length > 0);
+  const kept = db.query("SELECT id, key FROM entries WHERE thread = ?1 AND conversation IS NULL AND key IS NOT NULL ORDER BY id").all(thread) as { id: number; key: string }[];
+  let same = 0;
+  while (same < kept.length && kept[same]?.key === keyed[same]?.key) same += 1;
+  const changed = kept[same];
+  if (changed !== undefined) db.query("DELETE FROM entries WHERE thread = ?1 AND conversation IS NULL AND id >= ?2").run(thread, changed.id);
+  const writer = new ThreadWriter(db, thread, zone);
+  for (const made of db.query("SELECT id, call FROM entries WHERE thread = ?1 AND call IS NOT NULL").all(thread) as { id: number; call: string }[]) {
+    writer.calls.set(made.call, made.id);
+  }
+  const last = same === 0 ? -1 : current.indexOf(keyed[same - 1] as Piece);
+  for (const piece of current.slice(last + 1)) {
+    await letOthersRun();
+    writer.write(piece, null);
+  }
+}
+
+async function takeInThread(db: Database, reader: CharacterHistoryReader, thread: string, had: Source | undefined, zone: string): Promise<boolean> {
+  const { character, dbPath } = reader.ref;
+  const conversation = conversationOf(dirname(dbPath), character, thread);
+  const archive = reader.archiveDigest(archiveKey(character, thread));
+  const live = JSON.stringify(conversationMark(conversation) ?? null);
+  if (had?.archive === archive && had.live === live) return false;
+  const texts = characterTexts(character);
+  const pieces = (await MessageStore.load(conversation)).messages().map((message) => pieceOf(message, texts));
+  db.run("BEGIN");
   try {
-    return `${SCHEMA_VERSION}:${wordingsDigest(characterTexts(ref.character))}:${reader.archiveDigest()}`;
-  } finally {
-    reader.close();
+    const parts = had?.archive === archive ? had.parts : await takeInArchive(db, reader, thread, had, zone, texts);
+    await takeInLive(db, pieces, thread, zone);
+    if (parts === "{}" && pieces.length === 0) db.query("DELETE FROM sources WHERE thread = ?1").run(thread);
+    else db.query("INSERT OR REPLACE INTO sources (thread, archive, parts, live) VALUES (?1, ?2, ?3, ?4)").run(thread, archive, parts, live);
+    db.run("COMMIT");
+  } catch (error) {
+    db.run("ROLLBACK");
+    throw error;
   }
+  return true;
 }
 
-async function readStableCorpus(ref: CharacterHistoryRef, initial: string): Promise<{ items: Item[]; fingerprint: string }> {
-  let before = initial;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const items = await readCorpus(ref);
-    const after = await sourceFingerprint(ref);
-    if (after === before) return { items, fingerprint: after };
-    before = after;
-  }
-  throw new Error("the chat history kept changing while the chat log index was being built");
+function forgetThread(db: Database, thread: string): boolean {
+  const known = db.query("SELECT 1 FROM sources WHERE thread = ?1").get(thread) !== null;
+  if (!known) return false;
+  db.transaction(() => {
+    db.query("DELETE FROM entries WHERE thread = ?1").run(thread);
+    db.query("DELETE FROM conversations WHERE thread = ?1").run(thread);
+    db.query("DELETE FROM sources WHERE thread = ?1").run(thread);
+  })();
+  return true;
 }
 
-function builtFingerprint(path: string): string | undefined {
+function metadata(db: Database, key: string): string | undefined {
+  return (db.query("SELECT value FROM metadata WHERE key = ?1").get(key) as { value: string } | null)?.value;
+}
+
+function setMetadata(db: Database, key: string, value: string): void {
+  db.query("INSERT OR REPLACE INTO metadata (key, value) VALUES (?1, ?2)").run(key, value);
+}
+
+function listThreads(db: Database, index: ThreadsIndex | undefined, sealed: ReturnType<typeof sealedThreads>, zone: string): boolean {
+  const home = index === undefined ? undefined : homeThread(index);
+  const seen = index === undefined ? [] : threadsTheCharacterSees(index.threads);
+  const rows = index === undefined ? [] : [...seen.filter((record) => record.id === home), ...seen.filter((record) => record.id !== home)].map((record) => [
+    record.id, record.label ?? null, record.purpose ?? null, JSON.stringify(record.pins ?? []), folderOf(index, record.id) ?? null,
+    record.id === home ? "home" : record.id === wakesThread(index) ? "wakes" : null,
+    record.locked === true ? 1 : 0, localTime(record.created_at, zone), record.created_by ?? null,
+  ]);
+  const seals = sealed.map((thread) => [thread.id, thread.label, localTime(thread.unseal_at, zone), localTime(thread.created_at, zone)]);
+  const listed = JSON.stringify([rows, seals]);
+  if (metadata(db, "threads") === listed) return false;
+  db.transaction(() => {
+    db.run("DELETE FROM thread_list");
+    for (const each of rows) db.query("INSERT INTO thread_list VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)").run(...each);
+    db.run("DELETE FROM sealed");
+    for (const each of seals) db.query("INSERT INTO sealed VALUES (?1, ?2, ?3, ?4)").run(...each);
+    setMetadata(db, "threads", listed);
+  })();
+  return true;
+}
+
+function addUsage(db: Database, ref: CharacterHistoryRef, zone: string): boolean {
+  const last = (db.query("SELECT coalesce(max(id), 0) AS id FROM usage").get() as { id: number }).id;
+  const calls = (ledgerFor(ref.dbPath)?.database.query(NEW_CALLS).values(ref.character, last) ?? []) as [number, string, ...(string | number | null)[]][];
+  if (calls.length === 0) return false;
+  db.transaction(() => {
+    for (const [id, at, ...rest] of calls) db.query("INSERT INTO usage VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)").run(id, localTime(at, zone), ...rest);
+  })();
+  return true;
+}
+
+interface WakeEventRow {
+  id: number;
+  timestamp: string;
+  content: Uint8Array;
+}
+
+function addWakeEvents(db: Database, ref: CharacterHistoryRef, zone: string): boolean {
+  const data = dirname(ref.dbPath);
+  const last = (db.query("SELECT coalesce(max(id), 0) AS id FROM wake_events").get() as { id: number }).id;
+  const events = withStorage(data, (store) => store.query("SELECT id, timestamp, content FROM events WHERE character = ?1 AND kind = 'wake' AND id > ?2 ORDER BY id")
+    .all(ref.character, last) as WakeEventRow[]);
+  if (events.length === 0) return false;
+  db.transaction(() => {
+    for (const event of events) {
+      let parsed: { kind?: unknown; detail?: unknown };
+      try {
+        parsed = JSON.parse(unpack(event.content)) as typeof parsed;
+      } catch {
+        continue;
+      }
+      if (typeof parsed.kind !== "string" || typeof parsed.detail !== "string") continue;
+      db.query("INSERT INTO wake_events VALUES (?1, ?2, ?3, ?4)").run(event.id, localTime(event.timestamp, zone), parsed.kind, parsed.detail);
+    }
+  })();
+  return true;
+}
+
+function builtVersion(path: string): string | undefined {
   try {
     const db = new Database(path, { readonly: true });
     try {
-      return (db.query("SELECT value FROM metadata WHERE key = 'fingerprint'").get() as { value: string } | null)?.value;
+      return metadata(db, "version");
     } finally {
       db.close();
     }
@@ -270,237 +450,64 @@ function builtFingerprint(path: string): string | undefined {
   }
 }
 
-async function writeIndex(path: string, items: Item[], fingerprint: string): Promise<void> {
-  items.sort((a, b) => a.ts - b.ts || compareKeys(a.thread, b.thread));
-  items.forEach((item, i) => { item.id = i + 1; });
-  mkdirSync(dirname(path), { recursive: true });
-  const temp = `${path}.${String(process.pid)}.${crypto.randomUUID()}.tmp`;
-  try {
-    const db = new Database(temp, { create: true, readwrite: true });
+function openIndex(path: string, version: string): Database {
+  if (builtVersion(path) !== version) {
+    mkdirSync(dirname(path), { recursive: true });
+    for (const suffix of ["", "-journal", "-wal", "-shm"]) rmSync(`${path}${suffix}`, { force: true });
+    const fresh = new Database(path, { create: true, readwrite: true });
     try {
-      db.run(SCHEMA);
-      const put = db.query(
-        `INSERT INTO messages (id, msg_id, thread, seq, run, ts, speaker, wake, model, also_in, copy_of, key, pictures, text)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
-      );
-      const searchable = db.query("INSERT INTO messages_fts (rowid, text) VALUES (?1, ?2)");
-      db.run("BEGIN");
-      for (const item of items) {
-        await letOthersRun();
-        put.run(
-          item.id, item.msgId, item.thread, item.seq, item.run, item.ts, item.speaker, item.wake ? 1 : 0,
-          item.model, item.alsoIn.length === 0 ? null : JSON.stringify(item.alsoIn), item.copyOf?.id ?? null, item.key, item.pictures, item.text,
-        );
-        searchable.run(item.id, item.text);
-      }
-      const meta = db.query("INSERT INTO metadata (key, value) VALUES (?1, ?2)");
-      meta.run("fingerprint", fingerprint);
-      meta.run("messages", String(items.filter((item) => item.copyOf === undefined).length));
-      db.run("COMMIT");
+      fresh.run(SCHEMA);
+      setMetadata(fresh, "version", version);
     } finally {
-      db.close();
+      fresh.close();
     }
-    chmodSync(temp, 0o600);
-    for (const suffix of ["-journal", "-wal", "-shm"]) rmSync(`${path}${suffix}`, { force: true });
-    renameSync(temp, path);
-  } catch (error) {
-    rmSync(temp, { force: true });
-    throw error;
   }
-  if (basename(path) !== LEGACY_INDEX_FILE) {
-    for (const suffix of ["", "-wal", "-shm"]) rmSync(join(dirname(path), `${LEGACY_INDEX_FILE}${suffix}`), { force: true });
-  }
+  chmodSync(path, READABLE);
+  return new Database(path, { readwrite: true });
 }
 
-export async function refreshHistoryIndex(ref: CharacterHistoryRef, path: string, force = false): Promise<boolean> {
-  const fingerprint = await sourceFingerprint(ref);
-  if (!force && builtFingerprint(path) === fingerprint) return false;
-  const { items, fingerprint: settled } = await readStableCorpus(ref, fingerprint);
-  await writeIndex(path, items, settled);
-  return true;
+export interface RefreshOptions {
+  zone?: string;
 }
 
-export interface LiveThread {
-  thread: string;
-  raw: string;
-  messages: readonly Message[];
-}
-
-export function liveFingerprint(caller: string, threads: readonly LiveThread[], texts: Texts): string {
-  const hash = createHash("sha256").update(SCHEMA_VERSION).update("\0").update(wordingsDigest(texts)).update("\0").update(caller);
-  for (const thread of threads) hash.update(`\0${thread.thread}\0${String(thread.raw.length)}\0`).update(thread.raw);
-  return hash.digest("hex");
-}
-
-export function refreshLiveRows(path: string, caller: string, threads: readonly LiveThread[], texts: Texts): boolean {
-  const fingerprint = liveFingerprint(caller, threads, texts);
-  chmodSync(path, 0o600);
-  const db = new Database(path, { readwrite: true });
+export async function refreshHistoryIndex(ref: CharacterHistoryRef, path: string, options: RefreshOptions = {}): Promise<boolean> {
+  const zone = options.zone ?? hostZone();
+  const db = openIndex(path, [SCHEMA_VERSION, zone, wordingsDigest(characterTexts(ref.character))].join(":"));
   try {
-    const current = (db.query("SELECT value FROM metadata WHERE key = 'live'").get() as { value: string } | null)?.value;
-    if (current === fingerprint) return false;
-    db.transaction(() => {
-      db.run("INSERT INTO messages_fts (messages_fts, rowid, text) SELECT 'delete', id, text FROM messages WHERE live = 1");
-      db.run("DELETE FROM messages WHERE live = 1");
-      const originals = new Map<string, number>();
-      const seenInThread = new Set<string>();
-      for (const row of db.query("SELECT id, thread, key, copy_of FROM messages").all() as { id: number; thread: string; key: string; copy_of: number | null }[]) {
-        seenInThread.add(`${row.thread}\0${row.key}`);
-        if (row.copy_of === null) originals.set(row.key, row.id);
-      }
-      const cursors = new Map((db.query("SELECT thread, MAX(seq) AS seq, MAX(run) AS run, MAX(ts) AS ts FROM messages GROUP BY thread").all() as { thread: string; seq: number; run: number; ts: number }[])
-        .map((row) => [row.thread, { seq: row.seq, run: row.run, ts: row.ts }]));
-      let id = (db.query("SELECT COALESCE(MAX(id), 0) AS id FROM messages").get() as { id: number }).id;
-      const put = db.query(
-        `INSERT INTO messages (id, msg_id, thread, seq, run, ts, speaker, wake, model, also_in, copy_of, key, live, pictures, text)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, ?11, 1, ?12, ?13)`,
-      );
-      for (const live of threads) {
-        const cursor = cursors.get(live.thread) ?? { seq: 0, run: 0, ts: 0 };
-        for (const message of live.messages) {
-          if (isAutonomousNote(message)) continue;
-          const { text, pictures } = indexed(message, texts);
-          if (text === "") continue;
-          const key = messageKey(message, text);
-          if (seenInThread.has(`${live.thread}\0${key}`)) continue;
-          seenInThread.add(`${live.thread}\0${key}`);
-          const parsed = Date.parse(message.timestamp);
-          if (!Number.isNaN(parsed)) cursor.ts = parsed;
-          cursor.seq += 1;
-          id += 1;
-          const original = originals.get(key);
-          if (original === undefined) originals.set(key, id);
-          put.run(id, message.msg_id, live.thread, cursor.seq, cursor.run, cursor.ts, speakerOf(message.role),
-            message.origin === "autonomous" ? 1 : 0, message.model ?? null, original ?? null, key, pictures, text);
+    const reader = await CharacterHistoryReader.load(ref);
+    try {
+      const data = dirname(ref.dbPath);
+      const index = await readThreadsIndex(data, ref.character);
+      const sealed = sealedThreads(characterDataDir(data, ref.character));
+      const hidden = new Set(sealed.map((thread) => thread.id));
+      const had = new Map((db.query("SELECT thread, archive, parts, live FROM sources").all() as Source[]).map((source) => [source.thread, source]));
+      const archived = reader.archiveKeys().map((key) => threadOf(ref.character, key));
+      const held = index?.threads.map((record) => record.id) ?? [MAIN_THREAD];
+      let changed = listThreads(db, index, sealed, zone);
+      let failure: unknown;
+      for (const thread of new Set([...archived, ...held, ...had.keys()])) {
+        try {
+          changed = (hidden.has(thread) ? forgetThread(db, thread) : await takeInThread(db, reader, thread, had.get(thread), zone)) || changed;
+        } catch (error) {
+          failure ??= error;
         }
       }
-      db.run("INSERT INTO messages_fts (rowid, text) SELECT id, text FROM messages WHERE live = 1");
-      db.query("INSERT INTO metadata (key, value) VALUES ('live', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(fingerprint);
-    })();
+      if (failure !== undefined) throw failure;
+      changed = addUsage(db, ref, zone) || changed;
+      return addWakeEvents(db, ref, zone) || changed;
+    } finally {
+      reader.close();
+    }
   } finally {
     db.close();
   }
-  return true;
 }
 
-function filterSql(filter: ChatLogFilter, params: Record<string, string | number>): string[] {
-  const where: string[] = [];
-  if (filter.start !== undefined) {
-    where.push("m.ts >= $start");
-    params["$start"] = filter.start;
-  }
-  if (filter.end !== undefined) {
-    where.push("m.ts <= $end");
-    params["$end"] = filter.end;
-  }
-  if (filter.speaker !== undefined) {
-    where.push("m.speaker = $speaker");
-    params["$speaker"] = filter.speaker;
-  }
-  if (filter.thread !== undefined) {
-    where.push("(m.thread = $thread OR EXISTS (SELECT 1 FROM json_each(m.also_in) WHERE value = $thread))");
-    params["$thread"] = filter.thread;
-  }
-  return where;
-}
-
-function likePattern(text: string): string {
-  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-}
-
-const NOT_APART = "($apart = '' OR m.thread != $apart OR m.also_in IS NOT NULL)";
-
-export class HistoryIndex {
-  readonly #db: Database;
-  #apart = "";
-
-  private constructor(db: Database) {
-    this.#db = db;
-  }
-
-  static open(path: string): HistoryIndex {
-    return new HistoryIndex(new Database(path, { readonly: true }));
-  }
-
-  close(): void {
-    this.#db.close();
-  }
-
-  metadata(key: string): string | undefined {
-    return (this.#db.query("SELECT value FROM metadata WHERE key = ?1").get(key) as { value: string } | null)?.value;
-  }
-
-  keptApart(thread: string | undefined): this {
-    this.#apart = thread ?? "";
-    return this;
-  }
-
-  apartThread(): string | undefined {
-    const row = this.#db.query("SELECT thread FROM messages WHERE thread = ?1 LIMIT 1").get(this.#apart) as { thread: string } | null;
-    return row?.thread;
-  }
-
-  span(): { messages: number; oldest: number; newest: number } | undefined {
-    const row = this.#db.query(`SELECT COUNT(*) AS messages, MIN(m.ts) AS oldest, MAX(m.ts) AS newest FROM messages m WHERE m.copy_of IS NULL AND ${NOT_APART} HAVING COUNT(*) > 0`)
-      .get({ $apart: this.#apart }) as { messages: number; oldest: number; newest: number } | null;
-    return row ?? undefined;
-  }
-
-  threads(): string[] {
-    return (this.#db.query("SELECT DISTINCT thread FROM messages ORDER BY thread = 'main' DESC, thread").all() as { thread: string }[])
-      .map((row) => row.thread);
-  }
-
-  #matching(match: ChatLogMatch, query: string, filter: ChatLogFilter): { from: string; params: Record<string, string | number> } {
-    const params: Record<string, string | number> = { $apart: filter.thread === undefined ? this.#apart : "" };
-    const where = ["m.copy_of IS NULL", NOT_APART, ...filterSql(filter, params)];
-    if (match === "words") {
-      params["$query"] = query;
-      return { from: `FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid WHERE messages_fts MATCH $query AND ${where.join(" AND ")}`, params };
-    }
-    params["$pattern"] = likePattern(query);
-    return { from: `FROM messages m WHERE m.text LIKE $pattern ESCAPE '\\' AND ${where.join(" AND ")}`, params };
-  }
-
-  count(match: ChatLogMatch, query: string, filter: ChatLogFilter): number {
-    const { from, params } = this.#matching(match, query, filter);
-    return (this.#db.query(`SELECT COUNT(*) AS n ${from}`).get(params) as { n: number }).n;
-  }
-
-  search(match: ChatLogMatch, query: string, filter: ChatLogFilter, sort: ChatLogSort, limit: number, offset: number): ChatLogHit[] {
-    const { from, params } = this.#matching(match, query, filter);
-    const order = sort === "oldest" ? "m.ts, m.id" : sort === "best" && match === "words" ? "bm25(messages_fts), m.ts DESC, m.id DESC" : "m.ts DESC, m.id DESC";
-    const snippet = match === "words" ? "snippet(messages_fts, 0, '[', ']', '…', 14)" : "NULL";
-    return this.#db.query(`SELECT m.*, ${snippet} AS snippet ${from} ORDER BY ${order} LIMIT $limit OFFSET $offset`)
-      .all({ ...params, $limit: limit, $offset: offset }) as ChatLogHit[];
-  }
-
-  find(msgId: string, thread?: string): ChatLogMessage | undefined {
-    const row = thread === undefined
-      ? this.#db.query("SELECT * FROM messages WHERE msg_id = ?1 ORDER BY copy_of IS NOT NULL, id LIMIT 1").get(msgId)
-      : this.#db.query("SELECT * FROM messages WHERE msg_id = ?1 AND thread = ?2 ORDER BY id LIMIT 1").get(msgId, thread);
-    return (row as ChatLogMessage | null) ?? undefined;
-  }
-
-  neighbors(row: ChatLogMessage, side: "earlier" | "later", limit: number): ChatLogMessage[] {
-    const sql = side === "earlier"
-      ? "SELECT * FROM messages WHERE thread = ?1 AND run = ?2 AND seq < ?3 ORDER BY seq DESC LIMIT ?4"
-      : "SELECT * FROM messages WHERE thread = ?1 AND run = ?2 AND seq > ?3 ORDER BY seq LIMIT ?4";
-    return this.#db.query(sql).all(row.thread, row.run, row.seq, limit) as ChatLogMessage[];
-  }
-
-  countRange(thread: string, start: number, end: number): number {
-    return (this.#db.query("SELECT COUNT(*) AS n FROM messages WHERE thread = ?1 AND ts BETWEEN ?2 AND ?3")
-      .get(thread, start, end) as { n: number }).n;
-  }
-
-  range(thread: string, start: number, end: number, offset: number, limit: number): ChatLogMessage[] {
-    return this.#db.query("SELECT * FROM messages WHERE thread = ?1 AND ts BETWEEN ?2 AND ?3 ORDER BY ts, seq LIMIT ?5 OFFSET ?4")
-      .all(thread, start, end, offset, limit) as ChatLogMessage[];
-  }
-
-  between(start: number, end: number): ChatLogMessage[] {
-    return this.#db.query(`SELECT m.* FROM messages m WHERE m.copy_of IS NULL AND m.ts BETWEEN $start AND $end AND ${NOT_APART} ORDER BY m.thread = 'main' DESC, m.thread, m.ts, m.seq`)
-      .all({ $start: start, $end: end, $apart: this.#apart }) as ChatLogMessage[];
+export function indexedMessages(path: string): number {
+  const db = new Database(path, { readonly: true });
+  try {
+    return (db.query("SELECT count(*) AS messages FROM entries WHERE kind = 'message'").get() as { messages: number }).messages;
+  } finally {
+    db.close();
   }
 }

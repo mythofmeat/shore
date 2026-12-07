@@ -80,14 +80,9 @@ const CHANGED_TEXTS = {
 };
 
 const TOOLS: ToolAccessResult = {
-  tools: [{ tool: "read", main: true, subagents: ["librarian", "scout"] }, { tool: "write_file", main: false, subagents: [] }],
-  subagents: [
-    { name: "librarian", enabled: true, tools: ["read"], model: null },
-    { name: "scout", enabled: false, tools: ["read", "web"], model: null },
-    { name: "broken", enabled: true, tools: [], model: null },
-  ],
+  tools: [{ tool: "read", main: true }, { tool: "write_file", main: false }],
   mcp: [],
-  warnings: ["subagent 'broken' names tool 'nope', which doesn't exist", "mcp server 'tavily' failed to start", "no tool list was found"],
+  warnings: ["mcp server 'tavily' failed to start", "no tool list was found"],
 };
 
 describe("each config command line sends the daemon exactly this command", () => {
@@ -105,7 +100,7 @@ describe("each config command line sends the daemon exactly this command", () =>
   const answers: Readonly<Record<string, unknown>> = {
     config: view({ name: "ada" }),
     config_check: checked(1, 0, []),
-    config_schema: { schema: [], sources: { chat_models: [], tools: [], subagents: [], characters: [], providers: [] } },
+    config_schema: { schema: [], sources: { chat_models: [], tools: [], characters: [], providers: [] } },
     tools: TOOLS,
     texts: TEXTS,
     texts_seen: TEXTS,
@@ -184,7 +179,7 @@ describe("the config view", () => {
       whoop: { url: "http://mcp-whoop:3000/mcp", headers: { Authorization: "Bearer c78911b4d4502e957cbee6546" } },
       search: { command: "tavily-mcp", env: { TAVILY_API_KEY: "tvly-5e1f0a99c3", REGION: "eu-west" } },
     },
-    subagents: { memory: { description: "Search the archive", prompt: "You are {{char}}.\nline two\nline three\nline four" } },
+    notes: { memory: { description: "Search the archive", prompt: "You are {{char}}.\nline two\nline three\nline four" } },
     defaults: { display_name: "eve" },
   });
 
@@ -197,7 +192,7 @@ describe("the config view", () => {
     expect(drawn).toContain("eu-west");
     expect(shown(drawn)).toEqual([
       "── config", "mcp:", "whoop:", "url http://mcp-whoop:3000/mcp", "headers:", "Authorization (set, hidden)", "search:", "command tavily-mcp", "env:", "TAVILY_API_KEY (set, hidden)", "REGION eu-west",
-      "subagents:", "memory:", "description Search the archive", "prompt (4 lines)", "defaults:", "display_name eve", "", HIDDEN,
+      "notes:", "memory:", "description Search the archive", "prompt (4 lines)", "defaults:", "display_name eve", "", HIDDEN,
     ]);
   });
 
@@ -437,7 +432,7 @@ describe("the TOML writer matches the toml crate", () => {
 });
 
 describe("config keys", () => {
-  const schema = { schema: [entry("chat.model"), entry("web.port", { type: "integer", restart_required: true }), entry("internal.state", { settable: false }), entry("chat.temperature", { type: "value" })], sources: { chat_models: [], tools: [], subagents: [], characters: [], providers: [] } };
+  const schema = { schema: [entry("chat.model"), entry("web.port", { type: "integer", restart_required: true }), entry("internal.state", { settable: false }), entry("chat.temperature", { type: "value" })], sources: { chat_models: [], tools: [], characters: [], providers: [] } };
   const NOTE = "`shore config get <key>` reads one, and `shore config set <key> <value>` changes it";
 
   test("lists the keys that can be set and which need a restart", () => {
@@ -491,52 +486,34 @@ describe("the config command", () => {
 });
 
 describe("config tools", () => {
-  test("marks each tool and subagent on or off, and a warning sits under the subagent it names", () => {
+  test("marks each tool on or off, with the warnings under them", () => {
     expect(toolAccess(PLAIN, TOOLS)).toBe([
       rule("tools"),
-      "  ✓ read        librarian, scout",
+      "  ✓ read",
       "  · write_file",
-      "",
-      rule("subagents"),
-      "  ✓ librarian  read",
-      "  · scout      read, web",
-      "  ! broken",
-      "  ! subagent 'broken' names tool 'nope', which doesn't exist",
       "",
       "  ! mcp server 'tavily' failed to start",
       "  ! no tool list was found",
       "",
     ].join("\n"));
+    expect(toolAccess(PLAIN, { ...TOOLS, warnings: [] })).toBe(`${rule("tools")}\n  ✓ read\n  · write_file\n`);
   });
 
-  test("with no tools or subagents it says so and still shows the warnings", () => {
-    expect(toolAccess(PLAIN, { tools: [], subagents: [], mcp: [], warnings: ["mcp server 'tavily' failed to start"] })).toBe(`${rule("tools")}\n  (no tools registered)\n\n  ! mcp server 'tavily' failed to start\n`);
-    expect(toolAccess(PLAIN, { tools: [], subagents: [], mcp: [], warnings: [] })).toBe(`${rule("tools")}\n  (no tools registered)\n`);
-    expect(toolAccess(PLAIN, { tools: [], subagents: [], mcp: [], warnings: ["subagent 'gone' is broken"] })).toContain("\n\n  ! subagent 'gone' is broken\n");
-  });
-
-  test("a warning belongs to the subagent it quotes, and one with an unclosed quote belongs to none", () => {
-    const subagents = [{ name: "scout", enabled: true, tools: [], model: null }, { name: "librarian", enabled: true, tools: [], model: null }];
-    expect(toolAccess(PLAIN, { tools: [{ tool: "read", main: true, subagents: [] }], subagents, mcp: [], warnings: ["subagent 'scout' is off", "no quote 'librarian"] })).toBe([
-      rule("tools"), "  ✓ read", "", rule("subagents"), "  ! scout", "  ✓ librarian", "  ! subagent 'scout' is off", "", "  ! no quote 'librarian", "",
-    ].join("\n"));
+  test("with no tools it says so and still shows the warnings", () => {
+    expect(toolAccess(PLAIN, { tools: [], mcp: [], warnings: ["mcp server 'tavily' failed to start"] })).toBe(`${rule("tools")}\n  (no tools registered)\n\n  ! mcp server 'tavily' failed to start\n`);
+    expect(toolAccess(PLAIN, { tools: [], mcp: [], warnings: [] })).toBe(`${rule("tools")}\n  (no tools registered)\n`);
   });
 
   test("what is off is muted and what is on is not", () => {
     const coloured = toolAccess(COLOURED, TOOLS);
-    expect(coloured).toContain(`${ESC}[38;5;10m✓${ESC}[0m read  `);
+    expect(coloured).toContain(`${ESC}[38;5;10m✓${ESC}[0m read\n`);
     expect(coloured).toContain(`${ESC}[38;5;8m·${ESC}[0m ${ESC}[38;5;8mwrite_file${ESC}[0m`);
-    expect(coloured).toContain(`${ESC}[38;5;8m·${ESC}[0m ${ESC}[38;5;8mscout${ESC}[0m`);
-    expect(coloured).toContain(`${ESC}[38;5;11m!${ESC}[0m broken`);
-    expect(coloured).toContain(`${ESC}[38;5;10m✓${ESC}[0m librarian  read`);
   });
 
   test("the daemon's tools are drawn, or printed raw", async () => {
-    const daemon = answering(() => ({ tools: [{ tool: "read", main: true, subagents: ["librarian"] }], subagents: [{ name: "librarian", enabled: true, tools: ["read"], model: null }], mcp: [], warnings: [] }));
-    const drawn = (await daemon.run(["config", "tools"])).stdout;
-    expect(drawn).toContain("── subagents ─");
-    expect(drawn).toContain("librarian");
-    expect((JSON.parse((await daemon.run(["config", "tools", "--json"])).stdout) as ToolAccessResult).tools).toEqual([{ tool: "read", main: true, subagents: ["librarian"] }]);
+    const daemon = answering(() => ({ tools: [{ tool: "read", main: true }], mcp: [], warnings: [] }));
+    expect(shown((await daemon.run(["config", "tools"])).stdout)).toEqual(["── tools", "✓ read"]);
+    expect((JSON.parse((await daemon.run(["config", "tools", "--json"])).stdout) as ToolAccessResult).tools).toEqual([{ tool: "read", main: true }]);
   });
 });
 
@@ -657,7 +634,7 @@ describe("completing config command lines", () => {
       entry("providers.openrouter.keys", { type: "list of table", settable: false }),
       entry("providers.<name>.base_url"),
     ],
-    sources: { chat_models: ["anthropic:opus"], tools: [], subagents: [], characters: [], providers: [] },
+    sources: { chat_models: ["anthropic:opus"], tools: [], characters: [], providers: [] },
   };
 
   test("the daemon supplies the keys, the values one takes, and the texts", async () => {

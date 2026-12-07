@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
+import { shellCall } from "./support/self.ts";
 import { join } from "node:path";
 
 import { ConfigDuration } from "../src/config/duration.ts";
@@ -103,7 +104,7 @@ test("the model and settings the user chose for wakes hold in whichever thread a
     expect(script.replies.map((request) => request.model)).toEqual(["claude-fixture"]);
     const asked = script.wakes[0];
     expect((asked?.system ?? []).map((block) => block.text).join("\n")).toContain("Ada");
-    expect((asked?.tools ?? []).map((tool) => tool.name)).toEqual(["read", "send_message"]);
+    expect((asked?.tools ?? []).map((tool) => tool.name)).toEqual(["read", "bash"]);
   }, (app) => {
     app.triggers.model = "pinned";
     app.triggers.max_idle_wakes = 10;
@@ -151,14 +152,14 @@ test("a wake set off by a trigger can hand on from whichever thread it runs in, 
 
     at(10);
     runtime.autonomy.wakeFor("ada", { name: "show", reason: "Tell part one.", at: T0 + 10 * MINUTE, thread: "ring" });
-    script.beatTool = { name: "wake_in_thread", input: { thread: "garden", reason: "Water the beans." } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "garden", reason: "Water the beans." });
     await runtime.autonomy.runDue();
     expect(lastToolResult(await thread("wakes"))).toEqual({
       text: 'Shore will wake you in "garden" for up to 30 minutes, once this turn is over and peggy has been quiet there for 10 minutes.', failed: false,
     });
 
     at(11);
-    script.beatTool = { name: "wake_in_thread", input: { thread: "ring", reason: "And back." } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "ring", reason: "And back." });
     await runtime.autonomy.runDue();
     expect(script.wakes.map((request) => request.context?.thread)).toEqual(["ring", "ring", "garden", "garden"]);
     expect(lastToolResult(await thread("wakes"))).toEqual(refused);
@@ -166,7 +167,7 @@ test("a wake set off by a trigger can hand on from whichever thread it runs in, 
     at(12);
     runtime.autonomy.wakeFor("ada", { name: "weeds", reason: "Pull the weeds.", at: T0 + 12 * MINUTE, thread: "garden" });
     runtime.autonomy.requestWake("ada", { name: "", from: "main", reason: "Tie up the beans.", at: T0 + 12 * MINUTE, thread: "garden" }, false);
-    script.beatTool = { name: "wake_in_thread", input: { thread: "ring", reason: "And back." } };
+    script.beatTool = shellCall("wake_in_thread", { thread: "ring", reason: "And back." });
     await runtime.autonomy.runDue();
     expect(setOffBy(turnsOf(script.wakes.at(-2)).at(-1)?.[1])).toHaveLength(2);
     expect(lastToolResult(await thread("wakes"))).toEqual(refused);
