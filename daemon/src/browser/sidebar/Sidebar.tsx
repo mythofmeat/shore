@@ -15,7 +15,7 @@ import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { pinnedAmong, sidebarCharacters } from "./characters.ts";
 import { FolderRow } from "./FolderRow.tsx";
 import { PresenceStore, StatusPicker } from "./StatusPicker.tsx";
-import { ARCHIVED_GROUP, heldApart, heldGroup, laterIn, shownUnread, staysInView, threadSections, threadsByCharacter, totalUnread, unreadIn, type CharacterThreadsView } from "./order.ts";
+import { ARCHIVED_GROUP, heldApart, heldGroup, laterIn, shownUnread, staysInView, threadSections, threadsByCharacter, totalUnread, type CharacterThreadsView } from "./order.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
 import { useRowMenu } from "./row_menu.ts";
 import { LaterCount, THREAD_DRAG_TYPE, ThreadRow, UnreadBadge, type ThreadNeighbours } from "./ThreadRow.tsx";
@@ -61,7 +61,7 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
     const key = heldGroup(folder);
     return <>
       {rows(active, active)}
-      {held.length === 0 ? null : <SystemGroup label="On hold" icon="pause" open={collapsed.has(key)} count={held.length} unread={unreadIn(hidden(held), state.thread, focused)}
+      {held.length === 0 ? null : <SystemGroup label="On hold" icon="pause" open={collapsed.has(key)} count={held.length}
         toggle={() => collapsedFolders.toggle(character, key)} drop={(id) => { void moveThreadTo(id, { folder: folder ?? "" }); }}>
         {rows(held, collapsed.has(key) ? held : kept(held))}
       </SystemGroup>}
@@ -75,7 +75,7 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
     {sections.folders.map((folder, index) => {
       const shut = collapsed.has(folder.name);
       return <div key={folder.name} className="thread-folder" role="group" aria-label={`Folder ${folder.name}`}>
-        <FolderRow character={character} folder={folder} collapsed={shut} ready={ready} unread={unreadIn(hidden(folder.threads), state.thread, focused)} replying={hidden(folder.threads).some(replyingIn)}
+        <FolderRow character={character} folder={folder} collapsed={shut} ready={ready} replying={hidden(folder.threads).some(replyingIn)}
           neighbours={{ up: sections.folders[index - 1]?.name, down: sections.folders[index + 2]?.name, atEnd: index === sections.folders.length - 1 }}
           drop={(id) => { void moveThreadTo(id, { folder: folder.name }); }}
           dropFolder={(name, after) => { void moveFolderTo(name, placeRelative(sections.folders.map((each) => each.name), folder.name, name, after).before); }} />
@@ -84,14 +84,14 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
     })}
     {sections.wakes.length === 0 && sections.archived.length === 0 ? null : <hr className="sidebar-divider" />}
     {sections.wakes.map((thread) => row(thread, [], looseByActivity))}
-    {sections.archived.length === 0 ? null : <SystemGroup label="Archived" icon="archive" open={collapsed.has(ARCHIVED_GROUP)} count={sections.archived.length} unread={0} toggle={() => collapsedFolders.toggle(character, ARCHIVED_GROUP)}>
+    {sections.archived.length === 0 ? null : <SystemGroup label="Archived" icon="archive" open={collapsed.has(ARCHIVED_GROUP)} count={sections.archived.length} toggle={() => collapsedFolders.toggle(character, ARCHIVED_GROUP)}>
       {(collapsed.has(ARCHIVED_GROUP) ? sections.archived : sections.archived.filter((thread) => thread.id === state.thread)).map((thread) => row(thread, [], looseByActivity))}
     </SystemGroup>}
   </div>;
 }
 
-function SystemGroup({ label, icon, open, count, unread, toggle, drop, children }: {
-  label: string; icon: IconName; open: boolean; count: number; unread: number; toggle: () => void; drop?: (dragged: string) => void; children: ReactNode;
+function SystemGroup({ label, icon, open, count, toggle, drop, children }: {
+  label: string; icon: IconName; open: boolean; count: number; toggle: () => void; drop?: (dragged: string) => void; children: ReactNode;
 }) {
   const [target, setTarget] = useState(false);
   const takes = drop === undefined ? {} : {
@@ -115,7 +115,6 @@ function SystemGroup({ label, icon, open, count, unread, toggle, drop, children 
       <button type="button" className="sidebar-item thread folder system" aria-expanded={open} onClick={toggle}>
         <Icon name={icon} size={14} /><span className="sidebar-name">{label}</span>
         {open ? null : <><span className="sidebar-time" aria-hidden="true">{String(count)}</span><span className="sr-only">{count === 1 ? "(1 thread)" : `(${String(count)} threads)`}</span></>}
-        {open || unread === 0 ? null : <UnreadBadge count={unread} />}
       </button>
     </div>
     {children}
