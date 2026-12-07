@@ -8,7 +8,7 @@ import { sessionKey } from "../src/llm/providers/agent_sessions.ts";
 import { AgyProvider } from "../src/llm/providers/agy.ts";
 import { AgyConnection, AgyUnavailable } from "../src/llm/providers/agy_connection.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
-import { ADDED_MESSAGES_OPEN, EARLIER_MESSAGES_CLOSE, EARLIER_MESSAGES_OPEN, agyPrompt } from "../src/llm/providers/agy_prompt.ts";
+import { ADDED_MESSAGES_CLOSE, ADDED_MESSAGES_OPEN, EARLIER_MESSAGES_CLOSE, EARLIER_MESSAGES_OPEN, agyOpening } from "../src/llm/providers/agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, writeAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
 import type { SidecarRequest, WireMessage } from "../src/llm/types.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
@@ -115,7 +115,7 @@ test("messages that joined the thread since the reply go along with the new one,
   const note: WireMessage = { role: "system", content: [{ type: "text", text: "Ada is on holiday." }] };
   await reply(w.provider, request([user("hello"), assistant("ok"), note, user("where are you?")]));
   expect(did(w.fake).slice(2)).toEqual([
-    ["prompt", "fake-session-1", said(`${ADDED_MESSAGES_OPEN}<message from="system">\nAda is on holiday.\n</message>\n${EARLIER_MESSAGES_CLOSE}where are you?`)],
+    ["prompt", "fake-session-1", said(`${ADDED_MESSAGES_OPEN}<message from="system">\nAda is on holiday.\n</message>\n${ADDED_MESSAGES_CLOSE}where are you?`)],
   ]);
   expect(w.book()[KEY]?.count).toBe(5);
 });
@@ -157,7 +157,7 @@ test("where a character's workspace is does not matter to agy, which runs nothin
   expect(w.fake.sessions.map((session) => session.cwd)).toEqual([agyPaths(w.root).cwd]);
 });
 
-test("anything but the same conversation going on closes the thread's session and starts a new one whose first prompt carries the earlier messages", async () => {
+test("anything but the same conversation going on closes the thread's session and starts a new one that holds the earlier messages in its system prompt, with the newest message alone as its first prompt", async () => {
   const cases: [string, SidecarRequest][] = [
     ["a regenerated reply", request(FIRST)],
     ["an edited earlier message", request([user("hello!"), assistant("ok"), user("next")])],
@@ -168,16 +168,25 @@ test("anything but the same conversation going on closes the thread's session an
     const w = world();
     await reply(w.provider, request(FIRST));
     await reply(w.provider, next);
+    const opening = agyOpening(next.messages);
     expect([what, did(w.fake)]).toEqual([what, [
       ["new"],
       ["prompt", "fake-session-1", said("hello")],
       ["close", "fake-session-1"],
       ["new"],
-      ["prompt", "fake-session-2", agyPrompt(next.messages)],
+      ["prompt", "fake-session-2", opening.prompt],
     ]]);
+    const system = next.system?.[0]?.text ?? "";
+    expect([what, w.fake.sessions.map((session) => session.agent)]).toEqual([what, [agentFile("You are Ada."), agentFile(opening.history === "" ? system : `${system}\n\n${opening.history}`)]]);
     expect([what, w.book()[KEY]?.sessionId]).toEqual([what, "fake-session-2"]);
+    expect([what, w.book()[KEY]?.agent]).toEqual([what, agyAgentHash({ systemPrompt: system })]);
   }
-  expect(agyPrompt(cases[1]?.[1].messages ?? [])).toEqual(said(`${EARLIER_MESSAGES_OPEN}<message from="user">\nhello!\n</message>\n<message from="assistant">\nok\n</message>\n${EARLIER_MESSAGES_CLOSE}next`));
+  expect(agyOpening(cases[1]?.[1].messages ?? [])).toEqual({
+    earlier: 2,
+    history: `${EARLIER_MESSAGES_OPEN}<message from="user">\nhello!\n</message>\n<message from="assistant">\nok\n</message>\n${EARLIER_MESSAGES_CLOSE}`,
+    prompt: said("next"),
+  });
+  expect(agyOpening(cases[0]?.[1].messages ?? [])).toEqual({ earlier: 0, history: "", prompt: said("hello") });
 });
 
 test("a turn that fails after agy got it ends the session, so the thread starts over next time", async () => {
@@ -187,7 +196,7 @@ test("a turn that fails after agy got it ends the session, so the thread starts 
   expect(did(w.fake).slice(2)).toEqual([["prompt", "fake-session-1", said("next")], ["close", "fake-session-1"]]);
   expect(w.book()).toEqual({});
   expect(await reply(w.provider, request(NEXT))).toBe("ok");
-  expect(did(w.fake).slice(4)).toEqual([["new"], ["prompt", "fake-session-2", agyPrompt(NEXT)]]);
+  expect(did(w.fake).slice(4)).toEqual([["new"], ["prompt", "fake-session-2", agyOpening(NEXT).prompt]]);
 });
 
 test("a first turn that is stopped part-way leaves no session behind", async () => {
@@ -234,7 +243,7 @@ test("a session agy no longer has is replaced by a new one, and an agy that does
   } finally {
     warned.mockRestore();
   }
-  expect(did(w.fake)).toEqual([["load", "gone", agyPaths(w.root).cwd], ["new"], ["prompt", "fake-session-1", agyPrompt(NEXT)]]);
+  expect(did(w.fake)).toEqual([["load", "gone", agyPaths(w.root).cwd], ["new"], ["prompt", "fake-session-1", agyOpening(NEXT).prompt]]);
   expect(w.book()[KEY]?.sessionId).toBe("fake-session-1");
   const stuck = world({ silent: ["session/load"] }, 50);
   mkdirSync(stuck.root, { recursive: true });
@@ -255,7 +264,7 @@ test("a turn whose session can't be written down still gives its reply, and says
     ]);
     expect(w.book()).toEqual({});
     expect(await reply(w.provider, request(NEXT))).toBe("ok");
-    expect(did(w.fake)).toEqual([["new"], ["prompt", "fake-session-1", said("hello")], ["new"], ["prompt", "fake-session-2", agyPrompt(NEXT)]]);
+    expect(did(w.fake)).toEqual([["new"], ["prompt", "fake-session-1", said("hello")], ["new"], ["prompt", "fake-session-2", agyOpening(NEXT).prompt]]);
   } finally {
     warned.mockRestore();
   }
@@ -273,7 +282,7 @@ test("a second turn in a thread whose turn is still running gets a session of it
   expect(did(w.fake).slice(2)).toEqual([
     ["prompt", "fake-session-1", said("next")],
     ["new"],
-    ["prompt", "fake-session-2", agyPrompt(NEXT)],
+    ["prompt", "fake-session-2", agyOpening(NEXT).prompt],
     ["close", "fake-session-2"],
   ]);
   expect(w.book()).toEqual(before);

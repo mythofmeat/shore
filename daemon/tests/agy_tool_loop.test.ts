@@ -8,7 +8,7 @@ import { AgyProvider, type AgyContextSize } from "../src/llm/providers/agy.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { AGY_NO_TURN, agyPromptWith, agyToolGuide } from "../src/llm/providers/agy_mcp.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
-import { agyPrompt } from "../src/llm/providers/agy_prompt.ts";
+import { agyOpening } from "../src/llm/providers/agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
 import { TOOL_BUDGET_SPENT } from "../src/llm/providers/claude_agent.ts";
 import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
@@ -511,7 +511,7 @@ test("a turn that goes on in a thread's session and fails after agy got it ends 
   expect(w.book()).toEqual({});
 });
 
-test("a turn with tools chooses its model and thinking level in agy before it is sent, and a thread that starts in agy with earlier messages carries them in its first prompt", async () => {
+test("a turn with tools chooses its model and thinking level in agy before it is sent, and a thread that starts in agy with earlier messages holds them in its system prompt, after the tools", async () => {
   const w = world({
     catalog: [{ value: "gemini-4-hydrogen", name: "Hydrogen", levels: ["low", "high"] }, { value: "gemini-4-helium", name: "Helium", levels: ["low", "high"] }],
   });
@@ -520,8 +520,9 @@ test("a turn with tools chooses its model and thinking level in agy before it is
   expect(w.fake.received.flatMap(({ method, params }) => method === "session/set_config_option" ? [[params?.["configId"], params?.["value"]]] : method === "session/prompt" ? [params?.["prompt"]] : [])).toEqual([
     ["model", "gemini-4-helium"],
     ["thought_level", "low"],
-    agyPrompt(messages),
+    said("and now?"),
   ]);
+  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(`${agyPromptWith("You are Ada.", TOOLS)}\n\n${agyOpening(messages).history}`, true)]);
 });
 
 test("a turn with tools that fails before agy got anything leaves the thread's session as it was", async () => {
@@ -547,7 +548,7 @@ test("a second turn with tools in a thread whose turn is still running gets a se
   await slow.next();
   expect(await slow.next()).toEqual({ done: false, value: { type: "text", text: "slow" } });
   expect((await events(w.provider, request(next), watched().phase)).at(-1)).toMatchObject({ type: "done", content: "quick" });
-  expect(prompts(w.fake)).toEqual([said("hello"), said("next"), agyPrompt(next)]);
+  expect(prompts(w.fake)).toEqual([said("hello"), said("next"), agyOpening(next).prompt]);
   expect([w.fake.sessions.length, closes(w.fake)]).toEqual([2, ["fake-session-2"]]);
   expect(w.book()).toEqual(before);
   stop.abort();

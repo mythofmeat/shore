@@ -13,7 +13,7 @@ import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
 import { AGY_LIST_TOOL, agyAnswerOf, agyMcpCall, agyPromptWith } from "./agy_mcp.ts";
-import { agyPrompt } from "./agy_prompt.ts";
+import { agyOpening, agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
 import { AgyCall } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
@@ -99,7 +99,6 @@ interface Turn {
   agent: string;
   hashes: string[];
   opened?: AgySession;
-  seen: number;
   continued: boolean;
   sent: boolean;
   said?: WireMessage[];
@@ -152,10 +151,10 @@ export class AgyProvider implements SidecarProvider {
     yield { type: "start", model: req.model };
     const spec: AgySessionSpec = { systemPrompt: systemToText(req.system) };
     const key = conversationKey(req);
-    const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: req.messages.map(agyMessageHash), seen: 0, continued: false, sent: false };
+    const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: req.messages.map(agyMessageHash), continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
     try {
-      const opened = await this.#open(turn, spec);
+      const { opened, prompt } = await this.#open(turn, spec, req.messages);
       const { client, session } = opened;
       await this.#connection.configure(opened, "model", req.model);
       await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
@@ -163,7 +162,7 @@ export class AgyProvider implements SidecarProvider {
       const mailbox = new Mailbox();
       const unwatch = this.#watch(mailbox);
       turn.sent = true;
-      const prompted = client.prompt(session.sessionId, agyPrompt(req.messages.slice(turn.seen), turn.continued), {
+      const prompted = client.prompt(session.sessionId, prompt, {
         update: (update) => {
           mailbox.put(update);
         },
@@ -220,7 +219,7 @@ export class AgyProvider implements SidecarProvider {
     const offered = req.tools ?? [];
     const spec: AgySessionSpec = { systemPrompt: agyPromptWith(systemToText(req.system), offered), mcp: offered.length > 0 };
     const key = conversationKey(req);
-    const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], seen: 0, continued: false, sent: false };
+    const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
     const cap = req.max_tool_rounds ?? Number.POSITIVE_INFINITY;
     const stopAtCap = options.capBehavior === "stop_after_dispatch";
@@ -239,11 +238,11 @@ export class AgyProvider implements SidecarProvider {
       let stopped = (await between(phase, req)).stop;
       turn.hashes = req.messages.map(agyMessageHash);
       if (!stopped) {
-        const opened = await this.#open(turn, spec);
+        const { opened, prompt: first } = await this.#open(turn, spec, req.messages);
         this.#connection.tools.open(opened.session.sessionId, offered);
         await this.#connection.configure(opened, "model", req.model);
         await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
-        prompt = agyPrompt(req.messages.slice(turn.seen), turn.continued);
+        prompt = first;
       }
       let closing = false;
       while (prompt !== undefined) {
@@ -392,24 +391,24 @@ export class AgyProvider implements SidecarProvider {
     }
   }
 
-  async #open(turn: Turn, spec: AgySessionSpec): Promise<AgySession> {
+  async #open(turn: Turn, spec: AgySessionSpec, messages: readonly WireMessage[]): Promise<{ opened: AgySession; prompt: AcpContent[] }> {
     const path = this.#connection.paths.sessions;
     const thread = turn.ours ? readAgyBook(path)[turn.key] : undefined;
     if (thread !== undefined && continuesThread(thread, turn.agent, turn.hashes)) {
       try {
         turn.opened = await this.#connection.load(thread.sessionId, spec);
-        turn.seen = thread.count;
         turn.continued = true;
-        return turn.opened;
+        return { opened: turn.opened, prompt: agyPrompt(messages.slice(thread.count)) };
       } catch (error) {
         if (!(error instanceof AcpError)) throw error;
         shoreLog.warn(`agy: could not load the session it had for this thread (${error.message}); starting a new one`);
       }
     }
     if (thread !== undefined) this.#forget(path, turn.key, thread.sessionId);
-    turn.opened = await this.#connection.session(spec);
-    shoreLog.info(`agy: started a new session with ${String(turn.hashes.length)} messages in its first prompt`);
-    return turn.opened;
+    const opening = agyOpening(messages);
+    turn.opened = await this.#connection.session(opening.history === "" ? spec : { ...spec, systemPrompt: `${spec.systemPrompt}\n\n${opening.history}` });
+    shoreLog.info(`agy: started a new session with ${String(opening.earlier)} earlier messages in its system prompt`);
+    return { opened: turn.opened, prompt: opening.prompt };
   }
 
   #forget(path: string, key: string, sessionId: string): void {
