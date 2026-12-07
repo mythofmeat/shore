@@ -11,6 +11,8 @@ import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { BUILTIN_TOOL_SCHEMAS } from "./support/builtin_tool_schemas.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { shoreLog } from "../src/log.ts";
+import { closeSelfDesk, selfDesk } from "../src/tools/self_desk.ts";
 
 async function failure(work: Promise<unknown>): Promise<string> {
   try { await work; } catch (error) { return String(error); }
@@ -246,6 +248,28 @@ describe("bash on Shore's tool surface", () => {
     expect(await stopped("echo one; echo")).toBe("timed out after 0s and was cancelled\nOutput before it was stopped:\none\n");
     expect(await stopped("echo two >&2")).toBe("timed out after 0s and was cancelled\nOutput before it was stopped:\nstderr:\ntwo");
     expect(await stopped("true")).toBe("timed out after 0s and was cancelled\nIt printed nothing before it was stopped.");
+  });
+});
+
+describe("the shell a command runs in", () => {
+  test("carries the command's turn, which is closed once it ends, and puts the shore launcher first on the PATH when there is a cache to keep it in", async () => {
+    const { ctx, run, root } = await world();
+    const warn = spyOn(shoreLog, "warn");
+    try {
+      const line = async (): Promise<string[]> => (await run("printf '%s\\n' \"${SHORE_TURN-none}\" \"${PATH%%:*}\"")).raw.split("\n").slice(-2);
+      const [turn, first] = await line();
+      expect(turn).toStartWith("http://127.0.0.1:");
+      expect(first).not.toBe("bin");
+      expect(selfDesk().openTurns).toBe(0);
+      ctx.cacheDir = "";
+      expect((await line())[1]).not.toBe("bin");
+      ctx.cacheDir = join(root, "cache");
+      expect((await line())[1]).toBe(join(root, "cache", "bin"));
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      closeSelfDesk();
+    }
   });
 });
 

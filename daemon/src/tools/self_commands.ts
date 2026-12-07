@@ -13,13 +13,8 @@ import { handleWakeInThread, type WakeHandOff } from "./wake_in_thread.ts";
 
 async function thread(input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
   return await handleThreads(input, {
-    list: {
-      texts: ctx.texts,
-      dataDir: dirname(ctx.historyDbPath),
-      character: ctx.characterName,
-      userName: ctx.userName,
-      ...(ctx.thread === undefined ? {} : { thread: ctx.thread }),
-    },
+    texts: ctx.texts,
+    userName: ctx.userName,
     timeZone: hostZone(),
     dryRun: ctx.dryRun,
     start: ctx.startThread,

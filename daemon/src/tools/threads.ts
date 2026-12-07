@@ -16,7 +16,8 @@ const OPTION_OF = { purpose: "--purpose", pins: "--file", opening: "--opening", 
 const NOT_SEALED_IN = Object.keys(OPTION_OF) as (keyof typeof OPTION_OF)[];
 
 export interface ThreadsTool {
-  list: { texts: Texts; userName: string; dataDir: string; character: string; thread?: string };
+  texts: Texts;
+  userName: string;
   timeZone: string;
   dryRun?: boolean | undefined;
   start?: ((request: StartThreadRequest) => Promise<void>) | undefined;
@@ -25,10 +26,10 @@ export interface ThreadsTool {
 }
 
 export async function handleThreads(input: Record<string, unknown>, tool: ThreadsTool): Promise<string> {
-  const texts = tool.list.texts;
+  const texts = tool.texts;
   const action = actionOf(texts, input, TAKES);
   if (tool.dryRun === true) throw new ToolIoError(texts.always("tool_dry_run", { tool: `shore self thread ${action}` }));
-  const user = tool.list.userName;
+  const user = tool.userName;
   if (action === "edit") return await handleEditThread(texts, input, tool.edit, user);
   if (!("sealed_until" in input)) return await handleStartThread(texts, input, tool.start, user);
   const given = NOT_SEALED_IN.filter((field) => field in input);

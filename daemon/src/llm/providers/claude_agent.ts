@@ -10,6 +10,7 @@ import {
   query,
   type CanUseTool,
   type HookCallback,
+  type HookCallbackMatcher,
   type HookInput,
   type Options,
   type SyncHookJSONOutput,
@@ -50,7 +51,8 @@ import { nativeHistoryStore, seedNativeHistory, throwawayHistoryStore } from "./
 import { anchorKeys, contextFilterEnvironment, resultAnchor, type SystemNote } from "./claude_agent_injections.ts";
 import { currentWireScope } from "../wire_capture.ts";
 import { withResultCeiling } from "../../tools/dispatch.ts";
-import type { NativeOutcome, NativeShell, NativeStart, ToolPhase } from "../../tools/execute.ts";
+import type { NativeOutcome, NativeShell, NativeStart, NativeTools, ToolPhase } from "../../tools/execute.ts";
+import { required } from "../../util/required.ts";
 import { budgetBlockFor } from "../../ledger/gate.ts";
 import {
   claudeAccountInUse,
@@ -333,7 +335,7 @@ interface AgentToolSurface {
   shell?: NativeShell | undefined;
 }
 
-const UNLIMITED_COMMAND_MS = 24 * 60 * 60 * 1000;
+const UNLIMITED_COMMAND_MS = 86_400_000;
 const BASH_OUTPUT_FLOOR = 4000;
 const BASH_OUTPUT_CEILING = 128_000;
 
@@ -1044,7 +1046,7 @@ function withBareName(event: StreamEvent, names: ToolNames): StreamEvent {
 
 const NATIVE_MATCHER = "^(Bash|Read)$";
 
-function nativeOutcome(tool: string, input: unknown, response: unknown): NativeOutcome {
+export function nativeOutcome(tool: string, input: unknown, response: unknown): NativeOutcome {
   const record = (typeof response === "object" && response !== null ? response : {}) as Record<string, unknown>;
   if (tool === "Bash") {
     const parts = [record["stdout"], record["stderr"]].filter((part): part is string => typeof part === "string" && part.trim() !== "");
@@ -1066,36 +1068,22 @@ function hookRefusal(reason: string): SyncHookJSONOutput {
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
 }
 
+function hookInput<E extends HookInput["hook_event_name"]>(input: HookInput, _event: E): Extract<HookInput, { hook_event_name: E }> {
+  return input as Extract<HookInput, { hook_event_name: E }>;
+}
+
+const HOOK_TIMEOUT_SECS = MCP_TOOL_TIMEOUT_MS / 1000;
+
 function nativeHooks(
   round: RoundLog,
+  native: NativeTools,
   names: ToolNames,
   refusalNow: (toolName: string) => string | undefined,
   failed: (error: unknown) => void,
   signal: AbortSignal,
 ): NonNullable<Options["hooks"]> {
-  const before: HookCallback = async (input: HookInput, toolUseId) => {
-    if (input.hook_event_name !== "PreToolUse") return {};
-    const id = input.tool_use_id || toolUseId;
-    const bare = names.bareOf(input.tool_name);
-    const refusal = refusalNow(input.tool_name);
-    if (refusal !== undefined || bare === undefined || id === undefined) return hookRefusal(refusal ?? `${input.tool_name} is not one of shore's tools`);
-    try {
-      const start = await round.nativeBegin(id, bare, input.tool_input, signal);
-      if ("refused" in start) return hookRefusal(start.refused);
-      const changed = start.command === undefined ? {} : { updatedInput: { ...(input.tool_input as Record<string, unknown>), command: start.command } };
-      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...changed } };
-    } catch (error) {
-      failed(error);
-      return hookRefusal(error instanceof Error ? error.message : String(error));
-    }
-  };
-  const after: HookCallback = async (input: HookInput, toolUseId) => {
-    if (input.hook_event_name !== "PostToolUse" && input.hook_event_name !== "PostToolUseFailure") return {};
-    const id = input.tool_use_id || toolUseId;
-    if (id === undefined) return {};
-    const outcome = input.hook_event_name === "PostToolUse"
-      ? nativeOutcome(input.tool_name, input.tool_input, input.tool_response)
-      : { output: input.error, isError: true };
+  const on = (hook: HookCallback): HookCallbackMatcher[] => [{ matcher: NATIVE_MATCHER, hooks: [hook], timeout: HOOK_TIMEOUT_SECS }];
+  const finish = async (id: string, outcome: NativeOutcome): Promise<SyncHookJSONOutput> => {
     try {
       await round.nativeFinish(id, outcome);
     } catch (error) {
@@ -1104,9 +1092,28 @@ function nativeHooks(
     return {};
   };
   return {
-    PreToolUse: [{ matcher: NATIVE_MATCHER, hooks: [before], timeout: MCP_TOOL_TIMEOUT_MS / 1000 }],
-    PostToolUse: [{ matcher: NATIVE_MATCHER, hooks: [after], timeout: MCP_TOOL_TIMEOUT_MS / 1000 }],
-    PostToolUseFailure: [{ matcher: NATIVE_MATCHER, hooks: [after], timeout: MCP_TOOL_TIMEOUT_MS / 1000 }],
+    PreToolUse: on(async (event) => {
+      const input = hookInput(event, "PreToolUse");
+      const refusal = refusalNow(input.tool_name);
+      if (refusal !== undefined) return hookRefusal(refusal);
+      try {
+        const start = await round.nativeBegin(native, input.tool_use_id, required(names.bareOf(input.tool_name)), input.tool_input, signal);
+        if ("refused" in start) return hookRefusal(start.refused);
+        const changed = start.command === undefined ? {} : { updatedInput: { ...(input.tool_input as Record<string, unknown>), command: start.command } };
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...changed } };
+      } catch (error) {
+        failed(error);
+        return hookRefusal(error instanceof Error ? error.message : String(error));
+      }
+    }),
+    PostToolUse: on(async (event) => {
+      const input = hookInput(event, "PostToolUse");
+      return await finish(input.tool_use_id, nativeOutcome(input.tool_name, input.tool_input, input.tool_response));
+    }),
+    PostToolUseFailure: on(async (event) => {
+      const input = hookInput(event, "PostToolUseFailure");
+      return await finish(input.tool_use_id, { output: input.error, isError: true });
+    }),
   };
 }
 
@@ -1170,13 +1177,17 @@ class RoundLog {
     }
   }
 
+  async #roundRecorded(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) throw new Error("SDK tool run aborted");
+    await Promise.race([this.#ready, new Promise<never>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("SDK tool run aborted")));
+    })]);
+    if (this.#failure !== undefined) throw this.#failure;
+  }
+
   async runTool(bare: string, input: unknown, signal: AbortSignal): Promise<ContentBlock> {
     const run = async (): Promise<ContentBlock> => {
-      if (signal.aborted) throw new Error("SDK tool run aborted");
-      await Promise.race([this.#ready, new Promise<never>((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(new Error("SDK tool run aborted")));
-      })]);
-      if (this.#failure !== undefined) throw this.#failure;
+      await this.#roundRecorded(signal);
       const turn = this.#turn;
       const use = turn?.content_blocks.find((block) =>
         block.type === "tool_use" && block.name === bare &&
@@ -1201,16 +1212,11 @@ class RoundLog {
     }
   }
 
-  async nativeBegin(id: string, bare: string, input: unknown, signal: AbortSignal): Promise<NativeStart> {
-    const native = this.#phase.native;
-    if (native === undefined) throw new Error(`SDK ran ${bare} itself, but this turn has no way to run it`);
-    await Promise.race([this.#ready, new Promise<never>((_resolve, reject) => {
-      if (signal.aborted) reject(new Error("SDK tool run aborted"));
-      signal.addEventListener("abort", () => reject(new Error("SDK tool run aborted")));
-    })]);
-    if (this.#failure !== undefined) throw this.#failure;
-    const use = this.#turn?.content_blocks.find((block) => block.type === "tool_use" && block.id === id);
-    if (use?.type !== "tool_use" || this.#claimed.has(id)) throw new Error(`SDK invoked ${bare} without a streamed tool call`);
+  async nativeBegin(native: NativeTools, id: string, bare: string, input: unknown, signal: AbortSignal): Promise<NativeStart> {
+    await this.#roundRecorded(signal);
+    if (this.#claimed.has(id) || !this.#turn?.content_blocks.some((block) => block.type === "tool_use" && block.id === id)) {
+      throw new Error(`SDK invoked ${bare} without a streamed tool call`);
+    }
     this.#claimed.add(id);
     const start = await native.begin({ id, name: bare, input });
     if ("refused" in start) await this.#settle({ type: "tool_result", tool_use_id: id, content: start.refused, is_error: true });
@@ -1219,8 +1225,7 @@ class RoundLog {
   }
 
   async nativeFinish(id: string, outcome: NativeOutcome): Promise<void> {
-    const start = this.#running.get(id);
-    if (start === undefined) return;
+    const start = required(this.#running.get(id));
     this.#running.delete(id);
     const note = await start.finish(outcome);
     if (note !== undefined) this.#notes.push({ anchor: resultAnchor(id), text: note });
@@ -1305,7 +1310,6 @@ class RoundLog {
   }
 
   async close(acc: TurnAccumulator): Promise<void> {
-    await this.abandon();
     if (this.#turn !== undefined) {
       if (!this.#finished) {
         if (this.#results.length > 0) await this.finishTools();
@@ -1313,7 +1317,6 @@ class RoundLog {
       }
       this.#results = [];
       this.#claimed.clear();
-      this.#running.clear();
       this.#turn = undefined;
       this.#finished = false;
       this.#ready = new Promise((resolve) => { this.#resolveReady = resolve; });
@@ -1402,7 +1405,7 @@ export async function* claudeAgentToolLoopEvents(
     return Promise.resolve(refusal === undefined ? { behavior: "allow" } : { behavior: "deny", message: refusal });
   };
 
-  const hooks = nativeNames.length === 0 ? undefined : nativeHooks(round, names, refusalNow, failed, abort.signal);
+  const hooks = nativeNames.length === 0 ? undefined : nativeHooks(round, required(native), names, refusalNow, failed, abort.signal);
 
   let release = holdClaudeAccount(accountFor(req));
   try {

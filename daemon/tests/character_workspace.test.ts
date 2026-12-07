@@ -47,6 +47,16 @@ describe("a character's workspace without a user of its own", () => {
     expect(setpriv.runs()).toEqual([]);
   });
 
+  test("puts a folder first on the PATH, or makes it the whole PATH when there is none", async () => {
+    daemonCapabilities(NO_CAPABILITIES);
+    standInSetpriv(await tmp("bin"));
+    const workspace = new CharacterWorkspace(await tmp("dir"));
+    const path = async (env: Record<string, string | undefined>) => (await workspace.run("/bin/sh", ["-c", "printf '%s' \"$PATH\""], { env, pathFirst: "/launcher" })).stdout;
+    expect(await path({ PATH: "/usr/bin" })).toBe("/launcher:/usr/bin");
+    expect(await path({ PATH: "" })).toBe("/launcher");
+    expect(await path({ PATH: undefined })).toBe("/launcher");
+  });
+
   test("drops the daemon's ambient capabilities from the commands it runs", async () => {
     daemonCapabilities(WITH_AMBIENT);
     const setpriv = standInSetpriv(await tmp("bin"));

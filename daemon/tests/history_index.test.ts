@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
-import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -16,6 +16,8 @@ import { HistoryIndexService, type HistoryIndexRegistration } from "../src/memor
 import { shoreLog } from "../src/log.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
+import { insertEvent, withStorage } from "../src/storage/store.ts";
+import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 function message(id: string, text: string, minute: number | string, extra: Partial<Message> = {}): Message {
@@ -238,6 +240,125 @@ describe("what the chat logs hold", () => {
     db.close();
     expect(await w.refresh()).toBe(true);
     expect(indexedMessages(w.indexPath)).toBe(1);
+    chmodSync(w.indexPath, 0o600);
+    await w.refresh();
+    expect(statSync(w.indexPath).mode & 0o777).toBe(0o644);
+  });
+
+  test("says whether anything changed: what was said, the thread list, the ledger or the wake log", async () => {
+    const w = await archive();
+    w.live("main", [message("u1", "one", 0)]);
+    expect(await w.refresh()).toBe(true);
+    expect(await w.refresh()).toBe(false);
+    w.live("main", [message("u1", "one", 0), message("a1", "two", 1)]);
+    expect(await w.refresh()).toBe(true);
+    await sealThread(w.data, "frank", { id: "gift", label: "For you", unsealAt: Date.parse("2099-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
+    expect(await w.refresh()).toBe(true);
+    expect(await w.refresh()).toBe(false);
+    ledgerFor(w.ref.dbPath)?.record({
+      provider: "anthropic", model: "claude-one", call_type: "message", character: "frank", finish_reason: "end_turn", thinking_enabled: false,
+      usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1500, time_to_first_token_ms: 1 },
+    }, () => new Date("2026-11-01T09:00:00Z"));
+    expect(await w.refresh()).toBe(true);
+    expect(await w.refresh()).toBe(false);
+    withStorage(w.data, (db) => { insertEvent(db, { character: "frank", kind: "wake", timestamp: "2026-11-01T09:00:00Z", content: JSON.stringify({ kind: "fired", detail: "Trim the lamp." }) }); });
+    expect(await w.refresh()).toBe(true);
+    expect(await w.refresh()).toBe(false);
+  });
+
+  test("holds the wake log's events, passing over any it can't make out", async () => {
+    const w = await archive();
+    withStorage(w.data, (db) => {
+      for (const content of [
+        JSON.stringify({ kind: "fired", detail: "Trim the lamp." }), "not json", JSON.stringify({ kind: "fired" }), JSON.stringify({ detail: "no kind" }),
+        JSON.stringify({ kind: 3, detail: "a number" }), JSON.stringify({ kind: "fired", detail: 4 }),
+      ]) insertEvent(db, { character: "frank", kind: "wake", timestamp: "2026-11-01T09:00:00Z", content });
+      insertEvent(db, { character: "ada", kind: "wake", timestamp: "2026-11-01T09:00:00Z", content: JSON.stringify({ kind: "fired", detail: "Not frank's." }) });
+    });
+    await w.refresh();
+    expect(w.rows("SELECT at, kind, detail FROM wake_events")).toEqual([{ at: "2026-11-01 09:00:00", kind: "fired", detail: "Trim the lamp." }]);
+  });
+
+  test("a thread sealed after it was taken in is forgotten, and the list of sealed threads is replaced whole", async () => {
+    const w = await archive();
+    w.put("gift", 0, [message("u1", "a secret", 0)]);
+    await w.refresh();
+    expect(record(w, "gift")).toEqual([["message", 0, "u1", "a secret"]]);
+    await sealThread(w.data, "frank", { id: "gift", label: "For you", unsealAt: Date.parse("2099-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
+    await sealThread(w.data, "frank", { id: "ring", label: "A ring", unsealAt: Date.parse("2099-12-25T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
+    await w.refresh();
+    expect(w.rows("SELECT count(*) AS n FROM entries WHERE thread = 'gift'")).toEqual([{ n: 0 }]);
+    expect(w.rows("SELECT thread FROM conversations")).toEqual([]);
+    expect(w.rows("SELECT thread FROM sources WHERE thread = 'gift'")).toEqual([]);
+    expect(w.rows("SELECT id FROM sealed ORDER BY id")).toEqual([{ id: "gift" }, { id: "ring" }]);
+  });
+
+  test("takes in a thread that has only an archive, under its own name, and again when its archive changes", async () => {
+    const w = await archive();
+    w.put("old", 0, [message("u1", "old words", 0)]);
+    await w.refresh();
+    expect(record(w, "old")).toEqual([["message", 0, "u1", "old words"]]);
+    w.put("old", 0, [message("u1", "older words", 0)]);
+    await w.refresh();
+    expect(record(w, "old")).toEqual([["message", 0, "u1", "older words"]]);
+  });
+
+  test("a message's thinking and calls come before what it said, and one with no time of its own is put first", async () => {
+    const w = await archive();
+    w.live("main", [
+      message("u1", "undated", "not a time"),
+      thought("a1", 1, "hmm", [{ id: "t1", name: "bash", input: { command: "true" } }], "Done."),
+    ]);
+    await w.refresh();
+    expect(record(w).map(([kind, , id]) => [kind, id])).toEqual([["message", "u1"], ["thinking", "a1"], ["tool_call", "a1"], ["message", "a1"]]);
+    expect(w.rows("SELECT at, instant FROM entries WHERE message_id = 'u1'")).toEqual([{ at: "", instant: 0 }]);
+  });
+
+  test("keeps what went before in the conversation going on now, past messages that show nothing, and answers its calls later", async () => {
+    const w = await archive();
+    await createThread(w.data, "frank", "ring", "2026-11-01T00:00:00Z");
+    w.live("ring", [message("u9", "a ring", 0)]);
+    const first = [
+      message("u1", "one", 0),
+      results("u2", 1, [{ id: "t_stray", content: "nobody asked" }]),
+      thought("a1", 2, "I should look.", [{ id: "t1", name: "bash", input: { command: "cat lamp" } }]),
+      message("u3", "two", 3),
+    ];
+    w.live("main", first);
+    await w.refresh();
+    const ids = () => w.rows<{ id: number; message_id: string }>("SELECT id, message_id FROM entries WHERE thread = 'main' AND message_id IN ('u1', 'a1', 'u3') ORDER BY id");
+    const before = ids();
+    w.live("main", [...first, results("u4", 4, [{ id: "t1", content: "lit" }]), message("u5", "three", 5)]);
+    await w.refresh();
+    expect(ids()).toEqual(before);
+    expect(w.rows("SELECT tool, result FROM tool_calls")).toEqual([{ tool: "bash", result: "lit" }]);
+    expect(record(w).map(([, , id]) => id)).toEqual(["u1", "a1", "a1", "u3", "u5"]);
+  });
+
+  test("a thread with nothing left in it is no longer counted as taken in", async () => {
+    const w = await archive();
+    await createThread(w.data, "frank", "ring", "2026-11-01T00:00:00Z");
+    w.live("main", [message("u1", "one", 0)]);
+    w.live("ring", [message("u2", "a ring", 1)]);
+    await w.refresh();
+    expect(w.rows("SELECT thread FROM sources ORDER BY thread")).toEqual([{ thread: "main" }, { thread: "ring" }]);
+    w.live("ring", []);
+    await w.refresh();
+    expect(w.rows("SELECT thread FROM sources ORDER BY thread")).toEqual([{ thread: "main" }]);
+    expect(record(w, "ring")).toEqual([]);
+  });
+
+  test("a thread that can't be read fails the refresh, after the other threads are taken in", async () => {
+    const w = await archive();
+    await createThread(w.data, "frank", "ring", "2026-11-01T00:00:00Z");
+    w.put("main", 0, [message("u1", "one", 0)]);
+    w.live("ring", [message("u2", "a ring", 1)]);
+    const store = new Database(w.ref.dbPath, { readwrite: true });
+    store.run("UPDATE history_blobs SET data = x'00', compressed = 1");
+    store.close();
+    expect(await outcomeOf(w.refresh())).toThrow();
+    expect(record(w, "ring")).toEqual([["message", null, "u2", "a ring"]]);
+    expect(w.rows("SELECT count(*) AS n FROM entries WHERE thread = 'main'")).toEqual([{ n: 0 }]);
   });
 });
 
@@ -454,6 +575,55 @@ describe("keeping each character's chat log index up to date", () => {
     service.noteMutation("frank");
     await service.shutdown();
     await service.runOnce();
+    expect(messagesIn(w.indexPath)).toBe(1);
+  });
+
+  test("a command waits up to two seconds for its character's chat logs, then goes on, leaving no timer behind", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    jest.useFakeTimers();
+    const service = new HistoryIndexService();
+    service.register(registration(w));
+    await service.bringUpToDate("frank");
+    expect(messagesIn(w.indexPath)).toBe(1);
+    expect(jest.getTimerCount()).toBe(0);
+    let release = (): void => {};
+    const held = withHistoryIndexLock(w.indexPath, () => new Promise<void>((resolve) => { release = resolve; }));
+    service.noteMutation("frank");
+    let done = false;
+    const waiting = service.bringUpToDate("frank").then(() => { done = true; });
+    jest.advanceTimersByTime(1_999);
+    await Promise.resolve();
+    expect(done).toBe(false);
+    jest.advanceTimersByTime(1);
+    await waiting;
+    release();
+    await held;
+  });
+
+  test("waiting for the chat logs doesn't keep the process alive, and there is none for a character not registered or once shut down", async () => {
+    const w = await archive();
+    w.put("main", 0, [message("u1", "the lighthouse", 0)]);
+    const service = new HistoryIndexService();
+    service.register(registration(w));
+    const timeouts = spyOn(globalThis, "setTimeout");
+    let release = (): void => {};
+    const held = withHistoryIndexLock(w.indexPath, () => new Promise<void>((resolve) => { release = resolve; }));
+    try {
+      const waiting = service.bringUpToDate("frank");
+      const waits = timeouts.mock.calls.flatMap((call, index) => call[1] === 2_000 ? [timeouts.mock.results[index]?.value as Timer] : []);
+      expect(waits.map((timer) => timer.hasRef())).toEqual([false]);
+      release();
+      await Promise.all([waiting, held]);
+    } finally {
+      release();
+      timeouts.mockRestore();
+    }
+    await service.bringUpToDate("ada");
+    w.put("main", 1, [message("u2", "the harbour", 2)]);
+    service.noteMutation("frank");
+    await service.shutdown();
+    await service.bringUpToDate("frank");
     expect(messagesIn(w.indexPath)).toBe(1);
   });
 

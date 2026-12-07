@@ -83,11 +83,11 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
         ...(rest.push === undefined ? {} : { push: async (message) => await rest.push?.(character, message) ?? { kind: "not_set_up" } }),
         generate: calls.generate,
         dispatch: async (name, input, toolUseId, tools, conversation) => {
-          toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread, fresh: true });
+          toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread });
           return await runLoopTool(await loopToolContext(toolCtx, conversation), config, calls.imageLimits(), { id: toolUseId ?? `wk_${crypto.randomUUID()}`, name, input }, tools);
         },
         native: (tools, conversation) => lazyNative(async () => {
-          toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread, fresh: true });
+          toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread });
           return nativeTools(loopExecution(await loopToolContext(toolCtx, conversation), config, calls.imageLimits(), tools));
         }),
         ...this.#transcripts("wake", character),

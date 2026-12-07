@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isCompiledDaemon } from "../llm/providers/claude_code.ts";
@@ -16,7 +16,7 @@ export interface SelfAnswer {
 export type SelfRun = (command: SelfCommand, input: Record<string, unknown>) => Promise<SelfAnswer>;
 
 export interface SelfCall {
-  command: string;
+  command: SelfCommand;
   input: Record<string, unknown>;
 }
 
@@ -45,7 +45,7 @@ function serveOnLoopback(handler: (request: Request) => Promise<Response>): { ur
 function parsedCall(raw: unknown): SelfCall | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const { command, input } = raw as Record<string, unknown>;
-  if (typeof command !== "string") return undefined;
+  if (!isSelfCommand(command)) return undefined;
   if (input !== undefined && (typeof input !== "object" || input === null || Array.isArray(input))) return undefined;
   return { command, input: (input ?? {}) as Record<string, unknown> };
 }
@@ -86,7 +86,7 @@ export class SelfDesk {
     if (run === undefined) return new Response(null, { status: 404 });
     if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
     const call = parsedCall(await request.json().catch(() => undefined));
-    if (call === undefined || !isSelfCommand(call.command)) return new Response(null, { status: 400 });
+    if (call === undefined) return new Response(null, { status: 400 });
     return Response.json(await run(call.command, call.input));
   }
 }
@@ -118,19 +118,14 @@ const OPEN_TO_ALL = 0o755;
 export function selfLauncherDir(cacheDir: string, script: string = selfLauncher()): string {
   const folder = join(cacheDir, LAUNCHER_FOLDER);
   const path = join(folder, "shore");
-  let current: string | undefined;
-  try {
-    current = readFileSync(path, "utf8");
-  } catch {
-    current = undefined;
-  }
+  const current = existsSync(path) ? readFileSync(path, "utf8") : undefined;
   if (current !== script) {
     mkdirSync(folder, { recursive: true });
     const temp = `${path}.${String(process.pid)}.tmp`;
     writeFileSync(temp, script, { mode: OPEN_TO_ALL });
     renameSync(temp, path);
   }
-  if ((statSync(folder).mode & 0o777) !== OPEN_TO_ALL) chmodSync(folder, OPEN_TO_ALL);
-  if ((statSync(path).mode & 0o777) !== OPEN_TO_ALL) chmodSync(path, OPEN_TO_ALL);
+  chmodSync(folder, OPEN_TO_ALL);
+  chmodSync(path, OPEN_TO_ALL);
   return folder;
 }

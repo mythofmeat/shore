@@ -410,8 +410,8 @@ export interface ToolPhase {
 
 const PASSED_TO_COMMANDS = /^(LANG|LANGUAGE|LC_\w+|USER|LOGNAME)$/;
 
-function passedThrough(): Record<string, string> {
-  return Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => PASSED_TO_COMMANDS.test(entry[0]) && entry[1] !== undefined));
+function passedThrough(): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => PASSED_TO_COMMANDS.test(name)));
 }
 
 export function lazyNative(make: () => Promise<NativeTools>): NativeTools {
@@ -481,7 +481,6 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
     const write = async () => await withPromptChanges(ctx.texts, workspace, async () => {
       started.resolve(undefined);
       await ran.promise;
-      return {};
     }, ctx.deferEdit);
     const tracked = ctx.trackWorkspaceWrite === undefined ? write : async () => await ctx.trackWorkspaceWrite?.("bash", toolUse.input, write);
     const work = ctx.recordWorkspaceWrite === undefined ? tracked() : ctx.recordWorkspaceWrite(tracked);

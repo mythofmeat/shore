@@ -108,6 +108,31 @@ test("a wake's rounds are kept once each, with the model that answered, its tool
   expect(seen.notes).toEqual(["Tool: read → Ada", "Tool: list_triggers → two triggers"]);
 });
 
+test("a wake's runs of the harness's own tools are kept with its round and logged, refusals too", async () => {
+  const long = "x".repeat(100);
+  const { deps, seen } = loop(async (call, phase) => {
+    const native = phase.native;
+    if (native === undefined) throw new Error("the wake offered no harness tools");
+    const reply = answer([READ, LIST]);
+    await phase.onTurn?.(reply);
+    const start = await native.begin({ id: "t1", name: "read", input: { file_path: "SOUL.md" } });
+    if ("refused" in start) throw new Error(start.refused);
+    await start.finish({ output: long, isError: false });
+    await native.begin({ id: "t2", name: "bash", input: { command: "rm -rf /" } });
+    await phase.recordTurn("assistant", [READ, LIST]);
+    await phase.afterTurn?.(reply);
+    return await lastRound(phase, call, "Done.");
+  }, {
+    native: () => ({
+      shell: () => Promise.resolve({ env: {}, close: () => {} }),
+      begin: (use) => Promise.resolve(use.name === "bash" ? { refused: "not that" } : { finish: () => Promise.resolve(undefined) }),
+    }),
+  });
+  await runBackgroundLoop(asked(), deps);
+  expect(seen.transcripts).toEqual([["wake", 0, ["read", "bash"]], ["wake_tool_loop", 1, []]]);
+  expect(seen.notes).toEqual([`Tool: read → ${"x".repeat(80)}…`, "Tool: bash → not that"]);
+});
+
 test("a wake that answers at once is kept once, and a round kept before its model is known carries none", async () => {
   const single = loop(async (call, phase) => await lastRound(phase, call, "Nothing to do."));
   expect((await runBackgroundLoop(asked(), single.deps)).rounds).toBe(1);

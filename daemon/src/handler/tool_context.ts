@@ -32,7 +32,6 @@ export interface ToolConversation {
 }
 
 export interface ToolContextDeps extends Partial<ToolConversation> {
-  fresh?: boolean;
   dryRun?: boolean;
   signal?: AbortSignal;
   mcpRegistry?: Pick<McpRegistry, "call">;
@@ -71,7 +70,6 @@ export async function buildToolContext(
   const ctx: ToolContext = {
     texts,
     thread: deps.thread ?? MAIN_THREAD,
-    ...(deps.fresh === undefined ? {} : { fresh: deps.fresh }),
     ...(deps.dryRun === undefined ? {} : { dryRun: deps.dryRun }),
     ...(deps.signal === undefined ? {} : { signal: deps.signal }),
     images: config.app.images,

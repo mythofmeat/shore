@@ -26,6 +26,7 @@ interface FakeToolCall {
   input?: Record<string, unknown>;
   invokedWith?: Record<string, unknown>;
   id?: string;
+  invokedAs?: string;
 }
 
 interface FakeRound {
@@ -416,7 +417,7 @@ async function callTools(
     const id = call.id ?? `toolu_${String(index)}_${String(n)}`;
     const input = call.input ?? {};
     const native = nativeName(call.name, options);
-    if (native !== undefined) return await callNative(native, id, call.invokedWith ?? input, options, outcomes);
+    if (native !== undefined) return await callNative(native, call.invokedAs ?? id, call.invokedWith ?? input, options, outcomes);
     if (client === undefined) throw new Error(`the fake agent has no shore server for ${call.name}`);
     const verdict = await options.canUseTool?.(wireName(call.name), input, {
       signal: new AbortController().signal,

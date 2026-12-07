@@ -26,7 +26,6 @@ import { selfDesk, selfLauncherDir, type OpenSelfTurn } from "./self_desk.ts";
 export interface ToolContext {
   texts: Texts;
   thread?: string;
-  fresh?: boolean;
   dryRun?: boolean;
   maxResultChars?: number;
   maxInlineImageBytes?: number;

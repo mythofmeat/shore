@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { loadConfig } from "../src/config/loader.ts";
@@ -13,7 +13,9 @@ import type { EditThreadRequest } from "../src/tools/edit_thread.ts";
 import { argumentRejection } from "../src/tools/execute.ts";
 import { renderToolDefs } from "../src/tools/registry.ts";
 import { runSelfCommand, selfRunner } from "../src/tools/self_commands.ts";
-import { SELF_TURN_VAR, SelfDesk, type SelfServe } from "../src/tools/self_desk.ts";
+import { closeSelfDesk, SELF_TURN_VAR, selfDesk, SelfDesk, selfLauncherDir, type SelfServe } from "../src/tools/self_desk.ts";
+import { outcomeOf } from "./support/outcome.ts";
+import { until } from "./support/until.ts";
 import type { StartThreadRequest } from "../src/tools/start_thread.ts";
 import { schemasFrom, type ToolSchemas } from "../src/tools/validate.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -95,6 +97,10 @@ test("a sealed thread is refused anything that would say what it is for, in the 
     output: "invalid args: a sealed thread takes only --label, not --file or --opening: this command stays where eve can read it, so say what the thread is for inside it, in your first wake there",
     failed: true,
   });
+  expect(await failure({ action: "start", name: "gift", label: "G", sealed_until: "2099-12-24 08:00", purpose: "A gift." })).toEqual({
+    output: "invalid args: a sealed thread takes only --label, not --purpose: this command stays where eve can read it, so say what the thread is for inside it, in your first wake there",
+    failed: true,
+  });
   expect(await failure({ action: "start", name: "gift", label: "G", sealed_until: "soon" })).toEqual({
     output: 'invalid args: --sealed-until must be a local date and 24-hour time, like "2026-12-24 08:00"',
     failed: true,
@@ -138,10 +144,11 @@ test("shore self guide prints a topic, says which topics there are for one it do
   expect((await runSelfCommand("triggers", {}, ctx)).failed).toBe(true);
 });
 
-function deskOnly(): { desk: SelfDesk; served: { handler?: (request: Request) => Promise<Response>; closed: number } } {
-  const served: { handler?: (request: Request) => Promise<Response>; closed: number } = { closed: 0 };
+function deskOnly(): { desk: SelfDesk; served: { handler?: (request: Request) => Promise<Response>; closed: number; started: number } } {
+  const served: { handler?: (request: Request) => Promise<Response>; closed: number; started: number } = { closed: 0, started: 0 };
   const serve: SelfServe = (handler) => {
     served.handler = handler;
+    served.started += 1;
     return { url: "http://desk", close: () => { served.closed += 1; } };
   };
   return { desk: new SelfDesk(serve), served };
@@ -165,6 +172,8 @@ test("the desk answers a command only for a turn still open, under that turn's o
   expect(await post(url(one), { command: "rm", input: {} })).toEqual([400, null]);
   expect(await post(url(one), "not json")).toEqual([400, null]);
   expect(await post(url(one), { command: "send", input: [] })).toEqual([400, null]);
+  expect(await post(url(one), { command: "send", input: "hi" })).toEqual([400, null]);
+  expect(await post(url(one), { command: 7 })).toEqual([400, null]);
   expect((await served.handler?.(new Request(url(one))))?.status).toBe(405);
   one.close();
   expect(await post(url(one), { command: "send", input: { text: "late" } })).toEqual([404, null]);
@@ -173,6 +182,80 @@ test("the desk answers a command only for a turn still open, under that turn's o
   expect(desk.openTurns).toBe(1);
   desk.close();
   expect([desk.openTurns, served.closed]).toEqual([0, 1]);
+  desk.open(async () => ({ output: "", failed: false }));
+  expect(served.started).toBe(2);
+});
+
+const answered = { output: "done", failed: false };
+
+async function sent(url: string): Promise<unknown> {
+  const response = await fetch(url, { method: "POST", body: JSON.stringify({ command: "send", input: { text: "hi" } }) });
+  return await response.json();
+}
+
+test("the desk listens on loopback until it is closed, and closing it cuts off a command still being answered", async () => {
+  const desk = new SelfDesk();
+  const gate = Promise.withResolvers<undefined>();
+  let waiting = false;
+  const open = desk.open(async () => ({ output: "done", failed: false }));
+  const slow = desk.open(async () => {
+    waiting = true;
+    await gate.promise;
+    return answered;
+  });
+  const url = open.env[SELF_TURN_VAR] ?? "";
+  expect(url).toStartWith("http://127.0.0.1:");
+  expect(await sent(url)).toEqual(answered);
+  const late = outcomeOf(sent(slow.env[SELF_TURN_VAR] ?? ""));
+  await until(() => waiting, "the slow command to start");
+  desk.close();
+  expect(await late).toThrow();
+  gate.resolve(undefined);
+  expect(await outcomeOf(sent(url))).toThrow();
+});
+
+test("the shared desk is a new one once closed, and the old one no longer listens", async () => {
+  const first = selfDesk();
+  const url = first.open(async () => answered).env[SELF_TURN_VAR] ?? "";
+  expect(await sent(url)).toEqual(answered);
+  closeSelfDesk();
+  expect(await outcomeOf(sent(url))).toThrow();
+  const second = selfDesk();
+  expect(second).not.toBe(first);
+  closeSelfDesk();
+});
+
+test("an open desk doesn't keep the daemon from exiting", async () => {
+  const script = [
+    `import { selfDesk } from ${JSON.stringify(join(import.meta.dir, "..", "src", "tools", "self_desk.ts"))};`,
+    `selfDesk().open(async () => ({ output: "", failed: false }));`,
+    `console.log("open");`,
+  ].join("\n");
+  const daemon = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+  const timer = setTimeout(() => { daemon.kill(); }, 4_000);
+  try {
+    expect(await daemon.exited).toBe(0);
+    expect(await new Response(daemon.stdout).text()).toBe("open\n");
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+test("the shore launcher is written once where it is missing or out of date, readable and runnable by every user", () => {
+  const cache = join(mkdtempSync(testTmp("shore-launcher-")), "not", "made");
+  const folder = selfLauncherDir(cache, "#!/bin/sh\necho one\n");
+  const launcher = join(folder, "shore");
+  expect(folder).toBe(join(cache, "bin"));
+  expect(Bun.spawnSync([launcher]).stdout.toString()).toBe("one\n");
+  expect([statSync(folder).mode & 0o777, statSync(launcher).mode & 0o777]).toEqual([0o755, 0o755]);
+  const written = statSync(launcher).ino;
+  chmodSync(launcher, 0o700);
+  chmodSync(folder, 0o700);
+  selfLauncherDir(cache, "#!/bin/sh\necho one\n");
+  expect(statSync(launcher).ino).toBe(written);
+  expect([statSync(folder).mode & 0o777, statSync(launcher).mode & 0o777]).toEqual([0o755, 0o755]);
+  selfLauncherDir(cache, "#!/bin/sh\necho two\n");
+  expect(Bun.spawnSync([launcher]).stdout.toString()).toBe("two\n");
 });
 
 test("a call under an old tool's name isn't run, and is told what in the shell does its work when the character has bash", () => {

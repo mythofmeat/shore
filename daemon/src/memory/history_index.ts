@@ -185,7 +185,6 @@ function indexed(message: Message, texts: Texts): { text: string; pictures: stri
 }
 
 function withPictureFiles(text: string, pictures: readonly string[], texts: Texts): string {
-  if (pictures.length === 0) return text;
   const lines = text.split("\n");
   for (const [line, path] of pictures.entries()) {
     const label = path !== "" && existsSync(path) ? texts.render("picture", { path }) : undefined;
@@ -270,11 +269,10 @@ class ThreadWriter {
     }
     for (const block of resultsOf(message)) {
       const id = this.calls.get(block.tool_use_id);
-      if (id === undefined) continue;
-      this.#db.query("UPDATE entries SET result = ?1, failed = ?2 WHERE id = ?3")
-        .run(deriveContentFromBlocks([block], true), block.is_error === true ? 1 : 0, id);
+      if (id !== undefined) {
+        this.#db.query("UPDATE entries SET result = ?1, failed = ?2 WHERE id = ?3").run(deriveContentFromBlocks([block], true), block.is_error === true ? 1 : 0, id);
+      }
     }
-    if (rows.length === 0) return;
     if (this.#db.query("SELECT 1 FROM entries WHERE thread = ?1 AND key = ?2 AND conversation IS NOT NULL").get(this.#thread, key) !== null) return;
     const speaker = isAutonomousNote(message) ? null : speakerOf(message.role);
     for (const [index, each] of rows.entries()) {
@@ -441,7 +439,6 @@ function addWakeEvents(db: Database, ref: CharacterHistoryRef, zone: string): bo
 }
 
 function builtVersion(path: string): string | undefined {
-  if (!existsSync(path)) return undefined;
   try {
     const db = new Database(path, { readonly: true });
     try {

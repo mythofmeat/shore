@@ -174,3 +174,17 @@ test("under claude_agent, the system prompt ends with what the shell offers when
   expect(sent.system?.map((block) => block.label)).not.toContain("shell");
   expect(sent.tools?.find((tool) => tool.name === "bash")).not.toHaveProperty("shell");
 });
+
+test("under claude_agent, bash with no output limit carries none, and the smallest one is kept", async () => {
+  const limitOf = async (chars: number): Promise<unknown> => {
+    const agent = await world(undefined, (app, model) => {
+      model["sdk"] = "claude_agent";
+      model["providerKey"] = "claude-code";
+      app.tools.enabled = ["bash"];
+      app.tools.max_result_chars = chars;
+    });
+    return (await agent.request([said("hello")])).tools?.find((tool) => tool.name === "bash")?.shell;
+  };
+  expect(await limitOf(0)).toStrictEqual({ timeout_ms: 300_000 });
+  expect(await limitOf(1)).toStrictEqual({ timeout_ms: 300_000, output_chars: 1 });
+});

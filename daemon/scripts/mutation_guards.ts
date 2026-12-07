@@ -258,4 +258,12 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/storage/documents.ts:writeDocument: 「fsyncSync(fd); → {}」",
   "src/cli/sign_ins.ts:saveSignIn: …ignIns), { mode: 0o600, flush: 「true → false」 });",
   "src/llm/providers/agy_mcp.ts:AgyToolDesk.leave: 「slots.splice(at, 1); → {}」",
+  "src/memory/history_index.ts:builtVersion: 「db.close(); → {}」",
+  "src/memory/history_index.ts:builtVersion: …new Database(path, { readonly: 「true → false」 });",
+  "src/memory/history_index.ts:indexedMessages: …new Database(path, { readonly: 「true → false」 });",
+  "src/memory/history_index.ts:forgetThread: 「return true; → {}」",
+  "src/memory/history_index.ts:forgetThread: return 「true → false」;",
+  "src/memory/history_index.ts:takeInArchive: 「await letOthersRun(); → {}」",
+  "src/memory/history_index.ts:takeInLive: 「await letOthersRun(); → {}」",
+  "src/memory/history_index.ts:takeInArchive: … === now[String(segment.idx)]) 「continue; → {}」",
 ];
