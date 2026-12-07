@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as configCommands from "../src/commands/config.ts";
 import { config, type ConfigContext } from "../src/commands/config.ts";
 import {
-  addCredential, addProvider, listProviderStatuses, orderCredentials, providerDetail, providerPresets, providerUsers, removeCredential, removeProvider,
+  addCredential, addProvider, listProviderStatuses, orderCredentials, providerDetail, providerPresets, providerUsers, refreshedProviderDetail, removeCredential, removeProvider,
   selectCredential, setCredentialLimit, startSignIn, testCredential, updateCredential, updateProvider, type ProviderAdminContext,
 } from "../src/commands/provider_admin.ts";
 import { loadConfig } from "../src/config/loader.ts";
@@ -13,7 +13,9 @@ import { characterPreferencesPath, emptyPreferences, globalPreferencesPath, save
 import { closeLedgers } from "../src/ledger/record.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { toCredentialsEntry } from "../src/config/providers.ts";
+import { agyAccount, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
 import { readCandidateEnv, resolveKeyCandidates } from "../src/llm/credentials.ts";
+import { AGY_SIGNED_OUT, type AgyAccount } from "../src/llm/providers/agy_usage.ts";
 import { SDK_VARIANTS } from "../src/llm/types.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { configureSecretStore, secretStoreFor } from "../src/llm/secret_store.ts";
@@ -26,6 +28,7 @@ import { testTmp } from "./support/tmp.ts";
 
 afterAll(() => {
   restoreTestEnv();
+  configureAgyAccount();
   configureSecretStore(undefined);
   configureCredentialStanding(undefined);
 });
@@ -631,10 +634,71 @@ describe("adding and changing providers", () => {
     const added = addProvider(w.ctx, { name: "agy" });
     expect(added.message).toBe("Added provider agy; it uses agy's own sign-in, so run `agy` once as the user the daemon runs as and sign in there");
     expect([added.provider.sdk, added.provider.no_auth, added.provider.credential_kind, added.provider.subscription, added.provider.base_url]).toEqual(["agy", true, "none", true, null]);
-    expect(added.provider.credentials.map((credential) => [credential.name, credential.kind, credential.in_use])).toEqual([["none", "none", true]]);
+    expect(added.provider.credentials.map((credential) => [credential.name, credential.kind, credential.in_use])).toEqual([["google", "none", true]]);
     expect(addProvider(w.ctx, { name: "google", sdk: "agy" }).message).toBe("Added provider google; it uses agy's own sign-in, so run `agy` once as the user the daemon runs as and sign in there");
     expect(await readFile(w.configPath, "utf8")).toBe(["[providers.agy]", "discover = true", "", "[providers.google]", 'sdk = "agy"', "discover = true", ""].join("\n"));
     expect(toCredentialsEntry(w.session.config.providers.get("google") as never).no_auth).toBe(true);
+  });
+
+  test("a provider on agy shows agy's sign-in as its one credential: not checked until Shore has read it, then how it stands and each limit as the share used", async () => {
+    const w = await world('[providers.agy]\n[providers.local]\nsdk = "openai"\nbase_url = "http://localhost:1/v1"\nno_auth = true\n');
+    const at = Date.parse("2026-12-07T09:00:00Z");
+    let account: AgyAccount = { signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 77, resetsAt: "2026-12-14T04:39:11Z" }] };
+    configureAgyAccount(() => Promise.resolve(account));
+    const row = { name: "google", kind: "none" as const, enabled: true, hint: null, env: null, pinned: false, in_use: true, warn_on_fallback: false, limit: null, usage: null };
+    const shown = async (next: AgyAccount) => {
+      account = next;
+      await refreshAgyAccount(0, at);
+      return providerDetail(w.ctx, { provider: "agy" }).credentials;
+    };
+    expect(providerDetail(w.ctx, { provider: "agy" }).credentials).toEqual([{ ...row, standing: "not_checked", detail: null, checked_at: null, windows: [] }]);
+    expect(await shown(account)).toEqual([{
+      ...row, standing: "works", detail: null, checked_at: "2026-12-07T09:00:00+00:00",
+      windows: [{ window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-14T04:39:11Z", limit: 1, limit_set: false, at_limit: false }],
+    }]);
+    expect(await shown({ signedIn: false, detail: AGY_SIGNED_OUT, limits: [] })).toEqual([{ ...row, standing: "signed_out", detail: AGY_SIGNED_OUT, checked_at: "2026-12-07T09:00:00+00:00", windows: [] }]);
+    expect(await shown({ signedIn: undefined, detail: "`agy usage` failed: exit code 2", limits: [] })).toEqual([{ ...row, standing: "not_checked", detail: "`agy usage` failed: exit code 2", checked_at: "2026-12-07T09:00:00+00:00", windows: [] }]);
+    const spent = await shown({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "5-Hour Limit", percentLeft: 1, resetsAt: undefined }, { group: "", label: "Weekly REMAINING", percentLeft: 0, resetsAt: undefined }] });
+    expect(spent.map((credential) => [credential.standing, credential.windows])).toEqual([["over_quota", [
+      { window: "Gemini Models 5-hour limit", label: "Gemini Models 5-hour limit", percent_used: 0.99, resets_at: null, limit: 1, limit_set: false, at_limit: false },
+      { window: "weekly", label: "weekly", percent_used: 1, resets_at: null, limit: 1, limit_set: false, at_limit: false },
+    ]]]);
+    expect((await shown({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 1, resetsAt: undefined }] }))[0]?.standing).toBe("works");
+    expect(providerDetail(w.ctx, { provider: "local" }).credentials.map((credential) => [credential.name, credential.kind, credential.standing, credential.windows])).toEqual([["none", "none", "not_checked", []]]);
+  });
+
+  test("listing the providers reads agy's account behind the answer, showing one waits for it, and testing agy's sign-in always reads it again", async () => {
+    const at = Date.parse("2026-12-07T09:00:00Z");
+    const signedIn: AgyAccount = { signedIn: true, detail: "", limits: [] };
+    const answers: AgyAccount[] = [];
+    let reads = 0;
+    const reader = (): Promise<AgyAccount> => {
+      reads += 1;
+      return Promise.resolve(answers.shift() ?? signedIn);
+    };
+    const without = await world('[providers.local]\nsdk = "openai"\nbase_url = "http://localhost:1/v1"\nno_auth = true\n');
+    configureAgyAccount(reader);
+    listProviderStatuses({ ...without.ctx, now: () => at });
+    await refreshedProviderDetail({ ...without.ctx, now: () => at }, { provider: "local" });
+    expect(reads).toBe(0);
+
+    const w = await world('[providers.google]\nsdk = "agy"\n');
+    const ctx = { ...w.ctx, now: () => at };
+    expect(listProviderStatuses(ctx).providers.map((status) => status.credentials[0]?.standing)).toEqual(["not_checked"]);
+    expect(reads).toBe(1);
+    await refreshAgyAccount(60_000, at);
+    expect([reads, agyAccount()?.checkedAt]).toEqual([1, at]);
+
+    configureAgyAccount(reader);
+    expect((await refreshedProviderDetail(ctx, { provider: "google" })).credentials[0]?.standing).toBe("works");
+    expect(reads).toBe(2);
+    await refreshedProviderDetail(ctx, { provider: "google" });
+    expect(reads).toBe(2);
+
+    answers.push({ signedIn: false, detail: AGY_SIGNED_OUT, limits: [] });
+    expect(await testCredential(ctx, { provider: "google", credential: "google" })).toEqual({ provider: "google", credential: "google", ok: false, standing: "signed_out", detail: AGY_SIGNED_OUT, model_count: null });
+    expect(await testCredential(ctx, { provider: "google", credential: "anything" })).toEqual({ provider: "google", credential: "google", ok: true, standing: "works", detail: "signed in", model_count: null });
+    expect(reads).toBe(4);
   });
 
   test("a provider on agy takes no key and has no no_auth to turn on or off", async () => {

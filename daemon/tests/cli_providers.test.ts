@@ -451,6 +451,29 @@ describe("provider output", () => {
 
   const windowed = (label: string, used: number): CredentialWindow[] => [{ window: label, label, percent_used: used, resets_at: null, limit: 0.8, limit_set: false, at_limit: true }];
 
+  test("a provider with its own sign-in shows how the sign-in stands in the list, and the sign-in with its limits in the detail", () => {
+    const week = { window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: null, limit: 1, limit_set: false, at_limit: false };
+    const agy = (standing: CredentialStatus["standing"], extra: Partial<CredentialStatus> = {}): ProviderStatus =>
+      provider("google", { sdk: "agy", no_auth: true, credentials: [credential("google", "none", standing, { in_use: true, ...extra })] });
+    const listed = (status: ProviderStatus): string => shown(providerList(PLAIN, { providers: [status] }))[2] ?? "";
+    expect([listed(agy("works")), listed(agy("signed_out")), listed(agy("over_quota")), listed(agy("not_checked")), listed(provider("google", { sdk: "agy", no_auth: true }))]).toEqual([
+      "sign-in works", "sign-in signed out", "sign-in over quota", "sign-in not checked yet", "sign-in not checked yet",
+    ]);
+    const warned = (status: ProviderStatus): boolean => providerList(COLOURED, { providers: [status] }).includes(`${ESC}[38;5;11m`);
+    expect([warned(agy("works")), warned(agy("signed_out")), warned(agy("over_quota")), warned(agy("not_checked"))]).toEqual([false, true, true, false]);
+    expect(shown(providerDetail(PLAIN, agy("works", { windows: [week] }))).slice(-3)).toEqual([
+      "── sign-in",
+      "* google agy's own sign-in · works",
+      "Gemini Models weekly limit █████░░░░░░░░░░░░░░░ 23%",
+    ]);
+    expect(shown(providerDetail(PLAIN, agy("signed_out", { detail: "agy is not signed in to a Google account" }))).slice(-2)).toEqual([
+      "── sign-in",
+      "* google agy's own sign-in · signed out agy is not signed in to a Google account",
+    ]);
+    expect(shown(providerDetail(PLAIN, provider("local", { no_auth: true, credentials: [credential("none", "none", "works")] }))).slice(-2)).toEqual(["── keys", "none no key · works"]);
+    expect(listed(provider("claude", { sdk: "claude_agent", credentials: [credential("max", "login", "works")] }))).toBe("logins 1");
+  });
+
   test("provider detail shows how it picks a credential and each one with its windows and sign-in", () => {
     const status = provider("claude", {
       sdk: "claude-agent", ignore_models: ["claude-2", "claude-instant"], subscription: true, selection: "room", selection_detail: "max has the most room",

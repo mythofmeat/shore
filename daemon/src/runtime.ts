@@ -50,6 +50,7 @@ import { closeLedgers, setCallObserver } from "./ledger/record.ts";
 import { modelUsageSummary } from "./ledger/query.ts";
 import { configureClaudePlanLimits, type ClaudePlanLimitsOptions } from "./ledger/plan_limits.ts";
 import { closeSignIns } from "./llm/sign_in.ts";
+import { configureAgyAccount } from "./llm/agy_account.ts";
 import { closeAgy } from "./llm/providers/agy_connection.ts";
 import { configureSecretStore } from "./llm/secret_store.ts";
 import { configureCredentialStanding } from "./llm/credential_standing.ts";
@@ -160,6 +161,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   });
   configureSecretStore(config.dirs.data);
   configureCredentialStanding(config.dirs.cache);
+  configureAgyAccount(options.providers.agy?.agyAccount?.bind(options.providers.agy));
 
   useCharacterTexts((character) => Texts.of(registry.effectiveConfig(character)));
   noteFirstTexts(config.dirs.data);

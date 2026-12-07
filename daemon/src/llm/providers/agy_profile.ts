@@ -53,6 +53,22 @@ export async function runAgy(command: string[], env: Record<string, string | und
   await Bun.spawn(command, { env, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: withinMs }).exited;
 }
 
+export const AGY_USAGE = ["agy", "usage"];
+
+export interface AgyOutput {
+  code: number;
+  out: string;
+  err: string;
+}
+
+export type AgyRead = (command: string[], env: Record<string, string | undefined>) => Promise<AgyOutput>;
+
+export async function readAgy(command: string[], env: Record<string, string | undefined>, withinMs = AGY_RUN_WITHIN_MS): Promise<AgyOutput> {
+  const child = Bun.spawn(command, { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: withinMs });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  return { code, out, err };
+}
+
 export function agyEnvironment(daemonEnv: NodeJS.ProcessEnv = process.env): Record<string, string> {
   return { PATH: daemonEnv.PATH ?? "", HOME: daemonEnv.HOME ?? "", TZ: hostZone() };
 }

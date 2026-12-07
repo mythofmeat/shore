@@ -13,6 +13,7 @@ import { HistoryStore } from "../src/engine/history_store.ts";
 import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { ImageRef, Message } from "../src/engine/types.ts";
 import type { PlanLimitsConfig } from "../src/config/app.ts";
+import { agyAccount, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { claudeLoginSettings, claudePlanBlockFor, configureClaudePlanLimits, refreshClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { prepareCallAccounting } from "../src/ledger/record.ts";
@@ -32,6 +33,7 @@ import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import { characterTexts } from "../src/texts/texts.ts";
 import * as characterWorkspaceModule from "../src/tools/character_workspace.ts";
 import * as agyConnectionModule from "../src/llm/providers/agy_connection.ts";
+import type { AgyAccount } from "../src/llm/providers/agy_usage.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
 import { providerCacheDir } from "../src/storage/provider_cache.ts";
 import { noisePng } from "./support/test_images.ts";
@@ -486,6 +488,30 @@ describe("a runtime's Claude plan", () => {
       expect([withCheck, claudePlanBlockFor(call)?.budget_name]).toEqual(["Claude 5-hour limit", undefined]);
     } finally {
       configureClaudePlanLimits();
+    }
+  });
+});
+
+describe("a runtime's agy account", () => {
+  test("is read through the agy provider, and not at all without one", async () => {
+    const account: AgyAccount = { signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 77, resetsAt: undefined }] };
+    const asked: unknown[] = [];
+    const signedIn: SidecarProvider = {
+      ...recording([]),
+      agyAccount(this: SidecarProvider) {
+        asked.push(this === signedIn);
+        return Promise.resolve(account);
+      },
+    };
+    try {
+      await stopped(await start(await install(), { providers: { agy: signedIn } }));
+      await refreshAgyAccount(0, 5);
+      expect([asked, agyAccount()]).toStrictEqual([[true], { account, checkedAt: 5 }]);
+      await stopped(await start(await install(), { providers: { claude_agent: signedIn } }));
+      await refreshAgyAccount(0, 6);
+      expect([asked, agyAccount()]).toStrictEqual([[true], undefined]);
+    } finally {
+      configureAgyAccount();
     }
   });
 });
