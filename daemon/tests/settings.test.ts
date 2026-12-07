@@ -5,7 +5,7 @@ import type { DiscoveredModelSupport } from "../src/llm/discovery.ts";
 import { applySamplerValue, parsedSettingValue, samplerToWire, settingApplicability, settingSchema, validateSetting } from "../src/llm/settings.ts";
 import type { Sdk } from "../src/llm/types.ts";
 
-const SDKS: readonly Sdk[] = ["anthropic", "claude_agent", "openai", "openrouter", "gemini", "zai", "deepseek", "moonshot", "nanogpt"];
+const SDKS: readonly Sdk[] = ["anthropic", "claude_agent", "openai", "openrouter", "gemini", "zai", "deepseek", "moonshot", "nanogpt", "agy"];
 
 const parsed = (key: string, values: unknown[]): unknown[] => values.map((value) => parsedSettingValue(key, value));
 
@@ -76,7 +76,7 @@ test("a cache TTL is a positive duration, written back the way shore writes dura
 test("the sdk and gemini thinking mode settings take only the names shore knows", () => {
   expect(parsed("sdk", ["openai", "OpenAI", 5])).toStrictEqual([
     { value: "openai" },
-    { error: 'sdk must be one of "anthropic", "openai", "openrouter", "gemini", "zai", "deepseek", "moonshot", "claude_agent", "nanogpt"; got "OpenAI"' },
+    { error: 'sdk must be one of "anthropic", "openai", "openrouter", "gemini", "zai", "deepseek", "moonshot", "claude_agent", "nanogpt", "agy"; got "OpenAI"' },
     { error: "sdk must be a string, got 5" },
   ]);
   expect(parsed("gemini_thinking_mode", ["level", "fast"])).toStrictEqual([{ value: "level" }, { error: "gemini_thinking_mode must be auto, budget, or level" }]);
@@ -137,7 +137,7 @@ test("temperature and top_p go to every sdk but anthropic, unless the model list
 
 test("a reasoning budget goes only to anthropic, gemini and moonshot, and not to a model that says it can't think on a budget", () => {
   expect(SDKS.map((sdk) => settingApplicability(sdk, "reasoning_budget_tokens"))).toEqual([
-    "honored", "ignored", "ignored", "ignored", "honored", "ignored", "ignored", "honored", "ignored",
+    "honored", "ignored", "ignored", "ignored", "honored", "ignored", "ignored", "honored", "ignored", "ignored",
   ]);
   expect([
     settingApplicability("anthropic", "reasoning_budget_tokens", { thinking: { enabled: false } }),
@@ -161,11 +161,12 @@ test("a reasoning effort is refused only for a model with no effort levels and n
     settingApplicability("gemini", "reasoning_effort", levelless),
     settingApplicability("gemini", "reasoning_effort", { ...levelless, thinking: { adaptive: true } }),
     settingApplicability("claude_agent", "reasoning_effort", levelless),
+    settingApplicability("agy", "reasoning_effort", levelless),
     settingApplicability("openai", "reasoning_effort", levelless),
-  ]).toEqual(["honored", "rejected", "honored", "rejected", "honored"]);
+  ]).toEqual(["honored", "rejected", "honored", "rejected", "rejected", "honored"]);
 });
 
-test("each sdk suggests its own reasoning efforts, with off wherever it can turn reasoning off, and only gemini and claude_agent refuse others", () => {
+test("each sdk suggests its own reasoning efforts, with off wherever it can turn reasoning off, and only gemini, claude_agent and agy refuse others", () => {
   expect(Object.fromEntries(SDKS.map((sdk) => [sdk, offered(sdk)]))).toEqual({
     anthropic: ["adaptive low medium high xhigh max off", true],
     claude_agent: ["low medium high xhigh max", false],
@@ -176,6 +177,7 @@ test("each sdk suggests its own reasoning efforts, with off wherever it can turn
     deepseek: ["low high max off", true],
     moonshot: ["low high max off", true],
     nanogpt: ["none minimal low medium high xhigh max off", true],
+    agy: ["low medium high xhigh", false],
   });
 });
 
@@ -237,7 +239,7 @@ test("the settings offered for a model each say what kind of value they take, wh
     { key: "cache_ttl", kind: "duration", applicability: "ignored", suggestions: ["5m", "1h"], allow_custom: true },
     { key: "cache_keepalive", kind: "duration_or_off", applicability: "always", suggestions: ["off", "4m", "55m"], allow_custom: true },
     { key: "cache_keepalive_pings", kind: "u32", applicability: "always", suggestions: ["1", "2", "3"], allow_custom: true },
-    { key: "sdk", kind: "string", applicability: "always", suggestions: ["anthropic", "openai", "openrouter", "gemini", "zai", "deepseek", "moonshot", "claude_agent", "nanogpt"], allow_custom: false },
+    { key: "sdk", kind: "string", applicability: "always", suggestions: ["anthropic", "openai", "openrouter", "gemini", "zai", "deepseek", "moonshot", "claude_agent", "nanogpt", "agy"], allow_custom: false },
     { key: "reasoning_replay", kind: "string", applicability: "always", suggestions: ["all", "none"], allow_custom: false },
     { key: "max_tool_rounds", kind: "u32", applicability: "always", suggestions: ["8", "16", "32", "64"], allow_custom: true },
     { key: "openrouter_routing", kind: "json_object", applicability: "ignored", suggestions: [], allow_custom: true },

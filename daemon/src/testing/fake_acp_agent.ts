@@ -1,5 +1,8 @@
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { linesOf } from "../llm/acp/process.ts";
-import type { AcpCommand, AcpExit, AcpStart, AcpUsage, AcpWire, PermissionOutcome } from "../llm/acp/types.ts";
+import type { AcpCommand, AcpExit, AcpStart, AcpUsage, AcpWire, PermissionOption, PermissionOutcome } from "../llm/acp/types.ts";
 
 export interface FakeAcpTool {
   id?: string;
@@ -8,6 +11,7 @@ export interface FakeAcpTool {
   kind?: string;
   title?: string;
   ask?: boolean;
+  options?: PermissionOption[];
   output: unknown;
 }
 
@@ -24,6 +28,7 @@ export interface FakeAcpTurn {
   steps?: FakeAcpStep[];
   stopReason?: string;
   usage?: AcpUsage;
+  noUsage?: boolean;
   error?: { code: number; message: string; data?: unknown };
   after?: FakeAcpStep[];
   ignoreCancel?: boolean;
@@ -32,6 +37,9 @@ export interface FakeAcpTurn {
 export interface FakeAcpScript {
   version?: string;
   signedOut?: boolean;
+  sessionError?: { code: number; message: string };
+  refuseAgent?: number;
+  noLog?: boolean;
   turns?: FakeAcpTurn[];
   stored?: Record<string, { user: string; agent: string }[]>;
 }
@@ -50,11 +58,23 @@ export interface FakeAcpWhere {
   env: Record<string, string | undefined>;
 }
 
+export interface FakeAcpSession {
+  sessionId: string;
+  cwd: string;
+  agent: string | undefined;
+}
+
 export interface FakeAcp {
   start: AcpStart;
   started: AcpCommand[];
   received: FakeAcpMessage[];
+  sessions: FakeAcpSession[];
   kills: number;
+}
+
+function flag(command: readonly string[], name: string): string | undefined {
+  const at = command.indexOf(name);
+  return at === -1 ? undefined : command[at + 1];
 }
 
 const MODELS = {
@@ -94,6 +114,8 @@ export class FakeAcpAgent {
   readonly #exit: (exit: AcpExit) => void;
   readonly #record: (message: FakeAcpMessage) => void;
   readonly #where: FakeAcpWhere | undefined;
+  readonly #command: readonly string[];
+  readonly sessions: FakeAcpSession[];
   readonly #running = new Map<string, Running>();
   readonly #asked = new Map<string, (outcome: PermissionOutcome) => void>();
   #sessions = 0;
@@ -101,12 +123,15 @@ export class FakeAcpAgent {
   #calls = 0;
   #dead = false;
 
-  constructor(script: FakeAcpScript, emit: (line: string) => void, exit: (exit: AcpExit) => void, record: (message: FakeAcpMessage) => void, where?: FakeAcpWhere) {
+  constructor(script: FakeAcpScript, emit: (line: string) => void, exit: (exit: AcpExit) => void, record: (message: FakeAcpMessage) => void, command: readonly string[] = [], where?: FakeAcpWhere, sessions: FakeAcpSession[] = []) {
     this.#where = where;
+    this.sessions = sessions;
+    this.#command = command;
     this.#script = script;
     this.#emit = emit;
     this.#exit = exit;
     this.#record = record;
+    this.#log("I1207 fake agy started");
   }
 
   receive(line: string): void {
@@ -124,6 +149,22 @@ export class FakeAcpAgent {
       return;
     }
     void this.#handle(message.id, message.method, message.params ?? {});
+  }
+
+  #log(line: string): void {
+    const path = flag(this.#command, "--log-file");
+    if (path !== undefined && this.#script.noLog !== true) appendFileSync(path, `${line}\n`);
+  }
+
+  #agentFile(): string | undefined {
+    const profile = flag(this.#command, "--gemini-dir");
+    const agent = flag(this.#command, "--agent");
+    if (profile === undefined || agent === undefined) return undefined;
+    try {
+      return readFileSync(join(profile, "config", "agents", `${agent}.md`), "utf8");
+    } catch {
+      return undefined;
+    }
   }
 
   stop(): void {
@@ -170,12 +211,19 @@ export class FakeAcpAgent {
         });
         return;
       case "session/new": {
-        if (this.#script.signedOut === true) {
-          fail(-32000, "Authentication required");
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
+        const refused = this.#script.signedOut === true ? { code: -32000, message: "Authentication required" } : this.#script.sessionError;
+        if (refused !== undefined) {
+          fail(refused.code, refused.message);
           return;
         }
         this.#sessions += 1;
         const created = `fake-session-${String(this.#sessions)}`;
+        this.sessions.push({ sessionId: created, cwd: String(params["cwd"]), agent: this.#agentFile() });
+        if (this.#sessions <= (this.#script.refuseAgent ?? 0)) this.#log(`W1207 17:46:39.387634      69 session_handlers.go:88] Agent "${String(flag(this.#command, "--agent"))}" not found, falling back to default`);
+        this.#log("I1207 17:46:39.387672      69 server.go:1211] Creating new cascade trajectory (agentScript=true)");
         this.#update(created, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "plan", description: "Plan carefully before executing a task." }] });
         reply({ sessionId: created, models: MODELS, configOptions: configOptions("high") });
         return;
@@ -227,7 +275,7 @@ export class FakeAcpAgent {
         id,
         result: {
           stopReason: running.cancelled ? "cancelled" : turn.stopReason ?? "end_turn",
-          usage: turn.usage ?? { inputTokens: 1355, outputTokens: 54, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 52, totalTokens: 1409 },
+          ...(turn.noUsage === true ? {} : { usage: turn.usage ?? { inputTokens: 1355, outputTokens: 54, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 52, totalTokens: 1409 } }),
         },
       });
     }
@@ -271,7 +319,7 @@ export class FakeAcpAgent {
         this.#send({
           id: requestId,
           method: "session/request_permission",
-          params: { sessionId, toolCall: { sessionUpdate: "tool_call", ...call, status: "pending" }, options: PERMISSION_OPTIONS },
+          params: { sessionId, toolCall: { sessionUpdate: "tool_call", ...call, status: "pending" }, options: tool.options ?? PERMISSION_OPTIONS },
         });
       });
       allowed = outcome.outcome === "selected" && outcome.optionId === "allow";
@@ -326,6 +374,7 @@ export function fakeAcp(script: FakeAcpScript = {}): FakeAcp {
   const fake: FakeAcp = {
     started: [],
     received: [],
+    sessions: [],
     kills: 0,
     start: (command) => {
       fake.started.push(command);
@@ -342,7 +391,7 @@ export function fakeAcp(script: FakeAcpScript = {}): FakeAcp {
         lines.push(line);
       }, end, (message) => {
         fake.received.push(message);
-      });
+      }, command.command, undefined, fake.sessions);
       const wire: AcpWire = {
         write: (line) => {
           agent.receive(line);
@@ -368,7 +417,7 @@ async function main(): Promise<void> {
   }, (exit) => {
     process.stderr.write(exit.stderr);
     process.exit(exit.code);
-  }, () => {}, { cwd: process.cwd(), env: { ...process.env } });
+  }, () => {}, process.argv, { cwd: process.cwd(), env: { ...process.env } });
   for await (const line of linesOf(process.stdin)) agent.receive(line);
   process.exit(0);
 }

@@ -253,7 +253,7 @@ const SETTING_DESCRIPTIONS: Record<string, string> = {
 };
 
 const MODEL_DESCRIPTIONS: Record<string, string> = {
-  sdk: "API the model is called through: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent or nanogpt.",
+  sdk: "API the model is called through: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
   temperature: "Sampling temperature, from 0 to 2; higher is more varied.",
   top_p: "Nucleus sampling, from 0 to 1.",
   max_output_tokens: "Most tokens a reply may have.",
@@ -271,7 +271,7 @@ const INSTANCE_DESCRIPTIONS: Record<string, Record<string, string>> = {
   chat: MODEL_DESCRIPTIONS,
   providers: {
     ...Object.fromEntries(Object.entries(MODEL_DESCRIPTIONS).map(([field, text]) => [field, `${text} Set here, it applies to each of the provider's models that doesn't set its own.`])),
-    sdk: "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent or nanogpt.",
+    sdk: "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
     base_url: "Address of the provider's API, when it isn't the usual one for its sdk, such as a model server on this machine.",
     api_key_env: "Environment variable holding the provider's API key. For more than one key, list them as [[providers.<name>.keys]] instead; a provider can't have both.",
     subscription: "Calls to this provider are paid for by a subscription, so usage and budgets give them no cost. On by default for opencode-go, opencode, zai-sub and claude_agent, and for a provider on the claude_agent sdk.",
