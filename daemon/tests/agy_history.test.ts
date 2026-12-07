@@ -231,6 +231,15 @@ test("a turn that fails before agy got anything leaves the thread's session as i
   ]);
 });
 
+test("a new session whose turn fails before agy got anything is ended, as the thread has no session to keep", async () => {
+  const w = world({ silent: ["session/set_config_option"] }, 50);
+  const ended = spyOn(w.connection, "end");
+  expect(await rejectionOf(reply(w.provider, request(FIRST, { provider_options: { reasoning_effort: "low" } })))).toBeInstanceOf(AgyUnavailable);
+  expect(ended.mock.calls).toEqual([["fake-session-1"]]);
+  expect(did(w.fake)).toEqual([["new"], ["set", "fake-session-1", "thought_level", "low"]]);
+  expect(w.book()).toEqual({});
+});
+
 test("a session agy no longer has is replaced by a new one, and an agy that does not answer the loading fails the turn and keeps the thread's session", async () => {
   const gone = recorded("gone", [user("hello"), assistant("ok")]);
   const w = world();

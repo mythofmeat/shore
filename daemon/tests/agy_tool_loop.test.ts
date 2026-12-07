@@ -538,6 +538,15 @@ test("a turn with tools that fails before agy got anything leaves the thread's s
   expect(w.book()).toEqual(before);
 });
 
+test("a new session whose turn with tools fails before agy got anything is ended", async () => {
+  const w = world({ silent: ["session/set_config_option"] }, 50);
+  const ended = spyOn(w.connection, "end");
+  expect((await events(w.provider, request([user("hello")], { provider_options: { reasoning_effort: "low" } }), watched().phase)).at(-1)?.type).toBe("error");
+  expect(ended.mock.calls).toEqual([["fake-session-1"]]);
+  expect(prompts(w.fake)).toEqual([]);
+  expect(w.book()).toEqual({});
+});
+
 test("a second turn with tools in a thread whose turn is still running gets a session of its own that is closed after it, and the thread's own is untouched", async () => {
   const w = world({ turns: [{ steps: [{ text: "ok" }] }, { steps: [{ text: "slow" }, HOLD] }, { steps: [{ text: "quick" }] }] });
   const next = [user("hello"), assistant("ok"), user("next")];

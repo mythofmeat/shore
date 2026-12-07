@@ -133,6 +133,11 @@ test("when the newest message is not the user's, every message is earlier, and t
     prompt: [{ type: "text", text: `${GOES_ON}\n\n${EARLIER_PICTURES}\n[picture 1]` }, { type: "image", mimeType: "image/png", data: "AAAA" }],
   });
   expect(agyOpening([...messages.slice(0, 1), { role: "assistant", content: [{ type: "text", text: "hi" }] }, note("Time to wake.")]).prompt).toEqual([{ type: "text", text: "Time to wake." }]);
+  expect(agyOpening([{ role: "assistant", content: [{ type: "text", text: "Good morning." }] }])).toEqual({
+    earlier: 1,
+    history: `${EARLIER_MESSAGES_OPEN}<message from="assistant">\nGood morning.\n</message>\n${EARLIER_MESSAGES_CLOSE}`,
+    prompt: [{ type: "text", text: GOES_ON }],
+  });
 });
 
 test("messages a session has not seen yet are written out as added since its last reply, pictures in place, before the newest", () => {
