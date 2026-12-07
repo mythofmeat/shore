@@ -172,12 +172,15 @@ const ZAI_EFFORT = ["minimal", "low", "medium", "high", "xhigh", "max"] as const
 const DEEPSEEK_EFFORT = ["low", "high", "max"] as const satisfies readonly DeepSeekEffort[];
 const MOONSHOT_EFFORT = ["low", "high", "max"] as const satisfies readonly MoonshotEffort[];
 const NANOGPT_EFFORT = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const AGY_EFFORT = ["low", "medium", "high", "xhigh"] as const;
 const GEMINI_EFFORT = Object.values(ThinkingLevel)
   .map((v) => v.toLowerCase())
   .filter((v) => !v.startsWith("thinking_level_"));
 
+const HARNESSES: ReadonlySet<Sdk> = new Set<Sdk>(["claude_agent", "agy"]);
+
 function adapterSupportsOff(sdk: Sdk): boolean {
-  return sdk !== "gemini" && sdk !== "claude_agent";
+  return sdk !== "gemini" && !HARNESSES.has(sdk);
 }
 
 function adapterEffortSuggestions(sdk: Sdk): readonly string[] {
@@ -191,6 +194,7 @@ function adapterEffortSuggestions(sdk: Sdk): readonly string[] {
     case "deepseek": return DEEPSEEK_EFFORT;
     case "moonshot": return MOONSHOT_EFFORT;
     case "nanogpt": return NANOGPT_EFFORT;
+    case "agy": return AGY_EFFORT;
   }
 }
 
@@ -220,7 +224,7 @@ export function withoutRefusedEfforts(
 
 function reasoningAllowsCustom(sdk: Sdk, support?: DiscoveredModelSupport): boolean {
   if (support?.effort !== undefined) return false;
-  return sdk !== "gemini" && sdk !== "claude_agent";
+  return adapterSupportsOff(sdk);
 }
 
 function wireParameter(sdk: Sdk, support: DiscoveredModelSupport | undefined, name: string): SettingApplicability {

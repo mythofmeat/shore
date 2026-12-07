@@ -1,0 +1,259 @@
+import { expect, test } from "bun:test";
+
+import { AcpError } from "../src/llm/acp/client.ts";
+import { AbortError } from "../src/llm/abort.ts";
+import { AGY_CANCEL_GRACE_MS, AgyProvider } from "../src/llm/providers/agy.ts";
+import { AgyConnection, AgyUnavailable } from "../src/llm/providers/agy_connection.ts";
+import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
+import { DEFAULT_PROVIDERS } from "../src/llm/providers/table.ts";
+import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
+import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
+import { rejectionOf } from "./support/outcome.ts";
+import { testTmp } from "./support/tmp.ts";
+import { until } from "./support/until.ts";
+
+let folders = 0;
+
+interface Opened {
+  fake: FakeAcp;
+  provider: AgyProvider;
+  root: string;
+}
+
+function open(script: FakeAcpScript = {}, now?: () => number): Opened {
+  folders += 1;
+  const root = testTmp(`agy-provider-${String(folders)}`);
+  const fake = fakeAcp(script);
+  const connection = new AgyConnection({ start: fake.start, root: () => root, env: () => ({}) });
+  return { fake, root, provider: new AgyProvider({ connection, cancelGraceMs: 200, ...(now === undefined ? {} : { now }) }) };
+}
+
+function request(over: Partial<SidecarRequest> = {}): SidecarRequest {
+  return {
+    sdk: "agy",
+    model: "gemini-4-hydrogen",
+    api_key: "",
+    messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+    system: [{ text: "You are Ada.", label: "character" }, { text: "Be brief.", label: "style" }],
+    max_tokens: 1000,
+    reasoning_replay: "none",
+    ...over,
+  };
+}
+
+async function events(stream: AsyncIterable<StreamEvent>): Promise<StreamEvent[]> {
+  const all: StreamEvent[] = [];
+  for await (const event of stream) all.push(event);
+  return all;
+}
+
+function ticking(...times: number[]): () => number {
+  return () => {
+    const next = times.shift();
+    if (next === undefined) throw new Error("the clock was read more often than expected");
+    return next;
+  };
+}
+
+function sentAfterSessions(fake: FakeAcp): unknown[] {
+  return fake.received.filter((message) => message.method !== "initialize" && message.method !== "session/new");
+}
+
+const ECHO = { name: "manage_task", args: { Action: "list" }, title: "manage_task", ask: true, output: "none" };
+
+test("a turn writes the system prompt as agy's agent with no tools, sends the messages, and streams thinking summaries and text before the totals", async () => {
+  const usage = { inputTokens: 2324, outputTokens: 38, cachedReadTokens: 918, cachedWriteTokens: 7, thoughtTokens: 34, totalTokens: 3280 };
+  const { fake, provider, root } = open({
+    turns: [{
+      steps: [
+        { update: { sessionUpdate: "session_info_update", title: "Greeting" } },
+        { update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "not the reply" } } },
+        { thought: "The user greets me.\n\n" },
+        { text: "" },
+        { text: "Hi " },
+        { thought: "Keep it short.\n\n" },
+        { text: "there." },
+      ],
+      stopReason: "max_tokens",
+      usage,
+    }],
+  }, ticking(100, 130, 190));
+  expect(await events(provider.stream(request()))).toEqual([
+    { type: "start", model: "gemini-4-hydrogen" },
+    { type: "thinking", text: "The user greets me.\n\n" },
+    { type: "text", text: "Hi " },
+    { type: "thinking", text: "Keep it short.\n\n" },
+    { type: "text", text: "there." },
+    {
+      type: "done",
+      content: "Hi there.",
+      finish_reason: "max_tokens",
+      usage: { input_tokens: 2324, output_tokens: 38, cache_read_tokens: 918, cache_creation_tokens: 7 },
+      timing: { total_ms: 90, time_to_first_token_ms: 30 },
+    },
+  ]);
+  expect(fake.sessions).toEqual([{ sessionId: "fake-session-1", cwd: agyPaths(root).cwd, agent: agentFile("You are Ada.\n\nBe brief.", []) }]);
+  expect(sentAfterSessions(fake)).toEqual([
+    { jsonrpc: "2.0", id: 3, method: "session/prompt", params: { sessionId: "fake-session-1", prompt: [{ type: "text", text: "hello" }] } },
+  ]);
+});
+
+test("a turn with no chunks and no usage counts nothing, and its first token is its end", async () => {
+  const { fake, provider } = open({ turns: [{ steps: [], noUsage: true }] }, ticking(100, 160));
+  expect(await events(provider.stream(request({ context: { character: "ada", call_type: "message", thinking_enabled: true, workspace_dir: "/home/ada/ws" } })))).toEqual([
+    { type: "start", model: "gemini-4-hydrogen" },
+    {
+      type: "done",
+      content: "",
+      finish_reason: "end_turn",
+      usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 },
+      timing: { total_ms: 60, time_to_first_token_ms: 60 },
+    },
+  ]);
+  expect(fake.sessions[0]?.cwd).toBe("/home/ada/ws");
+});
+
+test("the model and the thinking level are set on the session only when they differ from what it starts with", async () => {
+  const { fake, provider } = open();
+  await events(provider.stream(request()));
+  await events(provider.stream(request({ provider_options: { reasoning_effort: "high" } })));
+  expect(sentAfterSessions(fake).map((message) => (message as { method: string }).method)).toEqual(["session/prompt", "session/prompt"]);
+  await events(provider.stream(request({ model: "gemini-5-helium", provider_options: { reasoning_effort: "low" } })));
+  expect(sentAfterSessions(fake).slice(2)).toEqual([
+    { jsonrpc: "2.0", id: 7, method: "session/set_config_option", params: { sessionId: "fake-session-3", configId: "model", value: "gemini-5-helium" } },
+    { jsonrpc: "2.0", id: 8, method: "session/set_config_option", params: { sessionId: "fake-session-3", configId: "thought_level", value: "low" } },
+    { jsonrpc: "2.0", id: 9, method: "session/prompt", params: { sessionId: "fake-session-3", prompt: [{ type: "text", text: "hello" }] } },
+  ]);
+});
+
+test("a reader slower than agy still gets every chunk, the ones that arrived after the turn ended included", async () => {
+  const { provider } = open({ turns: [{ steps: [{ text: "one " }, { text: "two" }] }, { steps: [{ text: "one " }, { text: "two " }, { text: "three" }] }] });
+  for (const expected of [["one ", "two"], ["one ", "two ", "three"]]) {
+    const texts: string[] = [];
+    for await (const event of provider.stream(request())) {
+      if (event.type !== "text") continue;
+      texts.push(event.text);
+      if (texts.length === 1) await Bun.sleep(30);
+    }
+    expect(texts).toEqual(expected);
+  }
+});
+
+test("a tool agy asks about is refused with its own refusal option, or as cancelled when it offers none", async () => {
+  const { fake, provider } = open({
+    turns: [{ steps: [{ tool: ECHO }, { tool: { ...ECHO, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }] } }, { text: "done" }] }],
+  });
+  const all = await events(provider.stream(request()));
+  expect(all.map((event) => event.type)).toEqual(["start", "text", "done"]);
+  expect(fake.received.filter((message) => message.method === undefined)).toEqual([
+    { jsonrpc: "2.0", id: "1", result: { outcome: { outcome: "selected", optionId: "deny" } } },
+    { jsonrpc: "2.0", id: "2", result: { outcome: { outcome: "cancelled" } } },
+  ]);
+});
+
+test("aborting the turn cancels it in agy and the stream fails as aborted", async () => {
+  const { fake, provider } = open({ turns: [{ steps: [{ text: "partial" }, { hold: true }] }] });
+  const abort = new AbortController();
+  const seen: StreamEvent[] = [];
+  const failed = rejectionOf((async () => {
+    for await (const event of provider.stream(request(), abort.signal)) {
+      seen.push(event);
+      if (event.type === "text") abort.abort();
+    }
+  })());
+  expect(await failed).toBeInstanceOf(AbortError);
+  expect(seen).toEqual([{ type: "start", model: "gemini-4-hydrogen" }, { type: "text", text: "partial" }]);
+  expect(fake.received.filter((message) => message.method === "session/cancel")).toEqual([
+    { jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "fake-session-1" } },
+  ]);
+  expect(fake.kills).toBe(0);
+});
+
+test("a turn agy does not stop when asked is ended by stopping agy once the grace is over, and still fails as aborted", async () => {
+  const { fake, provider } = open({ turns: [{ steps: [{ text: "partial" }, { hold: true }], ignoreCancel: true }] });
+  const abort = new AbortController();
+  let abortedAt = 0;
+  const error = await rejectionOf((async () => {
+    for await (const event of provider.stream(request(), abort.signal)) {
+      if (event.type !== "text") continue;
+      abortedAt = performance.now();
+      abort.abort();
+    }
+  })());
+  expect(error).toBeInstanceOf(AbortError);
+  expect(performance.now() - abortedAt).toBeGreaterThanOrEqual(150);
+  expect(fake.kills).toBe(1);
+});
+
+test("a reader that stops reading the stream cancels the turn", async () => {
+  const { fake, provider } = open({ turns: [{ steps: [{ text: "partial" }, { hold: true }] }] });
+  for await (const event of provider.stream(request())) {
+    if (event.type === "text") break;
+  }
+  await until(() => fake.received.some((message) => message.method === "session/cancel"), "the cancel to be sent");
+  expect(fake.kills).toBe(0);
+});
+
+test("a reply that is agy's own warning with no usage fails the turn as unavailable, and a reply that only looks like one is a reply", async () => {
+  const warning = "⚠ failed to construct executor: unknown component";
+  const { provider } = open({
+    turns: [
+      { steps: [{ text: "⚠ failed to construct " }, { text: "executor: unknown component" }], noUsage: true },
+      { steps: [{ text: warning }] },
+      { steps: [{ text: "no warning" }], noUsage: true },
+    ],
+  });
+  const error = await rejectionOf(events(provider.stream(request())));
+  expect(error).toBeInstanceOf(AgyUnavailable);
+  expect((error as Error).message).toBe(`agy could not run the turn: ${warning}`);
+  expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: warning });
+  expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: "no warning" });
+});
+
+test("a turn agy answers with an error fails with that error, and one that can't get a session never sends a prompt", async () => {
+  const broken = open({ turns: [{ error: { code: -32603, message: "Internal error" } }] });
+  const error = await rejectionOf(events(broken.provider.stream(request())));
+  expect(error).toBeInstanceOf(AcpError);
+  expect((error as Error).message).toBe("session/prompt: Internal error");
+  const signedOut = open({ signedOut: true });
+  expect(await rejectionOf(events(signedOut.provider.stream(request())))).toBeInstanceOf(AgyUnavailable);
+  expect(sentAfterSessions(signedOut.fake)).toEqual([]);
+});
+
+test("a whole reply comes back with its thinking summaries as one block before its text, and each only when there is some", async () => {
+  const { provider } = open({
+    turns: [
+      { steps: [{ thought: "First.\n\n" }, { text: "Hi " }, { thought: "Second.\n\n" }, { text: "there." }], usage: { inputTokens: 5, outputTokens: 2 } },
+      { steps: [{ text: "Only text." }] },
+      { steps: [{ thought: "Only thinking." }] },
+    ],
+  }, ticking(100, 130, 190, 200, 210, 220, 300, 310, 320));
+  expect(await provider.generate(request())).toEqual({
+    content: "Hi there.",
+    content_blocks: [{ type: "thinking", thinking: "First.\n\nSecond.\n\n" }, { type: "text", text: "Hi there." }],
+    finish_reason: "end_turn",
+    usage: { input_tokens: 5, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 },
+    timing: { total_ms: 90, time_to_first_token_ms: 30 },
+    model: "gemini-4-hydrogen",
+  });
+  expect((await provider.generate(request())).content_blocks).toEqual([{ type: "text", text: "Only text." }]);
+  expect((await provider.generate(request())).content_blocks).toEqual([{ type: "thinking", thinking: "Only thinking." }]);
+});
+
+test("a cache keepalive ping is answered without starting agy, since agy keeps its own cache", async () => {
+  const { fake, provider } = open();
+  expect(await provider.generate(request({ context: { character: "ada", call_type: "keepalive", thinking_enabled: true } }))).toEqual({
+    content: "",
+    content_blocks: [],
+    finish_reason: "keepalive",
+    usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 },
+    timing: { total_ms: 0, time_to_first_token_ms: 0 },
+    model: "gemini-4-hydrogen",
+  });
+  expect(fake.started).toEqual([]);
+});
+
+test("the daemon's provider table has agy, and a cancelled turn gets ten seconds to stop", () => {
+  expect(DEFAULT_PROVIDERS.agy).toBeInstanceOf(AgyProvider);
+  expect(AGY_CANCEL_GRACE_MS).toBe(10_000);
+});

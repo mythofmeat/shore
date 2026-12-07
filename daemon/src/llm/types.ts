@@ -13,7 +13,8 @@ export type Sdk =
   | "deepseek"
   | "moonshot"
   | "claude_agent"
-  | "nanogpt";
+  | "nanogpt"
+  | "agy";
 
 export const SDK_VARIANTS: readonly Sdk[] = [
   "anthropic",
@@ -25,6 +26,7 @@ export const SDK_VARIANTS: readonly Sdk[] = [
   "moonshot",
   "claude_agent",
   "nanogpt",
+  "agy",
 ];
 
 export function sdkFromWire(s: string): Sdk | undefined {

@@ -390,8 +390,8 @@ test("every setting the configuration page lists says what it does, and a server
     "Context window, in tokens. Set here, it applies to each of the provider's models that doesn't set its own.",
   ]);
   expect([described('chat."local:llama".sdk'), described("providers.local.sdk")]).toEqual([
-    "API the model is called through: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent or nanogpt.",
-    "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent or nanogpt.",
+    "API the model is called through: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
+    "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
   ]);
   expect([described("tools.timeout"), described("tools.read.timeout")]).toEqual([
     "Longest a tool call may run before it is stopped. 0 means no limit. Defaults to 5m.",

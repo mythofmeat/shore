@@ -1,6 +1,7 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
 
 import type { SidecarProvider, SidecarRequest } from "../types.ts";
+import { AgyProvider } from "./agy.ts";
 import { AnthropicProvider } from "./anthropic.ts";
 import { ClaudeAgentProvider } from "./claude_agent.ts";
 import { GeminiProvider } from "./gemini.ts";
@@ -21,4 +22,5 @@ export const DEFAULT_PROVIDERS: Partial<Record<SidecarRequest["sdk"], SidecarPro
   deepseek: vercel,
   moonshot: vercel,
   nanogpt: openai,
+  agy: new AgyProvider(),
 };

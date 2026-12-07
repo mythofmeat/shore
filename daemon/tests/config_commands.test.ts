@@ -425,7 +425,7 @@ describe("a model's settings in the model commands", () => {
       ["reasoning_budget_tokens", "u32", true, ["1024", "2048", "4096", "8192", "16384", "32768"]],
       ["max_output_tokens", "u32", true, ["16384", "32768", "65536"]], ["cache_ttl", "duration", true, ["5m", "1h"]],
       ["cache_keepalive", "duration_or_off", true, ["off", "4m", "55m"]], ["cache_keepalive_pings", "u32", true, ["1", "2", "3"]],
-      ["sdk", "string", false, ["anthropic", "openai", "openrouter", "gemini", "zai", "deepseek", "moonshot", "claude_agent", "nanogpt"]],
+      ["sdk", "string", false, ["anthropic", "openai", "openrouter", "gemini", "zai", "deepseek", "moonshot", "claude_agent", "nanogpt", "agy"]],
       ["reasoning_replay", "string", false, ["all", "none"]], ["max_tool_rounds", "u32", true, ["8", "16", "32", "64"]],
       ["openrouter_routing", "json_object", true, []], ["gemini_thinking_mode", "string", false, ["auto", "budget", "level"]],
       ["zai_clear_reasoning", "boolean", false, ["true", "false"]], ["supports_images", "boolean", false, ["true", "false"]],
