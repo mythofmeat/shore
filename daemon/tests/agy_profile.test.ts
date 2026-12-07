@@ -1,16 +1,115 @@
-import { expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterEach, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { hostZone } from "../src/ledger/zoned.ts";
-import { AGY_MIN_VERSION, AGY_RUN_WITHIN_MS, agentFile, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyEnvironment, agyPaths, agyRoot, runAgy, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
-import { setTestEnv } from "./support/env.ts";
+import { AGY_MIN_VERSION, AGY_RUN_WITHIN_MS, agentFile, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyDataRoot, agyEnvironment, agyPaths, agyRoot, moveAgyState, runAgy, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
+import { isUsableCharacterName } from "../src/config/dirs.ts";
+import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
-test("agy's folder is in Shore's cache folder: a home folder holding the profile where agy's own commands look for it, the agent file, the list of MCP servers, an empty working folder, the log and the book of sessions", () => {
+afterEach(() => {
+  restoreTestEnv();
+});
+
+test("agy's sign-in and its book of sessions are kept in Shore's data folder, under a name no character can have, and what can be made again in its cache folder", () => {
   setTestEnv("SHORE_CACHE_DIR", "/var/cache/shore-test");
+  setTestEnv("SHORE_DATA_DIR", "/var/lib/shore-test");
   expect(agyRoot()).toBe("/var/cache/shore-test/agy");
+  expect(agyDataRoot()).toBe("/var/lib/shore-test/.agy");
+  expect(isUsableCharacterName(".agy")).toBe(false);
+  expect(agyPaths(agyRoot(), agyDataRoot())).toEqual({
+    home: "/var/lib/shore-test/.agy/home",
+    profile: "/var/lib/shore-test/.agy/home/.gemini",
+    agentFile: "/var/lib/shore-test/.agy/home/.gemini/config/agents/shore.md",
+    mcpConfig: "/var/lib/shore-test/.agy/home/.gemini/config/mcp_config.json",
+    cwd: "/var/cache/shore-test/agy/empty",
+    log: "/var/cache/shore-test/agy/acp.log",
+    sessions: "/var/lib/shore-test/.agy/sessions.json",
+  });
+});
+
+let moves = 0;
+function earlier(): { from: string; to: string } {
+  moves += 1;
+  const base = testTmp(`agy-move-${String(moves)}`);
+  const from = join(base, "cache", "agy");
+  mkdirSync(join(from, "home", ".gemini", "config"), { recursive: true });
+  writeFileSync(join(from, "home", ".gemini", "token"), "signed in");
+  writeFileSync(join(from, "sessions.json"), "the book");
+  writeFileSync(join(from, "acp.log"), "a log");
+  return { from, to: join(base, "data", "shore", ".agy") };
+}
+
+test("what an earlier Shore kept for agy in its cache folder is moved to the data folder: the home folder with all that is in it, and the book of sessions", () => {
+  const { from, to } = earlier();
+  moveAgyState(from, to);
+  expect(readFileSync(join(to, "home", ".gemini", "token"), "utf8")).toBe("signed in");
+  expect(existsSync(join(to, "home", ".gemini", "config"))).toBe(true);
+  expect(readFileSync(join(to, "sessions.json"), "utf8")).toBe("the book");
+  expect(readdirSync(to).sort()).toStrictEqual(["home", "sessions.json"]);
+  expect(readdirSync(from)).toStrictEqual(["acp.log"]);
+  moveAgyState(from, to);
+  expect(readdirSync(to).sort()).toStrictEqual(["home", "sessions.json"]);
+});
+
+test("nothing is moved onto what the data folder already holds, out of a cache folder that holds nothing, or when both are one folder", () => {
+  const { from, to } = earlier();
+  mkdirSync(join(to, "home"), { recursive: true });
+  writeFileSync(join(to, "home", "newer"), "kept");
+  moveAgyState(from, to);
+  expect(readdirSync(join(to, "home"))).toStrictEqual(["newer"]);
+  expect(readFileSync(join(from, "home", ".gemini", "token"), "utf8")).toBe("signed in");
+  expect(readFileSync(join(to, "sessions.json"), "utf8")).toBe("the book");
+  expect(existsSync(join(from, "sessions.json"))).toBe(false);
+
+  const empty = testTmp("agy-move-empty");
+  moveAgyState(join(empty, "cache"), join(empty, "data"));
+  expect(existsSync(empty)).toBe(false);
+
+  const one = earlier();
+  moveAgyState(one.from, one.from, () => {
+    throw new Error("a move was tried");
+  });
+  expect(readdirSync(one.from).sort()).toStrictEqual(["acp.log", "home", "sessions.json"]);
+});
+
+test("across file systems the move is a copy that takes its place only when it is whole, in place of what an interrupted copy left, with links and permissions as they were", () => {
+  const { from, to } = earlier();
+  chmodSync(join(from, "home", ".gemini", "token"), 0o600);
+  symlinkSync("token", join(from, "home", ".gemini", "current"));
+  mkdirSync(join(to, "home.moving", "half-copied"), { recursive: true });
+  const tried: string[][] = [];
+  moveAgyState(from, to, (old, kept) => {
+    tried.push([old, kept]);
+    throw Object.assign(new Error("EXDEV: cross-device link not permitted"), { code: "EXDEV" });
+  });
+  expect(tried).toStrictEqual([[join(from, "home"), join(to, "home")], [join(from, "sessions.json"), join(to, "sessions.json")]]);
+  expect(readFileSync(join(to, "home", ".gemini", "token"), "utf8")).toBe("signed in");
+  expect(existsSync(join(to, "home", ".gemini", "config"))).toBe(true);
+  expect(existsSync(join(to, "home", "half-copied"))).toBe(false);
+  expect(statSync(join(to, "home", ".gemini", "token")).mode & 0o777).toBe(0o600);
+  expect(readlinkSync(join(to, "home", ".gemini", "current"))).toBe("token");
+  expect(readFileSync(join(to, "home", ".gemini", "current"), "utf8")).toBe("signed in");
+  expect(readFileSync(join(to, "sessions.json"), "utf8")).toBe("the book");
+  expect(readdirSync(to).sort()).toStrictEqual(["home", "sessions.json"]);
+  expect(readdirSync(from)).toStrictEqual(["acp.log"]);
+});
+
+test("a move that fails for any other reason fails as it is, with the old folder left whole", () => {
+  const { from, to } = earlier();
+  const denied = Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+  expect(() => {
+    moveAgyState(from, to, () => {
+      throw denied;
+    });
+  }).toThrow(denied);
+  expect(readFileSync(join(from, "home", ".gemini", "token"), "utf8")).toBe("signed in");
+  expect(readdirSync(to)).toStrictEqual([]);
+});
+
+test("given one folder, all of agy's files are in it: a home folder holding the profile where agy's own commands look for it, the agent file, the list of MCP servers, an empty working folder, the log and the book of sessions", () => {
   expect(agyPaths("/var/cache/shore-test/agy")).toEqual({
     home: "/var/cache/shore-test/agy/home",
     profile: "/var/cache/shore-test/agy/home/.gemini",

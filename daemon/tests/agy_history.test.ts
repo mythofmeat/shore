@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 
 import { shoreLog } from "../src/log.ts";
 import { AbortError } from "../src/llm/abort.ts";
@@ -7,7 +7,7 @@ import type { AcpContent } from "../src/llm/acp/types.ts";
 import { sessionKey } from "../src/llm/providers/agent_sessions.ts";
 import { AgyProvider } from "../src/llm/providers/agy.ts";
 import { AgyConnection, AgyUnavailable } from "../src/llm/providers/agy_connection.ts";
-import { agyPaths } from "../src/llm/providers/agy_profile.ts";
+import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { ADDED_MESSAGES_OPEN, EARLIER_MESSAGES_CLOSE, EARLIER_MESSAGES_OPEN, agyPrompt } from "../src/llm/providers/agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, writeAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
 import type { SidecarRequest, WireMessage } from "../src/llm/types.ts";
@@ -120,13 +120,15 @@ test("messages that joined the thread since the reply go along with the new one,
   expect(w.book()[KEY]?.count).toBe(5);
 });
 
-test("after agy restarts, and after the daemon does, the thread's session is loaded and goes on, and what agy replays while loading is no part of the reply", async () => {
+test("after agy restarts, and after the daemon does, the thread's session is loaded with its agent file written again and goes on, and what agy replays while loading is no part of the reply", async () => {
   const context = { ...SIDE, workspace_dir: "/home/ada/ws" };
   const low = { context, provider_options: { reasoning_effort: "low" } };
   const w = world();
   await reply(w.provider, request(FIRST, low));
   await restarted(w);
+  writeFileSync(agyPaths(w.root).agentFile, "left by another thread's session");
   expect(await reply(w.provider, request(NEXT, low))).toBe("ok");
+  expect(w.fake.sessions.map((session) => session.loads)).toStrictEqual([[agentFile("You are Ada.")]]);
   expect(did(w.fake)).toEqual([
     ["new"],
     ["set", "fake-session-1", "thought_level", "low"],

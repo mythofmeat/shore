@@ -174,17 +174,28 @@ export function agyToolHandler(desk: AgyToolDesk, token: string): AgyToolHandler
   };
 }
 
-export type AgyServe = (handler: AgyToolHandler) => string;
-
-export function serveAgyTools(handler: AgyToolHandler): string {
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handler });
-  server.unref();
-  return `http://127.0.0.1:${String(server.port)}`;
+export interface AgyToolServer {
+  url: string;
+  close: () => void;
 }
 
-export function agyToolsUrl(desk: AgyToolDesk, serve: AgyServe): string {
+export type AgyServe = (handler: AgyToolHandler) => AgyToolServer;
+
+export function serveAgyTools(handler: AgyToolHandler): AgyToolServer {
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handler });
+  server.unref();
+  return {
+    url: `http://127.0.0.1:${String(server.port)}`,
+    close: () => {
+      void server.stop(true);
+    },
+  };
+}
+
+export function agyToolServer(desk: AgyToolDesk, serve: AgyServe): AgyToolServer {
   const token = randomUUID();
-  return `${serve(agyToolHandler(desk, token))}/${token}`;
+  const served = serve(agyToolHandler(desk, token));
+  return { url: `${served.url}/${token}`, close: served.close };
 }
 
 export function agyMcpConfig(url: string): string {

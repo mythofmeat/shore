@@ -59,21 +59,29 @@ export function fakeLogin(): FakeLogin {
   return login;
 }
 
-export const noAgyServe: AgyServe = () => "http://127.0.0.1:9";
+export const noAgyServe: AgyServe = () => ({ url: "http://127.0.0.1:9", close: () => {} });
 
 export interface FakeToolServer {
   serve: AgyServe;
   handlers: AgyToolHandler[];
+  closed: () => number;
   ask: (url: string, method: string, params?: unknown) => Promise<unknown>;
 }
 
 export function fakeToolServer(base = "http://127.0.0.1:9"): FakeToolServer {
   const handlers: AgyToolHandler[] = [];
+  let closed = 0;
   return {
     handlers,
+    closed: () => closed,
     serve: (handler) => {
       handlers.push(handler);
-      return base;
+      return {
+        url: base,
+        close: () => {
+          closed += 1;
+        },
+      };
     },
     ask: async (url, method, params) => {
       const handler = handlers.at(-1);

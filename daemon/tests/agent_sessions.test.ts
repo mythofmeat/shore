@@ -98,3 +98,26 @@ test("forgetting a thread drops every session of that character's thread, says h
   }
   expect(readBook(path)).toEqual({ [sessionKey("ada", "", "main")]: record("c"), [sessionKey("bo", "", "side")]: record("d") });
 });
+
+test("forgetting a thread's sessions has agy forget the ones it holds for that character and thread, whatever kind of call they were for, and says how many went", () => {
+  const data = dataDir("forget-agy");
+  const asked: ((key: string) => boolean)[] = [];
+  const keys = [sessionKey("ada", "", "side"), sessionKey("ada", "", "side", "wake"), sessionKey("ada", "work", "side"), sessionKey("ada", "", "main"), sessionKey("bo", "", "side"), sessionKey("bo", "", "main")];
+  const info = spyOn(shoreLog, "info").mockImplementation(() => {});
+  try {
+    expect(forgetThreadSessions(data, "ada", "side", 0, (mine) => {
+      asked.push(mine);
+      return 1;
+    })).toBe(0);
+    expect(keys.map((key) => asked[0]?.(key))).toEqual([true, true, true, false, false, false]);
+    expect(info.mock.calls.map(call => String(call[0]))).toEqual(["shore: forgot 1 agy session(s) for ada thread side"]);
+    forgetThreadSessions(data, "bo", "main", 0, (mine) => {
+      asked.push(mine);
+      return 0;
+    });
+    expect(keys.map((key) => asked[1]?.(key))).toEqual([false, false, false, false, false, true]);
+    expect(info).toHaveBeenCalledTimes(1);
+  } finally {
+    info.mockRestore();
+  }
+});

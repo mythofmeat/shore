@@ -76,6 +76,7 @@ export interface FakeAcpSession {
   sessionId: string;
   cwd: string;
   agent: string | undefined;
+  loads: (string | undefined)[];
 }
 
 export interface FakeAcp {
@@ -262,7 +263,7 @@ export class FakeAcpAgent {
         }
         this.#sessions += 1;
         const created = this.#script.uuids === true ? `00000000-0000-4000-8000-${String(this.sessions.length + 1).padStart(12, "0")}` : `fake-session-${String(this.sessions.length + 1)}`;
-        this.sessions.push({ sessionId: created, cwd: String(params["cwd"]), agent: this.#agentFile() });
+        this.sessions.push({ sessionId: created, cwd: String(params["cwd"]), agent: this.#agentFile(), loads: [] });
         if (this.#sessions <= (this.#script.refuseAgent ?? 0)) this.#log(`W1207 17:46:39.387634      69 session_handlers.go:88] Agent "${String(flag(this.#command, "--agent"))}" not found, falling back to default`);
         this.#log("I1207 17:46:39.387672      69 server.go:1211] Creating new cascade trajectory (agentScript=true)");
         this.#update(created, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "plan", description: "Plan carefully before executing a task." }] });
@@ -270,6 +271,10 @@ export class FakeAcpAgent {
         return;
       }
       case "session/load": {
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
+        this.sessions.find((session) => session.sessionId === sessionId)?.loads.push(this.#agentFile());
         const stored = this.#script.stored?.[sessionId] ?? (this.sessions.some((session) => session.sessionId === sessionId) ? [{ user: "replayed question", agent: "replayed answer" }] : undefined);
         if (stored === undefined) {
           fail(-32002, `Session not found: ${sessionId}`);
