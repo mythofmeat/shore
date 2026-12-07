@@ -13,6 +13,7 @@ export interface FakeAcpTool {
   ask?: boolean;
   options?: PermissionOption[];
   output: unknown;
+  fetched?: (sessionId: string) => Promise<{ output: string; failed: boolean }>;
 }
 
 export type FakeAcpStep =
@@ -368,6 +369,14 @@ export class FakeAcpAgent {
         ? { output: "Command was terminated by signal or canceled.\n\nNo output from the command.", exit_code: -1 }
         : `permission check failed for unsandboxed ${JSON.stringify(tool.title ?? tool.name)}: user denied permission to run command:\n${tool.title ?? tool.name}\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools, or any other method.`;
       this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "failed", rawOutput: refusal });
+      return;
+    }
+    if (tool.fetched !== undefined) {
+      const fetched = await tool.fetched(sessionId);
+      this.#update(sessionId, {
+        sessionUpdate: "tool_call_update", ...call, status: fetched.failed ? "failed" : "completed", rawOutput: fetched.output,
+        content: [{ type: "content", content: { type: "text", text: fetched.output } }],
+      });
       return;
     }
     const text = typeof tool.output === "string" ? tool.output : String((tool.output as { output?: unknown }).output);

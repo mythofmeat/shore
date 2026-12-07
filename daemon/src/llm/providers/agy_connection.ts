@@ -8,6 +8,7 @@ import type { AcpConfigOption, AcpStart, AcpWire, InitializeResult, SessionResul
 import { describeError } from "../errors.ts";
 import { shoreLog } from "../../log.ts";
 import { AGY_LOGIN_FINISH_WITHIN_MS, agyLogin, type AgyLogin } from "./agy_login.ts";
+import { AgyToolDesk, agyMcpConfig, agyToolsUrl, serveAgyTools, type AgyServe } from "./agy_mcp.ts";
 import { AGY_AGENT, AGY_CLEAN_UNUSED, AGY_MIN_VERSION, AGY_USAGE, agentFile, agyCleanCommand, agyCommand, agyEnvironment, agyLoginCommand, agyPaths, agyRoot, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
 import { AGY_SIGNED_OUT, agyAccountOf, type AgyAccount } from "./agy_usage.ts";
 
@@ -38,11 +39,13 @@ export interface AgyConnectionDeps {
   signInWithinMs?: number;
   run?: AgyRun;
   read?: AgyRead;
+  serve?: AgyServe;
 }
 
 export interface AgySessionSpec {
   systemPrompt: string;
   tools: readonly string[];
+  mcp?: boolean;
   cwd?: string | undefined;
 }
 
@@ -67,6 +70,9 @@ export class AgyConnection {
   readonly #signInWithinMs: number;
   readonly #run: AgyRun;
   readonly #read: AgyRead;
+  readonly #serve: AgyServe;
+  readonly tools = new AgyToolDesk();
+  #toolsUrl: string | undefined;
   readonly #creating = new KeyedMutex();
   readonly #held = new Map<string, AgySession>();
   #live: Promise<AcpClient> | undefined;
@@ -80,6 +86,7 @@ export class AgyConnection {
     this.#signInWithinMs = deps.signInWithinMs ?? AGY_LOGIN_FINISH_WITHIN_MS;
     this.#run = deps.run ?? runAgy;
     this.#read = deps.read ?? readAgy;
+    this.#serve = deps.serve ?? serveAgyTools;
   }
 
   #spawn(command: string[], paths: AgyPaths): AcpWire {
@@ -188,7 +195,7 @@ export class AgyConnection {
     const client = await this.client();
     const paths = agyPaths(this.#root());
     return await this.#creating.withKey(AGY_AGENT, async () => {
-      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.tools));
+      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.tools, spec.mcp));
       const logged = Bun.file(paths.log).size;
       const session = await this.request<SessionResult>(client, "session/new", { cwd: spec.cwd ?? paths.cwd, mcpServers: [] }).catch((error: unknown) => {
         if (error instanceof AcpError && error.code === AUTHENTICATION_REQUIRED) {
@@ -210,6 +217,8 @@ export class AgyConnection {
     mkdirSync(dirname(paths.agentFile), { recursive: true });
     mkdirSync(paths.cwd, { recursive: true });
     rmSync(paths.log, { force: true });
+    this.#toolsUrl ??= agyToolsUrl(this.tools, this.#serve);
+    writeFileSync(paths.mcpConfig, agyMcpConfig(this.#toolsUrl));
     const client = new AcpClient(this.#spawn(agyCommand(paths), paths));
     const hello = await this.request<InitializeResult>(client, "initialize", INITIALIZE);
     const version = hello.agentInfo?.version ?? "0";

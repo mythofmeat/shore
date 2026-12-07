@@ -8,13 +8,14 @@ import { setTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
-test("agy's folder is in Shore's cache folder: a home folder holding the profile where agy's own commands look for it, the agent file, an empty working folder, the log and the book of sessions", () => {
+test("agy's folder is in Shore's cache folder: a home folder holding the profile where agy's own commands look for it, the agent file, the list of MCP servers, an empty working folder, the log and the book of sessions", () => {
   setTestEnv("SHORE_CACHE_DIR", "/var/cache/shore-test");
   expect(agyRoot()).toBe("/var/cache/shore-test/agy");
   expect(agyPaths("/var/cache/shore-test/agy")).toEqual({
     home: "/var/cache/shore-test/agy/home",
     profile: "/var/cache/shore-test/agy/home/.gemini",
     agentFile: "/var/cache/shore-test/agy/home/.gemini/config/agents/shore.md",
+    mcpConfig: "/var/cache/shore-test/agy/home/.gemini/config/mcp_config.json",
     cwd: "/var/cache/shore-test/agy/empty",
     log: "/var/cache/shore-test/agy/acp.log",
     sessions: "/var/cache/shore-test/agy/sessions.json",
@@ -61,7 +62,7 @@ test("agy is given where to find programs, the home folder its sign-in lives und
   expect(agyEnvironment({})).toEqual({ PATH: "", HOME: "", TZ: hostZone() });
 });
 
-test("the agent file replaces agy's own prompt with the system prompt, whole, and offers only the tools named", () => {
+test("the agent file replaces agy's own prompt with the system prompt, whole, offers only the tools named, and lets agy's MCP servers in only when told to", () => {
   expect(agentFile("You are Ada.\n\n# Rules\n\n---\n\nBe kind.", [])).toBe([
     "---",
     "name: shore",
@@ -86,6 +87,9 @@ test("the agent file replaces agy's own prompt with the system prompt, whole, an
     "",
   ].join("\n"));
   expect(agentFile("x", ["run_command", "read_file"])).toContain("\ntools: [run_command, read_file]\n");
+  expect(agentFile("x", [], false)).toBe(agentFile("x", []));
+  expect(agentFile("x", ["run_command"], true)).toBe(agentFile("x", ["run_command"]).replace("inheritMcp: false", "inheritMcp: true"));
+  expect(agentFile("x", ["run_command"], true)).toContain("\ninheritMcp: true\n");
 });
 
 test("a version is new enough when it is the oldest one supported or any later one, part by part", () => {

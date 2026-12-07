@@ -1,10 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import type { ContentBlock } from "../src/engine/types.ts";
 import type { AcpContent } from "../src/llm/acp/types.ts";
 import { sessionKey } from "../src/llm/providers/agent_sessions.ts";
 import { AgyProvider } from "../src/llm/providers/agy.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
+import { AGY_NO_TURN, agyPromptWith, agyToolGuide } from "../src/llm/providers/agy_mcp.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { agyPrompt } from "../src/llm/providers/agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
@@ -12,10 +14,11 @@ import { AGY_CALL_ABANDONED } from "../src/llm/providers/agy_tools.ts";
 import { TOOL_BUDGET_SPENT } from "../src/llm/providers/claude_agent.ts";
 import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
 import type { GenerateResponse, SidecarRequest, StreamEvent, ToolDefinition, ToolLoopOptions, WireMessage } from "../src/llm/types.ts";
+import { shoreLog } from "../src/log.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript, type FakeAcpStep, type FakeAcpTool } from "../src/testing/fake_acp_agent.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
 import { required } from "../src/util/required.ts";
-import { noAgyRuns } from "./support/agy.ts";
+import { fakeToolServer, noAgyRuns, type FakeToolServer } from "./support/agy.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const KEY = sessionKey("ada", "", "side");
@@ -30,16 +33,20 @@ interface World {
   connection: AgyConnection;
   provider: AgyProvider;
   book: () => AgyBook;
+  tools: FakeToolServer;
+  toolsUrl: () => string;
 }
 
 function world(script: FakeAcpScript, answerWithinMs?: number): World {
   folders += 1;
   const root = testTmp(`agy-tool-loop-${String(folders)}`);
   const fake = fakeAcp(script);
-  const connection = new AgyConnection({ run: noAgyRuns, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
+  const tools = fakeToolServer();
+  const connection = new AgyConnection({ run: noAgyRuns, serve: tools.serve, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
   let clock = 0;
   const provider = new AgyProvider({ connection, cancelGraceMs: 200, now: () => (clock += 10) });
-  return { fake, connection, provider, book: () => readAgyBook(agyPaths(root).sessions) };
+  const toolsUrl = (): string => (JSON.parse(readFileSync(agyPaths(root).mcpConfig, "utf8")) as { mcpServers: { shore: { url: string } } }).mcpServers.shore.url;
+  return { fake, connection, provider, book: () => readAgyBook(agyPaths(root).sessions), tools, toolsUrl };
 }
 
 function tool(name: string): ToolDefinition {
@@ -486,4 +493,137 @@ test("a second turn with tools in a thread whose turn is still running gets a se
   stop.abort();
   expect((await slow.next()).value).toMatchObject({ type: "error", aborted: true });
   expect(w.book()).toEqual({});
+});
+
+const WATER: ToolDefinition = {
+  name: "mcp__garden__water_plant", description: "Water one plant in the walled garden.",
+  input_schema: { type: "object", properties: { plant: { type: "string" } }, required: ["plant"] },
+};
+const PRUNE: ToolDefinition = { name: "mcp__garden__prune", description: "Cut a plant back.", input_schema: { type: "object", properties: {} } };
+const GARDEN = [tool("send_message"), WATER, tool("bash"), tool("read"), PRUNE];
+
+interface Collected {
+  content: { type: string; text: string }[];
+  isError: boolean;
+}
+
+function collects(w: World, name: string, got: Collected[]): NonNullable<FakeAcpTool["fetched"]> {
+  return async (sessionId) => {
+    const reply = await w.tools.ask(w.toolsUrl(), "tools/call", { name, arguments: {}, _meta: { "antigravity.google/conversation_id": sessionId } }) as { result: Collected };
+    got.push(reply.result);
+    return { output: reply.result.content.map((part) => part.text).join(""), failed: reply.result.isError };
+  };
+}
+
+function viaMcp(w: World, name: string, args: Record<string, unknown>, got: Collected[], server = "shore"): FakeAcpTool {
+  return { name: "call_mcp_tool", args: { ServerName: server, ToolName: name, Arguments: args }, title: `MCP Tool ${name}`, ask: true, output: "", fetched: collects(w, name, got) };
+}
+
+function shoreRuns(w: World, log: unknown[], shoreSays: ContentBlock[]): ToolPhase["runTool"] {
+  return async (use) => {
+    log.push(["run", use.id, use.name, use.input, use.ran === undefined ? "shore" : "agy", answers(w.fake).length]);
+    if (use.ran === undefined) return required(shoreSays.shift());
+    const ran = await use.ran();
+    return { type: "tool_result", tool_use_id: use.id, content: ran.output, is_error: ran.failed };
+  };
+}
+
+function runs(log: unknown[]): unknown[] {
+  return log.filter((entry) => (entry as unknown[])[0] === "run");
+}
+
+function results(log: unknown[]): unknown[] {
+  return log.filter((entry) => (entry as unknown[])[0] === "record" && (entry as unknown[])[1] === "user").map((entry) => (entry as unknown[])[2]);
+}
+
+test("a tool from an MCP server is run by Shore before agy is allowed to go on, agy collects Shore's result through its own MCP tool, and the next turn in the thread does the same", async () => {
+  const got: Collected[] = [];
+  const first: FakeAcpStep[] = [];
+  const second: FakeAcpStep[] = [];
+  const w = world({ turns: [{ steps: first }, { steps: second }] });
+  first.push(...[
+    { text: "Watering. " }, { tool: viaMcp(w, WATER.name, { plant: "fern" }, got) }, { tool: LS }, { tool: viaMcp(w, PRUNE.name, {}, got) }, { text: "Done." },
+  ] satisfies FakeAcpStep[]);
+  second.push({ tool: viaMcp(w, WATER.name, { plant: "moss" }, got) }, { text: "Again." });
+  const shears: ContentBlock = { type: "tool_result", tool_use_id: "call_3", is_error: true, content: [{ type: "text", text: "no shears" }, { type: "text", text: "find some" }] };
+  const { log, phase } = watched();
+  phase.runTool = shoreRuns(w, log, [result("call_1", "watered the fern"), shears, { type: "tool_result", tool_use_id: "call_4", content: "watered the moss" }]);
+  const req = request([user("tend the garden")], { tools: GARDEN });
+  const all = await events(w.provider, req, phase);
+
+  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [WATER, PRUNE]), ["run_command", "read_file"], true)]);
+  expect(all.map((event) => event.type === "tool_use" ? [event.id, event.name, event.input] : event.type)).toEqual([
+    "start", "text", ["call_1", WATER.name, { plant: "fern" }], ["call_2", "bash", { command: "ls" }], ["call_3", PRUNE.name, {}], "text", "done",
+  ]);
+  expect(runs(log)).toEqual([
+    ["run", "call_1", WATER.name, { plant: "fern" }, "shore", 0],
+    ["run", "call_2", "bash", { command: "ls" }, "agy", 1],
+    ["run", "call_3", PRUNE.name, {}, "shore", 2],
+  ]);
+  expect(got).toEqual([
+    { content: [{ type: "text", text: "watered the fern" }], isError: false },
+    { content: [{ type: "text", text: "no shears\n\nfind some" }], isError: true },
+  ]);
+  expect(results(log)).toEqual([[result("call_1", "watered the fern")], [result("call_2", LS_SAID)], [shears]]);
+  expect(answers(w.fake)).toEqual([{ outcome: "selected", optionId: "allow" }, { outcome: "selected", optionId: "allow" }, { outcome: "selected", optionId: "allow" }]);
+  expect(all.at(-1)).toMatchObject({ type: "done", content: "Done.", finish_reason: "end_turn" });
+  const late = { name: WATER.name, arguments: {}, _meta: { "antigravity.google/conversation_id": "fake-session-1" } };
+  expect(await w.tools.ask(w.toolsUrl(), "tools/call", late)).toEqual({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: AGY_NO_TURN }], isError: true } });
+
+  const next = request([...req.messages, assistant("Done."), user("and the moss")], { tools: GARDEN });
+  const more = await events(w.provider, next, phase);
+  expect(more.at(-1)).toMatchObject({ type: "done", content: "Again." });
+  expect(w.fake.sessions).toHaveLength(1);
+  expect(got[2]).toEqual({ content: [{ type: "text", text: "watered the moss" }], isError: false });
+  expect(runs(log).at(-1)).toEqual(["run", "call_4", WATER.name, { plant: "moss" }, "shore", 3]);
+});
+
+test("a call through agy's MCP tool that names no tool of the conversation is left to agy and answered by Shore's endpoint, and one to another server stays agy's own", async () => {
+  const got: Collected[] = [];
+  const steps: FakeAcpStep[] = [];
+  const w = world({ turns: [{ steps }] });
+  steps.push(
+    { tool: viaMcp(w, "mcp__garden__burn", { x: 1 }, got) },
+    { tool: viaMcp(w, "list_tools", {}, got) },
+    { tool: { ...viaMcp(w, WATER.name, {}, got, "other"), fetched: () => Promise.resolve({ output: "no server named other", failed: true }) } },
+    { text: "ok" },
+  );
+  const { log, phase } = watched();
+  phase.runTool = shoreRuns(w, log, []);
+  const all = await events(w.provider, request([user("go")], { tools: [WATER, PRUNE] }), phase);
+  const unknown = "mcp__garden__burn is not a tool Shore gives this conversation. The tools it gives are: mcp__garden__water_plant, mcp__garden__prune";
+  expect(runs(log)).toEqual([
+    ["run", "call_1", "mcp__garden__burn", { x: 1 }, "agy", 0],
+    ["run", "call_2", "list_tools", {}, "agy", 1],
+    ["run", "call_3", "call_mcp_tool", { ServerName: "other", ToolName: WATER.name, Arguments: {} }, "agy", 2],
+  ]);
+  expect(got).toEqual([
+    { content: [{ type: "text", text: unknown }], isError: true },
+    { content: [{ type: "text", text: agyToolGuide([WATER, PRUNE]) }], isError: false },
+  ]);
+  expect(results(log)).toEqual([
+    [result("call_1", unknown, true)], [result("call_2", agyToolGuide([WATER, PRUNE]))], [result("call_3", "no server named other", true)],
+  ]);
+  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [WATER, PRUNE]), [], true)]);
+  expect(all.at(-1)).toMatchObject({ type: "done", content: "ok" });
+});
+
+test("a result agy never collects is not handed to the next call of the same tool", async () => {
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    const got: Collected[] = [];
+    const steps: FakeAcpStep[] = [];
+    const w = world({ turns: [{ steps }] });
+    const lost: FakeAcpTool = { ...viaMcp(w, WATER.name, { plant: "fern" }, got), fetched: () => Promise.resolve({ output: "agy lost the call", failed: true }) };
+    steps.push({ tool: lost }, { tool: viaMcp(w, WATER.name, { plant: "fern" }, got) }, { text: "ok" });
+    const { log, phase } = watched();
+    phase.runTool = shoreRuns(w, log, [result("call_1", "first"), result("call_2", "second")]);
+    await events(w.provider, request([user("go")], { tools: [WATER] }), phase);
+    expect(got).toEqual([{ content: [{ type: "text", text: "second" }], isError: false }]);
+    expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [WATER]), [], true)]);
+    expect(results(log)).toEqual([[result("call_1", "first")], [result("call_2", "second")]]);
+    expect(warned.mock.calls).toEqual([["agy: agy did not collect what mcp__garden__water_plant returned, so the model did not see it"]]);
+  } finally {
+    warned.mockRestore();
+  }
 });

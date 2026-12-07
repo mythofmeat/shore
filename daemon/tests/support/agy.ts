@@ -1,4 +1,5 @@
 import type { AcpExit, AcpWire } from "../../src/llm/acp/types.ts";
+import type { AgyServe, AgyToolHandler } from "../../src/llm/providers/agy_mcp.ts";
 import type { AgyRun } from "../../src/llm/providers/agy_profile.ts";
 
 export const noAgyRuns: AgyRun = () => Promise.resolve();
@@ -53,4 +54,29 @@ export function fakeLogin(): FakeLogin {
     },
   };
   return login;
+}
+
+export const noAgyServe: AgyServe = () => "http://127.0.0.1:9";
+
+export interface FakeToolServer {
+  serve: AgyServe;
+  handlers: AgyToolHandler[];
+  ask: (url: string, method: string, params?: unknown) => Promise<unknown>;
+}
+
+export function fakeToolServer(base = "http://127.0.0.1:9"): FakeToolServer {
+  const handlers: AgyToolHandler[] = [];
+  return {
+    handlers,
+    serve: (handler) => {
+      handlers.push(handler);
+      return base;
+    },
+    ask: async (url, method, params) => {
+      const handler = handlers.at(-1);
+      if (handler === undefined) throw new Error("nothing is served yet");
+      const response = await handler(new Request(url, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, ...(params === undefined ? {} : { params }) }) }));
+      return await response.json();
+    },
+  };
 }

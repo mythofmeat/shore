@@ -4,9 +4,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { shoreLog } from "../src/log.ts";
 import { AcpError } from "../src/llm/acp/client.ts";
 import { AgyConnection, AgyUnavailable, closeAgy, sharedAgyConnection } from "../src/llm/providers/agy_connection.ts";
+import { AGY_NO_TURN } from "../src/llm/providers/agy_mcp.ts";
 import { agentFile, agyEnvironment, agyPaths, type AgyRun } from "../src/llm/providers/agy_profile.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
-import { noAgyRuns } from "./support/agy.ts";
+import { fakeToolServer, noAgyRuns, noAgyServe } from "./support/agy.ts";
 import { setTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -20,7 +21,7 @@ function open(script: FakeAcpScript = {}, answerWithinMs?: number, run: AgyRun =
   const fake = fakeAcp(script);
   return {
     fake, root,
-    connection: new AgyConnection({ run, start: fake.start, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) }),
+    connection: new AgyConnection({ run, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) }),
   };
 }
 
@@ -152,7 +153,7 @@ test("after agy exits, the next session starts it again", async () => {
 test("left to itself, a connection starts agy with the narrow environment, not the daemon's own", async () => {
   setTestEnv("SHORE_AGY_TEST_SECRET", "sk-secret");
   const fake = fakeAcp();
-  const connection = new AgyConnection({ run: noAgyRuns, start: fake.start, root: () => testTmp("agy-connection-env") });
+  const connection = new AgyConnection({ run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => testTmp("agy-connection-env") });
   await connection.client();
   expect(fake.started[0]?.env).toEqual(agyEnvironment());
   expect(fake.started[0]?.env).not.toHaveProperty("SHORE_AGY_TEST_SECRET");
@@ -367,7 +368,7 @@ test("closing a connection stops the agy it started, and one that never started 
   connection.close();
   await client.finished;
   expect(fake.kills).toBe(1);
-  const missing = new AgyConnection({ run: noAgyRuns, root: () => testTmp("agy-connection-closed"), env: () => ({}), start: () => { throw new Error("no agy here"); } });
+  const missing = new AgyConnection({ run: noAgyRuns, serve: noAgyServe, root: () => testTmp("agy-connection-closed"), env: () => ({}), start: () => { throw new Error("no agy here"); } });
   await rejectionOf(missing.client());
   missing.close();
 });
@@ -387,4 +388,43 @@ test("the daemon's providers share one connection", () => {
   const shared = sharedAgyConnection();
   expect(shared).toBeInstanceOf(AgyConnection);
   expect(sharedAgyConnection()).toBe(shared);
+});
+
+test("before agy starts, Shore names its own MCP endpoint in agy's list of servers, the endpoint answers from this connection's desk, and agy started again is given the same address", async () => {
+  folders += 1;
+  const root = testTmp(`agy-connection-${String(folders)}`);
+  const paths = agyPaths(root);
+  const fake = fakeAcp();
+  const tools = fakeToolServer("http://127.0.0.1:4821");
+  const connection = new AgyConnection({ run: noAgyRuns, serve: tools.serve, start: fake.start, root: () => root, env: () => ({}) });
+  expect(tools.handlers).toHaveLength(0);
+  const first = await connection.session({ systemPrompt: "You are Ada.", tools: [], mcp: true });
+  const second = await connection.session({ systemPrompt: "You are Bea.", tools: ["run_command"] });
+  const third = await connection.session({ systemPrompt: "You are Cy.", tools: [], mcp: false });
+  expect(fake.sessions.map((session) => session.agent)).toEqual([
+    agentFile("You are Ada.", [], true), agentFile("You are Bea.", ["run_command"], false), agentFile("You are Cy.", [], false),
+  ]);
+  expect([first.session.sessionId, second.session.sessionId, third.session.sessionId]).toEqual(["fake-session-1", "fake-session-2", "fake-session-3"]);
+
+  const written = readFileSync(paths.mcpConfig, "utf8");
+  const config = JSON.parse(written) as { mcpServers: { shore: { url: string } } };
+  const url = config.mcpServers.shore.url;
+  expect(url).toMatch(/^http:\/\/127\.0\.0\.1:4821\/[0-9a-f-]{36}$/);
+  expect(written).toBe(`{\n  "mcpServers": {\n    "shore": {\n      "url": "${url}"\n    }\n  }\n}\n`);
+  expect(tools.handlers).toHaveLength(1);
+
+  const call = { name: "mcp__garden__prune", arguments: {}, _meta: { "antigravity.google/conversation_id": "fake-session-1" } };
+  expect(await tools.ask(url, "tools/call", call)).toEqual({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: AGY_NO_TURN }], isError: true } });
+  connection.tools.open("fake-session-1", [{ name: "mcp__garden__prune", description: "Cut a plant back.", input_schema: { type: "object" } }]);
+  connection.tools.leave("fake-session-1", "mcp__garden__prune", { text: "pruned", failed: false });
+  expect(await tools.ask(url, "tools/call", call)).toEqual({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "pruned" }], isError: false } });
+
+  writeFileSync(paths.mcpConfig, "{}\n");
+  connection.close();
+  await until(() => fake.kills === 1, "agy being stopped");
+  await turnOfTheLoop();
+  await connection.session({ systemPrompt: "You are Ada.", tools: [] });
+  expect(fake.started).toHaveLength(2);
+  expect(readFileSync(paths.mcpConfig, "utf8")).toBe(written);
+  expect(tools.handlers).toHaveLength(1);
 });
