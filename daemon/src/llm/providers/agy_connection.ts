@@ -4,11 +4,12 @@ import { dirname } from "node:path";
 import { KeyedMutex } from "../../util/keyed_mutex.ts";
 import { AcpClient, AcpError } from "../acp/client.ts";
 import { spawnAcp } from "../acp/process.ts";
-import type { AcpConfigOption, AcpStart, InitializeResult, SessionResult } from "../acp/types.ts";
+import type { AcpConfigOption, AcpStart, AcpWire, InitializeResult, SessionResult } from "../acp/types.ts";
 import { describeError } from "../errors.ts";
 import { shoreLog } from "../../log.ts";
-import { AGY_AGENT, AGY_CLEAN_UNUSED, AGY_MIN_VERSION, AGY_USAGE, agentFile, agyCleanCommand, agyCommand, agyEnvironment, agyPaths, agyRoot, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
-import { agyAccountOf, type AgyAccount } from "./agy_usage.ts";
+import { AGY_LOGIN_FINISH_WITHIN_MS, agyLogin, type AgyLogin } from "./agy_login.ts";
+import { AGY_AGENT, AGY_CLEAN_UNUSED, AGY_MIN_VERSION, AGY_USAGE, agentFile, agyCleanCommand, agyCommand, agyEnvironment, agyLoginCommand, agyPaths, agyRoot, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
+import { AGY_SIGNED_OUT, agyAccountOf, type AgyAccount } from "./agy_usage.ts";
 
 const INITIALIZE = {
   protocolVersion: 1,
@@ -34,6 +35,7 @@ export interface AgyConnectionDeps {
   root?: () => string;
   env?: () => Record<string, string | undefined>;
   answerWithinMs?: number;
+  signInWithinMs?: number;
   run?: AgyRun;
   read?: AgyRead;
 }
@@ -62,6 +64,7 @@ export class AgyConnection {
   readonly #root: () => string;
   readonly #env: () => Record<string, string | undefined>;
   readonly #answerWithinMs: number;
+  readonly #signInWithinMs: number;
   readonly #run: AgyRun;
   readonly #read: AgyRead;
   readonly #creating = new KeyedMutex();
@@ -74,8 +77,32 @@ export class AgyConnection {
     this.#root = deps.root ?? agyRoot;
     this.#env = deps.env ?? agyEnvironment;
     this.#answerWithinMs = deps.answerWithinMs ?? AGY_ANSWER_WITHIN_MS;
+    this.#signInWithinMs = deps.signInWithinMs ?? AGY_LOGIN_FINISH_WITHIN_MS;
     this.#run = deps.run ?? runAgy;
     this.#read = deps.read ?? readAgy;
+  }
+
+  #spawn(command: string[], paths: AgyPaths): AcpWire {
+    try {
+      return this.#start({ command, cwd: paths.cwd, env: this.#env() });
+    } catch (error) {
+      throw new AgyUnavailable(`agy could not be started (${describeError(error)}). Install the Antigravity CLI and put agy on the daemon's PATH`, { cause: error });
+    }
+  }
+
+  async login(): Promise<AgyLogin> {
+    const paths = this.paths;
+    mkdirSync(paths.profile, { recursive: true });
+    mkdirSync(paths.cwd, { recursive: true });
+    const login = await agyLogin(this.#spawn(agyLoginCommand(paths), paths), this.#answerWithinMs, this.#signInWithinMs);
+    return {
+      url: login.url,
+      close: login.close,
+      submit: async (code) => {
+        await login.submit(code);
+        this.close();
+      },
+    };
   }
 
   async account(): Promise<AgyAccount> {
@@ -165,7 +192,7 @@ export class AgyConnection {
       const logged = Bun.file(paths.log).size;
       const session = await this.request<SessionResult>(client, "session/new", { cwd: spec.cwd ?? paths.cwd, mcpServers: [] }).catch((error: unknown) => {
         if (error instanceof AcpError && error.code === AUTHENTICATION_REQUIRED) {
-          throw new AgyUnavailable("agy is not signed in to a Google account. Run `agy` as the user the daemon runs as and sign in there", { cause: error });
+          throw new AgyUnavailable(`${AGY_SIGNED_OUT}. Sign in with \`shore provider auth login agy\``, { cause: error });
         }
         throw error;
       });
@@ -183,12 +210,7 @@ export class AgyConnection {
     mkdirSync(dirname(paths.agentFile), { recursive: true });
     mkdirSync(paths.cwd, { recursive: true });
     rmSync(paths.log, { force: true });
-    let client: AcpClient;
-    try {
-      client = new AcpClient(this.#start({ command: agyCommand(paths), cwd: paths.cwd, env: this.#env() }));
-    } catch (error) {
-      throw new AgyUnavailable(`agy could not be started (${describeError(error)}). Install the Antigravity CLI and put agy on the daemon's PATH`, { cause: error });
-    }
+    const client = new AcpClient(this.#spawn(agyCommand(paths), paths));
     const hello = await this.request<InitializeResult>(client, "initialize", INITIALIZE);
     const version = hello.agentInfo?.version ?? "0";
     if (!versionAtLeast(version, AGY_MIN_VERSION)) {

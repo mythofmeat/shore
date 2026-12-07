@@ -82,7 +82,7 @@ test("an agy that is not signed in fails the session as unavailable, saying how 
   expect(error).toMatchObject({
     name: "AgyUnavailable",
     kind: "launch_failed",
-    message: "agy is not signed in to a Google account. Run `agy` as the user the daemon runs as and sign in there",
+    message: "agy is not signed in to a Google account. Sign in with `shore provider auth login agy`",
   });
   expect((error as Error).cause).toBeInstanceOf(AcpError);
   const broken = open({ sessionError: { code: -32603, message: "Internal error" } });

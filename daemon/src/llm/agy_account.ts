@@ -1,3 +1,4 @@
+import type { SignInFlow } from "./claude_sign_in.ts";
 import { describeError } from "./errors.ts";
 import type { AgyAccount } from "./providers/agy_usage.ts";
 
@@ -9,15 +10,21 @@ export interface AgyAccountReading {
 export const AGY_ACCOUNT_REFRESH_MS = 60 * 1000;
 
 let reader: (() => Promise<AgyAccount>) | undefined;
+let starter: (() => Promise<SignInFlow>) | undefined;
 let last: AgyAccountReading | undefined;
 let attemptedAt = Number.NEGATIVE_INFINITY;
 let reading: Promise<void> | undefined;
 
-export function configureAgyAccount(read?: () => Promise<AgyAccount>): void {
+export function configureAgyAccount(read?: () => Promise<AgyAccount>, signIn?: () => Promise<SignInFlow>): void {
   reader = read;
+  starter = signIn;
   last = undefined;
   attemptedAt = Number.NEGATIVE_INFINITY;
   reading = undefined;
+}
+
+export function startAgySignIn(): Promise<SignInFlow> {
+  return starter === undefined ? Promise.reject(new Error("this daemon has no agy to sign in")) : starter();
 }
 
 export function agyAccount(): AgyAccountReading | undefined {

@@ -81,7 +81,7 @@ test("an agy that lists no models is a failed reading, not an empty list, and it
 test("an agy that is not signed in, or stops answering while its models are read, fails the reading with the reason", async () => {
   const signedOut = open({ signedOut: true });
   expect(await discoverAgy("google", signedOut.connection)).toEqual({
-    err: { kind: "unavailable", provider: "google", message: "agy is not signed in to a Google account. Run `agy` as the user the daemon runs as and sign in there" },
+    err: { kind: "unavailable", provider: "google", message: "agy is not signed in to a Google account. Sign in with `shore provider auth login agy`" },
   });
   const stuck = open({
     silent: ["session/set_config_option"],
