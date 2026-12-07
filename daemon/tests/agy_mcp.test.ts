@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { shoreLog } from "../src/log.ts";
 import type { SessionUpdate } from "../src/llm/acp/types.ts";
 import {
-  AGY_NO_RESULT, AGY_NO_TURN, AgyToolDesk, agyAnswerOf, agyMcpCall, agyMcpConfig, agyPromptWith, agyToolGuide, agyToolHandler, agyToolServer, serveAgyTools,
+  AGY_NO_RESULT, AGY_NO_TURN, AGY_RESULT_CEILING_BYTES, AgyToolDesk, agyAnswerOf, agyMcpCall, agyMcpConfig, agyPromptWith, agyToolGuide, agyToolHandler, agyToolServer, serveAgyTools,
   type AgyServe, type AgyToolAnswer, type AgyToolHandler,
 } from "../src/llm/providers/agy_mcp.ts";
 import type { ToolDefinition } from "../src/llm/types.ts";
@@ -170,6 +170,20 @@ test("closing a turn tells every call of it still waiting at the desk that there
   expect(await soon(elsewhere)).toBe("waiting");
   desk.leave("s2", "c1", telling("watered"));
   expect(await soon(elsewhere)).toEqual(telling("watered"));
+});
+
+test("asked for the list of tools when their guide would not fit in what agy hands the model whole, the desk names them and says where they are described", async () => {
+  const spare = AGY_RESULT_CEILING_BYTES - Buffer.byteLength(agyToolGuide([{ ...PRUNE, description: "" }, WATER]));
+  const listed = async (description: string): Promise<AgyToolAnswer> => {
+    const desk = new AgyToolDesk();
+    desk.open("s1", [{ ...PRUNE, description }, WATER]);
+    return await desk.collect("s1", "list_tools");
+  };
+  const named = telling('The tools Shore gives this conversation are: mcp__garden__prune, mcp__garden__water_plant. Each one is described, with the arguments it takes, under "# Tools" in your instructions.');
+  expect(AGY_RESULT_CEILING_BYTES).toBe(9_000);
+  expect(await listed("x".repeat(spare))).toEqual(telling(agyToolGuide([{ ...PRUNE, description: "x".repeat(spare) }, WATER])));
+  expect(await listed("x".repeat(spare + 1))).toEqual(named);
+  expect(await listed(`é${"x".repeat(spare - 1)}`)).toEqual(named);
 });
 
 test("a call Shore did not run is answered by the desk itself: the list of tools, a tool the conversation does not have, or a conversation with no turn", async () => {

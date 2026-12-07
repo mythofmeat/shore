@@ -7,6 +7,7 @@ import { Texts, type TextOverrides } from "../texts/texts.ts";
 import { InvalidArgs, NotImplemented, ToolIoError } from "./errors.ts";
 import { carryToolMedia, toolMediaOf, type ToolResultPayload } from "./media.ts";
 import { handleRead, locateWorkspaceFiles } from "./read.ts";
+import type { ResultMeasure } from "./result_measure.ts";
 import { listedWorkspaceFiles } from "./workspace_names.ts";
 import { lookUpPictures, type PictureLookup, type PictureTarget } from "./message_pictures.ts";
 import { firstVideoFrame } from "./video.ts";
@@ -17,7 +18,7 @@ export type FileRead = { data: string } | { error: { code?: string; message: str
 export type EncodedToolValue = { value: unknown } | { media: ToolResultPayload };
 
 export interface WorkspaceOpTable {
-  read: (args: { input: Record<string, unknown>; workspaceDir: string; texts: TextOverrides; maxChars?: number; maxImageBytes?: number; images?: ImagesConfig }, signal?: AbortSignal) => Promise<EncodedToolValue>;
+  read: (args: { input: Record<string, unknown>; workspaceDir: string; texts: TextOverrides; maxChars?: number; measure?: ResultMeasure | undefined; maxImageBytes?: number; images?: ImagesConfig }, signal?: AbortSignal) => Promise<EncodedToolValue>;
   pictures: (args: { workspaceDir: string; targets: PictureTarget[]; texts: TextOverrides }, signal?: AbortSignal) => Promise<PictureLookup[]>;
   firstFrame: (args: { path: string }, signal?: AbortSignal) => Promise<string | null>;
   locateFiles: (args: { workspaceDir: string; files: string[]; texts: TextOverrides }, signal?: AbortSignal) => Promise<{ paths: string[]; problems: string[] }>;
@@ -60,8 +61,8 @@ async function pruneEmptyParents(root: string, path: string): Promise<void> {
 }
 
 export const WORKSPACE_OPS: WorkspaceOpTable = {
-  read: async ({ input, workspaceDir, texts, maxChars, maxImageBytes, images }, signal) =>
-    encodeToolValue(await handleRead(input, workspaceDir, Texts.from(texts), signal, maxChars, maxImageBytes, images)),
+  read: async ({ input, workspaceDir, texts, maxChars, measure, maxImageBytes, images }, signal) =>
+    encodeToolValue(await handleRead(input, workspaceDir, Texts.from(texts), signal, maxChars, maxImageBytes, images, measure)),
   pictures: async (args, signal) => await lookUpPictures(args, signal),
   firstFrame: async ({ path }, signal) => (await firstVideoFrame(path, signal))?.toString("base64") ?? null,
   locateFiles: async ({ workspaceDir, files, texts }, signal) => await locateWorkspaceFiles(Texts.from(texts), files, workspaceDir, signal),

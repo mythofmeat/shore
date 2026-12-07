@@ -8,6 +8,7 @@ import type { ToolDefinition } from "../types.ts";
 export const AGY_MCP_SERVER = "shore";
 export const AGY_MCP_TOOL = "call_mcp_tool";
 export const AGY_LIST_TOOL = "list_tools";
+export const AGY_RESULT_CEILING_BYTES = 9_000;
 
 const CONVERSATION = "antigravity.google/conversation_id";
 const MCP_VERSION = "2025-06-18";
@@ -33,6 +34,12 @@ export function agyToolGuide(offered: readonly ToolDefinition[]): string {
     "",
     offered.map(described).join("\n\n"),
   ].join("\n");
+}
+
+function listing(offered: readonly ToolDefinition[]): string {
+  const guide = agyToolGuide(offered);
+  if (Buffer.byteLength(guide) <= AGY_RESULT_CEILING_BYTES) return guide;
+  return `The tools Shore gives this conversation are: ${offered.map((tool) => tool.name).join(", ")}. Each one is described, with the arguments it takes, under "# Tools" in your instructions.`;
 }
 
 export function agyPromptWith(systemPrompt: string, offered: readonly ToolDefinition[]): string {
@@ -141,7 +148,7 @@ export class AgyToolDesk {
       turn.slots.splice(at, 1);
       return slot.answer;
     }
-    if (name === AGY_LIST_TOOL) return saying(agyToolGuide(turn.offered), false);
+    if (name === AGY_LIST_TOOL) return saying(listing(turn.offered), false);
     if (turn.offered.some((tool) => tool.name === name)) return saying(AGY_NO_RESULT, true);
     const names = turn.offered.map((tool) => tool.name);
     return saying(`${name} is not a tool Shore gives this conversation. The tools it gives are: ${names.join(", ")}`, true);
