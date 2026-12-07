@@ -40,8 +40,18 @@ export interface FakeAcpScript {
   sessionError?: { code: number; message: string };
   refuseAgent?: number;
   noLog?: boolean;
+  silent?: string[];
+  noClose?: boolean;
+  catalog?: FakeAcpModel[];
   turns?: FakeAcpTurn[];
   stored?: Record<string, { user: string; agent: string }[]>;
+}
+
+export interface FakeAcpModel {
+  value: string;
+  name: string;
+  description?: string;
+  levels: string[];
 }
 
 export interface FakeAcpMessage {
@@ -92,13 +102,26 @@ const PERMISSION_OPTIONS = [
   { optionId: "deny", name: "Deny", kind: "reject_once" },
 ];
 
-function configOptions(level: string): unknown[] {
+const LEVELS = ["low", "medium", "high", "xhigh"];
+const LEVEL_NAMES: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra" };
+const CATALOG: FakeAcpModel[] = [{ value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", levels: LEVELS }];
+
+interface Chosen {
+  model: string;
+  level: string;
+}
+
+function configOptions(catalog: FakeAcpModel[], chosen: Chosen): unknown[] {
+  const levels = catalog.find((model) => model.value === chosen.model)?.levels ?? LEVELS;
   return [
-    { id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-4-hydrogen", options: [{ value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" }] },
     {
-      id: "thought_level", name: "Thinking Level", category: "thought_level", type: "select", currentValue: level,
-      options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }, { value: "xhigh", name: "Extra" }],
+      id: "model", name: "Model", category: "model", type: "select", currentValue: chosen.model,
+      options: catalog.map(({ value, name, description }) => ({ value, name, ...(description === undefined ? {} : { description }) })),
     },
+    ...(levels.length === 0 ? [] : [{
+      id: "thought_level", name: "Thinking Level", category: "thought_level", type: "select", currentValue: chosen.level,
+      options: levels.map((value) => ({ value, name: LEVEL_NAMES[value] ?? value })),
+    }]),
     { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }] },
   ];
 }
@@ -118,6 +141,7 @@ export class FakeAcpAgent {
   readonly sessions: FakeAcpSession[];
   readonly #running = new Map<string, Running>();
   readonly #asked = new Map<string, (outcome: PermissionOutcome) => void>();
+  readonly #chosen = new Map<string, Chosen>();
   #sessions = 0;
   #requests = 0;
   #calls = 0;
@@ -195,6 +219,9 @@ export class FakeAcpAgent {
       this.#send({ id, error: { code, message } });
     };
     const sessionId = String(params["sessionId"]);
+    const catalog = this.#script.catalog ?? CATALOG;
+    const chosen = this.#chosen.get(sessionId) ?? { model: catalog[0]?.value ?? "", level: "high" };
+    if (this.#script.silent?.includes(method) === true) return;
     switch (method) {
       case "initialize":
         reply({
@@ -225,7 +252,7 @@ export class FakeAcpAgent {
         if (this.#sessions <= (this.#script.refuseAgent ?? 0)) this.#log(`W1207 17:46:39.387634      69 session_handlers.go:88] Agent "${String(flag(this.#command, "--agent"))}" not found, falling back to default`);
         this.#log("I1207 17:46:39.387672      69 server.go:1211] Creating new cascade trajectory (agentScript=true)");
         this.#update(created, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "plan", description: "Plan carefully before executing a task." }] });
-        reply({ sessionId: created, models: MODELS, configOptions: configOptions("high") });
+        reply({ sessionId: created, models: MODELS, configOptions: configOptions(catalog, chosen) });
         return;
       }
       case "session/load": {
@@ -238,11 +265,18 @@ export class FakeAcpAgent {
           this.#update(sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: turn.user } });
           this.#update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: turn.agent } });
         }
-        reply({ sessionId, models: MODELS, configOptions: configOptions("high") });
+        reply({ sessionId, models: MODELS, configOptions: configOptions(catalog, chosen) });
         return;
       }
       case "session/set_config_option":
-        reply({ configOptions: configOptions(String(params["value"])) });
+        if (params["configId"] === "model") chosen.model = String(params["value"]);
+        else chosen.level = String(params["value"]);
+        this.#chosen.set(sessionId, chosen);
+        reply({ configOptions: configOptions(catalog, chosen) });
+        return;
+      case "session/close":
+        if (this.#script.noClose === true) fail(-32601, "Method not found: session/close");
+        else reply({});
         return;
       case "session/set_model":
         reply({});

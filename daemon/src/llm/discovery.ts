@@ -318,7 +318,8 @@ function serializeModel(m: DiscoveredModel): Record<string, unknown> {
 export type DiscoveryError =
   | { kind: "http_status"; provider: string; status: number; body: string }
   | { kind: "network"; provider: string; message: string }
-  | { kind: "parse"; provider: string; message: string };
+  | { kind: "parse"; provider: string; message: string }
+  | { kind: "unavailable"; provider: string; message: string };
 
 export function describeDiscoveryError(e: DiscoveryError): string {
   switch (e.kind) {
@@ -328,6 +329,8 @@ export function describeDiscoveryError(e: DiscoveryError): string {
       return `provider ${e.provider}: network error: ${e.message}`;
     case "parse":
       return `provider ${e.provider}: failed to parse models response: ${e.message}`;
+    case "unavailable":
+      return `provider ${e.provider}: ${e.message}`;
   }
 }
 

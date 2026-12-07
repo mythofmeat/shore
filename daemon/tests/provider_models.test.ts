@@ -9,7 +9,9 @@ import { refreshPass, startAutoDiscovery } from "../src/daemon/auto_discovery.ts
 import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { isSubscriptionCall, setNanoGptSubscription } from "../src/ledger/store.ts";
 import { CACHE_VERSION, cachePath, readCacheSync, writeCache } from "../src/llm/discovery.ts";
+import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import type { ClaudeAgentModelQuery } from "../src/llm/providers/claude_agent_models.ts";
+import { fakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
 import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -44,6 +46,12 @@ async function world(toml: string[], answer: Answer = roster): Promise<{ config:
     return await answer(url);
   }) as typeof fetch;
   return { config, fetchImpl, asked, requests, found: (provider) => readCacheSync(cachePath(config.dirs.cache, provider))?.models.map((model) => model.model_id) };
+}
+
+function fakeAgy(script: FakeAcpScript = {}): AgyConnection {
+  const fake = fakeAcp(script);
+  const root = testTmp("shore-provider-models-agy-");
+  return new AgyConnection({ start: fake.start, root: () => root, env: () => ({}) });
 }
 
 async function remembered(config: LoadedConfig, provider: string, ids: string[], fetchedAt: string): Promise<void> {
@@ -242,13 +250,15 @@ test("each kind of provider is asked for its models its own way, and one shore c
     "[providers.keyless]", 'base_url = "https://keyless.example/v1"', 'api_key_env = "SHORE_TEST_PROVIDER_MODELS_UNSET"', "discover = true",
     "[providers.bare]", 'sdk = "openai"', `api_key_env = "${KEY_ENV}"`, "discover = true",
     "[providers.claude_agent]", "discover = true",
+    "[providers.agy]", "discover = true",
   ]);
   const runClaudeAgentQuery = (() => ({
     supportedModels: () => Promise.resolve([{ value: "opus", displayName: "Opus", description: "Most capable" }]),
     close: () => {},
   })) as unknown as ClaudeAgentModelQuery;
-  const all = await refreshAllProviderModels({ config: w.config, fetchImpl: w.fetchImpl, runClaudeAgentQuery });
+  const all = await refreshAllProviderModels({ config: w.config, fetchImpl: w.fetchImpl, runClaudeAgentQuery, agy: fakeAgy() });
   expect(all.results.map((result) => [result.provider, result.ok ? result.model_count : result.error])).toEqual([
+    ["agy", 1],
     ["anthropic", 2],
     ["bare", 'provider "bare" has no base_url; required for provider discovery'],
     ["claude_agent", 1],
@@ -256,7 +266,21 @@ test("each kind of provider is asked for its models its own way, and one shore c
     ["on", 2],
   ]);
   expect(w.requests).toEqual(["https://api.anthropic.com/v1/models x-api-key: fixture-key", "https://on.example/v1/models authorization: Bearer fixture-key"]);
-  expect([w.found("anthropic"), w.found("claude_agent")]).toEqual([["fresh-a", "fresh-b"], ["opus"]]);
+  expect([w.found("anthropic"), w.found("claude_agent"), w.found("agy")]).toEqual([["fresh-a", "fresh-b"], ["opus"], ["gemini-4-hydrogen"]]);
+});
+
+test("a provider on agy is read through agy whatever it is called, at start-up too, and an agy that can't be read says why in its own words", async () => {
+  const w = await world(["[providers.google]", 'sdk = "agy"', "discover = true"]);
+  await refreshPass({ config: () => w.config, fetchImpl: w.fetchImpl, agy: fakeAgy() });
+  expect(w.found("google")).toEqual(["gemini-4-hydrogen"]);
+  expect(readCacheSync(cachePath(w.config.dirs.cache, "google"))?.models.map((model) => [model.sdk, model.display_name, model.support?.effort?.levels])).toEqual([
+    ["agy", "Gemini 4 Hydrogen", ["low", "medium", "high", "xhigh"]],
+  ]);
+  const one = await refreshProviderModels({ config: w.config, fetchImpl: w.fetchImpl, agy: fakeAgy() }, { provider: "google" });
+  expect(one.model_count).toBe(1);
+  const refused = await rejectionOf(refreshProviderModels({ config: w.config, fetchImpl: w.fetchImpl, agy: fakeAgy({ signedOut: true }) }, { provider: "google" }));
+  expect((refused as Error).message).toBe("provider google: agy is not signed in to a Google account. Run `agy` as the user the daemon runs as and sign in there");
+  expect(w.requests).toEqual([]);
 });
 
 test("auto-discovery looks at once and then every interval, never runs two passes at once, and stops looking once stopped", async () => {

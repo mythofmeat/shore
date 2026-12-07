@@ -317,7 +317,7 @@ test("a NanoGPT call reads its subscription before it is priced, so a covered mo
   expect(rows(path).map((row) => [row.cost_source, row.total_cost])).toEqual([["subscription", 0]]);
 });
 
-test("a call records thinking as on for the Claude agent or when asked for, with how many thinking blocks were dropped", () => {
+test("a call records thinking as on for the Claude agent and for agy, or when asked for, with how many thinking blocks were dropped", () => {
   const path = ledgerPath();
   const agent = context(path, { thinking_dropped: 2 });
   recordGenerate(agent, request(agent, { sdk: "claude_agent" }), response());
@@ -325,7 +325,8 @@ test("a call records thinking as on for the Claude agent or when asked for, with
   recordGenerate(plain, request(plain), response());
   const thinking = context(path, { thinking_enabled: true });
   recordGenerate(thinking, request(thinking), response());
-  expect(rows(path).map((row) => [row.thinking_enabled, row.thinking_dropped])).toEqual([[1, 2], [0, 0], [1, 0]]);
+  recordGenerate(plain, request(plain, { sdk: "agy" }), response());
+  expect(rows(path).map((row) => [row.thinking_enabled, row.thinking_dropped])).toEqual([[1, 2], [0, 0], [1, 0], [1, 0]]);
 });
 
 test("a failed call records how long it ran and why it failed, or a stock reason when it isn't told", () => {
