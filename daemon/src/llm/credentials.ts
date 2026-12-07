@@ -175,6 +175,12 @@ export function isKeylessSdk(sdk: string): boolean {
   return KEYLESS_SDKS.has(sdk);
 }
 
+export const OWN_SIGN_IN_PROVIDER = "agy";
+
+export function usesOwnSignIn(sdk: string): boolean {
+  return sdk === "agy";
+}
+
 export const NO_AUTH_CANDIDATE: KeyCandidate = { name: "none", env: "", warn_on_fallback: false, none: true };
 
 function candidateOf(providerKey: string, k: ProviderKeyEntry): KeyCandidate {
@@ -188,6 +194,7 @@ export function resolveKeyCandidates(
   entry: ProviderEntry | undefined,
   fallbackApiKeyEnv?: string,
 ): KeyCandidate[] {
+  if (entry === undefined && providerKey === OWN_SIGN_IN_PROVIDER) return [NO_AUTH_CANDIDATE];
   if (entry !== undefined) {
     if (!entry.enabled) return [];
     if (entry.no_auth === true) return [NO_AUTH_CANDIDATE];

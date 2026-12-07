@@ -122,9 +122,10 @@ describe("finding a model", () => {
 describe("what a provider's models start from", () => {
   test("each known provider has its own sdk, key variable, address and limits, and any other starts from nothing", () => {
     const limits = { maxOutputTokens: 32768, maxContextTokens: 200_000 };
-    const keys = ["claude_agent", "anthropic", "openrouter", "deepseek", "moonshot", "moonshotai", "gemini", "xai", "zhipuai", "zai-api", "zai-sub", "nanogpt", "opencode-go", "local"];
+    const keys = ["claude_agent", "agy", "anthropic", "openrouter", "deepseek", "moonshot", "moonshotai", "gemini", "xai", "zhipuai", "zai-api", "zai-sub", "nanogpt", "opencode-go", "local"];
     expect(keys.map((key) => [key, hardcodedProviderDefaults(key).fields])).toEqual([
       ["claude_agent", { sdk: "claude_agent" }],
+      ["agy", { sdk: "agy" }],
       ["anthropic", { ...limits, sdk: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" }],
       ["openrouter", { ...limits, sdk: "openrouter", apiKeyEnv: "OPENROUTER_API_KEY", baseUrl: "https://openrouter.ai/api/v1" }],
       ["deepseek", { ...limits, sdk: "deepseek", apiKeyEnv: "DEEPSEEK_API_KEY", baseUrl: "https://api.deepseek.com/v1" }],
@@ -140,7 +141,7 @@ describe("what a provider's models start from", () => {
       ["local", {}],
     ]);
     expect(keys.map(defaultSdk)).toEqual([
-      "claude_agent", "anthropic", "openrouter", "deepseek", "moonshot", "moonshot", "gemini", "openai", "openai", "zai", "zai", "nanogpt", "openai", "openai",
+      "claude_agent", "agy", "anthropic", "openrouter", "deepseek", "moonshot", "moonshot", "gemini", "openai", "openai", "zai", "zai", "nanogpt", "openai", "openai",
     ]);
   });
 

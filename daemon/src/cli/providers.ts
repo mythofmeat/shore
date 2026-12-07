@@ -146,7 +146,7 @@ export function providerChanged(screen: Screen, data: ProviderChanged): string {
 export function providerPresets(screen: Screen, data: ProviderPresetListing): string {
   const rows = new Rows();
   for (const preset of data.presets) {
-    const auth = preset.credential_kind === "login" ? "Claude login" : `key in $${preset.api_key_env ?? ""}`;
+    const auth = preset.credential_kind === "login" ? "Claude login" : preset.credential_kind === "none" ? "its own sign-in" : `key in $${preset.api_key_env ?? ""}`;
     rows.add(preset.name, `${preset.sdk}${DOT}${auth}`, { mark: preset.configured ? "on" : "none", note: preset.configured ? "added" : "", tone: preset.configured ? "muted" : "plain" });
   }
   return `${section(screen, "known providers")}${rows.drawn(screen)}\n${note(screen, "Add one with `shore provider add <name>`, or your own with `shore provider add <name> --sdk openai --base-url <url>`")}`;
@@ -403,13 +403,15 @@ export function usePlan(invocation: Invocation): Plan {
   throw new Error(`name the key or login to use, or --auto: \`shore provider auth use ${provider} <name>\``);
 }
 
+const SIGNS_IN: readonly string[] = ["claude_agent", "agy"];
+
 export function addPlan(invocation: Invocation): Plan {
   const name = text(invocation, "name");
   if (name === undefined) return { kind: "op", call: call("provider_presets", {}) };
   const sdk = text(invocation, "sdk");
   const noAuth = flag(invocation, "no-auth");
   const args = { name, ...optional("sdk", sdk), ...optional("base_url", text(invocation, "base-url")), ...optional("no_auth", noAuth || undefined), ...optional("discover", flag(invocation, "no-discover") ? false : undefined) };
-  const asksKey = !noAuth && !flag(invocation, "no-key") && sdk !== "claude_agent" && name !== "claude_agent";
+  const asksKey = !noAuth && !flag(invocation, "no-key") && !SIGNS_IN.some((harness) => harness === sdk || harness === name);
   return { kind: "add", args, key: asksKey ? keyRequest(invocation, name, undefined, undefined) : undefined };
 }
 

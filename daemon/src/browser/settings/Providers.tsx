@@ -96,7 +96,8 @@ function AddProviderDialog({ presets, sdks, close, done }: { presets: readonly P
   const preset = presets.find((item) => item.name === choice);
   const custom = preset === undefined;
   const login = preset?.credential_kind === "login";
-  const wantsKey = !login && !(custom && noAuth);
+  const ownSignIn = preset?.credential_kind === "none";
+  const wantsKey = !login && !ownSignIn && !(custom && noAuth);
   const provider = custom ? name.trim() : choice;
   const ready = provider !== "" && (!custom || baseUrl.trim() !== "" || sdk !== "openai") && (!wantsKey || source === "later" || (source === "key" ? secret.trim() !== "" : env.trim() !== ""));
   return <FormDialog title="Add provider" close={close} action="Add" disabled={!ready} submit={async () => {
@@ -128,6 +129,7 @@ function AddProviderDialog({ presets, sdks, close, done }: { presets: readonly P
     </> : <p className="form-text">{preset.sdk}{preset.base_url === null ? "" : ` · ${preset.base_url}`}</p>}
     <label className="check"><input type="checkbox" checked={discover} onChange={(event) => setDiscover(event.target.checked)} />Discover its models</label>
     {login ? <p className="form-text">This provider signs in with Claude logins instead of keys. Once it’s added, sign one in from its card here.</p> : null}
+    {ownSignIn ? <p className="form-text">This provider runs on {preset.sdk}, which signs in by itself. Run <code>{preset.sdk}</code> as the user the daemon runs as and sign in there.</p> : null}
     {wantsKey ? <KeyFields source={source} setSource={setSource} secret={secret} setSecret={setSecret} env={env} setEnv={setEnv} noCheck={noCheck} setNoCheck={setNoCheck} later envHint={preset?.api_key_env ?? "LLM_API_KEY"} /> : null}
   </FormDialog>;
 }

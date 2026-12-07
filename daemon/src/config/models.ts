@@ -423,6 +423,8 @@ export function hardcodedProviderDefaults(providerKey: string): ProviderConfig {
   switch (providerKey) {
     case "claude_agent":
       return { fields: { sdk: "claude_agent" } };
+    case "agy":
+      return { fields: { sdk: "agy" } };
     case "anthropic":
       return { fields: { ...base, sdk: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" } };
     case "openrouter":
@@ -510,6 +512,8 @@ export function defaultSdk(providerKey: string): Sdk {
   switch (providerKey) {
     case "claude_agent":
       return "claude_agent";
+    case "agy":
+      return "agy";
     case "anthropic":
       return "anthropic";
     case "openrouter":

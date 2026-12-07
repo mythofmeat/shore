@@ -551,9 +551,10 @@ describe("presets", () => {
     const w = await world("[providers.openrouter]\ndiscover = true\n");
     const listed = providerPresets({ config: w.session.config });
     expect(listed.presets.map((preset) => preset.name)).toEqual([
-      "anthropic", "openrouter", "openai", "deepseek", "moonshotai", "gemini", "xai", "zhipuai", "zai-api", "zai-sub", "nanogpt", "opencode-go", "claude_agent",
+      "anthropic", "openrouter", "openai", "deepseek", "moonshotai", "gemini", "xai", "zhipuai", "zai-api", "zai-sub", "nanogpt", "opencode-go", "claude_agent", "agy",
     ]);
     const shown = Object.fromEntries(listed.presets.map((preset) => [preset.name, preset]));
+    expect(shown["agy"]).toEqual({ name: "agy", sdk: "agy", base_url: null, credential_kind: "none", api_key_env: null, discover: true, configured: false });
     expect([shown["openrouter"], shown["anthropic"], shown["claude_agent"]]).toEqual([
       { name: "openrouter", sdk: "openrouter", base_url: "https://openrouter.ai/api/v1", credential_kind: "api_key", api_key_env: "OPENROUTER_API_KEY", discover: true, configured: true },
       { name: "anthropic", sdk: "anthropic", base_url: "https://api.anthropic.com", credential_kind: "api_key", api_key_env: "ANTHROPIC_API_KEY", discover: true, configured: false },
@@ -623,6 +624,26 @@ describe("adding and changing providers", () => {
       "[providers.mine]", 'sdk = "anthropic"', "discover = true", "",
       "[providers.secure]", 'sdk = "openai"', 'base_url = "https://models.example/v1"', "discover = true", "",
     ].join("\n"));
+  });
+
+  test("adding agy writes no key setting and says where to sign in, under its own name or another", async () => {
+    const w = await world("");
+    const added = addProvider(w.ctx, { name: "agy" });
+    expect(added.message).toBe("Added provider agy; it uses agy's own sign-in, so run `agy` once as the user the daemon runs as and sign in there");
+    expect([added.provider.sdk, added.provider.no_auth, added.provider.credential_kind, added.provider.subscription, added.provider.base_url]).toEqual(["agy", true, "none", true, null]);
+    expect(added.provider.credentials.map((credential) => [credential.name, credential.kind, credential.in_use])).toEqual([["none", "none", true]]);
+    expect(addProvider(w.ctx, { name: "google", sdk: "agy" }).message).toBe("Added provider google; it uses agy's own sign-in, so run `agy` once as the user the daemon runs as and sign in there");
+    expect(await readFile(w.configPath, "utf8")).toBe(["[providers.agy]", "discover = true", "", "[providers.google]", 'sdk = "agy"', "discover = true", ""].join("\n"));
+    expect(toCredentialsEntry(w.session.config.providers.get("google") as never).no_auth).toBe(true);
+  });
+
+  test("a provider on agy takes no key and has no no_auth to turn on or off", async () => {
+    const w = await world('[providers.agy]\n[providers.google]\nsdk = "agy"\n');
+    expect(await outcomeOf(addCredential(w.ctx, { provider: "agy", secret: SECRET }))).toThrow("agy uses agy's own sign-in and takes no key; run `agy` as the user the daemon runs as to sign in");
+    expect(await outcomeOf(addCredential(w.ctx, { provider: "google", env: "GOOGLE_KEY" }))).toThrow("google uses agy's own sign-in and takes no key; run `agy` as the user the daemon runs as to sign in");
+    expect(() => updateProvider(w.ctx, { provider: "google", no_auth: false })).toThrow("google uses agy's own sign-in; no_auth doesn't apply");
+    expect(() => updateProvider(w.ctx, { provider: "agy", no_auth: true })).toThrow("agy uses agy's own sign-in; no_auth doesn't apply");
+    expect(updateProvider(w.ctx, { provider: "agy", discover: true }).message).toBe("agy: model discovery on");
   });
 
   test("each change to a provider is written to its file and said back", async () => {

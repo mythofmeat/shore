@@ -561,6 +561,7 @@ describe("the providers page", () => {
       { name: "groq", sdk: "openai", base_url: "https://api.groq.com/openai/v1", api_key_env: "GROQ_API_KEY", discover: true, configured: false, credential_kind: "api_key" },
       { name: "anthropic", sdk: "anthropic", base_url: null, api_key_env: null, discover: true, configured: false, credential_kind: "api_key" },
       { name: "claude_agent", sdk: "claude_agent", base_url: null, api_key_env: null, discover: true, configured: false, credential_kind: "login" },
+      { name: "agy", sdk: "agy", base_url: null, api_key_env: null, discover: true, configured: false, credential_kind: "none" },
     ];
     let keying: (args: Record<string, unknown>) => unknown = () => HOLD;
     serve({
@@ -581,7 +582,7 @@ describe("the providers page", () => {
       dialogTitle(view.host), [...(field(view.host, "Provider") as HTMLSelectElement).options].map((item) => [item.textContent, item.disabled]), form(view.host), texts(view.host), typed(view.host), submitButton(view.host),
     ]).toEqual([
       "Add provider",
-      [["openrouter (added)", true], ["groq", false], ["anthropic", false], ["claude_agent", false], ["Another provider or a server of your own…", false]],
+      [["openrouter (added)", true], ["groq", false], ["anthropic", false], ["claude_agent", false], ["agy", false], ["Another provider or a server of your own…", false]],
       [["Provider", "groq"], ["Discover its models", true], ...radios("key"), ["API key", ""], unchecked],
       ["openai · https://api.groq.com/openai/v1"], [[null, "false"]], ["Add", true, "button primary"],
     ]);
@@ -633,6 +634,15 @@ describe("the providers page", () => {
     ]);
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "add_provider").at(-1), named(since, "add_credential").length - keys, toasts().at(-1)]).toEqual([null, { name: "claude_agent" }, 0, ["Added claude_agent", "info"]]);
+
+    await open();
+    await type(field(view.host, "Provider"), "agy");
+    expect([form(view.host), texts(view.host), submitButton(view.host)]).toEqual([
+      [["Provider", "agy"], ["Discover its models", true]],
+      ["agy", "This provider runs on agy, which signs in by itself. Run agy as the user the daemon runs as and sign in there."], ["Add", false, "button primary"],
+    ]);
+    await submit(view.host);
+    expect([dialogTitle(view.host), named(since, "add_provider").at(-1), named(since, "add_credential").length - keys, toasts().at(-1)]).toEqual([null, { name: "agy" }, 0, ["Added agy", "info"]]);
 
     await open();
     await type(field(view.host, "Provider"), "custom");

@@ -45,6 +45,16 @@ describe("a provider's settings", () => {
     expect([entry({ sdk: "anthropic" })?.sdk, entry({ sdk: "anthropic" })?.subscription]).toEqual(["anthropic", false]);
   });
 
+  test("a provider on agy needs no key, since agy signs in by itself, and is a subscription unless it says otherwise", () => {
+    const entry = (name: string, settings: Record<string, unknown>) => fromSection({ [name]: settings }).get(name);
+    expect([entry("agy", {})?.noAuth, entry("google", { sdk: "agy" })?.noAuth, entry("google", { sdk: "agy", no_auth: false })?.noAuth]).toEqual([true, true, true]);
+    expect([entry("agy", { sdk: "openai" })?.noAuth, entry("google", {})?.noAuth, entry("claude_agent", {})?.noAuth]).toEqual([false, false, false]);
+    expect([entry("google", { sdk: "agy" })?.subscription, entry("google", { sdk: "agy", subscription: false })?.subscription]).toEqual([true, false]);
+    expect(refusalOf({ agy: { keys: [{ name: "work" }] } })).toBe("[providers.agy] lists keys, but a provider on the agy sdk takes none: agy signs in by itself");
+    expect(refusalOf({ google: { sdk: "agy", api_key_env: "X_KEY" } })).toBe("[providers.google] lists keys, but a provider on the agy sdk takes none: agy signs in by itself");
+    expect(refusalOf({ agy: { sdk: "openai", keys: [{ name: "work" }] } })).toBe("accepted");
+  });
+
   test("its one api_key_env becomes a key named default, and it can't also list keys or go without auth", () => {
     const entry = fromSection({ x: { api_key_env: "X_KEY" } }).get("x");
     expect([entry?.keys.map((key) => [key.name, key.apiKeyEnv]), entry && "apiKeyEnv" in entry]).toEqual([[["default", "X_KEY"]], false]);

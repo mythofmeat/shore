@@ -229,6 +229,7 @@ function reasoningAllowsCustom(sdk: Sdk, support?: DiscoveredModelSupport): bool
 
 function wireParameter(sdk: Sdk, support: DiscoveredModelSupport | undefined, name: string): SettingApplicability {
   if (sdk === "anthropic") return "rejected";
+  if (sdk === "agy") return "ignored";
   const parameters = support?.supported_parameters;
   if (parameters === undefined) return "honored";
   return parameters.includes(name) ? "honored" : "rejected";

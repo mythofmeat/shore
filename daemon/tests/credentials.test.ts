@@ -7,6 +7,7 @@ import {
   KEYLESS_CANDIDATE,
   resolveKeyCandidates,
   shouldRotate,
+  usesOwnSignIn,
   type CredentialFailureKind,
   type ProviderEntry,
 } from "../src/llm/credentials.ts";
@@ -96,6 +97,16 @@ test("a provider with no usable key falls back to its default variable, and one 
   expect(resolveKeyCandidates("deepseek", entry([key("a")], { enabled: false }))).toStrictEqual([]);
   expect(resolveKeyCandidates("deepseek", entry([key("a")], { no_auth: true }))).toStrictEqual([{ name: "none", env: "", warn_on_fallback: false, none: true }]);
   expect(KEYLESS_CANDIDATE).toStrictEqual({ name: "subscription", env: "", warn_on_fallback: false });
+});
+
+test("agy signs in by itself, so the provider named for it needs no key even when the config says nothing about it", () => {
+  const none = [{ name: "none", env: "", warn_on_fallback: false, none: true }];
+  expect(["agy", "claude_agent", "openai", ""].map(usesOwnSignIn)).toEqual([true, false, false, false]);
+  expect(resolveKeyCandidates("agy", undefined)).toStrictEqual(none);
+  expect(resolveKeyCandidates("agy", undefined, "MY_KEY")).toStrictEqual(none);
+  expect(resolveKeyCandidates("agy", { enabled: false, keys: [] })).toStrictEqual([]);
+  expect(resolveKeyCandidates("agy", { enabled: true, keys: [] })).toStrictEqual([{ name: "default", env: "LLM_API_KEY", warn_on_fallback: false }]);
+  expect(resolveKeyCandidates("openai", undefined)).toStrictEqual([{ name: "default", env: "OPENAI_API_KEY", warn_on_fallback: false }]);
 });
 
 test("a stored key is described by its name and a key from the environment by its variable", () => {

@@ -50,6 +50,7 @@ import { closeLedgers, setCallObserver } from "./ledger/record.ts";
 import { modelUsageSummary } from "./ledger/query.ts";
 import { configureClaudePlanLimits, type ClaudePlanLimitsOptions } from "./ledger/plan_limits.ts";
 import { closeSignIns } from "./llm/sign_in.ts";
+import { closeAgy } from "./llm/providers/agy_connection.ts";
 import { configureSecretStore } from "./llm/secret_store.ts";
 import { configureCredentialStanding } from "./llm/credential_standing.ts";
 import { captureProviders } from "./llm/capture.ts";
@@ -304,6 +305,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
       triggers.stop();
       await cacheRefresh.stop();
       closeSignIns();
+      closeAgy();
       await historyIndex.shutdown();
       await mcp.current.shutdown();
       await registry.close();

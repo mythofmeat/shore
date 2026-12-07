@@ -40,8 +40,8 @@ describe("the provider registry", () => {
   });
 
   test("a provider sold by subscription is one unless it says otherwise, and any other is not", () => {
-    const registry = ProviderRegistry.fromSection({ "opencode-go": {}, "zai-sub": { subscription: false }, openai: {} });
-    expect(registry.subscriptionSettings()).toEqual([["openai", false], ["opencode-go", true], ["zai-sub", false]]);
+    const registry = ProviderRegistry.fromSection({ "opencode-go": {}, "zai-sub": { subscription: false }, openai: {}, agy: {}, claude_agent: {} });
+    expect(registry.subscriptionSettings()).toEqual([["agy", true], ["claude_agent", true], ["openai", false], ["opencode-go", true], ["zai-sub", false]]);
   });
 
   test("a setting it doesn't know is refused with every setting a provider and a key can have", () => {
