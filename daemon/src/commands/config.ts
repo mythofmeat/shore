@@ -32,7 +32,7 @@ import { ALL_TOOLS, toolEnabled } from "../tools/registry.ts";
 import { internalError, invalidRequest, notFound } from "./errors.ts";
 import { credentialEntry } from "../handler/tool_context.ts";
 import { isCredentialBudget } from "../config/providers.ts";
-import { describeCandidateSource, isKeylessSdk, readCandidateEnv, resolveKeyCandidates } from "../llm/credentials.ts";
+import { describeCandidateSource, isKeylessSdk, keyCandidatesFor, readCandidateEnv } from "../llm/credentials.ts";
 import { formatConfigPath, parseConfigPath } from "../config/surface.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ConfigSetResult, ConfigSources } from "../protocol/operations.ts";
@@ -154,7 +154,7 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
   for (const model of ctx.config.models.chat.values()) {
     if (isKeylessSdk(model.sdk)) continue;
     const entry = ctx.config.providers.get(model.providerKey);
-    const candidates = resolveKeyCandidates(model.providerKey, entry === undefined ? undefined : credentialEntry(entry), model.apiKeyEnv);
+    const candidates = keyCandidatesFor(model.sdk, model.providerKey, entry === undefined ? undefined : credentialEntry(entry), model.apiKeyEnv);
     if (candidates.some((candidate) => readCandidateEnv(candidate, env) !== undefined)) continue;
     const names = candidates.map((candidate) => candidate.stored === true ? describeCandidateSource(candidate) : `$${candidate.env}`).join(", ");
     warnings.push(

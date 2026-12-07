@@ -213,6 +213,16 @@ export function resolveKeyCandidates(
   ];
 }
 
+export function keyCandidatesFor(
+  sdk: string,
+  providerKey: string,
+  entry: ProviderEntry | undefined,
+  fallbackApiKeyEnv?: string,
+): KeyCandidate[] {
+  if (usesOwnSignIn(sdk)) return entry?.enabled === false ? [] : [NO_AUTH_CANDIDATE];
+  return resolveKeyCandidates(providerKey, entry, fallbackApiKeyEnv);
+}
+
 export function describeCandidateSource(candidate: KeyCandidate): string {
   if (candidate.stored === true) return `stored key ${JSON.stringify(candidate.name)}`;
   return candidate.env;

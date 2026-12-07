@@ -789,6 +789,31 @@ describe("adding and changing providers", () => {
     expect(updateProvider(w.ctx, { provider: "agy", discover: true }).message).toBe("agy: model discovery on");
   });
 
+  test("adding a provider on agy with no_auth is refused, since its sign-in is agy's own, and nothing is written", async () => {
+    const w = await world("");
+    expect(() => addProvider(w.ctx, { name: "agy", no_auth: true })).toThrow("agy uses its own sign-in; --no-auth doesn't apply");
+    expect(() => addProvider(w.ctx, { name: "google", sdk: "agy", no_auth: true })).toThrow("agy uses its own sign-in; --no-auth doesn't apply");
+    expect(await readFile(w.configPath, "utf8")).toBe("");
+    expect(addProvider(w.ctx, { name: "google", sdk: "agy", no_auth: false }).provider.no_auth).toBe(true);
+    expect(addProvider(w.ctx, { name: "local", sdk: "openai", base_url: "http://localhost:1/v1", no_auth: true }).provider.no_auth).toBe(true);
+  });
+
+  test("a provider on agy has no keys to change, remove, order, pick or limit: each is refused with where to sign in, and the config is left as it was", async () => {
+    const toml = '[providers.agy]\n[providers.google]\nsdk = "agy"\n';
+    const w = await world(toml);
+    const refusal = (name: string): string => `${name} uses agy's own sign-in and has no keys to change; sign in with \`shore provider auth login ${name}\``;
+    for (const name of ["agy", "google"]) {
+      expect(await outcomeOf(updateCredential(w.ctx, { provider: name, credential: "google", enabled: false })), name).toThrow(refusal(name));
+      expect(() => removeCredential(w.ctx, { provider: name, credential: "google" }), name).toThrow(refusal(name));
+      expect(() => orderCredentials(w.ctx, { provider: name, order: ["google"] }), name).toThrow(refusal(name));
+      expect(() => selectCredential(w.ctx, { provider: name, credential: "google" }), name).toThrow(refusal(name));
+      expect(() => selectCredential(w.ctx, { provider: name, credential: null }), name).toThrow(refusal(name));
+      expect(() => setCredentialLimit(w.ctx, { provider: name, credential: "google", cost_usd: 5 }), name).toThrow(refusal(name));
+      expect(() => setCredentialLimit(w.ctx, { provider: name, credential: "google", windows: { session: 50 } } as never), name).toThrow(refusal(name));
+    }
+    expect(await readFile(w.configPath, "utf8")).toBe(toml);
+  });
+
   test("each change to a provider is written to its file and said back", async () => {
     const w = await world('[providers.local]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n');
     const change = (args: Omit<Parameters<typeof updateProvider>[1], "provider">) => updateProvider(w.ctx, { provider: "local", ...args }).message;

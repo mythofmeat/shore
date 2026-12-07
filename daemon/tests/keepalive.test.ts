@@ -8,12 +8,14 @@ import { join } from "node:path";
 
 import {
   KeepaliveService,
+  NO_PINGS_DETAIL,
   buildKeepalivePing,
   cachedPrefixTokens,
   pingLandedCold,
   prefixFingerprint,
   prefixIsStale,
   startKeepaliveTimer,
+  takesPings,
   type KeepaliveEvent,
   type KeepalivePrefix,
   type PingNowOutcome,
@@ -1474,6 +1476,60 @@ describe("pinging on demand", () => {
     } finally {
       set.mockRestore();
       cleared.mockRestore();
+    }
+  });
+});
+
+describe("a model whose provider holds the conversation itself", () => {
+  const GEMINI = "gemini-4-hydrogen";
+  const onAgy = (over: Partial<KeepalivePrefix> = {}): KeepalivePrefix => prefix({ sdk: "agy", provider_key: "google", model: GEMINI, keepalive_interval_ms: 60_000, ...over });
+
+  test("only agy is such a provider, and the reason a ping is skipped says why", () => {
+    expect((["agy", "claude_agent", "anthropic", "openai", "gemini"] as const).map(takesPings)).toEqual([false, true, true, true, true]);
+    expect(NO_PINGS_DETAIL).toBe("this model's provider holds the conversation itself, so there is no cached request a ping could keep warm");
+  });
+
+  test("is armed with no cadence, so a reply schedules no ping and none is ever sent, while the same request on another provider is pinged", async () => {
+    for (const [sdk, pinged] of [["agy", false], ["openai", true]] as const) {
+      const h = harness();
+      h.service.arm(onAgy({ sdk }), true);
+      h.service.observe(CHARACTER, GEMINI, "message");
+      expect([h.service.intervalFor(CHARACTER), h.service.nextPingAt(CHARACTER)], sdk).toEqual(pinged ? [60_000, T0 + 60_000] : [undefined, undefined]);
+      h.clock.advance(61_000);
+      await h.service.tick();
+      expect([h.sent.length, h.events.map((event) => event.outcome)], sdk).toEqual(pinged ? [1, ["sent"]] : [0, []]);
+    }
+  });
+
+  test("a schedule restored for it is cleared when it comes due, without a ping, an event or a halt", async () => {
+    const h = harness([response(0, 0, GEMINI), response(0, 0, GEMINI)]);
+    h.service.arm(onAgy(), true);
+    expect(h.service.restore(CHARACTER, { model: GEMINI, interval: 60_000, last_warm_at: T0, last_active_at: T0 })).toBe(true);
+    expect(h.service.nextPingAt(CHARACTER)).toBe(T0 + 60_000);
+    h.clock.advance(61_000);
+    await h.service.tick();
+    expect([h.sent.length, h.events, h.service.nextPingAt(CHARACTER), h.service.halted]).toEqual([0, [], undefined, undefined]);
+  });
+
+  test("a ping asked for by hand is skipped with the reason, and nothing is sent", async () => {
+    const h = harness();
+    h.service.arm(onAgy(), true);
+    expect(await h.service.pingNow(CHARACTER)).toStrictEqual({ status: "skipped", cold: false, reason: "no_pings", detail: NO_PINGS_DETAIL });
+    expect(h.sent).toEqual([]);
+    h.service.arm(onAgy({ sdk: "openai" }), true);
+    expect((await h.service.pingNow(CHARACTER)).status).toBe("sent");
+  });
+
+  test("a wake on it does not move a schedule, since the wake ran in a session of its own", () => {
+    for (const [sdk, moves] of [["agy", false], ["openai", true]] as const) {
+      const h = harness();
+      h.service.arm(onAgy({ sdk: "openai", keepalive_cached_tokens: 1000 }), true);
+      h.service.observe(CHARACTER, GEMINI, "message");
+      h.service.arm(onAgy({ sdk, keepalive_cached_tokens: 1000 }), true);
+      h.service.restore(CHARACTER, { model: GEMINI, interval: 60_000, last_warm_at: T0, last_active_at: T0 });
+      h.clock.advance(30_000);
+      h.service.observe(CHARACTER, GEMINI, "wake", undefined, usage(1000, 0), { sdk, model: GEMINI, provider_key: "google" });
+      expect(h.service.nextPingAt(CHARACTER), sdk).toBe(moves ? T0 + 90_000 : T0 + 60_000);
     }
   });
 });

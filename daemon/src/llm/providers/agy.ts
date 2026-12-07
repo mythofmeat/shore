@@ -394,9 +394,7 @@ export class AgyProvider implements SidecarProvider {
   }
 
   async generate(req: SidecarRequest, signal?: AbortSignal): Promise<GenerateResponse> {
-    if (req.context?.call_type === "keepalive") {
-      return { content: "", content_blocks: [], finish_reason: "keepalive", usage: NO_USAGE, timing: { total_ms: 0, time_to_first_token_ms: 0 }, model: req.model };
-    }
+    if (req.context?.call_type === "keepalive") throw new Error("agy holds each conversation itself, so it takes no keepalive ping: one would be a real turn in the conversation");
     let thinking = "";
     let last: StreamEvent | undefined;
     for await (const event of this.stream(req, signal)) {

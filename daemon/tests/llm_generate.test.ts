@@ -372,6 +372,24 @@ describe("which key and model a request resolves to", () => {
     expect(withResolvedCredential(request({ sdk: "claude_agent", api_key: "seed" }), config(), {}).api_key).toBe("");
   });
 
+  test("a request on agy needs no key under any provider name, so none is looked for and none is missing", async () => {
+    const google = request({ sdk: "agy", provider_key: "google", model: "gemini-4-hydrogen", api_key: "" });
+    expect(withResolvedCredential(google, config(false), {}).api_key).toBe("");
+    expect(withResolvedCredential({ ...google, provider_key: "anthropic" }, config(), { [PRIMARY]: "primary-secret" }).api_key).toBe("");
+    const sent: [string, string | undefined][] = [];
+    const agy: SidecarProvider = {
+      generate: () => Promise.resolve(ok("gemini-4-hydrogen")),
+      stream: async function* (req) {
+        sent.push([req.api_key, req.context?.api_key_name]);
+        yield { type: "start", model: req.model };
+        yield { ...ok("gemini-4-hydrogen"), type: "done" };
+      },
+    };
+    await runGeneration(google, { providerKey: "google" }, deps(agy, { providers: { agy }, config: config(false), env: {} }));
+    await runGeneration({ ...google, provider_key: "anthropic" }, { providerKey: "anthropic", apiKeyEnv: PRIMARY }, deps(agy, { providers: { agy }, env: { [PRIMARY]: "primary-secret" } }));
+    expect(sent).toEqual([["", "none"], ["", "none"]]);
+  });
+
   test("a model is found by its id, its sdk and, when the request names one, its provider", () => {
     const models = emptyCatalog();
     const add = (qualifiedName: string, sdk: string, providerKey: string, modelId: string) =>
