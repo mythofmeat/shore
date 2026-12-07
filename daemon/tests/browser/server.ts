@@ -7,7 +7,7 @@ import { writeDocument } from "../../src/storage/documents.ts";
 import type { SidecarProvider } from "../../src/llm/types.ts";
 import { seedDiagnosticFixture } from "../support/diagnostic_fixture.ts";
 import { restoreTestEnv, setTestEnv } from "../support/env.ts";
-import { cacheFixture, seedArchivedSegment } from "../support/memory_fixture.ts";
+import { cacheFixture, seedArchivedSegment, seedOldChatLogSearch } from "../support/memory_fixture.ts";
 import { answerPricingCatalogsWithNoModels } from "../support/pricing_catalogs.ts";
 import { seedUsageFixture, USAGE_FIXTURE_CONFIG } from "../support/usage_fixture.ts";
 import { sizedImage } from "../support/sized_image.ts";
@@ -162,19 +162,6 @@ const provider: SidecarProvider = {
       yield { type: "done", content: text, finish_reason: "end_turn", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
       return;
     }
-    const searched = request.messages.at(-1)?.content.some((block) => block.type === "tool_result" && block.tool_use_id === "chat-log-search") === true;
-    if (question.includes("chat log fixture") || searched) {
-      const usage = { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 };
-      if (!searched) {
-        yield { type: "tool_use", id: "chat-log-search", name: "chat_logs", input: { action: "search", query: "earlier session", all_time: true } };
-        yield { type: "done", content: "", finish_reason: "tool_use", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
-        return;
-      }
-      const text = "Found it with the chat log fixture.";
-      yield { type: "text", text };
-      yield { type: "done", content: text, finish_reason: "end_turn", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
-      return;
-    }
     if (question.includes("hold regenerations") && answered.has(question)) {
       await new Promise<void>((resolve) => { if (signal?.aborted) resolve(); else signal?.addEventListener("abort", () => resolve(), { once: true }); });
       return;
@@ -200,6 +187,7 @@ try {
   await seedDiagnosticFixture(daemon.runtime, "nova");
   if (process.env["SHORE_BROWSER_USAGE_SEED"] === "true") await seedUsageFixture(daemon.runtime);
   seedArchivedSegment(daemon.runtime, "recovery");
+  await seedOldChatLogSearch(daemon.runtime, "recovery");
   writeDocument(threadDocument(daemon.runtime.registry.globalConfig().dirs.data, "stray", "main", "reply_running.json"), JSON.stringify({ instance: "an earlier daemon" }));
   process.once("SIGTERM", () => { daemon.stop(); });
   process.once("SIGINT", () => { daemon.stop(); });
