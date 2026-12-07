@@ -326,3 +326,30 @@ test("a wire that fails while being read is killed, and its waiting requests fai
     warn.mockRestore();
   }
 });
+
+test("a client tells whoever started it when it starts waiting for the agent and when it has nothing left to wait for, and not as requests overlap in between", async () => {
+  const fake = fakeAcp({ turns: [{ steps: [{ hold: true }] }] });
+  const told: boolean[] = [];
+  const client = new AcpClient(fake.start({ command: ["agy", "acp"], cwd: "/", env: {} }), (quiet) => {
+    told.push(quiet);
+  });
+  expect(told).toEqual([]);
+  const first = client.request<InitializeResult>("initialize", { protocolVersion: 1 });
+  expect(told).toEqual([false]);
+  await first;
+  expect(told).toEqual([false, true]);
+  const sessionId = await session(client);
+  expect(told).toEqual([false, true, false, true]);
+  const stop = new AbortController();
+  const prompted = client.prompt(...hello(sessionId), hearing().listener, { signal: stop.signal, cancelGraceMs: GRACE_MS });
+  await until(() => fake.received.some((message) => message.method === "session/prompt"), "the prompt reaching the agent");
+  expect(told).toEqual([false, true, false, true, false]);
+  expect(await client.request<object>("session/set_model", { sessionId, modelId: "m" })).toEqual({});
+  await rejectionOf(client.request("session/unknown", {}));
+  expect(told).toEqual([false, true, false, true, false]);
+  stop.abort();
+  expect((await prompted).stopReason).toBe("cancelled");
+  expect(told).toEqual([false, true, false, true, false, true]);
+  await rejectionOf(client.request("session/unknown", {}));
+  expect(told).toEqual([false, true, false, true, false, true, false, true]);
+});

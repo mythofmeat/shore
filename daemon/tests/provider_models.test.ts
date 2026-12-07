@@ -8,9 +8,11 @@ import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { refreshPass, startAutoDiscovery } from "../src/daemon/auto_discovery.ts";
 import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { isSubscriptionCall, setNanoGptSubscription } from "../src/ledger/store.ts";
+import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, readCacheSync, writeCache } from "../src/llm/discovery.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import type { ClaudeAgentModelQuery } from "../src/llm/providers/claude_agent_models.ts";
+import { shoreLog } from "../src/log.ts";
 import { fakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
 import { agyOnPath, noAgyRuns, noAgyServe } from "./support/agy.ts";
 import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
@@ -119,6 +121,27 @@ test("a provider's model list sets apart the ones its ignore_models hides, and a
   expect(ids("on", true)).toEqual([["open-a", "tucked-away"], [], [], 2]);
   expect(ids("written")).toEqual([["tucked-other"], [], ["model-w"], 1]);
   expect(() => ids("nowhere")).toThrow('provider "nowhere" is not configured');
+});
+
+test("a provider's model list gives a model the context size it was found with, else the one the provider reported during a turn, else none", async () => {
+  const w = await world(PROVIDERS);
+  await writeCache(cachePath(w.config.dirs.cache, "on"), {
+    version: CACHE_VERSION, provider_key: "on", fetched_at: "2026-11-12T10:00:00Z",
+    models: ["open-a", "open-b", "tucked-away"].map((id) => ({ provider_key: "on", model_id: id, sdk: "openai", discovered_at: "2026-11-12T10:00:00Z", ...(id === "open-b" ? { context_length: 32_000 } : {}) })),
+  });
+  const sizes = (): unknown[] => {
+    const listed = listProviderModels({ config: w.config }, { provider: "on" });
+    return [...listed.discovered, ...listed.hidden].map((model) => [model.model_id, model.context_length]);
+  };
+  expect(sizes()).toEqual([["open-a", null], ["open-b", 32_000], ["tucked-away", null]]);
+  const said = spyOn(shoreLog, "info").mockImplementation(() => {});
+  try {
+    for (const id of ["open-a", "open-b", "tucked-away"]) recordContextSize(w.config.dirs.cache, "on", id, 1_048_576);
+    recordContextSize(w.config.dirs.cache, "written", "open-a", 7);
+  } finally {
+    said.mockRestore();
+  }
+  expect(sizes()).toEqual([["open-a", 1_048_576], ["open-b", 32_000], ["tucked-away", 1_048_576]]);
 });
 
 test("refreshing one provider says how many models it found and where it keeps them, and needs a provider that is configured", async () => {

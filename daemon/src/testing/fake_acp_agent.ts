@@ -25,6 +25,7 @@ export type FakeAcpStep =
   | { together: FakeAcpTool[]; staggered?: boolean }
   | { hold: true }
   | { line: string }
+  | { log: string }
   | { exit: number; stderr?: string };
 
 export interface FakeAcpTurn {
@@ -345,6 +346,7 @@ export class FakeAcpAgent {
     else if ("thought" in step) this.#update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: step.thought } });
     else if ("update" in step) this.#update(sessionId, step.update);
     else if ("line" in step) this.#emit(step.line);
+    else if ("log" in step) this.#log(step.log);
     else if ("hold" in step) await cancelled;
     else if ("exit" in step) {
       this.stop();

@@ -64,7 +64,8 @@ export function downloadedAgy({ root, version, platform = agyPlatform(), release
   const path = downloadedAgyPath(root);
   let download = downloads.get(path);
   if (download === undefined) {
-    download = fetchAgy(path, version, platform, releases)
+    download = agyRelease(platform, releases)
+      .then((release) => fetchAgy(path, version, release))
       .catch((error: unknown) => {
         throw new Error(`agy could not be downloaded: ${describeError(error)}. Set ${AGY_PATH_ENV} to run an agy you installed yourself.`, { cause: error });
       })
@@ -78,20 +79,41 @@ export async function agyExecutable(location: AgyLocation): Promise<string> {
   return await installedAgy(location) ?? await downloadedAgy(location);
 }
 
-async function fetched(url: string): Promise<Response> {
-  const response = await fetch(url);
+export async function updatedAgy(location: AgyLocation, stop?: AbortSignal): Promise<string | undefined> {
+  const { root, version, platform = agyPlatform(), releases = AGY_RELEASES } = location;
+  const path = downloadedAgyPath(root);
+  if (await installedAgy(location) !== path) return undefined;
+  const release = await agyRelease(platform, releases, stop);
+  if (release.version === undefined || versionAtLeast(await version(path) ?? "0", release.version)) return undefined;
+  await fetchAgy(path, version, release, stop);
+  return release.version;
+}
+
+async function fetched(url: string, stop?: AbortSignal): Promise<Response> {
+  const response = await fetch(url, { signal: stop ?? null });
   if (!response.ok) throw new Error(`${url} answered ${String(response.status)}`);
   return response;
 }
 
-async function fetchAgy(path: string, version: AgyVersion, platform: string, releases: string): Promise<string> {
+interface AgyRelease {
+  listing: string;
+  url: string;
+  checksum: string;
+  version: string | undefined;
+}
+
+async function agyRelease(platform: string, releases: string, stop?: AbortSignal): Promise<AgyRelease> {
   const listing = `${releases}/manifests/${platform}.json`;
-  const manifest = await (await fetched(listing)).json().catch(() => undefined) as { url?: unknown; sha512?: unknown } | null | undefined;
+  const manifest = await (await fetched(listing, stop)).json().catch(() => undefined) as { url?: unknown; sha512?: unknown; version?: unknown } | null | undefined;
   const url = manifest?.url;
   const checksum = manifest?.sha512;
   if (typeof url !== "string" || typeof checksum !== "string") throw new Error(`${listing} names no download with a checksum`);
+  return { listing, url, checksum, version: typeof manifest?.version === "string" ? manifest.version : undefined };
+}
+
+async function fetchAgy(path: string, version: AgyVersion, { listing, url, checksum }: AgyRelease, stop?: AbortSignal): Promise<string> {
   shoreLog.log("info", "Downloading agy", { url });
-  const payload = await (await fetched(url)).bytes();
+  const payload = await (await fetched(url, stop)).bytes();
   if (new Bun.CryptoHasher("sha512").update(payload).digest("hex") !== checksum) throw new Error(`${url} doesn't match its checksum in ${listing}`);
   const staging = join(dirname(path), `.${randomUUID()}`);
   const staged = join(staging, PACKED_NAME);

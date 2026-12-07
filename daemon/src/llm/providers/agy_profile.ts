@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { resolveShoreDirs } from "../../config/dirs.ts";
@@ -73,6 +73,19 @@ export function agyCleanUnusedCommand(agy: string): string[] {
 
 export function agyCleanCommand(agy: string, sessionId: string): string[] | undefined {
   return SESSION_ID.test(sessionId) ? [agy, ...CLEAN, sessionId] : undefined;
+}
+
+export function agyBrain(paths: AgyPaths, sessionId: string): string | undefined {
+  return SESSION_ID.test(sessionId) ? join(paths.profile, "antigravity-cli", "brain", sessionId) : undefined;
+}
+
+export function agyStrayBrains(paths: AgyPaths): string[] {
+  const store = join(paths.profile, "antigravity-cli");
+  try {
+    return readdirSync(join(store, "brain")).filter((name) => SESSION_ID.test(name) && !existsSync(join(store, "conversations", `${name}.db`)));
+  } catch {
+    return [];
+  }
 }
 
 export type AgyRun = (command: string[], env: Record<string, string | undefined>) => Promise<void>;

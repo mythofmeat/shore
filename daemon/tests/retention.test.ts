@@ -8,6 +8,7 @@ import { HistoryStore } from "../src/engine/history_store.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { shoreLog } from "../src/log.ts";
 import { SnapshotGate } from "../src/snapshot_gate.ts";
+import { sharedAgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { DIAGNOSTIC_RETENTION_MS, pruneDiagnostics, startDiagnosticRetention } from "../src/storage/retention.ts";
 import { closeStorageConnections, databasePath, insertEvent, readEvents, unpack, withStorage, pack } from "../src/storage/store.ts";
 import { required } from "../src/util/required.ts";
@@ -430,6 +431,49 @@ test("each sweep has agy tidy the conversations it keeps, once Shore's own old r
   expect(tidied).toEqual([0]);
 });
 
+test("each sweep ends by looking for a newer agy, after agy's tidying and with the way free for a snapshot, and stopping the daemon stops the look", async () => {
+  const data = dataDir();
+  const gate = new SnapshotGate();
+  let tidied = 0;
+  const looked: number[] = [];
+  let stop: AbortSignal | undefined;
+  let release = (): void => {};
+  const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000, () => {
+    tidied += 1;
+    return Promise.resolve();
+  }, (signal) => {
+    looked.push(tidied);
+    stop = signal;
+    return new Promise((resolve) => { release = resolve; });
+  });
+  await until(() => stop !== undefined, "the look for a newer agy", 3_000);
+  await gate.withSnapshot(async () => {});
+  expect(looked).toEqual([1]);
+  expect(stop?.aborted).toBe(false);
+  const stopped = sweeping.stop();
+  expect(stop?.aborted).toBe(true);
+  release();
+  await stopped;
+});
+
+test("left to itself, a sweep has the connection the daemon's providers share look for a newer agy", async () => {
+  const data = dataDir();
+  const gate = new SnapshotGate();
+  const update = spyOn(sharedAgyConnection(), "update").mockResolvedValue();
+  const tidy = spyOn(sharedAgyConnection(), "tidy").mockResolvedValue();
+  try {
+    const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000);
+    await until(() => update.mock.calls.length > 0, "the look for a newer agy", 3_000);
+    expect(update.mock.calls[0]?.[0]).toBeInstanceOf(AbortSignal);
+    expect(tidy).toHaveBeenCalledTimes(1);
+    await sweeping.stop();
+    expect(update.mock.calls[0]?.[0]?.aborted).toBe(true);
+  } finally {
+    update.mockRestore();
+    tidy.mockRestore();
+  }
+});
+
 test("a sweep stopped while it waits for a snapshot does nothing once the snapshot is done", async () => {
   const data = dataDir();
   withStorage(data, (db) => { insertEvent(db, { character: "ada", kind: "wake", timestamp: LONG_AGO.toISOString(), content: "an old wake" }); });
@@ -457,18 +501,24 @@ test("stopping the daemon mid-sweep ends the sweep after the batch it is on, say
   const said = spyOn(shoreLog, "info").mockImplementation(() => {});
   try {
     const gate = new SnapshotGate();
-    let sweeping: { stop(): void } | undefined;
+    let sweeping: { stop(): Promise<void> } | undefined;
     let tidied = 0;
+    let looked = 0;
     await whileSweeping(async () => {
       sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000, () => {
         tidied += 1;
         return Promise.resolve();
+      }, () => {
+        looked += 1;
+        return Promise.resolve();
       });
       await gate.withSnapshot(async () => {});
-    }, () => { sweeping?.stop(); });
+    }, () => { void sweeping?.stop(); });
+    await sweeping?.stop();
     expect(captureCounts(data).rows).toBe(300 - BATCH);
     expect(retired()).toBe(1);
     expect(tidied).toBe(0);
+    expect(looked).toBe(0);
     expect(said.mock.calls.map((call) => String(call[0]))).toEqual([`shore: diagnostic retention removed ${BATCH} captures and 0 wake events; retained results for 0 expired subagent traces`]);
   } finally {
     said.mockRestore();

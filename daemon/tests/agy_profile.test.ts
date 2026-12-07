@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { join } from "node:path";
 
 import { hostZone } from "../src/ledger/zoned.ts";
-import { AGY_MIN_VERSION, AGY_RUN_WITHIN_MS, agentFile, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyDataRoot, agyEnvironment, agyPaths, agyRoot, moveAgyState, runAgy, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
+import { AGY_MIN_VERSION, AGY_RUN_WITHIN_MS, agentFile, agyBrain, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyDataRoot, agyEnvironment, agyPaths, agyRoot, agyStrayBrains, moveAgyState, runAgy, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
 import { isUsableCharacterName } from "../src/config/dirs.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -196,4 +196,28 @@ test("a version is new enough when it is the oldest one supported or any later o
   expect(["1.5.22", "1.5.23", "1.5.100", "1.6.0", "1.6", "2.0.0", "2", "1.5.22.1"].map(atLeast)).toEqual([true, true, true, true, true, true, true, true]);
   expect(["1.5.21", "1.5.3", "1.4.99", "1.5", "1", "0.9.99", "0", ""].map(atLeast)).toEqual([false, false, false, false, false, false, false, false]);
   expect([versionAtLeast("1", "1.0.1"), versionAtLeast("1.1", "1.1.1"), versionAtLeast("1.1", "1.1.0")]).toEqual([false, false, true]);
+});
+
+test("the notes agy keeps for a conversation are in a folder named by its id in the profile, and only an id of the kind agy gives names one", () => {
+  const paths = agyPaths("/var/cache/shore-test/agy", "/var/lib/shore-test/.agy");
+  expect(agyBrain(paths, "0f8fad5b-d9cb-469f-a165-70867728950e")).toBe("/var/lib/shore-test/.agy/home/.gemini/antigravity-cli/brain/0f8fad5b-d9cb-469f-a165-70867728950e");
+  for (const id of ["", "..", "../conversations", "fake-session-1", "0f8fad5b-d9cb-469f-a165-70867728950e/..", "0f8fad5b-d9cb-469f-a165-70867728950"]) {
+    expect([id, agyBrain(paths, id)]).toEqual([id, undefined]);
+  }
+});
+
+test("the notes left behind are those named by a conversation's id that agy has no conversation for, and there are none where agy has kept no notes", () => {
+  const root = testTmp("agy-profile-brains");
+  const paths = agyPaths(root);
+  expect(agyStrayBrains(paths)).toStrictEqual([]);
+  const store = join(paths.profile, "antigravity-cli");
+  const gone = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const kept = "11111111-2222-4333-8444-555555555555";
+  for (const name of [gone, kept, "notes", "fake-session-1"]) mkdirSync(join(store, "brain", name), { recursive: true });
+  expect(agyStrayBrains(paths).sort()).toStrictEqual([gone, kept].sort());
+  mkdirSync(join(store, "conversations"), { recursive: true });
+  writeFileSync(join(store, "conversations", `${kept}.db`), "");
+  writeFileSync(join(store, "conversations", "notes.db"), "");
+  writeFileSync(join(store, "conversations", `${gone}.db-wal`), "");
+  expect(agyStrayBrains(paths)).toStrictEqual([gone]);
 });

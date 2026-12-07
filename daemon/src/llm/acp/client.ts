@@ -67,11 +67,13 @@ export class AcpClient {
   readonly #waiters = new Map<number | string, Waiter>();
   readonly #sessions = new Map<string, SessionListener>();
   readonly finished: Promise<AcpClosed>;
+  readonly #quiet: (quiet: boolean) => void;
   #nextId = 1;
   #closed: AcpClosed | undefined;
 
-  constructor(wire: AcpWire) {
+  constructor(wire: AcpWire, quiet: (quiet: boolean) => void = () => {}) {
     this.#wire = wire;
+    this.#quiet = quiet;
     this.finished = this.#read();
   }
 
@@ -84,6 +86,7 @@ export class AcpClient {
       if (this.#closed !== undefined) throw this.#closed;
       const id = this.#nextId++;
       this.#waiters.set(id, { method, resolve: resolve as Waiter["resolve"], reject });
+      if (this.#waiters.size === 1) this.#quiet(false);
       this.#send({ id, method, params });
     });
   }
@@ -160,6 +163,7 @@ export class AcpClient {
     if (method === undefined) {
       const waiter = this.#waiters.get(id as number);
       this.#waiters.delete(id as number);
+      if (this.#waiters.size === 0) this.#quiet(true);
       if (message.error === undefined) waiter?.resolve(message.result);
       else waiter?.reject(new AcpError(waiter.method, message.error));
       return;
