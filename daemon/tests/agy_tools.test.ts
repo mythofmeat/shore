@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
+import { relative } from "node:path";
 
 import type { PermissionOutcome, PermissionRequest } from "../src/llm/acp/types.ts";
-import { AgyCall } from "../src/llm/providers/agy_tools.ts";
+import { AgyCall, agyReadsItsOwn } from "../src/llm/providers/agy_tools.ts";
 
 const ASK: PermissionRequest = {
   sessionId: "s",
@@ -91,4 +92,18 @@ test("a call is over once agy says it finished or Shore gives it up, and not whe
   dropped.abandon();
   expect(dropped.over).toBe(true);
   expect(await soon(dropped.done)).toBeUndefined();
+});
+
+test("agy's read_file is its own only for an absolute path inside the conversation's own folder, however the path is written", () => {
+  const brain = "/data/.agy/home/.gemini/antigravity-cli/brain/b1";
+  const read = (path: unknown, name = "read_file") => ({ sessionUpdate: "tool_call", toolCallId: "c1", name, rawInput: { Path: path } });
+  expect(agyReadsItsOwn(read(`${brain}/.system_generated/steps/2/media_1.jpg`), brain)).toBe(true);
+  expect(agyReadsItsOwn(read(`${brain}/../b2/.system_generated/steps/2/media_1.jpg`), brain)).toBe(false);
+  expect(agyReadsItsOwn(read("/data/.agy/home/.gemini/antigravity-cli/brain/b10/media_0.jpg"), brain)).toBe(false);
+  expect(agyReadsItsOwn(read(brain), brain)).toBe(false);
+  expect(agyReadsItsOwn(read(relative(process.cwd(), `${brain}/.system_generated/steps/2/media_1.jpg`)), brain)).toBe(false);
+  expect(agyReadsItsOwn(read(`${brain}/media_1.jpg`, "write_file"), brain)).toBe(false);
+  expect(agyReadsItsOwn(read(`${brain}/media_1.jpg`), undefined)).toBe(false);
+  expect(agyReadsItsOwn(read(7), brain)).toBe(false);
+  expect(agyReadsItsOwn({ sessionUpdate: "tool_call", toolCallId: "c1", name: "read_file" }, brain)).toBe(false);
 });

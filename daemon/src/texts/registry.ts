@@ -212,6 +212,7 @@ import t__tools__results__media_skipped from "../../prompts/tools/results/media_
 import t__tools__results__media_left_out from "../../prompts/tools/results/media_left_out.md" with { type: "text" };
 import t__tools__results__media_full from "../../prompts/tools/results/media_full.md" with { type: "text" };
 import t__tools__results__media_reduced from "../../prompts/tools/results/media_reduced.md" with { type: "text" };
+import t__tools__results__media_preview from "../../prompts/tools/results/media_preview.md" with { type: "text" };
 import t__tools__results__media_tokens from "../../prompts/tools/results/media_tokens.md" with { type: "text" };
 import t__tools__results__list_and_more from "../../prompts/tools/results/list_and_more.md" with { type: "text" };
 import t__tools__results__output__bash from "../../prompts/tools/results/output/bash.md" with { type: "text" };
@@ -758,6 +759,7 @@ export const TOOL_RESULT_TEXTS: readonly TextSpec[] = [
   text("tool_media_left_out", t__tools__results__media_left_out, "In an MCP tool's error, for each picture it sent.", { label: "what it is, like a picture's path or its type and size" }),
   text("tool_media_full", t__tools__results__media_full, "After a picture read sends whole when asked for with original.", { label: "what it is, like a picture's path or its type and size", original: "the picture as it is, like 4000×3000 PNG", sent: "what was sent, with what it costs as tool_media_tokens has it", first_frame: "set when it is an animation" }),
   text("tool_media_reduced", t__tools__results__media_reduced, "After a picture read made smaller to send, when images.read.tell_model is on.", { label: "what it is, like a picture's path or its type and size", original: "the picture as it is, with what it would cost", sent: "what was sent, with what it costs", first_frame: "set when it is an animation", offer: "set when images.read.allow_original is on", path: "the picture's file, when it isn't its label" }),
+  text("tool_media_preview", t__tools__results__media_preview, "On agy, between the small preview of a picture agy would not show the model whole and the picture itself, which agy saves to a file the model opens with its read_file.", { label: "what it is, like a picture's path or its type and size", preview: "the preview, like 171×107 JPEG", full: "the picture itself, like 2000×1250 JPEG" }),
   text("tool_media_tokens", t__tools__results__media_tokens, "What a picture costs, in tool_media_full and tool_media_reduced.", { count: "how many tokens", one: "set when it is one" }),
   text("tool_list_and_more", t__tools__results__list_and_more, "A list cut short, in tool_media_skipped and read's notes on Markdown pictures.", { list: "the first few, with \", \" between them", count: "how many more" }),
 ];

@@ -1,4 +1,13 @@
-import type { PermissionOutcome, PermissionRequest } from "../acp/types.ts";
+import { isAbsolute, resolve as resolvePath, sep } from "node:path";
+
+import type { PermissionOutcome, PermissionRequest, SessionUpdate } from "../acp/types.ts";
+
+export const AGY_READ_TOOL = "read_file";
+
+export function agyReadsItsOwn(update: SessionUpdate, brain: string | undefined): boolean {
+  const path = (update.rawInput as Record<string, unknown> | null | undefined)?.["Path"];
+  return brain !== undefined && update.name === AGY_READ_TOOL && typeof path === "string" && isAbsolute(path) && resolvePath(path).startsWith(`${resolvePath(brain)}${sep}`);
+}
 
 type Decision = "allow_once" | "reject_once" | "cancelled";
 

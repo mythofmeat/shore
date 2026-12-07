@@ -9,17 +9,18 @@ import { base64ImageDimensions } from "../src/llm/image_dimensions.ts";
 import { DEFAULT_IMAGE_CACHE_BYTES, setImageCacheLimit, toolImageCacheDir } from "../src/storage/image_cache.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { Texts } from "../src/texts/texts.ts";
-import type { ToolContext } from "../src/tools/dispatch.ts";
+import { withResultCeiling, type ToolContext } from "../src/tools/dispatch.ts";
 import { runToolUse, type ToolExecution } from "../src/tools/execute.ts";
 import { carryToolMedia, type ToolMediaItem } from "../src/tools/media.ts";
 import { noisePng, transparentPng, withTextChunk } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
+import { base64Bytes } from "../src/util/base64.ts";
 
 const PNG = transparentPng(1, 1).toString("base64");
 
 const picture = (label: string, extra: Partial<ToolMediaItem> = {}): ToolMediaItem => ({ mime_type: "image/png", data: PNG, label, ...extra });
 
-async function world(media: ToolMediaItem[], options: { cache?: boolean | string; maxBytes?: number; rid?: string; value?: string; images?: ImagesConfig; root?: string } = {}) {
+async function world(media: ToolMediaItem[], options: { cache?: boolean | string; maxBytes?: number; rid?: string; value?: string; images?: ImagesConfig; root?: string; imageCeiling?: number } = {}) {
   const root = options.root ?? testTmp(`tool-media-${crypto.randomUUID()}`);
   await mkdir(root, { recursive: true });
   const frames: ServerMessage[] = [];
@@ -36,12 +37,14 @@ async function world(media: ToolMediaItem[], options: { cache?: boolean | string
     now: () => "2026-11-24T00:00:00Z", newMessageId: () => "m_1",
     ...(options.rid === undefined ? {} : { rid: options.rid }),
   };
-  const run = await runToolUse({ id: "t1", name: "mcp__camera__look", input: {} }, exec);
+  const look = () => runToolUse({ id: "t1", name: "mcp__camera__look", input: {} }, exec);
+  const run = options.imageCeiling === undefined ? await look() : await withResultCeiling(9_000, look, "bytes", options.imageCeiling);
   const content = (run.block as Extract<ContentBlock, { type: "tool_result" }>).content;
   const blocks = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
   const shape = blocks.map((block) => block.type === "text" ? block.text : block.type);
   const edges = blocks.flatMap((block) => block.type === "image" ? [base64ImageDimensions(block.source.data)?.width] : []);
-  return { run, frames, shape, edges, images: frames.flatMap((frame) => frame.type === "tool_result" ? frame.images ?? [] : []) };
+  const sent = blocks.flatMap((block) => block.type === "image" ? [[block.source.media_type, base64Bytes(block.source.data)] as const] : []);
+  return { run, frames, shape, edges, sent, images: frames.flatMap((frame) => frame.type === "tool_result" ? frame.images ?? [] : []) };
 }
 
 async function preparedBytes(): Promise<number> {
@@ -171,4 +174,46 @@ test("an outside tool's picture is made as small as the mcp picture settings say
   const data = (await noisePng(32, 32)).toString("base64");
   expect((await world([picture("big", { data })], { images })).edges).toEqual([8]);
   expect((await world([picture("big", { data, original: true })], { images })).edges).toEqual([32]);
+});
+test("under an image ceiling, a picture larger than it goes first as a preview within it, as a JPEG unless the settings chose a format, then as itself, with a note between them; one within it goes once", async () => {
+  const data = (await noisePng(200, 200)).toString("base64");
+  const big = picture("big", { data });
+  expect((await world([big])).sent).toEqual([["image/png", base64Bytes(data)]]);
+  const capped = await world([big], { imageCeiling: 9_000 });
+  expect(capped.sent.map(([type]) => type)).toEqual(["image/jpeg", "image/png"]);
+  expect(capped.sent[0]?.[1]).toBeLessThanOrEqual(9_000);
+  expect(capped.sent[1]).toEqual(["image/png", base64Bytes(data)]);
+  expect(capped.shape.slice(0, 2)).toEqual(["looked\n[big: a separate media copy could not be saved]\n[big attached]", "image"]);
+  expect(capped.shape[2]).toMatch(/^\[big is sent twice: first as a small preview, \d+×\d+ JPEG, then as the picture itself, 200×200 PNG\. Each picture in this result is saved to a file, and the files are named in the same order as the pictures: open the picture itself with read_file to see it in detail\.\]$/);
+  expect(capped.shape.slice(3)).toEqual(["image"]);
+  const png = { ...defaultImagesConfig(), mcp: { ...defaultImagesConfig().mcp, format: "png" as const } };
+  const kept = await world([big], { imageCeiling: 9_000, images: png });
+  expect(kept.sent.map(([type]) => type)).toEqual(["image/png", "image/png"]);
+  expect(kept.sent[0]?.[1]).toBeLessThanOrEqual(9_000);
+  expect((await world([big], { imageCeiling: base64Bytes(data) })).sent).toEqual([["image/png", base64Bytes(data)]]);
+  expect((await world([big], { imageCeiling: base64Bytes(data) - 1 })).sent).toHaveLength(2);
+  expect((await world([picture("small")], { imageCeiling: 9_000 })).shape).toEqual(["looked\n[small: a separate media copy could not be saved]\n[small attached]", "image"]);
+});
+
+test("a preview counts toward the bytes of pictures one result sends", async () => {
+  const data = (await noisePng(200, 200)).toString("base64");
+  const big = picture("big", { data });
+  const both = base64Bytes(data) + ((await world([big], { imageCeiling: 9_000 })).sent[0]?.[1] ?? 0);
+  expect((await world([big], { imageCeiling: 9_000, maxBytes: both })).sent).toHaveLength(2);
+  expect((await world([big], { imageCeiling: 9_000, maxBytes: both - 1 })).sent).toEqual([]);
+});
+
+test("under an image ceiling, a picture read goes as a preview and as itself, cut from the picture read sends, and says what both are", async () => {
+  const root = testTmp(`tool-media-read-${crypto.randomUUID()}`);
+  const workspaceDir = join(root, "workspace");
+  await mkdir(workspaceDir, { recursive: true });
+  await writeFile(join(workspaceDir, "noise.png"), await noisePng(200, 200));
+  const images = { ...defaultImagesConfig(), read: { ...defaultImagesConfig().read, format: "webp" as const } };
+  const ctx: ToolContext = { texts: new Texts(), userName: "eve", characterName: "ada", workspaceDir, characterDataDir: root, conversationDir: root, historyDbPath: join(root, "h.db"), configDir: root, images };
+  const exec: ToolExecution = { ctx, sendDirect: () => {}, limits: { timeout_ms: 0, max_result_chars: 0 }, now: () => "2026-11-24T00:00:00Z", newMessageId: () => "m_1" };
+  const run = await withResultCeiling(9_000, () => runToolUse({ id: "t1", name: "read", input: { file_path: "noise.png" } }, exec), "bytes", 9_000);
+  const content = (run.block as Extract<ContentBlock, { type: "tool_result" }>).content as ContentBlock[];
+  expect(content.map((block) => block.type === "image" ? block.source.media_type : block.type)).toEqual(["text", "image/webp", "text", "image/webp"]);
+  expect(run.output).toContain(`[${join(workspaceDir, "noise.png")} is sent twice: first as a small preview, `);
+  expect(run.output).toContain(", then as the picture itself, 200×200 WebP.");
 });

@@ -1,0 +1,1 @@
+[{{label}} is sent twice: first as a small preview, {{preview}}, then as the picture itself, {{full}}. Each picture in this result is saved to a file, and the files are named in the same order as the pictures: open the picture itself with read_file to see it in detail.]

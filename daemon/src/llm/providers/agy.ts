@@ -13,10 +13,11 @@ import type { ToolPhase } from "../../tools/execute.ts";
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
-import { AGY_LIST_TOOL, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyMcpCall, agyPromptWith } from "./agy_mcp.ts";
+import { agyBrain } from "./agy_profile.ts";
+import { AGY_IMAGE_CEILING_BYTES, AGY_LIST_TOOL, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyMcpCall, agyPromptWith } from "./agy_mcp.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
-import { AgyCall } from "./agy_tools.ts";
+import { AgyCall, agyReadsItsOwn } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
 import type { SignInFlow } from "../claude_sign_in.ts";
 import { BlockAssembler, conversationKey, TOOL_BUDGET_SPENT } from "./claude_agent.ts";
@@ -265,7 +266,10 @@ export class AgyProvider implements SidecarProvider {
           const call = new AgyCall();
           calls.set(id, call);
           const asked = agyMcpCall(update);
-          if (asked === undefined) call.refuse();
+          if (asked === undefined) {
+            if (agyReadsItsOwn(update, agyBrain(this.#connection.paths, session.sessionId))) call.allow();
+            else call.refuse();
+          }
           else if (asked.name === AGY_LIST_TOOL) call.allow();
           else {
             desk.expect(session.sessionId, id, asked.name);
@@ -334,7 +338,7 @@ export class AgyProvider implements SidecarProvider {
             await phase.onTurn?.(round);
             await phase.recordTurn("assistant", blocks);
             req.messages.push({ role: "assistant", content: blocks });
-            const result = await withResultCeiling(AGY_RESULT_CEILING_BYTES, () => phase.runTool(use), "bytes");
+            const result = await withResultCeiling(AGY_RESULT_CEILING_BYTES, () => phase.runTool(use), "bytes", AGY_IMAGE_CEILING_BYTES);
             desk.leave(session.sessionId, id, agyAnswerOf(result));
             call.allow();
             while (!call.over && waiting === 0) await stirred();
