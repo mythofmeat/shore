@@ -158,6 +158,16 @@ test("each tool a wake runs answers with the block it gave or one made from its 
   expect(noted).toEqual(["Tool: read → Ada", "Tool: read → no such file", "Tool: chat_logs → kept"]);
 });
 
+test("a call the harness ran itself reaches the wake's tool runner with the harness's own run, and any other call without one", async () => {
+  const ran = (): Promise<{ output: string; failed: boolean }> => Promise.resolve({ output: "done", failed: false });
+  const seen: unknown[] = [];
+  await dispatchLoopTools(
+    [["a", "bash", { command: "ls" }, ran], ["b", "read", {}]],
+    { dispatch: async (name, _input, id, _tools, harness) => { seen.push([id, name, harness]); return { output: "", isError: false }; }, note: () => {} },
+  );
+  expect(seen).toStrictEqual([["a", "bash", ran], ["b", "read", undefined]]);
+});
+
 function outcome(loop: Partial<BackgroundLoopResult>, nothingSent = true): [kind: string, detail: string][] {
   const noted: [kind: string, detail: string][] = [];
   const said = spyOn(shoreLog, "error").mockImplementation(() => {});

@@ -73,7 +73,7 @@ test("a character that is only a prompt answers without ever getting a workspace
   });
 });
 
-test("a Claude Agent call for a character with no workspace yet runs outside it, and inside it once it exists, unless it already says where", () => {
+test("a call Claude Code or agy runs for a character with no workspace yet runs outside it, and inside it once it exists, unless it already says where", () => {
   const root = testTmp(`light-agent-${crypto.randomUUID()}`);
   const config = { dirs: { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"), runtime: join(root, "run") } } as LoadedConfig;
   const request = { sdk: "claude_agent", model: "claude-fixture", messages: [], context: { character: "Ada", thinking_enabled: false, call_type: "message" } } as unknown as SidecarRequest;
@@ -81,6 +81,7 @@ test("a Claude Agent call for a character with no workspace yet runs outside it,
   const workspace = join(root, "config", "characters", "Ada", "workspace");
   mkdirSync(workspace, { recursive: true });
   expect(withWorkspaceDir(request, config).context?.workspace_dir).toBe(workspace);
+  expect(withWorkspaceDir({ ...request, sdk: "agy" }, config).context?.workspace_dir).toBe(workspace);
   const placed = { ...request, context: { ...request.context, workspace_dir: "/elsewhere" } } as SidecarRequest;
   expect(withWorkspaceDir(placed, config).context?.workspace_dir).toBe("/elsewhere");
   const other = { ...request, sdk: "anthropic" } as SidecarRequest;
@@ -89,7 +90,7 @@ test("a Claude Agent call for a character with no workspace yet runs outside it,
   expect(withWorkspaceDir(bare, config)).toBe(bare);
 });
 
-test("a generation for Claude Agent runs in its character's workspace once there is one, and any other generation stays where it was", async () => {
+test("a generation Claude Code or agy runs is in its character's workspace once there is one, and any other generation stays where it was", async () => {
   const root = testTmp(`light-generation-${crypto.randomUUID()}`);
   const workspace = join(root, "config", "characters", "Ada", "workspace");
   mkdirSync(workspace, { recursive: true });
@@ -102,7 +103,7 @@ test("a generation for Claude Agent runs in its character's workspace once there
       app: defaultAppConfig(), models: emptyCatalog(), providers: ProviderRegistry.empty(), rawTable: undefined,
       dirs: { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"), runtime: join(root, "run") },
     },
-    providers: { claude_agent: refusing, anthropic: refusing },
+    providers: { claude_agent: refusing, anthropic: refusing, agy: refusing },
     retry: { maxRetries: 0, backoffBaseMs: 0 },
   };
   const placed = async (sdk: string, context?: Record<string, unknown>): Promise<unknown> => {
@@ -112,6 +113,7 @@ test("a generation for Claude Agent runs in its character's workspace once there
   };
   const about = (character: string, more: Record<string, unknown> = {}) => ({ character, thinking_enabled: false, call_type: "message", ...more });
   expect(await placed("claude_agent", about("Ada"))).toBe(workspace);
+  expect(await placed("agy", about("Ada"))).toBe(workspace);
   expect(await placed("claude_agent", about("Bo"))).toBeUndefined();
   expect(await placed("claude_agent", about("Ada", { workspace_dir: "/elsewhere" }))).toBe("/elsewhere");
   expect(await placed("anthropic", about("Ada"))).toBeUndefined();
