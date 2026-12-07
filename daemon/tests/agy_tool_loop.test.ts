@@ -15,6 +15,7 @@ import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
 import type { GenerateResponse, SidecarRequest, StreamEvent, ToolDefinition, ToolLoopOptions, WireMessage } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript, type FakeAcpStep, type FakeAcpTool } from "../src/testing/fake_acp_agent.ts";
+import { resultCharsFor, resultMeasure } from "../src/tools/dispatch.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
 import { required } from "../src/util/required.ts";
 import { agyOnPath, fakeToolServer, noAgyRuns, type FakeToolServer } from "./support/agy.ts";
@@ -185,6 +186,22 @@ function recorded(messages: WireMessage[], agent = ADA): AgyBook {
 
 const NOTE = { file_path: "/w/note.txt" };
 const HOLD: FakeAcpStep = { hold: true };
+
+test("Shore runs each call under a ceiling in bytes that keeps what it hands agy within what agy gives the model whole, so agy never saves a result to a file of its own", async () => {
+  const w = world((net) => ({ turns: [{ steps: [{ tool: net.call("bash", { command: "ls" }) }, { text: "Done." }], stopReason: "end_turn" }] }));
+  const limits = { max_result_chars: 50_000, timeout_ms: 0 };
+  const inside: unknown[] = [];
+  const { phase } = watched({
+    runTool: (use) => {
+      inside.push([resultCharsFor(limits, use.name), resultMeasure()]);
+      return Promise.resolve(result(use.id, "ok"));
+    },
+  });
+  await events(w.provider, request([user("look")]), phase);
+  expect(inside).toEqual([[9_000, "bytes"]]);
+  expect(w.got).toEqual([heard("ok")]);
+  expect([resultCharsFor(limits, "bash"), resultMeasure()]).toEqual([50_000, "chars"]);
+});
 
 test("a character's shell and file reader on agy are Shore's own: agy asks for each through its MCP tool, Shore runs the call before it lets agy go on, agy collects what came of it, and every call and result is recorded", async () => {
   const w = world((net) => ({

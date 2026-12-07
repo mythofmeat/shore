@@ -7,6 +7,7 @@ import { IMAGE_EXTENSIONS, imageMime, readImage, readVideoFrame } from "./read_i
 import { MEDIA_HEADER_BYTES, videoMime } from "./video.ts";
 import { expandMarkdownImages, type TextPage } from "./markdown_images.ts";
 import { readFolder } from "./read_folder.ts";
+import { measuredSize, type ResultMeasure } from "./result_measure.ts";
 import { byteSize, MAX_THREAD_PIN_BYTES, MAX_THREAD_PINS_BYTES, threadFileText } from "./thread_file_text.ts";
 import { linkedFile, namedFile, workspaceNames, type WorkspaceNames } from "./workspace_names.ts";
 import { WORKSPACE_LINK } from "./workspace_path.ts";
@@ -138,7 +139,7 @@ async function withListing(texts: Texts, page: TextPage, folder: string, workspa
 
 export async function handleRead(
   input: Record<string, unknown>, workspaceDir: string, texts: Texts, signal?: AbortSignal, maxChars = 50_000,
-  maxImageBytes = DEFAULT_MAX_INLINE_IMAGE_BYTES, images: ImagesConfig = defaultImagesConfig(),
+  maxImageBytes = DEFAULT_MAX_INLINE_IMAGE_BYTES, images: ImagesConfig = defaultImagesConfig(), measure: ResultMeasure = "chars",
 ): Promise<unknown> {
   signal?.throwIfAborted();
   const requested = filePath(texts, input, workspaceDir);
@@ -165,7 +166,7 @@ export async function handleRead(
       return withNote(carryToolMedia({ value: description, media: [original ? { ...image, original } : image], extra: [] }), note);
     }
     if (original) throw new InvalidArgs(texts.always("read_original_image"));
-    const text = await readText(texts, file, path, offset, limit, maxChars, signal);
+    const text = await readText(texts, file, path, offset, limit, maxChars, measure, signal);
     const page = folder === undefined ? text : await withListing(texts, text, folder, workspaceDir, maxChars, signal);
     return withNote(MARKDOWN_EXTENSIONS.has(extname(path).toLowerCase())
       ? await expandMarkdownImages(texts, file, path, workspaceDir, page, maxImageBytes, imageSettingsFor(images, "read").max_bytes, signal)
@@ -175,7 +176,7 @@ export async function handleRead(
   }
 }
 
-async function readText(texts: Texts, file: FileHandle, path: string, offset: number, limit: number, maxChars: number, signal?: AbortSignal): Promise<TextPage> {
+async function readText(texts: Texts, file: FileHandle, path: string, offset: number, limit: number, maxChars: number, measure: ResultMeasure, signal?: AbortSignal): Promise<TextPage> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const buffer = Buffer.alloc(32_768);
   const lines: string[] = [];
@@ -197,7 +198,7 @@ async function readText(texts: Texts, file: FileHandle, path: string, offset: nu
     if (number < offset) return true;
     const cut = lineChars > lineLimit;
     const rendered = `${number}\t${line.replace(/\r$/, "")}${cut && lineCut !== undefined ? ` ${lineCut}` : ""}`;
-    const length = Array.from(rendered).length + 1;
+    const length = measuredSize(rendered, measure) + 1;
     if (lines.length > 0 && (lines.length >= limit || outputChars + length > budget)) return false;
     lines.push(rendered);
     const text = line + (newline && !cut ? "\n" : "");

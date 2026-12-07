@@ -248,7 +248,7 @@ const SETTING_DESCRIPTIONS: Record<string, string> = {
   "notifications.topic": "ntfy topic notifications go to when via is ntfy, on the server in notifications.url. ntfy needs one.",
   "notifications.token_env": "Environment variable holding an access token for the ntfy server, for a topic that needs one.",
   "notifications.command": "Program and arguments run for each notification when via is command. {title} and {body} in an argument are replaced with the notification's title and text.",
-  "tools.max_result_chars": "Most characters of a tool's result the model gets. A longer result keeps its start and end and loses its middle. 0 sends results whole. Defaults to 50,000.",
+  "tools.max_result_chars": "Most characters of a tool's result the model gets. A longer result keeps its start and end and loses its middle. 0 sends results whole. Defaults to 50,000. On agy a result is held to 9,000 bytes whatever this says, because agy puts a longer one in a file instead of giving it to the model.",
   "tools.timeout": "Longest a tool call may run before it is stopped. 0 means no limit. Defaults to 5m.",
   "usage.timezone": "Time zone that usage counts days, weeks and months in: local or utc. Defaults to local.",
 };

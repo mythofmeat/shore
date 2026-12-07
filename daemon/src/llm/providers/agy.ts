@@ -8,11 +8,12 @@ import type { AcpContent, AcpUsage, PermissionOutcome, PermissionRequest, Sessio
 import { retryToolStream } from "../tool_loop.ts";
 import { ToolLoopStop } from "../tool_loop_control.ts";
 import { systemToText, type GenerateResponse, type SidecarProvider, type SidecarRequest, type StreamEvent, type ToolLoopOptions, type Usage, type WireMessage } from "../types.ts";
+import { withResultCeiling } from "../../tools/dispatch.ts";
 import type { ToolPhase } from "../../tools/execute.ts";
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
-import { AGY_LIST_TOOL, agyAnswerOf, agyMcpCall, agyPromptWith } from "./agy_mcp.ts";
+import { AGY_LIST_TOOL, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyMcpCall, agyPromptWith } from "./agy_mcp.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
 import { AgyCall } from "./agy_tools.ts";
@@ -333,7 +334,7 @@ export class AgyProvider implements SidecarProvider {
             await phase.onTurn?.(round);
             await phase.recordTurn("assistant", blocks);
             req.messages.push({ role: "assistant", content: blocks });
-            const result = await phase.runTool(use);
+            const result = await withResultCeiling(AGY_RESULT_CEILING_BYTES, () => phase.runTool(use), "bytes");
             desk.leave(session.sessionId, id, agyAnswerOf(result));
             call.allow();
             while (!call.over && waiting === 0) await stirred();

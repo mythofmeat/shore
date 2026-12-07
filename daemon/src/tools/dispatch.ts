@@ -5,6 +5,7 @@ import { shoreLog } from "../log.ts";
 import { chatLogsEnvironment, handleBash } from "./bash.ts";
 import { CharacterWorkspace } from "./character_workspace.ts";
 import { DEFAULT_MAX_INLINE_IMAGE_BYTES } from "./media.ts";
+import { measuredSize, type ResultMeasure } from "./result_measure.ts";
 import type { ProcessStreams } from "./process.ts";
 import { decodeToolValue } from "./workspace_ops.ts";
 import { InvalidArgs, NotImplemented, ToolIoError, ToolTimedOut } from "./errors.ts";
@@ -28,6 +29,7 @@ export interface ToolContext {
   thread?: string;
   dryRun?: boolean;
   maxResultChars?: number;
+  resultMeasure?: ResultMeasure;
   maxInlineImageBytes?: number;
   images?: ImagesConfig;
   cacheDir?: string;
@@ -134,6 +136,7 @@ export async function dispatchTool(
         workspaceDir: ctx.workspaceDir,
         texts: ctx.texts.overrides(),
         ...(ctx.maxResultChars === undefined ? {} : { maxChars: ctx.maxResultChars }),
+        measure: ctx.resultMeasure,
         ...(ctx.maxInlineImageBytes === undefined ? {} : { maxImageBytes: ctx.maxInlineImageBytes }),
         ...(ctx.images === undefined ? {} : { images: ctx.images }),
       }, ctx.signal));
@@ -187,17 +190,26 @@ export function toolLimitsFrom(cfg: ToolsConfig): ToolLimitsView {
   };
 }
 
-const resultCeilings = new AsyncLocalStorage<number>();
+interface ResultCeiling {
+  max: number;
+  measure: ResultMeasure;
+}
 
-export function withResultCeiling<T>(maxChars: number, run: () => T): T {
-  return resultCeilings.run(maxChars, run);
+const resultCeilings = new AsyncLocalStorage<ResultCeiling>();
+
+export function withResultCeiling<T>(max: number, run: () => T, measure: ResultMeasure = "chars"): T {
+  return resultCeilings.run({ max, measure }, run);
 }
 
 export function resultCharsFor(cfg: ToolLimitsView, name: string): number {
   const configured = cfg.config?.[name]?.max_result_chars ?? cfg.max_result_chars;
   const ceiling = resultCeilings.getStore();
   if (ceiling === undefined) return configured;
-  return configured === 0 ? ceiling : Math.min(configured, ceiling);
+  return configured === 0 ? ceiling.max : Math.min(configured, ceiling.max);
+}
+
+export function resultMeasure(): ResultMeasure {
+  return resultCeilings.getStore()?.measure ?? "chars";
 }
 
 export function inlineImageBytesFor(cfg: ToolLimitsView, name: string): number {
@@ -234,9 +246,17 @@ function count(n: number): string {
   return n.toLocaleString("en-US");
 }
 
-export function windowToolResult(texts: Texts, output: string, maxChars: number): ToolResultWindow {
+function fitting(chars: readonly string[], budget: number, measure: ResultMeasure): number {
+  let used = 0;
+  return chars.findIndex((char) => {
+    used += measuredSize(char, measure);
+    return used > budget;
+  });
+}
+
+export function windowToolResult(texts: Texts, output: string, maxChars: number, measure: ResultMeasure = "chars"): ToolResultWindow {
   const chars = Array.from(output);
-  if (maxChars === 0 || chars.length <= maxChars) {
+  if (maxChars === 0 || measuredSize(output, measure) <= maxChars) {
     return {
       output,
       truncated: false,
@@ -248,8 +268,8 @@ export function windowToolResult(texts: Texts, output: string, maxChars: number)
 
   const headBudget = Math.max(1, Math.ceil(maxChars * HEAD_SHARE));
   const tailBudget = maxChars - headBudget;
-  const headChars = lineBreakBefore(chars, headBudget);
-  const tailStart = lineBreakAfter(chars, chars.length - tailBudget);
+  const headChars = lineBreakBefore(chars, fitting(chars, headBudget, measure));
+  const tailStart = lineBreakAfter(chars, chars.length - fitting(chars.toReversed(), tailBudget, measure));
   const tailChars = chars.length - tailStart;
   const elided = chars.slice(headChars, tailStart);
   const wholeLines = chars[headChars - 1] === "\n" && (tailChars === 0 || chars[tailStart - 1] === "\n");

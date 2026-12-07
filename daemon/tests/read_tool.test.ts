@@ -365,6 +365,15 @@ describe("where a read stops", () => {
     expect(await read(dir, { file_path: "tight.txt" }, shipped, 512 + budget)).toBe(`${join(dir, "tight.txt")}: lines 1–10\n${shown.join("\n")}\n${last}\nEnd of file.`);
   });
 
+  test("measured in bytes, a page of many-byte characters ends sooner, and a line that just fits is shown", async () => {
+    const dir = await workspace({ "wide.txt": `${Array.from({ length: 8 }, () => "é".repeat(10)).join("\n")}\n` });
+    const last = async (maxChars: number, measure?: "bytes") =>
+      String(await handleRead({ file_path: "wide.txt" }, dir, shipped, undefined, maxChars, undefined, undefined, measure)).split("\n").at(-1);
+    expect(await last(512 + 92)).toBe("Partial view. Continue with offset=8 and limit=2000.");
+    expect(await last(512 + 92, "bytes")).toBe("Partial view. Continue with offset=5 and limit=2000.");
+    expect(await last(512 + 91, "bytes")).toBe("Partial view. Continue with offset=4 and limit=2000.");
+  });
+
   test("an empty line that just fits is shown, and one that doesn't is left", async () => {
     const head = Array.from({ length: 9 }, () => "x".repeat(20));
     const dir = await workspace({ "pair.txt": `${head.join("\n")}\n\nz\n` });

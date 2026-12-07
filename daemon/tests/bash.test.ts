@@ -13,6 +13,7 @@ import type { ServerMessage } from "../src/protocol/server.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { shoreLog } from "../src/log.ts";
 import { closeSelfDesk, selfDesk } from "../src/tools/self_desk.ts";
+import { required } from "../src/util/required.ts";
 
 async function failure(work: Promise<unknown>): Promise<string> {
   try { await work; } catch (error) { return String(error); }
@@ -210,6 +211,47 @@ describe("bash on Shore's tool surface", () => {
     expect(windowToolResult(new Texts(), "0123456789", 10)).toEqual({ output: "0123456789", truncated: false, originalChars: 10, headChars: 10, tailChars: 0 });
     expect(windowToolResult(new Texts(), "x".repeat(100), 0).output).toBe("x".repeat(100));
     expect(windowToolResult(new Texts(), "x".repeat(100), 10)).toMatchObject({ truncated: true, originalChars: 100, headChars: 6, tailChars: 4 });
+  });
+
+  test("measured in bytes, a result of many-byte characters is cut sooner, never inside a character, and its note still counts characters", () => {
+    const note = (size: string, shown: string) =>
+      `[tool_result truncated: this result was too long, so its middle is left out here: ${size}; the cut falls inside a line. Nothing else is missing: ${shown}. ` +
+      `To see the rest, narrow the call to a more specific path, pattern or range, or write the output to a file and read it in parts.]`;
+    const both = (head: number, tail: number) => `the first ${String(head)} characters are above this note and the last ${String(tail)} are below it`;
+    const window = (text: string, max: number) => windowToolResult(new Texts(), text, max, "bytes");
+
+    expect(window("é".repeat(5), 10)).toEqual({ output: "é".repeat(5), truncated: false, originalChars: 5, headChars: 5, tailChars: 0 });
+    expect(windowToolResult(new Texts(), `${"é".repeat(5)}x`, 10).truncated).toBe(false);
+    expect(window(`${"é".repeat(5)}x`, 10)).toEqual({ output: `ééé\n\n${note("1 of its 6 characters", both(3, 2))}\n\néx`, truncated: true, originalChars: 6, headChars: 3, tailChars: 2 });
+    expect(window("😀".repeat(20), 40).output).toBe(`${"😀".repeat(6)}\n\n${note("10 of its 20 characters", both(6, 4))}\n\n${"😀".repeat(4)}`);
+    expect(window(`aaaaa😀${"b".repeat(20)}`, 10)).toMatchObject({ truncated: true, headChars: 5, tailChars: 4 });
+    expect(window(`${"b".repeat(20)}😀aaa`, 10)).toMatchObject({ truncated: true, headChars: 6, tailChars: 3 });
+    expect(window("x".repeat(100), 10)).toEqual(windowToolResult(new Texts(), "x".repeat(100), 10));
+  });
+
+  test("a ceiling in bytes cuts a command's many-byte output where a ceiling in characters would not, and pages the read tool by bytes", async () => {
+    const { run, exec, ctx } = await world();
+    const wide = "printf 'é%.0s' $(seq 1 600)";
+    const kept = (raw: string, head: number, tail: number) => {
+      const chars = Array.from(raw);
+      return Buffer.byteLength(chars.slice(0, head).join("")) + Buffer.byteLength(chars.slice(chars.length - tail).join(""));
+    };
+    expect((await run(wide)).window?.truncated).toBe(false);
+    expect((await withResultCeiling(1_000, () => run(wide))).window?.truncated).toBe(false);
+    const capped = await withResultCeiling(1_000, () => run(wide), "bytes");
+    const window = required(capped.window);
+    expect(window.truncated).toBe(true);
+    expect(kept(capped.raw, window.headChars, window.tailChars)).toBeLessThanOrEqual(1_000);
+    expect(kept(capped.raw, window.headChars, window.tailChars)).toBeGreaterThan(990);
+
+    await mkdir(ctx.workspaceDir, { recursive: true });
+    await writeFile(join(ctx.workspaceDir, "wide.txt"), `${Array.from({ length: 20 }, () => "é".repeat(10)).join("\n")}\n`);
+    const read = async (measure?: "bytes") => {
+      const go = () => runToolUse({ id: "read-call", name: "read", input: { file_path: "wide.txt" } }, exec);
+      return (await withResultCeiling(700, go, measure)).output.split("\n");
+    };
+    expect((await read()).at(-1)).toBe("Partial view. Continue with offset=15 and limit=2000.");
+    expect((await read("bytes")).at(-1)).toBe("Partial view. Continue with offset=9 and limit=2000.");
   });
 
   test("a provider's own ceiling replaces a larger or absent limit, so the result is cut once", async () => {
