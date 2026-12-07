@@ -1,14 +1,15 @@
 import { expect, jest, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import type { AcpCommand } from "../src/llm/acp/types.ts";
 import { AgyProvider } from "../src/llm/providers/agy.ts";
-import { AgyConnection, AgyUnavailable } from "../src/llm/providers/agy_connection.ts";
+import { AgyConnection, AgyUnavailable, type AgyConnectionDeps } from "../src/llm/providers/agy_connection.ts";
 import { AGY_LOGIN_FINISH_WITHIN_MS, agyLogin } from "../src/llm/providers/agy_login.ts";
 import { agyLoginCommand, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { fakeAcp } from "../src/testing/fake_acp_agent.ts";
 import { required } from "../src/util/required.ts";
-import { fakeLogin, noAgyRuns, type FakeLogin } from "./support/agy.ts";
+import { agyOnPath, fakeLogin, noAgyRuns, type FakeLogin } from "./support/agy.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -120,13 +121,14 @@ test("an agy that does not finish with the code in time is stopped, and the sign
 
 let folders = 0;
 
-function connected(login: FakeLogin | Error | FakeLogin[], limits: { answerWithinMs?: number; signInWithinMs?: number } = {}) {
+function connected(login: FakeLogin | Error | FakeLogin[], limits: Pick<AgyConnectionDeps, "answerWithinMs" | "signInWithinMs" | "ambient" | "env"> = {}) {
   folders += 1;
   const root = testTmp(`agy-login-${String(folders)}`);
   const paths = agyPaths(root);
   const agent = fakeAcp({});
   const started: unknown[] = [];
   const connection = new AgyConnection({
+    agy: agyOnPath,
     run: noAgyRuns, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }), ...limits,
     start: (spec: AcpCommand) => {
       if (!spec.command.includes("--login")) return agent.start(spec);
@@ -144,7 +146,7 @@ test("Shore starts agy's terminal sign-in on its own profile, in the environment
   const login = await connection.login();
   expect(login.url).toBe(LINK);
   expect(started).toStrictEqual([[{ command: ["agy", "acp", "--login", "--gemini-dir", paths.profile], cwd: paths.cwd, env: { PATH: "/usr/bin", HOME: "/home/ada" } }, true, true]]);
-  expect(agyLoginCommand(agyPaths("/c/agy"))).toStrictEqual(["agy", "acp", "--login", "--gemini-dir", "/c/agy/home/.gemini"]);
+  expect(agyLoginCommand("/opt/agy/bin/agy", agyPaths("/c/agy"))).toStrictEqual(["/opt/agy/bin/agy", "acp", "--login", "--gemini-dir", "/c/agy/home/.gemini"]);
   login.close();
   expect(fake.kills).toBe(1);
   expect((await connection.login()).url).toBe(LINK);
@@ -179,10 +181,23 @@ test("the connection's own limits apply to the sign-in: how long agy may take to
   expect(await messageOf(login.submit("code"))).toBe("agy did not finish signing in within 0.03 seconds, so Shore stopped it");
 });
 
-test("an agy that cannot be started fails the sign-in as unavailable, saying to install it", async () => {
+test("when the daemon has capabilities to pass on, agy's sign-in is started without them", async () => {
+  const tools = testTmp("agy-login-tools");
+  mkdirSync(tools, { recursive: true });
+  const setpriv = join(tools, "setpriv");
+  writeFileSync(setpriv, "#!/bin/sh\n");
+  chmodSync(setpriv, 0o755);
+  const fake = asking();
+  const { connection, started, paths } = connected(fake, { ambient: () => true, env: () => ({ PATH: tools }) });
+  const login = await connection.login();
+  expect(started).toStrictEqual([[{ command: [setpriv, "--inh-caps=-all", "--ambient-caps=-all", "--", "agy", "acp", "--login", "--gemini-dir", paths.profile], cwd: paths.cwd, env: { PATH: tools } }, true, true]]);
+  login.close();
+});
+
+test("an agy that cannot be started fails the sign-in as unavailable, saying which agy it was and how to name another", async () => {
   const error = await rejectionOf(connected(new Error("spawn agy ENOENT")).connection.login());
   expect(error).toBeInstanceOf(AgyUnavailable);
-  expect((error as Error).message).toBe("agy could not be started (spawn agy ENOENT). Install the Antigravity CLI and put agy on the daemon's PATH");
+  expect((error as Error).message).toBe("agy could not be started from agy (spawn agy ENOENT). Set SHORE_AGY_PATH to run an agy you installed yourself");
 });
 
 test("the agy provider offers the sign-in as a flow: the link, a code that is taken as it is, and a way to stop", async () => {

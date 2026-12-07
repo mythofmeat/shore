@@ -1,8 +1,11 @@
 import type { AcpExit, AcpWire } from "../../src/llm/acp/types.ts";
 import type { AgyServe, AgyToolHandler } from "../../src/llm/providers/agy_mcp.ts";
+import type { AgyLocator } from "../../src/llm/providers/agy_connection.ts";
 import type { AgyRun } from "../../src/llm/providers/agy_profile.ts";
 
 export const noAgyRuns: AgyRun = () => Promise.resolve();
+
+export const agyOnPath: AgyLocator = { installed: () => Promise.resolve("agy"), executable: () => Promise.resolve("agy") };
 
 export interface FakeLogin {
   wire: AcpWire;

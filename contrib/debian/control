@@ -17,3 +17,5 @@ Description: Persistent AI character engine
  enable it.
  The claude_agent provider downloads Claude Code from Anthropic's npm
  package the first time it runs, or runs the one SHORE_CLAUDE_PATH names.
+ The agy provider runs the agy SHORE_AGY_PATH names, or the one on the
+ daemon's PATH, or downloads agy from Google the first time it runs.

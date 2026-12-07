@@ -7,9 +7,11 @@ import { spawnAcp } from "../acp/process.ts";
 import type { AcpConfigOption, AcpStart, AcpWire, InitializeResult, SessionResult } from "../acp/types.ts";
 import { describeError } from "../errors.ts";
 import { shoreLog } from "../../log.ts";
+import { hasAmbientCapabilities } from "../../tools/character_user.ts";
+import { AGY_PATH_ENV, agyExecutable, agyVersionReader, installedAgy, withoutCapabilities, type AgyLocation } from "./agy_executable.ts";
 import { AGY_LOGIN_FINISH_WITHIN_MS, agyLogin, type AgyLogin } from "./agy_login.ts";
 import { AgyToolDesk, agyMcpConfig, agyToolsUrl, serveAgyTools, type AgyServe } from "./agy_mcp.ts";
-import { AGY_AGENT, AGY_CLEAN_UNUSED, AGY_MIN_VERSION, AGY_USAGE, agentFile, agyCleanCommand, agyCommand, agyEnvironment, agyLoginCommand, agyPaths, agyRoot, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
+import { AGY_AGENT, AGY_MIN_VERSION, agentFile, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyEnvironment, agyLoginCommand, agyPaths, agyRoot, agyUsageCommand, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
 import { AGY_SIGNED_OUT, agyAccountOf, type AgyAccount } from "./agy_usage.ts";
 
 const INITIALIZE = {
@@ -31,7 +33,14 @@ export class AgyUnavailable extends Error {
   }
 }
 
+export interface AgyLocator {
+  installed: () => Promise<string | undefined>;
+  executable: () => Promise<string>;
+}
+
 export interface AgyConnectionDeps {
+  agy?: AgyLocator;
+  ambient?: () => boolean;
   start?: AcpStart;
   root?: () => string;
   env?: () => Record<string, string | undefined>;
@@ -69,6 +78,9 @@ export class AgyConnection {
   readonly #run: AgyRun;
   readonly #read: AgyRead;
   readonly #serve: AgyServe;
+  readonly #locator: AgyLocator;
+  readonly #ambient: () => boolean;
+  #agy: Promise<string> | undefined;
   readonly tools = new AgyToolDesk();
   #toolsUrl: string | undefined;
   readonly #creating = new KeyedMutex();
@@ -85,13 +97,40 @@ export class AgyConnection {
     this.#run = deps.run ?? runAgy;
     this.#read = deps.read ?? readAgy;
     this.#serve = deps.serve ?? serveAgyTools;
+    this.#ambient = deps.ambient ?? hasAmbientCapabilities;
+    const location = (): AgyLocation => {
+      const home = this.paths.home;
+      mkdirSync(home, { recursive: true });
+      return { root: this.#root(), version: agyVersionReader({ ...this.#env(), HOME: home }, this.#read, this.#ambient) };
+    };
+    this.#locator = deps.agy ?? { installed: () => installedAgy(location()), executable: () => agyExecutable(location()) };
+  }
+
+  #located(): Promise<string> {
+    if (this.#agy === undefined) {
+      this.#agy = this.#locator.executable().catch((error: unknown) => {
+        this.#agy = undefined;
+        throw new AgyUnavailable(describeError(error), { cause: error });
+      });
+    }
+    return this.#agy;
+  }
+
+  #bare(command: string[]): string[] {
+    try {
+      return withoutCapabilities(command, this.#env()["PATH"], this.#ambient());
+    } catch (error) {
+      throw new AgyUnavailable(describeError(error), { cause: error });
+    }
   }
 
   #spawn(command: string[], paths: AgyPaths): AcpWire {
+    const bare = this.#bare(command);
     try {
-      return this.#start({ command, cwd: paths.cwd, env: this.#env() });
+      return this.#start({ command: bare, cwd: paths.cwd, env: this.#env() });
     } catch (error) {
-      throw new AgyUnavailable(`agy could not be started (${describeError(error)}). Install the Antigravity CLI and put agy on the daemon's PATH`, { cause: error });
+      this.#agy = undefined;
+      throw new AgyUnavailable(`agy could not be started from ${String(command[0])} (${describeError(error)}). Set ${AGY_PATH_ENV} to run an agy you installed yourself`, { cause: error });
     }
   }
 
@@ -99,7 +138,7 @@ export class AgyConnection {
     const paths = this.paths;
     mkdirSync(paths.profile, { recursive: true });
     mkdirSync(paths.cwd, { recursive: true });
-    const login = await agyLogin(this.#spawn(agyLoginCommand(paths), paths), this.#answerWithinMs, this.#signInWithinMs);
+    const login = await agyLogin(this.#spawn(agyLoginCommand(await this.#located(), paths), paths), this.#answerWithinMs, this.#signInWithinMs);
     return {
       url: login.url,
       close: login.close,
@@ -113,7 +152,7 @@ export class AgyConnection {
   async account(): Promise<AgyAccount> {
     const home = this.paths.home;
     mkdirSync(home, { recursive: true });
-    return agyAccountOf(await this.#read(AGY_USAGE, { ...this.#env(), HOME: home }));
+    return agyAccountOf(await this.#read(this.#bare(agyUsageCommand(await this.#located())), { ...this.#env(), HOME: home }));
   }
 
   client(): Promise<AcpClient> {
@@ -160,14 +199,15 @@ export class AgyConnection {
     const held = this.#held.get(sessionId);
     this.#held.delete(sessionId);
     const closed = held === undefined ? Promise.resolve() : this.request(held.client, "session/close", { sessionId }).then(() => undefined, () => undefined);
-    void this.#clean(agyCleanCommand(sessionId), closed);
+    void this.#clean((agy) => agyCleanCommand(agy, sessionId), closed);
   }
 
-  #clean(command: string[] | undefined, after: Promise<void> = Promise.resolve()): Promise<void> {
-    if (command === undefined) return this.#cleaning;
+  #clean(cleaning: (agy: string) => string[] | undefined, after: Promise<void> = Promise.resolve()): Promise<void> {
     const env = { ...this.#env(), HOME: this.paths.home };
     this.#cleaning = Promise.all([after, this.#cleaning]).then(async () => {
-      await this.#run(command, env);
+      const agy = await (this.#agy ?? this.#locator.installed());
+      const command = agy === undefined ? undefined : cleaning(agy);
+      if (command !== undefined) await this.#run(this.#bare(command), env);
     }).catch((error: unknown) => {
       shoreLog.warn(`agy: could not have agy remove conversations it has stored (${describeError(error)}); they stay in ${this.paths.profile}`);
     });
@@ -217,14 +257,14 @@ export class AgyConnection {
     rmSync(paths.log, { force: true });
     this.#toolsUrl ??= agyToolsUrl(this.tools, this.#serve);
     writeFileSync(paths.mcpConfig, agyMcpConfig(this.#toolsUrl));
-    const client = new AcpClient(this.#spawn(agyCommand(paths), paths));
+    const client = new AcpClient(this.#spawn(agyCommand(await this.#located(), paths), paths));
     const hello = await this.request<InitializeResult>(client, "initialize", INITIALIZE);
     const version = hello.agentInfo?.version ?? "0";
     if (!versionAtLeast(version, AGY_MIN_VERSION)) {
       client.close();
       throw new AgyUnavailable(`agy ${version} is older than ${AGY_MIN_VERSION}, the oldest version Shore works with. Update agy`);
     }
-    await this.#clean(AGY_CLEAN_UNUSED);
+    await this.#clean(agyCleanUnusedCommand);
     return client;
   }
 }

@@ -6,9 +6,9 @@ import { AGY_ACCOUNT_REFRESH_MS, agyAccount, configureAgyAccount, refreshAgyAcco
 import type { SignInFlow } from "../src/llm/claude_sign_in.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { AgyProvider } from "../src/llm/providers/agy.ts";
-import { AGY_USAGE, agyPaths, readAgy } from "../src/llm/providers/agy_profile.ts";
+import { agyPaths, agyUsageCommand, readAgy } from "../src/llm/providers/agy_profile.ts";
 import { AGY_SIGNED_OUT, agyAccountOf, parseAgyUsage, type AgyAccount } from "../src/llm/providers/agy_usage.ts";
-import { noAgyRuns } from "./support/agy.ts";
+import { agyOnPath, noAgyRuns } from "./support/agy.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -62,6 +62,7 @@ test("the connection reads the account with agy's usage command, in the environm
   const home = agyPaths(root).home;
   const seen: unknown[] = [];
   const connection = new AgyConnection({
+    agy: agyOnPath,
     run: noAgyRuns, root: () => root, env: () => ({ HOME: "/home/ada", TZ: "UTC" }),
     read: (command, env) => {
       seen.push([command, env, existsSync(home)]);
@@ -72,7 +73,7 @@ test("the connection reads the account with agy's usage command, in the environm
   expect(await connection.account()).toStrictEqual(SIGNED_IN);
   expect(await new AgyProvider({ connection }).agyAccount()).toStrictEqual(SIGNED_IN);
   expect(seen).toStrictEqual([[["agy", "usage"], { HOME: home, TZ: "UTC" }, true], [["agy", "usage"], { HOME: home, TZ: "UTC" }, true]]);
-  expect(AGY_USAGE).toStrictEqual(["agy", "usage"]);
+  expect(agyUsageCommand("/opt/agy/bin/agy")).toStrictEqual(["/opt/agy/bin/agy", "usage"]);
 });
 
 test("Shore keeps the last reading of agy's account, reads again only when that is older than asked, and reads once however many ask at the same moment", async () => {
