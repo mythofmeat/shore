@@ -96,6 +96,7 @@ export class AgyToolDesk {
   }
 
   close(sessionId: string): void {
+    for (const slot of this.#turns.get(sessionId)?.slots ?? []) slot.take?.(saying(AGY_NO_RESULT, true));
     this.#turns.delete(sessionId);
   }
 
@@ -104,10 +105,16 @@ export class AgyToolDesk {
   }
 
   leave(sessionId: string, id: string, answer: AgyToolAnswer): void {
-    const slot = this.#turns.get(sessionId)?.slots.find((candidate) => candidate.id === id);
+    const slots = this.#turns.get(sessionId)?.slots ?? [];
+    const at = slots.findIndex((candidate) => candidate.id === id);
+    const slot = slots[at];
     if (slot === undefined) return;
-    slot.answer = answer;
-    slot.take?.(answer);
+    if (slot.take === undefined) {
+      slot.answer = answer;
+      return;
+    }
+    slots.splice(at, 1);
+    slot.take(answer);
   }
 
   drop(sessionId: string, id: string): void {
