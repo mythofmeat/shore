@@ -7,6 +7,7 @@ export const AGY_AGENT = "shore";
 export const AGY_MIN_VERSION = "1.5.22";
 
 export interface AgyPaths {
+  home: string;
   profile: string;
   agentFile: string;
   cwd: string;
@@ -19,8 +20,10 @@ export function agyRoot(): string {
 }
 
 export function agyPaths(root: string): AgyPaths {
-  const profile = join(root, "profile");
+  const home = join(root, "home");
+  const profile = join(home, ".gemini");
   return {
+    home,
     profile,
     agentFile: join(profile, "config", "agents", `${AGY_AGENT}.md`),
     cwd: join(root, "empty"),
@@ -30,7 +33,24 @@ export function agyPaths(root: string): AgyPaths {
 }
 
 export function agyCommand(paths: AgyPaths): string[] {
-  return ["agy", "acp", "--gemini-dir", paths.profile, "--app-data-dir", "shore", "--agent", AGY_AGENT, "--log-file", paths.log];
+  return ["agy", "acp", "--gemini-dir", paths.profile, "--agent", AGY_AGENT, "--log-file", paths.log];
+}
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CLEAN = ["agy", "conversations", "clean", "--yes"];
+
+export const AGY_CLEAN_UNUSED = [...CLEAN, "--older-than", "30d"];
+
+export function agyCleanCommand(sessionId: string): string[] | undefined {
+  return SESSION_ID.test(sessionId) ? [...CLEAN, sessionId] : undefined;
+}
+
+export type AgyRun = (command: string[], env: Record<string, string | undefined>) => Promise<void>;
+
+export const AGY_RUN_WITHIN_MS = 10_000;
+
+export async function runAgy(command: string[], env: Record<string, string | undefined>, withinMs = AGY_RUN_WITHIN_MS): Promise<void> {
+  await Bun.spawn(command, { env, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: withinMs }).exited;
 }
 
 export function agyEnvironment(daemonEnv: NodeJS.ProcessEnv = process.env): Record<string, string> {

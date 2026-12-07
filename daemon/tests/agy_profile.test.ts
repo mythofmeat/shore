@@ -1,24 +1,54 @@
 import { expect, test } from "bun:test";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { hostZone } from "../src/ledger/zoned.ts";
-import { AGY_MIN_VERSION, agentFile, agyCommand, agyEnvironment, agyPaths, agyRoot, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
+import { AGY_CLEAN_UNUSED, AGY_MIN_VERSION, AGY_RUN_WITHIN_MS, agentFile, agyCleanCommand, agyCommand, agyEnvironment, agyPaths, agyRoot, runAgy, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
 import { setTestEnv } from "./support/env.ts";
+import { rejectionOf } from "./support/outcome.ts";
+import { testTmp } from "./support/tmp.ts";
 
-test("agy's folder is in Shore's cache folder, with the profile, the agent file, an empty working folder and the log inside it", () => {
+test("agy's folder is in Shore's cache folder: a home folder holding the profile where agy's own commands look for it, the agent file, an empty working folder, the log and the book of sessions", () => {
   setTestEnv("SHORE_CACHE_DIR", "/var/cache/shore-test");
   expect(agyRoot()).toBe("/var/cache/shore-test/agy");
   expect(agyPaths("/var/cache/shore-test/agy")).toEqual({
-    profile: "/var/cache/shore-test/agy/profile",
-    agentFile: "/var/cache/shore-test/agy/profile/config/agents/shore.md",
+    home: "/var/cache/shore-test/agy/home",
+    profile: "/var/cache/shore-test/agy/home/.gemini",
+    agentFile: "/var/cache/shore-test/agy/home/.gemini/config/agents/shore.md",
     cwd: "/var/cache/shore-test/agy/empty",
     log: "/var/cache/shore-test/agy/acp.log",
     sessions: "/var/cache/shore-test/agy/sessions.json",
   });
 });
 
+test("a conversation is removed with agy's own command, only when its id is the kind agy gives, and unused ones after thirty days", () => {
+  expect(agyCleanCommand("0f8fad5b-d9cb-469f-a165-70867728950e")).toEqual(["agy", "conversations", "clean", "--yes", "0f8fad5b-d9cb-469f-a165-70867728950e"]);
+  expect(agyCleanCommand("0F8FAD5B-D9CB-469F-A165-70867728950E")).toEqual(["agy", "conversations", "clean", "--yes", "0F8FAD5B-D9CB-469F-A165-70867728950E"]);
+  for (const id of ["", "--older-than", "fake-session-1", "0f8fad5b-d9cb-469f-a165-70867728950e ", " 0f8fad5b-d9cb-469f-a165-70867728950e", "0f8fad5b-d9cb-469f-a165-70867728950", "0f8fad5bd9cb469fa16570867728950e", "0f8fad5b-d9cb-469f-a165-70867728950g"]) {
+    expect([id, agyCleanCommand(id)]).toEqual([id, undefined]);
+  }
+  expect(AGY_CLEAN_UNUSED).toEqual(["agy", "conversations", "clean", "--yes", "--older-than", "30d"]);
+});
+
+test("a command of agy's is run with exactly the environment given and waited for, one that takes too long is stopped, and one that can't be started fails", async () => {
+  const folder = testTmp("agy-profile-run");
+  mkdirSync(folder, { recursive: true });
+  const program = join(folder, "agy");
+  const out = join(folder, "out.txt");
+  writeFileSync(program, '#!/bin/sh\nif [ "$1" = wait ]; then exec sleep 30; fi\nsleep 0.05\nprintf "%s\\n" "$HOME" "${TZ:-no zone}" "$@" > "$AGY_OUT"\n');
+  chmodSync(program, 0o755);
+  await runAgy([program, "conversations", "clean", "--yes", "an id"], { PATH: process.env["PATH"], HOME: "/var/cache/agy/home", AGY_OUT: out });
+  expect(readFileSync(out, "utf8").split("\n")).toEqual(["/var/cache/agy/home", "no zone", "conversations", "clean", "--yes", "an id", ""]);
+  const from = performance.now();
+  await runAgy([program, "wait"], { PATH: process.env["PATH"] }, 100);
+  expect(performance.now() - from).toBeLessThan(15_000);
+  expect(AGY_RUN_WITHIN_MS).toBe(10_000);
+  expect(await rejectionOf(runAgy([join(folder, "no-such-agy")], {}))).toBeInstanceOf(Error);
+});
+
 test("agy is started as an ACP server on Shore's profile, with Shore's agent and a log file Shore can read", () => {
   expect(agyCommand(agyPaths("/c/agy"))).toEqual([
-    "agy", "acp", "--gemini-dir", "/c/agy/profile", "--app-data-dir", "shore", "--agent", "shore", "--log-file", "/c/agy/acp.log",
+    "agy", "acp", "--gemini-dir", "/c/agy/home/.gemini", "--agent", "shore", "--log-file", "/c/agy/acp.log",
   ]);
 });
 

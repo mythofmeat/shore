@@ -8,6 +8,7 @@ import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { DEFAULT_PROVIDERS } from "../src/llm/providers/table.ts";
 import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
+import { noAgyRuns } from "./support/agy.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
@@ -24,7 +25,7 @@ function open(script: FakeAcpScript = {}, now?: () => number): Opened {
   folders += 1;
   const root = testTmp(`agy-provider-${String(folders)}`);
   const fake = fakeAcp(script);
-  const connection = new AgyConnection({ start: fake.start, root: () => root, env: () => ({}) });
+  const connection = new AgyConnection({ run: noAgyRuns, start: fake.start, root: () => root, env: () => ({}) });
   return { fake, root, provider: new AgyProvider({ connection, cancelGraceMs: 200, ...(now === undefined ? {} : { now }) }) };
 }
 
@@ -130,7 +131,7 @@ test("the model and the thinking level are set on the session only when they dif
 test("an agy that stops answering while the model is chosen fails the turn as unavailable and is stopped, with no prompt sent", async () => {
   const root = testTmp("agy-provider-silent");
   const fake = fakeAcp({ silent: ["session/set_config_option"] });
-  const provider = new AgyProvider({ connection: new AgyConnection({ start: fake.start, root: () => root, env: () => ({}), answerWithinMs: 50 }) });
+  const provider = new AgyProvider({ connection: new AgyConnection({ run: noAgyRuns, start: fake.start, root: () => root, env: () => ({}), answerWithinMs: 50 }) });
   const error = await rejectionOf(events(provider.stream(request({ model: "gemini-5-helium" }))));
   expect(error).toBeInstanceOf(AgyUnavailable);
   expect((error as Error).message).toBe(`agy did not answer Shore's session/set_config_option request, so Shore stopped it and will start it again when it is next needed. agy's log is at ${agyPaths(root).log}`);

@@ -6,7 +6,8 @@ import { AcpClient, AcpError } from "../acp/client.ts";
 import { spawnAcp } from "../acp/process.ts";
 import type { AcpConfigOption, AcpStart, InitializeResult, SessionResult } from "../acp/types.ts";
 import { describeError } from "../errors.ts";
-import { AGY_AGENT, AGY_MIN_VERSION, agentFile, agyCommand, agyEnvironment, agyPaths, agyRoot, versionAtLeast, type AgyPaths } from "./agy_profile.ts";
+import { shoreLog } from "../../log.ts";
+import { AGY_AGENT, AGY_CLEAN_UNUSED, AGY_MIN_VERSION, agentFile, agyCleanCommand, agyCommand, agyEnvironment, agyPaths, agyRoot, runAgy, versionAtLeast, type AgyPaths, type AgyRun } from "./agy_profile.ts";
 
 const INITIALIZE = {
   protocolVersion: 1,
@@ -32,6 +33,7 @@ export interface AgyConnectionDeps {
   root?: () => string;
   env?: () => Record<string, string | undefined>;
   answerWithinMs?: number;
+  run?: AgyRun;
 }
 
 export interface AgySessionSpec {
@@ -58,15 +60,18 @@ export class AgyConnection {
   readonly #root: () => string;
   readonly #env: () => Record<string, string | undefined>;
   readonly #answerWithinMs: number;
+  readonly #run: AgyRun;
   readonly #creating = new KeyedMutex();
   readonly #held = new Map<string, AgySession>();
   #live: Promise<AcpClient> | undefined;
+  #cleaning: Promise<void> = Promise.resolve();
 
   constructor(deps: AgyConnectionDeps = {}) {
     this.#start = deps.start ?? spawnAcp;
     this.#root = deps.root ?? agyRoot;
     this.#env = deps.env ?? agyEnvironment;
     this.#answerWithinMs = deps.answerWithinMs ?? AGY_ANSWER_WITHIN_MS;
+    this.#run = deps.run ?? runAgy;
   }
 
   client(): Promise<AcpClient> {
@@ -111,9 +116,20 @@ export class AgyConnection {
 
   end(sessionId: string): void {
     const held = this.#held.get(sessionId);
-    if (held === undefined) return;
     this.#held.delete(sessionId);
-    void this.request(held.client, "session/close", { sessionId }).catch(() => undefined);
+    const closed = held === undefined ? Promise.resolve() : this.request(held.client, "session/close", { sessionId }).then(() => undefined, () => undefined);
+    void this.#clean(agyCleanCommand(sessionId), closed);
+  }
+
+  #clean(command: string[] | undefined, after: Promise<void> = Promise.resolve()): Promise<void> {
+    if (command === undefined) return this.#cleaning;
+    const env = { ...this.#env(), HOME: this.paths.home };
+    this.#cleaning = Promise.all([after, this.#cleaning]).then(async () => {
+      await this.#run(command, env);
+    }).catch((error: unknown) => {
+      shoreLog.warn(`agy: could not have agy remove conversations it has stored (${describeError(error)}); they stay in ${this.paths.profile}`);
+    });
+    return this.#cleaning;
   }
 
   async request<T>(client: AcpClient, method: string, params: unknown): Promise<T> {
@@ -169,6 +185,7 @@ export class AgyConnection {
       client.close();
       throw new AgyUnavailable(`agy ${version} is older than ${AGY_MIN_VERSION}, the oldest version Shore works with. Update agy`);
     }
+    await this.#clean(AGY_CLEAN_UNUSED);
     return client;
   }
 }

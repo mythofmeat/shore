@@ -12,6 +12,7 @@ import { ADDED_MESSAGES_OPEN, EARLIER_MESSAGES_CLOSE, EARLIER_MESSAGES_OPEN, agy
 import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, writeAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
 import type { SidecarRequest, WireMessage } from "../src/llm/types.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
+import { noAgyRuns } from "./support/agy.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -32,7 +33,7 @@ function world(script: FakeAcpScript = {}, answerWithinMs?: number, over?: Pick<
   folders += 1;
   const root = over?.root ?? testTmp(`agy-history-${String(folders)}`);
   const fake = over?.fake ?? fakeAcp(script);
-  const connection = new AgyConnection({ start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
+  const connection = new AgyConnection({ run: noAgyRuns, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
   return { fake, root, connection, provider: new AgyProvider({ connection, cancelGraceMs: 200 }), book: () => readAgyBook(agyPaths(root).sessions) };
 }
 
@@ -243,12 +244,12 @@ test("a turn whose session can't be written down still gives its reply, and says
     expect(warned.mock.calls.map((args: unknown[]) => String(args[0]).split(": ").slice(0, 2).join(": "))).toEqual([
       "agy: could not write down which session each thread has, so a thread may start a new one next time",
     ]);
+    expect(w.book()).toEqual({});
+    expect(await reply(w.provider, request(NEXT))).toBe("ok");
+    expect(did(w.fake)).toEqual([["new"], ["prompt", "fake-session-1", said("hello")], ["new"], ["prompt", "fake-session-2", agyPrompt(NEXT)]]);
   } finally {
     warned.mockRestore();
   }
-  expect(w.book()).toEqual({});
-  expect(await reply(w.provider, request(NEXT))).toBe("ok");
-  expect(did(w.fake)).toEqual([["new"], ["prompt", "fake-session-1", said("hello")], ["new"], ["prompt", "fake-session-2", agyPrompt(NEXT)]]);
 });
 
 test("a second turn in a thread whose turn is still running gets a session of its own that is closed after it, and the thread's own is untouched", async () => {

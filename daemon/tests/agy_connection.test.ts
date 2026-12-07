@@ -1,24 +1,33 @@
 import { expect, jest, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
+import { shoreLog } from "../src/log.ts";
 import { AcpError } from "../src/llm/acp/client.ts";
 import { AgyConnection, AgyUnavailable, closeAgy, sharedAgyConnection } from "../src/llm/providers/agy_connection.ts";
-import { agentFile, agyEnvironment, agyPaths } from "../src/llm/providers/agy_profile.ts";
+import { agentFile, agyEnvironment, agyPaths, type AgyRun } from "../src/llm/providers/agy_profile.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
+import { noAgyRuns } from "./support/agy.ts";
 import { setTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
+import { until } from "./support/until.ts";
 
 let folders = 0;
 
-function open(script: FakeAcpScript = {}, answerWithinMs?: number): { fake: FakeAcp; connection: AgyConnection; root: string } {
+function open(script: FakeAcpScript = {}, answerWithinMs?: number, run: AgyRun = noAgyRuns): { fake: FakeAcp; connection: AgyConnection; root: string } {
   folders += 1;
   const root = testTmp(`agy-connection-${String(folders)}`);
   const fake = fakeAcp(script);
   return {
     fake, root,
-    connection: new AgyConnection({ start: fake.start, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) }),
+    connection: new AgyConnection({ run, start: fake.start, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) }),
   };
+}
+
+async function turnOfTheLoop(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
 }
 
 function unanswered(method: string, root: string): string {
@@ -33,7 +42,7 @@ test("the first session starts agy once in its own folder with the environment g
   const first = await connection.session({ systemPrompt: "You are Ada.", tools: [] });
   const second = await connection.session({ systemPrompt: "You are Bea.", tools: ["read_file"], cwd: "/home/ada/workspace" });
   expect(fake.started).toEqual([{
-    command: ["agy", "acp", "--gemini-dir", paths.profile, "--app-data-dir", "shore", "--agent", "shore", "--log-file", paths.log],
+    command: ["agy", "acp", "--gemini-dir", paths.profile, "--agent", "shore", "--log-file", paths.log],
     cwd: paths.cwd,
     env: { PATH: "/usr/bin", HOME: "/home/ada" },
   }]);
@@ -143,7 +152,7 @@ test("after agy exits, the next session starts it again", async () => {
 test("left to itself, a connection starts agy with the narrow environment, not the daemon's own", async () => {
   setTestEnv("SHORE_AGY_TEST_SECRET", "sk-secret");
   const fake = fakeAcp();
-  const connection = new AgyConnection({ start: fake.start, root: () => testTmp("agy-connection-env") });
+  const connection = new AgyConnection({ run: noAgyRuns, start: fake.start, root: () => testTmp("agy-connection-env") });
   await connection.client();
   expect(fake.started[0]?.env).toEqual(agyEnvironment());
   expect(fake.started[0]?.env).not.toHaveProperty("SHORE_AGY_TEST_SECRET");
@@ -249,6 +258,107 @@ test("ending a session closes it in agy once, and a session agy is not holding i
   expect(asked(fake)).toHaveLength(2);
 });
 
+const SESSION_1 = "00000000-0000-4000-8000-000000000001";
+const SESSION_2 = "00000000-0000-4000-8000-000000000002";
+const NEVER_HELD = "0000ABCD-0000-4000-8000-00000000abcd";
+
+function cleaning(id: string): string[] {
+  return ["agy", "conversations", "clean", "--yes", id];
+}
+
+test("starting agy first has it remove the conversations in Shore's profile that nothing has used for thirty days, and an agy that is refused is asked nothing", async () => {
+  const ran: unknown[] = [];
+  const swept = Promise.withResolvers<void>();
+  const record: AgyRun = async (command, env) => {
+    ran.push([command, env]);
+    await swept.promise;
+  };
+  const { connection, root } = open({}, undefined, record);
+  let started = false;
+  const starting = connection.client().then(() => {
+    started = true;
+  });
+  await until(() => ran.length > 0, "agy's clean command");
+  await turnOfTheLoop();
+  expect(started).toBe(false);
+  swept.resolve();
+  await starting;
+  await connection.session({ systemPrompt: "x", tools: [] });
+  expect(ran).toEqual([[["agy", "conversations", "clean", "--yes", "--older-than", "30d"], { PATH: "/usr/bin", HOME: agyPaths(root).home }]]);
+  const old = open({ version: "1.5.21" }, undefined, record);
+  await rejectionOf(old.connection.client());
+  expect(ran).toHaveLength(1);
+});
+
+test("an ended session is closed and then removed with agy's own command, one removal at a time, whether or not agy was holding it", async () => {
+  const ran: string[][] = [];
+  const first = Promise.withResolvers<void>();
+  const run: AgyRun = async (command) => {
+    ran.push(command);
+    if (command.at(-1) === SESSION_1) await first.promise;
+  };
+  const { fake, connection } = open({ uuids: true }, undefined, run);
+  await connection.session({ systemPrompt: "x", tools: [] });
+  await connection.session({ systemPrompt: "y", tools: [] });
+  connection.end(SESSION_1);
+  connection.end(SESSION_2);
+  connection.end(NEVER_HELD);
+  connection.end("not-an-agy-id");
+  await until(() => ran.length > 1, "the first removal");
+  expect(asked(fake)).toEqual([["session/close", { sessionId: SESSION_1 }], ["session/close", { sessionId: SESSION_2 }]]);
+  await turnOfTheLoop();
+  expect(ran.slice(1)).toEqual([cleaning(SESSION_1)]);
+  first.resolve();
+  await until(() => ran.length > 3, "the other removals");
+  await turnOfTheLoop();
+  expect(ran.slice(1)).toEqual([cleaning(SESSION_1), cleaning(SESSION_2), cleaning(NEVER_HELD)]);
+});
+
+test("a session is not removed before agy has answered its closing, or has been stopped for not answering", async () => {
+  const ran: string[][] = [];
+  const { fake, connection } = open({ uuids: true, silent: ["session/close"] }, undefined, (command) => {
+    ran.push(command);
+    return Promise.resolve();
+  });
+  await connection.session({ systemPrompt: "x", tools: [] });
+  jest.useFakeTimers();
+  try {
+    connection.end(SESSION_1);
+    await turnOfTheLoop();
+    await turnOfTheLoop();
+    expect(ran).toHaveLength(1);
+    jest.advanceTimersByTime(30_000);
+    await turnOfTheLoop();
+    await turnOfTheLoop();
+    expect(ran.slice(1)).toEqual([cleaning(SESSION_1)]);
+    expect(fake.kills).toBe(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("when agy's clean command can't be run, agy still starts, the log says where the conversations stay, and later removals are still tried", async () => {
+  const ran: string[][] = [];
+  const { connection, root } = open({ uuids: true }, undefined, (command) => {
+    ran.push(command);
+    return command.at(-1) === SESSION_2 ? Promise.resolve() : Promise.reject(new Error("agy is gone"));
+  });
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    await connection.session({ systemPrompt: "x", tools: [] });
+    await connection.session({ systemPrompt: "y", tools: [] });
+    connection.end(SESSION_1);
+    connection.end(SESSION_2);
+    await until(() => ran.length > 2, "both removals");
+    await turnOfTheLoop();
+    const line = `agy: could not have agy remove conversations it has stored (agy is gone); they stay in ${agyPaths(root).profile}`;
+    expect(warned.mock.calls.map((args: unknown[]) => String(args[0]))).toEqual([line, line]);
+    expect(ran.slice(1)).toEqual([cleaning(SESSION_1), cleaning(SESSION_2)]);
+  } finally {
+    warned.mockRestore();
+  }
+});
+
 test("closing a connection stops the agy it started, and one that never started agy has nothing to stop", async () => {
   const { fake, connection } = open();
   connection.close();
@@ -257,7 +367,7 @@ test("closing a connection stops the agy it started, and one that never started 
   connection.close();
   await client.finished;
   expect(fake.kills).toBe(1);
-  const missing = new AgyConnection({ root: () => testTmp("agy-connection-closed"), env: () => ({}), start: () => { throw new Error("no agy here"); } });
+  const missing = new AgyConnection({ run: noAgyRuns, root: () => testTmp("agy-connection-closed"), env: () => ({}), start: () => { throw new Error("no agy here"); } });
   await rejectionOf(missing.client());
   missing.close();
 });
