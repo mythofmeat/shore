@@ -126,6 +126,17 @@ test("the model and the thinking level are set on the session only when they dif
   ]);
 });
 
+test("an agy that stops answering while the model is chosen fails the turn as unavailable and is stopped, with no prompt sent", async () => {
+  const root = testTmp("agy-provider-silent");
+  const fake = fakeAcp({ silent: ["session/set_config_option"] });
+  const provider = new AgyProvider({ connection: new AgyConnection({ start: fake.start, root: () => root, env: () => ({}), answerWithinMs: 50 }) });
+  const error = await rejectionOf(events(provider.stream(request({ model: "gemini-5-helium" }))));
+  expect(error).toBeInstanceOf(AgyUnavailable);
+  expect((error as Error).message).toBe(`agy did not answer Shore's session/set_config_option request, so Shore stopped it and will start it again when it is next needed. agy's log is at ${agyPaths(root).log}`);
+  expect(fake.kills).toBe(1);
+  expect(fake.received.map((message) => message.method)).toEqual(["initialize", "session/new", "session/set_config_option"]);
+});
+
 test("a reader slower than agy still gets every chunk, the ones that arrived after the turn ended included", async () => {
   const { provider } = open({ turns: [{ steps: [{ text: "one " }, { text: "two" }] }, { steps: [{ text: "one " }, { text: "two " }, { text: "three" }] }] });
   for (const expected of [["one ", "two"], ["one ", "two ", "three"]]) {

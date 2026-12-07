@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { AcpError } from "../src/llm/acp/client.ts";
@@ -11,11 +11,18 @@ import { testTmp } from "./support/tmp.ts";
 
 let folders = 0;
 
-function open(script: FakeAcpScript = {}): { fake: FakeAcp; connection: AgyConnection; root: string } {
+function open(script: FakeAcpScript = {}, answerWithinMs?: number): { fake: FakeAcp; connection: AgyConnection; root: string } {
   folders += 1;
   const root = testTmp(`agy-connection-${String(folders)}`);
   const fake = fakeAcp(script);
-  return { fake, root, connection: new AgyConnection({ start: fake.start, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }) }) };
+  return {
+    fake, root,
+    connection: new AgyConnection({ start: fake.start, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) }),
+  };
+}
+
+function unanswered(method: string, root: string): string {
+  return `agy did not answer Shore's ${method} request, so Shore stopped it and will start it again when it is next needed. agy's log is at ${agyPaths(root).log}`;
 }
 
 test("the first session starts agy once in its own folder with the environment given, says hello as a client that reads no files and runs no terminals, and later sessions reuse the process", async () => {
@@ -140,6 +147,51 @@ test("left to itself, a connection starts agy with the narrow environment, not t
   await connection.client();
   expect(fake.started[0]?.env).toEqual(agyEnvironment());
   expect(fake.started[0]?.env).not.toHaveProperty("SHORE_AGY_TEST_SECRET");
+});
+
+test("an agy that has not answered its first request after thirty seconds is stopped and reported with where its log is", async () => {
+  const { fake, connection, root } = open({ silent: ["initialize"] });
+  jest.useFakeTimers();
+  try {
+    const refused = rejectionOf(connection.session({ systemPrompt: "x", tools: [] }));
+    jest.advanceTimersByTime(29_999);
+    expect(fake.kills).toBe(0);
+    jest.advanceTimersByTime(1);
+    expect(fake.kills).toBe(1);
+    const error = await refused;
+    expect(error).toBeInstanceOf(AgyUnavailable);
+    expect((error as Error).message).toBe(unanswered("initialize", root));
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("an agy that does not answer a request for a session is stopped the same way, and the next session starts it again", async () => {
+  const script: FakeAcpScript = { silent: ["session/new"] };
+  const { fake, connection, root } = open(script, 50);
+  const error = await rejectionOf(connection.session({ systemPrompt: "x", tools: [] }));
+  expect(error).toBeInstanceOf(AgyUnavailable);
+  expect((error as Error).message).toBe(unanswered("session/new", root));
+  expect(fake.kills).toBe(1);
+  script.silent = [];
+  expect((await connection.session({ systemPrompt: "x", tools: [] })).session.sessionId).toBe("fake-session-1");
+  expect(fake.started.length).toBe(2);
+  expect(fake.kills).toBe(1);
+});
+
+test("an agy that answers in time is left running however long ago that was, and an error it answers with is passed on", async () => {
+  const { fake, connection } = open();
+  jest.useFakeTimers();
+  try {
+    const { client } = await connection.session({ systemPrompt: "x", tools: [] });
+    expect(await connection.request<unknown>(client, "session/close", { sessionId: "fake-session-1" })).toEqual({});
+    const refused = await rejectionOf(connection.request(client, "session/load", { sessionId: "gone" }));
+    expect(refused).toBeInstanceOf(AcpError);
+    jest.advanceTimersByTime(120_000);
+    expect(fake.kills).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("closing a connection stops the agy it started, and one that never started agy has nothing to stop", async () => {

@@ -14,6 +14,8 @@ const INITIALIZE = {
   clientInfo: { name: "shore", version: "1" },
 };
 const AUTHENTICATION_REQUIRED = -32000;
+
+export const AGY_ANSWER_WITHIN_MS = 30_000;
 const AGENT_REFUSED = `Agent "${AGY_AGENT}" not found`;
 
 export class AgyUnavailable extends Error {
@@ -29,6 +31,7 @@ export interface AgyConnectionDeps {
   start?: AcpStart;
   root?: () => string;
   env?: () => Record<string, string | undefined>;
+  answerWithinMs?: number;
 }
 
 export interface AgySessionSpec {
@@ -54,6 +57,7 @@ export class AgyConnection {
   readonly #start: AcpStart;
   readonly #root: () => string;
   readonly #env: () => Record<string, string | undefined>;
+  readonly #answerWithinMs: number;
   readonly #creating = new KeyedMutex();
   #live: Promise<AcpClient> | undefined;
 
@@ -61,6 +65,7 @@ export class AgyConnection {
     this.#start = deps.start ?? spawnAcp;
     this.#root = deps.root ?? agyRoot;
     this.#env = deps.env ?? agyEnvironment;
+    this.#answerWithinMs = deps.answerWithinMs ?? AGY_ANSWER_WITHIN_MS;
   }
 
   client(): Promise<AcpClient> {
@@ -81,13 +86,28 @@ export class AgyConnection {
     }, () => undefined);
   }
 
+  async request<T>(client: AcpClient, method: string, params: unknown): Promise<T> {
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const silence = new Promise<never>((_resolve, reject) => {
+      late = setTimeout(() => {
+        client.close();
+        reject(new AgyUnavailable(`agy did not answer Shore's ${method} request, so Shore stopped it and will start it again when it is next needed. agy's log is at ${agyPaths(this.#root()).log}`));
+      }, this.#answerWithinMs);
+    });
+    try {
+      return await Promise.race([client.request<T>(method, params), silence]);
+    } finally {
+      clearTimeout(late);
+    }
+  }
+
   async session(spec: AgySessionSpec): Promise<AgySession> {
     const client = await this.client();
     const paths = agyPaths(this.#root());
     return await this.#creating.withKey(AGY_AGENT, async () => {
       writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.tools));
       const logged = Bun.file(paths.log).size;
-      const session = await client.request<SessionResult>("session/new", { cwd: spec.cwd ?? paths.cwd, mcpServers: [] }).catch((error: unknown) => {
+      const session = await this.request<SessionResult>(client, "session/new", { cwd: spec.cwd ?? paths.cwd, mcpServers: [] }).catch((error: unknown) => {
         if (error instanceof AcpError && error.code === AUTHENTICATION_REQUIRED) {
           throw new AgyUnavailable("agy is not signed in to a Google account. Run `agy` as the user the daemon runs as and sign in there", { cause: error });
         }
@@ -111,7 +131,7 @@ export class AgyConnection {
     } catch (error) {
       throw new AgyUnavailable(`agy could not be started (${describeError(error)}). Install the Antigravity CLI and put agy on the daemon's PATH`, { cause: error });
     }
-    const hello = await client.request<InitializeResult>("initialize", INITIALIZE);
+    const hello = await this.request<InitializeResult>(client, "initialize", INITIALIZE);
     const version = hello.agentInfo?.version ?? "0";
     if (!versionAtLeast(version, AGY_MIN_VERSION)) {
       client.close();

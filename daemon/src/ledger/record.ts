@@ -199,7 +199,7 @@ function record(
     usage: call.usage,
     timing: call.timing,
     finish_reason: call.finish_reason,
-    thinking_enabled: req.sdk === "claude_agent" || ctx.thinking_enabled,
+    thinking_enabled: req.sdk === "claude_agent" || req.sdk === "agy" || ctx.thinking_enabled,
     cache_ttl: ctx.cache_ttl,
     keepalive_window_secs: ctx.keepalive_window_secs,
     reasoning_effort: ctx.reasoning_effort,

@@ -29,6 +29,8 @@ import { readCandidateEnv, resolveKeyCandidates } from "../llm/credentials.ts";
 import { internalError, invalidRequest, notFound, providerError } from "./errors.ts";
 import { setNanoGptSubscription } from "../ledger/store.ts";
 import { discoverClaudeAgent, type ClaudeAgentModelQuery } from "../llm/providers/claude_agent_models.ts";
+import type { AgyConnection } from "../llm/providers/agy_connection.ts";
+import { discoverAgy } from "../llm/providers/agy_models.ts";
 
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ProviderDiscoveredModel, ProviderStaticModel } from "../protocol/operations.ts";
@@ -37,6 +39,7 @@ export interface ProvidersContext {
   config: LoadedConfig;
   fetchImpl?: typeof fetch;
   runClaudeAgentQuery?: ClaudeAgentModelQuery;
+  agy?: AgyConnection;
 }
 
 function requireProvider(args: OperationInput<"refresh_provider_models">): string {
@@ -58,6 +61,7 @@ export async function refreshOne(
   provider: string,
   fetchImpl: typeof fetch = fetch,
   runClaudeAgentQuery?: ClaudeAgentModelQuery,
+  agy?: AgyConnection,
 ): Promise<RefreshOutcome> {
   const entry = config.providers.get(provider);
   if (entry === undefined) throw notFound(`provider ${JSON.stringify(provider)} is not configured`);
@@ -68,7 +72,7 @@ export async function refreshOne(
 
   const baseUrl = entry.baseUrl ?? defaultBaseUrl(provider);
   const key = firstUsableKey(provider, entry);
-  const discovered = await discoverProviderModels(provider, entry, baseUrl, key, fetchImpl, runClaudeAgentQuery);
+  const discovered = await discoverProviderModels(provider, entry, baseUrl, key, fetchImpl, runClaudeAgentQuery, agy);
   if ("err" in discovered) {
     throw internalError(describeDiscoveryError(discovered.err));
   }
@@ -111,9 +115,11 @@ async function discoverProviderModels(
   key: string | undefined,
   fetchImpl: typeof fetch,
   runClaudeAgentQuery?: ClaudeAgentModelQuery,
+  agy?: AgyConnection,
 ): Promise<DiscoveryResult<DiscoveredModel[]>> {
   const sdk = entry.sdk ?? defaultSdk(provider);
   if (sdk === "claude_agent") return await discoverClaudeAgent(provider, baseUrl, runClaudeAgentQuery);
+  if (sdk === "agy") return await discoverAgy(provider, agy);
   if (key === undefined) {
     throw providerError(
       `provider ${JSON.stringify(provider)} has no API key configured ` +
@@ -147,7 +153,7 @@ export function reportedNanoGptSubscription(config: LoadedConfig): NanoGptSubscr
 
 export async function refreshProviderModels(ctx: ProvidersContext, args: OperationInput<"refresh_provider_models">): Promise<OperationResult<"refresh_provider_models">> {
   const provider = requireProvider(args);
-  const outcome = await refreshOne(ctx.config, ctx.config.dirs.cache, provider, ctx.fetchImpl, ctx.runClaudeAgentQuery);
+  const outcome = await refreshOne(ctx.config, ctx.config.dirs.cache, provider, ctx.fetchImpl, ctx.runClaudeAgentQuery, ctx.agy);
   return {
     provider,
     model_count: outcome.cache.models.length,
@@ -171,7 +177,7 @@ export async function refreshAllProviderModels(ctx: ProvidersContext): Promise<O
     }
 
     try {
-      const outcome = await refreshOne(ctx.config, ctx.config.dirs.cache, name, ctx.fetchImpl, ctx.runClaudeAgentQuery);
+      const outcome = await refreshOne(ctx.config, ctx.config.dirs.cache, name, ctx.fetchImpl, ctx.runClaudeAgentQuery, ctx.agy);
       results.push({
         provider: name,
         ok: true,

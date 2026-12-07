@@ -1,6 +1,7 @@
 import type { LoadedConfig } from "../config/loader.ts";
 import { refreshOne } from "../commands/providers.ts";
 import { cachePath, isStale, readCache, REFRESH_INTERVAL_MS } from "../llm/discovery.ts";
+import type { AgyConnection } from "../llm/providers/agy_connection.ts";
 import type { ClaudeAgentModelQuery } from "../llm/providers/claude_agent_models.ts";
 
 export interface AutoDiscoveryOptions {
@@ -9,6 +10,7 @@ export interface AutoDiscoveryOptions {
   readonly paused?: () => boolean;
   readonly fetchImpl?: typeof fetch | undefined;
   readonly runClaudeAgentQuery?: ClaudeAgentModelQuery;
+  readonly agy?: AgyConnection;
   readonly log?: {
     info?: (msg: string, fields?: Record<string, unknown>) => void;
     warn?: (msg: string, fields?: Record<string, unknown>) => void;
@@ -61,6 +63,7 @@ export async function refreshPass(options: AutoDiscoveryOptions): Promise<void> 
         name,
         options.fetchImpl,
         options.runClaudeAgentQuery,
+        options.agy,
       );
       options.log?.info?.("Auto-refreshed provider models", {
         provider: name,

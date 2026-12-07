@@ -1,10 +1,9 @@
 import { AbortError } from "../abort.ts";
-import type { AcpClient } from "../acp/client.ts";
-import type { PermissionOutcome, PermissionRequest, SessionResult, SessionUpdate } from "../acp/types.ts";
+import type { PermissionOutcome, PermissionRequest, SessionUpdate } from "../acp/types.ts";
 import { systemToText, type GenerateResponse, type SidecarProvider, type SidecarRequest, type StreamEvent } from "../types.ts";
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
-import { AgyUnavailable, sharedAgyConnection, type AgyConnection } from "./agy_connection.ts";
+import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession } from "./agy_connection.ts";
 import { agyPrompt } from "./agy_prompt.ts";
 
 export const AGY_CANCEL_GRACE_MS = 10_000;
@@ -54,10 +53,10 @@ function chunkText(update: SessionUpdate): string {
   return (update.content as { text?: string } | undefined)?.text ?? "";
 }
 
-async function choose(client: AcpClient, session: SessionResult, configId: string, value: string | undefined): Promise<void> {
+async function choose(connection: AgyConnection, { client, session }: AgySession, configId: string, value: string | undefined): Promise<void> {
   const current = session.configOptions?.find((option) => option.id === configId)?.currentValue;
   if (value === undefined || value === current) return;
-  await client.request("session/set_config_option", { sessionId: session.sessionId, configId, value });
+  await connection.request(client, "session/set_config_option", { sessionId: session.sessionId, configId, value });
 }
 
 export class AgyProvider implements SidecarProvider {
@@ -76,9 +75,10 @@ export class AgyProvider implements SidecarProvider {
     let firstTokenAt = 0;
     let content = "";
     yield { type: "start", model: req.model };
-    const { client, session } = await this.#connection.session({ systemPrompt: systemToText(req.system), tools: [], cwd: req.context?.workspace_dir });
-    await choose(client, session, "model", req.model);
-    await choose(client, session, "thought_level", req.provider_options?.reasoning_effort);
+    const opened = await this.#connection.session({ systemPrompt: systemToText(req.system), tools: [], cwd: req.context?.workspace_dir });
+    const { client, session } = opened;
+    await choose(this.#connection, opened, "model", req.model);
+    await choose(this.#connection, opened, "thought_level", req.provider_options?.reasoning_effort);
     const stop = new AbortController();
     const mailbox = new Mailbox();
     const turn = client.prompt(session.sessionId, agyPrompt(req.messages), {
