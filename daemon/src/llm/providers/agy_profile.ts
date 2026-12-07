@@ -10,6 +10,7 @@ export interface AgyPaths {
   home: string;
   profile: string;
   agentFile: string;
+  mcpConfig: string;
   cwd: string;
   log: string;
   sessions: string;
@@ -26,6 +27,7 @@ export function agyPaths(root: string): AgyPaths {
     home,
     profile,
     agentFile: join(profile, "config", "agents", `${AGY_AGENT}.md`),
+    mcpConfig: join(profile, "config", "mcp_config.json"),
     cwd: join(root, "empty"),
     log: join(root, "acp.log"),
     sessions: join(root, "sessions.json"),
@@ -77,7 +79,7 @@ export function agyEnvironment(daemonEnv: NodeJS.ProcessEnv = process.env): Reco
   return { PATH: daemonEnv.PATH ?? "", HOME: daemonEnv.HOME ?? "", TZ: hostZone() };
 }
 
-export function agentFile(systemPrompt: string, tools: readonly string[]): string {
+export function agentFile(systemPrompt: string, tools: readonly string[], mcp?: boolean): string {
   return [
     "---",
     `name: ${AGY_AGENT}`,
@@ -85,7 +87,7 @@ export function agentFile(systemPrompt: string, tools: readonly string[]): strin
     "mainAgent: true",
     "subagent: false",
     "inheritCustomizations: false",
-    "inheritMcp: false",
+    `inheritMcp: ${String(mcp === true)}`,
     "excludeDefaultComponents: true",
     `tools: [${tools.join(", ")}]`,
     "---",

@@ -12,7 +12,7 @@ import { ADDED_MESSAGES_OPEN, EARLIER_MESSAGES_CLOSE, EARLIER_MESSAGES_OPEN, agy
 import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, writeAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
 import type { SidecarRequest, WireMessage } from "../src/llm/types.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
-import { noAgyRuns } from "./support/agy.ts";
+import { noAgyRuns, noAgyServe } from "./support/agy.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -33,7 +33,7 @@ function world(script: FakeAcpScript = {}, answerWithinMs?: number, over?: Pick<
   folders += 1;
   const root = over?.root ?? testTmp(`agy-history-${String(folders)}`);
   const fake = over?.fake ?? fakeAcp(script);
-  const connection = new AgyConnection({ run: noAgyRuns, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
+  const connection = new AgyConnection({ run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
   return { fake, root, connection, provider: new AgyProvider({ connection, cancelGraceMs: 200 }), book: () => readAgyBook(agyPaths(root).sessions) };
 }
 

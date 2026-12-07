@@ -10,6 +10,7 @@ import type { ToolPhase } from "../../tools/execute.ts";
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
+import { agyAnswerOf, agyMcpCall, agyOffered, agyPromptWith } from "./agy_mcp.ts";
 import { agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
 import { AgyCall, agyToolsFor, harnessRun, shoreCall } from "./agy_tools.ts";
@@ -194,7 +195,10 @@ export class AgyProvider implements SidecarProvider {
     const startedAt = this.#now();
     let firstTokenAt = 0;
     yield { type: "start", model: req.model };
-    const spec: AgySessionSpec = { systemPrompt: systemToText(req.system), tools: agyToolsFor(req.tools), cwd: req.context?.workspace_dir };
+    const offered = agyOffered(req.tools);
+    const spec: AgySessionSpec = {
+      systemPrompt: agyPromptWith(systemToText(req.system), offered), tools: agyToolsFor(req.tools), mcp: offered.length > 0, cwd: req.context?.workspace_dir,
+    };
     const key = conversationKey(req);
     const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], seen: 0, continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
@@ -215,6 +219,7 @@ export class AgyProvider implements SidecarProvider {
       turn.hashes = req.messages.map(agyMessageHash);
       if (!stopped) {
         const opened = await this.#open(turn, spec);
+        this.#connection.tools.open(opened.session.sessionId, offered);
         await this.#connection.configure(opened, "model", req.model);
         await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
         prompt = agyPrompt(req.messages.slice(turn.seen), turn.continued);
@@ -268,7 +273,9 @@ export class AgyProvider implements SidecarProvider {
               break;
             }
             if (firstTokenAt === 0) firstTokenAt = this.#now();
-            const use = { id: update.toolCallId ?? "", ...shoreCall(update) };
+            const viaShore = agyMcpCall(update);
+            const shoreRuns = offered.some((tool) => tool.name === viaShore?.name);
+            const use = { id: update.toolCallId ?? "", ...(viaShore ?? shoreCall(update)) };
             const event: StreamEvent = { type: "tool_use", ...use };
             assembler.absorb(event);
             yield event;
@@ -277,7 +284,12 @@ export class AgyProvider implements SidecarProvider {
             await phase.onTurn?.(round);
             await phase.recordTurn("assistant", blocks);
             req.messages.push({ role: "assistant", content: blocks });
-            const result = await phase.runTool({ ...use, ran: () => call.run() });
+            const result = await phase.runTool(shoreRuns ? use : { ...use, ran: () => call.run() });
+            if (shoreRuns) {
+              const uncollected = this.#connection.tools.leave(session.sessionId, use.name, agyAnswerOf(result));
+              await call.run();
+              uncollected();
+            }
             req.messages.push({ role: "user", content: [result] });
             await phase.recordTurn("user", [result]);
             await phase.afterTurn?.(round);
@@ -371,6 +383,7 @@ export class AgyProvider implements SidecarProvider {
     if (turn.opened === undefined) return;
     const path = this.#connection.paths.sessions;
     const { sessionId } = turn.opened.session;
+    this.#connection.tools.close(sessionId);
     if (turn.ours && turn.said !== undefined) {
       const hashes = [...turn.hashes, ...turn.said.map(agyMessageHash)];
       this.#save(path, { ...readAgyBook(path), [turn.key]: { sessionId, agent: turn.agent, count: hashes.length, chain: agyChain(hashes) } });
