@@ -42,6 +42,7 @@ export interface FakeAcpScript {
   noLog?: boolean;
   silent?: string[];
   noClose?: boolean;
+  uuids?: boolean;
   catalog?: FakeAcpModel[];
   turns?: FakeAcpTurn[];
   stored?: Record<string, { user: string; agent: string }[]>;
@@ -247,7 +248,7 @@ export class FakeAcpAgent {
           return;
         }
         this.#sessions += 1;
-        const created = `fake-session-${String(this.sessions.length + 1)}`;
+        const created = this.#script.uuids === true ? `00000000-0000-4000-8000-${String(this.sessions.length + 1).padStart(12, "0")}` : `fake-session-${String(this.sessions.length + 1)}`;
         this.sessions.push({ sessionId: created, cwd: String(params["cwd"]), agent: this.#agentFile() });
         if (this.#sessions <= (this.#script.refuseAgent ?? 0)) this.#log(`W1207 17:46:39.387634      69 session_handlers.go:88] Agent "${String(flag(this.#command, "--agent"))}" not found, falling back to default`);
         this.#log("I1207 17:46:39.387672      69 server.go:1211] Creating new cascade trajectory (agentScript=true)");
