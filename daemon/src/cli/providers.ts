@@ -39,11 +39,19 @@ function providerHead(screen: Screen, provider: ProviderStatus): string {
   return head.drawn(screen);
 }
 
+const OWN_SIGN_IN = "agy";
+
 function credentialLabel(provider: ProviderStatus): string {
+  if (provider.sdk === OWN_SIGN_IN) return "sign-in";
   return provider.credentials.some((credential) => credential.kind === "login") ? "logins" : "keys";
 }
 
+function ownSignInSummary(standing: CredentialStanding): readonly [string, Tint] {
+  return [STANDING_WORDS[standing], standing === "signed_out" || standing === "over_quota" ? "warn" : "plain"];
+}
+
 function credentialSummary(provider: ProviderStatus): readonly [string, Tint] {
+  if (provider.sdk === OWN_SIGN_IN) return ownSignInSummary(provider.credentials[0]?.standing ?? "not_checked");
   if (provider.no_auth) return ["none needed", "plain"];
   const { credentials } = provider;
   const missing = credentials.filter((credential) => credential.enabled && credential.standing === "missing").map((credential) => credential.name);
@@ -59,7 +67,7 @@ function credentialSummary(provider: ProviderStatus): readonly [string, Tint] {
 const STANDING_WORDS: Readonly<Record<CredentialStanding, string>> = { works: "works", invalid: "rejected", over_quota: "over quota", signed_out: "signed out", missing: "missing", not_checked: "not checked yet" };
 const STANDING_TONES: Readonly<Record<CredentialStanding, Tint>> = { works: "good", invalid: "bad", over_quota: "warn", signed_out: "bad", missing: "bad", not_checked: "muted" };
 
-function credentialValue(credential: CredentialStatus): string {
+function credentialValue(credential: CredentialStatus, sdk: string): string {
   const hint = credential.hint ?? "";
   const parts: string[] = [];
   if (credential.kind === "api_key") parts.push(`stored ${hint}`);
@@ -67,7 +75,7 @@ function credentialValue(credential: CredentialStatus): string {
   else if (credential.kind === "login") {
     const who = [hint, credential.plan ?? ""].filter((part) => part !== "" && part !== credential.name).join(DOT);
     parts.push(who === "" ? "login" : `login ${who}`);
-  } else parts.push("no key");
+  } else parts.push(sdk === OWN_SIGN_IN ? `${sdk}'s own sign-in` : "no key");
   parts.push(credential.kind === "login" && credential.standing === "over_quota" ? "at a limit" : STANDING_WORDS[credential.standing]);
   if (!credential.enabled) parts.push("disabled");
   if (credential.pinned) parts.push("only this key");
@@ -117,7 +125,7 @@ function credentialRows(screen: Screen, provider: ProviderStatus): string {
   let drawn = "";
   let keys = new Rows();
   for (const credential of provider.credentials) {
-    keys.add(credential.name, credentialValue(credential), { mark: credentialMark(credential), note: credentialNote(credential), tone: credential.enabled ? STANDING_TONES[credential.standing] : "muted" });
+    keys.add(credential.name, credentialValue(credential, provider.sdk), { mark: credentialMark(credential), note: credentialNote(credential), tone: credential.enabled ? STANDING_TONES[credential.standing] : "muted" });
     const command = credential.login_command ?? "";
     if (credential.windows.length === 0 && command === "") continue;
     drawn += keys.drawn(screen) + loginWindows(screen, credential.windows);

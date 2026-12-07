@@ -7,7 +7,8 @@ import { spawnAcp } from "../acp/process.ts";
 import type { AcpConfigOption, AcpStart, InitializeResult, SessionResult } from "../acp/types.ts";
 import { describeError } from "../errors.ts";
 import { shoreLog } from "../../log.ts";
-import { AGY_AGENT, AGY_CLEAN_UNUSED, AGY_MIN_VERSION, agentFile, agyCleanCommand, agyCommand, agyEnvironment, agyPaths, agyRoot, runAgy, versionAtLeast, type AgyPaths, type AgyRun } from "./agy_profile.ts";
+import { AGY_AGENT, AGY_CLEAN_UNUSED, AGY_MIN_VERSION, AGY_USAGE, agentFile, agyCleanCommand, agyCommand, agyEnvironment, agyPaths, agyRoot, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
+import { agyAccountOf, type AgyAccount } from "./agy_usage.ts";
 
 const INITIALIZE = {
   protocolVersion: 1,
@@ -34,6 +35,7 @@ export interface AgyConnectionDeps {
   env?: () => Record<string, string | undefined>;
   answerWithinMs?: number;
   run?: AgyRun;
+  read?: AgyRead;
 }
 
 export interface AgySessionSpec {
@@ -61,6 +63,7 @@ export class AgyConnection {
   readonly #env: () => Record<string, string | undefined>;
   readonly #answerWithinMs: number;
   readonly #run: AgyRun;
+  readonly #read: AgyRead;
   readonly #creating = new KeyedMutex();
   readonly #held = new Map<string, AgySession>();
   #live: Promise<AcpClient> | undefined;
@@ -72,6 +75,13 @@ export class AgyConnection {
     this.#env = deps.env ?? agyEnvironment;
     this.#answerWithinMs = deps.answerWithinMs ?? AGY_ANSWER_WITHIN_MS;
     this.#run = deps.run ?? runAgy;
+    this.#read = deps.read ?? readAgy;
+  }
+
+  async account(): Promise<AgyAccount> {
+    const home = this.paths.home;
+    mkdirSync(home, { recursive: true });
+    return agyAccountOf(await this.#read(AGY_USAGE, { ...this.#env(), HOME: home }));
   }
 
   client(): Promise<AcpClient> {

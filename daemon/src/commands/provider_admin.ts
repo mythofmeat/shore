@@ -24,6 +24,7 @@ import {
   unsetTomlValue,
 } from "../config/toml_edit.ts";
 import { classifyCredentialFailure, defaultApiKeyEnv, isKeylessSdk, OWN_SIGN_IN_PROVIDER, usesOwnSignIn } from "../llm/credentials.ts";
+import { AGY_ACCOUNT_REFRESH_MS, refreshAgyAccount } from "../llm/agy_account.ts";
 import { credentialStanding, forgetCredentialStanding, noteCredentialStanding } from "../llm/credential_standing.ts";
 import { cachePath, discoverAnthropic, discoverGemini, discoverOpenAiCompatible, describeDiscoveryError, readCacheSync, type DiscoveryResult } from "../llm/discovery.ts";
 import { fetchNanoGptSubscription } from "../llm/nanogpt_subscription.ts";
@@ -33,6 +34,7 @@ import { secretStoreFor } from "../llm/secret_store.ts";
 import { SDK_VARIANTS, sdkFromWire } from "../llm/types.ts";
 import { required } from "../util/required.ts";
 import { commitConfigEdits, configFiles, readConfigFile, schemaOf, type ConfigContext } from "./config.ts";
+import { agyCredential, testAgySignIn } from "./agy_sign_in.ts";
 import { invalidRequest, notFound } from "./errors.ts";
 import {
   cancelLoginSignIn, finishLoginSignIn, limitLogin, loginStanding, pinLogin, refuseOtherLoginProvider, removeLogin, startLoginSignIn, testLogin, updateLogin,
@@ -192,6 +194,7 @@ function credentialsOf(ctx: ProviderAdminContext, name: string, entry: ProviderE
       ...(login.login_command === undefined ? {} : { login_command: login.login_command }),
     }));
   }
+  if (usesOwnSignIn(sdk)) return [agyCredential()];
   if (entry.noAuth) {
     const recorded = credentialStanding(name, "none");
     return [{
@@ -257,6 +260,7 @@ export function providerStatus(ctx: ProviderAdminContext, name: string, entry: P
 export function listProviderStatuses(ctx: ProviderAdminContext): OperationResult<"list_providers"> {
   const providers = ctx.config.config.providers.entries();
   if (providers.some(([name, entry]) => signsIn(name, entry))) void refreshClaudePlanLimits(CLAUDE_PLAN_REPORT_REFRESH_MS, now(ctx));
+  if (providers.some(([name, entry]) => usesOwnSignIn(sdkOf(name, entry)))) void refreshAgyAccount(AGY_ACCOUNT_REFRESH_MS, now(ctx));
   return { providers: providers.map(([name, entry]) => providerStatus(ctx, name, entry)) };
 }
 
@@ -268,6 +272,7 @@ export function providerDetail(ctx: ProviderAdminContext, args: OperationInput<"
 export async function refreshedProviderDetail(ctx: ProviderAdminContext, args: OperationInput<"provider_detail">): Promise<OperationResult<"provider_detail">> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   if (signsIn(name, entry)) await refreshClaudePlanLimits(CLAUDE_PLAN_REPORT_REFRESH_MS, now(ctx));
+  if (usesOwnSignIn(sdkOf(name, entry))) await refreshAgyAccount(AGY_ACCOUNT_REFRESH_MS, now(ctx));
   return providerDetail(ctx, args);
 }
 
@@ -726,6 +731,7 @@ export async function testCredential(ctx: ProviderAdminContext, args: OperationI
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return testLogin(ctx, login, args.credential);
+  if (usesOwnSignIn(sdkOf(name, entry))) return testAgySignIn(name, now(ctx));
   const implicit = entry.keys.length === 0 ? keysOf(name, entry)[0]?.key : undefined;
   const key = implicit !== undefined && implicit.name === args.credential ? implicit : entry.keys[keyIndex(name, entry, args.credential)] as ProviderKeyEntry;
   const secret = secretOf(ctx, name, key);
