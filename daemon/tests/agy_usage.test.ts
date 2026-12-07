@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { AGY_ACCOUNT_REFRESH_MS, agyAccount, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
+import { AGY_ACCOUNT_REFRESH_MS, agyAccount, configureAgyAccount, refreshAgyAccount, startAgySignIn } from "../src/llm/agy_account.ts";
+import type { SignInFlow } from "../src/llm/claude_sign_in.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { AgyProvider } from "../src/llm/providers/agy.ts";
 import { AGY_USAGE, agyPaths, readAgy } from "../src/llm/providers/agy_profile.ts";
@@ -136,6 +137,15 @@ test("a reading still under way when Shore is set up again is dropped, and the n
   letGo();
   await waiting;
   expect(agyAccount()).toBeUndefined();
+});
+
+test("a sign-in is started by the agy Shore was set up with, and a daemon without one says it has none", async () => {
+  const flow: SignInFlow = { url: "https://accounts.google.test/1", state: "", submit: () => Promise.resolve({}), close: () => {} };
+  expect(((await rejectionOf(startAgySignIn())) as Error).message).toBe("this daemon has no agy to sign in");
+  configureAgyAccount(undefined, () => Promise.resolve(flow));
+  expect(await startAgySignIn()).toBe(flow);
+  configureAgyAccount(() => Promise.resolve(SIGNED_IN));
+  expect(((await rejectionOf(startAgySignIn())) as Error).message).toBe("this daemon has no agy to sign in");
 });
 
 test("a daemon with no agy to ask reads nothing and has no reading, and setting it up again forgets the last one", async () => {

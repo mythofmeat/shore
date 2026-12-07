@@ -13,7 +13,7 @@ import { HistoryStore } from "../src/engine/history_store.ts";
 import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { ImageRef, Message } from "../src/engine/types.ts";
 import type { PlanLimitsConfig } from "../src/config/app.ts";
-import { agyAccount, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
+import { agyAccount, configureAgyAccount, refreshAgyAccount, startAgySignIn } from "../src/llm/agy_account.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { claudeLoginSettings, claudePlanBlockFor, configureClaudePlanLimits, refreshClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { prepareCallAccounting } from "../src/ledger/record.ts";
@@ -493,23 +493,30 @@ describe("a runtime's Claude plan", () => {
 });
 
 describe("a runtime's agy account", () => {
-  test("is read through the agy provider, and not at all without one", async () => {
+  test("is read, and signed in, through the agy provider, and not at all without one", async () => {
     const account: AgyAccount = { signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 77, resetsAt: undefined }] };
     const asked: unknown[] = [];
+    const flow: SignInFlow = { url: "https://accounts.google.test/1", state: "", submit: () => Promise.resolve({}), close: () => {} };
     const signedIn: SidecarProvider = {
       ...recording([]),
       agyAccount(this: SidecarProvider) {
         asked.push(this === signedIn);
         return Promise.resolve(account);
       },
+      signIn(this: SidecarProvider, configDir) {
+        asked.push([this === signedIn, configDir]);
+        return Promise.resolve(flow);
+      },
     };
     try {
       await stopped(await start(await install(), { providers: { agy: signedIn } }));
       await refreshAgyAccount(0, 5);
       expect([asked, agyAccount()]).toStrictEqual([[true], { account, checkedAt: 5 }]);
+      expect([await startAgySignIn(), asked]).toStrictEqual([flow, [true, [true, undefined]]]);
       await stopped(await start(await install(), { providers: { claude_agent: signedIn } }));
       await refreshAgyAccount(0, 6);
-      expect([asked, agyAccount()]).toStrictEqual([[true], undefined]);
+      expect([asked.length, agyAccount()]).toStrictEqual([2, undefined]);
+      expect(await outcomeOf(startAgySignIn())).toThrow("this daemon has no agy to sign in");
     } finally {
       configureAgyAccount();
     }

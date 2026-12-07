@@ -34,7 +34,7 @@ import { secretStoreFor } from "../llm/secret_store.ts";
 import { SDK_VARIANTS, sdkFromWire } from "../llm/types.ts";
 import { required } from "../util/required.ts";
 import { commitConfigEdits, configFiles, readConfigFile, schemaOf, type ConfigContext } from "./config.ts";
-import { agyCredential, testAgySignIn } from "./agy_sign_in.ts";
+import { agyCredential, agySignInCommand, cancelAgyLogin, finishAgyLogin, startAgyLogin, testAgySignIn } from "./agy_sign_in.ts";
 import { invalidRequest, notFound } from "./errors.ts";
 import {
   cancelLoginSignIn, finishLoginSignIn, limitLogin, loginStanding, pinLogin, refuseOtherLoginProvider, removeLogin, startLoginSignIn, testLogin, updateLogin,
@@ -194,7 +194,7 @@ function credentialsOf(ctx: ProviderAdminContext, name: string, entry: ProviderE
       ...(login.login_command === undefined ? {} : { login_command: login.login_command }),
     }));
   }
-  if (usesOwnSignIn(sdk)) return [agyCredential()];
+  if (usesOwnSignIn(sdk)) return [agyCredential(name)];
   if (entry.noAuth) {
     const recorded = credentialStanding(name, "none");
     return [{
@@ -329,7 +329,7 @@ export function addProvider(ctx: ProviderAdminContext, args: OperationInput<"add
   }], `adding provider ${name}`);
   const next = isKeylessSdk(effectiveSdk)
     ? `; sign a Claude login in with \`shore provider auth add ${name}\``
-    : usesOwnSignIn(effectiveSdk) ? `; it uses ${effectiveSdk}'s own sign-in, so run \`${effectiveSdk}\` once as the user the daemon runs as and sign in there` : "";
+    : usesOwnSignIn(effectiveSdk) ? `; it uses ${effectiveSdk}'s own sign-in, so if ${effectiveSdk} isn't signed in yet, run \`${agySignInCommand(name)}\`` : "";
   return changed(ctx, name, file, `Added provider ${name}${next}`);
 }
 
@@ -489,16 +489,27 @@ function loginChanged(ctx: ProviderAdminContext, target: LoginTarget, change: Lo
   return changed(ctx, target.provider, change.file, change.message);
 }
 
+function ownSignIn(ctx: ProviderAdminContext, raw: string): string | undefined {
+  const { name, entry } = resolveProvider(ctx.config.config, raw);
+  return usesOwnSignIn(sdkOf(name, entry)) ? name : undefined;
+}
+
 export function startSignIn(ctx: ProviderAdminContext, args: OperationInput<"start_sign_in">): Promise<OperationResult<"start_sign_in">> {
+  const own = ownSignIn(ctx, args.provider);
+  if (own !== undefined) return startAgyLogin(own, now(ctx));
   return startLoginSignIn(ctx, requireLoginTarget(ctx, args.provider), args);
 }
 
 export async function finishSignIn(ctx: ProviderAdminContext, args: OperationInput<"finish_sign_in">): Promise<OperationResult<"finish_sign_in">> {
+  const own = ownSignIn(ctx, args.provider);
+  if (own !== undefined) return changed(ctx, own, providerFile(ctx.config, own), await finishAgyLogin(own, args.code, now(ctx)));
   const target = requireLoginTarget(ctx, args.provider);
   return loginChanged(ctx, target, await finishLoginSignIn(ctx, target, args));
 }
 
 export function cancelSignIn(ctx: ProviderAdminContext, args: OperationInput<"cancel_sign_in">): OperationResult<"cancel_sign_in"> {
+  const own = ownSignIn(ctx, args.provider);
+  if (own !== undefined) return cancelAgyLogin(own);
   return cancelLoginSignIn(requireLoginTarget(ctx, args.provider), args.credential);
 }
 
@@ -591,7 +602,7 @@ function described(check: Check | undefined): string {
 export async function addCredential(ctx: ProviderAdminContext, args: OperationInput<"add_credential">): Promise<OperationResult<"add_credential">> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   if (signsIn(name, entry)) throw invalidRequest(`${name} signs in with Claude logins instead of keys; add one with \`shore provider auth add ${name}\``);
-  if (usesOwnSignIn(sdkOf(name, entry))) throw invalidRequest(`${name} uses ${sdkOf(name, entry)}'s own sign-in and takes no key; run \`${sdkOf(name, entry)}\` as the user the daemon runs as to sign in`);
+  if (usesOwnSignIn(sdkOf(name, entry))) throw invalidRequest(`${name} uses ${sdkOf(name, entry)}'s own sign-in and takes no key; sign in with \`${agySignInCommand(name)}\``);
   if (entry.noAuth) throw invalidRequest(`${name} is set to need no key; turn that off first with \`shore provider set ${name} --auth\``);
   if ((args.secret === undefined) === (args.env === undefined)) throw invalidRequest("give the key itself or the name of an environment variable that holds it, not both");
   const implicit = entry.keys.length === 0 ? keysOf(name, entry)[0]?.key : undefined;

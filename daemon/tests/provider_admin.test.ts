@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as configCommands from "../src/commands/config.ts";
 import { config, type ConfigContext } from "../src/commands/config.ts";
 import {
-  addCredential, addProvider, listProviderStatuses, orderCredentials, providerDetail, providerPresets, providerUsers, refreshedProviderDetail, removeCredential, removeProvider,
+  addCredential, addProvider, cancelSignIn, finishSignIn, listProviderStatuses, orderCredentials, providerDetail, providerPresets, providerUsers, refreshedProviderDetail, removeCredential, removeProvider,
   selectCredential, setCredentialLimit, startSignIn, testCredential, updateCredential, updateProvider, type ProviderAdminContext,
 } from "../src/commands/provider_admin.ts";
 import { loadConfig } from "../src/config/loader.ts";
@@ -16,6 +16,8 @@ import { toCredentialsEntry } from "../src/config/providers.ts";
 import { agyAccount, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
 import { readCandidateEnv, resolveKeyCandidates } from "../src/llm/credentials.ts";
 import { AGY_SIGNED_OUT, type AgyAccount } from "../src/llm/providers/agy_usage.ts";
+import type { SignInFlow } from "../src/llm/claude_sign_in.ts";
+import { closeSignIns } from "../src/llm/sign_in.ts";
 import { SDK_VARIANTS } from "../src/llm/types.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { configureSecretStore, secretStoreFor } from "../src/llm/secret_store.ts";
@@ -632,10 +634,10 @@ describe("adding and changing providers", () => {
   test("adding agy writes no key setting and says where to sign in, under its own name or another", async () => {
     const w = await world("");
     const added = addProvider(w.ctx, { name: "agy" });
-    expect(added.message).toBe("Added provider agy; it uses agy's own sign-in, so run `agy` once as the user the daemon runs as and sign in there");
+    expect(added.message).toBe("Added provider agy; it uses agy's own sign-in, so if agy isn't signed in yet, run `shore provider auth login agy`");
     expect([added.provider.sdk, added.provider.no_auth, added.provider.credential_kind, added.provider.subscription, added.provider.base_url]).toEqual(["agy", true, "none", true, null]);
     expect(added.provider.credentials.map((credential) => [credential.name, credential.kind, credential.in_use])).toEqual([["google", "none", true]]);
-    expect(addProvider(w.ctx, { name: "google", sdk: "agy" }).message).toBe("Added provider google; it uses agy's own sign-in, so run `agy` once as the user the daemon runs as and sign in there");
+    expect(addProvider(w.ctx, { name: "google", sdk: "agy" }).message).toBe("Added provider google; it uses agy's own sign-in, so if agy isn't signed in yet, run `shore provider auth login google`");
     expect(await readFile(w.configPath, "utf8")).toBe(["[providers.agy]", "discover = true", "", "[providers.google]", 'sdk = "agy"', "discover = true", ""].join("\n"));
     expect(toCredentialsEntry(w.session.config.providers.get("google") as never).no_auth).toBe(true);
   });
@@ -656,7 +658,7 @@ describe("adding and changing providers", () => {
       ...row, standing: "works", detail: null, checked_at: "2026-12-07T09:00:00+00:00",
       windows: [{ window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-14T04:39:11Z", limit: 1, limit_set: false, at_limit: false }],
     }]);
-    expect(await shown({ signedIn: false, detail: AGY_SIGNED_OUT, limits: [] })).toEqual([{ ...row, standing: "signed_out", detail: AGY_SIGNED_OUT, checked_at: "2026-12-07T09:00:00+00:00", windows: [] }]);
+    expect(await shown({ signedIn: false, detail: AGY_SIGNED_OUT, limits: [] })).toStrictEqual([{ ...row, standing: "signed_out", detail: AGY_SIGNED_OUT, checked_at: "2026-12-07T09:00:00+00:00", windows: [], login_command: "shore provider auth login agy" }]);
     expect(await shown({ signedIn: undefined, detail: "`agy usage` failed: exit code 2", limits: [] })).toEqual([{ ...row, standing: "not_checked", detail: "`agy usage` failed: exit code 2", checked_at: "2026-12-07T09:00:00+00:00", windows: [] }]);
     const spent = await shown({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "5-Hour Limit", percentLeft: 1, resetsAt: undefined }, { group: "", label: "Weekly REMAINING", percentLeft: 0, resetsAt: undefined }] });
     expect(spent.map((credential) => [credential.standing, credential.windows])).toEqual([["over_quota", [
@@ -701,10 +703,87 @@ describe("adding and changing providers", () => {
     expect(reads).toBe(4);
   });
 
+  test("a provider on agy signs in through agy itself: Shore hands out agy's link, gives agy the pasted code as one line, and reads the account again", async () => {
+    const w = await world('[providers.google]\nsdk = "agy"\n');
+    const at = Date.parse("2026-12-07T09:00:00Z");
+    const ctx = { ...w.ctx, now: () => at };
+    const signedOut: AgyAccount = { signedIn: false, detail: AGY_SIGNED_OUT, limits: [] };
+    let account = signedOut;
+    let after: AgyAccount = { signedIn: true, detail: "", limits: [] };
+    let refusal: Error | undefined;
+    const flows: { submitted: unknown[]; closed: number }[] = [];
+    const starter = (): Promise<SignInFlow> => {
+      const flow = { submitted: [] as unknown[], closed: 0 };
+      flows.push(flow);
+      return Promise.resolve({
+        url: `https://accounts.google.test/${String(flows.length)}`,
+        state: "",
+        submit: (code, state) => {
+          flow.submitted.push([code, state]);
+          if (refusal !== undefined) return Promise.reject(refusal);
+          account = after;
+          return Promise.resolve({});
+        },
+        close: () => {
+          flow.closed += 1;
+        },
+      });
+    };
+    const finish = (code: string) => finishSignIn(ctx, { provider: "google", credential: "google", code });
+    configureAgyAccount(() => Promise.resolve(account), starter);
+    try {
+      expect(await startSignIn(ctx, { provider: "google", credential: "anything", add: true })).toStrictEqual({
+        provider: "google", credential: "google", url: "https://accounts.google.test/1", expires_at: "2026-12-07T09:15:00+00:00",
+        message: "Open this link, sign in to the Google account agy should use, and paste back the code the page shows, or the address of the page you land on",
+      });
+      expect([(await startSignIn(ctx, { provider: "google" })).url, flows.length]).toStrictEqual(["https://accounts.google.test/1", 1]);
+
+      for (const bad of ["  ", "two words", "4/abc\nmore"]) {
+        expect(await outcomeOf(finish(bad))).toThrow("paste the code the page shows, or the whole address of the page you land on, as one line");
+      }
+      expect(flows[0]?.submitted).toStrictEqual([]);
+
+      refusal = new Error("login failed: invalid_grant");
+      expect(await outcomeOf(finish(" 4/wrong \n"))).toThrow("agy didn't take that code (login failed: invalid_grant), and nothing changed. A code works once and soon expires, so sign in again");
+      expect([flows[0]?.submitted, agyAccount()]).toStrictEqual([[["4/wrong", ""]], undefined]);
+      expect(await outcomeOf(finish("4/again"))).toThrow("no sign-in is waiting for google; it may have timed out. Start again with `shore provider auth login google`");
+
+      refusal = undefined;
+      await startSignIn(ctx, { provider: "google" });
+      const done = await finish("https://antigravity.google/oauth-callback?code=4/right");
+      expect([done.message, done.file, done.provider.name, done.provider.credentials[0]?.standing, flows[1]?.submitted, flows.map((flow) => flow.closed)]).toStrictEqual([
+        "Signed google in to Google", w.configPath, "google", "works", [["https://antigravity.google/oauth-callback?code=4/right", ""]], [0, 0],
+      ]);
+
+      const finished = async (next: AgyAccount) => {
+        after = next;
+        await startSignIn(ctx, { provider: "google" });
+        return (await finish("4/code")).message;
+      };
+      expect(await finished({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 0, resetsAt: undefined }] })).toBe("Signed google in to Google");
+      expect(await finished(signedOut)).toBe("agy took the code, but Shore could not confirm the sign-in: agy is not signed in to a Google account");
+      expect(await finished({ signedIn: undefined, detail: "`agy usage` failed: exit code 2", limits: [] })).toBe("agy took the code, but Shore could not confirm the sign-in: `agy usage` failed: exit code 2");
+
+      expect(cancelSignIn(ctx, { provider: "google", credential: "google" })).toStrictEqual({ provider: "google", credential: "google", message: "No sign-in was waiting for google" });
+      await startSignIn(ctx, { provider: "google" });
+      expect(cancelSignIn(ctx, { provider: "google", credential: "anything" })).toStrictEqual({ provider: "google", credential: "google", message: "Stopped signing google in; nothing changed" });
+      expect(flows.map((flow) => flow.closed)).toStrictEqual([0, 0, 0, 0, 0, 1]);
+
+      configureAgyAccount(undefined, starter);
+      await startSignIn(ctx, { provider: "google" });
+      expect((await finish("4/code")).message).toBe("agy took the code, but Shore could not confirm the sign-in: agy's account was not read");
+      configureAgyAccount(() => Promise.resolve(account));
+      expect(await outcomeOf(startSignIn(ctx, { provider: "google" }))).toThrow("Couldn't start signing in: this daemon has no agy to sign in");
+    } finally {
+      closeSignIns();
+      configureAgyAccount();
+    }
+  });
+
   test("a provider on agy takes no key and has no no_auth to turn on or off", async () => {
     const w = await world('[providers.agy]\n[providers.google]\nsdk = "agy"\n');
-    expect(await outcomeOf(addCredential(w.ctx, { provider: "agy", secret: SECRET }))).toThrow("agy uses agy's own sign-in and takes no key; run `agy` as the user the daemon runs as to sign in");
-    expect(await outcomeOf(addCredential(w.ctx, { provider: "google", env: "GOOGLE_KEY" }))).toThrow("google uses agy's own sign-in and takes no key; run `agy` as the user the daemon runs as to sign in");
+    expect(await outcomeOf(addCredential(w.ctx, { provider: "agy", secret: SECRET }))).toThrow("agy uses agy's own sign-in and takes no key; sign in with `shore provider auth login agy`");
+    expect(await outcomeOf(addCredential(w.ctx, { provider: "google", env: "GOOGLE_KEY" }))).toThrow("google uses agy's own sign-in and takes no key; sign in with `shore provider auth login google`");
     expect(() => updateProvider(w.ctx, { provider: "google", no_auth: false })).toThrow("google uses agy's own sign-in; no_auth doesn't apply");
     expect(() => updateProvider(w.ctx, { provider: "agy", no_auth: true })).toThrow("agy uses agy's own sign-in; no_auth doesn't apply");
     expect(updateProvider(w.ctx, { provider: "agy", discover: true }).message).toBe("agy: model discovery on");

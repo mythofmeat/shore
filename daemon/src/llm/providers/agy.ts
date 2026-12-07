@@ -14,6 +14,7 @@ import { agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
 import { AgyCall, agyToolsFor, harnessRun, shoreCall } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
+import type { SignInFlow } from "../claude_sign_in.ts";
 import { BlockAssembler, conversationKey, TOOL_BUDGET_SPENT } from "./claude_agent.ts";
 import { addUsage } from "./generic_loop.ts";
 
@@ -111,6 +112,19 @@ export class AgyProvider implements SidecarProvider {
 
   agyAccount(): Promise<AgyAccount> {
     return this.#connection.account();
+  }
+
+  async signIn(): Promise<SignInFlow> {
+    const login = await this.#connection.login();
+    return {
+      url: login.url,
+      state: "",
+      close: login.close,
+      submit: async (code) => {
+        await login.submit(code);
+        return {};
+      },
+    };
   }
 
   async *stream(req: SidecarRequest, signal?: AbortSignal): AsyncIterable<StreamEvent> {

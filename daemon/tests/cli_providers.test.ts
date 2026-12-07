@@ -317,6 +317,21 @@ describe("signing in", () => {
     expect(sent(piped)).toEqual([["add_credential", { provider: "claude_agent", name: "work", secret: "sk" }]]);
   });
 
+  test("a provider that runs on agy signs in with no login named, and adding to it starts the same sign-in", async () => {
+    const daemon = answering((call) => answer(call, provider("agy", { sdk: "agy", no_auth: true, credential_kind: "none" })));
+    const ran = await daemon.run(["provider", "auth", "login", "agy"], { input: "4/code\n" });
+    expect([ran.code, ran.stderr]).toEqual([0, "Open this link to sign in:\n\nhttps://claude.example/sign-in\n\nPaste the code here: "]);
+    expect(sent(daemon)).toEqual([["start_sign_in", { provider: "agy" }], ["finish_sign_in", { provider: "claude_agent", credential: "main", code: "4/code" }]]);
+    await daemon.run(["provider", "auth", "add", "agy"], { input: "4/code" });
+    expect(sent(daemon).slice(2).map(([name, args]) => [name, name === "finish_sign_in" ? null : args])).toEqual([
+      ["provider_detail", { provider: "agy" }], ["start_sign_in", { provider: "agy", add: true }], ["finish_sign_in", null],
+    ]);
+    const keyed = answering((call) => answer(call, provider("local", { sdk: "openai", no_auth: true, credential_kind: "none" })));
+    await keyed.run(["provider", "auth", "add", "local", "--stdin"], { input: "sk" });
+    await keyed.run(["provider", "auth", "add", "local"], { inTerminal: true, secrets: ["sk-typed"] });
+    expect(sent(keyed).map(([name]) => name)).toEqual(["add_credential", "provider_detail", "add_credential"]);
+  });
+
   test("no code, or an interrupt, cancels the sign-in", async () => {
     const daemon = signing();
     const login = ["provider", "auth", "login", "claude_agent", "main"];

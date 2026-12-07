@@ -280,7 +280,7 @@ test("a provider on agy is read through agy whatever it is called, at start-up t
   const one = await refreshProviderModels({ config: w.config, fetchImpl: w.fetchImpl, agy: fakeAgy() }, { provider: "google" });
   expect(one.model_count).toBe(1);
   const refused = await rejectionOf(refreshProviderModels({ config: w.config, fetchImpl: w.fetchImpl, agy: fakeAgy({ signedOut: true }) }, { provider: "google" }));
-  expect((refused as Error).message).toBe("provider google: agy is not signed in to a Google account. Run `agy` as the user the daemon runs as and sign in there");
+  expect((refused as Error).message).toBe("provider google: agy is not signed in to a Google account. Sign in with `shore provider auth login agy`");
   expect(w.requests).toEqual([]);
 });
 

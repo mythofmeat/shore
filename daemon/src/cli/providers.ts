@@ -505,7 +505,7 @@ async function addKey(running: Running, request: KeyRequest): Promise<void> {
 
 async function signsIn(running: Running, provider: string): Promise<boolean> {
   const detail = (await running.perform("provider_detail", { provider })) as ProviderStatus;
-  return detail.credential_kind === "login";
+  return detail.credential_kind === "login" || detail.sdk === OWN_SIGN_IN;
 }
 
 async function added(running: Running, args: OperationInput<"add_provider">, key: KeyRequest | undefined): Promise<void> {
@@ -588,8 +588,10 @@ const AUTH: CommandSpec = {
     },
     {
       name: "login",
-      about: "Sign a login in again, through a link you open wherever you are",
-      args: [PROVIDER_ARG, { ...CREDENTIAL, name: "LOGIN", help: "The login, by name or email" }],
+      about: "Sign in again, through a link you open wherever you are",
+      more: "A provider that runs on agy has one sign-in, so it takes no login.",
+      examples: ["shore provider auth login claude_agent work", "shore provider auth login agy"],
+      args: [PROVIDER_ARG, { ...CREDENTIAL, name: "LOGIN", help: "The login, by name or email", optional: true }],
       run: op((invocation) => ({ kind: "sign-in", request: { provider: providerOf(invocation), credential: credentialOf(invocation, "login"), add: false } })),
     },
     {

@@ -55,6 +55,10 @@ export async function runAgy(command: string[], env: Record<string, string | und
 
 export const AGY_USAGE = ["agy", "usage"];
 
+export function agyLoginCommand(paths: AgyPaths): string[] {
+  return ["agy", "acp", "--login", "--gemini-dir", paths.profile];
+}
+
 export interface AgyOutput {
   code: number;
   out: string;
