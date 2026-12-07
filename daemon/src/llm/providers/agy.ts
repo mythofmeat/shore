@@ -10,10 +10,10 @@ import type { ToolPhase } from "../../tools/execute.ts";
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
-import { agyAnswerOf, agyMcpCall, agyOffered, agyPromptWith } from "./agy_mcp.ts";
+import { AGY_LIST_TOOL, agyAnswerOf, agyMcpCall, agyPromptWith } from "./agy_mcp.ts";
 import { agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
-import { AgyCall, agyToolsFor, harnessRun, shoreCall } from "./agy_tools.ts";
+import { AgyCall } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
 import type { SignInFlow } from "../claude_sign_in.ts";
 import { BlockAssembler, conversationKey, TOOL_BUDGET_SPENT } from "./claude_agent.ts";
@@ -133,7 +133,7 @@ export class AgyProvider implements SidecarProvider {
     let firstTokenAt = 0;
     let content = "";
     yield { type: "start", model: req.model };
-    const spec: AgySessionSpec = { systemPrompt: systemToText(req.system), tools: [], cwd: req.context?.workspace_dir };
+    const spec: AgySessionSpec = { systemPrompt: systemToText(req.system) };
     const key = conversationKey(req);
     const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: req.messages.map(agyMessageHash), seen: 0, continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
@@ -195,10 +195,8 @@ export class AgyProvider implements SidecarProvider {
     const startedAt = this.#now();
     let firstTokenAt = 0;
     yield { type: "start", model: req.model };
-    const offered = agyOffered(req.tools);
-    const spec: AgySessionSpec = {
-      systemPrompt: agyPromptWith(systemToText(req.system), offered), tools: agyToolsFor(req.tools), mcp: offered.length > 0, cwd: req.context?.workspace_dir,
-    };
+    const offered = req.tools ?? [];
+    const spec: AgySessionSpec = { systemPrompt: agyPromptWith(systemToText(req.system), offered), mcp: offered.length > 0 };
     const key = conversationKey(req);
     const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], seen: 0, continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
@@ -227,10 +225,37 @@ export class AgyProvider implements SidecarProvider {
       let closing = false;
       while (prompt !== undefined) {
         const { client, session } = required(turn.opened);
+        const desk = this.#connection.tools;
         const leg = new AbortController();
         const ending = AbortSignal.any([signal, leg.signal]);
         const mailbox = new Mailbox();
         const calls = new Map<string, AgyCall>();
+        let waiting = 0;
+        let stir = (): void => {};
+        const stirred = (): Promise<void> => new Promise((resolve) => {
+          stir = resolve;
+        });
+        const announced = (update: SessionUpdate): AgyCall => {
+          const id = update.toolCallId ?? "";
+          const known = calls.get(id);
+          if (known !== undefined) return known;
+          const call = new AgyCall();
+          calls.set(id, call);
+          const asked = agyMcpCall(update);
+          if (asked === undefined) call.refuse();
+          else if (asked.name === AGY_LIST_TOOL) call.allow();
+          else {
+            desk.expect(session.sessionId, id, asked.name);
+            void call.done.then(() => {
+              desk.drop(session.sessionId, id);
+              stir();
+            });
+            waiting += 1;
+            mailbox.put({ ...update, sessionUpdate: "tool_call" });
+            stir();
+          }
+          return call;
+        };
         const giveUp = (): void => {
           for (const call of calls.values()) call.abandon();
         };
@@ -238,12 +263,11 @@ export class AgyProvider implements SidecarProvider {
         turn.sent = true;
         const prompted = client.prompt(session.sessionId, prompt, {
           update: (update) => {
-            const id = update.toolCallId ?? "";
-            if (update.sessionUpdate === "tool_call") calls.set(id, new AgyCall());
-            if (update.status === "completed" || update.status === "failed") calls.get(id)?.finished(harnessRun(update));
-            mailbox.put(update);
+            if (update.sessionUpdate === "tool_call") announced(update);
+            else mailbox.put(update);
+            if (update.status === "completed" || update.status === "failed") calls.get(update.toolCallId ?? "")?.finished();
           },
-          permission: (request) => calls.get(request.toolCall.toolCallId ?? "")?.asked(request) ?? refuse(request),
+          permission: (request) => announced(request.toolCall).asked(request),
         }, { signal: ending, cancelGraceMs: this.#cancelGraceMs });
         const over = (): void => {
           mailbox.close();
@@ -264,8 +288,8 @@ export class AgyProvider implements SidecarProvider {
               yield event;
             }
             used = update.used ?? used;
-            const call = update.sessionUpdate === "tool_call" ? calls.get(update.toolCallId ?? "") : undefined;
-            if (call === undefined) continue;
+            if (update.sessionUpdate !== "tool_call") continue;
+            waiting -= 1;
             ended = true;
             if (rounds >= cap) {
               if (!closing) prompt = [{ type: "text", text: TOOL_BUDGET_SPENT }];
@@ -273,9 +297,9 @@ export class AgyProvider implements SidecarProvider {
               break;
             }
             if (firstTokenAt === 0) firstTokenAt = this.#now();
-            const viaShore = agyMcpCall(update);
-            const shoreRuns = offered.some((tool) => tool.name === viaShore?.name);
-            const use = { id: update.toolCallId ?? "", ...(viaShore ?? shoreCall(update)) };
+            const id = update.toolCallId ?? "";
+            const call = required(calls.get(id));
+            const use = { id, ...required(agyMcpCall(update)) };
             const event: StreamEvent = { type: "tool_use", ...use };
             assembler.absorb(event);
             yield event;
@@ -284,12 +308,10 @@ export class AgyProvider implements SidecarProvider {
             await phase.onTurn?.(round);
             await phase.recordTurn("assistant", blocks);
             req.messages.push({ role: "assistant", content: blocks });
-            const result = await phase.runTool(shoreRuns ? use : { ...use, ran: () => call.run() });
-            if (shoreRuns) {
-              const uncollected = this.#connection.tools.leave(session.sessionId, use.name, agyAnswerOf(result));
-              await call.run();
-              uncollected();
-            }
+            const result = await phase.runTool(use);
+            desk.leave(session.sessionId, id, agyAnswerOf(result));
+            call.allow();
+            while (!call.over && waiting === 0) await stirred();
             req.messages.push({ role: "user", content: [result] });
             await phase.recordTurn("user", [result]);
             await phase.afterTurn?.(round);
@@ -347,7 +369,7 @@ export class AgyProvider implements SidecarProvider {
     const thread = turn.ours ? readAgyBook(path)[turn.key] : undefined;
     if (thread !== undefined && continuesThread(thread, turn.agent, turn.hashes)) {
       try {
-        turn.opened = await this.#connection.load(thread.sessionId, spec.cwd);
+        turn.opened = await this.#connection.load(thread.sessionId);
         turn.seen = thread.count;
         turn.continued = true;
         return turn.opened;

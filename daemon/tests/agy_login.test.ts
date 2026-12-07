@@ -154,7 +154,7 @@ test("Shore starts agy's terminal sign-in on its own profile, in the environment
 test("a sign-in that agy finishes stops the agy that was running, so the next turn starts one that is signed in, and a refused code leaves it running", async () => {
   const refused = asking();
   const first = connected(refused);
-  await first.connection.session({ systemPrompt: "x", tools: [] });
+  await first.connection.session({ systemPrompt: "x" });
   const failing = (await first.connection.login()).submit("wrong");
   refused.say("login failed: invalid_grant");
   refused.exit(1);
@@ -163,7 +163,7 @@ test("a sign-in that agy finishes stops the agy that was running, so the next tu
 
   const taken = asking();
   const second = connected(taken);
-  await second.connection.session({ systemPrompt: "x", tools: [] });
+  await second.connection.session({ systemPrompt: "x" });
   const finishing = (await second.connection.login()).submit("right");
   taken.exit(0);
   await finishing;

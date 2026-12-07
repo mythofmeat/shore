@@ -44,9 +44,7 @@ export interface AgyConnectionDeps {
 
 export interface AgySessionSpec {
   systemPrompt: string;
-  tools: readonly string[];
   mcp?: boolean;
-  cwd?: string | undefined;
 }
 
 export interface AgySession {
@@ -140,11 +138,11 @@ export class AgyConnection {
     }, () => undefined);
   }
 
-  async load(sessionId: string, cwd?: string): Promise<AgySession> {
+  async load(sessionId: string): Promise<AgySession> {
     const client = await this.client();
     const held = this.#held.get(sessionId);
     if (held?.client === client) return held;
-    const session = await this.request<SessionResult>(client, "session/load", { sessionId, cwd: cwd ?? this.paths.cwd, mcpServers: [] });
+    const session = await this.request<SessionResult>(client, "session/load", { sessionId, cwd: this.paths.cwd, mcpServers: [] });
     const loaded: AgySession = { client, session: { ...session, sessionId } };
     this.#held.set(sessionId, loaded);
     return loaded;
@@ -195,9 +193,9 @@ export class AgyConnection {
     const client = await this.client();
     const paths = agyPaths(this.#root());
     return await this.#creating.withKey(AGY_AGENT, async () => {
-      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.tools, spec.mcp));
+      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.mcp));
       const logged = Bun.file(paths.log).size;
-      const session = await this.request<SessionResult>(client, "session/new", { cwd: spec.cwd ?? paths.cwd, mcpServers: [] }).catch((error: unknown) => {
+      const session = await this.request<SessionResult>(client, "session/new", { cwd: paths.cwd, mcpServers: [] }).catch((error: unknown) => {
         if (error instanceof AcpError && error.code === AUTHENTICATION_REQUIRED) {
           throw new AgyUnavailable(`${AGY_SIGNED_OUT}. Sign in with \`shore provider auth login agy\``, { cause: error });
         }

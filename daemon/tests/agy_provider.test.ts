@@ -93,14 +93,14 @@ test("a turn writes the system prompt as agy's agent with no tools, sends the me
       timing: { total_ms: 90, time_to_first_token_ms: 30 },
     },
   ]);
-  expect(fake.sessions).toEqual([{ sessionId: "fake-session-1", cwd: agyPaths(root).cwd, agent: agentFile("You are Ada.\n\nBe brief.", []) }]);
+  expect(fake.sessions).toEqual([{ sessionId: "fake-session-1", cwd: agyPaths(root).cwd, agent: agentFile("You are Ada.\n\nBe brief.") }]);
   expect(sentAfterSessions(fake)).toEqual([
     { jsonrpc: "2.0", id: 3, method: "session/prompt", params: { sessionId: "fake-session-1", prompt: [{ type: "text", text: "hello" }] } },
   ]);
 });
 
-test("a turn with no chunks and no usage counts nothing, and its first token is its end", async () => {
-  const { fake, provider } = open({ turns: [{ steps: [], noUsage: true }] }, ticking(100, 160));
+test("a turn with no chunks and no usage counts nothing, its first token is its end, and agy runs it in its own empty folder whatever workspace the character has", async () => {
+  const { fake, provider, root } = open({ turns: [{ steps: [], noUsage: true }] }, ticking(100, 160));
   expect(await events(provider.stream(request({ context: { character: "ada", call_type: "message", thinking_enabled: true, workspace_dir: "/home/ada/ws" } })))).toEqual([
     { type: "start", model: "gemini-4-hydrogen" },
     {
@@ -111,7 +111,7 @@ test("a turn with no chunks and no usage counts nothing, and its first token is 
       timing: { total_ms: 60, time_to_first_token_ms: 60 },
     },
   ]);
-  expect(fake.sessions[0]?.cwd).toBe("/home/ada/ws");
+  expect(fake.sessions[0]?.cwd).toBe(agyPaths(root).cwd);
 });
 
 test("the model and the thinking level are set on the session only when they differ from what it starts with", async () => {

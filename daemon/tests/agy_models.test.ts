@@ -54,7 +54,7 @@ test("agy's models are read from a session that asks nothing, each with the thin
     },
   ]);
   expect(found.ok.map((model) => Object.keys(model).includes("description"))).toEqual([false, true, false]);
-  expect(fake.sessions.map((session) => session.agent)).toEqual([agentFile(LISTING_PROMPT, [])]);
+  expect(fake.sessions.map((session) => session.agent)).toEqual([agentFile(LISTING_PROMPT)]);
   expect(asked(fake)).toEqual([
     ["session/set_config_option", { sessionId: "fake-session-1", configId: "model", value: "gemini-4-helium" }],
     ["session/set_config_option", { sessionId: "fake-session-1", configId: "model", value: "gemini-4-flash" }],

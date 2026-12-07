@@ -4,7 +4,6 @@ import { ToolLoopStop } from "../llm/tool_loop_control.ts";
 import { appendWrapUpNudge, timeLeftPhrase, type ToolUse } from "./wake_shape.ts";
 import type { GenerateResponse, SidecarRequest, ToolDefinition, Usage } from "../llm/types.ts";
 import type { ContentBlock } from "../engine/types.ts";
-import type { ToolUseEvent } from "../engine/tool_loop.ts";
 import { truncateSummary } from "../notifications.ts";
 import { required } from "../util/required.ts";
 import type { CapturedTool } from "../transcript_capture.ts";
@@ -37,7 +36,6 @@ export interface BackgroundLoopDeps {
     input: unknown,
     toolUseId?: string,
     tools?: readonly ToolDefinition[],
-    ran?: ToolUseEvent["ran"],
   ) => Promise<LoopToolResult>;
   note: (text: string) => void;
   recordTranscript?: (round: TranscriptRound) => void;
@@ -71,8 +69,8 @@ export async function dispatchLoopTools(
   const results: ContentBlock[] = [];
   const captured: CapturedTool[] = [];
 
-  for (const [id, name, input, ran] of toolUses) {
-    const result = await deps.dispatch(name, input, id, tools, ran);
+  for (const [id, name, input] of toolUses) {
+    const result = await deps.dispatch(name, input, id, tools);
     const output = result.output;
     const isError = result.isError;
     const block = result.block;
@@ -158,7 +156,7 @@ export async function runBackgroundLoop(
       if (!recorded) await deps.persist?.({ role: "assistant", blocks: response.content_blocks, model: response.model });
     },
     runTool: async (use) => {
-      const round = await dispatchLoopTools([[use.id, use.name, use.input, use.ran]], deps, request.tools);
+      const round = await dispatchLoopTools([[use.id, use.name, use.input]], deps, request.tools);
       captured.push(...round.captured);
       return required(round.results[0]);
     },

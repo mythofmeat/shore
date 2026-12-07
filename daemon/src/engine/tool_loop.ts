@@ -1,15 +1,9 @@
-export interface HarnessRun {
-  output: string;
-  failed: boolean;
-}
-
 export interface ToolUseEvent {
   id: string;
   name: string;
   input: unknown;
   input_error?: string;
   input_length?: number;
-  ran?: (() => Promise<HarnessRun>) | undefined;
 }
 
 export type CapBehavior =

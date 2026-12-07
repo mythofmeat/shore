@@ -112,8 +112,6 @@ export function resolveModelForRequest(
   return undefined;
 }
 
-const RUNS_IN_WORKSPACE: readonly string[] = ["claude_agent", "agy"];
-
 function ensureCallContext(request: SidecarRequest, deps: GenerateDeps): void {
   const character = request.context?.character;
   request.context ??= {
@@ -125,7 +123,7 @@ function ensureCallContext(request: SidecarRequest, deps: GenerateDeps): void {
   };
   request.context.ledger ??= rustJoin(deps.config.dirs.data, "shore.db");
   request.context.usage ??= usageConfigView(deps.config.app);
-  if (RUNS_IN_WORKSPACE.includes(request.sdk) && character !== undefined && request.context.workspace_dir === undefined) {
+  if (request.sdk === "claude_agent" && character !== undefined && request.context.workspace_dir === undefined) {
     const dir = existingWorkspaceDir(deps.config, character);
     if (dir !== undefined) request.context.workspace_dir = dir;
   }
@@ -138,7 +136,7 @@ function existingWorkspaceDir(config: LoadedConfig, character: string): string |
 
 export function withWorkspaceDir(request: SidecarRequest, config: LoadedConfig): SidecarRequest {
   const context = request.context;
-  if (!RUNS_IN_WORKSPACE.includes(request.sdk) || context === undefined || context.workspace_dir !== undefined) return request;
+  if (request.sdk !== "claude_agent" || context === undefined || context.workspace_dir !== undefined) return request;
   const dir = existingWorkspaceDir(config, context.character);
   return dir === undefined ? request : { ...request, context: { ...context, workspace_dir: dir } };
 }

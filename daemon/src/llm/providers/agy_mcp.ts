@@ -3,8 +3,7 @@ import { randomUUID } from "node:crypto";
 import { shoreLog } from "../../log.ts";
 import type { SessionUpdate } from "../acp/types.ts";
 import type { ContentBlock } from "../../engine/types.ts";
-import { toolResultText, type ToolDefinition } from "../types.ts";
-import { agyRunsItself, type ShoreCall } from "./agy_tools.ts";
+import type { ToolDefinition } from "../types.ts";
 
 export const AGY_MCP_SERVER = "shore";
 export const AGY_MCP_TOOL = "call_mcp_tool";
@@ -22,19 +21,15 @@ const LISTED = [{
 export const AGY_NO_TURN = "Shore is not running a turn in this conversation, so it has no tools for it here.";
 export const AGY_NO_RESULT = "Shore has no result for this call. It answers a call here only once it has run it.";
 
-export function agyOffered(tools: readonly ToolDefinition[] | undefined): ToolDefinition[] {
-  return (tools ?? []).filter((tool) => !agyRunsItself(tool.name));
-}
-
 function described(tool: ToolDefinition): string {
   return [`## ${tool.name}`, "", tool.description, "", `Arguments, as a JSON Schema: ${JSON.stringify(tool.input_schema)}`].join("\n");
 }
 
 export function agyToolGuide(offered: readonly ToolDefinition[]): string {
   return [
-    "# More tools",
+    "# Tools",
     "",
-    `Besides the functions you can call directly, you have the tools below. To use one, call \`${AGY_MCP_TOOL}\` with \`ServerName\` set to \`${AGY_MCP_SERVER}\`, \`ToolName\` set to the tool's name as it is written here, and \`Arguments\` set to a JSON object of its arguments, \`{}\` when it takes none.`,
+    `You have the tools below. To use one, call \`${AGY_MCP_TOOL}\` with \`ServerName\` set to \`${AGY_MCP_SERVER}\`, \`ToolName\` set to the tool's name as it is written here, and \`Arguments\` set to a JSON object of its arguments, \`{}\` when it takes none.`,
     "",
     offered.map(described).join("\n\n"),
   ].join("\n");
@@ -44,6 +39,11 @@ export function agyPromptWith(systemPrompt: string, offered: readonly ToolDefini
   return offered.length === 0 ? systemPrompt : `${systemPrompt}\n\n${agyToolGuide(offered)}`;
 }
 
+export interface ShoreCall {
+  name: string;
+  input: unknown;
+}
+
 export function agyMcpCall(update: SessionUpdate): ShoreCall | undefined {
   const raw = update.rawInput as Record<string, unknown> | null | undefined;
   const name = raw?.["ToolName"];
@@ -51,62 +51,93 @@ export function agyMcpCall(update: SessionUpdate): ShoreCall | undefined {
   return { name, input: raw["Arguments"] ?? {} };
 }
 
+export type AgyToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
 export interface AgyToolAnswer {
-  text: string;
+  content: AgyToolContent[];
   failed: boolean;
 }
 
-export function agyAnswerOf(result: ContentBlock): AgyToolAnswer {
-  if (result.type !== "tool_result") return { text: "", failed: true };
-  return { text: toolResultText(result.content), failed: result.is_error === true };
+function saying(text: string, failed: boolean): AgyToolAnswer {
+  return { content: [{ type: "text", text }], failed };
 }
 
-interface Waiting {
+export function agyAnswerOf(result: ContentBlock): AgyToolAnswer {
+  if (result.type !== "tool_result") return saying("", true);
+  const failed = result.is_error === true;
+  if (typeof result.content === "string") return saying(result.content, failed);
+  return {
+    content: result.content.flatMap((block): AgyToolContent[] => {
+      if (block.type === "text") return [{ type: "text", text: block.text }];
+      if (block.type === "image") return [{ type: "image", data: block.source.data, mimeType: block.source.media_type }];
+      return [];
+    }),
+    failed,
+  };
+}
+
+interface Slot {
+  id: string;
   name: string;
-  answer: AgyToolAnswer;
+  answer?: AgyToolAnswer;
+  take?: (answer: AgyToolAnswer) => void;
 }
 
 interface OpenTurn {
   offered: readonly ToolDefinition[];
-  ready: Waiting[];
+  slots: Slot[];
 }
 
 export class AgyToolDesk {
   readonly #turns = new Map<string, OpenTurn>();
 
   open(sessionId: string, offered: readonly ToolDefinition[]): void {
-    this.#turns.set(sessionId, { offered, ready: [] });
+    this.#turns.set(sessionId, { offered, slots: [] });
   }
 
   close(sessionId: string): void {
     this.#turns.delete(sessionId);
   }
 
-  leave(sessionId: string, name: string, answer: AgyToolAnswer): () => void {
-    const ready = this.#turns.get(sessionId)?.ready ?? [];
-    const left = { name, answer };
-    ready.push(left);
-    return () => {
-      const at = ready.indexOf(left);
-      if (at < 0) return;
-      ready.splice(at, 1);
-      shoreLog.warn(`agy: agy did not collect what ${name} returned, so the model did not see it`);
-    };
+  expect(sessionId: string, id: string, name: string): void {
+    this.#turns.get(sessionId)?.slots.push({ id, name });
   }
 
-  collect(sessionId: unknown, name: string): AgyToolAnswer {
+  leave(sessionId: string, id: string, answer: AgyToolAnswer): void {
+    const slot = this.#turns.get(sessionId)?.slots.find((candidate) => candidate.id === id);
+    if (slot === undefined) return;
+    slot.answer = answer;
+    slot.take?.(answer);
+  }
+
+  drop(sessionId: string, id: string): void {
+    const slots = this.#turns.get(sessionId)?.slots ?? [];
+    const at = slots.findIndex((slot) => slot.id === id);
+    const slot = slots[at];
+    if (slot === undefined) return;
+    slots.splice(at, 1);
+    if (slot.take !== undefined) slot.take(saying(AGY_NO_RESULT, true));
+    else if (slot.answer !== undefined) shoreLog.warn(`agy: agy did not collect what ${slot.name} returned, so the model did not see it`);
+  }
+
+  async collect(sessionId: unknown, name: string): Promise<AgyToolAnswer> {
     const turn = typeof sessionId === "string" ? this.#turns.get(sessionId) : undefined;
-    if (turn === undefined) return { text: AGY_NO_TURN, failed: true };
-    const at = turn.ready.findIndex((left) => left.name === name);
-    const left = turn.ready[at];
-    if (left !== undefined) {
-      turn.ready.splice(at, 1);
-      return left.answer;
+    if (turn === undefined) return saying(AGY_NO_TURN, true);
+    const at = turn.slots.findIndex((candidate) => candidate.name === name && candidate.take === undefined);
+    const slot = turn.slots[at];
+    if (slot !== undefined) {
+      if (slot.answer === undefined) {
+        return await new Promise((resolve) => {
+          slot.take = resolve;
+        });
+      }
+      turn.slots.splice(at, 1);
+      return slot.answer;
     }
-    if (name === AGY_LIST_TOOL) return { text: agyToolGuide(turn.offered), failed: false };
-    if (turn.offered.some((tool) => tool.name === name)) return { text: AGY_NO_RESULT, failed: true };
+    if (name === AGY_LIST_TOOL) return saying(agyToolGuide(turn.offered), false);
+    if (turn.offered.some((tool) => tool.name === name)) return saying(AGY_NO_RESULT, true);
     const names = turn.offered.map((tool) => tool.name);
-    return { text: `${name} is not a tool Shore gives this conversation. The tools it gives are: ${names.join(", ")}`, failed: true };
+    return saying(`${name} is not a tool Shore gives this conversation. The tools it gives are: ${names.join(", ")}`, true);
   }
 }
 
@@ -116,7 +147,7 @@ interface Rpc {
   params?: { protocolVersion?: unknown; name?: unknown; _meta?: Record<string, unknown> } | undefined;
 }
 
-function answerTo(desk: AgyToolDesk, message: Rpc): { result: unknown } | { error: { code: number; message: string } } {
+async function answerTo(desk: AgyToolDesk, message: Rpc): Promise<{ result: unknown } | { error: { code: number; message: string } }> {
   const params = message.params;
   if (message.method === "initialize") {
     return { result: { protocolVersion: params?.protocolVersion ?? MCP_VERSION, capabilities: { tools: {} }, serverInfo: { name: AGY_MCP_SERVER, version: "1" } } };
@@ -124,8 +155,8 @@ function answerTo(desk: AgyToolDesk, message: Rpc): { result: unknown } | { erro
   if (message.method === "ping") return { result: {} };
   if (message.method === "tools/list") return { result: { tools: LISTED } };
   if (message.method === "tools/call") {
-    const answer = desk.collect(params?._meta?.[CONVERSATION], String(params?.name));
-    return { result: { content: [{ type: "text", text: answer.text }], isError: answer.failed } };
+    const answer = await desk.collect(params?._meta?.[CONVERSATION], String(params?.name));
+    return { result: { content: answer.content, isError: answer.failed } };
   }
   return { error: { code: METHOD_NOT_FOUND, message: `Method not found: ${String(message.method)}` } };
 }
@@ -139,7 +170,7 @@ export function agyToolHandler(desk: AgyToolDesk, token: string): AgyToolHandler
     const message = await request.json().catch(() => undefined) as Rpc | null | undefined;
     if (typeof message !== "object" || message === null) return new Response(null, { status: 400 });
     if (message.id === undefined) return new Response(null, { status: 202 });
-    return Response.json({ jsonrpc: "2.0", id: message.id, ...answerTo(desk, message) });
+    return Response.json({ jsonrpc: "2.0", id: message.id, ...await answerTo(desk, message) });
   };
 }
 

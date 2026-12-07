@@ -45,7 +45,7 @@ export function agyChain(hashes: readonly string[]): string {
 }
 
 export function agyAgentHash(spec: AgySessionSpec): string {
-  return digest([spec.systemPrompt, spec.cwd ?? "", ...spec.tools].join(SEPARATOR));
+  return digest([spec.systemPrompt, String(spec.mcp === true)].join(SEPARATOR));
 }
 
 export function continuesThread(thread: AgyThread, agent: string, hashes: readonly string[]): boolean {

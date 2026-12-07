@@ -62,8 +62,8 @@ test("agy is given where to find programs, the home folder its sign-in lives und
   expect(agyEnvironment({})).toEqual({ PATH: "", HOME: "", TZ: hostZone() });
 });
 
-test("the agent file replaces agy's own prompt with the system prompt, whole, offers only the tools named, and lets agy's MCP servers in only when told to", () => {
-  expect(agentFile("You are Ada.\n\n# Rules\n\n---\n\nBe kind.", [])).toBe([
+test("the agent file replaces agy's own prompt with the system prompt, whole, offers none of agy's own tools, and lets agy's MCP servers in only when told to", () => {
+  expect(agentFile("You are Ada.\n\n# Rules\n\n---\n\nBe kind.")).toBe([
     "---",
     "name: shore",
     "description: A Shore character.",
@@ -86,10 +86,9 @@ test("the agent file replaces agy's own prompt with the system prompt, whole, of
     "Be kind.",
     "",
   ].join("\n"));
-  expect(agentFile("x", ["run_command", "read_file"])).toContain("\ntools: [run_command, read_file]\n");
-  expect(agentFile("x", [], false)).toBe(agentFile("x", []));
-  expect(agentFile("x", ["run_command"], true)).toBe(agentFile("x", ["run_command"]).replace("inheritMcp: false", "inheritMcp: true"));
-  expect(agentFile("x", ["run_command"], true)).toContain("\ninheritMcp: true\n");
+  expect(agentFile("x", false)).toBe(agentFile("x"));
+  expect(agentFile("x", true)).toBe(agentFile("x").replace("inheritMcp: false", "inheritMcp: true"));
+  expect(agentFile("x", true)).toContain("\ninheritMcp: true\nexcludeDefaultComponents: true\ntools: []\n");
 });
 
 test("a version is new enough when it is the oldest one supported or any later one, part by part", () => {

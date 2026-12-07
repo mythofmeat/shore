@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { shoreLog } from "../src/log.ts";
 import type { SessionUpdate } from "../src/llm/acp/types.ts";
 import {
-  AGY_NO_RESULT, AGY_NO_TURN, AgyToolDesk, agyAnswerOf, agyMcpCall, agyMcpConfig, agyOffered, agyPromptWith, agyToolGuide, agyToolHandler, agyToolsUrl, serveAgyTools,
-  type AgyToolHandler,
+  AGY_NO_RESULT, AGY_NO_TURN, AgyToolDesk, agyAnswerOf, agyMcpCall, agyMcpConfig, agyPromptWith, agyToolGuide, agyToolHandler, agyToolsUrl, serveAgyTools,
+  type AgyToolAnswer, type AgyToolHandler,
 } from "../src/llm/providers/agy_mcp.ts";
 import type { ToolDefinition } from "../src/llm/types.ts";
 
@@ -16,9 +16,9 @@ const WATER: ToolDefinition = {
 };
 const PRUNE: ToolDefinition = { name: "mcp__garden__prune", description: "Cut a plant back.", input_schema: { type: "object", properties: {} } };
 
-const HOW = "Besides the functions you can call directly, you have the tools below. To use one, call `call_mcp_tool` with `ServerName` set to `shore`, `ToolName` set to the tool's name as it is written here, and `Arguments` set to a JSON object of its arguments, `{}` when it takes none.";
+const HOW = "You have the tools below. To use one, call `call_mcp_tool` with `ServerName` set to `shore`, `ToolName` set to the tool's name as it is written here, and `Arguments` set to a JSON object of its arguments, `{}` when it takes none.";
 const GUIDE = [
-  "# More tools",
+  "# Tools",
   "",
   HOW,
   "",
@@ -34,6 +34,14 @@ const GUIDE = [
   "",
   'Arguments, as a JSON Schema: {"type":"object","properties":{}}',
 ].join("\n");
+
+function telling(text: string, failed = false): AgyToolAnswer {
+  return { content: [{ type: "text", text }], failed };
+}
+
+async function soon<T>(value: Promise<T>): Promise<T | "waiting"> {
+  return await Promise.race([value, Bun.sleep(15).then(() => "waiting" as const)]);
+}
 
 function called(name: string | undefined, rawInput?: unknown): SessionUpdate {
   return { sessionUpdate: "tool_call", toolCallId: "call_1", ...(name === undefined ? {} : { name }), ...(rawInput === undefined ? {} : { rawInput }) };
@@ -53,16 +61,10 @@ function from(sessionId: string, name: string): unknown {
   return { name, arguments: {}, _meta: { "antigravity.google/conversation_id": sessionId } };
 }
 
-test("the tools agy is offered through Shore are all the ones agy does not run itself, Shore's own and those of MCP servers, in Shore's order, and the prompt tells the model how to call each", () => {
-  const send = { ...WATER, name: "send_message" };
-  const odd = { ...PRUNE, name: "constructor" };
-  expect(agyOffered([send, WATER, { ...PRUNE, name: "bash" }, PRUNE, { ...WATER, name: "read" }, odd])).toEqual([send, WATER, PRUNE, odd]);
-  expect(agyOffered([{ ...PRUNE, name: "bash" }, { ...WATER, name: "read" }])).toEqual([]);
-  expect(agyOffered([])).toEqual([]);
-  expect(agyOffered(undefined)).toEqual([]);
+test("the prompt tells the model how to call each tool Shore gives it, in Shore's order, and says nothing of tools when there are none", () => {
   expect(agyToolGuide([WATER, PRUNE])).toBe(GUIDE);
   expect(agyPromptWith("You are Ada.", [WATER, PRUNE])).toBe(`You are Ada.\n\n${GUIDE}`);
-  expect(agyPromptWith("You are Ada.", [PRUNE])).toBe(`You are Ada.\n\n# More tools\n\n${HOW}\n\n## mcp__garden__prune\n\nCut a plant back.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}`);
+  expect(agyPromptWith("You are Ada.", [PRUNE])).toBe(`You are Ada.\n\n# Tools\n\n${HOW}\n\n## mcp__garden__prune\n\nCut a plant back.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}`);
   expect(agyPromptWith("You are Ada.", [])).toBe("You are Ada.");
 });
 
@@ -78,74 +80,133 @@ test("a call agy makes through its MCP tool to Shore's server is read as a call 
   expect(agyMcpCall(called(undefined, { ServerName: "shore", ToolName: "mcp__garden__prune" }))).toBeUndefined();
 });
 
-test("what Shore's run of a tool came to is handed to agy as its text, failed when Shore's result is an error", () => {
-  expect(agyAnswerOf({ type: "tool_result", tool_use_id: "c1", content: "watered" })).toEqual({ text: "watered", failed: false });
-  expect(agyAnswerOf({ type: "tool_result", tool_use_id: "c1", content: "watered", is_error: false })).toEqual({ text: "watered", failed: false });
+test("what Shore's run of a tool came to is handed to agy piece by piece, its text and its pictures in order, failed when Shore's result is an error", () => {
+  expect(agyAnswerOf({ type: "tool_result", tool_use_id: "c1", content: "watered" })).toEqual(telling("watered"));
+  expect(agyAnswerOf({ type: "tool_result", tool_use_id: "c1", content: "watered", is_error: false })).toEqual(telling("watered"));
+  expect(agyAnswerOf({ type: "tool_result", tool_use_id: "c1", content: "no such plant", is_error: true })).toEqual(telling("no such plant", true));
   expect(agyAnswerOf({
     type: "tool_result", tool_use_id: "c1", is_error: true,
-    content: [{ type: "text", text: "no such plant" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "AA==" } }, { type: "text", text: "try a tag" }],
-  })).toEqual({ text: "no such plant\n\ntry a tag", failed: true });
-  expect(agyAnswerOf({ type: "text", text: "not a result" })).toEqual({ text: "", failed: true });
+    content: [
+      { type: "text", text: "no such plant" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "AA==" } },
+      { type: "thinking", thinking: "left out" }, { type: "text", text: "try a tag" },
+    ],
+  })).toEqual({
+    content: [{ type: "text", text: "no such plant" }, { type: "image", data: "AA==", mimeType: "image/png" }, { type: "text", text: "try a tag" }],
+    failed: true,
+  });
+  expect(agyAnswerOf({ type: "tool_result", tool_use_id: "c1", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: "/9j/" } }] })).toEqual({
+    content: [{ type: "image", data: "/9j/", mimeType: "image/jpeg" }], failed: false,
+  });
+  expect(agyAnswerOf({ type: "text", text: "not a result" })).toEqual(telling("", true));
 });
 
-test("a result Shore left for a call is collected once, by the conversation and tool it was left for, oldest first", () => {
+test("a result Shore left for a call is collected once, by the conversation and tool it was left for, in the order the calls were made", async () => {
   const desk = new AgyToolDesk();
   desk.open("s1", [WATER, PRUNE]);
   desk.open("s2", [WATER]);
-  desk.leave("s1", WATER.name, { text: "first", failed: false });
-  desk.leave("s1", PRUNE.name, { text: "pruned", failed: true });
-  desk.leave("s1", WATER.name, { text: "second", failed: false });
-  desk.leave("s1", WATER.name, { text: "third", failed: false });
-  expect(desk.collect("s2", WATER.name)).toEqual({ text: AGY_NO_RESULT, failed: true });
-  expect(desk.collect("s1", WATER.name)).toEqual({ text: "first", failed: false });
-  expect(desk.collect("s1", WATER.name)).toEqual({ text: "second", failed: false });
-  expect(desk.collect("s1", PRUNE.name)).toEqual({ text: "pruned", failed: true });
-  expect(desk.collect("s1", PRUNE.name)).toEqual({ text: AGY_NO_RESULT, failed: true });
-  expect(desk.collect("s1", WATER.name)).toEqual({ text: "third", failed: false });
-  expect(desk.collect("s1", WATER.name)).toEqual({ text: AGY_NO_RESULT, failed: true });
+  desk.expect("s1", "c1", WATER.name);
+  desk.expect("s1", "c2", PRUNE.name);
+  desk.expect("s1", "c3", WATER.name);
+  desk.expect("s1", "c4", WATER.name);
+  desk.leave("s1", "c4", telling("third"));
+  desk.leave("s1", "c2", telling("pruned", true));
+  desk.leave("s1", "c1", telling("first"));
+  desk.leave("s1", "c3", telling("second"));
+  expect(await desk.collect("s2", WATER.name)).toEqual(telling(AGY_NO_RESULT, true));
+  expect(await desk.collect("s1", WATER.name)).toEqual(telling("first"));
+  expect(await desk.collect("s1", WATER.name)).toEqual(telling("second"));
+  expect(await desk.collect("s1", PRUNE.name)).toEqual(telling("pruned", true));
+  expect(await desk.collect("s1", PRUNE.name)).toEqual(telling(AGY_NO_RESULT, true));
+  expect(await desk.collect("s1", WATER.name)).toEqual(telling("third"));
+  expect(await desk.collect("s1", WATER.name)).toEqual(telling(AGY_NO_RESULT, true));
   expect(AGY_NO_RESULT).toBe("Shore has no result for this call. It answers a call here only once it has run it.");
 });
 
-test("a call Shore did not run is answered by the desk itself: the list of tools, a tool the conversation does not have, or a conversation with no turn", () => {
+test("a call that reaches the desk while Shore is still running the tool waits for its result, each waiting call for its own, and is told there is none if the call ends first", async () => {
   const desk = new AgyToolDesk();
   desk.open("s1", [WATER, PRUNE]);
-  expect(desk.collect("s1", "list_tools")).toEqual({ text: GUIDE, failed: false });
-  expect(desk.collect("s1", "mcp__garden__burn")).toEqual({
-    text: "mcp__garden__burn is not a tool Shore gives this conversation. The tools it gives are: mcp__garden__water_plant, mcp__garden__prune", failed: true,
-  });
-  expect(desk.collect("s9", WATER.name)).toEqual({ text: AGY_NO_TURN, failed: true });
-  expect(desk.collect(undefined, WATER.name)).toEqual({ text: AGY_NO_TURN, failed: true });
-  expect(desk.collect(7, "list_tools")).toEqual({ text: AGY_NO_TURN, failed: true });
-  expect(AGY_NO_TURN).toBe("Shore is not running a turn in this conversation, so it has no tools for it here.");
-  desk.leave("s1", WATER.name, { text: "left", failed: false });
-  desk.close("s1");
-  expect(desk.collect("s1", WATER.name)).toEqual({ text: AGY_NO_TURN, failed: true });
-  desk.open("s1", [WATER]);
-  expect(desk.collect("s1", WATER.name)).toEqual({ text: AGY_NO_RESULT, failed: true });
-  desk.leave("s9", WATER.name, { text: "nowhere", failed: false })();
-  expect(desk.collect("s9", WATER.name)).toEqual({ text: AGY_NO_TURN, failed: true });
+  desk.expect("s1", "c1", WATER.name);
+  desk.expect("s1", "c2", WATER.name);
+  desk.expect("s1", "c3", PRUNE.name);
+  const first = desk.collect("s1", WATER.name);
+  const second = desk.collect("s1", WATER.name);
+  const pruned = desk.collect("s1", PRUNE.name);
+  expect(await soon(first)).toBe("waiting");
+  expect(await soon(desk.collect("s1", WATER.name))).toEqual(telling(AGY_NO_RESULT, true));
+  desk.leave("s1", "c2", telling("second"));
+  expect(await soon(second)).toEqual(telling("second"));
+  expect(await soon(first)).toBe("waiting");
+  desk.leave("s1", "c1", telling("first"));
+  expect(await soon(first)).toEqual(telling("first"));
+  expect(await soon(pruned)).toBe("waiting");
+  desk.drop("s1", "c3");
+  expect(await soon(pruned)).toEqual(telling(AGY_NO_RESULT, true));
+  desk.leave("s1", "c3", telling("too late"));
+  expect(await desk.collect("s1", PRUNE.name)).toEqual(telling(AGY_NO_RESULT, true));
 });
 
-test("a result agy never collected is taken back, with a warning, so that a later call of the same tool does not get it", () => {
+test("a call Shore did not run is answered by the desk itself: the list of tools, a tool the conversation does not have, or a conversation with no turn", async () => {
+  const desk = new AgyToolDesk();
+  desk.open("s1", [WATER, PRUNE]);
+  expect(await desk.collect("s1", "list_tools")).toEqual(telling(GUIDE));
+  expect(await desk.collect("s1", "mcp__garden__burn")).toEqual(
+    telling("mcp__garden__burn is not a tool Shore gives this conversation. The tools it gives are: mcp__garden__water_plant, mcp__garden__prune", true),
+  );
+  desk.expect("s1", "c0", "mcp__garden__burn");
+  desk.leave("s1", "c0", telling("Shore ran it and refused it", true));
+  expect(await desk.collect("s1", "mcp__garden__burn")).toEqual(telling("Shore ran it and refused it", true));
+  expect(await desk.collect("s9", WATER.name)).toEqual(telling(AGY_NO_TURN, true));
+  expect(await desk.collect(undefined, WATER.name)).toEqual(telling(AGY_NO_TURN, true));
+  expect(await desk.collect(7, "list_tools")).toEqual(telling(AGY_NO_TURN, true));
+  expect(AGY_NO_TURN).toBe("Shore is not running a turn in this conversation, so it has no tools for it here.");
+  desk.expect("s1", "c1", WATER.name);
+  desk.leave("s1", "c1", telling("left"));
+  desk.close("s1");
+  expect(await desk.collect("s1", WATER.name)).toEqual(telling(AGY_NO_TURN, true));
+  desk.open("s1", [WATER]);
+  expect(await desk.collect("s1", WATER.name)).toEqual(telling(AGY_NO_RESULT, true));
+  desk.expect("s9", "c1", WATER.name);
+  desk.leave("s9", "c1", telling("nowhere"));
+  desk.drop("s9", "c1");
+  expect(await desk.collect("s9", WATER.name)).toEqual(telling(AGY_NO_TURN, true));
+});
+
+test("a result agy never collected is taken back when its call ends, with a warning, so that a later call of the same tool does not get it", async () => {
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
     const desk = new AgyToolDesk();
-    desk.open("s1", [WATER]);
-    const kept = desk.leave("s1", WATER.name, { text: "kept", failed: false });
-    const stale = desk.leave("s1", WATER.name, { text: "stale", failed: false });
-    const last = desk.leave("s1", WATER.name, { text: "last", failed: false });
-    stale();
-    expect(warned.mock.calls).toEqual([["agy: agy did not collect what mcp__garden__water_plant returned, so the model did not see it"]]);
-    stale();
-    expect(desk.collect("s1", WATER.name)).toEqual({ text: "kept", failed: false });
-    kept();
+    desk.open("s1", [WATER, PRUNE]);
+    desk.expect("s1", "kept", WATER.name);
+    desk.expect("s1", "stale", PRUNE.name);
+    desk.expect("s1", "last", WATER.name);
+    desk.leave("s1", "kept", telling("kept"));
+    desk.leave("s1", "stale", telling("stale"));
+    desk.leave("s1", "last", telling("last"));
+    desk.leave("s1", "never-made", telling("nothing"));
+    desk.drop("s1", "never-made");
+    expect(warned.mock.calls).toEqual([]);
+    desk.drop("s1", "stale");
+    expect(warned.mock.calls).toEqual([["agy: agy did not collect what mcp__garden__prune returned, so the model did not see it"]]);
+    desk.drop("s1", "stale");
+    expect(await desk.collect("s1", PRUNE.name)).toEqual(telling(AGY_NO_RESULT, true));
+    expect(await desk.collect("s1", WATER.name)).toEqual(telling("kept"));
+    desk.drop("s1", "kept");
+    expect(await desk.collect("s1", WATER.name)).toEqual(telling("last"));
+    desk.drop("s1", "last");
     expect(warned.mock.calls).toHaveLength(1);
-    expect(desk.collect("s1", WATER.name)).toEqual({ text: "last", failed: false });
-    last();
+
+    desk.expect("s1", "unrun", WATER.name);
+    desk.drop("s1", "unrun");
+    desk.expect("s1", "awaited", WATER.name);
+    const awaited = desk.collect("s1", WATER.name);
+    desk.leave("s1", "awaited", telling("handed over"));
+    desk.drop("s1", "awaited");
+    expect(await awaited).toEqual(telling("handed over"));
     expect(warned.mock.calls).toHaveLength(1);
-    const only = desk.leave("s1", WATER.name, { text: "only", failed: false });
-    only();
-    expect(desk.collect("s1", WATER.name)).toEqual({ text: AGY_NO_RESULT, failed: true });
+    desk.expect("s1", "only", WATER.name);
+    desk.leave("s1", "only", telling("only"));
+    desk.drop("s1", "only");
+    expect(await desk.collect("s1", WATER.name)).toEqual(telling(AGY_NO_RESULT, true));
     expect(warned.mock.calls).toHaveLength(2);
   } finally {
     warned.mockRestore();
@@ -172,15 +233,17 @@ test("Shore's MCP endpoint answers agy's hello, its ping and its request for the
   expect(await post(handler, url, JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized", params: {} }))).toEqual([202, ""]);
 });
 
-test("a tool call that reaches the endpoint is answered with what Shore left for that conversation, and a call from no conversation is an error result", async () => {
+test("a tool call that reaches the endpoint is answered with what Shore left for that conversation, pictures included, and a call from no conversation is an error result", async () => {
   const desk = new AgyToolDesk();
   const handler = agyToolHandler(desk, "tok");
   const url = "http://127.0.0.1:9/tok";
   desk.open("s1", [WATER]);
-  desk.leave("s1", WATER.name, { text: "watered the fern", failed: false });
-  desk.leave("s1", WATER.name, { text: "no such plant", failed: true });
+  desk.expect("s1", "c1", WATER.name);
+  desk.expect("s1", "c2", WATER.name);
+  desk.leave("s1", "c1", { content: [{ type: "text", text: "watered the fern" }, { type: "image", data: "AA==", mimeType: "image/png" }], failed: false });
+  desk.leave("s1", "c2", telling("no such plant", true));
   expect(await post(handler, url, rpc("tools/call", from("s1", WATER.name)))).toEqual([200, {
-    jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "watered the fern" }], isError: false },
+    jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "watered the fern" }, { type: "image", data: "AA==", mimeType: "image/png" }], isError: false },
   }]);
   expect(await post(handler, url, rpc("tools/call", from("s1", WATER.name)))).toEqual([200, {
     jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "no such plant" }], isError: true },
@@ -193,6 +256,17 @@ test("a tool call that reaches the endpoint is answered with what Shore left for
     jsonrpc: "2.0", id: 7,
     result: { content: [{ type: "text", text: "undefined is not a tool Shore gives this conversation. The tools it gives are: mcp__garden__water_plant" }], isError: true },
   }]);
+});
+
+test("a tool call that reaches the endpoint before Shore has finished running the tool is answered once the result is there", async () => {
+  const desk = new AgyToolDesk();
+  const handler = agyToolHandler(desk, "tok");
+  desk.open("s1", [WATER]);
+  desk.expect("s1", "c1", WATER.name);
+  const answered = post(handler, "http://127.0.0.1:9/tok", rpc("tools/call", from("s1", WATER.name)));
+  expect(await soon(answered)).toBe("waiting");
+  desk.leave("s1", "c1", telling("watered at last"));
+  expect(await answered).toEqual([200, { jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "watered at last" }], isError: false } }]);
 });
 
 test("the endpoint answers only at its own address and only what is posted to it as one JSON message", async () => {
