@@ -8,6 +8,7 @@ import { archiveKey, threadDataDir } from "../src/config/dirs.ts";
 import { HISTORY_DB_FILE, HistoryStore, type SegmentEntry } from "../src/engine/history_store.ts";
 import { sealThread } from "../src/engine/sealed.ts";
 import { createThread } from "../src/engine/threads.ts";
+import { recordAttempt, removeMark, setMark, type AttemptAsked, type MarkInput } from "../src/engine/marks.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { ledgerFor } from "../src/ledger/record.ts";
@@ -396,6 +397,169 @@ describe("what the chat logs hold", () => {
     expect(await outcomeOf(w.refresh())).toThrow();
     expect(record(w, "ring")).toEqual([["message", null, "u2", "a ring"]]);
     expect(w.rows("SELECT count(*) AS n FROM entries WHERE thread = 'main'")).toEqual([{ n: 0 }]);
+  });
+});
+
+const minuteAt = (minute: number): string => new Date(Date.parse("2026-11-01T09:00:00Z") + minute * 60_000).toISOString();
+
+function alternative(text: string, minute: number, attempt?: string, model?: string): NonNullable<Message["alternatives"]>[number] {
+  return { content: text, images: [], content_blocks: [{ type: "text", text }], timestamp: minuteAt(minute), ...(model === undefined ? {} : { model }), ...(attempt === undefined ? {} : { attempt }) };
+}
+
+function regenerated(id: string, shown: number, alternatives: NonNullable<Message["alternatives"]>): Message {
+  const held = alternatives[shown];
+  if (held === undefined) throw new Error(`no attempt ${String(shown)}`);
+  return { msg_id: id, role: "assistant", content: held.content, images: [], content_blocks: held.content_blocks, timestamp: held.timestamp,
+    alt_index: shown, alt_count: alternatives.length, alternatives, ...(held.model === undefined ? {} : { model: held.model }), ...(held.attempt === undefined ? {} : { attempt: held.attempt }) };
+}
+
+function asked(w: Archive, thread: string, attempt: string, how: AttemptAsked, replaces?: string, character = "frank"): void {
+  recordAttempt({ data: w.data, character, thread }, { attempt, asked: how, replaces, at: minuteAt(0) });
+}
+
+function marked(w: Archive, thread: string, attempt: string, mark: MarkInput, minute = 30, character = "frank"): void {
+  setMark({ data: w.data, character, thread }, attempt, mark, minuteAt(minute));
+}
+
+const twoTries = (): Message[] => [
+  message("u1", "light the lamp", 0),
+  regenerated("a1", 1, [alternative("First try.", 1, "at_1", "claude-one"), alternative("Second try.", 2, "at_2", "claude-two")]),
+];
+
+describe("what the user thought of the character's replies", () => {
+  test("each attempt at a reply, shown or not, with how it was asked for, whether it was regenerated, and the effort of its first call", async () => {
+    const w = await archive();
+    w.live("main", [
+      ...twoTries(),
+      message("u2", "and the door?", 3),
+      thought("a2", 4, "I should look.", [{ id: "t1", name: "bash", input: { command: "cat door" } }], "Let me look."),
+      results("u3", 5, [{ id: "t1", content: "shut" }]),
+      message("a3", "It is shut.", 6, { attempt: "at_3", model: "claude-three" }),
+      message("u4", "thanks", 7),
+      message("a4", "Any time.", 8),
+      message("u5", "and the window?", 9),
+      thought("a5", 10, "Look again.", [{ id: "t2", name: "bash", input: { command: "cat window" } }], "Open."),
+      results("u6", 11, [{ id: "t2", content: "open" }]),
+      message("a6", "", 12, { attempt: "at_6" }),
+    ]);
+    asked(w, "main", "at_1", "first");
+    asked(w, "main", "at_2", "reroll", "at_1");
+    asked(w, "main", "at_3", "first");
+    asked(w, "main", "at_3", "reroll", "at_3", "ada");
+    const ledger = ledgerFor(w.ref.dbPath);
+    if (ledger === null) throw new Error("the ledger did not open");
+    for (const effort of ["high", "low"]) {
+      ledger.record({
+        provider: "anthropic", model: "claude-two", call_type: "message", character: "frank", finish_reason: "end_turn", thinking_enabled: true, reasoning_effort: effort, attempt: "at_2",
+        usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1500, time_to_first_token_ms: 1 },
+      }, () => new Date("2026-11-01T09:02:00Z"));
+    }
+    await w.refresh();
+    expect(w.rows("SELECT thread, conversation, message_id, attempt, position, shown, at, model, effort, asked, regenerated, text FROM attempts")).toEqual([
+      { thread: "main", conversation: null, message_id: "a1", attempt: "at_1", position: 1, shown: 0, at: "2026-11-01 09:01:00", model: "claude-one", effort: null, asked: "first", regenerated: 1, text: "First try." },
+      { thread: "main", conversation: null, message_id: "a1", attempt: "at_2", position: 2, shown: 1, at: "2026-11-01 09:02:00", model: "claude-two", effort: "high", asked: "reroll", regenerated: 0, text: "Second try." },
+      { thread: "main", conversation: null, message_id: "a3", attempt: "at_3", position: 1, shown: 1, at: "2026-11-01 09:06:00", model: "claude-three", effort: null, asked: "first", regenerated: 0, text: "Let me look.\nIt is shut." },
+      { thread: "main", conversation: null, message_id: "a5", attempt: "at_6", position: 1, shown: 1, at: "2026-11-01 09:12:00", model: null, effort: null, asked: null, regenerated: 0, text: "Open." },
+    ]);
+    expect(w.rows("SELECT effort, attempt FROM usage")).toEqual([{ effort: "high", attempt: "at_2" }, { effort: "low", attempt: "at_2" }]);
+  });
+
+  test("each like and dislike, on a whole attempt or on words in it, with the attempt it is on, and none the character can't read the attempt of, or from a sealed thread or another character", async () => {
+    const w = await archive();
+    w.live("main", twoTries());
+    asked(w, "main", "at_2", "with_reason", "at_1");
+    marked(w, "main", "at_1", { kind: "dislike", reason: "too long", tags: ["repetitive", "out of character"] }, 30);
+    marked(w, "main", "at_2", { kind: "like", phrase: "Second" }, 31);
+    marked(w, "main", "at_2", { kind: "dislike", phrase: "try" }, 32, "ada");
+    marked(w, "main", "at_gone", { kind: "like" }, 33);
+    await sealThread(w.data, "frank", { id: "gift", label: "For you", unsealAt: Date.parse("2099-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
+    asked(w, "gift", "at_9", "first");
+    marked(w, "gift", "at_9", { kind: "like" });
+    await w.refresh("Europe/Paris");
+    expect(w.rows("SELECT at, thread, message_id, attempt, position, shown, kind, phrase, reason, tags, asked, regenerated, model, text FROM marks")).toEqual([
+      { at: "2026-11-01 10:30:00", thread: "main", message_id: "a1", attempt: "at_1", position: 1, shown: 0, kind: "dislike", phrase: null, reason: "too long", tags: '["repetitive","out of character"]', asked: null, regenerated: 1, model: "claude-one", text: "First try." },
+      { at: "2026-11-01 10:31:00", thread: "main", message_id: "a1", attempt: "at_2", position: 2, shown: 1, kind: "like", phrase: "Second", reason: null, tags: "[]", asked: "with_reason", regenerated: 0, model: "claude-two", text: "Second try." },
+    ]);
+    expect(w.rows("SELECT attempt FROM mark_list WHERE attempt = 'at_gone'")).toEqual([{ attempt: "at_gone" }]);
+    expect(w.rows("SELECT thread, attempt FROM asks")).toEqual([{ thread: "main", attempt: "at_2" }]);
+  });
+
+  test("a mark made, changed or removed, or an attempt recorded, is taken in by the next refresh, and nothing else is", async () => {
+    const w = await archive();
+    w.live("main", twoTries());
+    await w.refresh();
+    expect(await w.refresh()).toBe(false);
+    marked(w, "main", "at_1", { kind: "dislike" });
+    expect(await w.refresh()).toBe(true);
+    expect(await w.refresh()).toBe(false);
+    marked(w, "main", "at_1", { kind: "dislike", reason: "flat" }, 40);
+    expect(await w.refresh()).toBe(true);
+    expect(w.rows("SELECT at, reason FROM marks")).toEqual([{ at: "2026-11-01 09:40:00", reason: "flat" }]);
+    removeMark({ data: w.data, character: "frank", thread: "main" }, "at_1", undefined);
+    expect(await w.refresh()).toBe(true);
+    expect(w.rows("SELECT id FROM marks")).toEqual([]);
+    asked(w, "main", "at_2", "reroll", "at_1");
+    expect(await w.refresh()).toBe(true);
+    expect(w.rows("SELECT attempt, regenerated FROM attempts")).toEqual([{ attempt: "at_1", regenerated: 1 }, { attempt: "at_2", regenerated: 0 }]);
+    expect(await w.refresh()).toBe(false);
+  });
+
+  test("a reply in the conversation going on now from before attempts had ids is taken in again once marking gives it one", async () => {
+    const w = await archive();
+    w.live("main", [message("u1", "light the lamp", 0), message("a1", "Lit.", 1)]);
+    await w.refresh();
+    w.live("main", [message("u1", "light the lamp", 0), message("a1", "Lit.", 1, { attempt: "at_1" })]);
+    expect(await w.refresh()).toBe(true);
+    expect(w.rows("SELECT message_id, attempt FROM attempts")).toEqual([{ message_id: "a1", attempt: "at_1" }]);
+  });
+
+  test("a reply archived before attempts had ids is taken in again once marking gives one of its attempts an id", async () => {
+    const w = await archive();
+    w.put("main", 0, [
+      message("u1", "light the lamp", 0),
+      regenerated("a1", 1, [alternative("First try.", 1), alternative("Second try.", 2)]),
+      message("u2", "and the door?", 3),
+      message("a2", "Shut.", 4),
+    ]);
+    await w.refresh();
+    expect(w.rows("SELECT attempt FROM attempts")).toEqual([]);
+    const stamp = (msgId: string, ordinal: number | undefined, shown: boolean, attempt: string): void => {
+      const store = HistoryStore.open(w.ref.dbPath);
+      try {
+        store.stampAttempt(archiveKey("frank", "main"), msgId, ordinal, shown, attempt);
+      } finally {
+        store.close();
+      }
+    };
+    stamp("a1", 0, false, "at_a");
+    expect(await w.refresh()).toBe(true);
+    expect(w.rows("SELECT conversation, message_id, attempt, position, shown, text FROM attempts")).toEqual([
+      { conversation: 0, message_id: "a1", attempt: "at_a", position: 1, shown: 0, text: "First try." },
+    ]);
+    stamp("a2", undefined, true, "at_c");
+    expect(await w.refresh()).toBe(true);
+    expect(w.rows("SELECT message_id, attempt, shown, text FROM attempts")).toEqual([
+      { message_id: "a1", attempt: "at_a", shown: 0, text: "First try." },
+      { message_id: "a2", attempt: "at_c", shown: 1, text: "Shut." },
+    ]);
+  });
+
+  test("an attempt is held once, as the conversation going on now has it, after its reply is regenerated there or was archived before", async () => {
+    const w = await archive();
+    w.live("main", [message("u1", "light the lamp", 0), message("a1", "First try.", 1, { attempt: "at_1" })]);
+    await w.refresh();
+    w.live("main", twoTries());
+    await w.refresh();
+    expect(w.rows("SELECT count(*) AS n FROM attempt_list")).toEqual([{ n: 2 }]);
+    const archived = await archive();
+    archived.put("main", 0, [message("u1", "light the lamp", 0), message("a1", "First try.", 1, { attempt: "at_1" })]);
+    archived.live("main", twoTries());
+    await archived.refresh();
+    expect(archived.rows("SELECT count(*) AS n FROM attempt_list")).toEqual([{ n: 3 }]);
+    expect(archived.rows("SELECT conversation, attempt, position, shown FROM attempts")).toEqual([
+      { conversation: null, attempt: "at_1", position: 1, shown: 0 },
+      { conversation: null, attempt: "at_2", position: 2, shown: 1 },
+    ]);
   });
 });
 

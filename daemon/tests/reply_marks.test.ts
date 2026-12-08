@@ -689,7 +689,9 @@ describe("marking through the daemon's operations", () => {
     const at = await world(["Hello there."]);
     await at.say("Hi.");
     const session = { dataDir: at.data, config: { app: { marks: { like_tags: ["cold"], dislike_tags: ["flat"] } } } };
-    const context = (now?: () => number) => ({ session, deps: now === undefined ? {} : { now }, engine: at.engine }) as never;
+    const noted: string[] = [];
+    const historyIndex = { noteMutation: (character: string) => { noted.push(character); } };
+    const context = (now?: () => number) => ({ session, deps: now === undefined ? { historyIndex } : { now }, engine: at.engine }) as never;
     const liked = await commandOperations.mark.invoke(context(() => Date.parse("2026-11-01T00:00:00Z")), { kind: "like", tags: ["cold"] });
     expect(liked).toMatchObject({ position: 1, changed: true, marks: [{ kind: "like", tags: ["cold"], at: "2026-11-01T00:00:00.000Z" }] });
     const before = Date.now();
@@ -698,6 +700,7 @@ describe("marking through the daemon's operations", () => {
     const listing = await commandOperations.marks.invoke(context(), {});
     expect([listing.like_tags, listing.dislike_tags]).toEqual([["cold"], ["flat"]]);
     expect((await commandOperations.unmark.invoke(context(), {})).marks).toEqual([]);
+    expect(noted, "the chat logs hear of each change, and not of a listing").toEqual([at.engine.characterName, at.engine.characterName]);
     const asked: unknown = { kind: "meh" };
     expect(() => { void commandOperations.mark.invoke(context(), asked); }).toThrow("/kind");
   });

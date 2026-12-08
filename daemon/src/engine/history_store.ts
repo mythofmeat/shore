@@ -444,7 +444,9 @@ export class HistoryStore {
 
   segmentStamps(character: string): Map<number, string> {
     const rows = this.#db
-      .query("SELECT segment, ordinal, msg_id, blocks_hash FROM history_messages WHERE character = ?1 ORDER BY segment, ordinal")
+      .query(`SELECT m.segment, m.ordinal, m.msg_id, m.blocks_hash || ' ' || coalesce(m.attempt, '') || ' ' ||
+          coalesce((SELECT group_concat(coalesce(a.attempt, ''), ' ' ORDER BY a.ordinal) FROM history_alternatives a WHERE a.message_id = m.id), '')
+        FROM history_messages m WHERE m.character = ?1 ORDER BY m.segment, m.ordinal`)
       .values(character) as [number, number, string, string][];
     const hashes = new Map<number, ReturnType<typeof createHash>>();
     for (const [segment, ordinal, msgId, blocks] of rows) {
@@ -638,6 +640,8 @@ export class HistoryStore {
         stamped = held.attempt;
       }
       if (shown) this.#db.query("UPDATE history_messages SET attempt = ?2 WHERE id = ?1 AND attempt IS NULL").run(row.id, stamped);
+      this.#db.query(`INSERT INTO history_archive_revision(character, revision) VALUES (?1, 1)
+        ON CONFLICT(character) DO UPDATE SET revision = revision + 1`).run(character);
       return ordinal === undefined
         ? (this.#db.query("SELECT attempt FROM history_messages WHERE id = ?1").get(row.id) as { attempt: string }).attempt
         : stamped;

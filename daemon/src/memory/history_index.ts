@@ -5,6 +5,8 @@ import { basename, dirname } from "node:path";
 
 import { archiveKey, characterDataDir, CHAT_LOGS_FILE, chatLogsPath, MAIN_THREAD } from "../config/dirs.ts";
 import { CharacterHistoryReader, type CharacterHistoryRef } from "../engine/character_history.ts";
+import { replyOf } from "../engine/marks.ts";
+import { mergeToolLoopMessages, toolLoopGroups } from "../engine/merge.ts";
 import { deriveContentFromBlocks, isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { sealedThreads } from "../engine/sealed_list.ts";
 import { folderOf } from "../engine/thread_layout.ts";
@@ -18,9 +20,10 @@ import { unpack, withStorage } from "../storage/store.ts";
 import { characterTexts, type Texts } from "../texts/texts.ts";
 import { KeyedMutex } from "../util/keyed_mutex.ts";
 import { letOthersRun } from "../util/let_others_run.ts";
+import { required } from "../util/required.ts";
 
 export const HISTORY_INDEX_FILE = CHAT_LOGS_FILE;
-const SCHEMA_VERSION = "8";
+const SCHEMA_VERSION = "9";
 const READABLE = 0o644;
 
 const PICTURE_TEXTS = ["picture", "embed_sent", "embed_not_sent"];
@@ -112,7 +115,45 @@ CREATE TABLE usage (
   cache_write_tokens INTEGER NOT NULL,
   cost               REAL,
   seconds            REAL    NOT NULL,
-  wake_trigger       TEXT
+  wake_trigger       TEXT,
+  effort             TEXT,
+  attempt            TEXT
+);
+CREATE INDEX usage_attempt ON usage (attempt) WHERE attempt IS NOT NULL;
+CREATE TABLE attempt_list (
+  entry        INTEGER NOT NULL,
+  thread       TEXT    NOT NULL,
+  conversation INTEGER,
+  message_id   TEXT    NOT NULL,
+  attempt      TEXT    NOT NULL,
+  position     INTEGER NOT NULL,
+  shown        INTEGER NOT NULL,
+  at           TEXT,
+  model        TEXT,
+  text         TEXT    NOT NULL
+);
+CREATE INDEX attempt_list_entry ON attempt_list (entry);
+CREATE INDEX attempt_list_attempt ON attempt_list (thread, attempt);
+CREATE TRIGGER entries_attempts_removed AFTER DELETE ON entries WHEN old.key IS NOT NULL BEGIN
+  DELETE FROM attempt_list WHERE entry = old.id;
+END;
+CREATE TABLE asks (
+  thread   TEXT NOT NULL,
+  attempt  TEXT NOT NULL,
+  asked    TEXT,
+  replaces TEXT
+);
+CREATE INDEX asks_attempt ON asks (thread, attempt);
+CREATE INDEX asks_replaces ON asks (thread, replaces) WHERE replaces IS NOT NULL;
+CREATE TABLE mark_list (
+  thread  TEXT    NOT NULL,
+  id      INTEGER PRIMARY KEY,
+  at      TEXT,
+  attempt TEXT    NOT NULL,
+  kind    TEXT    NOT NULL,
+  phrase  TEXT,
+  reason  TEXT,
+  tags    TEXT    NOT NULL
 );
 CREATE TABLE wake_events (
   id     INTEGER PRIMARY KEY,
@@ -136,13 +177,34 @@ CREATE VIEW threads AS
     (SELECT max(e.at) FROM entries e WHERE e.kind = 'message' AND e.thread = t.id AND e.speaker = 'user') AS last_user_message_at,
     (SELECT max(e.at) FROM entries e WHERE e.kind = 'message' AND e.thread = t.id) AS last_message_at
   FROM thread_list t ORDER BY t.rowid;
+CREATE VIEW attempts AS
+  SELECT a.thread, a.conversation, a.message_id, a.attempt, a.position, a.shown, a.at, a.model,
+    (SELECT u.effort FROM usage u WHERE u.attempt = a.attempt ORDER BY u.id LIMIT 1) AS effort,
+    (SELECT q.asked FROM asks q WHERE q.thread = a.thread AND q.attempt = a.attempt) AS asked,
+    EXISTS (SELECT 1 FROM asks q WHERE q.thread = a.thread AND q.replaces = a.attempt) AS regenerated,
+    a.text
+  FROM attempt_list a
+  WHERE a.entry = (SELECT max(b.entry) FROM attempt_list b WHERE b.thread = a.thread AND b.attempt = a.attempt)
+  ORDER BY a.entry, a.position;
+CREATE VIEW marks AS
+  SELECT m.id, m.at, m.thread, a.message_id, m.attempt, a.position, a.shown, m.kind, m.phrase, m.reason, m.tags,
+    a.asked, a.regenerated, a.model, a.effort, a.text
+  FROM mark_list m JOIN attempts a ON a.thread = m.thread AND a.attempt = m.attempt
+  ORDER BY m.id;
 `;
 
 const ADD_ENTRY = `INSERT INTO entries (thread, conversation, at, instant, kind, message_id, speaker, wake, model, text, tool, input, call, key)
   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`;
 
+const ADD_ATTEMPT = `INSERT INTO attempt_list (entry, thread, conversation, message_id, attempt, position, shown, at, model, text)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`;
+
 const NEW_CALLS = `SELECT id, ts, model, provider, call_type, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_cost,
-  total_ms / 1000.0, wake_trigger FROM calls WHERE character = ?1 AND id > ?2 ORDER BY id`;
+  total_ms / 1000.0, wake_trigger, reasoning_effort, attempt FROM calls WHERE character = ?1 AND id > ?2 ORDER BY id`;
+
+const ASKS = "SELECT thread, attempt, asked, replaces FROM reply_attempts WHERE character = ?1 ORDER BY rowid";
+
+const MARKS = "SELECT thread, id, updated_at, attempt, kind, phrase, reason, tags FROM reply_marks WHERE character = ?1 ORDER BY id";
 
 type Speaker = "user" | "character" | "system";
 
@@ -211,9 +273,19 @@ interface Row {
   call: string | null;
 }
 
+interface IndexedAttempt {
+  attempt: string;
+  position: number;
+  shown: boolean;
+  at: string;
+  model: string | null;
+  text: string;
+}
+
 interface Piece {
   message: Message;
   rows: Row[];
+  attempts: IndexedAttempt[];
   key: string;
 }
 
@@ -237,10 +309,28 @@ function rowsOf(message: Message, texts: Texts): Row[] {
   return placed ? rows : [row("message", said), ...rows];
 }
 
-function pieceOf(message: Message, texts: Texts): Piece {
-  const rows = rowsOf(message, texts);
-  const told = [message.msg_id, message.timestamp, message.role, message.origin, message.model, rows];
-  return { message, rows, key: createHash("sha256").update(JSON.stringify(told)).digest("base64url") };
+function pieceOf(message: Message, rows: Row[], attempts: IndexedAttempt[]): Piece {
+  const told = [message.msg_id, message.timestamp, message.role, message.origin, message.model, rows, attempts];
+  return { message, rows, attempts, key: createHash("sha256").update(JSON.stringify(told)).digest("base64url") };
+}
+
+function attemptsOf(reply: Message): IndexedAttempt[] {
+  const alternatives = reply.alternatives ?? [];
+  return replyOf(reply).attempts.flatMap((each) => {
+    if (each.attempt === undefined) return [];
+    const written = alternatives[each.index] ?? reply;
+    return [{ attempt: each.attempt, position: each.index + 1, shown: each.shown, at: written.timestamp, model: written.model ?? null, text: each.text }];
+  });
+}
+
+function piecesOf(messages: readonly Message[], texts: Texts): Piece[] {
+  const rows = new Map(messages.map((message) => [message, rowsOf(message, texts)]));
+  const attempts = new Map<Message | undefined, IndexedAttempt[]>();
+  for (const group of toolLoopGroups(messages)) {
+    const holder = group.findLast((member) => required(rows.get(member)).length > 0);
+    attempts.set(holder, attemptsOf(required(mergeToolLoopMessages(group)[0])));
+  }
+  return messages.map((message) => pieceOf(message, required(rows.get(message)), attempts.get(message) ?? []));
 }
 
 function resultsOf(message: Message): Extract<ContentBlock, { type: "tool_result" }>[] {
@@ -261,7 +351,7 @@ class ThreadWriter {
     this.#zone = zone;
   }
 
-  write({ message, rows, key }: Piece, conversation: number | null): void {
+  write({ message, rows, attempts, key }: Piece, conversation: number | null): void {
     const instant = Date.parse(message.timestamp);
     if (!Number.isNaN(instant)) {
       this.#instant = instant;
@@ -275,10 +365,15 @@ class ThreadWriter {
     }
     if (this.#db.query("SELECT 1 FROM entries WHERE thread = ?1 AND key = ?2 AND conversation IS NOT NULL").get(this.#thread, key) !== null) return;
     const speaker = isAutonomousNote(message) ? null : speakerOf(message.role);
-    for (const [index, each] of rows.entries()) {
-      const added = this.#db.query(ADD_ENTRY).run(this.#thread, conversation, this.#at, this.#instant, each.kind, message.msg_id, speaker,
-        message.origin === "autonomous" ? 1 : 0, message.model ?? null, each.text, each.tool, each.input, each.call, index === 0 ? key : null);
-      if (each.call !== null) this.calls.set(each.call, Number(added.lastInsertRowid));
+    const ids = rows.map((each, index) => {
+      const id = Number(this.#db.query(ADD_ENTRY).run(this.#thread, conversation, this.#at, this.#instant, each.kind, message.msg_id, speaker,
+        message.origin === "autonomous" ? 1 : 0, message.model ?? null, each.text, each.tool, each.input, each.call, index === 0 ? key : null).lastInsertRowid);
+      if (each.call !== null) this.calls.set(each.call, id);
+      return id;
+    });
+    for (const each of attempts) {
+      this.#db.query(ADD_ATTEMPT).run(required(ids[0]), this.#thread, conversation, message.msg_id, each.attempt, each.position, each.shown ? 1 : 0,
+        localTime(each.at, this.#zone), each.model, each.text);
     }
   }
 }
@@ -310,9 +405,9 @@ async function takeInArchive(db: Database, reader: CharacterHistoryReader, threa
       .run(thread, segment.idx, segment.label ?? null, segment.note ?? null, localTime(segment.first_message_at, zone), localTime(segment.last_message_at, zone), segment.turn_count);
     if (before[String(segment.idx)] === now[String(segment.idx)]) continue;
     const writer = new ThreadWriter(db, thread, zone);
-    for (const message of await reader.readSegment(key, segment.idx)) {
+    for (const piece of piecesOf(await reader.readSegment(key, segment.idx), texts)) {
       await letOthersRun();
-      writer.write(pieceOf(message, texts), segment.idx);
+      writer.write(piece, segment.idx);
     }
   }
   return JSON.stringify(now);
@@ -345,7 +440,7 @@ async function takeInThread(db: Database, reader: CharacterHistoryReader, thread
   const live = JSON.stringify(conversationMark(conversation) ?? null);
   if (had?.archive === archive && had.live === live) return false;
   const texts = characterTexts(character);
-  const pieces = (await MessageStore.load(conversation)).messages().map((message) => pieceOf(message, texts));
+  const pieces = piecesOf((await MessageStore.load(conversation)).messages(), texts);
   db.run("BEGIN");
   try {
     const parts = had?.archive === archive ? had.parts : await takeInArchive(db, reader, thread, had, zone, texts);
@@ -405,9 +500,32 @@ function addUsage(db: Database, ref: CharacterHistoryRef, zone: string): boolean
   const calls = (ledgerFor(ref.dbPath)?.database.query(NEW_CALLS).values(ref.character, last) ?? []) as [number, string, ...(string | number | null)[]][];
   if (calls.length === 0) return false;
   db.transaction(() => {
-    for (const [id, at, ...rest] of calls) db.query("INSERT INTO usage VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)").run(id, localTime(at, zone), ...rest);
+    for (const [id, at, ...rest] of calls) db.query("INSERT INTO usage VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)").run(id, localTime(at, zone), ...rest);
   })();
   return true;
+}
+
+type Value = string | number | null;
+
+function mirror(db: Database, table: string, columns: readonly string[], rows: readonly Value[][]): boolean {
+  const listed = createHash("sha256").update(JSON.stringify(rows)).digest("base64url");
+  if (metadata(db, table) === listed) return false;
+  db.transaction(() => {
+    db.run(`DELETE FROM ${table}`);
+    const insert = db.query(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map((_column, index) => `?${String(index + 1)}`).join(", ")})`);
+    for (const values of rows) insert.run(...values);
+    setMetadata(db, table, listed);
+  })();
+  return true;
+}
+
+function addMarks(db: Database, data: string, character: string, hidden: ReadonlySet<string>, zone: string): boolean {
+  const [asks, marks] = withStorage(data, (store) => [ASKS, MARKS].map((sql) => store.query(sql).values(character) as Value[][]));
+  const seen = (rows: Value[][] | undefined): Value[][] => (rows ?? []).filter(([thread]) => !hidden.has(String(thread)));
+  const asked = mirror(db, "asks", ["thread", "attempt", "asked", "replaces"], seen(asks));
+  const marked = mirror(db, "mark_list", ["thread", "id", "at", "attempt", "kind", "phrase", "reason", "tags"],
+    seen(marks).map(([thread, id, at, ...rest]) => [thread ?? null, id ?? null, localTime(String(at), zone), ...rest]));
+  return asked || marked;
 }
 
 interface WakeEventRow {
@@ -494,6 +612,7 @@ export async function refreshHistoryIndex(ref: CharacterHistoryRef, path: string
       }
       if (failure !== undefined) throw failure;
       changed = addUsage(db, ref, zone) || changed;
+      changed = addMarks(db, data, ref.character, hidden, zone) || changed;
       return addWakeEvents(db, ref, zone) || changed;
     } finally {
       reader.close();
