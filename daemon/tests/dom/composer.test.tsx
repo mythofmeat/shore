@@ -303,7 +303,7 @@ test("pictures and other files are attached from the button, a paste or a drop, 
   let chosen = "";
   Object.defineProperty(input, "value", { configurable: true, get: () => chosen, set: (next: string) => { chosen = next; } });
   const shown = () => [...view.host.querySelectorAll(".attachment img")].map((image) => [image.getAttribute("alt"), image.getAttribute("src")]);
-  const fileChips = () => [...view.host.querySelectorAll(".attachment-file")].map((file) => [file.getAttribute("title"), file.textContent, file.querySelector("svg") !== null]);
+  const fileChips = () => [...view.host.querySelectorAll(".attachment-file")].map((file) => [file.getAttribute("title"), file.textContent, file.querySelector("svg")?.getAttribute("width")]);
   const taken = async (work: () => void) => {
     const before = [view.host.querySelectorAll(".attachment").length, view.toasts().length].join();
     await acting(work);
@@ -331,12 +331,12 @@ test("pictures and other files are attached from the button, a paste or a drop, 
 
   await choose([picture("huge.png", "image/png", 5 * 1024 * 1024 + 1)]);
   await choose([picture("huge.wav", "audio/wav", 20 * 1024 * 1024 + 1)]);
-  await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("note.txt", "text/plain") : picture(`${String(index)}.png`)));
+  await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("huge.png", "image/png", 5 * 1024 * 1024 + 1) : picture(`${String(index)}.png`)));
   await choose([picture(`${"x".repeat(300)}.png`)]);
   expect(view.toasts(), "too many is said before any is read").toEqual([["Choose pictures no larger than 5 MiB", "error"], ["Choose files no larger than 20 MiB", "error"], ["Attach at most 16 files", "error"], ["Attachment filename or media type is too long", "error"]]);
   expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
   await choose([picture("note.txt", "text/plain"), picture("talk.wav", "audio/wav", 5 * 1024 * 1024 + 1)]);
-  expect([shown().map(([alt]) => alt), fileChips()], "a file that isn't a picture is shown by its name, and may be bigger than a picture").toEqual([["two.gif"], [["note.txt", "note.txt", true], ["talk.wav", "talk.wav", true]]]);
+  expect([shown().map(([alt]) => alt), fileChips()], "a file that isn't a picture is shown by its name, and may be bigger than a picture").toEqual([["two.gif"], [["note.txt", "note.txt", "16"], ["talk.wav", "talk.wav", "16"]]]);
   await choose(Array.from({ length: 13 }, (_, index) => picture(`${String(index)}.png`)));
   expect(view.host.querySelectorAll(".attachment").length, "sixteen is allowed").toBe(16);
 

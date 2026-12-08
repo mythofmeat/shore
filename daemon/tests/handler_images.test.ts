@@ -66,8 +66,8 @@ describe("naming an attachment", () => {
   });
 
   test("a file keeps its extension in lower case when it is one to sixteen letters and digits after a dot that doesn't start the name", () => {
-    expect(["talk.M4A", "a.tar.gz", "clip.mp4", "noext", ".bashrc", "trailing.", "odd.ex-t", `long.${"x".repeat(16)}`, `longer.${"x".repeat(17)}`].map(fileExtension)).toEqual([
-      "m4a", "gz", "mp4", undefined, undefined, undefined, undefined, "x".repeat(16), undefined,
+    expect(["talk.M4A", "a.tar.gz", "a.b", "noext", ".bashrc", "trailing.", "odd.ex-t", `long.${"x".repeat(16)}`, `longer.${"x".repeat(17)}`].map(fileExtension)).toEqual([
+      "m4a", "gz", "b", undefined, undefined, undefined, undefined, "x".repeat(16), undefined,
     ]);
   });
 });

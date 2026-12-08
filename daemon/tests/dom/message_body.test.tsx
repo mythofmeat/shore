@@ -228,9 +228,9 @@ test("pictures that came with a message are shown after it by caption or file na
 
 test("files that came with a message are named after it, pictures turned off or not, and never drawn as pictures", async () => {
   const images: ImageRef[] = [{ path: "/cache/ab12.pdf", name: "plan.pdf", file: true, data: PNG }, { path: "/cache/cd34", file: true }, { path: "/p.png", data: PNG, caption: "a lamp" }];
-  const named = (view: Awaited<ReturnType<typeof body>>) => [...view.host.querySelectorAll(":scope > .attached-files .attached-file")].map((file) => [file.getAttribute("title"), file.textContent, file.querySelector("svg") !== null]);
+  const named = (view: Awaited<ReturnType<typeof body>>) => [...view.host.querySelectorAll(":scope > .attached-files .attached-file")].map((file) => [file.getAttribute("title"), file.textContent, file.querySelector("svg")?.getAttribute("width")]);
   const view = await body([{ type: "text", text: "Read these." }], { images });
-  expect(named(view)).toEqual([["plan.pdf", "plan.pdf", true], ["cd34", "cd34", true]]);
+  expect(named(view)).toEqual([["plan.pdf", "plan.pdf", "14"], ["cd34", "cd34", "14"]]);
   expect([...view.host.querySelectorAll(".image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Open a lamp"]);
   expect(named(await body([], { images, display: { images: "off" } }))).toHaveLength(2);
   expect((await body([], { images: images.slice(2) })).host.querySelector(".attached-files")).toBeNull();

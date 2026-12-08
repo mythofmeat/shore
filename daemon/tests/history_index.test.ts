@@ -208,6 +208,13 @@ describe("what the chat logs hold", () => {
     }
   });
 
+  test("names a picture the user's own words placed only where they placed it", async () => {
+    const w = await archive();
+    w.live("main", [message("u1", "![[lamp.png]]", 0, { images: [{ path: join(w.root, "gone", "abc.png"), name: "IMG_1.png", embed: "![[lamp.png]]" }] })]);
+    await w.refresh();
+    expect(record(w)).toEqual([["message", null, "u1", "[picture: IMG_1.png]"]]);
+  });
+
   test("names a file the user sent, giving its path only while Shore keeps it", async () => {
     const w = await archive();
     const kept = join(w.root, "notes.md");
