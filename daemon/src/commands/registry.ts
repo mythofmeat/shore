@@ -88,6 +88,11 @@ function wakeDeleteContext(context: CommandOperationContext): WakeDeleteContext 
   };
 }
 
+function noted<T>(context: CommandOperationContext, result: T): T {
+  context.deps.historyIndex?.noteMutation?.(engineOf(context).characterName);
+  return result;
+}
+
 function markContext(context: CommandOperationContext): MarkContext {
   const now = context.deps.now;
   return {
@@ -401,12 +406,12 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     phrase: { label: "Phrase", hint: "Words from the attempt to mark instead of the whole reply" },
     reason: { label: "Reason", multiline: true, hint: "Why, in your own words; optional" },
     tags: { label: "Reason tags", hint: "Tags from marks.like_tags for a like or marks.dislike_tags for a dislike in your config; optional" },
-  } }, (context, args) => mark(markContext(context), args)),
+  } }, async (context, args) => noted(context, await mark(markContext(context), args))),
   unmark: register("unmark", { ...conversationPresentation, label: "Remove a mark", effects: ["history_write"], fields: {
     ref: { ...messageRef, hint: "A reply's message ID or index, including replies in segments; omit for the latest reply" },
     position: { label: "Attempt", hint: "One-based attempt of the reply; omit for the one shown" },
     phrase: { label: "Phrase", hint: "The marked words; omit to remove the mark on the whole reply" },
-  } }, (context, args) => unmark(markContext(context), args)),
+  } }, async (context, args) => noted(context, await unmark(markContext(context), args))),
   marks: register("marks", { ...conversationPresentation, label: "Read marks", fields: {
     refs: { label: "Replies", hint: "One reply reference or a collection; omit for the latest reply" },
   } }, (context, args) => listMarks(markContext(context), args)),
