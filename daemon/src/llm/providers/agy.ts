@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import { resolveShoreDirs } from "../../config/dirs.ts";
 import { shoreLog } from "../../log.ts";
 import { AbortError } from "../abort.ts";
@@ -7,19 +5,20 @@ import { AcpError } from "../acp/client.ts";
 import { recordContextSize } from "../context_sizes.ts";
 import { describeError } from "../errors.ts";
 import type { AcpContent, AcpUsage, PermissionOutcome, PermissionRequest, SessionUpdate } from "../acp/types.ts";
+import { harnessToolsOf, servedByShore } from "../harness.ts";
 import { retryToolStream } from "../tool_loop.ts";
 import { ToolLoopStop } from "../tool_loop_control.ts";
 import { systemToText, type GenerateResponse, type SidecarProvider, type SidecarRequest, type StreamEvent, type ToolLoopOptions, type Usage, type WireMessage } from "../types.ts";
 import { withResultCeiling } from "../../tools/dispatch.ts";
-import type { ToolPhase } from "../../tools/execute.ts";
+import type { NativeOutcome, NativeShell, NativeStart, ToolPhase } from "../../tools/execute.ts";
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
 import { agyBrain } from "./agy_profile.ts";
-import { AGY_IMAGE_CEILING_BYTES, AGY_LIST_TOOL, AGY_MEDIA_FILE_BYTES, AGY_MEDIA_FOLDER, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyMcpCall, agyPromptWith } from "./agy_mcp.ts";
+import { AGY_IMAGE_CEILING_BYTES, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyPromptWith } from "./agy_mcp.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
-import { AgyCall, agyReadsItsOwn } from "./agy_tools.ts";
+import { AGY_CALL_ABANDONED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AgyCall, agyAsk, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
 import type { SignInFlow } from "../claude_sign_in.ts";
 import { BlockAssembler, conversationKey, TOOL_BUDGET_SPENT } from "./claude_agent.ts";
@@ -65,6 +64,9 @@ class Mailbox {
 
 const CHUNKS: Record<string, "text" | "thinking"> = { agent_message_chunk: "text", agent_thought_chunk: "thinking" };
 const RETRYING = "shore_agy_retrying";
+const OVER = "shore_agy_call_over";
+const NONE: ReadonlyMap<string, string> = new Map();
+const ABANDONED: NativeOutcome = { output: AGY_CALL_ABANDONED, isError: true };
 const NO_USAGE = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
 
 function refuse(request: PermissionRequest): PermissionOutcome {
@@ -95,6 +97,18 @@ async function between(phase: ToolPhase, req: SidecarRequest): Promise<{ stop: b
   }
   const added = req.messages.flatMap((message, index) => message.content.slice(before[index] ?? 0));
   return { stop: false, note: added.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n") };
+}
+
+type Asked = Extract<AgyAsk, { name: string }>;
+
+interface Round {
+  use: { id: string; name: string; input: unknown };
+  call: AgyCall;
+  turn: GenerateResponse;
+  recorded: boolean;
+  start?: Extract<NativeStart, { finish: unknown }>;
+  concluded?: Promise<string | undefined>;
+  result?: ContentBlock;
 }
 
 interface Turn {
@@ -221,7 +235,19 @@ export class AgyProvider implements SidecarProvider {
     let firstTokenAt = 0;
     yield { type: "start", model: req.model };
     const offered = req.tools ?? [];
-    const spec: AgySessionSpec = { systemPrompt: agyPromptWith(systemToText(req.system), offered), mcp: offered.length > 0 };
+    const native = phase.native;
+    const agyRuns = native === undefined ? NONE : AGY_TOOLS;
+    const own = harnessToolsOf(agyRuns, offered);
+    const served = servedByShore(agyRuns, offered);
+    const runs = own.includes(AGY_COMMAND_TOOL);
+    const limitMs = offered.find((def) => def.name === "bash")?.shell?.timeout_ms;
+    const cwd = own.length === 0 ? undefined : req.context?.workspace_dir;
+    const spec: AgySessionSpec = {
+      systemPrompt: agyPromptWith(systemToText(req.system), served, agyToolNote(own, limitMs)),
+      tools: served.length > 0 && !own.includes(AGY_READ_TOOL) ? [...own, AGY_READ_TOOL] : own,
+      mcp: served.length > 0,
+      ...(cwd === undefined ? {} : { cwd }),
+    };
     const key = conversationKey(req);
     const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
@@ -234,6 +260,7 @@ export class AgyProvider implements SidecarProvider {
     let text = "";
     let rounds = 0;
     let finish = "end_turn";
+    let shell: NativeShell | undefined;
     const answer = (reason: string, blocks: ContentBlock[]): GenerateResponse => ({
       model: req.model, content: text, content_blocks: blocks, finish_reason: reason, usage: { ...NO_USAGE }, timing: { total_ms: 0, time_to_first_token_ms: 0 },
     });
@@ -243,59 +270,119 @@ export class AgyProvider implements SidecarProvider {
       turn.hashes = req.messages.map(agyMessageHash);
       if (!stopped) {
         const { opened, prompt: first } = await this.#open(turn, spec, req.messages);
-        this.#connection.tools.open(opened.session.sessionId, offered);
+        this.#connection.tools.open(opened.session.sessionId, served);
         await this.#connection.configure(opened, "model", req.model);
         await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
+        if (runs) shell = await native?.shell({ carried: true, limitMs });
         prompt = first;
       }
       let closing = false;
+      const queue: Round[] = [];
+      const open = async (round: Round): Promise<void> => {
+        round.recorded = true;
+        await phase.onTurn?.(round.turn);
+        await phase.recordTurn("assistant", round.turn.content_blocks);
+        req.messages.push({ role: "assistant", content: round.turn.content_blocks });
+      };
+      const close = async (round: Round, result: ContentBlock): Promise<void> => {
+        req.messages.push({ role: "user", content: [result] });
+        await phase.recordTurn("user", [result]);
+        await phase.afterTurn?.(round.turn);
+        rounds += 1;
+      };
+      const closeFinished = async (): Promise<boolean> => {
+        for (let head = queue[0]; head !== undefined; head = queue[0]) {
+          if (!head.recorded) await open(head);
+          if (head.result === undefined || (!head.call.over && queue.length === 1)) return false;
+          queue.shift();
+          await close(head, head.result);
+          const next = stopAtCap && rounds >= cap ? { stop: true, note: "" } : await between(phase, req);
+          stopped = next.stop;
+          if (next.note !== "") prompt = [{ type: "text", text: next.note }];
+          if (stopped || next.note !== "") return true;
+        }
+        return false;
+      };
       while (prompt !== undefined) {
         const { client, session } = required(turn.opened);
+        const sessionId = session.sessionId;
         const desk = this.#connection.tools;
+        const brain = agyBrain(this.#connection.paths, sessionId);
         const leg = new AbortController();
         const ending = AbortSignal.any([signal, leg.signal]);
         const mailbox = new Mailbox();
         const calls = new Map<string, AgyCall>();
-        let waiting = 0;
-        let stir = (): void => {};
-        const stirred = (): Promise<void> => new Promise((resolve) => {
-          stir = resolve;
-        });
+        const asks = new Map<string, Asked>();
+        const running = new Map<string, Round>();
+        const lastWord = new Map<string, NativeOutcome>();
         const announced = (update: SessionUpdate): AgyCall => {
           const id = update.toolCallId ?? "";
           const known = calls.get(id);
           if (known !== undefined) return known;
-          const call = new AgyCall();
+          const ask = agyAsk(update, own, brain);
+          const call = new AgyCall(ask.kind === "own", () => {
+            shoreLog.warn(`agy: agy asked to run ${String(update.name)} without asking Shore's hook first, so Shore refused the call`);
+          });
           calls.set(id, call);
-          const asked = agyMcpCall(update);
-          if (asked === undefined) {
-            if (agyReadsItsOwn(update, agyBrain(this.#connection.paths, session.sessionId))) call.allow();
-            else call.refuse();
-          }
-          else if (asked.name === AGY_LIST_TOOL) call.allow();
+          if (ask.kind === "free") call.allow();
+          else if (ask.kind === "refused") call.refuse(ask.reason);
           else {
-            desk.expect(session.sessionId, id, asked.name);
-            void call.done.then(() => {
-              desk.drop(session.sessionId, id);
-              stir();
-            });
-            waiting += 1;
+            asks.set(id, ask);
+            if (ask.kind === "shore") {
+              desk.expect(sessionId, id, ask.name);
+              void call.done.then(() => {
+                desk.drop(sessionId, id);
+              });
+            }
             mailbox.put({ ...update, sessionUpdate: "tool_call" });
-            stir();
           }
           return call;
+        };
+        const conclude = (round: Round, outcome: NativeOutcome): Promise<string | undefined> => {
+          const start = round.start;
+          if (start === undefined) return Promise.resolve(undefined);
+          round.concluded ??= (async () => {
+            let note: string | undefined;
+            try {
+              note = await start.finish(outcome);
+            } catch (error) {
+              shoreLog.warn(`agy: Shore could not close its record of a ${round.use.name} call: ${describeError(error)}`);
+            }
+            round.result = agyResult(round.use.id, outcome, note);
+            return note;
+          })();
+          return round.concluded;
+        };
+        const ended = (update: SessionUpdate): void => {
+          const id = update.toolCallId ?? "";
+          const outcome = agyOutcomeOf(update);
+          lastWord.set(id, outcome);
+          const round = running.get(id);
+          const over = (): void => {
+            calls.get(id)?.finished();
+            mailbox.put({ sessionUpdate: OVER });
+          };
+          if (round === undefined) over();
+          else void conclude(round, outcome).then(over);
         };
         const giveUp = (): void => {
           for (const call of calls.values()) call.abandon();
         };
         ending.addEventListener("abort", giveUp);
         const unwatch = this.#watch(mailbox);
+        const unhook = this.#connection.hooks.open(sessionId, async (event) => {
+          if (event.before) return await announced({ sessionUpdate: "tool_call", toolCallId: event.id, name: event.name, rawInput: event.args }).verdict();
+          const round = running.get(event.id);
+          if (round === undefined) return {};
+          const note = await conclude(round, agyOutcome(event.name, event.result, event.error));
+          return note === undefined ? {} : { overwriteResult: `${(event.result ?? "").trimEnd()}\n\n${note}` };
+        });
         turn.sent = true;
-        const prompted = client.prompt(session.sessionId, prompt, {
+        const prompted = client.prompt(sessionId, prompt, {
           update: (update) => {
             if (update.sessionUpdate === "tool_call") announced(update);
             else mailbox.put(update);
-            if (update.status === "completed" || update.status === "failed") calls.get(update.toolCallId ?? "")?.finished();
+            if (update.status === "completed" || update.status === "failed") ended(update);
           },
           permission: (request) => announced(request.toolCall).asked(request),
         }, { signal: ending, cancelGraceMs: this.#cancelGraceMs });
@@ -305,7 +392,27 @@ export class AgyProvider implements SidecarProvider {
         };
         prompted.then(over, over);
         prompt = undefined;
-        let ended = false;
+        let cut = false;
+        const run = async (round: Round, ask: Asked): Promise<void> => {
+          const { call, use } = round;
+          if (ask.kind === "shore") {
+            const result = await withResultCeiling(AGY_RESULT_CEILING_BYTES, () => phase.runTool(use), "bytes", AGY_IMAGE_CEILING_BYTES);
+            desk.leave(sessionId, use.id, agyAnswerOf(result));
+            round.result = result;
+            call.allow();
+            return;
+          }
+          const start = await required(native).begin(use);
+          if ("refused" in start) {
+            round.result = agyResult(use.id, { output: start.refused, isError: true });
+            call.refuse(start.refused);
+            return;
+          }
+          round.start = start;
+          running.set(use.id, round);
+          if (call.over) await conclude(round, lastWord.get(use.id) ?? ABANDONED);
+          else call.allow(start.command === undefined ? undefined : { CommandLine: start.command });
+        };
         try {
           for await (const update of mailbox) {
             const type = CHUNKS[update.sessionUpdate];
@@ -320,57 +427,47 @@ export class AgyProvider implements SidecarProvider {
             used = update.used ?? used;
             size = update.size ?? size;
             if (update.sessionUpdate === RETRYING) yield { type: "provider_warning", message: chunk };
-            if (update.sessionUpdate !== "tool_call") continue;
-            waiting -= 1;
-            ended = true;
-            if (rounds >= cap) {
-              if (!closing) prompt = [{ type: "text", text: TOOL_BUDGET_SPENT }];
-              closing = true;
-              break;
+            if (update.sessionUpdate === "tool_call") {
+              if (rounds + queue.length >= cap) {
+                if (!closing) prompt = [{ type: "text", text: TOOL_BUDGET_SPENT }];
+                closing = true;
+                cut = true;
+                break;
+              }
+              if (firstTokenAt === 0) firstTokenAt = this.#now();
+              const id = update.toolCallId ?? "";
+              const ask = required(asks.get(id));
+              const use = { id, name: ask.name, input: ask.input };
+              const event: StreamEvent = { type: "tool_use", ...use };
+              assembler.absorb(event);
+              yield event;
+              const round: Round = { use, call: required(calls.get(id)), turn: answer("tool_use", assembler.finish()), recorded: false };
+              assembler = new BlockAssembler();
+              text = "";
+              queue.push(round);
+              cut = await closeFinished();
+              if (cut) break;
+              await run(round, ask);
             }
-            if (firstTokenAt === 0) firstTokenAt = this.#now();
-            const id = update.toolCallId ?? "";
-            const call = required(calls.get(id));
-            const use = { id, ...required(agyMcpCall(update)) };
-            const event: StreamEvent = { type: "tool_use", ...use };
-            assembler.absorb(event);
-            yield event;
-            const blocks = assembler.finish();
-            const round = answer("tool_use", blocks);
-            await phase.onTurn?.(round);
-            await phase.recordTurn("assistant", blocks);
-            req.messages.push({ role: "assistant", content: blocks });
-            const brain = agyBrain(this.#connection.paths, session.sessionId);
-            const media = brain === undefined ? {} : { media: { folder: join(brain, AGY_MEDIA_FOLDER), maxBytes: AGY_MEDIA_FILE_BYTES } };
-            const result = await withResultCeiling(AGY_RESULT_CEILING_BYTES, () => phase.runTool(use), "bytes", { imageBytes: AGY_IMAGE_CEILING_BYTES, ...media });
-            desk.leave(session.sessionId, id, agyAnswerOf(result));
-            call.allow();
-            while (!call.over && waiting === 0) await stirred();
-            req.messages.push({ role: "user", content: [result] });
-            await phase.recordTurn("user", [result]);
-            await phase.afterTurn?.(round);
-            rounds += 1;
-            assembler = new BlockAssembler();
-            text = "";
-            const next = stopAtCap && rounds >= cap ? { stop: true, note: "" } : await between(phase, req);
-            stopped = next.stop;
-            if (stopped) break;
-            if (next.note !== "") {
-              prompt = [{ type: "text", text: next.note }];
-              break;
-            }
-            ended = false;
+            cut = await closeFinished();
+            if (cut) break;
           }
         } finally {
           leg.abort();
           unwatch();
+          unhook();
+          for (const round of queue.splice(0)) {
+            if (!round.recorded) await open(round);
+            await conclude(round, ABANDONED);
+            await close(round, round.result ?? agyResult(round.use.id, ABANDONED));
+          }
         }
         const result = await prompted.catch((error: unknown) => {
           if (signal.aborted) throw new AbortError();
           throw error;
         });
         usage = addUsage(usage, usageOf(result.usage));
-        if (ended) continue;
+        if (cut) continue;
         if (result.stopReason === "cancelled") throw new AbortError();
         if (result.usage === undefined && text.startsWith("⚠")) throw new AgyUnavailable(`agy could not run the turn: ${text}`);
         finish = result.stopReason;
@@ -395,6 +492,7 @@ export class AgyProvider implements SidecarProvider {
         timing: { total_ms: total, time_to_first_token_ms: firstTokenAt === 0 ? total : firstTokenAt - startedAt },
       };
     } finally {
+      shell?.close();
       this.#settle(turn);
       this.#contextSize(req.provider_key ?? req.sdk, req.model, size);
     }

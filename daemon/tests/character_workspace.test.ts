@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { shoreLog } from "../src/log.ts";
 import * as users from "../src/tools/character_user.ts";
-import { CharacterWorkspace, closeWorkspaceHelpers, type CharacterTools } from "../src/tools/character_workspace.ts";
+import { CharacterWorkspace, closeWorkspaceHelpers, SHELL_LINE_KILL_AFTER_SECS, type CharacterTools } from "../src/tools/character_workspace.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import {
@@ -74,6 +74,37 @@ describe("a character's workspace without a user of its own", () => {
     const line = required(await workspace.shellLine("bash", ["-c", "echo \"it's\""]));
     expect(line).toBe(`${setpriv.path} --inh-caps=-all --ambient-caps=-all -- bash -c 'echo "it'\\''s"'`);
     expect(Bun.spawnSync(["bash", "-c", line]).stdout.toString()).toBe("it's\n");
+  });
+
+  test("writes a command line that carries the shell's settings in it, for a process that will not have them, and one that stops the command after a time limit", async () => {
+    daemonCapabilities(NO_CAPABILITIES);
+    setTestEnv("PATH", "/usr/bin:/bin");
+    const workspace = new CharacterWorkspace(await tmp("dir"));
+    const env = { SHORE_EXTRA: "it's added", PWD: undefined };
+    const script = "echo \"$SHORE_EXTRA|$PATH\"";
+    const carried = required(await workspace.shellLine("bash", ["-c", script], { carried: true, env, pathFirst: "/launcher" }));
+    expect(carried).toBe(`env PATH=/launcher:/usr/bin:/bin 'SHORE_EXTRA=it'\\''s added' bash -c 'echo "$SHORE_EXTRA|$PATH"'`);
+    expect(Bun.spawnSync(["bash", "-c", carried], { env: { PATH: "/usr/bin:/bin" } }).stdout.toString()).toBe("it's added|/launcher:/usr/bin:/bin\n");
+    expect(await workspace.shellLine("bash", ["-c", "true"], { carried: true })).toBe("env PATH=/usr/bin:/bin bash -c true");
+    expect(await workspace.shellLine("bash", ["-c", "true"], { carried: false, env, pathFirst: "/launcher" })).toBeUndefined();
+    expect(await workspace.shellLine("bash", ["-c", "true"], { env, pathFirst: "/launcher" })).toBeUndefined();
+
+    expect(await workspace.shellLine("bash", ["-c", "true"], { limitMs: 1_001 })).toBe("timeout --kill-after=5 2 bash -c true");
+    expect(await workspace.shellLine("true", [], { limitMs: 1_000, carried: true, env: { SHORE_EXTRA: "added" } })).toBe("env PATH=/usr/bin:/bin SHORE_EXTRA=added timeout --kill-after=5 1 true");
+    expect(await workspace.shellLine("bash", ["-c", "true"], { limitMs: 20_000, carried: true })).toBe("env PATH=/usr/bin:/bin timeout --kill-after=5 20 bash -c true");
+    const limited = required(await workspace.shellLine("bash", ["-c", "sleep 30; echo late"], { limitMs: 300 }));
+    const stopped = Bun.spawnSync(["bash", "-c", limited], { env: { PATH: "/usr/bin:/bin" } });
+    expect([stopped.exitCode, stopped.stdout.toString()]).toEqual([124, ""]);
+    expect(SHELL_LINE_KILL_AFTER_SECS).toBe(5);
+  });
+
+  test("puts the dropping of the daemon's capabilities first in a command line, before the settings it carries and the time limit", async () => {
+    daemonCapabilities(WITH_AMBIENT);
+    const setpriv = standInSetpriv(await tmp("bin"));
+    const workspace = new CharacterWorkspace(await tmp("dir"));
+    const line = required(await workspace.shellLine("bash", ["-c", "echo \"$SHORE_EXTRA\""], { carried: true, env: { SHORE_EXTRA: "added" }, limitMs: 5_000 }));
+    expect(line).toBe(`${setpriv.path} --inh-caps=-all --ambient-caps=-all -- env PATH=${process.env["PATH"] ?? ""} SHORE_EXTRA=added timeout --kill-after=5 5 bash -c 'echo "$SHORE_EXTRA"'`);
+    expect(Bun.spawnSync(["bash", "-c", line]).stdout.toString()).toBe("added\n");
   });
 
   test("starts detached commands in a process group of their own, and doesn't wait for them to exit", async () => {
@@ -161,6 +192,24 @@ describe("a character's workspace with a user of its own", () => {
     expect(path.startsWith("/launcher:")).toBe(true);
     const identity = [`--reuid=${String(user.uid)}`, `--regid=${String(user.gid)}`, "--init-groups", "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--", "env", "-i"];
     expect(setpriv.runs().map((run) => run.args.slice(0, identity.length + 1))).toEqual([[...identity, `--chdir=${elsewhere}`]]);
+  });
+
+  test("writes a command line for that user that stops the command after a time limit, under the user's own settings, whether or not it is asked to carry them", async () => {
+    daemonCapabilities(CAN_SWITCH_USERS);
+    const setpriv = standInSetpriv(await tmp("bin"));
+    ownUserAs("ada", await tmp("home"));
+    const workspace = new CharacterWorkspace(await tmp("dir"), toolsAs("ada"));
+    const script = "echo \"$SHORE_EXTRA\"; sleep 30; echo late";
+    const line = required(await workspace.shellLine("bash", ["-c", script], { carried: true, env: { SHORE_EXTRA: "added" }, limitMs: 300 }));
+    expect(line).toContain(` SHORE_EXTRA=added timeout --kill-after=5 1 bash -c '${script}'`);
+    expect(line.startsWith(`${setpriv.path} --reuid=`)).toBe(true);
+    expect(line.split(" env -i --chdir=\"$PWD\" ")).toHaveLength(2);
+    expect(await workspace.shellLine("bash", ["-c", script], { env: { SHORE_EXTRA: "added" }, limitMs: 300 })).toBe(line);
+    const stopped = Bun.spawnSync(["bash", "-c", line]);
+    expect([stopped.exitCode, stopped.stdout.toString()]).toEqual([124, "added\n"]);
+    const unlimited = required(await workspace.shellLine("bash", ["-c", "true"], { carried: true }));
+    expect(unlimited).not.toContain("timeout");
+    expect(unlimited.endsWith(" bash -c true")).toBe(true);
   });
 
   test("does its file operations in one helper started as that user, until the helpers are closed", async () => {

@@ -39,6 +39,13 @@ export interface CharacterRunOptions {
   stopped?: ((output: ProcessStreams) => void) | undefined;
 }
 
+export interface ShellLineOptions extends Pick<CharacterRunOptions, "env" | "pathFirst"> {
+  carried?: boolean | undefined;
+  limitMs?: number | undefined;
+}
+
+export const SHELL_LINE_KILL_AFTER_SECS = 5;
+
 interface Launch {
   command: string;
   args: string[];
@@ -82,6 +89,10 @@ function withChanges(base: NodeJS.ProcessEnv, changes: CharacterRunOptions["env"
   }
   if (pathFirst !== undefined) env.PATH = env.PATH === undefined || env.PATH === "" ? pathFirst : `${pathFirst}:${env.PATH}`;
   return env;
+}
+
+function settingsOf(env: NodeJS.ProcessEnv): string[] {
+  return Object.entries(env).flatMap(([name, value]) => value === undefined ? [] : [`${name}=${value}`]);
 }
 
 export class CharacterWorkspace {
@@ -161,16 +172,18 @@ export class CharacterWorkspace {
     return { command: setprivFor(env.PATH), args: [...setprivArgs(user, this.tools.noNewPrivs), "--", "env", `--chdir=${cwd}`, "--", program, ...args], cwd: "/", env };
   }
 
-  async shellLine(program: string, args: readonly string[], options: Pick<CharacterRunOptions, "env" | "pathFirst"> = {}): Promise<string | undefined> {
+  async shellLine(program: string, args: readonly string[], options: ShellLineOptions = {}): Promise<string | undefined> {
     const user = await this.user();
+    const limited = options.limitMs === undefined ? [] : ["timeout", `--kill-after=${String(SHELL_LINE_KILL_AFTER_SECS)}`, String(Math.ceil(options.limitMs / 1000))];
     if (user === undefined) {
-      if (!hasAmbientCapabilities()) return undefined;
-      return [setprivFor(process.env.PATH), ...setprivArgs(undefined), "--", program, ...args].map(shellWord).join(" ");
+      const bare = hasAmbientCapabilities() ? [setprivFor(process.env.PATH), ...setprivArgs(undefined), "--"] : [];
+      const carried = options.carried === true ? ["env", ...settingsOf(withChanges({ PATH: process.env.PATH }, options.env, options.pathFirst))] : [];
+      if (bare.length + carried.length + limited.length === 0) return undefined;
+      return [...bare, ...carried, ...limited, program, ...args].map(shellWord).join(" ");
     }
     const env = withChanges(characterEnv(user, process.env, this.tools.passEnv), options.env, options.pathFirst);
-    const settings = Object.entries(env).flatMap(([name, value]) => value === undefined ? [] : [`${name}=${value}`]);
     const head = [setprivFor(env.PATH), ...setprivArgs(user, this.tools.noNewPrivs), "--", "env", "-i"].map(shellWord);
-    return [...head, '--chdir="$PWD"', ...[...settings, program, ...args].map(shellWord)].join(" ");
+    return [...head, '--chdir="$PWD"', ...[...settingsOf(env), ...limited, program, ...args].map(shellWord)].join(" ");
   }
 
   async make(signal?: AbortSignal): Promise<void> {

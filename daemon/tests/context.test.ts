@@ -150,41 +150,44 @@ test("the times on the user's messages are given in the zone asked for", async (
   expect(shown).not.toContain(formatWallClock(new Texts(), AT, hostZone()));
 });
 
-test("under claude_agent, the system prompt ends with what the shell offers when bash is on, and bash carries its limits for Claude Code's own", async () => {
-  const shell = required(new Texts().render("shell", { user: "eve", char: "ada" }));
-  const agent = await world(undefined, (app, model) => {
-    model["sdk"] = "claude_agent";
-    model["providerKey"] = "claude-code";
-    app.tools.enabled = ["bash", "read"];
-    app.tools.max_result_chars = 9000;
-    app.tools.per_tool.set("bash", { max_result_chars: undefined, timeout: ConfigDuration.fromSecs(90) });
+for (const [sdk, providerKey] of [["claude_agent", "claude-code"], ["agy", "agy"]] as const) {
+  const harness = (tune: (app: AppConfig) => void) => world(undefined, (app, model) => {
+    model["sdk"] = sdk;
+    model["providerKey"] = providerKey;
+    tune(app);
   });
-  const request = await agent.request([said("hello")]);
-  expect(request.system?.at(-1)).toEqual({ label: "shell", text: shell });
-  expect(request.tools?.map((tool) => [tool.name, tool.shell])).toEqual([["read", undefined], ["bash", { timeout_ms: 90_000, output_chars: 9000 }]]);
 
-  const without = await world(undefined, (app, model) => {
-    model["sdk"] = "claude_agent";
-    model["providerKey"] = "claude-code";
-    app.tools.enabled = ["read"];
+  test(`under ${sdk}, a harness, the system prompt ends with what the shell offers when bash is on, and bash carries its limits for the harness's own tool`, async () => {
+    const shell = required(new Texts().render("shell", { user: "eve", char: "ada" }));
+    const agent = await harness((app) => {
+      app.tools.enabled = ["bash", "read"];
+      app.tools.max_result_chars = 9000;
+      app.tools.per_tool.set("bash", { max_result_chars: undefined, timeout: ConfigDuration.fromSecs(90) });
+    });
+    const request = await agent.request([said("hello")]);
+    expect(request.system?.at(-1)).toEqual({ label: "shell", text: shell });
+    expect(request.tools?.map((tool) => [tool.name, tool.shell])).toEqual([["read", undefined], ["bash", { timeout_ms: 90_000, output_chars: 9000 }]]);
+
+    const without = await harness((app) => { app.tools.enabled = ["read"]; });
+    expect((await without.request([said("hello")])).system?.map((block) => block.label)).not.toContain("shell");
   });
-  expect((await without.request([said("hello")])).system?.map((block) => block.label)).not.toContain("shell");
+
+  test(`under ${sdk}, bash with no output limit carries none, and the smallest one is kept`, async () => {
+    const limitOf = async (chars: number): Promise<unknown> => {
+      const agent = await harness((app) => {
+        app.tools.enabled = ["bash"];
+        app.tools.max_result_chars = chars;
+      });
+      return (await agent.request([said("hello")])).tools?.find((tool) => tool.name === "bash")?.shell;
+    };
+    expect(await limitOf(0)).toStrictEqual({ timeout_ms: 300_000 });
+    expect(await limitOf(1)).toStrictEqual({ timeout_ms: 300_000, output_chars: 1 });
+  });
+}
+
+test("a provider that is no harness runs Shore's own bash, so its system prompt has no word of a harness's shell and its bash carries no limits for one", async () => {
   const elsewhere = await world(undefined, (app) => { app.tools.enabled = ["bash", "read"]; });
   const sent = await elsewhere.request([said("hello")]);
   expect(sent.system?.map((block) => block.label)).not.toContain("shell");
   expect(sent.tools?.find((tool) => tool.name === "bash")).not.toHaveProperty("shell");
-});
-
-test("under claude_agent, bash with no output limit carries none, and the smallest one is kept", async () => {
-  const limitOf = async (chars: number): Promise<unknown> => {
-    const agent = await world(undefined, (app, model) => {
-      model["sdk"] = "claude_agent";
-      model["providerKey"] = "claude-code";
-      app.tools.enabled = ["bash"];
-      app.tools.max_result_chars = chars;
-    });
-    return (await agent.request([said("hello")])).tools?.find((tool) => tool.name === "bash")?.shell;
-  };
-  expect(await limitOf(0)).toStrictEqual({ timeout_ms: 300_000 });
-  expect(await limitOf(1)).toStrictEqual({ timeout_ms: 300_000, output_chars: 1 });
 });

@@ -1,1 +1,0 @@
-{{path}}: {{type}}, {{bytes}} bytes, over the {{limit}} bytes read_file can open; make a smaller copy and read that, for example with ffmpeg in the shell

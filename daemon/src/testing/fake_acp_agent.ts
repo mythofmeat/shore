@@ -14,6 +14,7 @@ export interface FakeAcpTool {
   unannounced?: boolean;
   options?: PermissionOption[];
   output: unknown;
+  fails?: string;
   fetched?: (sessionId: string) => Promise<{ output: string; failed: boolean }>;
 }
 
@@ -23,6 +24,7 @@ export type FakeAcpStep =
   | { update: Record<string, unknown> }
   | { tool: FakeAcpTool }
   | { together: FakeAcpTool[]; staggered?: boolean }
+  | { background: FakeAcpTool; during: FakeAcpStep[] }
   | { hold: true }
   | { line: string }
   | { log: string }
@@ -38,8 +40,14 @@ export interface FakeAcpTurn {
   ignoreCancel?: boolean;
 }
 
+export type FakeAcpHook = (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
+
+export const FAKE_HOOK_NOTICE = "A pre-tool hook changed the arguments of this tool call before it ran. Changed: ";
+
 export interface FakeAcpScript {
   version?: string;
+  hook?: FakeAcpHook;
+  hooked?: string[];
   signedOut?: boolean;
   sessionError?: { code: number; message: string };
   refuseAgent?: number;
@@ -80,11 +88,18 @@ export interface FakeAcpSession {
   loads: (string | undefined)[];
 }
 
+export interface FakeAcpRun {
+  name: string;
+  args: Record<string, unknown>;
+}
+
 export interface FakeAcp {
   start: AcpStart;
   started: AcpCommand[];
   received: FakeAcpMessage[];
   sessions: FakeAcpSession[];
+  ran: FakeAcpRun[];
+  failed: unknown[];
   kills: number;
 }
 
@@ -141,6 +156,12 @@ interface FakeAcpCall {
   rawInput: Record<string, unknown>;
 }
 
+interface Begun {
+  denied?: string;
+  runs: Record<string, unknown>;
+  changed: string[];
+}
+
 interface Running {
   cancelled: boolean;
   refused: boolean;
@@ -155,6 +176,8 @@ export class FakeAcpAgent {
   readonly #where: FakeAcpWhere | undefined;
   readonly #command: readonly string[];
   readonly sessions: FakeAcpSession[];
+  readonly #runs: FakeAcpRun[];
+  readonly #failed: unknown[];
   readonly #running = new Map<string, Running>();
   readonly #asked = new Map<string, (outcome: PermissionOutcome) => void>();
   readonly #chosen = new Map<string, Chosen>();
@@ -163,9 +186,11 @@ export class FakeAcpAgent {
   #calls = 0;
   #dead = false;
 
-  constructor(script: FakeAcpScript, emit: (line: string) => void, exit: (exit: AcpExit) => void, record: (message: FakeAcpMessage) => void, command: readonly string[] = [], where?: FakeAcpWhere, sessions: FakeAcpSession[] = []) {
+  constructor(script: FakeAcpScript, emit: (line: string) => void, exit: (exit: AcpExit) => void, record: (message: FakeAcpMessage) => void, command: readonly string[] = [], where?: FakeAcpWhere, sessions: FakeAcpSession[] = [], ran: FakeAcpRun[] = [], failed: unknown[] = []) {
     this.#where = where;
     this.sessions = sessions;
+    this.#runs = ran;
+    this.#failed = failed;
     this.#command = command;
     this.#script = script;
     this.#emit = emit;
@@ -351,6 +376,13 @@ export class FakeAcpAgent {
     else if ("exit" in step) {
       this.stop();
       this.#exit({ code: step.exit, stderr: step.stderr ?? "" });
+    } else if ("background" in step) {
+      const tool = step.background;
+      const call = this.#called(sessionId, tool);
+      const begun = await this.#begun(sessionId, tool, call);
+      const allowed = begun.denied === undefined && await this.#allowed(sessionId, tool, call);
+      for (const inner of step.during) await this.#step(sessionId, inner, running, cancelled);
+      if (!this.#dead) await this.#ran(sessionId, tool, call, allowed, running, begun);
     } else if ("together" in step) {
       const calls: FakeAcpCall[] = [];
       const allowed: boolean[] = [];
@@ -364,11 +396,31 @@ export class FakeAcpAgent {
         calls.push(...step.together.map((tool) => this.#called(sessionId, tool)));
         allowed.push(...await Promise.all(step.together.map((tool, index) => this.#allowed(sessionId, tool, calls[index] as FakeAcpCall))));
       }
-      for (const [index, tool] of step.together.entries()) await this.#ran(sessionId, tool, calls[index] as FakeAcpCall, allowed[index] === true, running);
+      for (const [index, tool] of step.together.entries()) await this.#ran(sessionId, tool, calls[index] as FakeAcpCall, allowed[index] === true, running, { runs: tool.args, changed: [] });
     } else {
       const call = this.#called(sessionId, step.tool);
-      await this.#ran(sessionId, step.tool, call, await this.#allowed(sessionId, step.tool, call), running);
+      const begun = await this.#begun(sessionId, step.tool, call);
+      await this.#ran(sessionId, step.tool, call, begun.denied === undefined && await this.#allowed(sessionId, step.tool, call), running, begun);
     }
+  }
+
+  #hooks(sessionId: string, tool: FakeAcpTool): FakeAcpHook | undefined {
+    const session = this.sessions.find((candidate) => candidate.sessionId === sessionId);
+    const agent = session?.loads.at(-1) ?? session?.agent;
+    if (agent?.includes("\nhooks: [") !== true) return undefined;
+    return (this.#script.hooked ?? ["run_command", "read_file"]).includes(tool.name) ? this.#script.hook : undefined;
+  }
+
+  async #begun(sessionId: string, tool: FakeAcpTool, call: FakeAcpCall): Promise<Begun> {
+    const hook = this.#hooks(sessionId, tool);
+    if (hook === undefined) return { runs: call.args, changed: [] };
+    const said = await hook({ hookEventName: "PreToolUse", conversationId: sessionId, toolCall: { id: call.toolCallId, name: call.name, args: call.args } });
+    const overwrite = (said["overwrite"] ?? {}) as Record<string, unknown>;
+    return {
+      ...(said["decision"] === "deny" ? { denied: String(said["reason"]) } : {}),
+      runs: { ...call.args, ...overwrite },
+      changed: Object.keys(overwrite),
+    };
   }
 
   #called(sessionId: string, tool: FakeAcpTool): FakeAcpCall {
@@ -403,13 +455,22 @@ export class FakeAcpAgent {
     return allowed;
   }
 
-  async #ran(sessionId: string, tool: FakeAcpTool, call: FakeAcpCall, allowed: boolean, running: Running): Promise<void> {
+  async #ran(sessionId: string, tool: FakeAcpTool, call: FakeAcpCall, allowed: boolean, running: Running, begun: Begun): Promise<void> {
+    if (begun.denied !== undefined) {
+      this.#failed.push(`tool call denied by pre-tool hook: ${begun.denied}`);
+      this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "failed", rawOutput: `tool call denied by pre-tool hook: ${begun.denied}` });
+      return;
+    }
     if (!allowed || running.cancelled) {
       running.refused = !running.cancelled;
       const refusal = running.cancelled
         ? { output: "Command was terminated by signal or canceled.\n\nNo output from the command.", exit_code: -1 }
         : `permission check failed for unsandboxed ${JSON.stringify(tool.title ?? tool.name)}: user denied permission to run command:\n${tool.title ?? tool.name}\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools, or any other method.`;
       this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "failed", rawOutput: refusal });
+      return;
+    }
+    if (tool.fails !== undefined) {
+      this.#update(sessionId, { sessionUpdate: "tool_call_update", ...call, status: "failed", rawOutput: tool.fails });
       return;
     }
     if (tool.fetched !== undefined) {
@@ -420,9 +481,13 @@ export class FakeAcpAgent {
       });
       return;
     }
-    const text = typeof tool.output === "string" ? tool.output : String((tool.output as { output?: unknown }).output);
+    this.#runs.push({ name: call.name, args: begun.runs });
+    const said = typeof tool.output === "string" ? tool.output : String((tool.output as { output?: unknown }).output);
+    const after = await this.#hooks(sessionId, tool)?.({ hookEventName: "PostToolUse", conversationId: sessionId, toolCall: { id: call.toolCallId, name: call.name, args: begun.runs }, result: said, error: "" });
+    const result = typeof after?.["overwriteResult"] === "string" ? after["overwriteResult"] : said;
+    const text = begun.changed.length === 0 ? result : `${FAKE_HOOK_NOTICE}${begun.changed.join(", ")}.\n\n${result}`;
     this.#update(sessionId, {
-      sessionUpdate: "tool_call_update", ...call, status: "completed", rawOutput: tool.output,
+      sessionUpdate: "tool_call_update", ...call, status: "completed", rawOutput: typeof tool.output === "string" ? text : { ...(tool.output as Record<string, unknown>), output: text },
       content: [{ type: "content", content: { type: "text", text } }],
     });
   }
@@ -463,6 +528,8 @@ export function fakeAcp(script: FakeAcpScript = {}): FakeAcp {
     started: [],
     received: [],
     sessions: [],
+    ran: [],
+    failed: [],
     kills: 0,
     start: (command) => {
       fake.started.push(command);
@@ -479,7 +546,7 @@ export function fakeAcp(script: FakeAcpScript = {}): FakeAcp {
         lines.push(line);
       }, end, (message) => {
         fake.received.push(message);
-      }, command.command, undefined, fake.sessions);
+      }, command.command, undefined, fake.sessions, fake.ran, fake.failed);
       const wire: AcpWire = {
         write: (line) => {
           agent.receive(line);

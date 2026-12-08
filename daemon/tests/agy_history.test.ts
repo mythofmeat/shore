@@ -149,7 +149,7 @@ test("after agy restarts, and after the daemon does, the thread's session is loa
   expect(w.fake.started).toHaveLength(3);
 });
 
-test("where a character's workspace is does not matter to agy, which runs nothing there: a turn that names another workspace goes on in the thread's session", async () => {
+test("where a character's workspace is does not matter to a turn that has none of agy's own tools, which runs nothing there: one that names another workspace goes on in the thread's session", async () => {
   const w = world();
   await reply(w.provider, request(FIRST));
   await reply(w.provider, request(NEXT, { context: { ...SIDE, workspace_dir: "/home/ada/ws" } }));

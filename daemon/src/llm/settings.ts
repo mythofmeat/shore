@@ -9,6 +9,7 @@ import type { SamplerSettings } from "../config/preferences.ts";
 import { keepaliveToString, parseCacheKeepalive, parseKeepalivePings, parsePositiveDuration, type CacheKeepaliveSetting } from "../config/keepalive.ts";
 import { acceptsCacheTtl } from "./cache_capability.ts";
 import type { DiscoveredModelSupport } from "./discovery.ts";
+import { isHarness } from "./harness.ts";
 import { GEMINI_THINKING_MODES, isGeminiThinkingMode, REASONING_OFF, SDK_VARIANTS, sdkFromWire, type Sdk } from "./types.ts";
 
 import type { ModelSettingApplicability as SettingApplicability, ModelSettingEditor as SettingEditor, ModelSettingKind as SettingKind, ModelSettingSchemaEntry as SettingSchemaEntry } from "../protocol/operations.ts";
@@ -177,10 +178,8 @@ const GEMINI_EFFORT = Object.values(ThinkingLevel)
   .map((v) => v.toLowerCase())
   .filter((v) => !v.startsWith("thinking_level_"));
 
-const HARNESSES: ReadonlySet<Sdk> = new Set<Sdk>(["claude_agent", "agy"]);
-
 function adapterSupportsOff(sdk: Sdk): boolean {
-  return sdk !== "gemini" && !HARNESSES.has(sdk);
+  return sdk !== "gemini" && !isHarness(sdk);
 }
 
 function adapterEffortSuggestions(sdk: Sdk): readonly string[] {

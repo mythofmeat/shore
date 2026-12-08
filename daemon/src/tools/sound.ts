@@ -1,5 +1,3 @@
-import { basename, extname } from "node:path";
-
 const M4A_BRAND = /^M4[ABP] $/;
 const ADTS_SYNC = /^fff[0189]$/;
 const MPEG_SYNC = /^ff(?:e[2-7]|f[2-7a-f])$/;
@@ -16,20 +14,4 @@ export function soundMime(header: Buffer): string | undefined {
   if (ADTS_SYNC.test(sync)) return "audio/aac";
   if (MPEG_SYNC.test(sync)) return "audio/mpeg";
   return undefined;
-}
-
-const EXTENSIONS: Record<string, string> = {
-  "audio/wav": ".wav",
-  "audio/aiff": ".aiff",
-  "audio/flac": ".flac",
-  "audio/ogg": ".ogg",
-  "audio/mp4": ".m4a",
-  "audio/mpeg": ".mp3",
-  "audio/aac": ".aac",
-  "video/mp4": ".mp4",
-  "video/webm": ".webm",
-};
-
-export function mediaFileName(path: string, mime: string): string {
-  return `${basename(path, extname(path))}${EXTENSIONS[mime] ?? ""}`;
 }

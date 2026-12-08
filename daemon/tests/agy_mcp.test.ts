@@ -7,6 +7,7 @@ import {
   AGY_NO_RESULT, AGY_NO_TURN, AGY_RESULT_CEILING_BYTES, AgyToolDesk, agyAnswerOf, agyMcpCall, agyMcpConfig, agyPromptWith, agyToolGuide, agyToolHandler, agyToolServer, serveAgyTools,
   type AgyServe, type AgyToolAnswer, type AgyToolHandler,
 } from "../src/llm/providers/agy_mcp.ts";
+import { AGY_NO_TURN_FOR_CALL, AgyHookDesk } from "../src/llm/providers/agy_hooks.ts";
 import type { ToolDefinition } from "../src/llm/types.ts";
 import { rejectionOf } from "./support/outcome.ts";
 
@@ -69,11 +70,12 @@ test("the prompt tells the model how to call each tool Shore gives it, in Shore'
   expect(agyPromptWith("You are Ada.", [])).toBe("You are Ada.");
 });
 
-test("when Shore's read is among the tools, the prompt says read_file opens only what a result names, and that read hands over sound and whole videos for read_file", () => {
+test("Shore's note on agy's own tools comes after the system prompt and before the guide to the tools Shore serves, and each of the two is there only when there is something to say", () => {
+  expect(agyPromptWith("You are Ada.", [PRUNE], "About your shell.")).toBe(`You are Ada.\n\nAbout your shell.\n\n# Tools\n\n${HOW}\n\n## mcp__garden__prune\n\nCut a plant back.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}`);
+  expect(agyPromptWith("You are Ada.", [], "About your shell.")).toBe("You are Ada.\n\nAbout your shell.");
+  expect(agyPromptWith("You are Ada.", [], undefined)).toBe("You are Ada.");
   const read: ToolDefinition = { name: "read", description: "Read a file.", input_schema: { type: "object", properties: {} } };
-  const media = "Your own `read_file` opens only the files a tool result tells you to open with it: read any other file with Shore's `read`. Shore's `read` also takes sound files and whole videos: it saves a copy, and its result names the copy for you to open with `read_file`, which lets you hear the sound, or watch the video with its sound.";
-  expect(agyToolGuide([PRUNE, read])).toBe(`# Tools\n\n${HOW}\n\n${media}\n\n## mcp__garden__prune\n\nCut a plant back.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}\n\n## read\n\nRead a file.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}`);
-  expect(agyToolGuide([{ ...read, name: "reader" }])).not.toContain("read_file");
+  expect(agyToolGuide([read])).toBe(`# Tools\n\n${HOW}\n\n## read\n\nRead a file.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}`);
 });
 
 test("a call agy makes through its MCP tool to Shore's server is read as a call of the tool it names, and any other call is left as agy's own", () => {
@@ -341,6 +343,49 @@ test("the endpoint answers only at its own address and only what is posted to it
   expect(await post(handler, "http://127.0.0.1:9/tok", "null")).toEqual([400, ""]);
   expect(await post(handler, "http://127.0.0.1:9/tok", "7")).toEqual([400, ""]);
   expect(await post(handler, "http://127.0.0.1:9/tok?x=1", rpc("ping"))).toEqual([200, { jsonrpc: "2.0", id: 7, result: {} }]);
+});
+
+test("a question from agy's hook, posted under the endpoint's own address, is answered by the turn Shore runs in that conversation, and nowhere else", async () => {
+  const hooks = new AgyHookDesk();
+  const asked: unknown[] = [];
+  hooks.open("s1", (event) => {
+    asked.push(event);
+    return Promise.resolve({ decision: "allow", overwrite: { CommandLine: "wrapped ls" } });
+  });
+  const handler = agyToolHandler(new AgyToolDesk(), "tok", hooks);
+  const before = JSON.stringify({ conversationId: "s1", hookEventName: "PreToolUse", toolCall: { id: "c1", name: "run_command", args: { CommandLine: "ls" } } });
+  expect(await post(handler, "http://127.0.0.1:9/tok/hook", before)).toEqual([200, { decision: "allow", overwrite: { CommandLine: "wrapped ls" } }]);
+  expect(asked).toEqual([{ before: true, id: "c1", name: "run_command", args: { CommandLine: "ls" } }]);
+  expect(await post(handler, "http://127.0.0.1:9/tok/hook", JSON.stringify({ conversationId: "s2", hookEventName: "PreToolUse", toolCall: { id: "c1", name: "run_command" } }))).toEqual([200, { decision: "deny", reason: AGY_NO_TURN_FOR_CALL }]);
+  expect(await post(handler, "http://127.0.0.1:9/other/hook", before)).toEqual([404, ""]);
+  expect(await post(handler, "http://127.0.0.1:9/tok/hook/more", before)).toEqual([404, ""]);
+  expect(await post(handler, "http://127.0.0.1:9/tok/hook", "not json")).toEqual([400, ""]);
+  const read = await handler(new Request("http://127.0.0.1:9/tok/hook"));
+  expect([read.status, read.headers.get("allow")]).toEqual([405, "POST"]);
+  expect(await post(handler, "http://127.0.0.1:9/tok", before)).toEqual([202, ""]);
+  expect(asked).toHaveLength(1);
+  const alone = agyToolHandler(new AgyToolDesk(), "tok");
+  expect(await post(alone, "http://127.0.0.1:9/tok/hook", before)).toEqual([200, { decision: "deny", reason: AGY_NO_TURN_FOR_CALL }]);
+});
+
+test("the endpoint is given the hook desk of the connection it serves, and holds a request for as long as its answer takes", async () => {
+  const hooks = new AgyHookDesk();
+  hooks.open("s1", () => Promise.resolve({ decision: "deny", reason: "dry run" }));
+  const real = Bun.serve.bind(Bun);
+  const given: Parameters<typeof Bun.serve>[0][] = [];
+  const serve = spyOn(Bun, "serve").mockImplementation(((options: Parameters<typeof Bun.serve>[0]) => {
+    given.push(options);
+    return real(options);
+  }) as typeof Bun.serve);
+  try {
+    const served = agyToolServer(new AgyToolDesk(), serveAgyTools, hooks);
+    const answered = await fetch(`${served.url}/hook`, { method: "POST", body: JSON.stringify({ conversationId: "s1", hookEventName: "PreToolUse", toolCall: { id: "c1", name: "read_file" } }) });
+    expect([answered.status, await answered.json()]).toEqual([200, { decision: "deny", reason: "dry run" }]);
+    served.close();
+    expect(given.map((options) => [(options as { hostname?: string }).hostname, (options as { port?: number }).port, (options as { idleTimeout?: number }).idleTimeout])).toEqual([["127.0.0.1", 0, 0]]);
+  } finally {
+    serve.mockRestore();
+  }
 });
 
 test("the endpoint listens on this machine alone, at a port of its own and under an address nobody can guess, agy's configuration names it, and closing it stops the listening", async () => {

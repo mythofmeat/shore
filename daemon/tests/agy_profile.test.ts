@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { hostZone } from "../src/ledger/zoned.ts";
-import { AGY_MIN_VERSION, AGY_RUN_WITHIN_MS, agentFile, agyBrain, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyDataRoot, agyEnvironment, agyPaths, agyRoot, agyStrayBrains, moveAgyState, runAgy, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
+import { AGY_HOOKS_FILE, AGY_MIN_VERSION, AGY_RUN_WITHIN_MS, agentFile, agyBrain, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyDataRoot, agyEnvironment, agyPaths, agyRoot, agyStrayBrains, moveAgyState, runAgy, versionAtLeast } from "../src/llm/providers/agy_profile.ts";
 import { isUsableCharacterName } from "../src/config/dirs.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -23,6 +23,7 @@ test("agy's sign-in and its book of sessions are kept in Shore's data folder, un
     home: "/var/lib/shore-test/.agy/home",
     profile: "/var/lib/shore-test/.agy/home/.gemini",
     agentFile: "/var/lib/shore-test/.agy/home/.gemini/config/agents/shore.md",
+    hooksFile: "/var/lib/shore-test/.agy/home/.gemini/config/hooks.json",
     mcpConfig: "/var/lib/shore-test/.agy/home/.gemini/config/mcp_config.json",
     cwd: "/var/cache/shore-test/agy/empty",
     log: "/var/cache/shore-test/agy/acp.log",
@@ -109,11 +110,12 @@ test("a move that fails for any other reason fails as it is, with the old folder
   expect(readdirSync(to)).toStrictEqual([]);
 });
 
-test("given one folder, all of agy's files are in it: a home folder holding the profile where agy's own commands look for it, the agent file, the list of MCP servers, an empty working folder, the log and the book of sessions", () => {
+test("given one folder, all of agy's files are in it: a home folder holding the profile where agy's own commands look for it, the agent file, the hooks file beside its folder, the list of MCP servers, an empty working folder, the log and the book of sessions", () => {
   expect(agyPaths("/var/cache/shore-test/agy")).toEqual({
     home: "/var/cache/shore-test/agy/home",
     profile: "/var/cache/shore-test/agy/home/.gemini",
     agentFile: "/var/cache/shore-test/agy/home/.gemini/config/agents/shore.md",
+    hooksFile: "/var/cache/shore-test/agy/home/.gemini/config/hooks.json",
     mcpConfig: "/var/cache/shore-test/agy/home/.gemini/config/mcp_config.json",
     cwd: "/var/cache/shore-test/agy/empty",
     log: "/var/cache/shore-test/agy/acp.log",
@@ -161,7 +163,7 @@ test("agy is given where to find programs, the home folder its sign-in lives und
   expect(agyEnvironment({})).toEqual({ PATH: "", HOME: "", TZ: hostZone() });
 });
 
-test("the agent file replaces agy's own prompt with the system prompt, whole, and only when told to lets agy's MCP servers in and offers agy's read_file, for pictures agy saved, and none of agy's other tools", () => {
+test("the agent file replaces agy's own prompt with the system prompt, whole, offers just the tools of agy's it is given, with Shore's hooks on them, and lets agy's MCP servers in only when told to", () => {
   expect(agentFile("You are Ada.\n\n# Rules\n\n---\n\nBe kind.")).toBe([
     "---",
     "name: shore",
@@ -185,9 +187,13 @@ test("the agent file replaces agy's own prompt with the system prompt, whole, an
     "Be kind.",
     "",
   ].join("\n"));
-  expect(agentFile("x", false)).toBe(agentFile("x"));
-  expect(agentFile("x", true)).toBe(agentFile("x").replace("inheritMcp: false", "inheritMcp: true").replace("tools: []", "tools: [read_file]"));
-  expect(agentFile("x", true)).toContain("\ninheritMcp: true\nexcludeDefaultComponents: true\ntools: [read_file]\n");
+  expect(agentFile("x", [], false)).toBe(agentFile("x"));
+  expect(agentFile("x", [], true)).toBe(agentFile("x").replace("inheritMcp: false", "inheritMcp: true"));
+  expect(agentFile("x", ["read_file"], true)).toBe(agentFile("x").replace("inheritMcp: false", "inheritMcp: true").replace("tools: []", "tools: [read_file]\nhooks: [../hooks.json]"));
+  expect(agentFile("x", ["run_command", "read_file"])).toContain("\ninheritMcp: false\nexcludeDefaultComponents: true\ntools: [run_command, read_file]\nhooks: [../hooks.json]\n---\n");
+  expect(agentFile("x")).not.toContain("hooks");
+  expect(relative(dirname(agyPaths("/r").agentFile), agyPaths("/r").hooksFile)).toBe("../hooks.json");
+  expect(AGY_HOOKS_FILE).toBe("hooks.json");
 });
 
 test("a version is new enough when it is the oldest one supported or any later one, part by part", () => {

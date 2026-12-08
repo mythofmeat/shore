@@ -1,5 +1,8 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+
+import { resolveShoreDirs } from "../../config/dirs.ts";
+import { selfLauncherDir } from "../../tools/self_desk.ts";
 
 import { KeyedMutex } from "../../util/keyed_mutex.ts";
 import { AcpClient, AcpError } from "../acp/client.ts";
@@ -11,7 +14,9 @@ import { hasAmbientCapabilities } from "../../tools/character_user.ts";
 import { AGY_PATH_ENV, agyExecutable, agyVersionReader, downloadedAgyPath, installedAgy, updatedAgy, withoutCapabilities, type AgyLocation } from "./agy_executable.ts";
 import { agyRetryNotice } from "./agy_log.ts";
 import { AGY_LOGIN_FINISH_WITHIN_MS, agyLogin, type AgyLogin } from "./agy_login.ts";
+import { AGY_HOOK_PATH, AgyHookDesk, agyHookCommand, agyHooksFile } from "./agy_hooks.ts";
 import { AgyToolDesk, agyMcpConfig, agyToolServer, serveAgyTools, type AgyServe, type AgyToolServer } from "./agy_mcp.ts";
+import { AGY_TOOLS } from "./agy_tools.ts";
 import { AGY_AGENT, AGY_MIN_VERSION, agentFile, agyBrain, agyCleanCommand, agyCleanUnusedCommand, agyCommand, agyDataRoot, agyEnvironment, agyLoginCommand, agyPaths, agyRoot, agyStrayBrains, agyUsageCommand, moveAgyState, readAgy, runAgy, versionAtLeast, type AgyPaths, type AgyRead, type AgyRun } from "./agy_profile.ts";
 import { AGY_SIGNED_OUT, agyAccountOf, type AgyAccount } from "./agy_usage.ts";
 
@@ -56,11 +61,14 @@ export interface AgyConnectionDeps {
   run?: AgyRun;
   read?: AgyRead;
   serve?: AgyServe;
+  shore?: () => string;
 }
 
 export interface AgySessionSpec {
   systemPrompt: string;
+  tools?: readonly string[];
   mcp?: boolean;
+  cwd?: string;
 }
 
 export interface AgySession {
@@ -91,8 +99,10 @@ export class AgyConnection {
   readonly #serve: AgyServe;
   readonly #locator: AgyLocator;
   readonly #ambient: () => boolean;
+  readonly #shore: () => string;
   #agy: Promise<string> | undefined;
   readonly tools = new AgyToolDesk();
+  readonly hooks = new AgyHookDesk();
   #served: AgyToolServer | undefined;
   readonly #creating = new KeyedMutex();
   readonly #held = new Map<string, AgySession>();
@@ -117,6 +127,7 @@ export class AgyConnection {
     this.#read = deps.read ?? readAgy;
     this.#serve = deps.serve ?? serveAgyTools;
     this.#ambient = deps.ambient ?? hasAmbientCapabilities;
+    this.#shore = deps.shore ?? (() => join(selfLauncherDir(resolveShoreDirs().cache), "shore"));
     const location = (): AgyLocation => {
       const home = this.paths.home;
       mkdirSync(home, { recursive: true });
@@ -143,10 +154,10 @@ export class AgyConnection {
     }
   }
 
-  #spawn(command: string[], paths: AgyPaths): AcpWire {
-    const bare = this.#bare(command);
+  #spawn(command: string[], paths: AgyPaths, runsCommands = false): AcpWire {
+    const started = runsCommands ? command : this.#bare(command);
     try {
-      return this.#start({ command: bare, cwd: paths.cwd, env: this.#env() });
+      return this.#start({ command: started, cwd: paths.cwd, env: this.#env() });
     } catch (error) {
       this.#agy = undefined;
       throw new AgyUnavailable(`agy could not be started from ${String(command[0])} (${describeError(error)}). Set ${AGY_PATH_ENV} to run an agy you installed yourself`, { cause: error });
@@ -266,8 +277,8 @@ export class AgyConnection {
     if (held?.client === client) return held;
     const paths = this.paths;
     return await this.#creating.withKey(AGY_AGENT, async () => {
-      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.mcp));
-      const session = await this.request<SessionResult>(client, "session/load", { sessionId, cwd: paths.cwd, mcpServers: [] });
+      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.tools, spec.mcp));
+      const session = await this.request<SessionResult>(client, "session/load", { sessionId, cwd: spec.cwd ?? paths.cwd, mcpServers: [] });
       const loaded: AgySession = { client, session: { ...session, sessionId } };
       this.#held.set(sessionId, loaded);
       return loaded;
@@ -329,9 +340,9 @@ export class AgyConnection {
     const client = await this.client();
     const paths = this.paths;
     return await this.#creating.withKey(AGY_AGENT, async () => {
-      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.mcp));
+      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.tools, spec.mcp));
       const logged = Bun.file(paths.log).size;
-      const session = await this.request<SessionResult>(client, "session/new", { cwd: paths.cwd, mcpServers: [] }).catch((error: unknown) => {
+      const session = await this.request<SessionResult>(client, "session/new", { cwd: spec.cwd ?? paths.cwd, mcpServers: [] }).catch((error: unknown) => {
         if (error instanceof AcpError && error.code === AUTHENTICATION_REQUIRED) {
           throw new AgyUnavailable(`${AGY_SIGNED_OUT}. Sign in with \`shore provider auth login agy\``, { cause: error });
         }
@@ -372,9 +383,10 @@ export class AgyConnection {
     mkdirSync(dirname(paths.agentFile), { recursive: true });
     mkdirSync(paths.cwd, { recursive: true });
     rmSync(paths.log, { force: true });
-    this.#served ??= agyToolServer(this.tools, this.#serve);
+    this.#served ??= agyToolServer(this.tools, this.#serve, this.hooks);
     writeFileSync(paths.mcpConfig, agyMcpConfig(this.#served.url));
-    const client = this.#started(this.#spawn(agyCommand(await this.#located(), paths), paths));
+    writeFileSync(paths.hooksFile, agyHooksFile(agyHookCommand(this.#shore(), `${this.#served.url}/${AGY_HOOK_PATH}`), [...AGY_TOOLS.values()]));
+    const client = this.#started(this.#spawn(agyCommand(await this.#located(), paths), paths, true));
     const hello = await this.request<InitializeResult>(client, "initialize", INITIALIZE);
     const version = hello.agentInfo?.version ?? "0";
     if (!versionAtLeast(version, AGY_MIN_VERSION)) {

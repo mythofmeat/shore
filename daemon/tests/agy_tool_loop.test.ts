@@ -8,6 +8,8 @@ import { sessionKey } from "../src/llm/providers/agent_sessions.ts";
 import { AgyProvider, type AgyContextSize } from "../src/llm/providers/agy.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { AGY_NO_TURN, agyPromptWith, agyToolGuide } from "../src/llm/providers/agy_mcp.ts";
+import { AGY_NO_TURN_FOR_CALL } from "../src/llm/providers/agy_hooks.ts";
+import { AGY_CALL_ABANDONED, AGY_CALL_REFUSED, AGY_READS_ONLY_ITS_OWN, agyToolNote } from "../src/llm/providers/agy_tools.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { agyOpening } from "../src/llm/providers/agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
@@ -16,8 +18,8 @@ import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
 import type { GenerateResponse, SidecarRequest, StreamEvent, ToolDefinition, ToolLoopOptions, WireMessage } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript, type FakeAcpStep, type FakeAcpTool } from "../src/testing/fake_acp_agent.ts";
-import { imageBytesCeiling, mediaFilesCeiling, resultCharsFor, resultMeasure } from "../src/tools/dispatch.ts";
-import type { ToolPhase } from "../src/tools/execute.ts";
+import { imageBytesCeiling, resultCharsFor, resultMeasure } from "../src/tools/dispatch.ts";
+import type { NativeStart, NativeTools, ToolPhase } from "../src/tools/execute.ts";
 import { required } from "../src/util/required.ts";
 import { agyOnPath, fakeToolServer, noAgyRuns, type FakeToolServer } from "./support/agy.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -71,7 +73,9 @@ function world(script: FakeAcpScript | ((net: Net) => FakeAcpScript), answerWith
       ...over,
     }),
   };
-  const fake = fakeAcp(typeof script === "function" ? script(net) : script);
+  const given = typeof script === "function" ? script(net) : script;
+  given.hook ??= (payload) => tools.hook(agyPaths(root).hooksFile, payload);
+  const fake = fakeAcp(given);
   const connection = new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: tools.serve, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
   let clock = 0;
   const provider = new AgyProvider({ connection, cancelGraceMs: 200, now: () => (clock += 10), ...(contextSize === undefined ? {} : { contextSize }) });
@@ -82,7 +86,7 @@ function tool(name: string): ToolDefinition {
   return { name, description: name, input_schema: { type: "object" } };
 }
 
-const TOOLS = [tool("bash"), tool("read")];
+const TOOLS = [tool("mcp__files__list"), tool("mcp__files__open")];
 
 function user(text: string): WireMessage {
   return { role: "user", content: [{ type: "text", text }] };
@@ -135,6 +139,55 @@ function watched(over: Partial<ToolPhase> = {}, says: Record<string, ContentBloc
   return { log, turns, phase };
 }
 
+interface NativeOver {
+  begin?: (use: { id: string; name: string; input: unknown }) => Promise<NativeStart | undefined> | NativeStart | undefined;
+  notes?: Record<string, string>;
+}
+
+function natively(over: NativeOver = {}, phaseOver: Partial<ToolPhase> = {}): Watched {
+  const w = watched(phaseOver);
+  const native: NativeTools = {
+    shell: (options) => {
+      w.log.push(["shell", options]);
+      return Promise.resolve({ env: {}, close: () => { w.log.push(["shell closed"]); } });
+    },
+    begin: async (use) => {
+      w.log.push(["begin", use.id, use.name, use.input]);
+      const special = await over.begin?.(use);
+      if (special !== undefined) return special;
+      return {
+        ...(use.name === "bash" ? { command: `wrapped ${(use.input as { command: string }).command}` } : {}),
+        finish: (outcome) => {
+          w.log.push(["finish", use.id, outcome]);
+          return Promise.resolve(over.notes?.[use.id]);
+        },
+      };
+    },
+  };
+  w.phase.native = native;
+  return w;
+}
+
+const STAMPS = "Created At: 2026-12-08T02:06:19Z\nCompleted At: 2026-12-08T02:06:19Z\n";
+
+function exited(output: string, code = 0): string {
+  return `${STAMPS}Command exited with code ${String(code)}.\n\n${output === "" ? "No output from the command." : `Command output:\n${output}\r\n`}`;
+}
+
+function command(line: string, output: string, over: Partial<FakeAcpTool> = {}): FakeAcpTool {
+  return { name: "run_command", args: { CommandLine: line, WaitMsBeforeAsync: 5000, toolSummary: "Run" }, title: line, ask: true, output: { output: exited(output), exit_code: 0 }, ...over };
+}
+
+function reading(path: string, output: string, over: Partial<FakeAcpTool> = {}): FakeAcpTool {
+  return { name: "read_file", args: { Path: path, toolSummary: "Read" }, kind: "read", ask: true, output: `${STAMPS}${output}`, ...over };
+}
+
+const SHELL: ToolDefinition = { ...tool("bash"), shell: { timeout_ms: 20_000, output_chars: 30_000 } };
+const OWN = [SHELL, tool("read")];
+const OWN_NAMES = ["run_command", "read_file"];
+const OWN_PROMPT = agyPromptWith("You are Ada.", [], agyToolNote(OWN_NAMES, 20_000));
+const OWN_ADA = agyAgentHash({ systemPrompt: OWN_PROMPT, tools: OWN_NAMES, cwd: "/w" });
+
 function closes(fake: FakeAcp): unknown[] {
   return fake.received.filter((message) => message.method === "session/close").map((message) => message.params?.["sessionId"]);
 }
@@ -181,7 +234,7 @@ function uses(all: StreamEvent[]): unknown[] {
   return all.map((event) => event.type === "tool_use" ? [event.id, event.name, event.input] : event.type === "text" ? event.text : event.type);
 }
 
-const ADA = agyAgentHash({ systemPrompt: agyPromptWith("You are Ada.", TOOLS), mcp: true });
+const ADA = agyAgentHash({ systemPrompt: agyPromptWith("You are Ada.", TOOLS), tools: ["read_file"], mcp: true });
 
 function recorded(messages: WireMessage[], agent = ADA): AgyBook {
   return { [KEY]: { sessionId: "fake-session-1", agent, count: messages.length, chain: agyChain(messages.map(agyMessageHash)) } };
@@ -191,56 +244,67 @@ const NOTE = { file_path: "/w/note.txt" };
 const HOLD: FakeAcpStep = { hold: true };
 
 test("Shore runs each call under ceilings in bytes, on its text and on each picture, that keep what it hands agy within what agy gives the model whole, so agy never saves a result to a file of its own", async () => {
-  const w = world((net) => ({ turns: [{ steps: [{ tool: net.call("bash", { command: "ls" }) }, { text: "Done." }], stopReason: "end_turn" }] }));
+  const w = world((net) => ({ turns: [{ steps: [{ tool: net.call("mcp__files__list", { command: "ls" }) }, { text: "Done." }], stopReason: "end_turn" }] }));
   const limits = { max_result_chars: 50_000, timeout_ms: 0 };
   const inside: unknown[] = [];
   const { phase } = watched({
     runTool: (use) => {
-      inside.push([resultCharsFor(limits, use.name), resultMeasure(), imageBytesCeiling(), mediaFilesCeiling()]);
+      inside.push([resultCharsFor(limits, use.name), resultMeasure(), imageBytesCeiling()]);
       return Promise.resolve(result(use.id, "ok"));
     },
   });
   await events(w.provider, request([user("look")]), phase);
-  expect(inside).toEqual([[9_000, "bytes", 9_000, undefined]]);
+  expect(inside).toEqual([[9_000, "bytes", 9_000]]);
   expect(w.got).toEqual([heard("ok")]);
-  expect([resultCharsFor(limits, "bash"), resultMeasure(), imageBytesCeiling()]).toEqual([50_000, "chars", undefined]);
+  expect([resultCharsFor(limits, "mcp__files__list"), resultMeasure(), imageBytesCeiling()]).toEqual([50_000, "chars", undefined]);
 });
 
-test("in a conversation agy has a folder for, Shore saves sound and video files a call hands over in that folder, up to 20 MiB, for agy's read_file to open", async () => {
-  const id = "00000000-0000-4000-8000-000000000001";
-  let root = "";
-  const w = world((net) => {
-    root = net.root;
-    return { uuids: true, turns: [{ steps: [{ tool: net.call("read", { file_path: "song.mp3" }) }, { text: "Heard." }], stopReason: "end_turn" }] };
-  });
-  const inside: unknown[] = [];
-  const { phase } = watched({
-    runTool: (use) => {
-      inside.push(mediaFilesCeiling());
-      return Promise.resolve(result(use.id, "ok"));
-    },
-  });
-  await events(w.provider, request([user("listen")]), phase);
-  expect(inside).toEqual([{ folder: join(agyPaths(root).profile, "antigravity-cli", "brain", id, "shore"), maxBytes: 20 * 1024 * 1024 }]);
-  expect(mediaFilesCeiling()).toBeUndefined();
-});
-
-test("agy's read_file is let into the conversation's own folder, where agy saves the pictures it would not show the model whole, and refused anywhere else, without being a round of Shore's", async () => {
+test("for a character whose file reader is not agy's own, agy's read_file is let into the conversation's own folder, where agy saves the pictures it would not show the model whole, and refused anywhere else with the reason, without being a round of Shore's", async () => {
   const brain = (root: string, id: string) => join(agyPaths(root).profile, "antigravity-cli", "brain", id, ".system_generated", "steps", "2", "media_1.jpg");
   const read = (path: string): FakeAcpStep => ({ tool: { name: "read_file", args: { Path: path }, kind: "read", ask: true, output: "Showing binary file of type image/jpeg" } });
-  const w = world((net) => ({ uuids: true, turns: [{ steps: [read(brain(net.root, "00000000-0000-4000-8000-000000000001")), read(brain(net.root, "00000000-0000-4000-8000-000000000002")), { text: "seen" }], stopReason: "end_turn" }] }));
-  const { log, phase } = watched();
-  await events(w.provider, request([user("look")]), phase);
-  expect(answers(w.fake)).toEqual([ALLOW, DENY]);
-  expect(log.filter((entry) => (entry as unknown[])[0] === "run")).toEqual([]);
+  const script = (net: Net): FakeAcpScript => ({
+    uuids: true,
+    turns: [{ steps: [read(brain(net.root, "00000000-0000-4000-8000-000000000001")), read(brain(net.root, "00000000-0000-4000-8000-000000000002")), { text: "seen" }], stopReason: "end_turn" }],
+  });
+  const hooked = world(script);
+  const first = watched();
+  expect(uses(await events(hooked.provider, request([user("look")]), first.phase))).toEqual(["start", "seen", "done"]);
+  expect(answers(hooked.fake)).toEqual([ALLOW]);
+  expect(hooked.fake.failed).toEqual([`tool call denied by pre-tool hook: ${AGY_READS_ONLY_ITS_OWN}`]);
+  expect(hooked.fake.ran.map((run) => run.name)).toEqual(["read_file"]);
+  expect(first.log.filter((entry) => ["run", "record"].includes(String((entry as unknown[])[0])))).toEqual([]);
+
+  const unhooked = world((net) => ({ ...script(net), hooked: [] }));
+  const second = watched();
+  expect(uses(await events(unhooked.provider, request([user("look")]), second.phase))).toEqual(["start", "done"]);
+  expect(answers(unhooked.fake)).toEqual([ALLOW, DENY]);
+  expect(second.log.filter((entry) => ["run", "record"].includes(String((entry as unknown[])[0])))).toEqual([]);
 });
 
-test("a character's shell and file reader on agy are Shore's own: agy asks for each through its MCP tool, Shore runs the call before it lets agy go on, agy collects what came of it, and every call and result is recorded", async () => {
+test("a character with agy's own tools still reads the conversation's own folder freely, and any other tool of agy's is refused, plainly", async () => {
+  const brain = (root: string) => join(agyPaths(root).profile, "antigravity-cli", "brain", "00000000-0000-4000-8000-000000000001", ".system_generated", "steps", "2", "media_1.jpg");
+  const w = world((net) => ({
+    uuids: true,
+    turns: [{
+      steps: [
+        { tool: { name: "read_file", args: { Path: brain(net.root) }, kind: "read", ask: true, output: "Showing binary file of type image/jpeg" } },
+        { tool: { name: "search_web", args: { query: "herons" }, ask: true, output: "" } },
+        { text: "never said" },
+      ],
+    }],
+  }));
+  const { log, phase } = natively();
+  expect(uses(await events(w.provider, request([user("look")], { tools: OWN }), phase))).toEqual(["start", "done"]);
+  expect(answers(w.fake)).toEqual([ALLOW, DENY]);
+  expect(log.filter((entry) => ["begin", "run", "record"].includes(String((entry as unknown[])[0])))).toEqual([]);
+});
+
+test("a tool Shore serves reaches agy through its MCP tool: agy asks for it there, Shore runs the call before it lets agy go on, agy collects what came of it, and every call and result is recorded", async () => {
   const w = world((net) => ({
     turns: [{
       steps: [
-        { thought: "Look first." }, { text: "Let me look. " }, { text: "" }, { tool: net.call("bash", { command: "ls" }) },
-        { update: { sessionUpdate: "usage_update", used: 1500, size: 1_048_576 } }, { tool: net.call("read", NOTE) },
+        { thought: "Look first." }, { text: "Let me look. " }, { text: "" }, { tool: net.call("mcp__files__list", { command: "ls" }) },
+        { update: { sessionUpdate: "usage_update", used: 1500, size: 1_048_576 } }, { tool: net.call("mcp__files__open", NOTE) },
         { update: { sessionUpdate: "usage_update", used: 900, size: 1_048_576 } }, { text: "It says heron." },
       ],
       stopReason: "max_tokens",
@@ -256,14 +320,14 @@ test("a character's shell and file reader on agy are Shore's own: agy asks for e
   };
   const req = request([user("what is in the note?")]);
   const all = await events(w.provider, req, phase);
-  const round1: ContentBlock[] = [{ type: "thinking", thinking: "Look first." }, { type: "text", text: "Let me look. " }, { type: "tool_use", id: "call_1", name: "bash", input: { command: "ls" } }];
-  const round2: ContentBlock[] = [{ type: "tool_use", id: "call_2", name: "read", input: NOTE }];
+  const round1: ContentBlock[] = [{ type: "thinking", thinking: "Look first." }, { type: "text", text: "Let me look. " }, { type: "tool_use", id: "call_1", name: "mcp__files__list", input: { command: "ls" } }];
+  const round2: ContentBlock[] = [{ type: "tool_use", id: "call_2", name: "mcp__files__open", input: NOTE }];
   expect(all).toEqual([
     { type: "start", model: "gemini-4-hydrogen" },
     { type: "thinking", text: "Look first." },
     { type: "text", text: "Let me look. " },
-    { type: "tool_use", id: "call_1", name: "bash", input: { command: "ls" } },
-    { type: "tool_use", id: "call_2", name: "read", input: NOTE },
+    { type: "tool_use", id: "call_1", name: "mcp__files__list", input: { command: "ls" } },
+    { type: "tool_use", id: "call_2", name: "mcp__files__open", input: NOTE },
     { type: "text", text: "It says heron." },
     {
       type: "done", content: "It says heron.", finish_reason: "max_tokens", content_blocks: [{ type: "text", text: "It says heron." }], usage: USAGE,
@@ -275,13 +339,13 @@ test("a character's shell and file reader on agy are Shore's own: agy asks for e
     ["before", 1],
     ["turn", "tool_use", "Let me look. ", round1],
     ["record", "assistant", round1],
-    ["run", "call_1", "bash", { command: "ls" }],
+    ["run", "call_1", "mcp__files__list", { command: "ls" }],
     ["record", "user", [result("call_1", "note.txt")]],
     ["after", "tool_use", "Let me look. "],
     ["before", 3],
     ["turn", "tool_use", "", round2],
     ["record", "assistant", round2],
-    ["run", "call_2", "read", NOTE],
+    ["run", "call_2", "mcp__files__open", NOTE],
     ["record", "user", [result("call_2", "1: heron 17")]],
     ["after", "tool_use", ""],
     ["before", 5],
@@ -294,7 +358,7 @@ test("a character's shell and file reader on agy are Shore's own: agy asks for e
   expect(seen).toEqual([[0, 0], [1, 1]]);
   expect(answers(w.fake)).toEqual([ALLOW, ALLOW]);
   expect(w.got).toEqual([heard("note.txt"), heard("1: heron 17")]);
-  expect(w.fake.sessions.map((session) => [session.cwd, session.agent])).toEqual([[agyPaths(w.root).cwd, agentFile(agyPromptWith("You are Ada.", TOOLS), true)]]);
+  expect(w.fake.sessions.map((session) => [session.cwd, session.agent])).toEqual([[agyPaths(w.root).cwd, agentFile(agyPromptWith("You are Ada.", TOOLS), ["read_file"], true)]]);
   expect(prompts(w.fake)).toEqual([said("what is in the note?")]);
   expect(cancels(w.fake)).toBe(0);
   expect(req.messages).toEqual([
@@ -343,7 +407,7 @@ test("a turn with no tools at all still runs with its hooks, and a call agy make
 test("at the round cap agy's next call is not run: Shore cancels the turn, tells the model its tool budget is spent, and takes its answer", async () => {
   const w = world((net) => ({
     turns: [
-      { steps: [{ tool: net.call("bash", { command: "ls" }) }, { tool: net.call("read", NOTE) }, { text: "Two done. " }, { tool: net.call("bash", { command: "rm -rf /" }) }, { text: "never said" }] },
+      { steps: [{ tool: net.call("mcp__files__list", { command: "ls" }) }, { tool: net.call("mcp__files__open", NOTE) }, { text: "Two done. " }, { tool: net.call("mcp__files__list", { command: "rm -rf /" }) }, { text: "never said" }] },
       { steps: [{ text: "Here is what I have." }] },
     ],
   }));
@@ -357,19 +421,19 @@ test("at the round cap agy's next call is not run: Shore cancels the turn, tells
     content_blocks: [{ type: "text", text: "Two done. Here is what I have." }],
     usage: { input_tokens: 2710, output_tokens: 108, cache_read_tokens: 0, cache_creation_tokens: 0 },
   });
-  expect(runs(log)).toEqual([["run", "call_1", "bash", { command: "ls" }], ["run", "call_2", "read", NOTE]]);
+  expect(runs(log)).toEqual([["run", "call_1", "mcp__files__list", { command: "ls" }], ["run", "call_2", "mcp__files__open", NOTE]]);
   expect(log.slice(-2)).toEqual([["turn", "end_turn", "Two done. Here is what I have.", [{ type: "text", text: "Two done. Here is what I have." }]], ["after", "end_turn", "Two done. Here is what I have."]]);
   expect(prompts(w.fake)).toEqual([said("go"), said(TOOL_BUDGET_SPENT)]);
   expect(answers(w.fake)).toEqual([ALLOW, ALLOW, { outcome: "cancelled" }]);
-  expect(w.got).toEqual([heard("ran bash"), heard("ran read")]);
+  expect(w.got).toEqual([heard("ran mcp__files__list"), heard("ran mcp__files__open")]);
   expect([cancels(w.fake), w.fake.kills]).toEqual([1, 0]);
 });
 
 test("a model that asks for a tool again after being told its budget is spent is cancelled once more and the turn ends with what it said", async () => {
   const w = world((net) => ({
     turns: [
-      { steps: [{ tool: net.call("read", NOTE) }, { tool: net.call("read", NOTE) }, HOLD] },
-      { steps: [{ text: "One more look. " }, { tool: net.call("read", NOTE) }, HOLD] },
+      { steps: [{ tool: net.call("mcp__files__open", NOTE) }, { tool: net.call("mcp__files__open", NOTE) }, HOLD] },
+      { steps: [{ text: "One more look. " }, { tool: net.call("mcp__files__open", NOTE) }, HOLD] },
     ],
   }));
   const { log, phase } = watched();
@@ -382,7 +446,7 @@ test("a model that asks for a tool again after being told its budget is spent is
 });
 
 test("a loop told to stop once its rounds are dispatched cancels the turn there and ends on the tool call, and one that never reaches the cap ends as agy ends it", async () => {
-  const stopping = world((net) => ({ turns: [{ steps: [{ tool: net.call("read", NOTE) }, { tool: net.call("read", NOTE) }, HOLD] }] }));
+  const stopping = world((net) => ({ turns: [{ steps: [{ tool: net.call("mcp__files__open", NOTE) }, { tool: net.call("mcp__files__open", NOTE) }, HOLD] }] }));
   const first = watched();
   const req = request([user("go")], { max_tool_rounds: 2 });
   const all = await events(stopping.provider, req, first.phase, undefined, { capBehavior: "stop_after_dispatch" });
@@ -397,14 +461,14 @@ test("a loop told to stop once its rounds are dispatched cancels the turn there 
   expect(stopping.book()).toEqual(recorded(req.messages));
   expect(req.messages).toHaveLength(5);
 
-  const under = world((net) => ({ turns: [{ steps: [{ tool: net.call("read", NOTE) }, { text: "read it" }] }] }));
+  const under = world((net) => ({ turns: [{ steps: [{ tool: net.call("mcp__files__open", NOTE) }, { text: "read it" }] }] }));
   const done = await events(under.provider, request([user("go")], { max_tool_rounds: 2 }), watched().phase, undefined, { capBehavior: "stop_after_dispatch" });
   expect(done.at(-1)).toMatchObject({ type: "done", content: "read it", finish_reason: "end_turn" });
   expect(cancels(under.fake)).toBe(0);
 });
 
 test("a loop that is stopped between rounds, or before it starts, cancels agy's turn and ends without a last turn", async () => {
-  const w = world((net) => ({ turns: [{ steps: [{ text: "Reading. " }, { tool: net.call("read", NOTE) }, HOLD] }] }));
+  const w = world((net) => ({ turns: [{ steps: [{ text: "Reading. " }, { tool: net.call("mcp__files__open", NOTE) }, HOLD] }] }));
   let calls = 0;
   const { log, phase } = watched({
     beforeTurn: () => {
@@ -417,7 +481,7 @@ test("a loop that is stopped between rounds, or before it starts, cancels agy's 
   expect(log.map((entry) => (entry as unknown[])[0])).toEqual(["turn", "record", "run", "record", "after"]);
   expect([cancels(w.fake), prompts(w.fake).length]).toEqual([1, 1]);
 
-  const dispatched = world((net) => ({ turns: [{ steps: [{ tool: net.call("read", NOTE) }, HOLD] }] }));
+  const dispatched = world((net) => ({ turns: [{ steps: [{ tool: net.call("mcp__files__open", NOTE) }, HOLD] }] }));
   calls = 0;
   const stopped = await events(dispatched.provider, request([user("go")]), phase, undefined, { capBehavior: "stop_after_dispatch" });
   expect(stopped.at(-1)).toMatchObject({ type: "done", content: "", finish_reason: "tool_use" });
@@ -438,7 +502,7 @@ test("a loop that is stopped between rounds, or before it starts, cancels agy's 
 test("a note the loop adds between rounds reaches the model after the result does: Shore waits for agy to collect the result, then cancels agy's turn and sends the note as the next prompt", async () => {
   const order: string[] = [];
   const w = world((net) => {
-    const read = net.call("read", NOTE);
+    const read = net.call("mcp__files__open", NOTE);
     const fetched = required(read.fetched);
     read.fetched = async (sessionId) => {
       await Bun.sleep(20);
@@ -464,7 +528,7 @@ test("a note the loop adds between rounds reaches the model after the result doe
     usage: { input_tokens: 2710, output_tokens: 108, cache_read_tokens: 0, cache_creation_tokens: 0 },
   });
   expect(order).toEqual(["before turn 1", "agy has the result", "before turn 2"]);
-  expect(w.got).toEqual([heard("ran read")]);
+  expect(w.got).toEqual([heard("ran mcp__files__open")]);
   expect(prompts(w.fake)).toEqual([said("go"), said("Time is nearly up.\nFinish now.")]);
   expect(cancels(w.fake)).toBe(1);
 });
@@ -483,7 +547,7 @@ test("a hook that fails before the turn starts fails the turn and leaves the thr
 });
 
 test("stopping a turn while Shore runs a call answers agy's question as cancelled, keeps what the run came to in the record, and fails the turn as aborted", async () => {
-  const w = world((net) => ({ turns: [{ steps: [{ tool: net.call("bash", { command: "ls" }) }, HOLD] }] }));
+  const w = world((net) => ({ turns: [{ steps: [{ tool: net.call("mcp__files__list", { command: "ls" }) }, HOLD] }] }));
   const stop = new AbortController();
   const { log, phase } = watched();
   const run = phase.runTool;
@@ -494,7 +558,7 @@ test("stopping a turn while Shore runs a call answers agy's question as cancelle
   };
   const all = await events(w.provider, request([user("go")]), phase, stop.signal);
   expect(all.at(-1)).toMatchObject({ type: "error", aborted: true });
-  expect(results(log)).toEqual([[result("call_1", "ran bash")]]);
+  expect(results(log)).toEqual([[result("call_1", "ran mcp__files__list")]]);
   expect(answers(w.fake)).toEqual([{ outcome: "cancelled" }]);
   expect(w.got).toEqual([]);
   expect([cancels(w.fake), w.fake.kills]).toEqual([1, 0]);
@@ -517,7 +581,7 @@ test("an agy that ignores the cancel is stopped and the turn still fails as abor
 test("when agy dies while Shore runs a call, what the run came to is still recorded, with a warning that the model never saw it, and the turn fails", async () => {
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
-    const w = world((net) => ({ turns: [{ steps: [{ tool: net.call("bash", { command: "ls" }) }, HOLD] }] }));
+    const w = world((net) => ({ turns: [{ steps: [{ tool: net.call("mcp__files__list", { command: "ls" }) }, HOLD] }] }));
     const { log, phase } = watched();
     const run = phase.runTool;
     phase.runTool = async (use) => {
@@ -527,9 +591,9 @@ test("when agy dies while Shore runs a call, what the run came to is still recor
     const all = await events(w.provider, request([user("go")]), phase);
     expect(all.at(-1)).toMatchObject({ type: "error", message: "the agent process ended with exit code 143" });
     expect(Object.keys(required(all.at(-1)))).not.toContain("aborted");
-    expect(results(log)).toEqual([[result("call_1", "ran bash")]]);
+    expect(results(log)).toEqual([[result("call_1", "ran mcp__files__list")]]);
     expect(w.got).toEqual([]);
-    expect(warned.mock.calls).toEqual([["agy: agy did not collect what bash returned, so the model did not see it"]]);
+    expect(warned.mock.calls).toEqual([["agy: agy did not collect what mcp__files__list returned, so the model did not see it"]]);
     expect(w.book()).toEqual({});
   } finally {
     warned.mockRestore();
@@ -550,7 +614,7 @@ test("a reply that is agy's own warning with no usage fails the turn, and a warn
 });
 
 test("a turn that goes on in a thread's session and fails after agy got it ends that session", async () => {
-  const w = world((net) => ({ turns: [{ steps: [{ text: "hi" }] }, { steps: [{ tool: net.call("read", NOTE) }], error: { code: -32603, message: "internal error" } }] }));
+  const w = world((net) => ({ turns: [{ steps: [{ text: "hi" }] }, { steps: [{ tool: net.call("mcp__files__open", NOTE) }], error: { code: -32603, message: "internal error" } }] }));
   const first = request([user("hello")]);
   await events(w.provider, first, watched().phase);
   expect(Object.keys(w.book())).toEqual([KEY]);
@@ -571,7 +635,7 @@ test("a turn with tools chooses its model and thinking level in agy before it is
     ["thought_level", "low"],
     said("and now?"),
   ]);
-  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(`${agyPromptWith("You are Ada.", TOOLS)}\n\n${agyOpening(messages).history}`, true)]);
+  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(`${agyPromptWith("You are Ada.", TOOLS)}\n\n${agyOpening(messages).history}`, ["read_file"], true)]);
 });
 
 test("a turn with tools that fails before agy got anything leaves the thread's session as it was", async () => {
@@ -622,13 +686,13 @@ const PRUNE: ToolDefinition = { name: "mcp__garden__prune", description: "Cut a 
 const SEND: ToolDefinition = {
   name: "send_message", description: "Send a message to the user.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
 };
-const GARDEN = [SEND, WATER, tool("bash"), tool("read"), PRUNE];
+const GARDEN = [SEND, WATER, tool("mcp__files__list"), tool("mcp__files__open"), PRUNE];
 const FERN = { plant: "fern" };
 
-test("every tool a character has reaches agy through Shore, its own and those of MCP servers alike: Shore runs each in agy's order, hands on text, pictures and failures as they are, and the next turn in the thread does the same", async () => {
+test("every tool Shore serves a character reaches agy through Shore, whichever MCP server it is from: Shore runs each in agy's order, hands on text, pictures and failures as they are, and the next turn in the thread does the same", async () => {
   const w = world((net) => ({
     turns: [
-      { steps: [{ text: "Watering. " }, { tool: net.call(WATER.name, FERN) }, { tool: net.call("bash", { command: "ls" }) }, { tool: net.call(PRUNE.name) }, { tool: net.call("read", NOTE) }, { text: "Done." }] },
+      { steps: [{ text: "Watering. " }, { tool: net.call(WATER.name, FERN) }, { tool: net.call("mcp__files__list", { command: "ls" }) }, { tool: net.call(PRUNE.name) }, { tool: net.call("mcp__files__open", NOTE) }, { text: "Done." }] },
       { steps: [{ tool: net.call(SEND.name, { text: "The garden is tended." }) }, { text: "Again." }] },
     ],
   }));
@@ -638,20 +702,20 @@ test("every tool a character has reaches agy through Shore, its own and those of
   const req = request([user("tend the garden")], { tools: GARDEN });
   const all = await events(w.provider, req, phase);
 
-  expect(w.fake.sessions.map((session) => [session.cwd, session.agent])).toEqual([[agyPaths(w.root).cwd, agentFile(agyPromptWith("You are Ada.", GARDEN), true)]]);
+  expect(w.fake.sessions.map((session) => [session.cwd, session.agent])).toEqual([[agyPaths(w.root).cwd, agentFile(agyPromptWith("You are Ada.", GARDEN), ["read_file"], true)]]);
   expect(uses(all)).toEqual([
-    "start", "Watering. ", ["call_1", WATER.name, FERN], ["call_2", "bash", { command: "ls" }], ["call_3", PRUNE.name, {}], ["call_4", "read", NOTE], "Done.", "done",
+    "start", "Watering. ", ["call_1", WATER.name, FERN], ["call_2", "mcp__files__list", { command: "ls" }], ["call_3", PRUNE.name, {}], ["call_4", "mcp__files__open", NOTE], "Done.", "done",
   ]);
   expect(runs(log)).toEqual([
-    ["run", "call_1", WATER.name, FERN], ["run", "call_2", "bash", { command: "ls" }], ["run", "call_3", PRUNE.name, {}], ["run", "call_4", "read", NOTE],
+    ["run", "call_1", WATER.name, FERN], ["run", "call_2", "mcp__files__list", { command: "ls" }], ["run", "call_3", PRUNE.name, {}], ["run", "call_4", "mcp__files__open", NOTE],
   ]);
   expect(w.got).toEqual([
     heard("watered the fern"),
-    heard("ran bash"),
+    heard("ran mcp__files__list"),
     { content: [{ type: "text", text: "no shears" }, { type: "text", text: "find some" }], isError: true },
     { content: [{ type: "text", text: "A page of the note." }, { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }], isError: false },
   ]);
-  expect(results(log)).toEqual([[result("call_1", "watered the fern")], [result("call_2", "ran bash")], [shears], [picture]]);
+  expect(results(log)).toEqual([[result("call_1", "watered the fern")], [result("call_2", "ran mcp__files__list")], [shears], [picture]]);
   expect(answers(w.fake)).toEqual([ALLOW, ALLOW, ALLOW, ALLOW]);
   expect(all.at(-1)).toMatchObject({ type: "done", content: "Done.", finish_reason: "end_turn" });
   const late = { name: WATER.name, arguments: {}, _meta: { "antigravity.google/conversation_id": "fake-session-1" } };
@@ -686,7 +750,7 @@ test("a call for a tool the conversation does not have is still run through Shor
   expect(w.got).toEqual([heard("mcp__garden__burn is not a tool you have", true), heard(agyToolGuide([WATER, PRUNE]))]);
   expect(answers(w.fake)).toEqual([ALLOW, ALLOW, DENY]);
   expect([prompts(w.fake), cancels(w.fake)]).toEqual([[said("go")], 0]);
-  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [WATER, PRUNE]), true)]);
+  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [WATER, PRUNE]), ["read_file"], true)]);
   expect(all.at(-1)).toMatchObject({ type: "done", content: "ok", finish_reason: "end_turn" });
 });
 
@@ -772,7 +836,7 @@ test("a call agy makes without asking is answered once Shore has run it: agy's r
   expect(runs(log)).toEqual([["run", "call_1", WATER.name, FERN]]);
   expect(w.got).toEqual([heard("watered the fern")]);
   expect(answers(w.fake)).toEqual([]);
-  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [WATER]), true)]);
+  expect(w.fake.sessions.map((session) => session.agent)).toEqual([agentFile(agyPromptWith("You are Ada.", [WATER]), ["read_file"], true)]);
 }, 3000);
 
 const RETRY_NOTICE = "agy's model call failed (no capacity); agy is trying again in 4s";
@@ -781,7 +845,7 @@ test("a turn with tools says when agy waits to try a model call again, in each s
   const sizes: unknown[][] = [];
   const w = world((net) => ({
     turns: [
-      { steps: [{ tool: net.call("bash", { command: "ls" }) }, { text: "One done. " }, { tool: net.call("bash", { command: "rm -rf /" }) }] },
+      { steps: [{ tool: net.call("mcp__files__list", { command: "ls" }) }, { text: "One done. " }, { tool: net.call("mcp__files__list", { command: "rm -rf /" }) }] },
       { steps: [{ update: { sessionUpdate: "usage_update", used: 2400, size: 2_000_000 } }, { text: "Here is what I have." }] },
     ],
   }), undefined, (...reported) => {
@@ -798,7 +862,7 @@ test("a turn with tools says when agy waits to try a model call again, in each s
     "start", RETRY_NOTICE, "call_1", "One done. ", RETRY_NOTICE, "Here is what I have.", "done",
   ]);
   expect(all.at(-1)).toMatchObject({ type: "done", content: "One done. Here is what I have.", context_usage: { input_tokens: 2400 }, timing: { time_to_first_token_ms: 10 } });
-  expect(runs(log)).toEqual([["run", "call_1", "bash", { command: "ls" }]]);
+  expect(runs(log)).toEqual([["run", "call_1", "mcp__files__list", { command: "ls" }]]);
   expect([watching.mock.calls.length, unwatch.mock.calls.length]).toEqual([2, 2]);
   expect(sizes).toStrictEqual([["google", "gemini-4-hydrogen", 2_000_000]]);
 });
@@ -814,3 +878,369 @@ test("a turn with tools that agy fails stops watching agy's log, and hands on th
   expect([watching.mock.calls.length, unwatch.mock.calls.length]).toEqual([1, 1]);
   expect(sizes).toStrictEqual([["agy", "gemini-4-hydrogen", 1_048_576]]);
 });
+
+function toolUse(id: string, name: string, input: unknown): ContentBlock {
+  return { type: "tool_use", id, name, input };
+}
+
+test("a character's shell and file reader on agy are agy's own run_command and read_file: Shore's hook is asked before each call and hands agy the command line to run, takes what the call came to when agy has it, and every call and result is recorded as bash and read", async () => {
+  const w = world({
+    turns: [{
+      steps: [
+        { thought: "Look first." }, { text: "Let me look. " }, { tool: command("ls", "note.txt") },
+        { tool: reading("/w/note.txt", "1: heron 17") }, { text: "It says heron." },
+      ],
+      stopReason: "end_turn",
+    }],
+  });
+  const { log, phase } = natively();
+  const req = request([user("what is in the note?")], { tools: OWN });
+  const all = await events(w.provider, req, phase);
+  const round1: ContentBlock[] = [{ type: "thinking", thinking: "Look first." }, { type: "text", text: "Let me look. " }, toolUse("call_1", "bash", { command: "ls" })];
+  const round2: ContentBlock[] = [toolUse("call_2", "read", NOTE)];
+  const last: ContentBlock[] = [{ type: "text", text: "It says heron." }];
+  expect(uses(all)).toEqual(["start", "thinking", "Let me look. ", ["call_1", "bash", { command: "ls" }], ["call_2", "read", NOTE], "It says heron.", "done"]);
+  expect(all.at(-1)).toMatchObject({ type: "done", content: "It says heron.", finish_reason: "end_turn", content_blocks: last });
+  expect(log).toEqual([
+    ["before", 1],
+    ["shell", { carried: true, limitMs: 20_000 }],
+    ["turn", "tool_use", "Let me look. ", round1], ["record", "assistant", round1],
+    ["begin", "call_1", "bash", { command: "ls" }],
+    ["finish", "call_1", { output: "note.txt", isError: false }],
+    ["record", "user", [{ type: "tool_result", tool_use_id: "call_1", content: "note.txt" }]], ["after", "tool_use", "Let me look. "],
+    ["before", 3],
+    ["turn", "tool_use", "", round2], ["record", "assistant", round2],
+    ["begin", "call_2", "read", NOTE],
+    ["finish", "call_2", { output: "1: heron 17", isError: false }],
+    ["record", "user", [{ type: "tool_result", tool_use_id: "call_2", content: "1: heron 17" }]], ["after", "tool_use", ""],
+    ["before", 5],
+    ["turn", "end_turn", "It says heron.", last], ["after", "end_turn", "It says heron."],
+    ["shell closed"],
+  ]);
+  expect(w.fake.ran).toEqual([
+    { name: "run_command", args: { CommandLine: "wrapped ls", WaitMsBeforeAsync: 5000, toolSummary: "Run" } },
+    { name: "read_file", args: { Path: "/w/note.txt", toolSummary: "Read" } },
+  ]);
+  expect(answers(w.fake)).toEqual([ALLOW, ALLOW]);
+  expect(w.fake.sessions.map((session) => [session.cwd, session.agent])).toEqual([["/w", agentFile(OWN_PROMPT, OWN_NAMES, false)]]);
+  expect(req.messages).toEqual([
+    user("what is in the note?"),
+    { role: "assistant", content: round1 }, { role: "user", content: [{ type: "tool_result", tool_use_id: "call_1", content: "note.txt" }] },
+    { role: "assistant", content: round2 }, { role: "user", content: [{ type: "tool_result", tool_use_id: "call_2", content: "1: heron 17" }] },
+  ]);
+  expect(w.book()).toEqual(recorded([...req.messages, assistant("It says heron.")], OWN_ADA));
+  expect(w.got).toEqual([]);
+  const late = { hookEventName: "PreToolUse", conversationId: w.fake.sessions[0]?.sessionId, toolCall: { id: "late", name: "run_command", args: { CommandLine: "ls" } } };
+  expect(await w.tools.hook(agyPaths(w.root).hooksFile, late)).toEqual({ decision: "deny", reason: AGY_NO_TURN_FOR_CALL });
+});
+
+test("a note Shore adds when a command ends, such as that prompt files will be reloaded, reaches the model after what the command printed, and the record holds both", async () => {
+  const seen: unknown[] = [];
+  const w = world({
+    turns: [{
+      steps: [{ tool: command("echo more >> soul.md", "") }, { tool: command("ls", "note.txt") }, { tool: reading("/w/note.txt", "1: heron 17") }, { text: "Done." }],
+    }],
+  });
+  const { phase } = natively({ notes: { call_1: "Prompt reload queued: soul.md.", call_2: "Prompt reload queued: NOTES.md." } });
+  const record = phase.recordTurn;
+  phase.recordTurn = (role, blocks) => {
+    if (role === "user") seen.push(blocks);
+    return record(role, blocks);
+  };
+  const updates: unknown[] = [];
+  const hook = w.tools.hook;
+  w.tools.hook = async (file, payload) => {
+    const answered = await hook(file, payload);
+    updates.push(answered);
+    return answered;
+  };
+  await events(w.provider, request([user("go")], { tools: OWN }), phase);
+  expect(seen).toEqual([
+    [{ type: "tool_result", tool_use_id: "call_1", content: "Prompt reload queued: soul.md." }],
+    [{ type: "tool_result", tool_use_id: "call_2", content: "note.txt\nPrompt reload queued: NOTES.md." }],
+    [{ type: "tool_result", tool_use_id: "call_3", content: "1: heron 17" }],
+  ]);
+  expect(updates).toEqual([
+    { decision: "allow", overwrite: { CommandLine: "wrapped echo more >> soul.md" } },
+    { overwriteResult: `${exited("")}\n\nPrompt reload queued: soul.md.` },
+    { decision: "allow", overwrite: { CommandLine: "wrapped ls" } },
+    { overwriteResult: `${exited("note.txt").trimEnd()}\n\nPrompt reload queued: NOTES.md.` },
+    { decision: "allow" },
+    {},
+  ]);
+});
+
+test("a call Shore refuses is denied through the hook with Shore's reason, never runs, is recorded as a failed call, and the turn goes on", async () => {
+  const w = world({ turns: [{ steps: [{ tool: command("touch made", "") }, { tool: reading("/etc/shadow", "root:x") }, { tool: command("ls", "note.txt") }, { text: "Done." }] }] });
+  const { log, phase } = natively({ begin: (called) => called.id === "call_3" ? undefined : { refused: `no ${called.name} in a dry run` } });
+  const all = await events(w.provider, request([user("go")], { tools: OWN }), phase);
+  expect(uses(all)).toEqual(["start", ["call_1", "bash", { command: "touch made" }], ["call_2", "read", { file_path: "/etc/shadow" }], ["call_3", "bash", { command: "ls" }], "Done.", "done"]);
+  expect(w.fake.ran).toEqual([{ name: "run_command", args: { CommandLine: "wrapped ls", WaitMsBeforeAsync: 5000, toolSummary: "Run" } }]);
+  expect(answers(w.fake)).toEqual([ALLOW]);
+  expect(results(log)).toEqual([
+    [{ type: "tool_result", tool_use_id: "call_1", content: "no bash in a dry run", is_error: true }],
+    [{ type: "tool_result", tool_use_id: "call_2", content: "no read in a dry run", is_error: true }],
+    [{ type: "tool_result", tool_use_id: "call_3", content: "note.txt" }],
+  ]);
+  expect(log.filter((entry) => (entry as unknown[])[0] === "finish")).toEqual([["finish", "call_3", { output: "note.txt", isError: false }]]);
+  expect(w.fake.failed).toEqual(["tool call denied by pre-tool hook: no bash in a dry run", "tool call denied by pre-tool hook: no read in a dry run"]);
+});
+
+test("a call of agy's own that agy asks to run without having asked Shore's hook is refused, with a warning, and what agy says of it is the call's failed result", async () => {
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    const refusal = 'permission check failed for unsandboxed "ls": user denied permission to run command:\nls\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools, or any other method.';
+    for (const slowToBegin of [false, true]) {
+      warned.mockClear();
+      const w = world({ hooked: [], turns: [{ steps: [{ tool: command("ls", "note.txt") }, { text: "never said" }] }] });
+      const { log, phase } = natively({
+        begin: async () => {
+          if (slowToBegin) await Bun.sleep(20);
+          return undefined;
+        },
+      });
+      const all = await events(w.provider, request([user("go")], { tools: OWN }), phase);
+      expect(all.at(-1)).toMatchObject({ type: "done", content: "" });
+      expect(answers(w.fake)).toEqual([DENY]);
+      expect(w.fake.ran).toEqual([]);
+      expect(warned.mock.calls).toEqual([["agy: agy asked to run run_command without asking Shore's hook first, so Shore refused the call"]]);
+      expect(log.filter((entry) => (entry as unknown[])[0] === "finish")).toEqual([["finish", "call_1", { output: refusal, isError: true }]]);
+      expect(results(log)).toEqual([[{ type: "tool_result", tool_use_id: "call_1", content: refusal, is_error: true }]]);
+    }
+  } finally {
+    warned.mockRestore();
+  }
+});
+
+test("a command agy puts in the background is over when agy says so: a call made meanwhile starts at once, and the record keeps the calls in the order agy made them, each with what it came to in the end", async () => {
+  const w = world({
+    turns: [{
+      steps: [
+        { text: "Starting. " },
+        { background: command("sleep 13; echo slept", "slept"), during: [{ text: "Waiting. " }, { tool: command("echo after", "after") }, { text: "Still waiting. " }] },
+        { text: "Both done." },
+      ],
+    }],
+  });
+  const { log, phase } = natively();
+  const req = request([user("go")], { tools: OWN });
+  const all = await events(w.provider, req, phase);
+  const first: ContentBlock[] = [{ type: "text", text: "Starting. " }, toolUse("call_1", "bash", { command: "sleep 13; echo slept" })];
+  const second: ContentBlock[] = [{ type: "text", text: "Waiting. " }, toolUse("call_2", "bash", { command: "echo after" })];
+  expect(uses(all)).toEqual(["start", "Starting. ", ["call_1", "bash", { command: "sleep 13; echo slept" }], "Waiting. ", ["call_2", "bash", { command: "echo after" }], "Still waiting. ", "Both done.", "done"]);
+  expect(all.at(-1)).toMatchObject({ type: "done", content: "Still waiting. Both done.", finish_reason: "end_turn" });
+  expect(log.filter((entry) => ["begin", "finish", "record", "before"].includes(String((entry as unknown[])[0])))).toEqual([
+    ["before", 1],
+    ["record", "assistant", first],
+    ["begin", "call_1", "bash", { command: "sleep 13; echo slept" }],
+    ["begin", "call_2", "bash", { command: "echo after" }],
+    ["finish", "call_2", { output: "after", isError: false }],
+    ["finish", "call_1", { output: "slept", isError: false }],
+    ["record", "user", [{ type: "tool_result", tool_use_id: "call_1", content: "slept" }]],
+    ["before", 3],
+    ["record", "assistant", second],
+    ["record", "user", [{ type: "tool_result", tool_use_id: "call_2", content: "after" }]],
+    ["before", 5],
+  ]);
+  expect(w.fake.ran.map((run) => run.args["CommandLine"])).toEqual(["wrapped echo after", "wrapped sleep 13; echo slept"]);
+  expect(req.messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+  expect(w.book()).toEqual(recorded([...req.messages, assistant("Still waiting. Both done.")], OWN_ADA));
+});
+
+test("when agy ends a call without asking Shore's hook again, Shore takes what the call came to from agy's own last word on it", async () => {
+  const w = world({
+    turns: [{ steps: [{ tool: reading("missing.txt", "", { fails: "declaring permissions: failed to parse path: missing.txt must be an absolute path: path is not absolute" }) }, { text: "It is not there." }] }],
+  });
+  const { log, phase } = natively();
+  await events(w.provider, request([user("go")], { tools: OWN }), phase);
+  const outcome = { output: "declaring permissions: failed to parse path: missing.txt must be an absolute path: path is not absolute", isError: true };
+  expect(log.filter((entry) => (entry as unknown[])[0] === "finish")).toEqual([["finish", "call_1", outcome]]);
+  expect(results(log)).toEqual([[{ type: "tool_result", tool_use_id: "call_1", content: outcome.output, is_error: true }]]);
+});
+
+test("a call whose record Shore cannot close is still recorded with what it came to, with a warning", async () => {
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    const w = world({ turns: [{ steps: [{ tool: command("ls", "note.txt") }, { text: "Done." }] }] });
+    const { log, phase } = natively({ begin: () => ({ command: "wrapped ls", finish: () => Promise.reject(new Error("disk full")) }) });
+    const all = await events(w.provider, request([user("go")], { tools: OWN }), phase);
+    expect(all.at(-1)).toMatchObject({ type: "done", content: "Done." });
+    expect(results(log)).toEqual([[{ type: "tool_result", tool_use_id: "call_1", content: "note.txt" }]]);
+    expect(warned.mock.calls).toEqual([["agy: Shore could not close its record of a bash call: disk full"]]);
+  } finally {
+    warned.mockRestore();
+  }
+});
+
+test("at the round cap a command agy asks for is denied through the hook and never runs: Shore cancels the turn, tells the model its tool budget is spent, and takes its answer", async () => {
+  const w = world({
+    turns: [
+      { steps: [{ tool: command("ls", "note.txt") }, { text: "One done. " }, { tool: command("rm -rf /", "") }, { text: "never said" }] },
+      { steps: [{ text: "Here is what I have." }] },
+    ],
+  });
+  const { log, phase } = natively();
+  const all = await events(w.provider, request([user("go")], { tools: OWN, max_tool_rounds: 1 }), phase);
+  expect(uses(all)).toEqual(["start", ["call_1", "bash", { command: "ls" }], "One done. ", "Here is what I have.", "done"]);
+  expect(w.fake.ran.map((run) => run.args["CommandLine"])).toEqual(["wrapped ls"]);
+  expect(w.fake.failed).toEqual([`tool call denied by pre-tool hook: ${AGY_CALL_ABANDONED}`]);
+  expect(log.filter((entry) => (entry as unknown[])[0] === "begin")).toEqual([["begin", "call_1", "bash", { command: "ls" }]]);
+  expect(prompts(w.fake)).toEqual([said("go"), said(TOOL_BUDGET_SPENT)]);
+  expect(log.at(-1)).toEqual(["shell closed"]);
+});
+
+test("a command that is still running counts toward the round cap: a call agy asks for beside it at the cap is never run, and the running command is given up with the turn Shore cancels", async () => {
+  const w = world({
+    turns: [
+      { steps: [{ background: command("sleep 600", ""), during: [{ tool: command("echo second", "second") }, HOLD] }] },
+      { steps: [{ text: "Here is what I have." }] },
+    ],
+  });
+  const { log, phase } = natively();
+  const all = await events(w.provider, request([user("go")], { tools: OWN, max_tool_rounds: 1 }), phase);
+  expect(uses(all)).toEqual(["start", ["call_1", "bash", { command: "sleep 600" }], "Here is what I have.", "done"]);
+  expect(log.filter((entry) => (entry as unknown[])[0] === "begin")).toEqual([["begin", "call_1", "bash", { command: "sleep 600" }]]);
+  expect(w.fake.ran.map((run) => run.args["CommandLine"])).not.toContain("wrapped echo second");
+  expect(w.fake.failed).toEqual([`tool call denied by pre-tool hook: ${AGY_CALL_ABANDONED}`]);
+  expect(results(log)).toEqual([[{ type: "tool_result", tool_use_id: "call_1", content: AGY_CALL_ABANDONED, is_error: true }]]);
+  expect(prompts(w.fake)).toEqual([said("go"), said(TOOL_BUDGET_SPENT)]);
+});
+
+test("stopping a turn while agy runs a command ends the command's record with what agy says of it, closes the shell and fails the turn as aborted", async () => {
+  const w = world({ turns: [{ steps: [{ background: command("sleep 600", ""), during: [HOLD] }] }] });
+  const { log, phase } = natively();
+  const stop = new AbortController();
+  const begin = required(phase.native).begin;
+  required(phase.native).begin = async (called) => {
+    const start = await begin(called);
+    setTimeout(() => { stop.abort(); }, 20);
+    return start;
+  };
+  const all = await events(w.provider, request([user("go")], { tools: OWN }), phase, stop.signal);
+  expect(all.at(-1)).toMatchObject({ type: "error", aborted: true });
+  const cancelled = { output: "Command was terminated by signal or canceled.\n\nNo output from the command.", isError: true };
+  expect(log.filter((entry) => (entry as unknown[])[0] === "finish")).toEqual([["finish", "call_1", cancelled]]);
+  expect(results(log)).toEqual([[{ type: "tool_result", tool_use_id: "call_1", content: cancelled.output, is_error: true }]]);
+  expect(log.at(-1)).toEqual(["shell closed"]);
+  expect(w.book()).toEqual({});
+});
+
+test("when agy dies while it runs a command, the command is recorded as one Shore has no result for, its record is closed, and the turn fails", async () => {
+  const w = world({ turns: [{ steps: [{ text: "Running. " }, { background: command("sleep 600", ""), during: [{ tool: command("echo after", "after") }, { exit: 1, stderr: "agy fell over" }] }] }] });
+  const { log, phase } = natively();
+  const all = await events(w.provider, request([user("go")], { tools: OWN }), phase);
+  expect(all.at(-1)).toMatchObject({ type: "error" });
+  expect(Object.keys(required(all.at(-1)))).not.toContain("aborted");
+  const abandoned = { output: AGY_CALL_ABANDONED, isError: true };
+  expect(log.filter((entry) => ["finish", "record"].includes(String((entry as unknown[])[0])))).toEqual([
+    ["record", "assistant", [{ type: "text", text: "Running. " }, toolUse("call_1", "bash", { command: "sleep 600" })]],
+    ["finish", "call_2", { output: "after", isError: false }],
+    ["finish", "call_1", abandoned],
+    ["record", "user", [{ type: "tool_result", tool_use_id: "call_1", content: AGY_CALL_ABANDONED, is_error: true }]],
+    ["record", "assistant", [toolUse("call_2", "bash", { command: "echo after" })]],
+    ["record", "user", [{ type: "tool_result", tool_use_id: "call_2", content: "after" }]],
+  ]);
+  expect(log.at(-1)).toEqual(["shell closed"]);
+});
+
+test("a turn whose loop has no way to follow agy's own calls serves bash and read itself, through agy's MCP tool, and starts agy in its empty folder", async () => {
+  const w = world((net) => ({ turns: [{ steps: [{ tool: net.call("bash", { command: "ls" }) }, { text: "Done." }] }] }));
+  const { log, phase } = watched();
+  const all = await events(w.provider, request([user("go")], { tools: OWN }), phase);
+  expect(uses(all)).toEqual(["start", ["call_1", "bash", { command: "ls" }], "Done.", "done"]);
+  expect(runs(log)).toEqual([["run", "call_1", "bash", { command: "ls" }]]);
+  expect(w.fake.sessions.map((session) => [session.cwd, session.agent])).toEqual([[agyPaths(w.root).cwd, agentFile(agyPromptWith("You are Ada.", OWN), ["read_file"], true)]]);
+  expect(w.got).toEqual([heard("ran bash")]);
+});
+
+test("what agy is given follows what the character has: its own tools for bash and read, Shore's endpoint only when Shore serves a tool, read_file beside the endpoint for what its results name, a shell only with bash, and the character's folder only with a tool of agy's own", async () => {
+  const cases: [ToolDefinition[], string[], boolean, string, unknown[]][] = [
+    [[SHELL, tool("read"), WATER], OWN_NAMES, true, "/w", [["shell", { carried: true, limitMs: 20_000 }], ["shell closed"]]],
+    [[tool("bash"), WATER], ["run_command", "read_file"], true, "/w", [["shell", { carried: true, limitMs: undefined }], ["shell closed"]]],
+    [[SHELL], ["run_command"], false, "/w", [["shell", { carried: true, limitMs: 20_000 }], ["shell closed"]]],
+    [[tool("read")], ["read_file"], false, "/w", []],
+    [[tool("read"), WATER], ["read_file"], true, "/w", []],
+    [[WATER], ["read_file"], true, "", []],
+    [[], [], false, "", []],
+  ];
+  for (const [offered, own, mcp, cwd, shells] of cases) {
+    const w = world({ turns: [{ steps: [{ text: "ok" }] }] });
+    const { log, phase } = natively();
+    await events(w.provider, request([user("hello")], { tools: offered }), phase);
+    const served = offered.filter((def) => def.name.startsWith("mcp__"));
+    const mine = own.filter((name) => offered.some((def) => (def.name === "bash" && name === "run_command") || (def.name === "read" && name === "read_file")));
+    const limit = offered.find((def) => def.name === "bash")?.shell?.timeout_ms;
+    expect(w.fake.sessions.map((session) => [session.cwd, session.agent])).toEqual([[cwd === "" ? agyPaths(w.root).cwd : cwd, agentFile(agyPromptWith("You are Ada.", served, agyToolNote(mine, limit)), own, mcp)]]);
+    expect(log.filter((entry) => String((entry as unknown[])[0]).startsWith("shell"))).toEqual(shells);
+  }
+});
+
+test("a character with bash but no file reader of its own is refused a read outside the conversation's own folder, with the reason, and its commands still run", async () => {
+  const w = world({ turns: [{ steps: [{ tool: reading("/w/note.txt", "1: heron 17") }, { tool: command("ls", "note.txt") }, { text: "Done." }] }] });
+  const { log, phase } = natively();
+  const all = await events(w.provider, request([user("go")], { tools: [SHELL, WATER] }), phase);
+  expect(uses(all)).toEqual(["start", ["call_2", "bash", { command: "ls" }], "Done.", "done"]);
+  expect(w.fake.failed).toEqual([`tool call denied by pre-tool hook: ${AGY_READS_ONLY_ITS_OWN}`]);
+  expect(w.fake.ran.map((run) => run.name)).toEqual(["run_command"]);
+  expect(log.filter((entry) => (entry as unknown[])[0] === "begin")).toEqual([["begin", "call_2", "bash", { command: "ls" }]]);
+  expect(AGY_CALL_REFUSED).toBe("Shore does not let this conversation make that call.");
+});
+
+test("a turn without agy's own tools has no folder to run in but agy's empty one, even when the request names the character's", async () => {
+  const w = world({ turns: [{ steps: [{ text: "ok" }] }] });
+  await events(w.provider, request([user("hello")], { tools: [WATER] }), natively().phase);
+  await events(w.provider, request([user("hello")], { tools: OWN, context: { character: "ada", call_type: "message", thinking_enabled: true, thread: "other" } }), natively().phase);
+  expect(w.fake.sessions.map((session) => session.cwd)).toEqual([agyPaths(w.root).cwd, agyPaths(w.root).cwd]);
+});
+
+test("when the loop is stopped as an earlier call's result is recorded, a call agy had already asked for beside it is not run, and is recorded as one Shore has no result for", async () => {
+  const w = world((net) => ({ turns: [{ steps: [{ together: [net.call(WATER.name, FERN), net.call(PRUNE.name)] }, { text: "never said" }] }] }));
+  let calls = 0;
+  const { log, phase } = watched({
+    beforeTurn: () => {
+      calls += 1;
+      if (calls === 2) throw new ToolLoopStop();
+    },
+  });
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    const all = await events(w.provider, request([user("go")], { tools: [WATER, PRUNE] }), phase);
+    expect(uses(all)).toEqual(["start", ["call_1", WATER.name, FERN], ["call_2", PRUNE.name, {}], "done"]);
+    expect(runs(log)).toEqual([["run", "call_1", WATER.name, FERN]]);
+    expect(results(log)).toEqual([
+      [result("call_1", `ran ${WATER.name}`)],
+      [{ type: "tool_result", tool_use_id: "call_2", content: AGY_CALL_ABANDONED, is_error: true }],
+    ]);
+    expect(log.filter((entry) => (entry as unknown[])[0] === "record").map((entry) => (entry as unknown[])[1])).toEqual(["assistant", "user", "assistant", "user"]);
+    expect(warned.mock.calls).toEqual([[`agy: agy did not collect what ${WATER.name} returned, so the model did not see it`]]);
+  } finally {
+    warned.mockRestore();
+  }
+});
+
+test("a call that ends while agy says nothing more is recorded as soon as Shore has closed its record, however long that takes, without waiting for agy's next word", async () => {
+  const w = world({ turns: [{ steps: [{ tool: reading("missing.txt", "", { fails: "path is not absolute" }) }, HOLD] }] });
+  let turns = 0;
+  const { log, phase } = natively({
+    begin: (called) => ({
+      finish: async (outcome) => {
+        await Bun.sleep(20);
+        log.push(["finish", called.id, outcome]);
+        return undefined;
+      },
+    }),
+  }, {
+    beforeTurn: () => {
+      turns += 1;
+      if (turns === 2) throw new ToolLoopStop();
+    },
+  });
+  const all = await events(w.provider, request([user("go")], { tools: OWN }), phase);
+  expect(all.at(-1)).toMatchObject({ type: "done", content: "", finish_reason: "end_turn" });
+  expect(log.filter((entry) => ["finish", "record"].includes(String((entry as unknown[])[0])))).toEqual([
+    ["record", "assistant", [toolUse("call_1", "read", { file_path: "missing.txt" })]],
+    ["finish", "call_1", { output: "path is not absolute", isError: true }],
+    ["record", "user", [{ type: "tool_result", tool_use_id: "call_1", content: "path is not absolute", is_error: true }]],
+  ]);
+  expect([turns, cancels(w.fake)]).toEqual([2, 1]);
+}, 3000);

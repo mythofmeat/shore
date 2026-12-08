@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { mediaFileName, soundMime } from "../src/tools/sound.ts";
+import { soundMime } from "../src/tools/sound.ts";
 
 const header = (...parts: (string | number[])[]): Buffer => Buffer.concat(parts.map((part) => typeof part === "string" ? Buffer.from(part, "latin1") : Buffer.from(part)));
 
@@ -55,20 +55,4 @@ test("other files, and files that only look partly like sound, are not taken for
     header("hello there"),
     Buffer.alloc(0),
   ].map(soundMime)).toEqual(Array.from({ length: 19 }, () => undefined));
-});
-
-test("a copy of a sound or video file is named after it, with the extension of its type", () => {
-  expect([
-    mediaFileName("/w/songs/Track 01.MP3", "audio/mpeg"),
-    mediaFileName("/w/voice", "audio/ogg"),
-    mediaFileName("/w/memo.opus", "audio/ogg"),
-    mediaFileName("/w/a.b.wav", "audio/wav"),
-    mediaFileName("/w/x.aif", "audio/aiff"),
-    mediaFileName("/w/x", "audio/flac"),
-    mediaFileName("/w/x", "audio/mp4"),
-    mediaFileName("/w/x", "audio/aac"),
-    mediaFileName("/w/clip.MP4", "video/mp4"),
-    mediaFileName("/w/clip", "video/webm"),
-    mediaFileName("/w/thing.bin", "application/octet-stream"),
-  ]).toEqual(["Track 01.mp3", "voice.ogg", "memo.ogg", "a.b.wav", "x.aiff", "x.flac", "x.m4a", "x.aac", "clip.mp4", "clip.webm", "thing"]);
 });

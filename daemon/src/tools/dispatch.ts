@@ -31,7 +31,6 @@ export interface ToolContext {
   maxResultChars?: number;
   resultMeasure?: ResultMeasure;
   maxInlineImageBytes?: number;
-  mediaFileBytes?: number;
   images?: ImagesConfig;
   cacheDir?: string;
   workspaceDir: string;
@@ -139,7 +138,6 @@ export async function dispatchTool(
         ...(ctx.maxResultChars === undefined ? {} : { maxChars: ctx.maxResultChars }),
         measure: ctx.resultMeasure,
         ...(ctx.maxInlineImageBytes === undefined ? {} : { maxImageBytes: ctx.maxInlineImageBytes }),
-        ...(ctx.mediaFileBytes === undefined ? {} : { mediaFileBytes: ctx.mediaFileBytes }),
         ...(ctx.images === undefined ? {} : { images: ctx.images }),
       }, ctx.signal));
 
@@ -192,25 +190,16 @@ export function toolLimitsFrom(cfg: ToolsConfig): ToolLimitsView {
   };
 }
 
-export interface MediaFiles {
-  folder: string;
-  maxBytes: number;
-}
-
-export interface CeilingExtras {
-  imageBytes?: number;
-  media?: MediaFiles;
-}
-
-interface ResultCeiling extends CeilingExtras {
+interface ResultCeiling {
   max: number;
   measure: ResultMeasure;
+  imageBytes: number | undefined;
 }
 
 const resultCeilings = new AsyncLocalStorage<ResultCeiling>();
 
-export function withResultCeiling<T>(max: number, run: () => T, measure: ResultMeasure = "chars", extras: CeilingExtras = {}): T {
-  return resultCeilings.run({ ...extras, max, measure }, run);
+export function withResultCeiling<T>(max: number, run: () => T, measure: ResultMeasure = "chars", imageBytes?: number): T {
+  return resultCeilings.run({ max, measure, imageBytes }, run);
 }
 
 export function resultCharsFor(cfg: ToolLimitsView, name: string): number {
@@ -226,10 +215,6 @@ export function resultMeasure(): ResultMeasure {
 
 export function imageBytesCeiling(): number | undefined {
   return resultCeilings.getStore()?.imageBytes;
-}
-
-export function mediaFilesCeiling(): MediaFiles | undefined {
-  return resultCeilings.getStore()?.media;
 }
 
 export function inlineImageBytesFor(cfg: ToolLimitsView, name: string): number {

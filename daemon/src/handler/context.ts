@@ -28,7 +28,8 @@ import {
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { buildRequestWithProviderKeys, type BuiltRequest } from "../llm/request.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
-import type { SystemBlock, ToolDefinition, WireMessage } from "../llm/types.ts";
+import { isHarness } from "../llm/harness.ts";
+import type { Sdk, SystemBlock, ToolDefinition, WireMessage } from "../llm/types.ts";
 import { resultCharsFor, timeoutFor, toolLimitsFrom, type ToolLimitsView } from "../tools/dispatch.ts";
 import { toCredentialsEntry } from "../config/providers.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
@@ -155,8 +156,8 @@ export async function previewThreadPrompt(params: {
   return { system, changed, pins: prompt?.pins ?? [] };
 }
 
-function withShellLimits(sdk: string, defs: ToolDefinition[], limits: ToolLimitsView): ToolDefinition[] {
-  if (sdk !== "claude_agent") return defs;
+function withShellLimits(sdk: Sdk, defs: ToolDefinition[], limits: ToolLimitsView): ToolDefinition[] {
+  if (!isHarness(sdk)) return defs;
   const timeout = timeoutFor(limits, "bash");
   const chars = resultCharsFor(limits, "bash");
   return defs.map((def) => def.name !== "bash" ? def : {
@@ -222,7 +223,7 @@ export async function prepareChatContext(
   const toolsAvailable = anyToolEnabled(config.app) || mcpToolDefs.length > 0;
 
   const { messages: llmMessages, system: built, sent } = await buildLlmMessages(prompt, texts);
-  const shell = resolved.sdk === "claude_agent" && toolEnabled(config.app.tools, "bash")
+  const shell = isHarness(resolved.sdk) && toolEnabled(config.app.tools, "bash")
     ? shellText(texts, { user: displayName, char: character })
     : undefined;
   const system = shell === undefined ? built : [...built, { text: shell, label: "shell" }];

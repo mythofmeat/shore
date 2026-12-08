@@ -1,8 +1,7 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, resolve } from "node:path";
 
 import { BASH_ARGS, bashEnvironment, withPromptChanges, type BashResult } from "./bash.ts";
-import { CharacterWorkspace } from "./character_workspace.ts";
+import { CharacterWorkspace, type ShellLineOptions } from "./character_workspace.ts";
 import { formatToolOutput } from "./output.ts";
 import { shoreLog } from "../log.ts";
 import {
@@ -27,7 +26,6 @@ import type { ServerMessage } from "../protocol/server.ts";
 import {
   dispatchWithinDeadline,
   imageBytesCeiling,
-  mediaFilesCeiling,
   openShell,
   inlineImageBytesFor,
   resultCharsFor,
@@ -44,7 +42,6 @@ import {
   previewNote,
   reductionNote,
   toolMediaOf,
-  type ToolMediaFile,
   type ToolMediaItem,
   type ToolResultPayload,
 } from "./media.ts";
@@ -112,7 +109,6 @@ export async function runToolUse(
 
   const maxResultChars = resultCharsFor(exec.limits, toolUse.name);
   const measure = resultMeasure();
-  const mediaFiles = mediaFilesCeiling();
   let rawOutput: string;
   let isError: boolean;
   let payload: ToolResultPayload | undefined;
@@ -120,7 +116,7 @@ export async function runToolUse(
     const dispatch = async () => await dispatchWithinDeadline(
       toolUse.name,
       toolUse.input,
-      { ...exec.ctx, maxResultChars, resultMeasure: measure, maxInlineImageBytes: inlineImageBytesFor(exec.limits, toolUse.name), ...(mediaFiles === undefined ? {} : { mediaFileBytes: mediaFiles.maxBytes }) },
+      { ...exec.ctx, maxResultChars, resultMeasure: measure, maxInlineImageBytes: inlineImageBytesFor(exec.limits, toolUse.name) },
       timeoutFor(exec.limits, toolUse.name),
     );
     const record = exec.ctx.recordWorkspaceWrite;
@@ -137,9 +133,8 @@ export async function runToolUse(
 
   const windowed = windowToolResult(exec.ctx.texts, rawOutput, maxResultChars, measure);
   const attached = await attachToolMedia(payload, exec, toolUse);
-  const saved = mediaFiles === undefined ? { notes: [], failed: false } : await saveMediaFiles(payload?.files ?? [], exec.ctx.texts, mediaFiles.folder);
-  isError ||= attached.failed || saved.failed;
-  const content = toolResultContent(windowed, [...(payload?.notes ?? []), ...attached.notes, ...saved.notes], attached.placed);
+  isError ||= attached.failed;
+  const content = toolResultContent(windowed, [...(payload?.notes ?? []), ...attached.notes], attached.placed);
   const output = toolResultText(content);
 
   emitToolResult(exec, toolUse, output, isError, attached.images);
@@ -290,24 +285,6 @@ async function attachToolMedia(
   return attached;
 }
 
-async function saveMediaFiles(files: readonly ToolMediaFile[], texts: Texts, folder: string): Promise<{ notes: string[]; failed: boolean }> {
-  const notes: (string | undefined)[] = [];
-  let failed = false;
-  for (const file of files) {
-    const bytes = Buffer.from(file.data, "base64");
-    const path = join(folder, sha256Hex(bytes).slice(0, 16), file.name);
-    try {
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, bytes);
-      notes.push(texts.render("tool_media_file", { label: file.label, file: path, sound: file.mime_type.startsWith("audio/") ? "yes" : undefined }));
-    } catch (error) {
-      failed = true;
-      notes.push(texts.render("tool_media_failed", { label: file.label, error: error instanceof Error ? error.message : String(error) }));
-    }
-  }
-  return { notes: notes.filter((note) => note !== undefined), failed };
-}
-
 async function reduceToolImage(item: ToolMediaItem, exec: ToolExecution, toolUse: ToolUseEvent): Promise<ReducedImage> {
   const limits = exec.imageLimits ?? DEFAULT_IMAGE_LIMITS;
   const source = { type: "base64" as const, media_type: item.mime_type, data: item.data };
@@ -428,10 +405,16 @@ export interface NativeShell {
   close: () => void;
 }
 
+export interface NativeShellOptions {
+  carried?: boolean;
+  limitMs?: number | undefined;
+}
+
 export interface NativeOutcome {
   output: string;
   isError: boolean;
   media?: ToolMediaItem[];
+  shown?: string;
 }
 
 export type NativeStart =
@@ -439,7 +422,7 @@ export type NativeStart =
   | { command?: string; finish: (outcome: NativeOutcome) => Promise<string | undefined> };
 
 export interface NativeTools {
-  shell: () => Promise<NativeShell>;
+  shell: (options?: NativeShellOptions) => Promise<NativeShell>;
   begin: (toolUse: ToolUseEvent) => Promise<NativeStart>;
 }
 
@@ -465,7 +448,7 @@ export function lazyNative(make: () => Promise<NativeTools>): NativeTools {
   let made: Promise<NativeTools> | undefined;
   const tools = async (): Promise<NativeTools> => await (made ??= make());
   return {
-    shell: async () => await (await tools()).shell(),
+    shell: async (options) => await (await tools()).shell(options),
     begin: async (toolUse) => await (await tools()).begin(toolUse),
   };
 }
@@ -495,7 +478,7 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
   const { ctx } = exec;
   const workspace = ctx.workspace ?? new CharacterWorkspace(ctx.workspaceDir);
   const root = resolve(workspace.dir);
-  let shell: { env: Record<string, string | undefined>; pathFirst: string | undefined } = { env: {}, pathFirst: undefined };
+  let shell: ShellLineOptions = {};
 
   const kept = async (toolUse: ToolUseEvent, media: readonly ToolMediaItem[]): Promise<ImageRef[]> => {
     const pictures: ImageRef[] = [];
@@ -506,6 +489,14 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
       pictures.push({ path: saved.path, caption: item.label, data: item.data, sha256: saved.sha256 });
     }
     return pictures;
+  };
+
+  const shown = async (path: string, type: string | undefined): Promise<ToolMediaItem[]> => {
+    if (type?.startsWith("image/") !== true) return [];
+    const file = resolve(root, path);
+    const [read] = await workspace.call("readFiles", { paths: [file] });
+    if (read === undefined || "error" in read || base64Bytes(read.data) > inlineImageBytesFor(exec.limits, "read")) return [];
+    return [{ mime_type: type, data: read.data, label: basename(file), path: file }];
   };
 
   const refuse = (toolUse: ToolUseEvent, why: string): NativeStart => {
@@ -522,7 +513,7 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
       shoreLog.warn(`shore: could not bring ${ctx.characterName}'s chat logs up to date before a command: ${String(error)}`);
     }
     const command = typeof input["command"] === "string" ? input["command"] : "";
-    const wrapped = await workspace.shellLine("bash", [...BASH_ARGS, command], { env: shell.env, pathFirst: shell.pathFirst });
+    const wrapped = await workspace.shellLine("bash", [...BASH_ARGS, command], shell);
     const ran = Promise.withResolvers<undefined>();
     const started = Promise.withResolvers<undefined>();
     const write = async () => await withPromptChanges(ctx.texts, workspace, async () => {
@@ -557,7 +548,7 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
     }
     return {
       finish: async (outcome) => {
-        const pictures = await kept(toolUse, outcome.media ?? []);
+        const pictures = await kept(toolUse, outcome.media ?? await shown(path, outcome.shown));
         keep(toolUse.id, pictures);
         emitToolResult(exec, toolUse, outcome.output, outcome.isError, pictures);
         return undefined;
@@ -566,10 +557,10 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
   };
 
   return {
-    shell: async () => {
+    shell: async (options = {}) => {
       const opened = await openShell(ctx);
       const env = { ...passedThrough(), ...bashEnvironment(ctx.characterName, root, root, opened.env) };
-      shell = { env: { ...env, PWD: undefined }, pathFirst: opened.pathFirst };
+      shell = { ...options, env: { ...env, PWD: undefined }, pathFirst: opened.pathFirst };
       const path = opened.pathFirst === undefined ? undefined : `${opened.pathFirst}:${process.env.PATH ?? ""}`;
       return {
         env: Object.fromEntries(Object.entries({ ...env, PWD: undefined, ...(path === undefined ? {} : { PATH: path }) }).filter((entry): entry is [string, string] => entry[1] !== undefined)),
@@ -585,7 +576,7 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
       } catch (error) {
         return refuse(toolUse, errorText(ctx.texts, error));
       }
-      throw new Error(`${toolUse.name} is not a tool Claude Code runs for Shore`);
+      throw new Error(`${toolUse.name} is not a tool a harness runs for Shore`);
     },
   };
 }
