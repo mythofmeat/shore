@@ -199,10 +199,10 @@ test("the agent file replaces agy's own prompt with the system prompt, whole, of
 });
 
 test("a version is new enough when it is the oldest one supported or any later one, part by part", () => {
-  expect(AGY_MIN_VERSION).toBe("1.5.22");
-  const atLeast = (version: string): boolean => versionAtLeast(version, "1.5.22");
-  expect(["1.5.22", "1.5.23", "1.5.100", "1.6.0", "1.6", "2.0.0", "2", "1.5.22.1"].map(atLeast)).toEqual([true, true, true, true, true, true, true, true]);
-  expect(["1.5.21", "1.5.3", "1.4.99", "1.5", "1", "0.9.99", "0", ""].map(atLeast)).toEqual([false, false, false, false, false, false, false, false]);
+  expect(AGY_MIN_VERSION).toBe("1.5.23");
+  const atLeast = (version: string): boolean => versionAtLeast(version, AGY_MIN_VERSION);
+  expect(["1.5.23", "1.5.24", "1.5.100", "1.6.0", "1.6", "2.0.0", "2", "1.5.23.1"].map(atLeast)).toEqual([true, true, true, true, true, true, true, true]);
+  expect(["1.5.22", "1.5.3", "1.4.99", "1.5", "1", "0.9.99", "0", ""].map(atLeast)).toEqual([false, false, false, false, false, false, false, false]);
   expect([versionAtLeast("1", "1.0.1"), versionAtLeast("1.1", "1.1.1"), versionAtLeast("1.1", "1.1.0")]).toEqual([false, false, true]);
 });
 

@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyThread } from "../src/llm/providers/agy_sessions.ts";
+import { AGY_SNAPSHOTS_KEPT, agyAgentHash, agyChain, agyMessageHash, continuesThread, keptSnapshots, readAgyBook, readAgyStore, samePoint, snapshotFor, writeAgyStore, type AgyThread } from "../src/llm/providers/agy_sessions.ts";
 import type { WireMessage } from "../src/llm/types.ts";
+import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 
 function digest(...parts: string[]): string {
@@ -61,22 +62,58 @@ test("a thread goes on in its session only with the same agent, every message th
   expect(continuesThread(thread, "agent-a", ["edited", "a1", "u2"])).toBe(false);
 });
 
-test("the book of sessions is one file that is replaced whole, and a missing, broken or older one reads as empty", () => {
+test("the book of sessions is one file that is replaced whole, holding each thread's session and the copies kept of it, and a missing, broken or older one reads as empty", () => {
   const folder = testTmp("agy-sessions-book");
   mkdirSync(folder, { recursive: true });
   const path = join(folder, "sessions.json");
-  expect(readAgyBook(path)).toEqual({});
-  const book = { "ada\u0000db\u0000side": { sessionId: "s-1", agent: "agent-a", count: 2, chain: "c" } };
-  writeAgyBook(path, book);
-  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ version: 1, threads: book });
+  const empty = { threads: {}, snapshots: {} };
+  expect(readAgyStore(path)).toEqual(empty);
+  const threads = { "ada\u0000db\u0000side": { sessionId: "s-1", agent: "agent-a", count: 2, chain: "c" } };
+  const snapshots = { "ada\u0000db\u0000side": [{ sessionId: "s-0", agent: "agent-a", count: 0, chain: "z" }] };
+  writeAgyStore(path, { threads, snapshots });
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ version: 1, threads, snapshots });
   expect(existsSync(`${path}.tmp`)).toBe(false);
-  expect(readAgyBook(path)).toEqual(book);
-  writeAgyBook(path, {});
-  expect(readAgyBook(path)).toEqual({});
-  writeFileSync(path, JSON.stringify({ version: 0, threads: book }));
-  expect(readAgyBook(path)).toEqual({});
-  writeFileSync(path, JSON.stringify({ version: 1 }));
-  expect(readAgyBook(path)).toEqual({});
+  expect(readAgyStore(path)).toEqual({ threads, snapshots });
+  expect(readAgyBook(path)).toEqual(threads);
+  writeAgyStore(path, empty);
+  expect(readAgyStore(path)).toEqual(empty);
+  writeFileSync(path, JSON.stringify({ version: 1, threads }));
+  expect(readAgyStore(path)).toEqual({ threads, snapshots: {} });
+  writeFileSync(path, JSON.stringify({ version: 1, snapshots }));
+  expect(readAgyStore(path)).toEqual({ threads: {}, snapshots });
+  writeFileSync(path, JSON.stringify({ version: 0, threads, snapshots }));
+  expect(readAgyStore(path)).toEqual(empty);
   writeFileSync(path, "{ not json");
-  expect(readAgyBook(path)).toEqual({});
+  expect(readAgyStore(path)).toEqual(empty);
+});
+
+function at(sessionId: string, hashes: string[], agent = "agent-a"): AgyThread {
+  return { sessionId, agent, count: hashes.length, chain: agyChain(hashes) };
+}
+
+test("two copies stand at the same point when they were made with the same agent and hold the same messages, whichever sessions they are", () => {
+  expect(samePoint(at("s-1", ["u1", "a1"]), at("s-2", ["u1", "a1"]))).toBe(true);
+  expect(samePoint(at("s-1", ["u1", "a1"]), at("s-1", ["u1", "a1"], "agent-b"))).toBe(false);
+  expect(samePoint(at("s-1", ["u1", "a1"]), at("s-1", ["u1", "a2"]))).toBe(false);
+});
+
+test("a thread goes back to the kept copy that holds the most of its messages unchanged, made with the same agent, and none when every copy holds a changed one, all of them, or another agent's", () => {
+  const kept = [at("s-2", ["u1", "a1"]), at("s-4", ["u1", "a1", "u2", "a2"]), at("s-0", []), at("s-3", ["u1", "a1", "u2"], "agent-b")];
+  expect(snapshotFor(kept, "agent-a", ["u1", "a1", "u2", "a2", "u3"])?.sessionId).toBe("s-4");
+  expect(snapshotFor(kept, "agent-a", ["u1", "a1", "u2"])?.sessionId).toBe("s-2");
+  expect(snapshotFor(kept, "agent-a", ["u1", "a1", "edited", "a2", "u3"])?.sessionId).toBe("s-2");
+  expect(snapshotFor(kept, "agent-a", ["edited"])?.sessionId).toBe("s-0");
+  expect(snapshotFor(kept, "agent-b", ["u1", "a1", "u2", "a2"])?.sessionId).toBe("s-3");
+  expect(snapshotFor(kept.slice(0, 2), "agent-a", ["u1", "a1"])).toBeUndefined();
+  expect(snapshotFor([], "agent-a", ["u1"])).toBeUndefined();
+});
+
+test(`a thread keeps its ${String(AGY_SNAPSHOTS_KEPT)} newest copies, and a copy added past that lets the oldest go`, () => {
+  expect(AGY_SNAPSHOTS_KEPT).toBe(5);
+  const made = ["s-1", "s-2", "s-3", "s-4", "s-5", "s-6"].map((id, index) => at(id, Array.from({ length: index }, (_, n) => `m${String(n)}`)));
+  const first = required(made[0]);
+  expect(keptSnapshots([], first)).toEqual({ kept: [first], dropped: [] });
+  expect(keptSnapshots(made.slice(0, 4), required(made[4]))).toEqual({ kept: made.slice(0, 5), dropped: [] });
+  expect(keptSnapshots(made.slice(0, 5), required(made[5]))).toEqual({ kept: made.slice(1), dropped: [first] });
+  expect(keptSnapshots(made, first)).toEqual({ kept: [...made.slice(2), first], dropped: made.slice(0, 2) });
 });

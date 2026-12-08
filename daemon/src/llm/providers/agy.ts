@@ -18,7 +18,7 @@ import { agyBrain } from "./agy_profile.ts";
 import { AGY_IMAGE_CEILING_BYTES, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyPromptWith } from "./agy_mcp.ts";
 import { AGY_STALL_MS, AgyStalled, AgyStallWatch } from "./agy_stall.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
-import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
+import { agyAgentHash, agyChain, agyMessageHash, continuesThread, keptSnapshots, readAgyStore, samePoint, snapshotFor, writeAgyStore, type AgyStore, type AgyThread } from "./agy_sessions.ts";
 import { AGY_CALL_ABANDONED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AGY_TURN_MEDIA_BYTES, AgyCall, agyAsk, agyMediaRefusal, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
 import type { SignInFlow } from "../claude_sign_in.ts";
@@ -529,35 +529,83 @@ export class AgyProvider implements SidecarProvider {
 
   async #open(turn: Turn, spec: AgySessionSpec, messages: readonly WireMessage[]): Promise<{ opened: AgySession; prompt: AcpContent[] }> {
     const path = this.#connection.paths.sessions;
-    const thread = turn.ours ? readAgyBook(path)[turn.key] : undefined;
+    const store: AgyStore = turn.ours ? readAgyStore(path) : { threads: {}, snapshots: {} };
+    const thread = store.threads[turn.key];
     if (thread !== undefined && continuesThread(thread, turn.agent, turn.hashes)) {
-      try {
-        turn.opened = await this.#connection.load(thread.sessionId, spec);
-        turn.continued = true;
-        return { opened: turn.opened, prompt: agyPrompt(messages.slice(thread.count)) };
-      } catch (error) {
+      const loaded = await this.#connection.load(thread.sessionId, spec).catch((error: unknown) => {
         if (!(error instanceof AcpError)) throw error;
         shoreLog.warn(`agy: could not load the session it had for this thread (${error.message}); starting a new one`);
+      });
+      if (loaded !== undefined) {
+        turn.opened = loaded;
+        turn.continued = true;
+        await this.#keep(path, turn.key, spec, thread);
+        return { opened: loaded, prompt: agyPrompt(messages.slice(thread.count)) };
+      }
+      this.#forget(path, turn.key, thread.sessionId);
+    } else if (thread !== undefined) this.#shelve(path, turn.key, thread);
+    const back = snapshotFor(store.snapshots[turn.key] ?? [], turn.agent, turn.hashes);
+    if (back !== undefined) {
+      const forked = await this.#connection.fork(back.sessionId, spec).catch((error: unknown) => {
+        if (!(error instanceof AcpError)) throw error;
+        shoreLog.warn(`agy: could not carry this thread on from the copy of its session Shore kept (${error.message}); starting a new one`);
+        this.#unkeep(path, turn.key, back);
+      });
+      if (forked !== undefined) {
+        turn.opened = forked;
+        shoreLog.info(`agy: carried this thread on from a copy of its session kept when it held ${String(back.count)} messages`);
+        return { opened: forked, prompt: agyPrompt(messages.slice(back.count)) };
       }
     }
-    if (thread !== undefined) this.#forget(path, turn.key, thread.sessionId);
     const opening = agyOpening(messages);
     turn.opened = await this.#connection.session(opening.history === "" ? spec : { ...spec, systemPrompt: `${spec.systemPrompt}\n\n${opening.history}` });
     shoreLog.info(`agy: started a new session with ${String(opening.earlier)} earlier messages in its system prompt`);
     return { opened: turn.opened, prompt: opening.prompt };
   }
 
-  #forget(path: string, key: string, sessionId: string): void {
-    this.#connection.end(sessionId);
-    const book = readAgyBook(path);
-    if (book[key]?.sessionId !== sessionId) return;
-    delete book[key];
-    this.#save(path, book);
+  async #keep(path: string, key: string, spec: AgySessionSpec, at: AgyThread): Promise<void> {
+    if ((readAgyStore(path).snapshots[key] ?? []).some((snapshot) => samePoint(snapshot, at))) return;
+    const copy = await this.#connection.fork(at.sessionId, spec).catch((error: unknown) => {
+      if (!(error instanceof AcpError)) throw error;
+      shoreLog.warn(`agy: could not keep a copy of this thread's session before its newest message (${error.message}), so regenerating the reply to it starts a new session`);
+    });
+    if (copy === undefined) return;
+    this.#connection.unload(copy.session.sessionId);
+    this.#snapshot(path, key, { ...at, sessionId: copy.session.sessionId });
   }
 
-  #save(path: string, book: AgyBook): void {
+  #snapshot(path: string, key: string, at: AgyThread): void {
+    const store = readAgyStore(path);
+    const { kept, dropped } = keptSnapshots(store.snapshots[key] ?? [], at);
+    this.#save(path, { ...store, snapshots: { ...store.snapshots, [key]: kept } });
+    for (const snapshot of dropped) this.#connection.end(snapshot.sessionId);
+  }
+
+  #shelve(path: string, key: string, thread: AgyThread): void {
+    const store = readAgyStore(path);
+    delete store.threads[key];
+    this.#save(path, store);
+    this.#connection.unload(thread.sessionId);
+    this.#snapshot(path, key, thread);
+  }
+
+  #unkeep(path: string, key: string, snapshot: AgyThread): void {
+    this.#connection.end(snapshot.sessionId);
+    const store = readAgyStore(path);
+    this.#save(path, { ...store, snapshots: { ...store.snapshots, [key]: (store.snapshots[key] ?? []).filter((kept) => kept.sessionId !== snapshot.sessionId) } });
+  }
+
+  #forget(path: string, key: string, sessionId: string): void {
+    this.#connection.end(sessionId);
+    const store = readAgyStore(path);
+    if (store.threads[key]?.sessionId !== sessionId) return;
+    delete store.threads[key];
+    this.#save(path, store);
+  }
+
+  #save(path: string, store: AgyStore): void {
     try {
-      writeAgyBook(path, book);
+      writeAgyStore(path, store);
     } catch (error) {
       shoreLog.warn(`agy: could not write down which session each thread has, so a thread may start a new one next time: ${describeError(error)}`);
     }
@@ -571,7 +619,8 @@ export class AgyProvider implements SidecarProvider {
     this.#connection.tools.close(sessionId);
     if (turn.ours && turn.said !== undefined) {
       const hashes = [...turn.hashes, ...turn.said.map(agyMessageHash)];
-      this.#save(path, { ...readAgyBook(path), [turn.key]: { sessionId, agent: turn.agent, count: hashes.length, chain: agyChain(hashes) } });
+      const store = readAgyStore(path);
+      this.#save(path, { ...store, threads: { ...store.threads, [turn.key]: { sessionId, agent: turn.agent, count: hashes.length, chain: agyChain(hashes) } } });
       return;
     }
     if (turn.ours && !turn.sent && turn.continued) return;

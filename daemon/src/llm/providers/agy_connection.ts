@@ -295,12 +295,30 @@ export class AgyConnection {
     });
   }
 
+  async fork(sessionId: string, spec: AgySessionSpec): Promise<AgySession> {
+    const client = await this.client();
+    const paths = this.paths;
+    return await this.#creating.withKey(AGY_AGENT, async () => {
+      writeFileSync(paths.agentFile, agentFile(spec.systemPrompt, spec.tools, spec.mcp));
+      const session = await this.request<SessionResult>(client, "session/fork", { sessionId, cwd: spec.cwd ?? paths.cwd, mcpServers: [] });
+      const forked: AgySession = { client, session };
+      this.#held.set(session.sessionId, forked);
+      return forked;
+    });
+  }
+
   async configure(opened: AgySession, configId: string, value: string | undefined): Promise<void> {
     const { client, session } = opened;
     const current = session.configOptions?.find((option) => option.id === configId)?.currentValue;
     if (value === undefined || value === current) return;
     const changed = await this.request<{ configOptions?: AcpConfigOption[] }>(client, "session/set_config_option", { sessionId: session.sessionId, configId, value });
     if (changed.configOptions !== undefined) session.configOptions = changed.configOptions;
+  }
+
+  unload(sessionId: string): void {
+    const held = this.#held.get(sessionId);
+    this.#held.delete(sessionId);
+    if (held !== undefined) void this.request(held.client, "session/close", { sessionId }).catch(() => undefined);
   }
 
   end(sessionId: string): void {

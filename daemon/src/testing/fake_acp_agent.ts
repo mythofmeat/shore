@@ -60,6 +60,7 @@ export interface FakeAcpScript {
   catalog?: FakeAcpModel[];
   turns?: FakeAcpTurn[];
   stored?: Record<string, { user: string; agent: string }[]>;
+  forkError?: { code: number; message: string };
 }
 
 export interface FakeAcpModel {
@@ -90,6 +91,12 @@ export interface FakeAcpSession {
   loads: (string | undefined)[];
 }
 
+export interface FakeAcpFork {
+  sessionId: string;
+  from: string;
+  agent: string | undefined;
+}
+
 export interface FakeAcpRun {
   name: string;
   args: Record<string, unknown>;
@@ -100,6 +107,7 @@ export interface FakeAcp {
   started: AcpCommand[];
   received: FakeAcpMessage[];
   sessions: FakeAcpSession[];
+  forks: FakeAcpFork[];
   ran: FakeAcpRun[];
   failed: unknown[];
   kills: number;
@@ -178,6 +186,7 @@ export class FakeAcpAgent {
   readonly #where: FakeAcpWhere | undefined;
   readonly #command: readonly string[];
   readonly sessions: FakeAcpSession[];
+  readonly #forks: FakeAcpFork[];
   readonly #runs: FakeAcpRun[];
   readonly #failed: unknown[];
   readonly #running = new Map<string, Running>();
@@ -188,9 +197,10 @@ export class FakeAcpAgent {
   #calls = 0;
   #dead = false;
 
-  constructor(script: FakeAcpScript, emit: (line: string) => void, exit: (exit: AcpExit) => void, record: (message: FakeAcpMessage) => void, command: readonly string[] = [], where?: FakeAcpWhere, sessions: FakeAcpSession[] = [], ran: FakeAcpRun[] = [], failed: unknown[] = []) {
+  constructor(script: FakeAcpScript, emit: (line: string) => void, exit: (exit: AcpExit) => void, record: (message: FakeAcpMessage) => void, command: readonly string[] = [], where?: FakeAcpWhere, sessions: FakeAcpSession[] = [], ran: FakeAcpRun[] = [], failed: unknown[] = [], forks: FakeAcpFork[] = []) {
     this.#where = where;
     this.sessions = sessions;
+    this.#forks = forks;
     this.#runs = ran;
     this.#failed = failed;
     this.#command = command;
@@ -272,10 +282,10 @@ export class FakeAcpAgent {
           agentCapabilities: {
             loadSession: true,
             promptCapabilities: { image: true, audio: false, embeddedContext: true },
-            sessionCapabilities: { resume: {}, close: {}, list: {}, additionalDirectories: {} },
+            sessionCapabilities: { resume: {}, close: {}, load: {}, list: {}, additionalDirectories: {}, fork: {} },
             _meta: { antigravity: { systemPrompt: { append: true } } },
           },
-          agentInfo: { name: "Antigravity ACP Server", version: this.#script.version ?? "1.5.22" },
+          agentInfo: { name: "Antigravity ACP Server", version: this.#script.version ?? "1.5.26" },
           authMethods: [{ id: "oauth-personal", name: "Log in with Google", description: "Log in with your Google account" }],
           ...(this.#where === undefined ? {} : { _meta: { fake: this.#where } }),
         });
@@ -303,7 +313,7 @@ export class FakeAcpAgent {
           setImmediate(resolve);
         });
         this.sessions.find((session) => session.sessionId === sessionId)?.loads.push(this.#agentFile());
-        const stored = this.#script.stored?.[sessionId] ?? (this.sessions.some((session) => session.sessionId === sessionId) ? [{ user: "replayed question", agent: "replayed answer" }] : undefined);
+        const stored = this.#script.stored?.[sessionId] ?? (this.#known(sessionId) ? [{ user: "replayed question", agent: "replayed answer" }] : undefined);
         if (stored === undefined) {
           fail(-32002, `Session not found: ${sessionId}`);
           return;
@@ -313,6 +323,20 @@ export class FakeAcpAgent {
           this.#update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: turn.agent } });
         }
         reply({ sessionId, models: MODELS, configOptions: configOptions(catalog, chosen) });
+        return;
+      }
+      case "session/fork": {
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
+        const refused = this.#script.forkError ?? (this.#known(sessionId) ? undefined : { code: -32002, message: `Session not found: ${sessionId}` });
+        if (refused !== undefined) {
+          fail(refused.code, refused.message);
+          return;
+        }
+        const created = `fake-fork-${String(this.#forks.length + 1)}`;
+        this.#forks.push({ sessionId: created, from: sessionId, agent: this.#agentFile() });
+        reply({ sessionId: created, models: MODELS, configOptions: configOptions(catalog, chosen) });
         return;
       }
       case "session/set_config_option":
@@ -334,6 +358,10 @@ export class FakeAcpAgent {
       default:
         fail(-32601, `Method not found: ${method}`);
     }
+  }
+
+  #known(sessionId: string): boolean {
+    return this.sessions.some((session) => session.sessionId === sessionId) || this.#forks.some((fork) => fork.sessionId === sessionId);
   }
 
   async #prompt(id: number | string, sessionId: string): Promise<void> {
@@ -531,6 +559,7 @@ export function fakeAcp(script: FakeAcpScript = {}): FakeAcp {
     started: [],
     received: [],
     sessions: [],
+    forks: [],
     ran: [],
     failed: [],
     kills: 0,
@@ -549,7 +578,7 @@ export function fakeAcp(script: FakeAcpScript = {}): FakeAcp {
         lines.push(line);
       }, end, (message) => {
         fake.received.push(message);
-      }, command.command, undefined, fake.sessions, fake.ran, fake.failed);
+      }, command.command, undefined, fake.sessions, fake.ran, fake.failed, fake.forks);
       const wire: AcpWire = {
         write: (line) => {
           agent.receive(line);
