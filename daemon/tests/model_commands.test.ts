@@ -308,6 +308,12 @@ describe("model settings", () => {
     expect(roles.slice(1)).toEqual([{ role: "wake", flag: "--wake", model: null, source: "triggers.model", inherited: false, settings: [], error: 'model "nowhere:nothing" not found in static catalog or discovered models' }]);
   });
 
+  test("with no chat model at all, the overview still shows the chat role, and the wake role that inherits it says why it has none", async () => {
+    const bare = await world({ providers: ["[providers.anthropic]", 'api_key_env = "K"'] });
+    const none = { model: null, source: null, inherited: true, settings: [], error: "No model specified and no active model set" };
+    expect(overview(bare)).toEqual({ overview: true, character: null, inherited_count: 0, roles: [{ role: "chat", flag: "--chat", ...none }, { role: "wake", flag: "--wake", ...none }] });
+  });
+
   test("with no character the overview shows the global settings", async () => {
     const ctx = await world({ chat: "anthropic:claude-x" });
     setModelSetting(ctx, { key: "max_output_tokens", value: 2000, scope: "global" });

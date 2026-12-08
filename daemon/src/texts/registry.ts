@@ -723,7 +723,7 @@ export const TRIGGERS_TOOL_TEXTS: readonly TextSpec[] = [
 ];
 
 export const FILE_TEXTS: readonly TextSpec[] = [
-  must("file_path_form", t__tools__workspace__files__path_form, "The error of read and edit for a file_path that is blank or has a NUL byte in it."),
+  must("file_path_form", t__tools__workspace__files__path_form, "The error of read for a file_path that is blank or has a NUL byte in it."),
   must("file_no_workspace", t__tools__workspace__files__no_workspace, "The error of a tool that works in the workspace when the character has none."),
   must("file_not_regular", t__tools__workspace__files__not_regular, "read's error for something that isn't a file, like a device.", { path: "the file's path" }),
   must("file_too_big", t__tools__workspace__files__too_big, "read's error for a picture, or a Markdown file it looks for pictures in, too big to read.", { path: "the file's path", kind: "what it is, as file_kind_image or file_kind_markdown has it", limit: "how many bytes it can be" }),

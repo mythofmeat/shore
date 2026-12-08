@@ -4,7 +4,6 @@ import { asCharacterWorkspace, type CharacterWorkspace } from "./character_works
 import { InvalidArgs, ToolIoError } from "./errors.ts";
 import type { ProcessStreams } from "./process.ts";
 import { characterGitIdentity, type ToolInput } from "./workspace.ts";
-import type { Texts } from "../texts/texts.ts";
 import { workspaceTexts } from "./character_workspace.ts";
 
 export interface BashResult {
@@ -115,7 +114,6 @@ export async function handleBash(
 }
 
 export async function withPromptChanges(
-  texts: Texts,
   target: string | CharacterWorkspace,
   write: () => Promise<unknown>,
   deferEdit?: (path: string) => Promise<void> | void,
@@ -130,10 +128,5 @@ export async function withPromptChanges(
   } finally {
     changed = await changedPromptFiles(workspace, root, before, deferEdit);
   }
-  if (changed.length === 0) return value;
-  if (typeof value === "string") {
-    const note = texts.render("prompt_reload", { files: changed.join(", ") });
-    return note === undefined ? value : `${value}\n${note}`;
-  }
-  return { ...(value as Record<string, unknown>), prompt_files_changed: changed };
+  return changed.length === 0 ? value : { ...(value as Record<string, unknown>), prompt_files_changed: changed };
 }

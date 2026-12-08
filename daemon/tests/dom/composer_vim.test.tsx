@@ -65,6 +65,15 @@ async function composer({ over = {}, mobile = false, draft = { text: "", images:
 
 const messages = (since: number) => app.sent(since).filter((request) => request["type"] === "message");
 
+async function outgoing(since: number, count = 1): Promise<Record<string, unknown>[]> {
+  const deadline = performance.now() + 10_000;
+  while (messages(since).length < count) {
+    if (performance.now() > deadline) throw new Error("the message never went out");
+    await settle(2);
+  }
+  return messages(since);
+}
+
 test("in Vim mode the box waits, locked, for the Vim editor and then gives way to it, opening on the draft", async () => {
   const { vimEditorModule } = await import("../../src/browser/chat/Composer.tsx");
   replace(app.restores, vimEditorModule, "loaded", undefined);
@@ -112,7 +121,7 @@ test("in Vim's insert mode Enter sends as the box is set to, Ctrl and Enter alwa
   await acting(() => { view.cm().dispatch({ selection: EditorSelection.cursor(8) }); });
   const since = app.socket().sent.length;
   expect(await view.press("Enter", { keyCode: 13 })).toBe(true);
-  expect([messages(since).map((request) => request["text"]), view.store.current?.text, view.cm().state.doc.toString()]).toEqual([["From Vim"], "", ""]);
+  expect([(await outgoing(since)).map((request) => request["text"]), view.store.current?.text, view.cm().state.doc.toString()]).toEqual([["From Vim"], "", ""]);
   await acting(async () => { app.socket().receive({ type: "request_finished", rid: messages(since)[0]?.["rid"], outcome: "completed" }); await Bun.sleep(10); });
 
   localStorage.setItem("shore.enter-sends", "false");
@@ -121,7 +130,7 @@ test("in Vim's insert mode Enter sends as the box is set to, Ctrl and Enter alwa
   await view.press("Enter", { keyCode: 13 });
   expect([messages(since).length, view.store.current?.text]).toEqual([1, "Two\n"]);
   await view.press("Enter", { keyCode: 13, ctrlKey: true });
-  expect([messages(since).map((request) => request["text"]), view.store.current?.text]).toEqual([["From Vim", "Two\n"], ""]);
+  expect([(await outgoing(since, 2)).map((request) => request["text"]), view.store.current?.text]).toEqual([["From Vim", "Two\n"], ""]);
 });
 
 test("in Vim's insert mode the message box's keys work as chosen, and Esc stays Vim's", async () => {

@@ -1,89 +1,14 @@
-import { realpathSync } from "node:fs";
-import { dirname, isAbsolute, sep } from "node:path";
-
 import { rustTrim } from "../memory/lines";
-
-export class PathError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "PathError";
-  }
-}
 
 export const WORKSPACE_LINK = /^(!?)\[\[([^[\]\n]*)\]\]$/;
 
-export function resolveRoots(workspaceDir: string, relativeRaw: string): [string, string] {
-  if (workspaceDir === "") throw new PathError("invalid args: workspace not configured");
-
-  let relative = rustTrim(relativeRaw);
-  while (relative.startsWith("./")) relative = relative.slice(2);
-  if (relative === "") throw new PathError("invalid args: path is empty");
-
-  if (relative === "workspace") return [workspaceDir, ""];
-  if (relative.startsWith("workspace/")) return [workspaceDir, relative.slice("workspace/".length)];
-  if (relative === "memory") return [rustJoin(workspaceDir, "memory"), ""];
-  if (relative.startsWith("memory/")) {
-    return [rustJoin(workspaceDir, "memory"), relative.slice("memory/".length)];
-  }
-  return [workspaceDir, relative];
-}
-
-function rustJoin(base: string, child: string): string {
-  return base.endsWith(sep) ? base + child : `${base}${sep}${child}`;
-}
-
-export function resolvePath(workspaceDir: string, relative: string): string {
-  const [base, stripped] = resolveRoots(workspaceDir, relative);
-  if (stripped === "") throw new PathError("invalid args: path is empty");
-
-  for (const component of pathComponents(stripped)) {
-    if (component === "..") {
-      throw new PathError("invalid args: path traversal (..) is not allowed");
-    }
-    if (component === "/") {
-      throw new PathError("invalid args: absolute paths are not allowed");
-    }
-  }
-
-  const resolved = rustJoin(base, stripped);
-
-  const canonicalBase = tryRealpath(base);
-  if (canonicalBase === undefined) return resolved;
-
-  let nearest = resolved;
-  let canonical = tryRealpath(nearest);
-  while (canonical === undefined) {
-    nearest = dirname(nearest);
-    canonical = tryRealpath(nearest);
-  }
-  if (!isInside(canonical, canonicalBase)) {
-    throw new PathError("invalid args: resolved path escapes workspace");
-  }
-  return resolved;
-}
-
 export function pathComponents(p: string): string[] {
   const out: string[] = [];
-  if (isAbsolute(p)) out.push("/");
   for (const part of p.split(/[/\\]/)) {
     if (part === "" || part === ".") continue;
     out.push(part);
   }
   return out;
-}
-
-function isInside(candidate: string, base: string): boolean {
-  if (candidate === base) return true;
-  const withSep = base.endsWith(sep) ? base : base + sep;
-  return candidate.startsWith(withSep);
-}
-
-function tryRealpath(p: string): string | undefined {
-  try {
-    return realpathSync(p);
-  } catch {
-    return undefined;
-  }
 }
 
 export function normalizeWorkspacePath(path: string): string {
@@ -96,9 +21,4 @@ export function normalizeWorkspacePath(path: string): string {
     if (normalized.length === before) break;
   }
   return normalized;
-}
-
-export function promptFileAt(promptFiles: readonly string[], path: string): string | undefined {
-  const normalized = pathComponents(normalizeWorkspacePath(path)).join("/");
-  return promptFiles.includes(normalized) ? normalized : undefined;
 }

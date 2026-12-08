@@ -68,3 +68,11 @@ test("an MCP server whose bearer token isn't set is named, and one that needs no
   expect((await checked(servers)).warnings).toEqual(["Bearer token env var $TOK not set (needed by MCP server a)"]);
   expect((await checked(servers, { TOK: "token" })).warnings).toEqual([]);
 });
+
+test("a default model the catalog lacks is found by the provider named before its colon, when that provider is on", async () => {
+  const x = '[providers.x]\napi_key_env = "K"\n';
+  const DISCOVERY = "1 provider(s) configured; models come from discovery";
+  const defaulted = async (model: string, providers = x) => (await checked(`[chat]\nmodel = "${model}"\n${providers}`)).info.at(-1);
+  expect(await Promise.all([defaulted("x:claude-x"), defaulted("claude-x"), defaulted(":claude-x"), defaulted("x:"), defaulted("x:claude-x", "[providers.x]\nenabled = false\n")]))
+    .toEqual(["Default model: x:claude-x", DISCOVERY, DISCOVERY, DISCOVERY, DISCOVERY]);
+});

@@ -516,7 +516,7 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
     const wrapped = await workspace.shellLine("bash", [...BASH_ARGS, command], shell);
     const ran = Promise.withResolvers<undefined>();
     const started = Promise.withResolvers<undefined>();
-    const write = async () => await withPromptChanges(ctx.texts, workspace, async () => {
+    const write = async () => await withPromptChanges(workspace, async () => {
       started.resolve(undefined);
       await ran.promise;
     }, ctx.deferEdit);

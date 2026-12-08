@@ -169,6 +169,7 @@ describe("[tools] and [notifications] in config output", () => {
     expect(keys.filter((key) => key.endsWith(".working_dir"))).toEqual(['mcp."<name>".working_dir', "mcp.search.working_dir"]);
     expect(rows.get("tools.bash")).toMatchObject({ kind: "table", settable: false });
     expect(rows.get("tools")).toMatchObject({ kind: "table", key_source: "tools" });
+    expect(rows.get("tools.enabled")).toMatchObject({ kind: "list", item_kind: "string", source: "tools" });
     expect(rows.get("notifications.via")).toMatchObject({ kind: "enum", values: ["off", "notify_send", "ntfy", "command"], settable: true, restart_required: true });
     expect(rows.get("notifications.events")).toMatchObject({
       kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "cache_warning", "compaction_complete", "error", "message_complete", "usage_warning"],
@@ -204,8 +205,8 @@ describe("[tools] and [notifications] in config output", () => {
   });
 
   test("shore tools only takes a name for an MCP tool when it is mcp__, a defined server, and a tool", async () => {
-    const w = await build(undefined, ["[tools]", 'enabled = ["mcp__search", "x__search__find", "mcp__search__find"]', "[mcp.search]", 'command = "srch"', ""].join("\n"));
-    expect(tools(w.ctx).warnings).toEqual(["tools.enabled references unknown tool 'mcp__search'", "tools.enabled references unknown tool 'x__search__find'"]);
+    const w = await build(undefined, ["[tools]", 'enabled = ["mcp__search", "x__search__find", "mcp__gone__find", "mcp__search__find"]', "[mcp.search]", 'command = "srch"', ""].join("\n"));
+    expect(tools(w.ctx).warnings).toEqual(["mcp__search", "x__search__find", "mcp__gone__find"].map((name) => `tools.enabled references unknown tool '${name}'`));
   });
 });
 
@@ -325,6 +326,7 @@ describe("a model's settings in the model commands", () => {
     expect(modelInfo(models, { name: "openrouter:x/y" })).toMatchObject({ openrouter_routing: { only: ["z"] } });
     expect(setModelSetting(models, { key: "gemini_thinking_mode", value: null, scope: "global", name: "gemini:gemini-3-pro" })).toMatchObject({ value: null });
     expect(modelInfo(models, { name: "gemini:gemini-3-pro" })).toMatchObject({ gemini_thinking_mode: "level" });
+    expect(saved(globalPreferencesPath(models.dataDir)), "clearing a model's last setting drops its section").toEqual({ "zai-api:glm-9": { zai_clear_reasoning: true } });
   });
 
   test("the list of a model's settings says what kind each is and whether a value outside its suggestions is taken, and the overview shows only what is saved", async () => {

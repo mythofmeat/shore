@@ -62,7 +62,7 @@ test("a thread started and edited on a wake opens with her message, takes the ed
     expect(toolResults[1]).toContain('Changed the thread \\"lighthouse\\": purpose set.');
     const threads = await readThreadsIndex(config.dirs.data, "ada");
     expect(threads?.threads.find((thread) => thread.id === "lighthouse")).toMatchObject({
-      label: "The lighthouse story", purpose: "The keeper's winter, a chapter at a time.", created_by: "character",
+      label: "The lighthouse story", purpose: "The keeper's winter, a chapter at a time.", created_by: "character", compaction: true,
     });
     const thread = await runtime.registry.getOrCreate("ada", "lighthouse");
     expect(thread.messages().map((message) => [message.role, message.content])).toEqual([

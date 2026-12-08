@@ -87,6 +87,13 @@ test("a model asked for by id alone is looked for among what each enabled provid
   expect(() => find("tucked-away")).toThrow('model "tucked-away" is hidden by providers.openrouter.ignore_models');
   expect(find("tucked-away", true)).toBe("openrouter:tucked-away");
   for (const unseen of ["nano-a", "moon-a", "nowhere"]) expect(() => find(unseen)).toThrow(`model ${JSON.stringify(unseen)} not found in static catalog or discovered models`);
+  let thrown: unknown;
+  try {
+    find("nowhere");
+  } catch (error) {
+    thrown = error;
+  }
+  expect([String(thrown), (thrown as { kind?: string }).kind]).toEqual(['EffectiveCatalogError: model "nowhere" not found in static catalog or discovered models', "not_found"]);
 });
 
 test("a model found on a Z.ai provider keeps its reasoning between turns unless the provider's table says to clear it", async () => {

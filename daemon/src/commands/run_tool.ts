@@ -199,7 +199,7 @@ export async function runTool(
 
   const frames: ServerMessage[] = [];
   const send = (message: ServerMessage): void => {
-    if (message.type === "tool_call" || message.type === "tool_result" || message.type === "send_image") frames.push(message);
+    frames.push(message);
     ctx.emit?.(message);
   };
   const now = ctx.now ?? (() => new Date().toISOString());

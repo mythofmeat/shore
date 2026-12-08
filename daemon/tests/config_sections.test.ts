@@ -371,6 +371,7 @@ test("[[budgets]], [plan_limits] and [usage] are read under the names in the fil
   }]);
 
   for (const [toml, refusal] of [
+    ["[[budgets]]\nname = \"week\"\n", "budgets[0]: missing field `cost_usd`"],
     ["[[budgets]]\ncost_usd = 5\nwarn_at = [0.5]\n", "unknown field `budgets[0].warn_at`"],
     ["[[budgets]]\ncost_usd = 5\nlimit = \"block\"\n", "unknown field `budgets[0].limit`"],
     ["[[budgets]]\ncost_usd = 5\nusage_kind = [\"background\"]\n", "unknown field `budgets[0].usage_kind`"],

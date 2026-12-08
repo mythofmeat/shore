@@ -8,7 +8,7 @@ import { listTexts, TEXT_GROUPS } from "../src/texts/listing.ts";
 import { parameterText, PIN_TEXTS, shippedText, TEXT_SPECS, TEXTS, toolText } from "../src/texts/registry.ts";
 import { renderTemplate } from "../src/texts/template.ts";
 import { Texts } from "../src/texts/texts.ts";
-import { ALL_TOOLS, renderedTools } from "../src/tools/registry.ts";
+import { ALL_TOOLS, renderedTools, renderToolDefs } from "../src/tools/registry.ts";
 import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 import { markTextsSeen, noteFirstTexts, seenWordings } from "../src/texts/seen.ts";
@@ -186,6 +186,12 @@ test("each text's key in config says where the text goes, and whether it can be 
 test("a tool's text and each of its parameters' texts are named after the tool and the parameter", () => {
   expect([toolText("read"), parameterText("read", "file_path")]).toEqual(["tool_read", "tool_read_file_path"]);
   expect(required(TEXT_SPECS.get("tool_read_file_path")).where).toBe("The description of the file_path parameter of read.");
+});
+
+test("a tool's text in the user's wording can name each tool that is on, and a tool that is off is not named", () => {
+  const texts = Texts.from({ tool_read: "Reads a file.{{#if bash}} To search, use {{bash}}.{{/if}}" });
+  const described = (enabled: string[]) => renderToolDefs(texts, { enabled }, "ada", "eve").find((def) => def.name === "read")?.description;
+  expect([described(["read", "bash"]), described(["read"])]).toEqual(["Reads a file. To search, use bash.", "Reads a file."]);
 });
 
 test("a parameter's text switched off leaves that parameter undescribed, and one switched on follows the parameter's own fields", async () => {
