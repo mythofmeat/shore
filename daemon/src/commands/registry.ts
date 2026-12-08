@@ -4,6 +4,7 @@ import { requestCatalogue } from "../operations/requests.ts";
 import { compact } from "./compact.ts";
 import { deleteCharacter, exportBackup, exportCharacter, importArchive, importCharacter, type ArchiveContext } from "./archive.ts";
 import { usage } from "./usage.ts";
+import { markReport } from "./mark_report.ts";
 import { usageConfigView } from "../ledger/budget.ts";
 import { describeTool, runTool } from "./run_tool.ts";
 import { segments } from "./segments.ts";
@@ -201,6 +202,11 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     const chatModel = args.budget === true ? effectiveChatModel(session.config, session.characterName, sessionThread(session)) : undefined;
     return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent" }, args);
   }),
+  mark_report: register("mark_report", { category: "Usage", scope: "optional_character", prerequisites: ["ledger"], effects: ["read"], confirmation: "none", label: "Likes, dislikes and regenerates", fields: {
+    last: { label: "Period", hint: "today, week, month, all, or a count such as 4h, 7d, 2w, 1M; omit for all time" },
+    character: { label: "Character filter", choices: "characters", hint: "Omit for all characters" },
+    by: { label: "Group by", hint: "model (with effort) or week; omit for model" },
+  } }, ({ session, deps }, args) => markReport({ ledger: required(deps.ledgerPath), timezone: session.config.app.usage.timezone, ...(deps.now === undefined ? {} : { now: deps.now() }) }, args)),
   run_tool: register("run_tool", { category: "Tools", scope: "character", prerequisites: ["tool_execution"], effects: ["workspace_write", "history_write", "config_write", "provider_call"], confirmation: "execute", label: "Run tool", fields: {
     tool: { label: "Tool", choices: "tools", hint: "Built-in tool or connected MCP tool" },
     input: { label: "Tool input", hint: "Structured arguments; the daemon validates them using the selected tool's schema" },

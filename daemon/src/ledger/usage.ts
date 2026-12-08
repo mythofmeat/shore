@@ -83,6 +83,10 @@ function calendarStartNaive(naive: Naive, window: CalendarWindow): Naive {
   }
 }
 
+export function weekOf(instant: number, timezone: string, opts: UsageOptions = {}): string {
+  return new Date(calendarStartNaive(naiveInZone(instant, zoneFor(timezone, opts.localZone)), "week")).toISOString().slice(0, 10);
+}
+
 function calendarStart(
   now: number,
   window: CalendarWindow,

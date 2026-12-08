@@ -13,6 +13,7 @@ import { STATUS_COMMANDS } from "./status.ts";
 import { TRACE } from "./trace.ts";
 import { EXPORT, IMPORT } from "./transfers.ts";
 import { USAGE } from "./usage.ts";
+import { MARKS } from "./marks.ts";
 import { AGY_HOOK } from "./agy_hook.ts";
 import { SELF } from "./self.ts";
 import { THREADS } from "./threads.ts";
@@ -43,6 +44,7 @@ export const ROOT: CommandSpec = {
     ...STATUS_COMMANDS,
     ...CONTROL,
     USAGE,
+    MARKS,
     TRACE,
     DEBUG,
     SELF,

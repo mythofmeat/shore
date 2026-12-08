@@ -183,5 +183,44 @@ export const MarkChanged = Type.Object({
 });
 export type MarkChanged = Static<typeof MarkChanged>;
 
+export const MarkReportGrouping = Enum(["model", "week"]);
+export type MarkReportGrouping = Static<typeof MarkReportGrouping>;
+
+export const MarkReportArgs = Type.Object({
+  last: Type.Optional(Nullable(Type.String())),
+  character: Type.Optional(Nullable(Type.String())),
+  by: Type.Optional(Nullable(Ref(MarkReportGrouping))),
+}, { additionalProperties: false });
+export type MarkReportArgs = Static<typeof MarkReportArgs>;
+
+export const MarkCounts = Type.Object({
+  attempts: Usize(),
+  regenerated: Usize(),
+  liked: Usize(),
+  disliked: Usize(),
+});
+export type MarkCounts = Static<typeof MarkCounts>;
+
+export const MarkReportRow = Type.Object({
+  model: Nullable(Type.String()),
+  effort: Nullable(Type.String()),
+  week: Nullable(Type.String()),
+  ...MarkCounts.properties,
+});
+export type MarkReportRow = Static<typeof MarkReportRow>;
+
+export const MarkTagCount = Type.Object({ kind: Ref(MarkKind), tag: Type.String(), count: Usize() });
+export type MarkTagCount = Static<typeof MarkTagCount>;
+
+export const MarkReport = Type.Object({
+  last: Type.String(),
+  since: Nullable(Type.String()),
+  by: Ref(MarkReportGrouping),
+  rows: Type.Array(Ref(MarkReportRow)),
+  total: Ref(MarkCounts),
+  tags: Type.Array(Ref(MarkTagCount)),
+});
+export type MarkReport = Static<typeof MarkReport>;
+
 export const SystemInjected = Type.Object({ injected: Type.Boolean() });
 export type SystemInjected = Static<typeof SystemInjected>;
