@@ -33,7 +33,6 @@
     "ai": "^7.1.1",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "matrix-js-sdk": "^45.2.0",
     "mdast-util-from-markdown": "^2.1.0",
     "openai": "^7.71.0",
     "react": "^19.3.1",

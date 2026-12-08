@@ -401,7 +401,6 @@ test("every setting the configuration page lists says what it does, and a server
     "Program that starts this server, for a server spoken to over stdio.",
     "An environment variable set for this stdio server.",
   ]);
-  expect(entries.filter((entry) => entry.key.startsWith("subagents")), "sub-agents have no settings any more").toEqual([]);
 });
 
 test("the prompt list and each kind of part are described as parts of the prompt", () => {

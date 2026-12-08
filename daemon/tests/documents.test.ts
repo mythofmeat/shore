@@ -47,18 +47,14 @@ test("an older release's files that Shore keeps for itself and for each characte
     ["presence.json", '{"statuses":[]}', ""],
     ["last_seen.json", '{"at":"2026-12-04T00:00:00.000Z"}', ""],
     ["web_preferences.json", '{"shore.theme":"dark"}', ""],
-    ["texts_seen.json", '{"wake":"Wake up."}', ""],
-    ["matrix/rooms.json", '{"bindings":[]}', ""],
-    ["matrix/events.json.corrupt.2026-08-08T01-02-03-456Z", "{not json", ""],
     ["ada/threads.json", '{"version":1}', "ada"],
     ["ada/diary.json", '{"entries":["a day"]}', "ada"],
     ["ada/threads/main/wake.json", '{"through":1}', "ada"],
     ["ada/threads/side/later", "2026-12-04T00:00:00.000Z\n", "ada"],
   ];
   for (const [path, content, character] of moved) legacyRow(data, path, content, character);
-  legacyRow(data, "matrix/prefs.json", '{"stale":true}');
-  mkdirSync(join(data, "matrix"), { recursive: true });
-  writeFileSync(join(data, "matrix", "prefs.json"), '{"newer":true}');
+  legacyRow(data, "texts_seen.json", '{"stale":true}');
+  writeFileSync(join(data, "texts_seen.json"), '{"newer":true}');
   const kept: [string, string][] = [
     ["ada/halt.json", "ada"],
     ["bea/threads.json", "ada"],
@@ -75,8 +71,8 @@ test("an older release's files that Shore keeps for itself and for each characte
   adopt();
 
   expect(moved.map(([path]) => readDocument(join(data, path)))).toEqual(moved.map(([, content]) => content));
-  expect(readDocument(join(data, "matrix", "prefs.json"))).toBe('{"newer":true}');
-  const gone = [...moved.map(([path]) => path), "matrix/prefs.json"];
+  expect(readDocument(join(data, "texts_seen.json"))).toBe('{"newer":true}');
+  const gone = [...moved.map(([path]) => path), "texts_seen.json"];
   expect(gone.map((path) => readLegacyRow(data, path))).toEqual(gone.map(() => undefined));
   expect(kept.map(([path]) => readLegacyRow(data, path))).toEqual(kept.map(() => "untouched"));
   expect(kept.filter(([path]) => existsSync(join(data, path)))).toEqual([]);

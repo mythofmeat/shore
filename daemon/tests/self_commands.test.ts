@@ -1,8 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { loadConfig } from "../src/config/loader.ts";
 import { HISTORY_DB_FILE } from "../src/engine/history_store.ts";
 import type { NewSealedThread } from "../src/engine/sealed.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
@@ -258,37 +257,12 @@ test("the shore launcher is written once where it is missing or out of date, rea
   expect(Bun.spawnSync([launcher]).stdout.toString()).toBe("two\n");
 });
 
-test("a call under an old tool's name isn't run, and is told what in the shell does its work when the character has bash", () => {
+test("a call to a tool the character isn't offered isn't run, whether Shore once had it or never did", () => {
   const offered = (...names: string[]) => schemasFrom(renderToolDefs(new Texts(), { enabled: names }, "ada", "eve"));
   const rejected = (name: string, schemas: ToolSchemas | undefined) => argumentRejection(new Texts(), { id: "t1", name, input: {} }, schemas);
   const shell = offered("bash", "read");
-  const notRun = (name: string, why: string) => `The call to ${name} was not run because ${why}. Nothing was executed and no state changed. Issue the call again with complete, well-formed arguments.`;
-  const moved = (instead: string) => `Shore no longer has this tool. In your shell, use ${instead}`;
-  expect(rejected("send_message", shell)).toBe(notRun("send_message", moved("`shore self send`")));
-  expect(rejected("send_push", shell)).toBe(notRun("send_push", moved("`shore self send --push`")));
-  expect(rejected("chat_logs", shell)).toBe(notRun("chat_logs", moved("the SQLite database at `$SHORE_CHAT_LOGS`")));
-  expect(rejected("edit", shell)).toBe(notRun("edit", moved("`bash`")));
-  expect(rejected("wake_in_thread", shell)).toBe(notRun("wake_in_thread", moved("`shore self wake`")));
-  const unavailable = (name: string) => notRun(name, "this tool is not available in the current tool set");
-  expect(rejected("send_message", offered("read"))).toBe(unavailable("send_message"));
+  const unavailable = (name: string) => `The call to ${name} was not run because this tool is not available in the current tool set. Nothing was executed and no state changed. Issue the call again with complete, well-formed arguments.`;
+  expect(rejected("send_message", shell)).toBe(unavailable("send_message"));
   expect(rejected("frobnicate", shell)).toBe(unavailable("frobnicate"));
   expect(rejected("send_message", undefined)).toBeUndefined();
-});
-
-test("a config that still names one of the old tools is told it grants nothing, and what in the shell does its work", () => {
-  const warned = (tools: string): unknown[] => {
-    const root = mkdtempSync(testTmp("shore-self-commands-config-"));
-    const path = join(root, "config.toml");
-    writeFileSync(path, `[tools]\nenabled = ${tools}\n`);
-    const said: unknown[] = [];
-    loadConfig(path, { env: { SHORE_CONFIG_DIR: root }, onWarn: (message, fields) => { said.push([message, fields]); } });
-    return said;
-  };
-  const message = "the config names a tool Shore no longer has; it grants nothing, and with bash on a character reaches its work from the shell";
-  expect(warned('["read", "bash", "threads", "apply_patch", "model_history"]')).toEqual([
-    [message, [["tool", "threads"], ["now", "shore self thread and the SQLite database at $SHORE_CHAT_LOGS"]]],
-    [message, [["tool", "apply_patch"], ["now", "bash"]]],
-    [message, [["tool", "model_history"], ["now", "the SQLite database at $SHORE_CHAT_LOGS"]]],
-  ]);
-  expect(warned('["read", "bash"]')).toEqual([]);
 });

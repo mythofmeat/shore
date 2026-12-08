@@ -7,7 +7,7 @@ import { DEFAULT_MAX_INLINE_IMAGE_BYTES } from "../tools/media.ts";
 import { DEFAULT_IMAGE_CACHE_BYTES } from "../storage/image_cache.ts";
 import { parseToolsUser } from "../tools/character_user.ts";
 import { normalizeWorkspacePath, pathComponents } from "../tools/workspace_path.ts";
-import { RETIRED_TEXTS, TEXTS as TEXT_LIST } from "../texts/registry.ts";
+import { TEXTS as TEXT_LIST } from "../texts/registry.ts";
 import type { TextSetting } from "../texts/texts.ts";
 import {
   API_MAX_IMAGE_EDGE,
@@ -482,28 +482,6 @@ const TOOLS: StructSpec<ToolsConfig> = {
   },
 };
 
-const CHAT_LOGS = "the SQLite database at `$SHORE_CHAT_LOGS`";
-
-export const TOOLS_NOW_IN_THE_SHELL: ReadonlyMap<string, string> = new Map([
-  ["edit", "`bash`"],
-  ["apply_patch", "`bash`"],
-  ["chat_logs", CHAT_LOGS],
-  ["search_chat_logs", CHAT_LOGS],
-  ["read_chat_logs", CHAT_LOGS],
-  ["model_history", CHAT_LOGS],
-  ["activity_heatmap", CHAT_LOGS],
-  ["list_threads", CHAT_LOGS],
-  ["threads", `\`shore self thread\` and ${CHAT_LOGS}`],
-  ["start_thread", "`shore self thread start`"],
-  ["start_sealed_thread", "`shore self thread start`"],
-  ["edit_thread", "`shore self thread edit`"],
-  ["send_message", "`shore self send`"],
-  ["send_push", "`shore self send --push`"],
-  ["wake_in_thread", "`shore self wake`"],
-  ["list_triggers", "`shore self triggers`"],
-  ["guide", "`shore self guide`"],
-]);
-
 export function toolPatternMatches(pattern: string, name: string): boolean {
   return pattern.endsWith("*")
     ? name.startsWith(pattern.slice(0, -1))
@@ -781,34 +759,6 @@ export function parseDayWindow(raw: string): { startMinute: number; endMinute: n
   const end = Number(match[3]) * 60 + Number(match[4]);
   return start === end ? undefined : { startMinute: start, endMinute: end };
 }
-
-export interface MatrixConfig {
-  enabled: boolean;
-  homeserver_url: string;
-  user_id: string;
-  room_id: string;
-  mirror_user_messages: boolean;
-}
-
-export const defaultMatrixConfig = (): MatrixConfig => ({
-  enabled: false,
-  homeserver_url: "",
-  user_id: "",
-  room_id: "",
-  mirror_user_messages: true,
-});
-
-const MATRIX: StructSpec<MatrixConfig> = {
-  name: "MatrixConfig",
-  make: defaultMatrixConfig,
-  fields: {
-    enabled: readBool,
-    homeserver_url: readString,
-    user_id: readString,
-    room_id: readString,
-    mirror_user_messages: readBool,
-  },
-};
 
 export type NotificationVia = "off" | "notify_send" | "ntfy" | "command";
 
@@ -1132,22 +1082,9 @@ const readNeededText: Reader<TextSetting> = typed(
 
 const TEXTS: StructSpec<Record<string, TextSetting | undefined>> = {
   name: "Texts",
-  alsoAccepted: RETIRED_TEXTS,
   make: () => ({}),
   fields: Object.fromEntries(TEXT_LIST.map((spec) => [spec.name, spec.required ? readNeededText : readTextOrOff])),
 };
-
-const SECTIONS_NO_LONGER_READ: readonly string[] = ["subagents"];
-const NO_LONGER_READ: ReadonlySet<string> = new Set([...SECTIONS_NO_LONGER_READ, ...RETIRED_TEXTS.map((name) => `texts.${name}`)]);
-
-export function noLongerRead(path: readonly (string | number)[]): boolean {
-  return NO_LONGER_READ.has(path.join("."));
-}
-
-export function keysNoLongerRead(table: Table): string[] {
-  const texts = isTable(table.texts) ? Object.keys(table.texts).map((name) => `texts.${name}`) : [];
-  return [...Object.keys(table), ...texts].filter((key) => NO_LONGER_READ.has(key));
-}
 
 export interface AppConfig {
   daemon: DaemonConfig;
@@ -1163,7 +1100,6 @@ export interface AppConfig {
   plan_limits: PlanLimitsConfig;
   notifications: NotificationsConfig;
   mcp: Map<string, McpServerConfig>;
-  matrix: MatrixConfig | undefined;
   usage: UsageConfig;
 }
 
@@ -1181,13 +1117,12 @@ export const defaultAppConfig = (): AppConfig => ({
   plan_limits: defaultPlanLimitsConfig(),
   notifications: defaultNotificationsConfig(),
   mcp: new Map(),
-  matrix: undefined,
   usage: defaultUsageConfig(),
 });
 
 const APP: StructSpec<AppConfig> = {
   name: "AppConfig",
-  alsoAccepted: ["providers", ...SECTIONS_NO_LONGER_READ],
+  alsoAccepted: ["providers"],
   make: defaultAppConfig,
   fields: {
     daemon: struct(DAEMON),
@@ -1203,7 +1138,6 @@ const APP: StructSpec<AppConfig> = {
     plan_limits: struct(PLAN_LIMITS),
     notifications: struct(NOTIFICATIONS),
     mcp: readMap(struct(MCP_SERVER)),
-    matrix: struct(MATRIX),
     usage: struct(USAGE),
   },
 };

@@ -1,6 +1,5 @@
 import {
   appConfigShape,
-  noLongerRead,
   type ConfigTypeInfo,
   type ConfigValueSource,
   typeWords,
@@ -239,10 +238,6 @@ const SETTING_DESCRIPTIONS: Record<string, string> = {
   "daemon.web.max_connections": "Most browser connections open at once, from 1 to 256. As many sign-ins can be under way at a time. Defaults to 16.",
   "daemon.web.max_queued_bytes": "Most bytes waiting to go out to one browser connection, from 1 KiB to 128 MiB. A browser that falls further behind is disconnected and catches up when it reconnects. Defaults to 32 MiB.",
   "daemon.web.session_lifetime": "How long a browser stays signed in, from 1m to 365d. An open Shore page keeps renewing it. Defaults to 30d.",
-  "matrix.homeserver_url": "Address of the Matrix homeserver the bridge signs in to. The bridge's access token comes from $SHORE_MATRIX_ACCESS_TOKEN, or its password from $SHORE_MATRIX_PASSWORD.",
-  "matrix.user_id": "Matrix user the bridge signs in as, such as @shore:example.org.",
-  "matrix.room_id": "Room the bridge talks in when it starts, as a room id or an alias.",
-  "matrix.mirror_user_messages": "Post the messages you send from other clients into the Matrix room too, so the room holds the whole conversation. Defaults to true.",
   "notifications.min_generation_duration": "Shortest time a reply must take to send a message_complete notification. 0, the default, notifies for every reply.",
   "notifications.url": "ntfy server notifications go to when via is ntfy. Defaults to https://ntfy.sh.",
   "notifications.topic": "ntfy topic notifications go to when via is ntfy, on the server in notifications.url. ntfy needs one.",
@@ -365,20 +360,12 @@ export function findSchemaEntry(entries: readonly SchemaEntry[], key: string): S
   return template === undefined ? undefined : { ...template, key };
 }
 
-const RETIRED_KEYS = new Map([
-  ["marks.tags", "is now two lists: marks.like_tags for a like and marks.dislike_tags for a dislike"],
-  ["daemon.listen_addr", "is gone with the raw TCP port: everything, the CLI included, now uses daemon.web.bind_addr (port 7340 unless changed). Delete the line"],
-]);
-
 export function validateConfigSource(input: Record<string, unknown>, source: string): void {
   const entries = configSchema({ instancesAt: () => [] });
   const visit = (value: unknown, path: (string | number)[]): void => {
-    if (noLongerRead(path)) return;
     const shown = configPathText(path);
     const info = findSchemaEntry(entries, formatConfigPath(path.map(String)));
     if (info === undefined) {
-      const retired = RETIRED_KEYS.get(shown);
-      if (retired !== undefined) throw new Error(`${source}: ${shown} ${retired}`);
       const expected = entries.filter((candidate) => parseConfigPath(candidate.key).length === 1).map((candidate) => `\`${candidate.key}\``);
       throw new Error(`${source}: unknown field \`${shown}\`${path.length === 1 ? `, expected one of ${expected.join(", ")}` : ""}`);
     }

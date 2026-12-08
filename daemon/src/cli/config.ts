@@ -352,7 +352,7 @@ export const CONFIG: CommandSpec = {
     {
       name: "set",
       about: "Change one setting in config.toml and start using it",
-      more: "A value of the wrong type is refused. Keys under [daemon], [notifications] and [matrix] take effect after the daemon restarts.",
+      more: "A value of the wrong type is refused. Keys under [daemon] and [notifications] take effect after the daemon restarts.",
       examples: ["shore config set chat.model anthropic:claude-opus-4-5", "shore config set compaction.idle_after 2h", "shore config set tools.enabled bash,search"],
       args: [
         { name: "KEY", help: "A dotted key, such as triggers.enabled or compaction.idle_after", completes: "config-keys" },

@@ -15,7 +15,7 @@ import { buildMessageHandlerDeps } from "../src/handler/deps.ts";
 import type { MessageHandlerDeps } from "../src/handler/router.ts";
 import { DEFAULT_HANDSHAKE, type Logger } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
-import type { LocalPeer } from "../src/swp/server.ts";
+import { Server, type LocalPeer } from "../src/swp/server.ts";
 import { decodeClientMessage } from "../src/swp/framing.ts";
 import { DATA_DIRECTORY_LEASE_FILE } from "../src/daemon/data_directory_lease.ts";
 import type { InstanceInfo } from "../src/daemon/instances.ts";
@@ -27,7 +27,6 @@ import { decodeState, STATE_FILENAME } from "../src/autonomy/state_file.ts";
 import { characterDataDir, resolveShoreDirs } from "../src/config/dirs.ts";
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import { readDocument } from "../src/storage/documents.ts";
-import * as matrixModule from "../src/connections/matrix/supervise.ts";
 import * as runtimeModule from "../src/runtime.ts";
 import * as turnModule from "../src/handler/turn.ts";
 import { loadForCharacter } from "../src/config/preferences.ts";
@@ -922,12 +921,11 @@ async function refused(options: DaemonOptions): Promise<StartupError> {
 
 describe("what a daemon tells its log", () => {
   test("each part logs to it as the daemon comes up and as it goes down, and nothing that didn't happen is reported", async () => {
-    const place = await layout('[matrix]\nenabled = true\nhomeserver_url = "http://127.0.0.1:9"\nuser_id = "@ada:example"\nroom_id = "!room:example"\n');
+    const place = await layout();
     const { log, lines } = recorder();
     const daemon = await startDaemon({ argv: ["--config", place.configPath, "--addr", "127.0.0.1:0"], env: place.env, providers: {}, instancesPath: place.instancesPath, log });
     running.push(daemon);
-    await until(() => lines.some((line) => line.startsWith("warn: Matrix bridge")), "the matrix bridge reporting it can't connect");
-    expect(["Listening", "message handler started", "Config hot reload watcher started", "Auto-discovery loop started"].filter((line) => !lines.includes(line))).toEqual([]);
+    await until(() => ["Listening", "message handler started", "Config hot reload watcher started", "Auto-discovery loop started"].every((line) => lines.includes(line)), "every part saying it started");
     await daemon.shutdown();
     await daemon.done;
     expect(["Config hot reload watcher stopped", "Auto-discovery loop stopped", "Unregistered daemon instance", "Daemon shut down cleanly"].filter((line) => !lines.includes(line))).toEqual([]);
@@ -1072,19 +1070,14 @@ describe("a daemon that fails to start", () => {
 });
 
 describe("a daemon's teardown", () => {
-  test("going down also stops its browser transport, its clocks and its matrix bridge", async () => {
+  test("going down also stops its browser transport and its clocks", async () => {
     const place = await layout(`[daemon.web]\nenabled = true\nbind_addr = "127.0.0.1:0"\n`);
     let webPort: number | undefined;
     const realClocks = runtimeModule.startRuntimeClocks;
-    const realBridge = matrixModule.superviseMatrixBridge;
     const stopped: string[] = [];
     const clocks = spyOn(runtimeModule, "startRuntimeClocks").mockImplementation((runtime, intervals) => {
       const started = realClocks(runtime, intervals);
       return { stop: async () => { stopped.push("clocks"); await started.stop(); } };
-    });
-    const bridge = spyOn(matrixModule, "superviseMatrixBridge").mockImplementation((options) => {
-      const started = realBridge(options);
-      return { done: started.done, stop: async () => { stopped.push("matrix bridge"); await started.stop(); } };
     });
     try {
       const daemon = await start(place);
@@ -1095,41 +1088,28 @@ describe("a daemon's teardown", () => {
       running.length = 0;
     } finally {
       clocks.mockRestore();
-      bridge.mockRestore();
     }
-    expect([stopped, listeningPorts().has(webPort ?? 0)]).toEqual([["matrix bridge", "clocks"], false]);
+    expect([stopped, listeningPorts().has(webPort ?? 0)]).toEqual([["clocks"], false]);
   });
 
   test("a failure late in startup takes down everything started before it, and frees its ports and data directory", async () => {
     const place = await layout(`[daemon.web]\nenabled = true\nbind_addr = "127.0.0.1:0"\n`);
     const before = listeningPorts();
     const { log, lines } = recorder();
-    const bridge = spyOn(matrixModule, "superviseMatrixBridge").mockImplementation(() => {
-      throw new Error("no bridge today");
+    const serving = spyOn(Server.prototype, "stopped").mockImplementation(() => {
+      throw new Error("no server today");
     });
     let failure: StartupError | undefined;
     try {
       failure = await refused({ argv: ["--config", place.configPath, "--addr", "127.0.0.1:0"], env: place.env, providers: {}, instancesPath: place.instancesPath, log });
     } finally {
-      bridge.mockRestore();
+      serving.mockRestore();
     }
-    expect([failure.kind, failure.message]).toEqual(["server_run", expect.stringContaining("no bridge today") as string]);
+    expect([failure.kind, failure.message]).toEqual(["server_run", expect.stringContaining("no server today") as string]);
     expect(openedSince(before)).toEqual([]);
     expect(await instances(place)).toEqual([]);
     expect(["Auto-discovery loop stopped", "Config hot reload watcher stopped", "Unregistered daemon instance", "Server shutting down"].filter((line) => !lines.includes(line))).toEqual([]);
     expect((await start(place)).web?.port).toBeGreaterThan(0);
-  });
-
-  test("a matrix bridge supervisor that fails is logged instead of left to crash the daemon", async () => {
-    const place = await layout();
-    const { log, lines } = recorder();
-    const bridge = spyOn(matrixModule, "superviseMatrixBridge").mockImplementation(() => ({ done: Promise.reject(new Error("bridge broke")), stop: async () => {} }));
-    try {
-      running.push(await startDaemon({ argv: ["--config", place.configPath, "--addr", "127.0.0.1:0"], env: place.env, providers: {}, instancesPath: place.instancesPath, log, autoDiscovery: false }));
-      await until(() => lines.includes("warn: Matrix bridge supervisor stopped"), "the supervisor's failure being logged");
-    } finally {
-      bridge.mockRestore();
-    }
   });
 });
 

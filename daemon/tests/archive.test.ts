@@ -265,14 +265,14 @@ describe("character archives", () => {
     expect(await readdir(join(target.cache, "archive-transfers"))).toEqual([]);
   });
 
-  test("a backup restores every missing character and global file, a [heartbeat] section in one read as [triggers], and leaves what exists alone", async () => {
+  test("a backup restores every missing character and global file as it was written, and leaves what exists alone", async () => {
     const source = await root("backup-source");
     await seedCharacter(source, "ada", "ada history"); await seedCharacter(source, "bea", "bea in the backup");
     await mkdir(join(source.config, "prompts")); await writeFile(join(source.config, "prompts", "style.md"), "be brief\n");
     await writeFile(join(source.config, "config.toml"), "[chat]\nmodel = \"openai:from-backup\"\n");
     await mkdir(join(source.config, "conf.d"));
-    await writeFile(join(source.config, "conf.d", "10-own-time.toml"), '[heartbeat]\nenabled = true\nmin_interval = "4h"\nmax_idle_turns = 9\n');
-    await writeFile(join(source.config, "conf.d", "notes.txt"), "[heartbeat]\nenabled = true\n");
+    await writeFile(join(source.config, "conf.d", "10-own-time.toml"), "[triggers]\nenabled = true\nmax_idle_wakes = 9\n");
+    await writeFile(join(source.config, "conf.d", "notes.txt"), "wakes on for the winter\n");
     await mkdir(join(source.data, "preferences")); await writeFile(join(source.data, "preferences", "models.toml"), "favorites = []\n");
     const sending = spooling(source, new Set(["ada", "bea"]), "laptop");
     const backup = await exportBackup(sending);
@@ -285,7 +285,7 @@ describe("character archives", () => {
       characters: ["ada"], skipped: ["bea"], restored: ["config/conf.d/10-own-time.toml", "config/conf.d/notes.txt", "config/prompts/style.md", "data/preferences/models.toml"], kept: ["config/config.toml"],
     });
     expect(await readFile(join(target.config, "conf.d", "10-own-time.toml"), "utf8")).toBe("[triggers]\nenabled = true\nmax_idle_wakes = 9\n");
-    expect(await readFile(join(target.config, "conf.d", "notes.txt"), "utf8")).toBe("[heartbeat]\nenabled = true\n");
+    expect(await readFile(join(target.config, "conf.d", "notes.txt"), "utf8")).toBe("wakes on for the winter\n");
     expect(await readFile(join(target.config, "config.toml"), "utf8")).toContain("openai:kept");
     expect(await readFile(join(target.config, "prompts", "style.md"), "utf8")).toBe("be brief\n");
     expect(await readFile(join(target.config, "characters", "ada", "config.toml"), "utf8")).toContain("openai:gpt-test");
@@ -404,14 +404,14 @@ describe("character archives", () => {
     }
   });
 
-  test("a gzipped backup holding gzipped character archives still restores, with its data files and a config from when Shore had heartbeats brought up to date", async () => {
+  test("a gzipped backup holding gzipped character archives still restores, with its data files and its config", async () => {
     const source = await root("gzip-backup-source"); await seedCharacter(source, "ada", "ada from a gzipped backup");
     const stage = join(source.runtime, "backup"); await mkdir(join(stage, "characters"), { recursive: true }); await mkdir(join(stage, "config")); await mkdir(join(stage, "data", "preferences"), { recursive: true });
     const inner = join(source.runtime, "ada.shore.tar");
     await exportCharacter(context(source, new Set(["ada"])), { character: "ada", output: inner });
     await writeFile(join(stage, "characters", "ada.shore.tar.gz"), Bun.gzipSync(await readFile(inner)));
     await writeFile(join(stage, "manifest.json"), JSON.stringify({ format: "shore-backup", version: 1, created_at: "2026-10-20T00:00:00Z", characters: ["ada"] }));
-    await writeFile(join(stage, "config", "config.toml"), '[heartbeat]\nenabled = true\ndefault_interval = "24h"\n');
+    await writeFile(join(stage, "config", "config.toml"), "[triggers]\nenabled = true\n");
     await writeFile(join(stage, "data", "preferences", "models.toml"), "favorites = []\n");
     const backup = join(source.runtime, "shore-backup.tar.gz");
     await create({ cwd: stage, file: backup, gzip: true, portable: true }, ["manifest.json", "config", "data", "characters"]);

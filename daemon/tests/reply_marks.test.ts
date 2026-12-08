@@ -581,7 +581,6 @@ describe("the tags a reason can carry", () => {
     expect(await refused(`[marks]\nlike_tags = ["${"z".repeat(81)}"]\n`)).toContain(`marks.like_tags has "${"z".repeat(81)}"; ${shape}`);
     expect(await refused('[marks]\nlike_tags = ["warm", "fond", "warm"]\n')).toContain('marks.like_tags lists "warm" twice');
     expect(await refused('[marks]\ndislike_tags = ["cold", "cold"]\n')).toContain('marks.dislike_tags lists "cold" twice');
-    expect(await refused('[marks]\ntags = ["cold"]\n')).toContain("marks.tags is now two lists: marks.like_tags for a like and marks.dislike_tags for a dislike");
     const described = (key: string) => configSchema({ instancesAt: () => [] }).find((entry) => entry.key === key)?.description ?? "";
     expect([described("marks.like_tags"), described("marks.dislike_tags")]).toEqual([
       "Reasons you can give in one click when you like a reply, in the order they are offered. A written reason can go with them. Empty by default, which offers none.",

@@ -212,25 +212,9 @@ export function loadPreferences(path: string): ModelPreferences {
     throw PreferenceError.parse(path, (e as Error).message);
   }
 
-  const carriedOver = carryOverWakeSettings(table);
   const parsed = readPreferences(table);
   if ("err" in parsed) throw PreferenceError.parse(path, parsed.err);
-  if (carriedOver) {
-    try {
-      savePreferences(path, parsed.ok);
-    } catch (e) {
-      shoreLog.warn(`shore: could not rewrite ${path} with [background.heartbeat] as [background.wake]; it is read that way until it can be: ${String(e)}`);
-    }
-  }
   return parsed.ok;
-}
-
-function carryOverWakeSettings(table: Record<string, unknown>): boolean {
-  const background = table["background"];
-  if (!isTable(background) || background["heartbeat"] === undefined) return false;
-  background["wake"] ??= background["heartbeat"];
-  delete background["heartbeat"];
-  return true;
 }
 
 export function savePreferences(path: string, prefs: ModelPreferences): void {
@@ -901,10 +885,7 @@ function readThinkingReplay(value: unknown): ReadResult<ThinkingReplay> {
   };
 }
 
-const SECTIONS_NO_LONGER_READ: readonly string[] = ["subagents", "subagent_models"];
-
-function readPreferences(given: Record<string, unknown>): ReadResult<ModelPreferences> {
-  const table = Object.fromEntries(Object.entries(given).filter(([key]) => !SECTIONS_NO_LONGER_READ.includes(key)));
+function readPreferences(table: Record<string, unknown>): ReadResult<ModelPreferences> {
   const unknown = unknownField(table, [
     "selected",
     "favorites",

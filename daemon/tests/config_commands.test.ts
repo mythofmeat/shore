@@ -1,8 +1,8 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { chmodSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { config, configReload, configSchemaCommand, schemaOf, tools, type ConfigContext, type ConfigRuntime } from "../src/commands/config.ts";
 import { ALL_TOOLS } from "../src/tools/registry.ts";
@@ -14,7 +14,6 @@ import { listModels, modelInfo, modelSettings, resetModel, setModelSetting, swit
 import { describeTool, type RunToolContext } from "../src/commands/run_tool.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { loadConfig } from "../src/config/loader.ts";
-import { shoreLog } from "../src/log.ts";
 import { characterPreferencesPath, globalPreferencesPath } from "../src/config/preferences.ts";
 import type { ModelSettingsDetail } from "../src/protocol/operations.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -144,21 +143,17 @@ describe("[tools] and [notifications] in config output", () => {
       enabled: ["bash", "read", "nope"], mcp: ["search", "gone"], max_result_chars: 50_000, max_inline_image_bytes: 5_242_880, timeout: "90s", user: null, pass_env: [], no_new_privs: true,
       bash: { max_result_chars: 77, timeout: "10m" },
     });
-    expect(shown.subagents).toBeUndefined();
     expect(shown.mcp).toEqual({ search: { command: "srch", args: [], env: {}, working_dir: "tools/search", user: null, url: null, headers: {}, bearer_token_env: null } });
     expect(shown.notifications).toMatchObject({ via: "ntfy", events: ["error", "usage_warning"], min_generation_duration: "30s", url: "https://ntfy.sh", topic: "" });
-    expect(shown.matrix).toBeNull();
 
     expect(config(w.ctx, { key: "tools.bash.timeout" })).toMatchObject({ key: "tools.bash.timeout", config: "10m", defaults: null });
     expect(config(w.ctx, { key: "notifications.via" })).toMatchObject({ config: "ntfy", defaults: "off" });
     expect(config(w.ctx, { key: "notifications.events" })).toMatchObject({ defaults: ["autonomous_message", "message_complete"] });
     expect(config(w.ctx, { key: "notifications.min_generation_duration" })).toMatchObject({ defaults: "0s" });
     expect(() => config(w.ctx, { key: "tools.per_tool" })).toThrow("Config section not found: tools.per_tool");
-    expect(() => config(w.ctx, { key: "subagents" })).toThrow("Config section not found: subagents");
 
     const plain = (config((await build(undefined, '[chat]\ndisplay_name = "eve"\n')).ctx, {}) as { config: Record<string, Record<string, unknown>>; defaults: Record<string, unknown> });
     expect(Object.keys(plain.config.tools ?? {})).toEqual(["enabled", "mcp", "max_result_chars", "max_inline_image_bytes", "timeout", "user", "pass_env", "no_new_privs"]);
-    expect([plain.config.subagents, plain.defaults.subagents]).toEqual([undefined, undefined]);
   });
 
   test("the list of settings has a row for every tool written in the file, and marks what needs a restart", async () => {
@@ -174,22 +169,8 @@ describe("[tools] and [notifications] in config output", () => {
     expect(rows.get("notifications.events")).toMatchObject({
       kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "cache_warning", "compaction_complete", "error", "message_complete", "usage_warning"],
     });
-    expect([rows.get("matrix")?.restart_required, rows.get("matrix.homeserver_url")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, true, true]);
+    expect([rows.get("daemon")?.restart_required, rows.get("notifications.topic")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, true, true]);
     expect([rows.get("tools.enabled")?.restart_required, rows.get("marks.like_tags")?.restart_required, rows.get("marks.dislike_tags")?.restart_required]).toEqual([false, false, false]);
-    for (const gone of ["tools.per_tool", "subagents", "notifications.enabled", "notifications.backend", "notifications.ntfy.url", "matrix.homeserver"]) {
-      expect(keys.filter((key) => key === gone || key.startsWith(`${gone}.`))).toEqual([]);
-    }
-  });
-
-  test("shore tools says what in the shell took over a tool Shore no longer has", async () => {
-    const w = await build(undefined, ["[tools]", 'enabled = ["read", "search_chat_logs", "threads", "nope"]'].join("\n"));
-    const listed = tools(w.ctx);
-    expect(listed.warnings).toEqual([
-      "tools.enabled references 'search_chat_logs', which Shore no longer has; with bash on, use the SQLite database at $SHORE_CHAT_LOGS instead",
-      "tools.enabled references 'threads', which Shore no longer has; with bash on, use shore self thread and the SQLite database at $SHORE_CHAT_LOGS instead",
-      "tools.enabled references unknown tool 'nope'",
-    ]);
-    expect(listed.tools.filter((row) => row.main).map((row) => row.tool)).toEqual(["read"]);
   });
 
   test("shore tools lists each tool with whether the character may use it, and warns about names that lead nowhere", async () => {
@@ -273,7 +254,6 @@ describe("a tool looked up by name", () => {
     expect([read.kind, read.enabled, read.description]).toEqual(["builtin", true, "Read a file for Eve."]);
     expect((read.input_schema["properties"] as Record<string, { description?: string }>)["file_path"]?.description).toBe(new Texts().render("tool_read_file_path"));
     expect([describeTool("Ada", run, { tool: "bash" }).enabled, describeTool("Ada", run, { tool: "bash" }).kind]).toEqual([false, "builtin"]);
-    expect(() => describeTool("Ada", run, { tool: "edit" })).toThrow("Shore no longer has the tool 'edit'. With bash on, a character uses bash instead.");
     expect(describeTool("Ada", run, { tool: "mcp__web__fetch" })).toMatchObject({ kind: "mcp", enabled: true, description: "Fetches a page" });
     expect(describeTool("Ada", run, { tool: "mcp__web__bare" })).toMatchObject({ kind: "mcp", enabled: false, description: "" });
     expect(() => describeTool("Ada", run, { tool: "nope" })).toThrow("There is no tool named 'nope'. Built-in tools: read, bash. MCP tools are called as mcp__<server>__<tool>.");
@@ -477,48 +457,19 @@ describe("the settings wakes run with", () => {
       .toThrow("unknown background task: heartbeat; expected all or wake");
   });
 
-  test("a preferences file from when the task was called heartbeat is read as it stands and rewritten under the new name, once", async () => {
+  test("a preferences file is read as it stands, and a [background] table Shore doesn't have is refused", async () => {
     const w = await build("ada", TOML);
     const models = { ...w.ctx, dataDir: w.ctx.config.dirs.data };
     const path = characterPreferencesPath(models.dataDir, "ada");
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, '[background.heartbeat]\nmax_tool_rounds = 4\nreasoning_effort = "low"\n');
-    expect(wakes(models).saved_character).toMatchObject({ max_tool_rounds: 4, reasoning_effort: "low" });
-    const rewritten = readFileSync(path, "utf8");
-    expect([rewritten.includes("[background.wake]\nreasoning_effort = \"low\"\nmax_tool_rounds = 4\n"), rewritten.includes("heartbeat")]).toEqual([true, false]);
-    expect(wakes(models).saved_character).toMatchObject({ max_tool_rounds: 4, reasoning_effort: "low" });
-    expect(readFileSync(path, "utf8")).toBe(rewritten);
-
     const byHand = "# tuned by hand\n[background.wake]\nmax_tool_rounds = 7\n";
     await writeFile(path, byHand);
     expect(wakes(models).saved_character).toMatchObject({ max_tool_rounds: 7 });
     expect(readFileSync(path, "utf8")).toBe(byHand);
 
-    await writeFile(path, "[background.heartbeat]\nmax_tool_rounds = 4\n\n[background.wake]\nmax_tool_rounds = 9\n");
-    expect(wakes(models).saved_character).toMatchObject({ max_tool_rounds: 9 });
-    expect(readFileSync(path, "utf8")).not.toContain("heartbeat");
-
-    await writeFile(path, "[background.compaction]\nmax_tool_rounds = 2\n");
-    expect(() => wakes(models)).toThrow("unknown field `compaction`, expected `wake`");
-  });
-
-  test("an old preferences file that can't be rewritten is still read, and the daemon says it couldn't", async () => {
-    const w = await build("ada", TOML);
-    const models = { ...w.ctx, dataDir: w.ctx.config.dirs.data };
-    const path = characterPreferencesPath(models.dataDir, "ada");
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, "[background.heartbeat]\nmax_tool_rounds = 4\n");
-    chmodSync(path, 0o444);
-    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
-    try {
-      expect(wakes(models).saved_character).toMatchObject({ max_tool_rounds: 4 });
-      expect(warned.mock.calls.map((call) => String(call[0]).split(":").slice(0, 2).join(":"))).toEqual([
-        `shore: could not rewrite ${path} with [background.heartbeat] as [background.wake]; it is read that way until it can be`,
-      ]);
-      expect(readFileSync(path, "utf8")).toBe("[background.heartbeat]\nmax_tool_rounds = 4\n");
-    } finally {
-      warned.mockRestore();
-      chmodSync(path, 0o644);
+    for (const name of ["compaction", "heartbeat"]) {
+      await writeFile(path, `[background.${name}]\nmax_tool_rounds = 2\n`);
+      expect(() => wakes(models)).toThrow(`unknown field \`${name}\`, expected \`wake\``);
     }
   });
 });
