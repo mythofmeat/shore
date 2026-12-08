@@ -117,6 +117,12 @@ describe("finding what to read", () => {
     expect(await read(dir, { file_path: "fox.md" }, marked())).toStartWith("⟦read_found|asked=fox.md|link=[[fox]]⟧");
   });
 
+  test("a path that is blank or has a NUL byte in it, or a read with no workspace, is refused saying so", async () => {
+    const FORM = "InvalidArgs: invalid args: file_path must be a non-empty string without NUL bytes";
+    const dir = await workspace({ "fox.md": "Rue the fox\n" });
+    expect(await Promise.all([refused(dir, { file_path: "  " }), refused(dir, { file_path: "fox.md\0" }), refused("", { file_path: "fox.md" })])).toEqual([FORM, FORM, "InvalidArgs: invalid args: workspace not configured"]);
+  });
+
   test("a folder named without a slash reads the file of its name when there is one, and lists the folder with one", async () => {
     const dir = await workspace({ "stories/fox.md": "Rue\n", "notes/stories.md": "the list\n" });
     expect(await read(dir, { file_path: "stories" })).toBe(`[stories is a folder; found [[stories]] by name. Read stories/ to list the folder.]\n---\n${join(dir, "notes/stories.md")}: lines 1–1\n1\tthe list\nEnd of file.`);

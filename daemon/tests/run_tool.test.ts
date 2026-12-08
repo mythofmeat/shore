@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { runTool, toolRunImages, type RunToolContext } from "../src/commands/run_tool.ts";
@@ -7,6 +7,7 @@ import { loadConfig } from "../src/config/loader.ts";
 import type { ToolContextDeps } from "../src/handler/tool_context.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
+import { transparentPng } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const ECHO = { tool: "bash", input: { command: "echo lit" } };
@@ -52,6 +53,15 @@ test("the pictures sent while a tool runs are reported with it, and every frame 
   expect([report.kind, report.ok]).toEqual(["builtin", true]);
   expect(report.images).toEqual([{ path: "/media/lamp.png", caption: "the lamp", data: "QUJD" }]);
   expect(emitted.map((frame) => frame.type)).toEqual(["send_image", "stream_end", "tool_call", "tool_result"]);
+});
+
+test("a picture the tool returns is reported with it", async () => {
+  const { ctx } = await world();
+  const workspace = join(ctx.config.dirs.config, "characters", "ada", "workspace");
+  await mkdir(workspace, { recursive: true });
+  await writeFile(join(workspace, "lamp.png"), transparentPng(4, 4));
+  const report = await runTool("ada", ctx, { tool: "read", input: { file_path: "lamp.png" } });
+  expect(report.images?.map((image) => [image.path, image.data])).toEqual([[join(workspace, "lamp.png"), transparentPng(4, 4).toString("base64")]]);
 });
 
 test("a run whose turn is cancelled before it starts, or while its tools are set up, never calls the tool", async () => {

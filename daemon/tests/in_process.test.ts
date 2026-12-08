@@ -88,6 +88,7 @@ interface World {
   executor: InProcessAutonomyExecutor;
   ledger: () => Record<string, unknown>[];
   notices: string[][];
+  foreground: { held: number };
 }
 
 async function withWorld(check: (w: World) => Promise<void>, configure: (app: AppConfig) => void = () => {}, modelId = "claude-sonnet-4-5", harness = false): Promise<void> {
@@ -117,9 +118,14 @@ async function withWorld(check: (w: World) => Promise<void>, configure: (app: Ap
   const env = { [KEY_ENV]: "fixture-key" };
   const runtime = await createRuntime({ config, providers, env });
   const notices: string[][] = [];
+  const foreground = { held: 0 };
   const executor = new InProcessAutonomyExecutor({
     registry: runtime.registry, cache: runtime.cache, providers, rebuild: { ...NO_MCP, env }, env,
     notifyCompactionComplete: (title, body) => { notices.push([title, body]); },
+    beginForeground: () => {
+      foreground.held += 1;
+      return () => { foreground.held -= 1; };
+    },
   });
   const ledger = (): Record<string, unknown>[] => {
     const db = new Database(join(config.dirs.data, "shore.db"), { readonly: true });
@@ -130,7 +136,7 @@ async function withWorld(check: (w: World) => Promise<void>, configure: (app: Ap
     }
   };
   try {
-    await check({ runtime, config, script, executor, ledger, notices });
+    await check({ runtime, config, script, executor, ledger, notices, foreground });
   } finally {
     await stopBackgroundCompactions(config.dirs.data);
     await runtime.autonomy.shutdown();
@@ -150,6 +156,15 @@ test("a wake's calls are on the ledger as the character's wake, with the cache t
       { character: "ada", call_type: "wake", cache_ttl: "1h", thinking_enabled: 0 },
       { character: "ada", call_type: "wake_tool_loop", cache_ttl: "1h", thinking_enabled: 0 },
     ]);
+  });
+});
+
+test("a wake holds background work off while it asks the model, and lets go when it ends", async () => {
+  await withWorld(async ({ executor, script, foreground }) => {
+    const during: number[] = [];
+    script.duringBeat = () => { during.push(foreground.held); };
+    await wake(executor);
+    expect([during, foreground.held]).toEqual([[1], 0]);
   });
 });
 

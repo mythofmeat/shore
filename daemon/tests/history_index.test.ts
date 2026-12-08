@@ -17,6 +17,7 @@ import { shoreLog } from "../src/log.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { insertEvent, withStorage } from "../src/storage/store.ts";
+import { Texts, useCharacterTexts } from "../src/texts/texts.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -191,6 +192,20 @@ describe("what the chat logs hold", () => {
     expect(w.rows("SELECT at FROM messages")).toEqual([{ at: "2026-11-01 20:00:00" }]);
     await w.refresh("America/New_York");
     expect(w.rows("SELECT at FROM messages")).toEqual([{ at: "2026-11-01 04:00:00" }]);
+  });
+
+  test("is made again when the character's wording for a picture changes", async () => {
+    const w = await archive();
+    w.live("main", [message("u1", "look", 0, { images: [{ path: join(w.root, "gone", "lamp.png"), name: "lamp.png" }] })]);
+    await w.refresh();
+    expect(record(w)).toEqual([["message", null, "u1", "[picture: lamp.png]\nlook"]]);
+    try {
+      useCharacterTexts((character) => character === "frank" ? Texts.from({ picture: "(a picture: {{path}})" }) : new Texts());
+      await w.refresh();
+      expect(record(w)).toEqual([["message", null, "u1", "(a picture: lamp.png)\nlook"]]);
+    } finally {
+      useCharacterTexts(() => new Texts());
+    }
   });
 
   test("lists the threads, and a sealed thread by its label and opening time, holding nothing said in it until it opens", async () => {

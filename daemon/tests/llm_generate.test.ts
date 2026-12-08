@@ -247,6 +247,10 @@ describe("shared generation contract", () => {
     expect(keys).toEqual([]);
   });
 
+  test("a call on an sdk Shore has no provider for is refused, naming the sdk", async () => {
+    expect(await outcomeOf(generate(request({ sdk: "openai" }), deps(recordingProvider([]))))).toThrow("unsupported sdk: openai");
+  });
+
   test("a call that comes without a context is booked as a message from no known character, thinking when its options give it an effort or a budget", async () => {
     const cases: [ProviderOptions | undefined, boolean][] = [
       [undefined, false],

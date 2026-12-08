@@ -587,7 +587,7 @@ export function likeliestFirst(mutant: Mutant, tests: readonly number[], coverag
 export function failingFile(log: string): string | undefined {
   let current: string | undefined;
   for (const line of log.split("\n")) {
-    const header = /^(?:\.\/)?(tests\/\S+\.test\.tsx?):$/.exec(line);
+    const header = /^(?:::group::)?(?:\.\/)?(tests\/\S+\.test\.tsx?):$/.exec(line);
     if (header !== null) current = header[1];
     else if (line.startsWith("(fail)")) return current;
   }

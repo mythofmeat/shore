@@ -14,17 +14,18 @@ export function route(argv: readonly string[]): Route {
   return { program: "cli", argv };
 }
 
-export async function shoreMain(argv: readonly string[]): Promise<void> {
-  const chosen = route(argv);
-  if (chosen.program === "daemon") {
-    await (await import("./daemon/main.ts")).daemonProgram(chosen.argv);
-    return;
-  }
+async function cliProgram(argv: readonly string[]): Promise<void> {
   const [{ runCli }, { processTerminal, watchOutput }] = await Promise.all([import("./cli/main.ts"), import("./cli/terminal.ts")]);
   const terminal = processTerminal();
   const failed = watchOutput(process.stdout, terminal);
-  const code = await runCli(chosen.argv, terminal);
+  const code = await runCli(argv, terminal);
   process.exitCode = failed() ? 1 : code;
+}
+
+export async function shoreMain(argv: readonly string[]): Promise<void> {
+  const chosen = route(argv);
+  if (chosen.program === "daemon") await (await import("./daemon/main.ts")).daemonProgram(chosen.argv);
+  else await cliProgram(chosen.argv);
 }
 
 if (import.meta.main) await shoreMain(process.argv.slice(2));

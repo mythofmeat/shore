@@ -346,12 +346,12 @@ describe("reading the listed prompt files around a write", () => {
     const { ctx } = await world();
     let wrote = false;
     const write = async () => { wrote = true; return "done"; };
-    const coded = await rejectionOf(withPromptChanges(new Texts(), failingReads(ctx.workspaceDir, { message: "disk on fire", code: "EIO" }), write));
+    const coded = await rejectionOf(withPromptChanges(failingReads(ctx.workspaceDir, { message: "disk on fire", code: "EIO" }), write));
     expect(coded).toBeInstanceOf(Error);
     expect([(coded as Error).message, (coded as NodeJS.ErrnoException).code]).toEqual(["disk on fire", "EIO"]);
-    const bare = await rejectionOf(withPromptChanges(new Texts(), failingReads(ctx.workspaceDir, { message: "no reason given" }), write));
+    const bare = await rejectionOf(withPromptChanges(failingReads(ctx.workspaceDir, { message: "no reason given" }), write));
     expect([(bare as Error).message, Object.hasOwn(bare as object, "code")]).toEqual(["no reason given", false]);
     expect(wrote).toBe(false);
-    expect(await withPromptChanges(new Texts(), failingReads(ctx.workspaceDir, { message: "gone", code: "ENOENT" }), write)).toBe("done");
+    expect(await withPromptChanges(failingReads(ctx.workspaceDir, { message: "gone", code: "ENOENT" }), write)).toBe("done");
   });
 });

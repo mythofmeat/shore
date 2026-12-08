@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { assemblePrompt, estimateMessageTokens, messageBudgetFor, nearMessageBudget, wallClockMarker } from "../src/engine/prompt.ts";
+import { assemblePrompt, estimateMessageTokens, messageBudgetFor, nearMessageBudget } from "../src/engine/prompt.ts";
 import { estimateTokens, withSafetyMargin } from "../src/engine/tokens.ts";
 import type { Message } from "../src/engine/types.ts";
 import { modelCopyPath } from "../src/llm/images.ts";
@@ -74,8 +74,8 @@ test("the room left for messages keeps a tenth back, and is none when the system
 });
 
 test("a time that isn't RFC 3339 gets no time marker, even one Date can read", () => {
-  expect(wallClockMarker(new Texts(), undefined, "2026-11-01T09:00:00", "UTC")).toBeUndefined();
-  expect(wallClockMarker(new Texts(), undefined, "2026-11-01T09:00:00Z", "UTC")).toBe("[Sunday 2026-11-01 · 9:00 AM]");
+  const opened = (timestamp: string) => assemblePrompt({ texts: new Texts(), character_name: "ada", display_name: "sam", sections: [], has_prior_context: false, messages: [said({ timestamp })], user_timestamp_mode: "always" }, "UTC").messages[0]?.content;
+  expect([opened("2026-11-01T09:00:00"), opened("2026-11-01T09:00:00Z")]).toEqual(["hello there", "[Sunday 2026-11-01 · 9:00 AM]\n\nhello there"]);
 });
 
 test("a message from before content blocks starts the prompt like any message the user wrote", () => {
