@@ -65,7 +65,7 @@ test("while Shore is stopped the message box can still be typed in, but its Send
   const { Composer } = await import("../../src/browser/chat/Composer.tsx");
   const { until } = await import("../support/until.ts");
   const view = await mount(<Composer state={await chrome({ halt: { halted: true, since: SINCE } })} character="ada" mobile={false} />);
-  await until(() => view.host.querySelector<HTMLButtonElement>("[aria-label='Attach image']")?.disabled === false, "the draft loading");
+  await until(() => view.host.querySelector<HTMLButtonElement>("[aria-label='Attach files']")?.disabled === false, "the draft loading");
   const box = view.host.querySelector<HTMLTextAreaElement>("textarea");
   expect(box?.disabled).toBe(false);
   const send = () => view.host.querySelector<HTMLButtonElement>("button.send");

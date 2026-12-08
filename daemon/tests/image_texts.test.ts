@@ -155,12 +155,11 @@ describe("pictures left out of a request", () => {
 });
 
 describe("pictures a client sends", () => {
-  test("one the client named but didn't send, one that isn't a picture and one Shore can't keep are noted in the user's wording", async () => {
+  test("one the client named but didn't send and one Shore can't keep are noted in the user's wording, and a file that isn't a picture is not", async () => {
     const cache = await mkdtemp(testTmp("image-texts-cache-"));
     const texts = await theirs();
     const { blocks } = await ingestImages(texts, cache, "ada", ["missing.png", "notes.txt"], [{ filename: "notes.txt", data: Buffer.from("just words").toString("base64") }]);
     expect(blocks).toEqual([
-      { type: "text", text: "(no picture: notes.txt, because a bare name won't do)" },
       { type: "text", text: "(no picture: missing.png, because it never arrived)" },
     ]);
     const blocked = join(cache, "blocked");

@@ -23,6 +23,10 @@ test("a message's size counts its words and each picture attached to it, a pictu
   expect(estimateMessageTokens(said({ images: [lamp, { path: "/nowhere/door.png" }] }))).toBe(4 + 2 * UNREADABLE_PICTURE);
 });
 
+test("a file attached that isn't a picture costs nothing as a picture", () => {
+  expect(estimateMessageTokens(said({ images: [{ path: "/nowhere/notes.png", file: true }] }))).toBe(4);
+});
+
 test("a picture embedded in a message's text, or riding on a tool's result, isn't counted again as an attachment", () => {
   expect(estimateMessageTokens(said({ images: [{ path: "/nowhere/lamp.png", embed: "![[lamp.png]]" }] }))).toBe(4);
   expect(estimateMessageTokens(said({ images: [{ path: "/nowhere/lamp.png", embed: "![[lamp.png]]" }, { path: "/nowhere/door.png" }] }))).toBe(4 + UNREADABLE_PICTURE);

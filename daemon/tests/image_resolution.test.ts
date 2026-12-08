@@ -126,14 +126,14 @@ describe("taking in pictures a client sends", () => {
     }
   });
 
-  test("a new file that isn't a picture models take is noted, counted in the cache and not sent", async () => {
+  test("a new file that isn't a picture models take is kept as a file, counted in the cache once and not noted", async () => {
     const dir = await cache();
     const counted = spyOn(imageCache, "noteCachedImages");
     try {
       const data = Buffer.from("just words").toString("base64");
       const taken = await ingestImages(new Texts(), dir, "ada", [], [{ filename: "notes.txt", data }]);
-      expect(taken.images).toEqual([]);
-      expect(taken.blocks).toEqual([{ type: "text", text: "[image omitted: notes.txt — no extension is not a supported format]" }]);
+      expect(taken.images.map((image) => [image.name, image.file])).toEqual([["notes.txt", true]]);
+      expect(taken.blocks).toEqual([]);
       expect(counted.mock.calls.map(([, bytes]) => bytes)).toEqual([Buffer.from(data, "base64").length]);
       await ingestImages(new Texts(), dir, "ada", [], [{ filename: "notes.txt", data }]);
       expect(counted.mock.calls).toHaveLength(1);

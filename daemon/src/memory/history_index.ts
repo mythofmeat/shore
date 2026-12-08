@@ -228,28 +228,37 @@ function speakerOf(role: Message["role"]): Speaker {
 
 const ATTACHMENT_STAMP = /^\d{8}_\d{6}_/;
 
-function shownPictures(message: Message, texts: Texts): { label: string; path: string }[] {
+interface Shown {
+  label: string;
+  path: string;
+  file?: string;
+}
+
+function shownPictures(message: Message, texts: Texts): Shown[] {
   if (message.role !== "user" || isToolResultOnly(message)) return [];
-  return message.images.flatMap((image) => {
-    const label = image.embed === undefined ? texts.render("picture", { path: image.name ?? basename(image.path).replace(ATTACHMENT_STAMP, "") }) : undefined;
+  return message.images.flatMap((image): Shown[] => {
+    if (image.embed !== undefined) return [];
+    const name = image.name ?? basename(image.path).replace(ATTACHMENT_STAMP, "");
+    if (image.file === true) return [{ label: texts.always("attachment", { name }), path: image.path, file: name }];
+    const label = texts.render("picture", { path: name });
     return label === undefined ? [] : [{ label, path: image.path }];
   });
 }
 
-function indexed(message: Message, texts: Texts): { text: string; pictures: string[] } {
+function indexed(message: Message, texts: Texts): { text: string; pictures: Shown[] } {
   const shown = shownPictures(message, texts);
   const text = pictureText(deriveContentFromBlocks(message.content_blocks, false), message.images,
     ({ name, video, sent }) => texts.render(sent ? "embed_sent" : "embed_not_sent", { name, video: video ? "yes" : undefined }) ?? "");
   return {
     text: [...shown.map((picture) => picture.label), ...(text === "" ? [] : [text])].join("\n"),
-    pictures: shown.map((picture) => picture.path),
+    pictures: shown,
   };
 }
 
-function withPictureFiles(text: string, pictures: readonly string[], texts: Texts): string {
+function withPictureFiles(text: string, pictures: readonly Shown[], texts: Texts): string {
   const lines = text.split("\n");
-  for (const [line, path] of pictures.entries()) {
-    const label = path !== "" && existsSync(path) ? texts.render("picture", { path }) : undefined;
+  for (const [line, { path, file }] of pictures.entries()) {
+    const label = !existsSync(path) ? undefined : file === undefined ? texts.render("picture", { path }) : texts.always("attachment", { name: file, path });
     if (label !== undefined) lines[line] = label;
   }
   return lines.join("\n");

@@ -74,7 +74,7 @@ export function conversationImages(messages: readonly Message[], streams: readon
   const inline = (blocks: readonly ContentBlock[], prefix: string) => blockImages(blocks, prefix).filter((image) => typeof image.data !== "string" || !namedData.has(image.data));
   return [
     ...messages.flatMap((message) => [
-      ...message.images.flatMap((image, index) => image.path === "" ? [] : [{ id: `message:${message.msg_id}:image:${String(index)}`, caption: image.caption ?? image.name ?? (image.path.split(/[\\/]/).at(-1) || "Attached image"), data: image.data, mime: undefined, ...(typeof image.embed === "string" ? { full: pictureUrl(image.path), ...(isVideoFile(image.path) ? { video: true } : {}) } : {}) }]),
+      ...message.images.flatMap((image, index) => image.path === "" || image.file === true ? [] : [{ id: `message:${message.msg_id}:image:${String(index)}`, caption: image.caption ?? image.name ?? (image.path.split(/[\\/]/).at(-1) || "Attached image"), data: image.data, mime: undefined, ...(typeof image.embed === "string" ? { full: pictureUrl(image.path), ...(isVideoFile(image.path) ? { video: true } : {}) } : {}) }]),
       ...inline(message.content_blocks, `message:${message.msg_id}:block`),
     ]),
     ...streams.filter((stream) => !replySaved(stream, messages)).flatMap((stream) => inline(stream.blocks, `stream:${stream.key}`)),

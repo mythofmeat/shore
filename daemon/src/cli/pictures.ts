@@ -70,6 +70,7 @@ function isVideo(image: ImageRef): boolean {
 export function pictures(env: Env, images: readonly ImageRef[]): string {
   return images.filter((image) => (image.problem ?? undefined) === undefined && image.path !== "").map((image) => {
     const label = image.caption ?? image.name ?? undefined;
+    if (image.file === true) return `[file: ${label ?? image.path}]\n`;
     return isVideo(image) ? `[video: ${label ?? image.path}]\n` : picture(env, image.path, label, image.data);
   }).join("");
 }

@@ -31,23 +31,25 @@ describe("conversation requests", () => {
 describe("attachments", () => {
   test("are refused past the count, the name and type length, the size of one, or the size of all", () => {
     expect(() => checkAttachments([image(10)])).not.toThrow();
-    expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS + 1 }, () => image(1)))).toThrow(`Attach at most ${String(MAX_ATTACHMENTS)} images`);
+    expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS + 1 }, () => image(1)))).toThrow(`Attach at most ${String(MAX_ATTACHMENTS)} files`);
     expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS }, () => image(1)))).not.toThrow();
-    expect(() => checkAttachments([image(1, "a".repeat(MAX_FILENAME_BYTES + 1))])).toThrow("Image filename or media type is too long");
+    expect(() => checkAttachments([image(1, "a".repeat(MAX_FILENAME_BYTES + 1))])).toThrow("Attachment filename or media type is too long");
     expect(() => checkAttachments([image(1, "a".repeat(MAX_FILENAME_BYTES))]), "a name exactly at the limit").not.toThrow();
     expect(() => checkAttachments([{ ...image(1), mime_type: "x".repeat(MAX_MIME_TYPE_BYTES) }]), "a type exactly at the limit").not.toThrow();
-    expect(() => checkAttachments([image(1, "é".repeat(MAX_FILENAME_BYTES / 2 + 1))])).toThrow("Image filename or media type is too long");
-    expect(() => checkAttachments([{ ...image(1), mime_type: "x".repeat(MAX_MIME_TYPE_BYTES + 1) }])).toThrow("Image filename or media type is too long");
+    expect(() => checkAttachments([image(1, "é".repeat(MAX_FILENAME_BYTES / 2 + 1))])).toThrow("Attachment filename or media type is too long");
+    expect(() => checkAttachments([{ ...image(1), mime_type: "x".repeat(MAX_MIME_TYPE_BYTES + 1) }])).toThrow("Attachment filename or media type is too long");
     expect(() => checkAttachments([{ filename: "a.png", data: "AAAA" }])).not.toThrow();
     expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES)])).not.toThrow();
-    expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES + 1)])).toThrow("Choose images no larger than 5 MiB");
-    expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES), image(MAX_ATTACHMENT_BYTES), image(MAX_ATTACHMENT_BYTES), image(MAX_ATTACHMENT_BYTES)])).not.toThrow();
-    expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES), image(MAX_ATTACHMENT_BYTES), image(MAX_ATTACHMENT_BYTES), image(MAX_ATTACHMENT_BYTES), image(1)])).toThrow("Attachments exceed 20 MiB");
+    expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES + 1)])).toThrow("Choose files no larger than 20 MiB");
+    const quarter = MAX_TOTAL_ATTACHMENT_BYTES / 4;
+    expect(() => checkAttachments([image(quarter), image(quarter), image(quarter), image(quarter)])).not.toThrow();
+    expect(() => checkAttachments([image(quarter), image(quarter), image(quarter), image(quarter), image(1)])).toThrow("Attachments exceed 20 MiB");
   });
 
   test("of a message put back join the draft's own, as many as fit, sent ones first", () => {
-    const sent = { text: "sent words", images: [image(MAX_ATTACHMENT_BYTES, "s1"), image(MAX_ATTACHMENT_BYTES, "s2")] };
-    const current = { text: "draft words", images: [image(MAX_ATTACHMENT_BYTES, "d1"), image(MAX_ATTACHMENT_BYTES, "d2"), image(1, "d3")], extra: 7 };
+    const quarter = MAX_TOTAL_ATTACHMENT_BYTES / 4;
+    const sent = { text: "sent words", images: [image(quarter, "s1"), image(quarter, "s2")] };
+    const current = { text: "draft words", images: [image(quarter, "d1"), image(quarter, "d2"), image(1, "d3")], extra: 7 };
     const restored = restoredDraft(sent, current);
     expect(restored.content.text).toBe("sent words\n\ndraft words");
     expect(restored.content.images.map((item) => item.filename)).toEqual(["s1", "s2", "d1", "d2"]);
@@ -57,7 +59,7 @@ describe("attachments", () => {
     expect(restoredDraft({ text: "sent", images: [] }, { text: "", images: [] }).content.text).toBe("sent");
     const many = Array.from({ length: MAX_ATTACHMENTS + 2 }, (_, index) => image(1, `i${String(index)}`));
     expect(restoredDraft({ text: "", images: many }, { text: "", images: [] }).dropped).toBe(2);
-    expect(MAX_TOTAL_ATTACHMENT_BYTES).toBe(4 * MAX_ATTACHMENT_BYTES);
+    expect(MAX_TOTAL_ATTACHMENT_BYTES).toBe(MAX_ATTACHMENT_BYTES);
   });
 });
 

@@ -36,13 +36,13 @@ export function restoredDraft<T extends { text: string; images: ImageUpload[] }>
 }
 
 export function checkAttachments(images: readonly ImageUpload[]): void {
-  if (images.length > MAX_ATTACHMENTS) throw new Error(`Attach at most ${MAX_ATTACHMENTS} images`);
+  if (images.length > MAX_ATTACHMENTS) throw new Error(`Attach at most ${MAX_ATTACHMENTS} files`);
   let total = 0;
   const encoder = new TextEncoder();
   for (const image of images) {
-    if (encoder.encode(image.filename).length > MAX_FILENAME_BYTES || encoder.encode(image.mime_type ?? "").length > MAX_MIME_TYPE_BYTES) throw new Error("Image filename or media type is too long");
+    if (encoder.encode(image.filename).length > MAX_FILENAME_BYTES || encoder.encode(image.mime_type ?? "").length > MAX_MIME_TYPE_BYTES) throw new Error("Attachment filename or media type is too long");
     const bytes = attachmentBytes(image);
-    if (bytes > MAX_ATTACHMENT_BYTES) throw new Error(`Choose images no larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB`);
+    if (bytes > MAX_ATTACHMENT_BYTES) throw new Error(`Choose files no larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB`);
     total += bytes;
   }
   if (total > MAX_TOTAL_ATTACHMENT_BYTES) throw new Error(`Attachments exceed ${MAX_TOTAL_ATTACHMENT_BYTES / 1024 / 1024} MiB`);

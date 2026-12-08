@@ -53,6 +53,11 @@ export function FullPicture({ source, caption }: { source: string; caption: stri
   </div>;
 }
 
+export function AttachedFile({ image }: { image: Pick<ImageRef, "name" | "path"> }) {
+  const name = image.name ?? image.path.split(/[\\/]/).at(-1);
+  return <span className="picture-name attached-file" title={name}><Icon name="attach" size={14} /><span>{name}</span></span>;
+}
+
 function NamedPicture({ name, title, video }: { name: string; title: string; video: boolean }) {
   return <span className="picture-name" title={title}><Icon name={video ? "video" : "image"} size={14} /><span>{name}</span></span>;
 }

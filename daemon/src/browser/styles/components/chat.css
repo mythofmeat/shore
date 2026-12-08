@@ -638,6 +638,17 @@ button.chip:hover {
   white-space: nowrap;
 }
 
+.attached-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.attached-file {
+  border-style: solid;
+}
+
 .lightbox-frame {
   max-height: 70dvh;
   overflow: auto;
@@ -1265,6 +1276,26 @@ button.chip:hover {
   border: 1px solid var(--line-2);
   border-radius: 8px;
   object-fit: cover;
+}
+
+.attachment-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  height: 64px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.attachment-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .attachment-remove {

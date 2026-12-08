@@ -7,6 +7,7 @@ export interface ImageRef {
   caption?: string;
   data?: string;
   embed?: string;
+  file?: boolean;
   name?: string;
   problem?: string;
   sha256?: string;

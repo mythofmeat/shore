@@ -82,11 +82,11 @@ export function sanitizeFilename(name: string): string {
   return base === "" || base === "." || base === ".." ? "image" : base;
 }
 
-export function attachmentFileName(
+export function pictureFileName(
   filename: string,
   declaredMime: string | undefined,
   bytes: Uint8Array,
-): string {
+): string | undefined {
   const safe = sanitizeFilename(filename);
   if (mediaTypeForPath(safe) !== undefined) return safe;
 
@@ -94,32 +94,35 @@ export function attachmentFileName(
   const extension =
     (sniffed === undefined ? undefined : extensionForMediaType(sniffed)) ??
     (declaredMime === undefined ? undefined : extensionForMediaType(declaredMime));
-
-  if (extension !== undefined) return `${safe}.${extension}`;
-  shoreLog.warn(
-    `shore: could not determine image type from bytes, declared mime, or extension for ` +
-      `${safe}; the LLM pipeline will skip this attachment`,
-  );
-  return safe;
+  return extension === undefined ? undefined : `${safe}.${extension}`;
 }
 
-async function saveAttachment(
-  attachmentsDir: string,
-  sourceName: string,
-  declaredMime: string | undefined,
-  bytes: Uint8Array,
-): Promise<{ ref: ImageRef; added: boolean } | undefined> {
-  const name = attachmentFileName(sourceName, declaredMime, bytes);
-  const extension = mediaTypeForPath(name) === undefined ? undefined : asciiLowercase(name.slice(name.lastIndexOf(".") + 1));
+export function fileExtension(name: string): string | undefined {
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return undefined;
+  const extension = asciiLowercase(name.slice(dot + 1));
+  return /^[a-z0-9]{1,16}$/.test(extension) ? extension : undefined;
+}
+
+interface Saved {
+  ref: ImageRef;
+  added: boolean;
+  bytes: Uint8Array;
+}
+
+async function saveAttachment(attachmentsDir: string, upload: ImageUpload, bytes: Uint8Array): Promise<Saved | undefined> {
+  const picture = pictureFileName(upload.filename, upload.mime_type, bytes);
+  const name = sanitizeFilename(upload.filename);
+  const extension = picture === undefined ? fileExtension(name) : asciiLowercase(picture.slice(picture.lastIndexOf(".") + 1));
   let kept: Awaited<ReturnType<typeof keepCachedImage>>;
   try {
     kept = await keepCachedImage(attachmentsDir, bytes, extension);
   } catch (e) {
-    shoreLog.warn(`shore: failed to save image to attachments for ${sourceName}: ${String(e)}`);
+    shoreLog.warn(`shore: failed to save ${upload.filename} to attachments: ${String(e)}`);
     return undefined;
   }
-  if (kept.added) shoreLog.info(`shore: saved incoming image to attachments: ${sourceName} -> ${kept.path}`);
-  return { ref: { path: kept.path, name: sanitizeFilename(sourceName), sha256: kept.sha256 }, added: kept.added };
+  if (kept.added) shoreLog.info(`shore: saved incoming ${picture === undefined ? "file" : "image"} to attachments: ${upload.filename} -> ${kept.path}`);
+  return { ref: { path: kept.path, name, sha256: kept.sha256, ...(picture === undefined ? { file: true } : {}) }, added: kept.added, bytes };
 }
 
 export async function ingestImages(
@@ -138,12 +141,17 @@ export async function ingestImages(
     const text = omissionNotice(texts, label, omission);
     if (text !== undefined) blocks.push({ type: "text", text });
   };
-  const keep = async (label: string, saved: { ref: ImageRef; added: boolean; bytes: Uint8Array } | undefined): Promise<void> => {
+  const keep = async (label: string, saved: Saved | undefined): Promise<void> => {
     if (saved === undefined) {
       omit(label, { reason: "image_not_saved" });
       return;
     }
     const added = saved.added ? saved.bytes.byteLength : 0;
+    if (saved.ref.file === true) {
+      images.push(saved.ref);
+      if (added !== 0) noteCachedImages(cacheDir, added);
+      return;
+    }
     const resolution = resolveImage(saved.ref);
     if ("omitted" in resolution) {
       omit(label, resolution.omitted);
@@ -172,20 +180,15 @@ export async function ingestImages(
   return { images, blocks };
 }
 
-async function ingestUpload(
-  attachmentsDir: string,
-  upload: ImageUpload,
-): Promise<{ ref: ImageRef; added: boolean; bytes: Uint8Array } | undefined> {
+async function ingestUpload(attachmentsDir: string, upload: ImageUpload): Promise<Saved | undefined> {
   const rejection = base64Rejection(upload.data);
   if (rejection !== undefined) {
     shoreLog.warn(
-      `shore: failed to decode base64 image data for ${upload.filename}: ${rejection}`,
+      `shore: failed to decode base64 attachment data for ${upload.filename}: ${rejection}`,
     );
     return undefined;
   }
-  const bytes = decodeBase64(upload.data);
-  const saved = await saveAttachment(attachmentsDir, upload.filename, upload.mime_type, bytes);
-  return saved === undefined ? undefined : { ...saved, bytes };
+  return await saveAttachment(attachmentsDir, upload, decodeBase64(upload.data));
 }
 
 async function saveModelCopy(original: string, bytes: Uint8Array, settings: Readonly<ImageSettings>): Promise<number> {

@@ -6,7 +6,7 @@ import { copyText } from "../clipboard.ts";
 import { mediaSource } from "../media.ts";
 import { metadataLabel } from "../metadata.ts";
 import { Markdown } from "../markdown.tsx";
-import { Pictures, SentPicture, unplacedPictures } from "../pictures.tsx";
+import { AttachedFile, Pictures, SentPicture, unplacedPictures } from "../pictures.tsx";
 import { Avatar, UserAvatar } from "../ui/avatar.tsx";
 import { Dialog, IconButton, Menu, Spinner, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -131,9 +131,10 @@ export function MessageBody({ message, display, openImage, live = false, expande
   const items = bodyItems(shown);
   const sent = useMemo(() => embeds ? message.images.filter((image) => typeof image.embed === "string") : [], [embeds, message.images]);
   const images = display.images === "off" ? [] : message.images.flatMap((image) => {
-    const source = typeof image.embed === "string" && embeds ? undefined : mediaSource(image.data);
+    const source = image.file === true || (typeof image.embed === "string" && embeds) ? undefined : mediaSource(image.data);
     return source === undefined ? [] : [{ source, caption: image.caption ?? image.path.split(/[\\/]/).at(-1) ?? "Image" }];
   });
+  const files = message.images.filter((image) => image.file === true);
   const unplaced = display.images === "off" ? [] : unplacedPictures(sent, views.flatMap((view) => view.kind === "text" ? [view.text] : []));
   const pictures = useMemo(() => ({ images: sent, open: openImage, live, shown: display.images !== "off" }), [sent, openImage, live, display.images]);
   const body = <>
@@ -146,6 +147,7 @@ export function MessageBody({ message, display, openImage, live = false, expande
       }
     })}
     {images.length === 0 ? null : <div className="images">{images.map((image, index) => <ImageThumb key={index} source={image.source} caption={image.caption} open={openImage} />)}</div>}
+    {files.length === 0 ? null : <div className="attached-files">{files.map((image, index) => <AttachedFile key={index} image={image} />)}</div>}
     {unplaced.map((image) => <SentPicture key={image.embed ?? image.path} image={image} open={openImage} />)}
   </>;
   return embeds ? <Pictures.Provider value={pictures}>{body}</Pictures.Provider> : body;

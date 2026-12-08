@@ -9,6 +9,7 @@ export const ImageRef = Type.Object({
   caption: Type.Optional(Nullable(Type.String())),
   data: Type.Optional(Nullable(Type.String())),
   embed: Type.Optional(Nullable(Type.String())),
+  file: Type.Optional(Nullable(Type.Boolean())),
   name: Type.Optional(Nullable(Type.String())),
   problem: Type.Optional(Nullable(Type.String())),
   sha256: Type.Optional(Nullable(Type.String())),

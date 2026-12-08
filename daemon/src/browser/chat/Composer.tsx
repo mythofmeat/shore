@@ -6,7 +6,7 @@ import { InterruptedRequestError } from "../connection.ts";
 import { browserDraft, forgetSending, handOverSending, type DraftContent } from "../drafts.ts";
 import { randomUUID } from "../platform.ts";
 import { checkAttachments, imageUpload } from "../request_forms.ts";
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "../../swp/limits.ts";
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_PICTURE_BYTES } from "../../swp/limits.ts";
 import { IconButton, whenNoDialogOpen } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
@@ -20,15 +20,25 @@ import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote } from "./quote.ts";
 import { droppedNotice } from "./sending.ts";
 import type { default as VimEditorView, VimInput } from "./VimEditor.tsx";
 
-const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const IMAGE_TYPES: readonly (string | null | undefined)[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
-async function readImage(file: File): Promise<ImageUpload> {
-  if (!IMAGE_TYPES.includes(file.type)) throw new Error("Choose PNG, JPEG, WebP or GIF images");
-  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(`Choose images no larger than ${String(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MiB`);
+function isPictureUpload(upload: Pick<ImageUpload, "mime_type">): boolean {
+  return IMAGE_TYPES.includes(upload.mime_type);
+}
+
+function attachmentProblem(file: Pick<File, "type" | "size">): string | undefined {
+  const picture = IMAGE_TYPES.includes(file.type);
+  const limit = picture ? MAX_PICTURE_BYTES : MAX_ATTACHMENT_BYTES;
+  return file.size > limit ? `Choose ${picture ? "pictures" : "files"} no larger than ${String(limit / 1024 / 1024)} MiB` : undefined;
+}
+
+async function readAttachment(file: File): Promise<ImageUpload> {
+  const problem = attachmentProblem(file);
+  if (problem !== undefined) throw new Error(problem);
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result.split(",")[1] ?? "") : reject(new Error("Couldn’t read the image"));
-    reader.onerror = () => reject(new Error("Couldn’t read the image"));
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result.split(",")[1] ?? "") : reject(new Error(`Couldn’t read ${file.name}`));
+    reader.onerror = () => reject(new Error(`Couldn’t read ${file.name}`));
     reader.readAsDataURL(file);
   });
   return imageUpload(file, data);
@@ -118,8 +128,8 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
   const attach = async (list: readonly File[]) => {
     if (list.length === 0) return;
     try {
-      if (list.length + current.current.images.length > MAX_ATTACHMENTS) throw new Error(`Attach at most ${String(MAX_ATTACHMENTS)} images`);
-      const added = await Promise.all(list.map(readImage));
+      if (list.length + current.current.images.length > MAX_ATTACHMENTS) throw new Error(`Attach at most ${String(MAX_ATTACHMENTS)} files`);
+      const added = await Promise.all(list.map(readAttachment));
       const value = store.current ?? current.current;
       const images = [...value.images, ...added];
       checkAttachments(images);
@@ -186,7 +196,7 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
     return true;
   };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const pasted = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
+    const pasted = [...event.clipboardData.files];
     if (pasted.length > 0) { event.preventDefault(); void attach(pasted); }
   };
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -198,7 +208,8 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
     <div className={`composer ${dragging ? "dragging" : ""}`} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       {draft.images.length === 0 ? null : <div className="attachments">
         {draft.images.map((image, index) => <div key={index} className="attachment">
-          <img src={`data:${image.mime_type ?? "image/png"};base64,${image.data}`} alt={image.filename} />
+          {isPictureUpload(image) ? <img src={`data:${image.mime_type ?? "image/png"};base64,${image.data}`} alt={image.filename} />
+            : <span className="attachment-file" title={image.filename}><Icon name="attach" size={16} /><span>{image.filename}</span></span>}
           <button type="button" className="attachment-remove" aria-label={`Remove ${image.filename}`} onClick={() => void change({ ...current.current, images: current.current.images.filter((_, item) => item !== index) })}><Icon name="close" size={12} /></button>
         </div>)}
       </div>}
@@ -214,8 +225,8 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
           if (submits(event.ctrlKey || event.metaKey, event.shiftKey, event.altKey)) { event.preventDefault(); void send(); }
         }} />}
       <div className="composer-bar">
-        <IconButton icon="attach" label="Attach image" disabled={!loaded} onClick={() => files.current?.click()} />
-        <input ref={files} type="file" accept={IMAGE_TYPES.join(",")} multiple hidden onChange={(event) => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void attach(list); }} />
+        <IconButton icon="attach" label="Attach files" disabled={!loaded} onClick={() => files.current?.click()} />
+        <input ref={files} type="file" multiple hidden onChange={(event) => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void attach(list); }} />
         <ModelChip state={state} />
         <EffortChip state={state} />
         <span className="composer-status">{unsaved ? "Draft not saved in this browser" : ""}</span>

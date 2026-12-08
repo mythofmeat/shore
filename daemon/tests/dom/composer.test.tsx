@@ -54,7 +54,7 @@ async function composer({ over = {}, mobile = false, draft }: { over?: Partial<C
   const { Composer } = await import("../../src/browser/chat/Composer.tsx");
   const element = (state: ChromeSnapshot, phone = mobile) => <Composer state={state} character="ada" mobile={phone} />;
   const view = await mount(element(await chrome(over)));
-  await until(() => view.host.querySelector<HTMLButtonElement>("[aria-label='Attach image']")?.disabled === false, "the draft loading");
+  await until(() => view.host.querySelector<HTMLButtonElement>("[aria-label='Attach files']")?.disabled === false, "the draft loading");
   const box = () => view.host.querySelector<HTMLTextAreaElement>("textarea");
   return {
     ...view,
@@ -70,7 +70,7 @@ async function composer({ over = {}, mobile = false, draft }: { over?: Partial<C
     },
     send: () => view.host.querySelector<HTMLButtonElement>("button.send"),
     stop: () => view.host.querySelector<HTMLButtonElement>("button.stop"),
-    attach: () => view.host.querySelector<HTMLButtonElement>("[aria-label='Attach image']"),
+    attach: () => view.host.querySelector<HTMLButtonElement>("[aria-label='Attach files']"),
     status: () => view.host.querySelector(".composer-status")?.textContent,
     toasts: () => shown.mock.calls.map(([text, tone]) => tone === undefined ? text : [text, tone]),
   };
@@ -103,7 +103,7 @@ test("the box is one line tall and named for the character, and it and the attac
   const { Composer } = await import("../../src/browser/chat/Composer.tsx");
   const early = await mount(<Composer state={await chrome({ thread: "unloaded" })} character="ada" mobile={false} />);
   const waiting = early.host.querySelector("textarea");
-  const attach = () => early.host.querySelector<HTMLButtonElement>("[aria-label='Attach image']")?.disabled;
+  const attach = () => early.host.querySelector<HTMLButtonElement>("[aria-label='Attach files']")?.disabled;
   expect([waiting?.disabled, attach()]).toEqual([true, true]);
   await acting(async () => { release({ text: "Loaded late", images: [] }); await Bun.sleep(5); });
   expect([waiting?.disabled, attach(), waiting?.value]).toEqual([false, false, "Loaded late"]);
@@ -292,10 +292,10 @@ function picture(name: string, kind = "image/png", size = 3): File {
   return new File([new Uint8Array(size).fill(65)], name, { type: kind });
 }
 
-test("pictures are attached from the button, a paste or a drop, shown with a way to remove each, and refused when there are too many or they are the wrong kind", async () => {
+test("pictures and other files are attached from the button, a paste or a drop, shown with a way to remove each, and refused when there are too many or they are too big", async () => {
   const view = await composer();
   const input = view.host.querySelector<HTMLInputElement>("input[type=file]");
-  expect([input?.hidden, input?.multiple, input?.accept]).toEqual([true, true, "image/png,image/jpeg,image/webp,image/gif"]);
+  expect([input?.hidden, input?.multiple, input?.accept]).toEqual([true, true, ""]);
   let picked = 0;
   input?.addEventListener("click", () => { picked += 1; });
   await click(view.attach());
@@ -303,10 +303,11 @@ test("pictures are attached from the button, a paste or a drop, shown with a way
   let chosen = "";
   Object.defineProperty(input, "value", { configurable: true, get: () => chosen, set: (next: string) => { chosen = next; } });
   const shown = () => [...view.host.querySelectorAll(".attachment img")].map((image) => [image.getAttribute("alt"), image.getAttribute("src")]);
+  const fileChips = () => [...view.host.querySelectorAll(".attachment-file")].map((file) => [file.getAttribute("title"), file.textContent, file.querySelector("svg")?.getAttribute("width")]);
   const taken = async (work: () => void) => {
-    const before = [shown().length, view.toasts().length].join();
+    const before = [view.host.querySelectorAll(".attachment").length, view.toasts().length].join();
     await acting(work);
-    await until(() => [shown().length, view.toasts().length].join() !== before, "the pictures being taken or refused");
+    await until(() => [view.host.querySelectorAll(".attachment").length, view.toasts().length].join() !== before, "the attachments being taken or refused");
   };
   const choose = async (files: File[]) => {
     Object.defineProperty(input, "files", { configurable: true, get: () => files });
@@ -328,27 +329,29 @@ test("pictures are attached from the button, a paste or a drop, shown with a way
   expect([shown().map(([alt]) => alt), saved.mock.calls.length], "choosing nothing leaves the draft alone").toEqual([["two.gif"], 0]);
   saved.mockRestore();
 
-  await choose([picture("note.txt", "text/plain")]);
   await choose([picture("huge.png", "image/png", 5 * 1024 * 1024 + 1)]);
-  await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("note.txt", "text/plain") : picture(`${String(index)}.png`)));
+  await choose([picture("huge.wav", "audio/wav", 20 * 1024 * 1024 + 1)]);
+  await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("huge.png", "image/png", 5 * 1024 * 1024 + 1) : picture(`${String(index)}.png`)));
   await choose([picture(`${"x".repeat(300)}.png`)]);
-  expect(view.toasts(), "too many is said before any is read").toEqual([["Choose PNG, JPEG, WebP or GIF images", "error"], ["Choose images no larger than 5 MiB", "error"], ["Attach at most 16 images", "error"], ["Image filename or media type is too long", "error"]]);
+  expect(view.toasts(), "too many is said before any is read").toEqual([["Choose pictures no larger than 5 MiB", "error"], ["Choose files no larger than 20 MiB", "error"], ["Attach at most 16 files", "error"], ["Attachment filename or media type is too long", "error"]]);
   expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
-  await choose(Array.from({ length: 15 }, (_, index) => picture(`${String(index)}.png`)));
-  expect(shown().length, "sixteen is allowed").toBe(16);
+  await choose([picture("note.txt", "text/plain"), picture("talk.wav", "audio/wav", 5 * 1024 * 1024 + 1)]);
+  expect([shown().map(([alt]) => alt), fileChips()], "a file that isn't a picture is shown by its name, and may be bigger than a picture").toEqual([["two.gif"], [["note.txt", "note.txt", "16"], ["talk.wav", "talk.wav", "16"]]]);
+  await choose(Array.from({ length: 13 }, (_, index) => picture(`${String(index)}.png`)));
+  expect(view.host.querySelectorAll(".attachment").length, "sixteen is allowed").toBe(16);
 
   const paste = async (files: File[]) => {
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", { value: { files } });
-    if (files.some((file) => file.type.startsWith("image/"))) await taken(() => { view.box()?.dispatchEvent(event); });
+    if (files.length > 0) await taken(() => { view.box()?.dispatchEvent(event); });
     else await acting(() => { view.box()?.dispatchEvent(event); });
     return event.defaultPrevented;
   };
   await acting(async () => { await view.store.save({ text: "", images: [] }); });
   await settle();
-  expect(await paste([picture("note.txt", "text/plain")])).toBe(false);
+  expect(await paste([])).toBe(false);
   expect(await paste([picture("pasted.webp", "image/webp"), picture("note.txt", "text/plain")])).toBe(true);
-  expect(shown().map(([alt]) => alt)).toEqual(["pasted.webp"]);
+  expect([shown().map(([alt]) => alt), fileChips().map(([name]) => name)]).toEqual([["pasted.webp"], ["note.txt"]]);
 
   const zone = view.host.querySelector(".composer");
   const drag = async (name: string, files: string[]) => {
@@ -378,7 +381,7 @@ test("a picture whose bytes can't be read says so, and one too big is refused by
     await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
     await until(() => view.toasts().length > told, "the failure being said");
   }
-  expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Couldn’t read the image", "error"], ["Choose images no larger than 5 MiB", "error"], ["Couldn’t read the image", "error"]], 2]);
+  expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Couldn’t read broken.png", "error"], ["Choose pictures no larger than 5 MiB", "error"], ["Couldn’t read largest.png", "error"]], 2]);
 });
 
 test("while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a finished stream doesn't count", async () => {
@@ -646,7 +649,7 @@ test("a picture too big to send is refused before anything goes", async () => {
   const view = await composer({ draft: { text: "With a bad name", images: [{ ...PICTURE, filename: "x".repeat(300) }] } });
   const since = app.socket().sent.length;
   await view.press("Enter");
-  expect([messages(since), view.toasts(), view.box()?.value]).toEqual([[], [["Image filename or media type is too long", "error"]], "With a bad name"]);
+  expect([messages(since), view.toasts(), view.box()?.value]).toEqual([[], [["Attachment filename or media type is too long", "error"]], "With a bad name"]);
 });
 
 test("once the daemon took a message, a failed reply says so and the draft stays empty", async () => {
