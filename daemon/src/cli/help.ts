@@ -5,7 +5,7 @@ import type { Env } from "./terminal.ts";
 export const COMMAND_GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Conversation", ["msg", "log", "compact", "segments"]],
   ["Setup", ["character", "thread", "model", "provider", "config", "presence", "completions"]],
-  ["Inspection", ["status", "usage", "trace", "debug"]],
+  ["Inspection", ["status", "usage", "marks", "trace", "debug"]],
   ["Control", ["stop", "resume", "wake", "dormant", "start-triggers"]],
   ["Daemon", ["daemon", "sign-in", "devices", "export", "import"]],
 ];

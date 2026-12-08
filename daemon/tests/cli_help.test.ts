@@ -45,6 +45,7 @@ Setup:
 Inspection:
   status          Show what the character and the daemon are doing
   usage           Show token usage and costs
+  marks           Count how often replies were regenerated, liked or disliked, by model or by week
   trace           Show model calls, wakes and errors
   debug           Run a tool by hand, or ping the cache
 
