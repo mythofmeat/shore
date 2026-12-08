@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import type { AcpExit, AcpWire } from "../../src/llm/acp/types.ts";
 import type { AgyServe, AgyToolHandler } from "../../src/llm/providers/agy_mcp.ts";
 import type { AgyLocator } from "../../src/llm/providers/agy_connection.ts";
@@ -66,6 +68,18 @@ export interface FakeToolServer {
   handlers: AgyToolHandler[];
   closed: () => number;
   ask: (url: string, method: string, params?: unknown) => Promise<unknown>;
+  hook: (hooksFile: string, payload: unknown) => Promise<Record<string, unknown>>;
+}
+
+interface HooksFile {
+  shore: Record<string, { matcher: string; hooks: { command: string }[] }[]>;
+}
+
+export function agyHookUrl(hooksFile: string, event = "PreToolUse"): string {
+  const command = (JSON.parse(readFileSync(hooksFile, "utf8")) as HooksFile).shore[event]?.[0]?.hooks[0]?.command ?? "";
+  const url = / agy-hook '([^']+)'$/.exec(command)?.[1];
+  if (url === undefined) throw new Error(`no hook for ${event} in ${hooksFile}`);
+  return url;
 }
 
 export function fakeToolServer(base = "http://127.0.0.1:9"): FakeToolServer {
@@ -82,6 +96,13 @@ export function fakeToolServer(base = "http://127.0.0.1:9"): FakeToolServer {
           closed += 1;
         },
       };
+    },
+    hook: async (hooksFile, payload) => {
+      const handler = handlers.at(-1);
+      if (handler === undefined) throw new Error("nothing is served yet");
+      const event = (payload as { hookEventName?: string }).hookEventName;
+      const response = await handler(new Request(agyHookUrl(hooksFile, event), { method: "POST", body: JSON.stringify(payload) }));
+      return await response.json() as Record<string, unknown>;
     },
     ask: async (url, method, params) => {
       const handler = handlers.at(-1);

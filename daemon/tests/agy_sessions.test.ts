@@ -40,12 +40,14 @@ test("thinking, empty text and the space around text are no part of what a messa
   expect(agyMessageHash({ role: "assistant", content: [] })).toBe(digest("assistant"));
 });
 
-test("a run of messages has one mark, and what a session is made with has another", () => {
+test("a run of messages has one mark, and what a session is made with has another: its prompt, whether Shore's tools are let in, agy's own tools and the folder it works in", () => {
   expect(agyChain(["a", "b"])).toBe(digest("a", "b"));
   expect(agyChain([])).toBe(digest(""));
-  expect(agyAgentHash({ systemPrompt: "You are Ada." })).toBe(digest("You are Ada.", "false"));
-  expect(agyAgentHash({ systemPrompt: "You are Ada.", mcp: false })).toBe(digest("You are Ada.", "false"));
-  expect(agyAgentHash({ systemPrompt: "You are Ada.", mcp: true })).toBe(digest("You are Ada.", "true"));
+  expect(agyAgentHash({ systemPrompt: "You are Ada." })).toBe(digest("You are Ada.", "false", "", ""));
+  expect(agyAgentHash({ systemPrompt: "You are Ada.", mcp: false, tools: [] })).toBe(digest("You are Ada.", "false", "", ""));
+  expect(agyAgentHash({ systemPrompt: "You are Ada.", mcp: true })).toBe(digest("You are Ada.", "true", "", ""));
+  expect(agyAgentHash({ systemPrompt: "You are Ada.", tools: ["run_command", "read_file"], cwd: "/w" })).toBe(digest("You are Ada.", "false", "run_command,read_file", "/w"));
+  expect(agyAgentHash({ systemPrompt: "You are Ada.", tools: ["read_file"] })).toBe(digest("You are Ada.", "false", "read_file", ""));
 });
 
 test("a thread goes on in its session only with the same agent, every message the session holds unchanged, and something new after them", () => {

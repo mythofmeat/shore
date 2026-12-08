@@ -8,18 +8,20 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import type { ContentBlock } from "../../engine/types.ts";
+import { HARNESS_TOOLS, harnessToolsOf, servedByShore } from "../harness.ts";
 import type { ToolDefinition } from "../types.ts";
+import { required } from "../../util/required.ts";
 
 export const SHORE_MCP_SERVER = "shore";
 
-export const NATIVE_TOOLS: ReadonlyMap<string, string> = new Map([["bash", "Bash"], ["read", "Read"]]);
+export const NATIVE_TOOLS: ReadonlyMap<string, string> = required(HARNESS_TOOLS.claude_agent);
 
 export function nativeToolsOf(defs: readonly ToolDefinition[], native = true): string[] {
-  return native ? defs.flatMap((def) => NATIVE_TOOLS.get(def.name) ?? []) : [];
+  return native ? harnessToolsOf(NATIVE_TOOLS, defs) : [];
 }
 
 export function servedTools(defs: readonly ToolDefinition[], native = true): ToolDefinition[] {
-  return native ? defs.filter((def) => !NATIVE_TOOLS.has(def.name)) : [...defs];
+  return native ? servedByShore(NATIVE_TOOLS, defs) : [...defs];
 }
 
 export const CLI_KEEPS_RESULT_CHARS = 500_000;

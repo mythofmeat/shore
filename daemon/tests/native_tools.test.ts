@@ -5,13 +5,13 @@ import { join } from "node:path";
 
 import { Texts } from "../src/texts/texts.ts";
 import { CharacterWorkspace, closeWorkspaceHelpers } from "../src/tools/character_workspace.ts";
-import { nativeTools, toolPhase, watchedNative, type NativeOutcome, type NativeStart, type NativeTools, type ToolExecution } from "../src/tools/execute.ts";
+import { lazyNative, nativeTools, toolPhase, watchedNative, type NativeOutcome, type NativeStart, type NativeTools, type ToolExecution } from "../src/tools/execute.ts";
 import type { ToolUseEvent } from "../src/engine/tool_loop.ts";
 import type { ToolContext } from "../src/tools/dispatch.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { outcomeOf } from "./support/outcome.ts";
-import { CAN_SWITCH_USERS, daemonCapabilities, ownUserAs, standInSetpriv } from "./support/stand_in_user.ts";
+import { CAN_SWITCH_USERS, daemonCapabilities, NO_CAPABILITIES, ownUserAs, standInSetpriv } from "./support/stand_in_user.ts";
 
 afterEach(() => {
   closeWorkspaceHelpers();
@@ -134,6 +134,106 @@ test("the shell for a run carries the turn, the chat logs, the character's git n
   });
 });
 
+test("for a harness that starts each command in a process of its own, the command carries the settings of the run's shell and stops at the time limit the shell was opened with", async () => {
+  await withWorkspace(async (dir, make) => {
+    daemonCapabilities(NO_CAPABILITIES);
+    const tools = nativeTools(make().exec);
+    const shell = await tools.shell({ carried: true, limitMs: 20_000 });
+    try {
+      const start = finishing(await tools.begin({ id: "toolu_1", name: "bash", input: { command: "echo \"$SHORE_TURN|$SHORE_WORKSPACE_DIR|${PATH%%:*}\"" } }));
+      const command = required(start.command);
+      expect(command.startsWith(`env PATH=${join(dir, "bin")}:`)).toBe(true);
+      expect(command).toContain(" timeout --kill-after=5 20 bash --noprofile --norc -o pipefail -c ");
+      const ran = Bun.spawnSync(["bash", "-c", command], { cwd: dir, env: { PATH: process.env["PATH"] ?? "" } });
+      expect(ran.stdout.toString()).toBe(`${String(shell.env["SHORE_TURN"])}|${dir}|${join(dir, "bin")}\n`);
+      await start.finish({ output: "", isError: false });
+    } finally {
+      shell.close();
+    }
+    const plain = nativeTools(make().exec);
+    const opened = await plain.shell();
+    try {
+      expect("command" in finishing(await plain.begin({ id: "toolu_2", name: "bash", input: { command: "true" } }))).toBe(false);
+    } finally {
+      opened.close();
+    }
+  });
+});
+
+test("a picture a harness's own file reader showed the model is kept and shown with the read's result, where it is when it is in the character's folder and as a copy when it is not", async () => {
+  await withWorkspace(async (dir, make) => {
+    const elsewhere = await mkdtemp(join(tmpdir(), "shore-native-elsewhere-"));
+    try {
+      await writeFile(join(dir, "dot.png"), "png");
+      await writeFile(join(elsewhere, "far.png"), "far");
+      const kept: [string, [string, string | undefined][]][] = [];
+      const { exec, frames } = make();
+      const tools = nativeTools(exec, (id, pictures) => kept.push([id, pictures.map((picture) => [picture.path, picture.caption])]));
+      const showing = async (id: string, path: string): Promise<void> => {
+        const start = finishing(await tools.begin({ id, name: "read", input: { file_path: path } }));
+        expect(await start.finish({ output: "Showing binary file of type image/png", isError: false, shown: "image/png" })).toBeUndefined();
+      };
+      await showing("toolu_1", "dot.png");
+      await showing("toolu_2", join(elsewhere, "far.png"));
+      const copy = required(kept[1]?.[1][0]?.[0]);
+      expect(kept).toEqual([["toolu_1", [[join(dir, "dot.png"), "dot.png"]]], ["toolu_2", [[copy, "far.png"]]]]);
+      expect(copy.startsWith(`${dir}/`)).toBe(true);
+      expect(await Bun.file(copy).text()).toBe("far");
+      expect(frames.map((frame) => frame["type"])).toEqual(["tool_call", "send_image", "tool_result", "tool_call", "send_image", "tool_result"]);
+      expect(frames[1]).toStrictEqual({ type: "send_image", path: join(dir, "dot.png"), caption: "dot.png", data: Buffer.from("png").toString("base64") });
+      expect(frames[2]).toMatchObject({ type: "tool_result", tool_id: "toolu_1", output: "Showing binary file of type image/png", is_error: false });
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+  });
+});
+
+test("what a harness's file reader showed is not kept when it is no picture, when the read says nothing of showing a file, when Shore cannot read the file, or when the picture is larger than a read may show", async () => {
+  await withWorkspace(async (dir, make) => {
+    await writeFile(join(dir, "clip.mp4"), "mp4");
+    await writeFile(join(dir, "three.png"), "123");
+    await writeFile(join(dir, "four.png"), "1234");
+    const kept: string[][] = [];
+    const { exec, frames } = make();
+    exec.limits = { ...exec.limits, max_inline_image_bytes: 3 };
+    const tools = nativeTools(exec, (_id, pictures) => kept.push(pictures.map((picture) => picture.caption ?? "")));
+    const read = async (path: string, shown?: string): Promise<void> => {
+      const start = finishing(await tools.begin({ id: `toolu_${String(kept.length)}`, name: "read", input: { file_path: path } }));
+      await start.finish({ output: "", isError: false, ...(shown === undefined ? {} : { shown }) });
+    };
+    await read("clip.mp4", "video/mp4");
+    await read("three.png");
+    await read("gone.png", "image/png");
+    await read("four.png", "image/png");
+    await read("three.png", "image/png");
+    expect(kept).toEqual([[], [], [], [], ["three.png"]]);
+    expect(frames.filter((frame) => frame["type"] === "send_image")).toHaveLength(1);
+  });
+});
+
+test("tools for a harness that are made only when first used are made once, and pass on what the shell is opened with and each call", async () => {
+  const seen: unknown[] = [];
+  let made = 0;
+  const lazy = lazyNative(() => {
+    made += 1;
+    return Promise.resolve({
+      shell: (options) => {
+        seen.push(options);
+        return Promise.resolve({ env: { MADE: "yes" }, close: () => {} });
+      },
+      begin: (use) => {
+        seen.push(use.id);
+        return Promise.resolve({ refused: "not today" });
+      },
+    });
+  });
+  expect(made).toBe(0);
+  expect((await lazy.shell({ carried: true, limitMs: 5 })).env).toEqual({ MADE: "yes" });
+  expect(await lazy.begin({ id: "toolu_1", name: "bash", input: {} })).toEqual({ refused: "not today" });
+  expect(seen).toEqual([{ carried: true, limitMs: 5 }, "toolu_1"]);
+  expect(made).toBe(1);
+});
+
 test("a command waits to start until the prompt files are noted, however long tracking its write takes", async () => {
   await withWorkspace(async (dir, make) => {
     await writeFile(join(dir, "soul.md"), "You are Heidi.\n");
@@ -185,7 +285,7 @@ test("a run that fails to start is refused with what went wrong, and a tool Clau
     const { exec, frames } = make({ recordWorkspaceWrite: () => { throw new Error("no room to note it"); } });
     expect(await nativeTools(exec).begin({ id: "toolu_1", name: "bash", input: { command: "true" } })).toEqual({ refused: expect.stringContaining("no room to note it") as string });
     expect(frames.at(-1)).toMatchObject({ type: "tool_result", is_error: true });
-    expect(await outcomeOf(nativeTools(exec).begin({ id: "toolu_2", name: "edit", input: {} }))).toThrow("edit is not a tool Claude Code runs for Shore");
+    expect(await outcomeOf(nativeTools(exec).begin({ id: "toolu_2", name: "edit", input: {} }))).toThrow("edit is not a tool a harness runs for Shore");
   });
 });
 

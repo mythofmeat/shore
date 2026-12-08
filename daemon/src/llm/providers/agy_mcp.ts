@@ -4,14 +4,13 @@ import { shoreLog } from "../../log.ts";
 import type { SessionUpdate } from "../acp/types.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import type { ToolDefinition } from "../types.ts";
+import { AGY_HOOK_PATH, AgyHookDesk } from "./agy_hooks.ts";
 
 export const AGY_MCP_SERVER = "shore";
 export const AGY_MCP_TOOL = "call_mcp_tool";
 export const AGY_LIST_TOOL = "list_tools";
 export const AGY_RESULT_CEILING_BYTES = 9_000;
 export const AGY_IMAGE_CEILING_BYTES = 9_000;
-export const AGY_MEDIA_FILE_BYTES = 20 * 1024 * 1024;
-export const AGY_MEDIA_FOLDER = "shore";
 
 const CONVERSATION = "antigravity.google/conversation_id";
 const MCP_VERSION = "2025-06-18";
@@ -29,14 +28,11 @@ function described(tool: ToolDefinition): string {
   return [`## ${tool.name}`, "", tool.description, "", `Arguments, as a JSON Schema: ${JSON.stringify(tool.input_schema)}`].join("\n");
 }
 
-const MEDIA_FILES = `Your own \`read_file\` opens only the files a tool result tells you to open with it: read any other file with Shore's \`read\`. Shore's \`read\` also takes sound files and whole videos: it saves a copy, and its result names the copy for you to open with \`read_file\`, which lets you hear the sound, or watch the video with its sound.`;
-
 export function agyToolGuide(offered: readonly ToolDefinition[]): string {
   return [
     "# Tools",
     "",
     `You have the tools below. To use one, call \`${AGY_MCP_TOOL}\` with \`ServerName\` set to \`${AGY_MCP_SERVER}\`, \`ToolName\` set to the tool's name as it is written here, and \`Arguments\` set to a JSON object of its arguments, \`{}\` when it takes none. \`${AGY_MCP_SERVER}\` has no resources, so \`list_resources\` and \`read_resource\` find nothing there.`,
-    ...(offered.some((tool) => tool.name === "read") ? ["", MEDIA_FILES] : []),
     "",
     offered.map(described).join("\n\n"),
   ].join("\n");
@@ -48,8 +44,8 @@ function listing(offered: readonly ToolDefinition[]): string {
   return `The tools Shore gives this conversation are: ${offered.map((tool) => tool.name).join(", ")}. Each one is described, with the arguments it takes, under "# Tools" in your instructions.`;
 }
 
-export function agyPromptWith(systemPrompt: string, offered: readonly ToolDefinition[]): string {
-  return offered.length === 0 ? systemPrompt : `${systemPrompt}\n\n${agyToolGuide(offered)}`;
+export function agyPromptWith(systemPrompt: string, offered: readonly ToolDefinition[], note?: string): string {
+  return [systemPrompt, ...(note === undefined ? [] : [note]), ...(offered.length === 0 ? [] : [agyToolGuide(offered)])].join("\n\n");
 }
 
 export interface ShoreCall {
@@ -183,12 +179,15 @@ async function answerTo(desk: AgyToolDesk, message: Rpc): Promise<{ result: unkn
 
 export type AgyToolHandler = (request: Request) => Promise<Response>;
 
-export function agyToolHandler(desk: AgyToolDesk, token: string): AgyToolHandler {
+export function agyToolHandler(desk: AgyToolDesk, token: string, hooks: AgyHookDesk = new AgyHookDesk()): AgyToolHandler {
   return async (request) => {
-    if (new URL(request.url).pathname !== `/${token}`) return new Response(null, { status: 404 });
+    const path = new URL(request.url).pathname;
+    const hook = path === `/${token}/${AGY_HOOK_PATH}`;
+    if (path !== `/${token}` && !hook) return new Response(null, { status: 404 });
     if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
     const message = await request.json().catch(() => undefined) as Rpc | null | undefined;
     if (typeof message !== "object" || message === null) return new Response(null, { status: 400 });
+    if (hook) return Response.json(await hooks.answer(message));
     if (message.id === undefined) return new Response(null, { status: 202 });
     return Response.json({ jsonrpc: "2.0", id: message.id, ...await answerTo(desk, message) });
   };
@@ -202,7 +201,7 @@ export interface AgyToolServer {
 export type AgyServe = (handler: AgyToolHandler) => AgyToolServer;
 
 export function serveAgyTools(handler: AgyToolHandler): AgyToolServer {
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handler });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, fetch: handler });
   server.unref();
   return {
     url: `http://127.0.0.1:${String(server.port)}`,
@@ -212,9 +211,9 @@ export function serveAgyTools(handler: AgyToolHandler): AgyToolServer {
   };
 }
 
-export function agyToolServer(desk: AgyToolDesk, serve: AgyServe): AgyToolServer {
+export function agyToolServer(desk: AgyToolDesk, serve: AgyServe, hooks?: AgyHookDesk): AgyToolServer {
   const token = randomUUID();
-  const served = serve(agyToolHandler(desk, token));
+  const served = serve(agyToolHandler(desk, token, hooks));
   return { url: `${served.url}/${token}`, close: served.close };
 }
 

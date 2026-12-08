@@ -5,6 +5,7 @@ import { imageSupportFor, recordImageRejection } from "./image_support.ts";
 import { noteRefusedThinkingLevel } from "./thinking_levels.ts";
 import { withCallCapture, type CallRecorder } from "./capture.ts";
 import { toolLoopEvents } from "./tool_loop.ts";
+import { isHarness } from "./harness.ts";
 import type { ToolPhase } from "../tools/execute.ts";
 import type { ToolLoopOptions } from "./types.ts";
 import { required } from "../util/required.ts";
@@ -123,7 +124,7 @@ function ensureCallContext(request: SidecarRequest, deps: GenerateDeps): void {
   };
   request.context.ledger ??= rustJoin(deps.config.dirs.data, "shore.db");
   request.context.usage ??= usageConfigView(deps.config.app);
-  if (request.sdk === "claude_agent" && character !== undefined && request.context.workspace_dir === undefined) {
+  if (isHarness(request.sdk) && character !== undefined && request.context.workspace_dir === undefined) {
     const dir = existingWorkspaceDir(deps.config, character);
     if (dir !== undefined) request.context.workspace_dir = dir;
   }
@@ -136,7 +137,7 @@ function existingWorkspaceDir(config: LoadedConfig, character: string): string |
 
 export function withWorkspaceDir(request: SidecarRequest, config: LoadedConfig): SidecarRequest {
   const context = request.context;
-  if (request.sdk !== "claude_agent" || context === undefined || context.workspace_dir !== undefined) return request;
+  if (!isHarness(request.sdk) || context === undefined || context.workspace_dir !== undefined) return request;
   const dir = existingWorkspaceDir(config, context.character);
   return dir === undefined ? request : { ...request, context: { ...context, workspace_dir: dir } };
 }

@@ -1,1 +1,0 @@
-[{{path}} is {{bytes}} bytes, over the {{limit}} bytes read_file can open, so only its first frame is shown; to watch it whole, make a smaller copy and read that, for example with ffmpeg in the shell]

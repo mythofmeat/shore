@@ -1,1 +1,0 @@
-[{{label}} is saved as {{file}}: open that file with read_file to {{#if sound}}hear it{{else}}watch it whole{{/if}}]

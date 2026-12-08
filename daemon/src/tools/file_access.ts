@@ -29,7 +29,7 @@ export async function openFileToRead(texts: Texts, path: string): Promise<FileHa
   return file;
 }
 
-export async function readBoundedFile(texts: Texts, file: FileHandle, path: string, maxBytes: number, kind: "file_kind_image" | "file_kind_markdown" | "file_kind_media", signal?: AbortSignal): Promise<Buffer> {
+export async function readBoundedFile(texts: Texts, file: FileHandle, path: string, maxBytes: number, kind: "file_kind_image" | "file_kind_markdown", signal?: AbortSignal): Promise<Buffer> {
   signal?.throwIfAborted();
   const size = (await file.stat()).size;
   if (size > maxBytes) throw new ToolIoError(texts.always("file_too_big", { path, kind: texts.always(kind), limit: String(maxBytes) }));

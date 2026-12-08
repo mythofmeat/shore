@@ -3,16 +3,17 @@ import { join } from "node:path";
 
 import { resolveShoreDirs } from "../../config/dirs.ts";
 import { hostZone } from "../../ledger/zoned.ts";
-import { AGY_READ_TOOL } from "./agy_tools.ts";
 
 export const AGY_AGENT = "shore";
 export const AGY_MIN_VERSION = "1.5.22";
 export const AGY_DATA_FOLDER = ".agy";
+export const AGY_HOOKS_FILE = "hooks.json";
 
 export interface AgyPaths {
   home: string;
   profile: string;
   agentFile: string;
+  hooksFile: string;
   mcpConfig: string;
   cwd: string;
   log: string;
@@ -55,6 +56,7 @@ export function agyPaths(root: string, data: string = root): AgyPaths {
     home,
     profile,
     agentFile: join(profile, "config", "agents", `${AGY_AGENT}.md`),
+    hooksFile: join(profile, "config", AGY_HOOKS_FILE),
     mcpConfig: join(profile, "config", "mcp_config.json"),
     cwd: join(root, "empty"),
     log: join(root, "acp.log"),
@@ -124,7 +126,7 @@ export function agyEnvironment(daemonEnv: NodeJS.ProcessEnv = process.env): Reco
   return { PATH: daemonEnv.PATH ?? "", HOME: daemonEnv.HOME ?? "", TZ: hostZone() };
 }
 
-export function agentFile(systemPrompt: string, mcp?: boolean): string {
+export function agentFile(systemPrompt: string, tools: readonly string[] = [], mcp = false): string {
   return [
     "---",
     `name: ${AGY_AGENT}`,
@@ -132,9 +134,10 @@ export function agentFile(systemPrompt: string, mcp?: boolean): string {
     "mainAgent: true",
     "subagent: false",
     "inheritCustomizations: false",
-    `inheritMcp: ${String(mcp === true)}`,
+    `inheritMcp: ${String(mcp)}`,
     "excludeDefaultComponents: true",
-    `tools: [${mcp === true ? AGY_READ_TOOL : ""}]`,
+    `tools: [${tools.join(", ")}]`,
+    ...(tools.length === 0 ? [] : [`hooks: [../${AGY_HOOKS_FILE}]`]),
     "---",
     "",
     `# ${AGY_AGENT}`,

@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { existsSync, utimesSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,9 +13,6 @@ import { withResultCeiling, type ToolContext } from "../src/tools/dispatch.ts";
 import { runToolUse, type ToolExecution } from "../src/tools/execute.ts";
 import { carryToolMedia, type ToolMediaItem } from "../src/tools/media.ts";
 import { noisePng, transparentPng, withTextChunk } from "./support/test_images.ts";
-import { SQUARE_WEBM_16X16_ONE_SECOND } from "./support/tiny_videos.ts";
-import { sha256Hex } from "../src/engine/picture_files.ts";
-import * as video from "../src/tools/video.ts";
 import { testTmp } from "./support/tmp.ts";
 import { base64Bytes } from "../src/util/base64.ts";
 
@@ -41,7 +38,7 @@ async function world(media: ToolMediaItem[], options: { cache?: boolean | string
     ...(options.rid === undefined ? {} : { rid: options.rid }),
   };
   const look = () => runToolUse({ id: "t1", name: "mcp__camera__look", input: {} }, exec);
-  const run = options.imageCeiling === undefined ? await look() : await withResultCeiling(9_000, look, "bytes", { imageBytes: options.imageCeiling });
+  const run = options.imageCeiling === undefined ? await look() : await withResultCeiling(9_000, look, "bytes", options.imageCeiling);
   const content = (run.block as Extract<ContentBlock, { type: "tool_result" }>).content;
   const blocks = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
   const shape = blocks.map((block) => block.type === "text" ? block.text : block.type);
@@ -214,65 +211,9 @@ test("under an image ceiling, a picture read goes as a preview and as itself, cu
   const images = { ...defaultImagesConfig(), read: { ...defaultImagesConfig().read, format: "webp" as const } };
   const ctx: ToolContext = { texts: new Texts(), userName: "eve", characterName: "ada", workspaceDir, characterDataDir: root, conversationDir: root, historyDbPath: join(root, "h.db"), configDir: root, images };
   const exec: ToolExecution = { ctx, sendDirect: () => {}, limits: { timeout_ms: 0, max_result_chars: 0 }, now: () => "2026-11-24T00:00:00Z", newMessageId: () => "m_1" };
-  const run = await withResultCeiling(9_000, () => runToolUse({ id: "t1", name: "read", input: { file_path: "noise.png" } }, exec), "bytes", { imageBytes: 9_000 });
+  const run = await withResultCeiling(9_000, () => runToolUse({ id: "t1", name: "read", input: { file_path: "noise.png" } }, exec), "bytes", 9_000);
   const content = (run.block as Extract<ContentBlock, { type: "tool_result" }>).content as ContentBlock[];
   expect(content.map((block) => block.type === "image" ? block.source.media_type : block.type)).toEqual(["text", "image/webp", "text", "image/webp"]);
   expect(run.output).toContain(`[${join(workspaceDir, "noise.png")} is sent twice: first as a small preview, `);
   expect(run.output).toContain(", then as the picture itself, 200×200 WebP.");
-});
-
-async function readUnder(files: Record<string, Buffer>, input: Record<string, unknown>, options: { media?: boolean; maxBytes?: number; texts?: Texts; blockFolder?: boolean } = {}) {
-  const root = testTmp(`tool-media-file-${crypto.randomUUID()}`);
-  const workspaceDir = join(root, "workspace");
-  await mkdir(workspaceDir, { recursive: true });
-  for (const [name, bytes] of Object.entries(files)) await writeFile(join(workspaceDir, name), bytes);
-  if (options.blockFolder === true) await writeFile(join(root, "brain"), "not a folder");
-  const folder = join(root, "brain", "shore");
-  const ctx: ToolContext = { texts: options.texts ?? new Texts(), userName: "eve", characterName: "ada", workspaceDir, characterDataDir: root, conversationDir: root, historyDbPath: join(root, "h.db"), configDir: root };
-  const exec: ToolExecution = { ctx, sendDirect: () => {}, limits: { timeout_ms: 0, max_result_chars: 0 }, now: () => "2026-12-08T00:00:00Z", newMessageId: () => "m_1" };
-  const go = () => runToolUse({ id: "t1", name: "read", input }, exec);
-  const run = options.media === false ? await go() : await withResultCeiling(9_000, go, "bytes", { imageBytes: 9_000, media: { folder, maxBytes: options.maxBytes ?? 1_000 } });
-  return { run, folder, workspaceDir };
-}
-
-const SONG = Buffer.concat([Buffer.from("ID3"), Buffer.from([4, 0, 0]), Buffer.alloc(58, 7)]);
-
-test("where the model opens files itself, a sound file read is saved in that folder under its contents' hash, and the result names the copy to hear with read_file", async () => {
-  const { run, folder, workspaceDir } = await readUnder({ "song.mp3": SONG }, { file_path: "song.mp3" });
-  const copy = join(folder, sha256Hex(SONG).slice(0, 16), "song.mp3");
-  expect(Buffer.from(await Bun.file(copy).bytes()).equals(SONG)).toBe(true);
-  expect(run.output).toBe(`${join(workspaceDir, "song.mp3")}: audio/mpeg, 64 bytes\n[${join(workspaceDir, "song.mp3")} is saved as ${copy}: open that file with read_file to hear it]`);
-  expect(run.isError).toBe(false);
-  expect(run.block).toEqual({ type: "tool_result", tool_use_id: "t1", content: run.output, is_error: false });
-});
-
-test("the folder's size limit reaches read, and without such a folder a sound file is refused as sound", async () => {
-  expect((await readUnder({ "song.mp3": SONG }, { file_path: "song.mp3" }, { maxBytes: 63 })).run.output).toMatch(/song\.mp3: audio\/mpeg, 64 bytes, over the 63 bytes read_file can open; /);
-  const { run } = await readUnder({ "song.mp3": SONG }, { file_path: "song.mp3" }, { media: false });
-  expect(run.output).toMatch(/song\.mp3: audio\/mpeg, 64 bytes; sound files are not supported, because this model can't hear them through Shore$/);
-  expect(run.isError).toBe(true);
-});
-
-test("a video read there comes as its first frame, with a note naming the copy to watch whole", async () => {
-  const clip = Buffer.from(SQUARE_WEBM_16X16_ONE_SECOND, "base64");
-  const frame = spyOn(video, "firstVideoFrame").mockResolvedValue(transparentPng(16, 16));
-  try {
-    const { run, folder, workspaceDir } = await readUnder({ "clip.webm": clip }, { file_path: "clip.webm" });
-    const copy = join(folder, sha256Hex(clip).slice(0, 16), "clip.webm");
-    const content = (run.block as Extract<ContentBlock, { type: "tool_result" }>).content as ContentBlock[];
-    expect(content.map((block) => block.type)).toEqual(["text", "image"]);
-    expect(run.output).toContain(`[${join(workspaceDir, "clip.webm")} is saved as ${copy}: open that file with read_file to watch it whole]`);
-    expect(Buffer.from(await Bun.file(copy).bytes()).equals(clip)).toBe(true);
-  } finally {
-    frame.mockRestore();
-  }
-});
-
-test("a copy that can't be saved is said not to have been sent and makes the result an error, and a note left out by the texts is left out", async () => {
-  const blocked = await readUnder({ "song.mp3": SONG }, { file_path: "song.mp3" }, { blockFolder: true });
-  expect(blocked.run.output).toStartWith(`${join(blocked.workspaceDir, "song.mp3")}: audio/mpeg, 64 bytes\n[${join(blocked.workspaceDir, "song.mp3")} not sent to the model: ENOTDIR`);
-  expect(blocked.run.isError).toBe(true);
-  const quiet = await readUnder({ "song.mp3": SONG }, { file_path: "song.mp3" }, { texts: Texts.from({ tool_media_file: null }) });
-  expect(quiet.run.output).toBe(`${join(quiet.workspaceDir, "song.mp3")}: audio/mpeg, 64 bytes`);
-  expect(existsSync(join(quiet.folder, sha256Hex(SONG).slice(0, 16), "song.mp3"))).toBe(true);
 });
