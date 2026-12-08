@@ -27,6 +27,7 @@ test("agy's sign-in and its book of sessions are kept in Shore's data folder, un
     mcpConfig: "/var/lib/shore-test/.agy/home/.gemini/config/mcp_config.json",
     cwd: "/var/cache/shore-test/agy/empty",
     log: "/var/cache/shore-test/agy/acp.log",
+    stalledLog: "/var/cache/shore-test/agy/acp.stalled.log",
     sessions: "/var/lib/shore-test/.agy/sessions.json",
   });
 });
@@ -119,6 +120,7 @@ test("given one folder, all of agy's files are in it: a home folder holding the 
     mcpConfig: "/var/cache/shore-test/agy/home/.gemini/config/mcp_config.json",
     cwd: "/var/cache/shore-test/agy/empty",
     log: "/var/cache/shore-test/agy/acp.log",
+    stalledLog: "/var/cache/shore-test/agy/acp.stalled.log",
     sessions: "/var/cache/shore-test/agy/sessions.json",
   });
 });

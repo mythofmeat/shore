@@ -19,7 +19,7 @@ import { AGY_IMAGE_CEILING_BYTES, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyProm
 import { AGY_STALL_MS, AgyStalled, AgyStallWatch } from "./agy_stall.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
-import { AGY_CALL_ABANDONED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AgyCall, agyAsk, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
+import { AGY_CALL_ABANDONED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AGY_TURN_MEDIA_BYTES, AgyCall, agyAsk, agyMediaRefusal, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
 import type { SignInFlow } from "../claude_sign_in.ts";
 import { BlockAssembler, conversationKey, TOOL_BUDGET_SPENT } from "./claude_agent.ts";
@@ -122,6 +122,7 @@ interface Turn {
   continued: boolean;
   sent: boolean;
   said?: WireMessage[];
+  showed?: boolean;
 }
 
 export class AgyProvider implements SidecarProvider {
@@ -150,7 +151,7 @@ export class AgyProvider implements SidecarProvider {
   }
 
   #stalled(): AgyStalled {
-    return new AgyStalled(this.#stallMs, this.#connection.paths.log);
+    return new AgyStalled(this.#stallMs, this.#connection.paths.stalledLog);
   }
 
   agyAccount(): Promise<AgyAccount> {
@@ -187,7 +188,9 @@ export class AgyProvider implements SidecarProvider {
       await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
       const stop = new AbortController();
       const mailbox = new Mailbox();
-      const stall = new AgyStallWatch(this.#stallMs, () => false, stop);
+      const stall = new AgyStallWatch(this.#stallMs, () => false, stop, () => {
+        this.#connection.halt(client);
+      });
       const unwatch = this.#watch(mailbox, stall);
       turn.sent = true;
       const prompted = client.prompt(session.sessionId, prompt, {
@@ -267,6 +270,7 @@ export class AgyProvider implements SidecarProvider {
     const stopAtCap = options.capBehavior === "stop_after_dispatch";
     let usage: Usage = NO_USAGE;
     let used = 0;
+    const media = { opened: 0 };
     let size: number | undefined;
     let assembler = new BlockAssembler();
     let text = "";
@@ -370,6 +374,7 @@ export class AgyProvider implements SidecarProvider {
           const id = update.toolCallId ?? "";
           const outcome = agyOutcomeOf(update);
           lastWord.set(id, outcome);
+          if (outcome.shown !== undefined) turn.showed = true;
           const round = running.get(id);
           const over = (): void => {
             calls.get(id)?.finished();
@@ -382,7 +387,9 @@ export class AgyProvider implements SidecarProvider {
           for (const call of calls.values()) call.abandon();
         };
         ending.addEventListener("abort", giveUp);
-        const stall = new AgyStallWatch(this.#stallMs, () => [...calls.values()].some((call) => !call.over), leg);
+        const stall = new AgyStallWatch(this.#stallMs, () => [...calls.values()].some((call) => !call.over), leg, () => {
+          this.#connection.halt(client);
+        });
         const unwatch = this.#watch(mailbox, stall);
         const unhook = this.#connection.hooks.open(sessionId, async (event) => {
           if (event.before) return await announced({ sessionUpdate: "tool_call", toolCallId: event.id, name: event.name, rawInput: event.args }).verdict();
@@ -425,8 +432,16 @@ export class AgyProvider implements SidecarProvider {
           }
           round.start = start;
           running.set(use.id, round);
+          const bytes = start.media ?? 0;
           if (call.over) await conclude(round, lastWord.get(use.id) ?? ABANDONED);
-          else call.allow(start.command === undefined ? undefined : { CommandLine: start.command });
+          else if (media.opened + bytes > AGY_TURN_MEDIA_BYTES) {
+            const refusal = agyMediaRefusal(bytes, media.opened);
+            await conclude(round, { output: refusal, isError: true });
+            call.refuse(refusal);
+          } else {
+            media.opened += bytes;
+            call.allow(start.command === undefined ? undefined : { CommandLine: start.command });
+          }
         };
         try {
           for await (const update of mailbox) {
@@ -556,7 +571,7 @@ export class AgyProvider implements SidecarProvider {
     const path = this.#connection.paths.sessions;
     const { sessionId } = turn.opened.session;
     this.#connection.tools.close(sessionId);
-    if (turn.ours && turn.said !== undefined) {
+    if (turn.ours && turn.said !== undefined && turn.showed !== true) {
       const hashes = [...turn.hashes, ...turn.said.map(agyMessageHash)];
       this.#save(path, { ...readAgyBook(path), [turn.key]: { sessionId, agent: turn.agent, count: hashes.length, chain: agyChain(hashes) } });
       return;

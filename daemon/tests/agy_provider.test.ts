@@ -1,5 +1,6 @@
 import { afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { resolveShoreDirs } from "../src/config/dirs.ts";
 import { readLearnedContextSizes } from "../src/llm/context_sizes.ts";
@@ -379,13 +380,17 @@ async function settle(holds: () => boolean): Promise<void> {
   expect(holds()).toBe(true);
 }
 
-test("a turn agy goes silent on is cancelled in agy once the stall limit passes, and fails as stalled, naming agy's log", async () => {
+test("a turn agy goes silent on is cancelled and agy is stopped once the stall limit passes, its log is kept where the error says, and the next turn starts agy afresh", async () => {
   const { fake, provider, root } = open({ turns: [{ steps: [{ hold: true }] }] }, undefined, { stallMs: 50 });
   const error = await rejectionOf(events(provider.stream(request())));
   expect(error).toBeInstanceOf(AgyStalled);
-  expect((error as Error).message).toBe(new AgyStalled(50, agyPaths(root).log).message);
+  const paths = agyPaths(root);
+  expect((error as Error).message).toBe(new AgyStalled(50, paths.stalledLog).message);
   expect(cancels(fake)).toEqual([{ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "fake-session-1" } }]);
-  expect(fake.kills).toBe(0);
+  expect(fake.kills).toBe(1);
+  expect(readFileSync(paths.stalledLog, "utf8")).toContain("fake agy started");
+  expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: "ok" });
+  expect(fake.started).toHaveLength(2);
 });
 
 test("a silent turn agy does not stop when asked is ended by stopping agy once the grace is over, and still fails as stalled", async () => {

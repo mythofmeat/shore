@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { resolveShoreDirs } from "../../config/dirs.ts";
@@ -261,6 +261,16 @@ export class AgyConnection {
       const notice = agyRetryNotice(line);
       if (notice !== undefined) for (const report of this.#watchers) report(notice);
     }
+  }
+
+  halt(client: AcpClient): void {
+    const paths = this.paths;
+    try {
+      renameSync(paths.log, paths.stalledLog);
+    } catch (error) {
+      shoreLog.warn(`agy: could not keep agy's log as ${paths.stalledLog} before stopping it: ${describeError(error)}`);
+    }
+    client.close();
   }
 
   close(): void {

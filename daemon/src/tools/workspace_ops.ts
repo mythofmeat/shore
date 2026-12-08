@@ -9,6 +9,7 @@ import { carryToolMedia, toolMediaOf, type ToolResultPayload } from "./media.ts"
 import { handleRead, locateWorkspaceFiles } from "./read.ts";
 import type { ResultMeasure } from "./result_measure.ts";
 import { listedWorkspaceFiles } from "./workspace_names.ts";
+import { mediaBytes } from "./media_size.ts";
 import { lookUpPictures, type PictureLookup, type PictureTarget } from "./message_pictures.ts";
 import { firstVideoFrame } from "./video.ts";
 import { indexTree, type IndexedEntry } from "./tree_index.ts";
@@ -26,6 +27,7 @@ export interface WorkspaceOpTable {
   readFiles: (args: { paths: string[] }) => Promise<FileRead[]>;
   exists: (args: { paths: string[] }) => Promise<boolean[]>;
   readable: (args: { paths: string[] }) => Promise<boolean[]>;
+  mediaBytes: (args: { path: string }) => Promise<number | null>;
   mkdir: (args: { path: string }) => Promise<void>;
   createFile: (args: { path: string; data: string }) => Promise<boolean>;
   realpath: (args: { path: string }) => Promise<string>;
@@ -91,6 +93,7 @@ export const WORKSPACE_OPS: WorkspaceOpTable = {
       return false;
     }
   })),
+  mediaBytes: async ({ path }) => await mediaBytes(path),
   mkdir: async ({ path }) => {
     await mkdir(path, { recursive: true });
   },

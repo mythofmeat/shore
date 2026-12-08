@@ -14,12 +14,22 @@ export const AGY_READ_TOOL = required(AGY_TOOLS.get("read"));
 export const AGY_CALL_ABANDONED = "agy stopped before this call finished, so Shore has no result for it.";
 export const AGY_CALL_REFUSED = "Shore does not let this conversation make that call.";
 export const AGY_READS_ONLY_ITS_OWN = `Here \`${AGY_READ_TOOL}\` opens only the files a tool result names for it.`;
+export const AGY_TURN_MEDIA_BYTES = 10_000_000;
+
+function megabytes(bytes: number): string {
+  return `${String(Number((bytes / 1_000_000).toFixed(1)))} MB`;
+}
+
+export function agyMediaRefusal(bytes: number, opened: number): string {
+  const already = opened === 0 ? "" : ` on top of the ${megabytes(opened)} this turn has opened already`;
+  return `Shore did not open this ${megabytes(bytes)} file${already}: a turn may open at most ${megabytes(AGY_TURN_MEDIA_BYTES)} of pictures, sound, video and PDFs, since each one is sent again with every later step of the turn. Cut it down to the part you need, or re-encode it smaller, and open that instead.`;
+}
 
 export function agyToolNote(own: readonly string[], limitMs: number | undefined): string | undefined {
   const limit = limitMs === undefined ? "" : ` Shore stops a command that is still running after ${String(Math.ceil(limitMs / 1000))} seconds, and it then exits with code 124.`;
   const notes = [
     ...(own.includes(AGY_COMMAND_TOOL) ? [`Each result of \`${AGY_COMMAND_TOOL}\` starts by saying that a pre-tool hook changed the arguments of the call. That is Shore giving the command your shell's environment: the command that ran is the one you wrote.${limit}`] : []),
-    ...(own.includes(AGY_READ_TOOL) ? [`Give \`${AGY_READ_TOOL}\` an absolute path: it refuses a relative one. A picture, sound file or video that \`${AGY_READ_TOOL}\` shows you is sent along again with every later step of the same turn, so each step after it takes longer: open a big one near the end of a turn, or first cut a long recording down to the part you need.`] : []),
+    ...(own.includes(AGY_READ_TOOL) ? [`Give \`${AGY_READ_TOOL}\` an absolute path: it refuses a relative one. A picture, sound file, video or PDF that \`${AGY_READ_TOOL}\` shows you is sent along again with every later step of the turn and slows each one down, so a turn may open at most ${megabytes(AGY_TURN_MEDIA_BYTES)} of them: cut a long recording down to the part you need, or re-encode it smaller, before you open it. Your next turn starts without them, so open one again if you still need it.`] : []),
   ];
   return notes.length === 0 ? undefined : notes.join("\n\n");
 }
