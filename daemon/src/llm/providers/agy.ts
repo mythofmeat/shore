@@ -16,6 +16,7 @@ import type { ContentBlock } from "../../engine/types.ts";
 import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
 import { agyBrain } from "./agy_profile.ts";
 import { AGY_IMAGE_CEILING_BYTES, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyPromptWith } from "./agy_mcp.ts";
+import { AGY_STALL_MS, AgyStalled, AgyStallWatch } from "./agy_stall.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
 import { AGY_CALL_ABANDONED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AgyCall, agyAsk, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
@@ -31,6 +32,7 @@ export type AgyContextSize = (providerKey: string, model: string, size: number |
 export interface AgyProviderDeps {
   connection?: AgyConnection;
   cancelGraceMs?: number;
+  stallMs?: number;
   now?: () => number;
   contextSize?: AgyContextSize;
 }
@@ -126,22 +128,29 @@ export class AgyProvider implements SidecarProvider {
   readonly #connection: AgyConnection;
   readonly #busy = new Set<string>();
   readonly #cancelGraceMs: number;
+  readonly #stallMs: number;
   readonly #now: () => number;
   readonly #contextSize: AgyContextSize;
 
   constructor(deps: AgyProviderDeps = {}) {
     this.#connection = deps.connection ?? sharedAgyConnection();
     this.#cancelGraceMs = deps.cancelGraceMs ?? AGY_CANCEL_GRACE_MS;
+    this.#stallMs = deps.stallMs ?? AGY_STALL_MS;
     this.#now = deps.now ?? Date.now;
     this.#contextSize = deps.contextSize ?? ((providerKey, model, size) => {
       recordContextSize(resolveShoreDirs().cache, providerKey, model, size);
     });
   }
 
-  #watch(mailbox: Mailbox): () => void {
+  #watch(mailbox: Mailbox, stall: AgyStallWatch): () => void {
     return this.#connection.watch((notice) => {
+      stall.heard();
       mailbox.put({ sessionUpdate: RETRYING, content: { type: "text", text: notice } });
     });
+  }
+
+  #stalled(): AgyStalled {
+    return new AgyStalled(this.#stallMs, this.#connection.paths.log);
   }
 
   agyAccount(): Promise<AgyAccount> {
@@ -178,10 +187,12 @@ export class AgyProvider implements SidecarProvider {
       await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
       const stop = new AbortController();
       const mailbox = new Mailbox();
-      const unwatch = this.#watch(mailbox);
+      const stall = new AgyStallWatch(this.#stallMs, () => false, stop);
+      const unwatch = this.#watch(mailbox, stall);
       turn.sent = true;
       const prompted = client.prompt(session.sessionId, prompt, {
         update: (update) => {
+          stall.heard();
           mailbox.put(update);
         },
         permission: refuse,
@@ -207,9 +218,10 @@ export class AgyProvider implements SidecarProvider {
       }
       const result = await prompted.catch((error: unknown) => {
         if (signal?.aborted === true) throw new AbortError();
+        if (stall.stalled) throw this.#stalled();
         throw error;
       });
-      if (result.stopReason === "cancelled") throw new AbortError();
+      if (result.stopReason === "cancelled") throw stall.stalled ? this.#stalled() : new AbortError();
       if (result.usage === undefined && content.startsWith("⚠")) throw new AgyUnavailable(`agy could not run the turn: ${content}`);
       turn.said = [{ role: "assistant", content: [{ type: "text", text: content }] }];
       const total = this.#now() - startedAt;
@@ -370,7 +382,8 @@ export class AgyProvider implements SidecarProvider {
           for (const call of calls.values()) call.abandon();
         };
         ending.addEventListener("abort", giveUp);
-        const unwatch = this.#watch(mailbox);
+        const stall = new AgyStallWatch(this.#stallMs, () => [...calls.values()].some((call) => !call.over), leg);
+        const unwatch = this.#watch(mailbox, stall);
         const unhook = this.#connection.hooks.open(sessionId, async (event) => {
           if (event.before) return await announced({ sessionUpdate: "tool_call", toolCallId: event.id, name: event.name, rawInput: event.args }).verdict();
           const round = running.get(event.id);
@@ -381,6 +394,7 @@ export class AgyProvider implements SidecarProvider {
         turn.sent = true;
         const prompted = client.prompt(sessionId, prompt, {
           update: (update) => {
+            stall.heard();
             if (update.sessionUpdate === "tool_call") announced(update);
             else mailbox.put(update);
             if (update.status === "completed" || update.status === "failed") ended(update);
@@ -465,11 +479,12 @@ export class AgyProvider implements SidecarProvider {
         }
         const result = await prompted.catch((error: unknown) => {
           if (signal.aborted) throw new AbortError();
+          if (stall.stalled) throw this.#stalled();
           throw error;
         });
         usage = addUsage(usage, usageOf(result.usage));
         if (cut) continue;
-        if (result.stopReason === "cancelled") throw new AbortError();
+        if (result.stopReason === "cancelled") throw stall.stalled ? this.#stalled() : new AbortError();
         if (result.usage === undefined && text.startsWith("⚠")) throw new AgyUnavailable(`agy could not run the turn: ${text}`);
         finish = result.stopReason;
       }

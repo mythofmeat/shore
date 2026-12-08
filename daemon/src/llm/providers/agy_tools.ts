@@ -19,7 +19,7 @@ export function agyToolNote(own: readonly string[], limitMs: number | undefined)
   const limit = limitMs === undefined ? "" : ` Shore stops a command that is still running after ${String(Math.ceil(limitMs / 1000))} seconds, and it then exits with code 124.`;
   const notes = [
     ...(own.includes(AGY_COMMAND_TOOL) ? [`Each result of \`${AGY_COMMAND_TOOL}\` starts by saying that a pre-tool hook changed the arguments of the call. That is Shore giving the command your shell's environment: the command that ran is the one you wrote.${limit}`] : []),
-    ...(own.includes(AGY_READ_TOOL) ? [`Give \`${AGY_READ_TOOL}\` an absolute path: it refuses a relative one.`] : []),
+    ...(own.includes(AGY_READ_TOOL) ? [`Give \`${AGY_READ_TOOL}\` an absolute path: it refuses a relative one. A picture, sound file or video that \`${AGY_READ_TOOL}\` shows you is sent along again with every later step of the same turn, so each step after it takes longer: open a big one near the end of a turn, or first cut a long recording down to the part you need.`] : []),
   ];
   return notes.length === 0 ? undefined : notes.join("\n\n");
 }

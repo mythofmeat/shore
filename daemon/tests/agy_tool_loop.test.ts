@@ -1,4 +1,4 @@
-import { expect, mock, spyOn, test } from "bun:test";
+import { afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -11,6 +11,7 @@ import { AGY_NO_TURN, agyPromptWith, agyToolGuide } from "../src/llm/providers/a
 import { AGY_NO_TURN_FOR_CALL } from "../src/llm/providers/agy_hooks.ts";
 import { AGY_CALL_ABANDONED, AGY_CALL_REFUSED, AGY_READS_ONLY_ITS_OWN, agyToolNote } from "../src/llm/providers/agy_tools.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
+import { AgyStalled } from "../src/llm/providers/agy_stall.ts";
 import { agyOpening } from "../src/llm/providers/agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
 import { TOOL_BUDGET_SPENT } from "../src/llm/providers/claude_agent.ts";
@@ -31,6 +32,10 @@ const NONE = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_cr
 const ALLOW: PermissionOutcome = { outcome: "selected", optionId: "allow" };
 const DENY: PermissionOutcome = { outcome: "selected", optionId: "deny" };
 const OPTIONS = [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }];
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 let folders = 0;
 
@@ -55,7 +60,7 @@ interface World {
   got: Collected[];
 }
 
-function world(script: FakeAcpScript | ((net: Net) => FakeAcpScript), answerWithinMs?: number, contextSize?: AgyContextSize): World {
+function world(script: FakeAcpScript | ((net: Net) => FakeAcpScript), answerWithinMs?: number, contextSize?: AgyContextSize, stallMs?: number): World {
   folders += 1;
   const root = testTmp(`agy-tool-loop-${String(folders)}`);
   const tools = fakeToolServer();
@@ -78,7 +83,9 @@ function world(script: FakeAcpScript | ((net: Net) => FakeAcpScript), answerWith
   const fake = fakeAcp(given);
   const connection = new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: tools.serve, start: fake.start, root: () => root, env: () => ({}), ...(answerWithinMs === undefined ? {} : { answerWithinMs }) });
   let clock = 0;
-  const provider = new AgyProvider({ connection, cancelGraceMs: 200, now: () => (clock += 10), ...(contextSize === undefined ? {} : { contextSize }) });
+  const provider = new AgyProvider({
+    connection, cancelGraceMs: 200, now: () => (clock += 10), ...(contextSize === undefined ? {} : { contextSize }), ...(stallMs === undefined ? {} : { stallMs }),
+  });
   return { fake, connection, provider, root, book: () => readAgyBook(agyPaths(root).sessions), tools, toolsUrl, got };
 }
 
@@ -1283,4 +1290,69 @@ test("a turn agy ends without having said or reported anything ends the way agy 
   expect((await events(short.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "done", content: "", finish_reason: "max_tokens" });
   const told = world({ turns: [{ noSize: true, stopReason: "cancelled" }] });
   expect((await events(told.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "error", aborted: true });
+});
+
+async function settle(holds: () => boolean): Promise<void> {
+  for (let turn = 0; turn < 100_000 && !holds(); turn += 1) await new Promise<void>((resolve) => { setImmediate(resolve); });
+  expect(holds()).toBe(true);
+}
+
+test("a turn agy goes silent on while no tool runs is cancelled in agy once the stall limit passes and fails as stalled, the call it finished before keeps its record, and the thread's session is let go", async () => {
+  const w = world({ turns: [{ steps: [{ tool: command("ls", "note.txt") }, { text: "Thinking. " }, HOLD] }] }, undefined, undefined, 1000);
+  const { log, phase } = natively();
+  jest.useFakeTimers();
+  const all: StreamEvent[] = [];
+  const streamed = (async () => {
+    for await (const event of w.provider.streamWithTools(request([user("go")], { tools: OWN }), phase)) all.push(event);
+  })();
+  await settle(() => all.some((event) => event.type === "text"));
+  jest.advanceTimersByTime(999);
+  expect(cancels(w.fake)).toBe(0);
+  jest.advanceTimersByTime(1);
+  await streamed;
+  expect(all.at(-1)).toMatchObject({ type: "error", message: new AgyStalled(1000, agyPaths(w.root).log).message });
+  expect(Object.keys(required(all.at(-1)))).not.toContain("aborted");
+  expect(results(log)).toEqual([[{ type: "tool_result", tool_use_id: "call_1", content: "note.txt" }]]);
+  expect(cancels(w.fake)).toBe(1);
+  expect(w.fake.kills).toBe(0);
+  expect(w.book()).toEqual({});
+});
+
+test("a silent turn agy does not stop when asked is ended by stopping agy once the grace is over, and still fails as stalled", async () => {
+  const w = world({ turns: [{ steps: [HOLD], ignoreCancel: true }] }, undefined, undefined, 50);
+  const all = await events(w.provider, request([user("go")]), watched().phase);
+  expect(all.at(-1)).toMatchObject({ type: "error", message: new AgyStalled(50, agyPaths(w.root).log).message });
+  expect(w.fake.kills).toBe(1);
+});
+
+test("a command or one of Shore's tools that runs past the stall limit is no stall: agy is silent while it waits for a call", async () => {
+  const w = world((net) => ({ turns: [{ steps: [{ tool: command("sleep 5", "") }, { tool: net.call("mcp__files__list") }, { text: "Done." }] }] }), undefined, undefined, 1000);
+  const { phase } = natively(
+    { begin: () => { jest.advanceTimersByTime(5000); return undefined; } },
+    { runTool: (use) => { jest.advanceTimersByTime(5000); return Promise.resolve(result(use.id, "a.txt")); } },
+  );
+  jest.useFakeTimers();
+  const all = await events(w.provider, request([user("go")], { tools: [...OWN, ...TOOLS] }), phase);
+  expect(all.at(-1)).toMatchObject({ type: "done", content: "Done.", finish_reason: "end_turn" });
+  expect(cancels(w.fake)).toBe(0);
+});
+
+test("each word from agy gives a turn with tools the whole stall limit again", async () => {
+  const gate = Promise.withResolvers<void>();
+  const w = world({ turns: [{ steps: [{ pause: gate.promise }, { text: "Hi." }, HOLD] }] }, undefined, undefined, 1000);
+  jest.useFakeTimers();
+  const seen: StreamEvent[] = [];
+  const streamed = (async () => {
+    for await (const event of w.provider.streamWithTools(request([user("go")]), watched().phase)) seen.push(event);
+  })();
+  await settle(() => prompts(w.fake).length === 1);
+  jest.advanceTimersByTime(999);
+  gate.resolve();
+  await settle(() => seen.some((event) => event.type === "text"));
+  jest.advanceTimersByTime(999);
+  expect(cancels(w.fake)).toBe(0);
+  jest.advanceTimersByTime(1);
+  expect(cancels(w.fake)).toBe(1);
+  await streamed;
+  expect(seen.at(-1)).toMatchObject({ type: "error", message: new AgyStalled(1000, agyPaths(w.root).log).message });
 });
