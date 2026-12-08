@@ -1140,3 +1140,26 @@ test("left to itself, a connection that runs the agy on the daemon's PATH looks 
     warned.mockRestore();
   }
 });
+
+test("halting agy after a stall keeps its log under its own name and stops it, and with no log to keep it says so and stops it all the same", async () => {
+  const { fake, connection, root } = open();
+  const client = await connection.client();
+  const paths = agyPaths(root);
+  connection.halt(client);
+  await client.finished;
+  expect(existsSync(paths.log)).toBe(false);
+  expect(readFileSync(paths.stalledLog, "utf8")).toContain("fake agy started");
+  expect(fake.kills).toBe(1);
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    const quiet = open({ noLog: true });
+    const again = await quiet.connection.client();
+    quiet.connection.halt(again);
+    await again.finished;
+    expect(quiet.fake.kills).toBe(1);
+    expect(warned.mock.calls).toHaveLength(1);
+    expect(String(warned.mock.calls[0]?.[0])).toStartWith(`agy: could not keep agy's log as ${agyPaths(quiet.root).stalledLog} before stopping it: `);
+  } finally {
+    warned.mockRestore();
+  }
+});

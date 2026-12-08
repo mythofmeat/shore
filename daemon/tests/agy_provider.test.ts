@@ -1,5 +1,6 @@
-import { expect, mock, spyOn, test } from "bun:test";
+import { afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { resolveShoreDirs } from "../src/config/dirs.ts";
 import { readLearnedContextSizes } from "../src/llm/context_sizes.ts";
@@ -9,6 +10,7 @@ import { AbortError } from "../src/llm/abort.ts";
 import { AGY_CANCEL_GRACE_MS, AgyProvider, type AgyContextSize } from "../src/llm/providers/agy.ts";
 import { AgyConnection, AgyUnavailable } from "../src/llm/providers/agy_connection.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
+import { AgyStalled } from "../src/llm/providers/agy_stall.ts";
 import { DEFAULT_PROVIDERS } from "../src/llm/providers/table.ts";
 import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
@@ -16,6 +18,10 @@ import { agyOnPath, noAgyRuns, noAgyServe } from "./support/agy.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 let folders = 0;
 
@@ -29,6 +35,7 @@ interface Opened {
 interface Extra {
   logReadEveryMs?: number;
   contextSize?: AgyContextSize;
+  stallMs?: number;
 }
 
 function open(script: FakeAcpScript = {}, now?: () => number, extra: Extra = {}): Opened {
@@ -39,7 +46,10 @@ function open(script: FakeAcpScript = {}, now?: () => number, extra: Extra = {})
     agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}),
     ...(extra.logReadEveryMs === undefined ? {} : { logReadEveryMs: extra.logReadEveryMs }),
   });
-  const provider = new AgyProvider({ connection, cancelGraceMs: 200, ...(now === undefined ? {} : { now }), ...(extra.contextSize === undefined ? {} : { contextSize: extra.contextSize }) });
+  const provider = new AgyProvider({
+    connection, cancelGraceMs: 200, ...(now === undefined ? {} : { now }), ...(extra.contextSize === undefined ? {} : { contextSize: extra.contextSize }),
+    ...(extra.stallMs === undefined ? {} : { stallMs: extra.stallMs }),
+  });
   return { fake, root, connection, provider };
 }
 
@@ -359,4 +369,59 @@ test("left to itself, a provider keeps the context size agy reports where Shore 
   const key = `agy-sizes-${randomUUID()}`;
   await events(provider.stream(request({ provider_key: key })));
   expect(readLearnedContextSizes(resolveShoreDirs().cache, key)).toStrictEqual({ "gemini-4-hydrogen": 1_048_576 });
+});
+
+function cancels(fake: FakeAcp): unknown[] {
+  return fake.received.filter((message) => message.method === "session/cancel");
+}
+
+async function settle(holds: () => boolean): Promise<void> {
+  for (let turn = 0; turn < 100_000 && !holds(); turn += 1) await new Promise<void>((resolve) => { setImmediate(resolve); });
+  expect(holds()).toBe(true);
+}
+
+test("a turn agy goes silent on is cancelled and agy is stopped once the stall limit passes, its log is kept where the error says, and the next turn starts agy afresh", async () => {
+  const { fake, provider, root } = open({ turns: [{ steps: [{ hold: true }] }] }, undefined, { stallMs: 50 });
+  const error = await rejectionOf(events(provider.stream(request())));
+  expect(error).toBeInstanceOf(AgyStalled);
+  const paths = agyPaths(root);
+  expect((error as Error).message).toBe(new AgyStalled(50, paths.stalledLog).message);
+  expect(cancels(fake)).toEqual([{ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "fake-session-1" } }]);
+  expect(fake.kills).toBe(1);
+  expect(readFileSync(paths.stalledLog, "utf8")).toContain("fake agy started");
+  expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: "ok" });
+  expect(fake.started).toHaveLength(2);
+});
+
+test("a silent turn agy does not stop when asked is ended by stopping agy once the grace is over, and still fails as stalled", async () => {
+  const { fake, provider } = open({ turns: [{ steps: [{ hold: true }], ignoreCancel: true }] }, undefined, { stallMs: 50 });
+  expect(await rejectionOf(events(provider.stream(request())))).toBeInstanceOf(AgyStalled);
+  expect(fake.kills).toBe(1);
+});
+
+test("each word from agy, a note in its log that it is trying a model call again included, gives the turn the whole stall limit again", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { fake, provider, connection } = open({ turns: [{ steps: [{ pause: gate.promise }, { text: "Hi." }, { hold: true }] }] }, undefined, { stallMs: 1000 });
+  let report: (notice: string) => void = () => {};
+  spyOn(connection, "watch").mockImplementation((given) => {
+    report = given;
+    return () => {};
+  });
+  jest.useFakeTimers();
+  const seen: StreamEvent[] = [];
+  const failed = rejectionOf((async () => {
+    for await (const event of provider.stream(request())) seen.push(event);
+  })());
+  await settle(() => fake.received.some((message) => message.method === "session/prompt"));
+  jest.advanceTimersByTime(999);
+  gate.resolve();
+  await settle(() => seen.some((event) => event.type === "text"));
+  jest.advanceTimersByTime(999);
+  report(NOTICE);
+  jest.advanceTimersByTime(999);
+  expect(cancels(fake)).toEqual([]);
+  jest.advanceTimersByTime(1);
+  expect(cancels(fake)).toHaveLength(1);
+  expect(await failed).toBeInstanceOf(AgyStalled);
+  expect(seen).toEqual([START, { type: "text", text: "Hi." }, { type: "provider_warning", message: NOTICE }]);
 });

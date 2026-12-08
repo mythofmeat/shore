@@ -26,6 +26,7 @@ export type FakeAcpStep =
   | { together: FakeAcpTool[]; staggered?: boolean }
   | { background: FakeAcpTool; during: FakeAcpStep[] }
   | { hold: true }
+  | { pause: Promise<void> }
   | { line: string }
   | { log: string }
   | { exit: number; stderr?: string };
@@ -374,6 +375,7 @@ export class FakeAcpAgent {
     else if ("line" in step) this.#emit(step.line);
     else if ("log" in step) this.#log(step.log);
     else if ("hold" in step) await cancelled;
+    else if ("pause" in step) await step.pause;
     else if ("exit" in step) {
       this.stop();
       this.#exit({ code: step.exit, stderr: step.stderr ?? "" });

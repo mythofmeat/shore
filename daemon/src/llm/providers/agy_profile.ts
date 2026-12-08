@@ -17,6 +17,7 @@ export interface AgyPaths {
   mcpConfig: string;
   cwd: string;
   log: string;
+  stalledLog: string;
   sessions: string;
 }
 
@@ -60,6 +61,7 @@ export function agyPaths(root: string, data: string = root): AgyPaths {
     mcpConfig: join(profile, "config", "mcp_config.json"),
     cwd: join(root, "empty"),
     log: join(root, "acp.log"),
+    stalledLog: join(root, "acp.stalled.log"),
     sessions: join(data, "sessions.json"),
   };
 }

@@ -3,7 +3,7 @@ import { relative } from "node:path";
 
 import type { PermissionOutcome, PermissionRequest } from "../src/llm/acp/types.ts";
 import {
-  AGY_CALL_ABANDONED, AGY_CALL_REFUSED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_READS_ONLY_ITS_OWN, AGY_TOOLS, AgyCall, agyAsk, agyOutcome, agyOutcomeOf, agyReadsItsOwn, agyResult, agyToolNote,
+  AGY_CALL_ABANDONED, AGY_CALL_REFUSED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_READS_ONLY_ITS_OWN, AGY_TOOLS, AGY_TURN_MEDIA_BYTES, AgyCall, agyAsk, agyMediaRefusal, agyOutcome, agyOutcomeOf, agyReadsItsOwn, agyResult, agyToolNote,
 } from "../src/llm/providers/agy_tools.ts";
 
 const ASK: PermissionRequest = {
@@ -122,14 +122,22 @@ test("agy's own tools for a character's shell and file reader are run_command an
   expect([AGY_COMMAND_TOOL, AGY_READ_TOOL]).toEqual(["run_command", "read_file"]);
 });
 
-test("Shore's note on agy's own tools explains the hook line on each command's result, names the time limit in whole seconds when there is one, and says read_file wants an absolute path; a character with neither tool gets no note", () => {
+test("Shore's note on agy's own tools explains the hook line on each command's result, names the time limit in whole seconds when there is one, says read_file wants an absolute path and how much media a turn may open; a character with neither tool gets no note", () => {
   const hook = "Each result of `run_command` starts by saying that a pre-tool hook changed the arguments of the call. That is Shore giving the command your shell's environment: the command that ran is the one you wrote.";
-  const read = "Give `read_file` an absolute path: it refuses a relative one.";
+  const read = "Give `read_file` an absolute path: it refuses a relative one. A picture, sound file, video or PDF that `read_file` shows you is sent along again with every later step of the turn and slows each one down, so a turn may open at most 10 MB of them: cut a long recording down to the part you need, or re-encode it smaller, before you open it. Your next turn starts without them, so open one again if you still need it.";
   expect(agyToolNote(OWN, undefined)).toBe(`${hook}\n\n${read}`);
   expect(agyToolNote(["run_command"], 20_000)).toBe(`${hook} Shore stops a command that is still running after 20 seconds, and it then exits with code 124.`);
   expect(agyToolNote(["run_command"], 1_001)).toContain("after 2 seconds");
   expect(agyToolNote(["read_file"], 20_000)).toBe(read);
   expect(agyToolNote([], 20_000)).toBeUndefined();
+});
+
+test("a turn on agy may open 10 MB of media, and a read past that is refused with the file's size, what the turn has opened already, and what to do instead", () => {
+  expect(AGY_TURN_MEDIA_BYTES).toBe(10_000_000);
+  const tail = ": a turn may open at most 10 MB of pictures, sound, video and PDFs, since each one is sent again with every later step of the turn. Cut it down to the part you need, or re-encode it smaller, and open that instead.";
+  expect(agyMediaRefusal(12_345_678, 0)).toBe(`Shore did not open this 12.3 MB file${tail}`);
+  expect(agyMediaRefusal(1_400_000, 9_960_000)).toBe(`Shore did not open this 1.4 MB file on top of the 10 MB this turn has opened already${tail}`);
+  expect(agyMediaRefusal(1_250_000, 8_000_001)).toBe(`Shore did not open this 1.3 MB file on top of the 8 MB this turn has opened already${tail}`);
 });
 
 test("a call for one of Shore's tools through agy's MCP tool is Shore's to run, and one for the list of tools is free", () => {

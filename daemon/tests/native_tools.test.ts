@@ -350,3 +350,14 @@ test("watching a harness's runs reports each one's outcome, refusals included, a
   expect(began).toBe(2);
   expect(watched.shell).toBe(inner.shell);
 });
+
+test("a file read says how big the picture, sound file, video or PDF it opens is, and says nothing of size for any other file", async () => {
+  await withWorkspace(async (dir, make) => {
+    await writeFile(join(dir, "clip.mp4"), Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from("ftypisom"), Buffer.alloc(2_000)]));
+    await writeFile(join(dir, "soul.md"), "You are Heidi.\n");
+    const tools = nativeTools(make().exec);
+    const clip = finishing(await tools.begin({ id: "toolu_1", name: "read", input: { file_path: "clip.mp4" } }));
+    const soul = finishing(await tools.begin({ id: "toolu_2", name: "read", input: { file_path: join(dir, "soul.md") } }));
+    expect([clip.media, "media" in soul]).toEqual([2_012, false]);
+  });
+});

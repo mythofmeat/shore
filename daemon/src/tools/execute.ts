@@ -412,7 +412,7 @@ export interface NativeOutcome {
 
 export type NativeStart =
   | { refused: string }
-  | { command?: string; finish: (outcome: NativeOutcome) => Promise<string | undefined> };
+  | { command?: string; media?: number; finish: (outcome: NativeOutcome) => Promise<string | undefined> };
 
 export interface NativeTools {
   shell: (options?: NativeShellOptions) => Promise<NativeShell>;
@@ -536,11 +536,14 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
 
   const read = async (toolUse: ToolUseEvent, input: Record<string, unknown>): Promise<NativeStart> => {
     const path = typeof input["file_path"] === "string" ? input["file_path"] : "";
+    const file = resolve(root, path);
     if (workspace.tools.user !== undefined) {
-      const [readable] = await workspace.call("readable", { paths: [resolve(root, path)] });
+      const [readable] = await workspace.call("readable", { paths: [file] });
       if (readable !== true) return refuse(toolUse, ctx.texts.always("read_unreadable", { path }));
     }
+    const media = await workspace.call("mediaBytes", { path: file });
     return {
+      ...(media === null ? {} : { media }),
       finish: async (outcome) => {
         const pictures = await kept(toolUse, outcome.media ?? await shown(path, outcome.shown));
         keep(toolUse.id, pictures);
