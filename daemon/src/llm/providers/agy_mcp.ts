@@ -10,6 +10,8 @@ export const AGY_MCP_TOOL = "call_mcp_tool";
 export const AGY_LIST_TOOL = "list_tools";
 export const AGY_RESULT_CEILING_BYTES = 9_000;
 export const AGY_IMAGE_CEILING_BYTES = 9_000;
+export const AGY_MEDIA_FILE_BYTES = 20 * 1024 * 1024;
+export const AGY_MEDIA_FOLDER = "shore";
 
 const CONVERSATION = "antigravity.google/conversation_id";
 const MCP_VERSION = "2025-06-18";
@@ -27,11 +29,14 @@ function described(tool: ToolDefinition): string {
   return [`## ${tool.name}`, "", tool.description, "", `Arguments, as a JSON Schema: ${JSON.stringify(tool.input_schema)}`].join("\n");
 }
 
+const MEDIA_FILES = `Your own \`read_file\` opens only the files a tool result tells you to open with it: read any other file with Shore's \`read\`. Shore's \`read\` also takes sound files and whole videos: it saves a copy, and its result names the copy for you to open with \`read_file\`, which lets you hear the sound, or watch the video with its sound.`;
+
 export function agyToolGuide(offered: readonly ToolDefinition[]): string {
   return [
     "# Tools",
     "",
     `You have the tools below. To use one, call \`${AGY_MCP_TOOL}\` with \`ServerName\` set to \`${AGY_MCP_SERVER}\`, \`ToolName\` set to the tool's name as it is written here, and \`Arguments\` set to a JSON object of its arguments, \`{}\` when it takes none. \`${AGY_MCP_SERVER}\` has no resources, so \`list_resources\` and \`read_resource\` find nothing there.`,
+    ...(offered.some((tool) => tool.name === "read") ? ["", MEDIA_FILES] : []),
     "",
     offered.map(described).join("\n\n"),
   ].join("\n");

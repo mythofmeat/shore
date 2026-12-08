@@ -16,7 +16,7 @@ import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
 import type { GenerateResponse, SidecarRequest, StreamEvent, ToolDefinition, ToolLoopOptions, WireMessage } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript, type FakeAcpStep, type FakeAcpTool } from "../src/testing/fake_acp_agent.ts";
-import { imageBytesCeiling, resultCharsFor, resultMeasure } from "../src/tools/dispatch.ts";
+import { imageBytesCeiling, mediaFilesCeiling, resultCharsFor, resultMeasure } from "../src/tools/dispatch.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
 import { required } from "../src/util/required.ts";
 import { agyOnPath, fakeToolServer, noAgyRuns, type FakeToolServer } from "./support/agy.ts";
@@ -196,14 +196,33 @@ test("Shore runs each call under ceilings in bytes, on its text and on each pict
   const inside: unknown[] = [];
   const { phase } = watched({
     runTool: (use) => {
-      inside.push([resultCharsFor(limits, use.name), resultMeasure(), imageBytesCeiling()]);
+      inside.push([resultCharsFor(limits, use.name), resultMeasure(), imageBytesCeiling(), mediaFilesCeiling()]);
       return Promise.resolve(result(use.id, "ok"));
     },
   });
   await events(w.provider, request([user("look")]), phase);
-  expect(inside).toEqual([[9_000, "bytes", 9_000]]);
+  expect(inside).toEqual([[9_000, "bytes", 9_000, undefined]]);
   expect(w.got).toEqual([heard("ok")]);
   expect([resultCharsFor(limits, "bash"), resultMeasure(), imageBytesCeiling()]).toEqual([50_000, "chars", undefined]);
+});
+
+test("in a conversation agy has a folder for, Shore saves sound and video files a call hands over in that folder, up to 20 MiB, for agy's read_file to open", async () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  let root = "";
+  const w = world((net) => {
+    root = net.root;
+    return { uuids: true, turns: [{ steps: [{ tool: net.call("read", { file_path: "song.mp3" }) }, { text: "Heard." }], stopReason: "end_turn" }] };
+  });
+  const inside: unknown[] = [];
+  const { phase } = watched({
+    runTool: (use) => {
+      inside.push(mediaFilesCeiling());
+      return Promise.resolve(result(use.id, "ok"));
+    },
+  });
+  await events(w.provider, request([user("listen")]), phase);
+  expect(inside).toEqual([{ folder: join(agyPaths(root).profile, "antigravity-cli", "brain", id, "shore"), maxBytes: 20 * 1024 * 1024 }]);
+  expect(mediaFilesCeiling()).toBeUndefined();
 });
 
 test("agy's read_file is let into the conversation's own folder, where agy saves the pictures it would not show the model whole, and refused anywhere else, without being a round of Shore's", async () => {

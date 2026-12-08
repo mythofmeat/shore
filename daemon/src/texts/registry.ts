@@ -84,6 +84,10 @@ import read__folder_counts from "../../prompts/tools/workspace/read/answers/fold
 import read__image from "../../prompts/tools/workspace/read/answers/image.md" with { type: "text" };
 import read__video_frame from "../../prompts/tools/workspace/read/answers/video_frame.md" with { type: "text" };
 import read__no_frame from "../../prompts/tools/workspace/read/answers/no_frame.md" with { type: "text" };
+import read__video_too_big from "../../prompts/tools/workspace/read/answers/video_too_big.md" with { type: "text" };
+import read__sound from "../../prompts/tools/workspace/read/answers/sound.md" with { type: "text" };
+import read__sound_off from "../../prompts/tools/workspace/read/answers/sound_off.md" with { type: "text" };
+import read__media_too_big from "../../prompts/tools/workspace/read/answers/media_too_big.md" with { type: "text" };
 import read__not_reduced from "../../prompts/tools/workspace/read/answers/not_reduced.md" with { type: "text" };
 import read__not_decoded from "../../prompts/tools/workspace/read/answers/not_decoded.md" with { type: "text" };
 import read__md_images_off from "../../prompts/tools/workspace/read/answers/md_images_off.md" with { type: "text" };
@@ -191,6 +195,7 @@ import t__tools__workspace__files__too_big from "../../prompts/tools/workspace/f
 import t__tools__workspace__files__changed from "../../prompts/tools/workspace/files/changed.md" with { type: "text" };
 import t__tools__workspace__files__kind_image from "../../prompts/tools/workspace/files/kind_image.md" with { type: "text" };
 import t__tools__workspace__files__kind_markdown from "../../prompts/tools/workspace/files/kind_markdown.md" with { type: "text" };
+import t__tools__workspace__files__kind_media from "../../prompts/tools/workspace/files/kind_media.md" with { type: "text" };
 import t__messages__sending__unreadable from "../../prompts/messages/sending/unreadable.md" with { type: "text" };
 import t__messages__sending__too_big from "../../prompts/messages/sending/too_big.md" with { type: "text" };
 import t__messages__sending__type from "../../prompts/messages/sending/type.md" with { type: "text" };
@@ -213,6 +218,7 @@ import t__tools__results__media_left_out from "../../prompts/tools/results/media
 import t__tools__results__media_full from "../../prompts/tools/results/media_full.md" with { type: "text" };
 import t__tools__results__media_reduced from "../../prompts/tools/results/media_reduced.md" with { type: "text" };
 import t__tools__results__media_preview from "../../prompts/tools/results/media_preview.md" with { type: "text" };
+import t__tools__results__media_file from "../../prompts/tools/results/media_file.md" with { type: "text" };
 import t__tools__results__media_tokens from "../../prompts/tools/results/media_tokens.md" with { type: "text" };
 import t__tools__results__list_and_more from "../../prompts/tools/results/list_and_more.md" with { type: "text" };
 import t__tools__results__output__bash from "../../prompts/tools/results/output/bash.md" with { type: "text" };
@@ -590,6 +596,10 @@ export const READ_TEXTS: readonly TextSpec[] = [
   text("read_image", read__image, "What read answers for a picture, before the picture.", { path: READ_PATH, type: "its type, like image/png", width: "its width in pixels", height: "its height in pixels", bytes: "how many bytes it is" }),
   text("read_video_frame", read__video_frame, "What read answers for a video, before its first frame.", { path: READ_PATH, type: "its type, like video/mp4", bytes: "how many bytes it is" }),
   must("read_no_frame", read__no_frame, "read's error for a video whose first frame can't be read.", { path: READ_PATH, type: "its type, like video/mp4", bytes: "how many bytes it is" }),
+  text("read_video_too_big", read__video_too_big, "On agy, after what read answers for a video too big for agy's read_file to open whole.", { path: READ_PATH, bytes: "how many bytes it is", limit: "how many bytes read_file opens" }),
+  text("read_sound", read__sound, "On agy, what read answers for a sound file, before the note saying where its copy for read_file is.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is" }),
+  must("read_sound_off", read__sound_off, "read's error for a sound file, where the model can't hear it.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is" }),
+  must("read_media_too_big", read__media_too_big, "On agy, read's error for a sound file too big for agy's read_file to open.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is", limit: "how many bytes read_file opens" }),
   must("read_not_reduced", read__not_reduced, "read's error for a picture that can't be made small enough to send.", { path: READ_PATH, error: "why" }),
   must("read_not_decoded", read__not_decoded, "read's error for a picture that can't be decoded.", { path: READ_PATH }),
   text("read_md_images_off", read__md_images_off, "After what read answers for a Markdown file whose pictures aren't sent because pictures are off for read.", { images: READ_LIST }),
@@ -724,10 +734,11 @@ export const FILE_TEXTS: readonly TextSpec[] = [
   must("file_path_form", t__tools__workspace__files__path_form, "The error of read and edit for a file_path that is blank or has a NUL byte in it."),
   must("file_no_workspace", t__tools__workspace__files__no_workspace, "The error of a tool that works in the workspace when the character has none."),
   must("file_not_regular", t__tools__workspace__files__not_regular, "read's error for something that isn't a file, like a device.", { path: "the file's path" }),
-  must("file_too_big", t__tools__workspace__files__too_big, "read's error for a picture, or a Markdown file it looks for pictures in, too big to read.", { path: "the file's path", kind: "what it is, as file_kind_image or file_kind_markdown has it", limit: "how many bytes it can be" }),
-  must("file_changed", t__tools__workspace__files__changed, "read's error for a picture, or a Markdown file it looks for pictures in, that changed while it was read.", { path: "the file's path", kind: "what it is, as file_kind_image or file_kind_markdown has it" }),
+  must("file_too_big", t__tools__workspace__files__too_big, "read's error for a picture, a Markdown file it looks for pictures in, or a sound or video file it hands over whole, too big to read.", { path: "the file's path", kind: "what it is, as file_kind_image, file_kind_markdown or file_kind_media has it", limit: "how many bytes it can be" }),
+  must("file_changed", t__tools__workspace__files__changed, "read's error for a picture, a Markdown file it looks for pictures in, or a sound or video file it hands over whole, that changed while it was read.", { path: "the file's path", kind: "what it is, as file_kind_image, file_kind_markdown or file_kind_media has it" }),
   must("file_kind_image", t__tools__workspace__files__kind_image, "What file_too_big and file_changed call a picture."),
   must("file_kind_markdown", t__tools__workspace__files__kind_markdown, "What file_too_big and file_changed call a Markdown file read looks for pictures in."),
+  must("file_kind_media", t__tools__workspace__files__kind_media, "What file_too_big and file_changed call a sound or video file read hands over whole on agy."),
 ];
 
 export const PICTURE_SEND_TEXTS: readonly TextSpec[] = [
@@ -754,12 +765,13 @@ export const TOOL_RESULT_TEXTS: readonly TextSpec[] = [
   must("tool_not_offered", t__tools__results__not_offered, "Why a call to a tool that is off is refused."),
   text("tool_media_unsaved", t__tools__results__media_unsaved, "After a tool's result when Shore couldn't keep a copy of one of its pictures.", { label: "what it is, like a picture's path or its type and size" }),
   text("tool_media_attached", t__tools__results__media_attached, "After a picture a tool's result sends.", { label: "what it is, like a picture's path or its type and size", file: "the file Shore keeps it in, when it has none of its own" }),
-  text("tool_media_failed", t__tools__results__media_failed, "After a tool's result, for a picture that couldn't be sent.", { label: "what it is, like a picture's path or its type and size", error: "why" }),
+  text("tool_media_failed", t__tools__results__media_failed, "After a tool's result, for a picture, or on agy a sound or video file, that couldn't be sent.", { label: "what it is, like a picture's path or its type and size", error: "why" }),
   text("tool_media_skipped", t__tools__results__media_skipped, "After a tool's result, for pictures past what one result sends.", { labels: "the pictures, as list_and_more has them", off: "set when pictures are off for this tool", images: "how many pictures one result sends", bytes: "how many bytes of them" }),
   text("tool_media_left_out", t__tools__results__media_left_out, "In an MCP tool's error, for each picture it sent.", { label: "what it is, like a picture's path or its type and size" }),
   text("tool_media_full", t__tools__results__media_full, "After a picture read sends whole when asked for with original.", { label: "what it is, like a picture's path or its type and size", original: "the picture as it is, like 4000×3000 PNG", sent: "what was sent, with what it costs as tool_media_tokens has it", first_frame: "set when it is an animation" }),
   text("tool_media_reduced", t__tools__results__media_reduced, "After a picture read made smaller to send, when images.read.tell_model is on.", { label: "what it is, like a picture's path or its type and size", original: "the picture as it is, with what it would cost", sent: "what was sent, with what it costs", first_frame: "set when it is an animation", offer: "set when images.read.allow_original is on", path: "the picture's file, when it isn't its label" }),
   text("tool_media_preview", t__tools__results__media_preview, "On agy, between the small preview of a picture agy would not show the model whole and the picture itself, which agy saves to a file the model opens with its read_file.", { label: "what it is, like a picture's path or its type and size", preview: "the preview, like 171×107 JPEG", full: "the picture itself, like 2000×1250 JPEG" }),
+  text("tool_media_file", t__tools__results__media_file, "On agy, after a tool's result, for a sound or video file Shore saved where agy's read_file opens it.", { label: "what it is, like the file's path", file: "the copy Shore saved", sound: "set when it is sound, not video" }),
   text("tool_media_tokens", t__tools__results__media_tokens, "What a picture costs, in tool_media_full and tool_media_reduced.", { count: "how many tokens", one: "set when it is one" }),
   text("tool_list_and_more", t__tools__results__list_and_more, "A list cut short, in tool_media_skipped and read's notes on Markdown pictures.", { list: "the first few, with \", \" between them", count: "how many more" }),
 ];

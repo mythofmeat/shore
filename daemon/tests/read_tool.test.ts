@@ -669,3 +669,55 @@ describe("pictures read at their edges", () => {
     expect(await rejectionOf(readImageModule.readImageAt(shipped, join(dir, "clip.webm"), () => true, stopped.signal))).toBe(stopped.signal.reason);
   });
 });
+
+describe("reading a sound or video file where the model opens such files itself", () => {
+  const MAX = 64;
+  const song = Buffer.concat([Buffer.from("ID3"), Buffer.from([4, 0, 0]), Buffer.alloc(MAX - 6, 7)]);
+  const wav = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WAVE"), Buffer.alloc(MAX - 12, 1)]);
+  const readWith = async (dir: string, input: Record<string, unknown>, mediaFileBytes: number | null = MAX) => toolMediaOf(await handleRead(input, dir, shipped, undefined, 50_000, undefined, defaultImagesConfig(), "chars", mediaFileBytes ?? undefined));
+  const refusedWith = async (dir: string, input: Record<string, unknown>, mediaFileBytes: number | null = MAX) => String(await rejectionOf(handleRead(input, dir, shipped, undefined, 50_000, undefined, defaultImagesConfig(), "chars", mediaFileBytes ?? undefined)));
+
+  test("a sound file is described and handed over whole, named for its type, up to the size given and no further", async () => {
+    const dir = await workspace({ "song.mp3": song, "voice": wav, "long.mp3": Buffer.concat([song, Buffer.from([0])]) });
+    expect(await readWith(dir, { file_path: "song.mp3" })).toEqual({
+      value: `${join(dir, "song.mp3")}: audio/mpeg, ${String(MAX)} bytes`,
+      media: [],
+      extra: [],
+      files: [{ mime_type: "audio/mpeg", data: song.toString("base64"), name: "song.mp3", label: join(dir, "song.mp3") }],
+    });
+    expect((await readWith(dir, { file_path: "voice" }))?.files).toEqual([{ mime_type: "audio/wav", data: wav.toString("base64"), name: "voice.wav", label: join(dir, "voice") }]);
+    expect(await refusedWith(dir, { file_path: "long.mp3" })).toBe(`ToolIoError: io: ${join(dir, "long.mp3")}: audio/mpeg, ${String(MAX + 1)} bytes, over the ${String(MAX)} bytes read_file can open; make a smaller copy and read that, for example with ffmpeg in the shell`);
+  });
+
+  test("where the model can't hear, a sound file is refused as sound, and a sound file takes none of the text or picture options", async () => {
+    const dir = await workspace({ "song.mp3": song });
+    expect(await refusedWith(dir, { file_path: "song.mp3" }, null)).toBe(`ToolIoError: io: ${join(dir, "song.mp3")}: audio/mpeg, ${String(MAX)} bytes; sound files are not supported, because this model can't hear them through Shore`);
+    expect(await refused(dir, { file_path: "song.mp3" })).toBe(`ToolIoError: io: ${join(dir, "song.mp3")}: audio/mpeg, ${String(MAX)} bytes; sound files are not supported, because this model can't hear them through Shore`);
+    expect(await refusedWith(dir, { file_path: "song.mp3", offset: 2 })).toBe("InvalidArgs: invalid args: offset and limit apply only to text files");
+    expect(await refusedWith(dir, { file_path: "song.mp3", limit: 2 })).toBe("InvalidArgs: invalid args: offset and limit apply only to text files");
+    expect(await refusedWith(dir, { file_path: "song.mp3", original: true })).toBe(await refused(dir, { file_path: "song.mp3", original: true }));
+    expect(await refusedWith(dir, { file_path: "song.mp3", original: true })).toMatch(/^InvalidArgs: /);
+  });
+
+  test("a video comes with its first frame and, within the size given, whole; past it, a note says only the frame is shown; a picture is never handed over as a file", async () => {
+    const clip = Buffer.from(SQUARE_WEBM_16X16_ONE_SECOND, "base64");
+    const dir = await workspace({ "clip.webm": clip, "dot.png": transparentPng(1, 1) });
+    const frame = spyOn(video, "firstVideoFrame").mockResolvedValue(transparentPng(16, 16));
+    try {
+      const whole = await readWith(dir, { file_path: "clip.webm" }, clip.length);
+      expect(whole?.media.map((item) => item.mime_type)).toEqual(["image/png"]);
+      expect(whole?.files).toEqual([{ mime_type: "video/webm", data: clip.toString("base64"), name: "clip.webm", label: join(dir, "clip.webm") }]);
+      expect(whole?.notes).toBeUndefined();
+      const over = await readWith(dir, { file_path: "clip.webm" }, clip.length - 1);
+      expect(over?.media.map((item) => item.mime_type)).toEqual(["image/png"]);
+      expect(over?.files).toBeUndefined();
+      expect(over?.notes).toEqual([`[${join(dir, "clip.webm")} is ${String(clip.length)} bytes, over the ${String(clip.length - 1)} bytes read_file can open, so only its first frame is shown; to watch it whole, make a smaller copy and read that, for example with ffmpeg in the shell]`]);
+      const elsewhere = await readWith(dir, { file_path: "clip.webm" }, null);
+      expect([elsewhere?.files, elsewhere?.notes]).toEqual([undefined, undefined]);
+    } finally {
+      frame.mockRestore();
+    }
+    const picture = await readWith(dir, { file_path: "dot.png" }, 1_000_000);
+    expect([picture?.media.length, picture?.files]).toEqual([1, undefined]);
+  });
+});
