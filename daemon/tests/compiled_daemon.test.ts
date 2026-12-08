@@ -27,6 +27,10 @@ async function cli(argv: readonly string[], env: Record<string, string>, input =
   return { code, stdout, stderr };
 }
 
+function withoutTimes(listing: string): string {
+  return listing.replaceAll(/used \d{4}-\d{2}-\d{2} \d{2}:\d{2}/g, "used");
+}
+
 test("a compiled daemon started away from daemon/ answers through the Claude Code in its cache", async () => {
   const root = testTmp("compiled-daemon-run");
   const dirs = {
@@ -91,7 +95,8 @@ test("a compiled daemon started away from daemon/ answers through the Claude Cod
     const listed = await cli(["--addr", address, "devices"], cliEnv);
     expect(listed).toMatchObject({ code: 0, stderr: "" });
     expect(listed.stdout).toMatch(/ {2}\* \S+ +compiled · command line · used [\d -:]+ {2}this one\n/);
-    expect(await cli(["devices", "--addr", address], cliEnv)).toEqual(listed);
+    const again = await cli(["devices", "--addr", address], cliEnv);
+    expect({ ...again, stdout: withoutTimes(again.stdout) }).toEqual({ ...listed, stdout: withoutTimes(listed.stdout) });
   } catch (error) {
     throw new Error(`${String(error)}\n--- daemon log ---\n${log}`, { cause: error });
   } finally {
