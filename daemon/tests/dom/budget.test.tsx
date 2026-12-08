@@ -16,7 +16,10 @@ const budget = (name: string, extra: Record<string, unknown> = {}) => ({
 });
 const limit = (window: string, extra: Record<string, unknown> = {}) => ({ ...level, window, percent_used: 0.42, resets_at: DAY, limit_at: 0.9, ...extra });
 const plans = (windows: unknown[], extra: Record<string, unknown> = {}) => ({ updated_at: DAY, subscription_type: "max", windows, accounts: [], ...extra });
-const report = (budgets: unknown[], claude_plan_limits?: unknown) => ({ mode: "budget", timezone: "UTC", budgets, call_attempts: { pending: 0, unresolved: 0, estimated_cost_at_risk: 0 }, ...(claude_plan_limits === undefined ? {} : { claude_plan_limits }) });
+const report = (budgets: unknown[], claude_plan_limits?: unknown, agy_plan_limits?: unknown) => ({
+  mode: "budget", timezone: "UTC", budgets, call_attempts: { pending: 0, unresolved: 0, estimated_cost_at_risk: 0 },
+  ...(claude_plan_limits === undefined ? {} : { claude_plan_limits }), ...(agy_plan_limits === undefined ? {} : { agy_plan_limits }),
+});
 
 afterEach(async () => {
   const { display } = app.state();
@@ -117,6 +120,16 @@ test("with Claude plan limits the chip shows each window, the account's name, in
   const view = await chip(await chrome());
   await shown("off");
   expect(view.plan()).toBeNull();
+});
+
+test("with agy's limits for the chat model the chip shows each of their windows, named by the models they cover", async () => {
+  app.answer((request) => request["name"] === "usage" ? report([budget("Daily")], undefined, { updated_at: DAY, groups: [{ name: "Gemini Models", windows: [limit("five_hour"), limit("seven_day", { percent_used: 0.9, crossed_warn_at: [0.8] })] }] }) : undefined);
+  await shown("always");
+  const view = await chip(await chrome());
+  expect(view.plan()).toEqual([
+    "agy Gemini Models 5-hour limit: 42% used · agy Gemini Models weekly limit: 90% used", ["budget-chip-window ", "5h 42%", "42%"], ["budget-chip-window warning", "7d 90%", "90%"],
+  ]);
+  await view.unmount();
 });
 
 test("the chip opens the usage settings", async () => {

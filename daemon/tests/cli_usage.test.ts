@@ -47,7 +47,7 @@ function spend(provider: string, model: string, calls: number, cost: number): Re
 function summaryReport(more: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     mode: "summary", period: "today", timezone: "UTC", summary: [], cache_health: [], anomaly_count_7d: 0, anomaly_counts_7d: [], cache_coverage: [],
-    cost_sources: [], rate_limits: [], nanogpt_subscription: null, claude_plan_limits: null, call_attempts: { pending: 0, unresolved: 0, estimated_cost_at_risk: 0 }, budgets: [], ...more,
+    cost_sources: [], rate_limits: [], nanogpt_subscription: null, claude_plan_limits: null, agy_plan_limits: null, call_attempts: { pending: 0, unresolved: 0, estimated_cost_at_risk: 0 }, budgets: [], ...more,
   };
 }
 
@@ -106,7 +106,7 @@ describe("the usage summary", () => {
     const data = {
       period: "7d",
       summary: [spend("anthropic", "opus", 12, 1.25), spend("openrouter", "llama", 3, 0.5)],
-      budgets: [], nanogpt_subscription: null, claude_plan_limits: null,
+      budgets: [], nanogpt_subscription: null, claude_plan_limits: null, agy_plan_limits: null,
       cache_health: [{ character: "ada", state: "warm" }, { character: "bo", state: "cold" }],
       anomaly_count_7d: 3,
     };
@@ -201,6 +201,26 @@ describe("the usage summary", () => {
     expect(shown(summaryView(PLAIN, data)).slice(2)).toEqual(["", "Claude plan subscription", `5-hour ${bar(5)} 25%`, `weekly ${bar(15)} resets friday 75%`, `monthly ${bar(10)} 50%`]);
     expect(shown(summaryView(PLAIN, { summary: [], claude_plan_limits: { subscription_type: "max", windows: [] } })).slice(2)).toEqual(["", "Claude plan max"]);
   });
+
+  test("agy's plan follows Claude's, each window named by the models it covers", () => {
+    const data = {
+      summary: [],
+      claude_plan_limits: { subscription_type: "max", windows: [] },
+      agy_plan_limits: {
+        updated_at: "noon",
+        groups: [
+          { name: "Gemini Models", windows: [{ window: "five_hour", percent_used: 0.25, resets_at: "soon", over_limit: false }, { window: "seven_day", percent_used: 0.5, resets_at: null, over_limit: false }] },
+          { name: "Claude and GPT models", windows: [{ window: "seven_day", percent_used: 0, resets_at: null, over_limit: false }] },
+        ],
+      },
+    };
+    expect(shown(summaryView(PLAIN, data)).slice(2)).toEqual([
+      "", "Claude plan max", "", "agy plan checked noon",
+      `Gemini Models 5-hour ${bar(5)} resets soon 25%`,
+      `Gemini Models weekly ${bar(10)} 50%`,
+      `Claude and GPT models weekly ${bar(0)} 0%`,
+    ]);
+  });
 });
 
 describe("usage by a dimension", () => {
@@ -231,6 +251,15 @@ describe("the budgets view", () => {
     expect(planNote("pause_background").at(-1)).toBe("5-hour is past its 80% limit and pauses background work");
     expect(planNote("stop_all").at(-1)).toBe("5-hour is past its 80% limit and stop all");
     expect(planNote("warn")).not.toContain("(no budgets configured)");
+  });
+
+  test("an agy plan window past its limit names its models and says what that stops, and stands in for budgets", () => {
+    const agy = { updated_at: "noon", groups: [{ name: "Gemini Models", windows: [{ window: "seven_day", percent_used: 1, limit_at: 1, over_limit: true, action: "block" }, { window: "five_hour", percent_used: 0.9, limit_at: 0.8, over_limit: true, action: "pause_wakes" }] }] };
+    expect(budgetsShown({ budgets: [], agy_plan_limits: agy }).slice(-2)).toEqual([
+      "Gemini Models weekly is past its 100% limit and blocks agy calls",
+      "Gemini Models 5-hour is past its 80% limit and pauses wakes",
+    ]);
+    expect(budgetsShown({ budgets: [], agy_plan_limits: agy })).not.toContain("(no budgets configured)");
   });
 
   test("a budget shows how much of its limit and its pace is spent", () => {

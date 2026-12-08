@@ -12,6 +12,7 @@ export interface UsageContext {
   usage: UsageConfig;
   callStore?: CallStore | undefined;
   claudePlanLimits?: boolean;
+  agyPlanLimits?: { model?: string } | undefined;
 }
 
 export async function usage(ctx: UsageContext, args: Args): Promise<UsageResult> {
@@ -24,6 +25,7 @@ export async function usage(ctx: UsageContext, args: Args): Promise<UsageResult>
       usage: ctx.usage,
       ...(store === undefined ? {} : { rateLimits: () => store.latestRateLimits() }),
       ...(ctx.claudePlanLimits === true ? { claudePlanLimits: true } : {}),
+      ...(ctx.agyPlanLimits === undefined ? {} : { agyPlanLimits: ctx.agyPlanLimits }),
     });
   } catch (e) {
     if (e instanceof UsageArgumentError) throw invalidRequest(e.message);

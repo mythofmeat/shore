@@ -8,7 +8,7 @@ import type { PendingAlt } from "../engine/message_store.ts";
 import { embedImageData } from "../engine/wire_images.ts";
 import { mergeToolLoopMessages } from "../engine/merge.ts";
 import type { UsageBudgetWarningEvent } from "../ledger/budget.ts";
-import type { PlanLimitWarningEvent } from "../ledger/plan_limits.ts";
+import type { PlanCall, PlanLimitWarningEvent } from "../ledger/plan_limits.ts";
 import type { StreamResult } from "../llm/stream.ts";
 import type { WireMessage } from "../llm/types.ts";
 import type { KeepaliveArming } from "../cache/last_request.ts";
@@ -47,7 +47,7 @@ export interface PersistContext {
   autonomy: PersistAutonomy;
   notifier: NotificationService;
   newlyCrossedUsageBudgetWarnings: (character: string) => Promise<UsageBudgetWarningEvent[]>;
-  newlyCrossedPlanLimitWarnings: (character: string) => Promise<PlanLimitWarningEvent[]>;
+  newlyCrossedPlanLimitWarnings: (character: string, call: PlanCall) => Promise<PlanLimitWarningEvent[]>;
   now: () => string;
   newMessageId: () => string;
 }
@@ -55,7 +55,7 @@ export interface PersistContext {
 export interface PersistParams {
   charName: string;
   resolvedProviderKey: string;
-  onClaudePlan?: boolean;
+  plan?: PlanCall | undefined;
   result: StreamResult;
   request: WireRequest;
   keepaliveIntervalMs: number | undefined;
@@ -122,7 +122,10 @@ export async function persistAndNotify(
     firstSentPicture(sentImages),
   );
   await emitUsageBudgetWarnings(ctx, charName, request.rid);
-  if (params.onClaudePlan === true) await emitPlanLimitWarnings(ctx, charName, request.rid);
+  if (params.plan !== undefined) {
+    const warned = emitPlanLimitWarnings(ctx, charName, params.plan, request.rid);
+    if (params.plan.sdk !== "agy") await warned;
+  }
 }
 
 async function attachSentPictures(messages: Message[], sender: PictureSender): Promise<void> {
@@ -215,11 +218,12 @@ async function emitUsageBudgetWarnings(
 async function emitPlanLimitWarnings(
   ctx: PersistContext,
   charName: string,
+  call: PlanCall,
   rid: string | undefined,
 ): Promise<void> {
   let warnings: PlanLimitWarningEvent[];
   try {
-    warnings = await ctx.newlyCrossedPlanLimitWarnings(charName);
+    warnings = await ctx.newlyCrossedPlanLimitWarnings(charName, call);
   } catch (e) {
     shoreLog.warn(`shore: plan limit warning check failed: ${String(e)}`);
     return;

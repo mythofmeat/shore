@@ -28,7 +28,7 @@ import {
 import { usedFraction, type Standing } from "../llm/credential_room.ts";
 import type { SignInFlow } from "../llm/claude_sign_in.ts";
 import type { SidecarRequest } from "../llm/types.ts";
-import type { ClaudeAccountReport, ClaudePlanLimit, ClaudePlanLimitsReport, ClaudePlanWindow } from "../protocol/operations.ts";
+import type { ClaudeAccountReport, PlanLimit, ClaudePlanLimitsReport, PlanWindow } from "../protocol/operations.ts";
 import type { PlanLimitWarning } from "../protocol/server.ts";
 import {
   actionBlocks,
@@ -44,7 +44,7 @@ import { formatLocalAmPm, toRfc3339, zoneFor } from "./zoned.ts";
 import { makeProviderCacheFolder, makeProviderCacheFolderSync, providerCacheDir } from "../storage/provider_cache.ts";
 import { required } from "../util/required.ts";
 
-const CLAUDE_PLAN_WINDOWS: readonly ClaudePlanWindow[] = ["five_hour", "seven_day"];
+const CLAUDE_PLAN_WINDOWS: readonly PlanWindow[] = ["five_hour", "seven_day"];
 
 export const CLAUDE_PLAN_REFRESH_MS = 5 * 60 * 1000;
 
@@ -88,17 +88,20 @@ export interface ClaudePlanLimitsOptions {
   signIn?: (configDir: string | undefined) => Promise<SignInFlow>;
 }
 
-const WINDOW_NAMES: Record<ClaudePlanWindow, string> = {
+const WINDOW_NAMES: Record<PlanWindow, string> = {
   five_hour: "Claude 5-hour limit",
   seven_day: "Claude weekly limit",
 };
 
-const ACTION_PHRASES: Record<UsageBudgetAction, string> = {
+const ACTION_PHRASES: Record<Exclude<UsageBudgetAction, "block">, string> = {
   warn: "warning only",
-  block: "Claude calls blocked",
   pause_background: "background work paused",
   pause_wakes: "wakes paused",
 };
+
+function actionPhrase(action: UsageBudgetAction, plan: string): string {
+  return action === "block" ? `${plan} calls blocked` : ACTION_PHRASES[action];
+}
 
 const CHECKS_AT_ONCE = 2;
 
@@ -111,7 +114,7 @@ interface AccountPlan {
   email: string | undefined;
   attemptedAt: number;
   refreshing: Promise<void> | undefined;
-  observed: Record<ClaudePlanWindow, number>;
+  observed: Record<PlanWindow, number>;
   persisting: Promise<void>;
 }
 
@@ -428,7 +431,7 @@ async function pollClaudePlanLimits(plan: AccountPlan, fetch: ClaudePlanFetcher,
   const poll = check.poll;
   const stamp = toRfc3339(now);
   const prior = plan.state;
-  const newer = (window: ClaudePlanWindow): ClaudePlanReading | null =>
+  const newer = (window: PlanWindow): ClaudePlanReading | null =>
     plan.observed[window] === seen[window] ? poll[window] : prior?.[window] ?? null;
   plan.state = {
     version: 1,
@@ -542,7 +545,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function policyFor(config: UsageConfig | undefined, window: ClaudePlanWindow): PlanLimitPolicyConfig {
+function policyFor(config: UsageConfig | undefined, window: PlanWindow): PlanLimitPolicyConfig {
   return config?.plan_limits?.[window] ?? defaultPlanLimitPolicy();
 }
 
@@ -552,7 +555,12 @@ function liveReading(reading: ClaudePlanReading | null, now: number): ClaudePlan
   return reading;
 }
 
-function planLimit(window: ClaudePlanWindow, reading: ClaudePlanReading, policy: PlanLimitPolicyConfig): ClaudePlanLimit {
+export function planLimitOf(window: PlanWindow, reading: ClaudePlanReading | null, config: UsageConfig | undefined, now: number): PlanLimit | undefined {
+  const live = liveReading(reading, now);
+  return live === undefined ? undefined : planLimit(window, live, policyFor(config, window));
+}
+
+function planLimit(window: PlanWindow, reading: ClaudePlanReading, policy: PlanLimitPolicyConfig): PlanLimit {
   const [thresholds, crossed] = crossedThresholds(policy.warn_fractions, reading.percent_used);
   const over = reading.percent_used >= policy.limit_fraction;
   return {
@@ -575,10 +583,7 @@ export function claudePlanLimitsReport(
 ): ClaudePlanLimitsReport | undefined {
   const plan = required(planOf(claudeAccountNamed(account)?.name));
   const state = plan.state;
-  const windows = state === undefined ? [] : CLAUDE_PLAN_WINDOWS.flatMap((window) => {
-    const reading = liveReading(state[window], now);
-    return reading === undefined ? [] : [planLimit(window, reading, policyFor(config, window))];
-  });
+  const windows = state === undefined ? [] : CLAUDE_PLAN_WINDOWS.flatMap((window) => planLimitOf(window, state[window], config, now) ?? []);
   if (!switching) {
     if (state === undefined || windows.length === 0) return undefined;
     return { updated_at: state.updated_at, subscription_type: state.subscription_type, windows, accounts: [] };
@@ -619,7 +624,7 @@ function accountReport(plan: AccountPlan, now: number): ClaudeAccountReport {
 }
 
 export interface ClaudeLoginWindow {
-  window: ClaudePlanWindow;
+  window: PlanWindow;
   label: string;
   percent_used: number;
   resets_at: string | null;
@@ -694,6 +699,15 @@ export function runsOnClaudePlan(request: Pick<SidecarRequest, "sdk">): boolean 
   return request.sdk === "claude_agent";
 }
 
+export interface PlanCall {
+  sdk: SidecarRequest["sdk"];
+  model: string;
+}
+
+export function planCallOf(request: Pick<SidecarRequest, "sdk" | "model">): PlanCall | undefined {
+  return runsOnClaudePlan(request) || request.sdk === "agy" ? { sdk: request.sdk, model: request.model } : undefined;
+}
+
 export function claudePlanBlockFor(request: SidecarRequest, now: number = Date.now()): CallBlock | undefined {
   const context = request.context;
   if (!runsOnClaudePlan(request) || context === undefined) return undefined;
@@ -702,7 +716,7 @@ export function claudePlanBlockFor(request: SidecarRequest, now: number = Date.n
   if (own !== undefined) return own;
   const report = claudePlanLimitsReport(context.usage, now, context.api_key_name);
   const limit = report?.windows.find((item) => item.over_limit && actionBlocks(item.action, context));
-  return limit === undefined ? undefined : planBlock(limit, zone, report?.account);
+  return limit === undefined ? undefined : planLimitBlock(limitName(limit.window, report?.account), "Claude", limit, zone);
 }
 
 function loginLimitBlock(account: string | undefined, now: number, zone: string): CallBlock | undefined {
@@ -729,13 +743,12 @@ function loginLimitBlock(account: string | undefined, now: number, zone: string)
   return undefined;
 }
 
-function limitName(window: ClaudePlanWindow, account: string | undefined): string {
+function limitName(window: PlanWindow, account: string | undefined): string {
   return account === undefined ? WINDOW_NAMES[window] : `${WINDOW_NAMES[window]} (${account})`;
 }
 
-function planBlock(limit: ClaudePlanLimit, zone: string, account: string | undefined): CallBlock {
-  const name = limitName(limit.window, account);
-  const standing = `is at ${percentOf(limit.percent_used)}% (limit ${percentOf(limit.limit_at)}%, ${ACTION_PHRASES[limit.action]})`;
+export function planLimitBlock(name: string, plan: string, limit: PlanLimit, zone: string): CallBlock {
+  const standing = `is at ${percentOf(limit.percent_used)}% (limit ${percentOf(limit.limit_at)}%, ${actionPhrase(limit.action, plan)})`;
   const resets = limit.resets_at;
   return {
     budget_name: name,
@@ -754,19 +767,28 @@ export function newlyCrossedPlanLimitWarnings(
 ): PlanLimitWarningEvent[] {
   const report = claudePlanLimitsReport(config, now);
   if (report === undefined) return [];
+  return planLimitWarnings(db, report.windows.map((limit) => ({ name: limitName(limit.window, report.account), limit })), "Claude", now, opts);
+}
+
+export function planLimitWarnings(
+  db: Database,
+  limits: readonly { name: string; limit: PlanLimit }[],
+  plan: string,
+  now: number,
+  opts: BudgetOptions = {},
+): PlanLimitWarningEvent[] {
   const zone = zoneFor("local", opts.localZone);
   const events: PlanLimitWarningEvent[] = [];
-  for (const limit of report.windows) {
+  for (const { name, limit } of limits) {
     const resets = limit.resets_at;
     if (resets === null) continue;
-    const name = limitName(limit.window, report.account);
     const window = windowKey(resets);
     const reached = limit.over_limit ? [...limit.crossed_warn_at, limit.limit_at] : limit.crossed_warn_at;
     const fresh = reached.filter((threshold) => recordBudgetWarningThreshold(db, name, "plan", window, threshold, now));
     if (fresh.length === 0) continue;
     const display = formatLocalAmPm(resets, zone);
     const standing = limit.over_limit
-      ? ` (limit ${percentOf(limit.limit_at)}%, ${ACTION_PHRASES[limit.action]})`
+      ? ` (limit ${percentOf(limit.limit_at)}%, ${actionPhrase(limit.action, plan)})`
       : "";
     events.push({
       window: limit.window,

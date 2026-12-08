@@ -31,6 +31,10 @@ export function agyAccount(): AgyAccountReading | undefined {
   return last;
 }
 
+export function agyAccountReading(): boolean {
+  return reading !== undefined;
+}
+
 export function refreshAgyAccount(maxAgeMs: number, now: number = Date.now()): Promise<void> {
   const read = reader;
   if (read === undefined) return Promise.resolve();

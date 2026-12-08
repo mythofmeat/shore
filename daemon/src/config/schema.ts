@@ -162,9 +162,9 @@ function modelInfo(field: string): ConfigTypeInfo {
 }
 
 const PLAN_LIMIT_DESCRIPTIONS: Record<string, string> = {
-  warn_fractions: "Claude plan utilization fractions that trigger warnings (0.8 means 80% of the window).",
-  limit_fraction: "Claude plan utilization fraction at which limit_action applies; 1.0 is the whole window.",
-  limit_action: "What reaching limit_fraction does to calls on the Claude subscription: warn, block, pause_background or pause_wakes, which pauses the character's wakes.",
+  warn_fractions: "Shares of a Claude or agy plan window that trigger warnings (0.8 means 80% of the window). For agy, each family of models has its own windows.",
+  limit_fraction: "Share of a Claude or agy plan window at which limit_action applies; 1.0 is the whole window.",
+  limit_action: "What reaching limit_fraction does to calls on that subscription: warn, block, pause_background or pause_wakes, which pauses the character's wakes. On agy it applies to the models the window covers.",
 };
 
 const TRIGGER_DESCRIPTIONS: Record<string, string> = {

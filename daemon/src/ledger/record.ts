@@ -22,6 +22,8 @@ import {
 } from "../llm/nanogpt_subscription.ts";
 import { NANOGPT_BASE_URL, isNanoGptProvider } from "../llm/providers/nanogpt_config.ts";
 import { CLAUDE_PLAN_REFRESH_MS, refreshClaudePlanLimits } from "./plan_limits.ts";
+import { AGY_PLAN_REFRESH_MS } from "./agy_plan_limits.ts";
+import { refreshAgyAccount } from "../llm/agy_account.ts";
 import { isBackgroundCall } from "./budget.ts";
 import type { CallContext, GenerateResponse, SidecarRequest, StreamEvent } from "../llm/types.ts";
 
@@ -38,8 +40,8 @@ export async function prepareCallAccounting(
   fetchImpl: typeof fetch = fetch,
   now: number = Date.now(),
 ): Promise<void> {
-  if (req.sdk === "claude_agent") {
-    const refresh = refreshClaudePlanLimits(CLAUDE_PLAN_REFRESH_MS, now);
+  if (req.sdk === "claude_agent" || req.sdk === "agy") {
+    const refresh = req.sdk === "agy" ? refreshAgyAccount(AGY_PLAN_REFRESH_MS, now) : refreshClaudePlanLimits(CLAUDE_PLAN_REFRESH_MS, now);
     if (isBackgroundCall(req.context?.call_type ?? "message")) await refresh;
     return;
   }

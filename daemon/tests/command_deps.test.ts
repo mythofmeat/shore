@@ -21,7 +21,8 @@ import {
   type CommandAssembly,
 } from "../src/handler/deps.ts";
 import type { UsageConfig } from "../src/ledger/budget.ts";
-import { configureClaudePlanLimits, refreshClaudePlanLimits } from "../src/ledger/plan_limits.ts";
+import { configureClaudePlanLimits, refreshClaudePlanLimits, type PlanCall } from "../src/ledger/plan_limits.ts";
+import { configureAgyAccount } from "../src/llm/agy_account.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import { isSubscriptionProvider, Ledger, setSubscriptionProviders } from "../src/ledger/store.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
@@ -192,6 +193,8 @@ describe("budget and plan limit warnings after a turn", () => {
   const NOW = Date.parse("2026-03-18T12:00:00Z");
   const daily = { name: "daily", period: "day" as const, cost_usd: 1, warn_fractions: [0.5] };
   const nowhere = (name: string): string => join(testTmp("shore-deps-missing"), name, "shore.db");
+  const OPUS: PlanCall = { sdk: "claude_agent", model: "opus" };
+  const GEMINI: PlanCall = { sdk: "agy", model: "gemini-4-carbon" };
 
   function spentLedger(cost: number): string {
     const path = join(mkdtempSync(testTmp("shore-deps-ledger-")), "shore.db");
@@ -238,14 +241,37 @@ describe("budget and plan limit warnings after a turn", () => {
     });
     try {
       const warnings = planLimitWarnings(spentLedger(0), () => undefined, () => NOW);
-      expect([await warnings("ada"), await planLimitWarnings(nowhere("unknown plan"), () => undefined, () => NOW)("ada"), errors.mock.calls]).toEqual([[], [], []]);
+      expect([await warnings("ada", OPUS), await planLimitWarnings(nowhere("unknown plan"), () => undefined, () => NOW)("ada", OPUS), errors.mock.calls]).toEqual([[], [], []]);
       await refreshClaudePlanLimits(0, NOW);
-      expect((await warnings("ada")).map((warning) => [warning.window, warning.crossed_warn_at])).toEqual([["five_hour", [0.8]]]);
-      expect(await planLimitWarnings(nowhere("known plan"), () => undefined, () => NOW)("ada")).toEqual([]);
+      expect((await warnings("ada", OPUS)).map((warning) => [warning.window, warning.crossed_warn_at])).toEqual([["five_hour", [0.8]]]);
+      expect(await planLimitWarnings(nowhere("known plan"), () => undefined, () => NOW)("ada", OPUS)).toEqual([]);
       expect(errors.mock.calls).toHaveLength(1);
     } finally {
       errors.mockRestore();
       configureClaudePlanLimits();
+      closeLedgers();
+    }
+  });
+
+  test("after a reply on agy, agy's limits are read again first and its warnings are for the models the reply used", async () => {
+    const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
+    const resets = new Date(NOW + 3_600_000).toISOString();
+    let reads = 0;
+    configureAgyAccount(() => {
+      reads += 1;
+      return Promise.resolve({ signedIn: true, detail: "", limits: [
+        { group: "Gemini Models", label: "Five Hour Limit Remaining", percentLeft: 15, resetsAt: resets },
+        { group: "Claude and GPT models", label: "Five Hour Limit Remaining", percentLeft: 1, resetsAt: resets },
+      ] });
+    });
+    try {
+      const warnings = planLimitWarnings(spentLedger(0), () => undefined, () => NOW);
+      expect((await warnings("ada", GEMINI)).map((warning) => [warning.limit, warning.crossed_warn_at])).toEqual([["agy Gemini Models 5-hour limit", [0.8]]]);
+      expect([reads, await warnings("ada", GEMINI), reads]).toEqual([1, [], 2]);
+      expect([await planLimitWarnings(nowhere("agy"), () => undefined, () => NOW)("ada", GEMINI), reads, errors.mock.calls.length]).toEqual([[], 3, 1]);
+    } finally {
+      errors.mockRestore();
+      configureAgyAccount();
       closeLedgers();
     }
   });

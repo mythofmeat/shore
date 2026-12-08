@@ -1,6 +1,6 @@
 import { Type, type Static } from "typebox";
 import { EmptyObject, Enum, F64, Nullable, Omittable, OneOf, Ref, Tagged, U16, U32, U64 } from "./schema.ts";
-import { ClaudePlanWindow, HaltState, SegmentSummary, ThreadUnread } from "./operations.ts";
+import { PlanWindow, HaltState, SegmentSummary, ThreadUnread } from "./operations.ts";
 import { CharacterInfo, ContentBlock, ErrorCode, ImageRef, Message, StreamMetadata } from "./types.ts";
 
 export const ServerHello = Type.Object({
@@ -149,7 +149,7 @@ export type UsageWarning = Static<typeof UsageWarning>;
 
 export const PlanLimitWarning = Type.Object({
   rid: Type.Optional(Nullable(Type.String())),
-  window: Ref(ClaudePlanWindow),
+  window: Ref(PlanWindow),
   limit: Type.String(),
   message: Type.String(),
   percent_used: F64(),

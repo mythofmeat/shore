@@ -257,10 +257,14 @@ export function providerStatus(ctx: ProviderAdminContext, name: string, entry: P
   };
 }
 
+export function runsOnAgy(config: LoadedConfig): boolean {
+  return config.providers.entries().some(([name, entry]) => usesOwnSignIn(sdkOf(name, entry)));
+}
+
 export function listProviderStatuses(ctx: ProviderAdminContext): OperationResult<"list_providers"> {
   const providers = ctx.config.config.providers.entries();
   if (providers.some(([name, entry]) => signsIn(name, entry))) void refreshClaudePlanLimits(CLAUDE_PLAN_REPORT_REFRESH_MS, now(ctx));
-  if (providers.some(([name, entry]) => usesOwnSignIn(sdkOf(name, entry)))) void refreshAgyAccount(AGY_ACCOUNT_REFRESH_MS, now(ctx));
+  if (runsOnAgy(ctx.config.config)) void refreshAgyAccount(AGY_ACCOUNT_REFRESH_MS, now(ctx));
   return { providers: providers.map(([name, entry]) => providerStatus(ctx, name, entry)) };
 }
 
