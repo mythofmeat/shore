@@ -7,8 +7,8 @@ const header = (...parts: (string | number[])[]): Buffer => Buffer.concat(parts.
 test("a sound file is known by its first bytes, whatever its name", () => {
   expect([
     header("RIFF", [1, 2, 3, 4], "WAVEfmt "),
-    header("FORM", [0, 0, 0, 9], "AIFF"),
-    header("FORM", [0, 0, 0, 9], "AIFC"),
+    header("FORM", [0, 0, 0, 9], "AIFFCOMM"),
+    header("FORM", [0, 0, 0, 9], "AIFCFVER"),
     header("fLaC", [0, 0, 0, 34]),
     header("OggS", [0, 2]),
     header([0, 0, 0, 32], "ftypM4A ", [0, 0, 2, 0]),
