@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
 
-import type { ContentBlock, MessageNote } from "../engine/types.ts";
+import type { ContentBlock, ImageRef, MessageNote } from "../engine/types.ts";
 import { isToolResultOnly } from "../engine/message_store.ts";
 import type { AssembledPrompt, PromptMessage, PromptSource } from "../engine/prompt.ts";
 import { imageLabel } from "../llm/images.ts";
 import type { SystemBlock, WireMessage } from "../llm/types.ts";
 import { encodeImageBlock } from "./images.ts";
+import { markImagesUsed } from "../storage/image_cache.ts";
 import type { Texts } from "../texts/texts.ts";
 
 export interface SentMessage {
@@ -23,6 +24,13 @@ function textsOf(blocks: readonly ContentBlock[]): string[] {
   return blocks.flatMap((block) => block.type === "text" ? [block.text] : []);
 }
 
+function fileLabel(file: ImageRef, texts: Texts): string {
+  const name = file.name ?? imageLabel(file);
+  if (!existsSync(file.path)) return texts.always("attachment_gone", { name });
+  markImagesUsed([file.path]);
+  return texts.always("attachment", { name, path: file.path });
+}
+
 async function renderMessageContent(m: PromptMessage, texts: Texts): Promise<ContentBlock[] | undefined> {
   const images = m.images.filter((image) => image.embed === undefined);
   const own = m.role === "assistant";
@@ -30,6 +38,10 @@ async function renderMessageContent(m: PromptMessage, texts: Texts): Promise<Con
 
   const content: ContentBlock[] = [];
   for (const img of turnImages) {
+    if (img.file === true) {
+      content.push({ type: "text", text: fileLabel(img, texts) });
+      continue;
+    }
     const source = await encodeImageBlock(img);
     const kept = existsSync(img.path);
     const label = source !== undefined && kept ? texts.render("picture", { path: img.path }) : undefined;

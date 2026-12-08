@@ -209,7 +209,7 @@ export function estimateMessageTokens(
 ): number {
   return msg.content_blocks.reduce(
     (total, block) => total + estimateBlockTokens(block, tier),
-    isToolResultOnly(msg) ? 0 : msg.images.reduce((total, image) => image.embed === undefined ? total + attachedImageTokens(image, tier) : total, 0),
+    isToolResultOnly(msg) ? 0 : msg.images.reduce((total, image) => image.embed === undefined && image.file !== true ? total + attachedImageTokens(image, tier) : total, 0),
   );
 }
 

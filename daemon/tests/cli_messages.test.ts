@@ -79,16 +79,16 @@ describe("changing messages", () => {
     expect([shown, sent]).toEqual([[], []]);
   });
 
-  test("an attached picture is sent as its name and bytes, and one that can't be read is an error", async () => {
+  test("an attached file is sent as its name and bytes, and one that can't be read is an error", async () => {
     const folder = mkdtempSync(join(testRunRoot(), "attach-"));
     const path = join(folder, "sea.png");
     writeFileSync(path, "png-bytes");
     const daemon = standIn(() => []);
     running.push(daemon);
-    const ran = await daemon.run(["msg", "send", "look", "-i", path]);
+    const ran = await daemon.run(["msg", "send", "look", "-a", path]);
     expect(ran.stderr).toContain("lost the connection to the daemon");
     expect(daemon.calls.map(({ body }) => body)).toEqual([{ text: "look", stream: true, images: [path], image_data: [{ filename: "sea.png", data: "cG5nLWJ5dGVz" }] }]);
-    const missing = await daemon.run(["msg", "send", "-i", join(folder, "gone.png")]);
+    const missing = await daemon.run(["msg", "send", "--attach", join(folder, "gone.png")]);
     expect(missing.code).toBe(1);
     expect(missing.stderr).toStartWith(`error: failed to read attachment ${join(folder, "gone.png")}: `);
     expect(daemon.calls).toHaveLength(1);

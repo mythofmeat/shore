@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { chmodSync, mkdirSync, statSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { characterCacheDir } from "../src/config/dirs.ts";
 import { loadConfig } from "../src/config/loader.ts";
@@ -78,6 +78,28 @@ test("a picture the user sent is shown with the path of its file, which a comman
   expect(evicted).toHaveLength(2);
   expect(evicted[0]).toContain("no longer cached");
   expect(evicted.join("\n")).not.toContain(file);
+});
+
+test("a file the user sent that isn't a picture is not sent, only its name and path, which a command can read; showing it keeps it cached, and once evicted it is named as gone", async () => {
+  const { cache, run } = await world();
+  const { images } = await ingestImages(new Texts(), cache, "ada", [], [{ filename: "notes.md", data: Buffer.from("remember the milk").toString("base64") }]);
+  const message: Message = {
+    msg_id: crypto.randomUUID(), role: "user", content: "read this", images,
+    content_blocks: [{ type: "text", text: "read this" }], timestamp: "2026-11-12T09:00:00+11:00",
+  };
+  const file = images[0]?.path ?? "";
+  const long = new Date(Date.now() - 3 * 60 * 60 * 1000);
+  fs.utimesSync(file, long, long);
+
+  expect(await shownAs(message)).toEqual([`[attachment: notes.md at ${file}]`, "read this"]);
+  expect(statSync(file).mtimeMs).toBeGreaterThan(long.getTime() + 60 * 60 * 1000);
+  const read = await run("bash", { command: `cat '${file}'` });
+  expect([read.isError, read.text.includes("remember the milk")]).toEqual([false, true]);
+
+  expect(await shownAs({ ...message, images: [{ path: file, file: true }] }), "one kept without its name is named by its file").toEqual([`[attachment: ${basename(file)} at ${file}]`, "read this"]);
+
+  evictCachedImages(cache, 0, Date.now() + 2 * 60 * 60 * 1000);
+  expect(await shownAs(message)).toEqual(["[attachment omitted: notes.md — no longer cached]", "read this"]);
 });
 
 test("a picture a tool returns with no file of its own says where its copy is kept, and one read from a file does not", async () => {

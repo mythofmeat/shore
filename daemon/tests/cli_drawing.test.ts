@@ -198,8 +198,11 @@ describe("pictures", () => {
       { path: "clip.WEBM", embed: "e" },
       { path: "film.mov", name: "film", embed: "e", data: "cG5nLWJ5dGVz" },
       { path: "plain.mp4", name: "plain", data: "cG5nLWJ5dGVz" },
+      { path: "/cache/ab12.pdf", name: "plan.pdf", file: true, data: "cG5nLWJ5dGVz" },
+      { path: "/cache/cd34", file: true },
     ] as ImageRef[];
-    expect(pictures({}, images)).toBe("[img: the sea]\n[video: the clip]\n[video: clip.WEBM]\n[img: film]\n[img: plain]\n");
+    expect(pictures({ SHORE_IMAGES: "iterm2" }, images.slice(-2))).toBe("[file: plan.pdf]\n[file: /cache/cd34]\n");
+    expect(pictures({}, images)).toBe("[img: the sea]\n[video: the clip]\n[video: clip.WEBM]\n[img: film]\n[img: plain]\n[file: plan.pdf]\n[file: /cache/cd34]\n");
   });
 });
 

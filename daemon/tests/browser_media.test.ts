@@ -38,6 +38,7 @@ describe("the conversation's picture gallery", () => {
         { path: "/data/media/ada/sent/clip.mp4", embed: "![[clip.mp4]]", caption: "a clip" },
         { path: "/plain/dog.png", name: "dog" },
         { path: "/", data: "root" },
+        { path: "/cache/ab12.pdf", name: "plan.pdf", file: true, data: "pdf-data" },
       ]),
       message("m_2", [picture("lamp-data"), picture("live-data")]),
     ];

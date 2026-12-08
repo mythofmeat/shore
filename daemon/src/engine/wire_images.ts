@@ -18,7 +18,7 @@ export function imageDataForPath(path: string): string | undefined {
 }
 
 export function imageDataFor(image: ImageRef): string | undefined {
-  return pictureFileMatches(image) ? imageDataForPath(image.path) : undefined;
+  return image.file !== true && pictureFileMatches(image) ? imageDataForPath(image.path) : undefined;
 }
 
 export function embedImageData(images: ImageRef[] | undefined): void {

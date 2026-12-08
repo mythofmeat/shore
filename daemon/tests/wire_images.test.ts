@@ -43,4 +43,11 @@ describe("the bytes sent with a picture", () => {
     expect(message.alternatives?.[0]?.images?.map((image: ImageRef) => image.data)).toEqual([bytes]);
     expect(() => embedImageData(undefined)).not.toThrow();
   });
+
+  test("are not read for a file the user attached that isn't a picture, so it never travels to a client", () => {
+    const notes = picture();
+    const images: ImageRef[] = [{ path: notes, name: "notes.png", file: true }, { path: notes, name: "lamp.png" }];
+    embedImageData(images);
+    expect(images.map((image) => image.data)).toEqual([undefined, bytes]);
+  });
 });

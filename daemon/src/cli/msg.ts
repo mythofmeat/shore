@@ -98,7 +98,7 @@ async function send(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
   const words = list(invocation, "message");
-  const images = list(invocation, "image");
+  const images = list(invocation, "attach");
   const typed = words.length > 0 ? words.join(" ") : terminal.inIsTerminal ? await editText(chosenEditor(terminal.env), "") : (await terminal.readInput()).trim();
   if (typed === "" && images.length === 0) return;
   if (flag(invocation, "system")) {
@@ -235,9 +235,9 @@ export const MSG: CommandSpec = {
     {
       name: "send", about: "Send a message and print the reply", readsThread: true,
       more: "With no message, it opens $EDITOR, or reads standard input when that isn't a terminal.",
-      examples: ["shore msg send what did we decide yesterday", "shore msg send -i photo.jpg 'what is this?'", "git diff | shore msg send"],
+      examples: ["shore msg send what did we decide yesterday", "shore msg send -a recording.m4a 'what is this?'", "git diff | shore msg send"],
       args: [{ name: "MESSAGE", help: "The message; words are joined with spaces", optional: true, many: true }],
-      options: [{ long: "image", short: "i", value: "FILE", help: "Attach an image; repeat for more", repeats: true }, { long: "system", help: "Add it as a system instruction instead of a message from you; no reply is written" }],
+      options: [{ long: "attach", short: "a", value: "FILE", help: "Attach a picture or any other file; repeat for more", repeats: true }, { long: "system", help: "Add it as a system instruction instead of a message from you; no reply is written" }],
       run: send,
     },
     {

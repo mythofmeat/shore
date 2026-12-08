@@ -1,9 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { sha256Hex } from "../src/engine/picture_files.ts";
-import { attachmentFileName, encodeImageBlock, extensionForMediaType, ingestImages, mediaTypeForPath, sanitizeFilename, sniffMediaType } from "../src/handler/images.ts";
+import { encodeImageBlock, extensionForMediaType, fileExtension, ingestImages, mediaTypeForPath, pictureFileName, sanitizeFilename, sniffMediaType } from "../src/handler/images.ts";
 import { findModelCopy } from "../src/llm/images.ts";
 import { shoreLog } from "../src/log.ts";
 import * as imageCache from "../src/storage/image_cache.ts";
@@ -50,27 +50,25 @@ describe("naming an attachment", () => {
   });
 
   test("a name with a picture's extension is kept as it is, whatever the bytes say", () => {
-    expect(attachmentFileName("photo.PNG", "image/jpeg", bytes(JPEG))).toBe("photo.PNG");
+    expect(pictureFileName("photo.PNG", "image/jpeg", bytes(JPEG))).toBe("photo.PNG");
   });
 
   test("a name without one takes the extension its bytes show, or else the one its declared type names", () => {
     expect([
-      attachmentFileName("upload", "image/webp", bytes(PNG)),
-      attachmentFileName("upload", "image/webp; q=1", bytes(ascii("text"))),
-      attachmentFileName("dir/notes.txt", undefined, bytes(ascii("GIF89a"))),
+      pictureFileName("upload", "image/webp", bytes(PNG)),
+      pictureFileName("upload", "image/webp; q=1", bytes(ascii("text"))),
+      pictureFileName("dir/notes.txt", undefined, bytes(ascii("GIF89a"))),
     ]).toEqual(["upload.png", "upload.webp", "notes.txt.gif"]);
   });
 
-  test("with neither, the name is kept and a warning says the picture will be skipped", () => {
-    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
-    try {
-      expect(attachmentFileName("notes", "text/plain", bytes(ascii("text")))).toBe("notes");
-      expect(warned.mock.calls.map(([line]) => String(line))).toEqual([
-        "shore: could not determine image type from bytes, declared mime, or extension for notes; the LLM pipeline will skip this attachment",
-      ]);
-    } finally {
-      warned.mockRestore();
-    }
+  test("with neither, it is not a picture", () => {
+    expect(pictureFileName("notes", "text/plain", bytes(ascii("text")))).toBeUndefined();
+  });
+
+  test("a file keeps its extension in lower case when it is one to sixteen letters and digits after a dot that doesn't start the name", () => {
+    expect(["talk.M4A", "a.tar.gz", "clip.mp4", "noext", ".bashrc", "trailing.", "odd.ex-t", `long.${"x".repeat(16)}`, `longer.${"x".repeat(17)}`].map(fileExtension)).toEqual([
+      "m4a", "gz", "mp4", undefined, undefined, undefined, undefined, "x".repeat(16), undefined,
+    ]);
   });
 });
 
@@ -115,7 +113,7 @@ describe("taking in what a client sends", () => {
     try {
       const taken = await ingestImages(new Texts(), dir, "ada", [], [{ filename: "dot.png", data: "not base64!" }]);
       expect([taken.images, taken.blocks.length, warned.mock.calls.length]).toEqual([[], 1, 1]);
-      expect(String(warned.mock.calls[0]?.[0])).toStartWith("shore: failed to decode base64 image data for dot.png");
+      expect(String(warned.mock.calls[0]?.[0])).toStartWith("shore: failed to decode base64 attachment data for dot.png");
     } finally {
       warned.mockRestore();
     }
@@ -134,6 +132,37 @@ describe("taking in what a client sends", () => {
     } finally {
       told.mockRestore();
     }
+  });
+});
+
+describe("a file a client sends that isn't a picture", () => {
+  test("is kept by its hash with its own extension, named as it was sent, counted once in the cache, announced once, and noted nowhere", async () => {
+    const dir = await mkdtemp(testTmp("handler-images-"));
+    const sound = Buffer.from("RIFF\u0000\u0000\u0000\u0000WAVEfmt ");
+    const counted = spyOn(imageCache, "noteCachedImages");
+    const told = spyOn(shoreLog, "info").mockImplementation(() => {});
+    try {
+      const upload = { filename: "dir/Interview.WAV", mime_type: "audio/wav", data: sound.toString("base64") };
+      const first = await ingestImages(new Texts(), dir, "ada", [], [upload]);
+      const again = await ingestImages(new Texts(), dir, "ada", [], [upload]);
+      const path = join(imageCache.attachmentCacheDir(dir, "ada"), `${sha256Hex(sound)}.wav`);
+      expect(first).toEqual({ images: [{ path, name: "Interview.WAV", sha256: sha256Hex(sound), file: true }], blocks: [] });
+      expect(again.images).toEqual(first.images);
+      expect(await readFile(path)).toEqual(sound);
+      expect(findModelCopy(path)).toBeUndefined();
+      expect(counted.mock.calls.map(([, added]) => added)).toEqual([sound.byteLength]);
+      expect(told.mock.calls.map(([line]) => String(line))).toEqual([`shore: saved incoming file to attachments: dir/Interview.WAV -> ${path}`]);
+    } finally {
+      counted.mockRestore();
+      told.mockRestore();
+    }
+  });
+
+  test("a file without an extension is kept by its hash alone", async () => {
+    const dir = await mkdtemp(testTmp("handler-images-"));
+    const data = Buffer.from("plain words");
+    const { images } = await ingestImages(new Texts(), dir, "ada", [], [{ filename: "README", data: data.toString("base64") }]);
+    expect(images).toEqual([{ path: join(imageCache.attachmentCacheDir(dir, "ada"), sha256Hex(data)), name: "README", sha256: sha256Hex(data), file: true }]);
   });
 });
 

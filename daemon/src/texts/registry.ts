@@ -319,6 +319,8 @@ import messages__picture_gone from "../../prompts/messages/picture_gone.md" with
 import messages__embed_not_sent from "../../prompts/messages/embed_not_sent.md" with { type: "text" };
 import messages__embed_sent from "../../prompts/messages/embed_sent.md" with { type: "text" };
 import messages__picture from "../../prompts/messages/picture.md" with { type: "text" };
+import messages__attachment from "../../prompts/messages/attachment.md" with { type: "text" };
+import messages__attachment_gone from "../../prompts/messages/attachment_gone.md" with { type: "text" };
 import messages__pictures_not_sent from "../../prompts/messages/pictures_not_sent.md" with { type: "text" };
 import messages__sent_picture from "../../prompts/messages/sent_picture.md" with { type: "text" };
 import messages__status_cleared from "../../prompts/messages/status_cleared.md" with { type: "text" };
@@ -391,6 +393,8 @@ export const MESSAGE_TEXTS: readonly TextSpec[] = [
   text("picture", messages__picture, "Before a picture the user attached, naming its file, and in place of the picture in chat_logs and in what a wake is shown of its thread.", { path: "the picture's file, or in chat_logs its name once the file is gone" }),
   text("embed_sent", messages__embed_sent, "In chat_logs and in what a wake is shown of its thread, in place of a picture or video the character put in a message and sent.", { name: "its file's name", video: "set when it is a video" }),
   text("embed_not_sent", messages__embed_not_sent, "The same, for one that could not be sent.", { name: "the name it was given in the message", video: "set when the name is a video's" }),
+  must("attachment", messages__attachment, "Before a message, for each file the user attached that is not a picture: the file is not sent, only where it is kept. In chat_logs too, without the path once the file is gone.", { name: "the file's name as the user sent it", path: "where Shore keeps it, unset in chat_logs once the file is gone" }),
+  must("attachment_gone", messages__attachment_gone, "In place of attachment once Shore no longer keeps the file.", { name: "the file's name as the user sent it" }),
   must("picture_gone", messages__picture_gone, "In place of a picture whose file is gone: one the user attached, or one a tool returned that Shore no longer keeps.", { name: "the picture's file name" }),
   text("wake_running", messages__wake_running, "At the start of a user's message written while a wake was running.", { thread: "the thread the wake is in", since: "when it started" }),
   text("wake_running_own_time", messages__wake_running_own_time, "The same, for a message from before own time was removed, when no thread was recorded.", { since: "when it started" }),

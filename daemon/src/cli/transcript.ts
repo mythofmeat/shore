@@ -190,7 +190,7 @@ function plainContent(message: Shown, filter: LogParts): string {
 }
 
 function attachmentLabel(image: ImageRef): string {
-  const caption = image.caption ?? "";
+  const caption = image.caption ?? (image.file === true ? image.name : undefined) ?? "";
   return caption === "" ? image.path.slice(image.path.lastIndexOf("/") + 1) : caption;
 }
 

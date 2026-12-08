@@ -11,7 +11,7 @@ import { createThread } from "../src/engine/threads.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { ledgerFor } from "../src/ledger/record.ts";
-import { indexedMessages, refreshHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
+import { indexedMessages, messageText, refreshHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import { HistoryIndexService, type HistoryIndexRegistration } from "../src/memory/history_index_service.ts";
 import { shoreLog } from "../src/log.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
@@ -206,6 +206,20 @@ describe("what the chat logs hold", () => {
     } finally {
       useCharacterTexts(() => new Texts());
     }
+  });
+
+  test("names a file the user sent, giving its path only while Shore keeps it", async () => {
+    const w = await archive();
+    const kept = join(w.root, "notes.md");
+    writeFileSync(kept, "words");
+    const sent = message("u1", "look", 0, { images: [{ path: kept, name: "notes.md", file: true }, { path: join(w.root, "gone.pdf"), name: "plan.pdf", file: true }] });
+    w.live("main", [sent]);
+    await w.refresh();
+    expect(record(w)).toEqual([["message", null, "u1", `[attachment: notes.md at ${kept}]\n[attachment: plan.pdf]\nlook`]]);
+    rmSync(kept);
+    expect(messageText(sent, new Texts())).toBe("[attachment: notes.md]\n[attachment: plan.pdf]\nlook");
+    writeFileSync(kept, "words");
+    expect(messageText(message("u2", "a picture", 1, { images: [{ path: kept, name: "lamp.png" }] }), new Texts())).toBe(`[picture: ${kept}]\na picture`);
   });
 
   test("lists the threads, and a sealed thread by its label and opening time, holding nothing said in it until it opens", async () => {

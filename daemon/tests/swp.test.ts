@@ -221,12 +221,12 @@ describe("client request admission", () => {
   });
 
   test("caps each decoded attachment rather than trusting base64 length vaguely", () => {
-    const exact = Buffer.alloc(5 * 1024 * 1024).toString("base64");
-    const over = Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64");
+    const exact = Buffer.alloc(20 * 1024 * 1024).toString("base64");
+    const over = Buffer.alloc(20 * 1024 * 1024 + 1).toString("base64");
 
-    expect(() => admitClientMessage(message([upload("exact.png", exact)]))).not.toThrow();
-    expect(() => admitClientMessage(message([upload("over.png", over)]))).toThrow(
-      "maximum is 5242880",
+    expect(() => admitClientMessage(message([upload("exact.wav", exact)]))).not.toThrow();
+    expect(() => admitClientMessage(message([upload("over.wav", over)]))).toThrow(
+      "Attachment \"over.wav\" is 20971521 bytes; the maximum is 20971520",
     );
   });
 
