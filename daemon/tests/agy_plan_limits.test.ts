@@ -10,6 +10,7 @@ import {
   newlyCrossedAgyPlanLimitWarnings,
 } from "../src/ledger/agy_plan_limits.ts";
 import type { UsageConfig } from "../src/ledger/budget.ts";
+import { planCallOf } from "../src/ledger/plan_limits.ts";
 import { budgetBlockFor } from "../src/ledger/gate.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { agyAccountReading, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
@@ -60,6 +61,14 @@ async function read(account: AgyAccount, now = T): Promise<void> {
 function level(window: PlanWindow, percent_used: number, resets_at: string | null, extra: Partial<PlanLimit> = {}): PlanLimit {
   return { window, percent_used, resets_at, status: "ok", warning_thresholds: [0.8, 0.95], crossed_warn_at: [], limit_at: 1, action: "pause_background", over_limit: false, ...extra };
 }
+
+test("a reply is on a plan when it runs on Claude's subscription or on agy, and on no plan otherwise", () => {
+  expect([
+    planCallOf({ sdk: "claude_agent", model: "claude-opus-5-5" }),
+    planCallOf({ sdk: "agy", model: "gemini-4-carbon" }),
+    planCallOf({ sdk: "anthropic", model: "claude-opus-5-5" }),
+  ]).toStrictEqual([{ sdk: "claude_agent", model: "claude-opus-5-5" }, { sdk: "agy", model: "gemini-4-carbon" }, undefined]);
+});
 
 test("agy's limit names map to the 5-hour and weekly windows, and anything else is no window", () => {
   expect(["Weekly Limit Remaining", "Five Hour Limit Remaining", "5-Hour Limit Remaining", "5 hour", "weekly", "Daily Limit Remaining", "Biweekly Limit", "Fivehour Limit", "15-Hour Limit"].map(agyPlanWindow)).toStrictEqual([

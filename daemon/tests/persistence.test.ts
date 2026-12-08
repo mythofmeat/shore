@@ -246,6 +246,18 @@ describe("after a reply is kept", () => {
     expect(on.notified).toEqual([["usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
   });
 
+  test("a reply on Claude's plan isn't done until its plan limit warnings are told", async () => {
+    let land = (_warnings: PlanLimitWarningEvent[]): void => {};
+    const { ctx, frames } = world({ plan: () => new Promise((resolve) => { land = resolve; }) });
+    let done = false;
+    const persisted = persistAndNotify(ctx, new Thread(), params({ plan: { sdk: "claude_agent", model: "opus" } })).then(() => { done = true; });
+    await new Promise((resolve) => { setImmediate(resolve); });
+    expect([done, frames]).toEqual([false, []]);
+    land([planWarning]);
+    await persisted;
+    expect(frames).toEqual([{ type: "plan_limit_warning", rid: null, ...planWarning }]);
+  });
+
   test("an agy plan limit it crossed is told once agy's slow reading of its limits lands, without holding the reply up", async () => {
     let land = (_warnings: PlanLimitWarningEvent[]): void => {};
     const asked: PlanCall[] = [];
