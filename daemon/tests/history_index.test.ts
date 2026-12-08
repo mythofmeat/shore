@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { archiveKey, threadDataDir } from "../src/config/dirs.ts";
 import { HISTORY_DB_FILE, HistoryStore, type SegmentEntry } from "../src/engine/history_store.ts";
 import { sealThread } from "../src/engine/sealed.ts";
-import { createThread } from "../src/engine/threads.ts";
+import { createThread, readThreadsIndex, writeThreadsIndex } from "../src/engine/threads.ts";
 import { recordAttempt, removeMark, setMark, type AttemptAsked, type MarkInput } from "../src/engine/marks.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -15,10 +15,11 @@ import { ledgerFor } from "../src/ledger/record.ts";
 import { indexedMessages, messageText, refreshHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import { HistoryIndexService, type HistoryIndexRegistration } from "../src/memory/history_index_service.ts";
 import { shoreLog } from "../src/log.ts";
-import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
+import { conversationOf, forgetThreadState, writeConversation } from "../src/storage/conversations.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { insertEvent, withStorage } from "../src/storage/store.ts";
 import { Texts, useCharacterTexts } from "../src/texts/texts.ts";
+import { required } from "../src/util/required.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -394,17 +395,30 @@ describe("what the chat logs hold", () => {
     expect(record(w).map(([, , id]) => id)).toEqual(["u1", "a1", "a1", "u3", "u5"]);
   });
 
-  test("a thread with nothing left in it is no longer counted as taken in", async () => {
+  test("a thread with nothing to read in it is not taken in again until it changes, and one that is gone is forgotten", async () => {
     const w = await archive();
     await createThread(w.data, "frank", "ring", "2026-11-01T00:00:00Z");
-    w.live("main", [message("u1", "one", 0)]);
-    w.live("ring", [message("u2", "a ring", 1)]);
-    await w.refresh();
-    expect(w.rows("SELECT thread FROM sources ORDER BY thread")).toEqual([{ thread: "main" }, { thread: "ring" }]);
+    await createThread(w.data, "frank", "stray", "2026-11-01T00:00:00Z");
+    w.put("lost", 0, [message("u1", "hidden", 0)], { excluded: true });
+    w.live("main", [message("u2", "one", 1)]);
+    w.live("ring", [message("u3", "a ring", 2)]);
+    w.live("stray", [message("u4", "astray", 3)]);
+    expect(await w.refresh()).toBe(true);
+    expect(await w.refresh()).toBe(false);
+    expect(record(w, "stray")).toEqual([["message", null, "u4", "astray"]]);
     w.live("ring", []);
-    await w.refresh();
-    expect(w.rows("SELECT thread FROM sources ORDER BY thread")).toEqual([{ thread: "main" }]);
+    expect(await w.refresh()).toBe(true);
     expect(record(w, "ring")).toEqual([]);
+    expect(await w.refresh()).toBe(false);
+    const index = required(await readThreadsIndex(w.data, "frank"));
+    await writeThreadsIndex(w.data, "frank", { ...index, threads: index.threads.filter((each) => each.id !== "stray") });
+    await w.refresh();
+    expect(record(w, "stray")).toEqual([["message", null, "u4", "astray"]]);
+    forgetThreadState(w.data, "frank", "stray");
+    expect(await w.refresh()).toBe(true);
+    expect(record(w, "stray")).toEqual([]);
+    expect(w.rows("SELECT thread FROM sources ORDER BY thread")).toEqual([{ thread: "lost" }, { thread: "main" }, { thread: "ring" }]);
+    expect(await w.refresh()).toBe(false);
   });
 
   test("a thread that can't be read fails the refresh, after the other threads are taken in", async () => {

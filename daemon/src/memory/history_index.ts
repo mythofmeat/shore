@@ -442,11 +442,13 @@ async function takeInLive(db: Database, pieces: readonly Piece[], thread: string
   }
 }
 
-async function takeInThread(db: Database, reader: CharacterHistoryReader, thread: string, had: Source | undefined, zone: string): Promise<boolean> {
+async function takeInThread(db: Database, reader: CharacterHistoryReader, thread: string, had: Source | undefined, listed: boolean, zone: string): Promise<boolean> {
   const { character, dbPath } = reader.ref;
   const conversation = conversationOf(dirname(dbPath), character, thread);
+  const mark = conversationMark(conversation);
+  if (!listed && mark === undefined) return forgetThread(db, thread);
   const archive = reader.archiveDigest(archiveKey(character, thread));
-  const live = JSON.stringify(conversationMark(conversation) ?? null);
+  const live = JSON.stringify(mark ?? null);
   if (had?.archive === archive && had.live === live) return false;
   const texts = characterTexts(character);
   const pieces = piecesOf((await MessageStore.load(conversation)).messages(), texts);
@@ -454,8 +456,7 @@ async function takeInThread(db: Database, reader: CharacterHistoryReader, thread
   try {
     const parts = had?.archive === archive ? had.parts : await takeInArchive(db, reader, thread, had, zone, texts);
     await takeInLive(db, pieces, thread, zone);
-    if (parts === "{}" && pieces.length === 0) db.query("DELETE FROM sources WHERE thread = ?1").run(thread);
-    else db.query("INSERT OR REPLACE INTO sources (thread, archive, parts, live) VALUES (?1, ?2, ?3, ?4)").run(thread, archive, parts, live);
+    db.query("INSERT OR REPLACE INTO sources (thread, archive, parts, live) VALUES (?1, ?2, ?3, ?4)").run(thread, archive, parts, live);
     db.run("COMMIT");
   } catch (error) {
     db.run("ROLLBACK");
@@ -610,11 +611,12 @@ export async function refreshHistoryIndex(ref: CharacterHistoryRef, path: string
       const had = new Map((db.query("SELECT thread, archive, parts, live FROM sources").all() as Source[]).map((source) => [source.thread, source]));
       const archived = reader.archiveKeys().map((key) => threadOf(ref.character, key));
       const held = index?.threads.map((record) => record.id) ?? [MAIN_THREAD];
+      const listed = new Set([...archived, ...held]);
       let changed = listThreads(db, index, sealed, zone);
       let failure: unknown;
-      for (const thread of new Set([...archived, ...held, ...had.keys()])) {
+      for (const thread of new Set([...listed, ...had.keys()])) {
         try {
-          changed = (hidden.has(thread) ? forgetThread(db, thread) : await takeInThread(db, reader, thread, had.get(thread), zone)) || changed;
+          changed = (hidden.has(thread) ? forgetThread(db, thread) : await takeInThread(db, reader, thread, had.get(thread), listed.has(thread), zone)) || changed;
         } catch (error) {
           failure ??= error;
         }
