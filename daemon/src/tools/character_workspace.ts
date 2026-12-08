@@ -1,7 +1,10 @@
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { defaultToolsConfig, defaultTriggersConfig, promptWorkspaceFiles, type ToolsConfig, type TriggersConfig } from "../config/app.ts";
-import { characterWorkspaceDir, chatLogsPath } from "../config/dirs.ts";
+import { characterWorkspaceDir, chatLogsPath, runtimeDir } from "../config/dirs.ts";
 import { loadCharacterConfig, type LoadedConfig } from "../config/loader.ts";
 import { shoreLog } from "../log.ts";
 import {
@@ -44,7 +47,14 @@ export interface ShellLineOptions extends Pick<CharacterRunOptions, "env" | "pat
   limitMs?: number | undefined;
 }
 
+export interface ShellLine {
+  line: string;
+  drop: () => void;
+}
+
 export const SHELL_LINE_KILL_AFTER_SECS = 5;
+
+const SHELL_LINES_DIR = "shell-lines";
 
 interface Launch {
   command: string;
@@ -93,6 +103,19 @@ function withChanges(base: NodeJS.ProcessEnv, changes: CharacterRunOptions["env"
 
 function settingsOf(env: NodeJS.ProcessEnv): string[] {
   return Object.entries(env).flatMap(([name, value]) => value === undefined ? [] : [`${name}=${value}`]);
+}
+
+function launched(head: readonly string[], command: readonly string[]): ShellLine {
+  const dir = join(runtimeDir(), SHELL_LINES_DIR);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, randomUUID());
+  writeFileSync(file, `rm -f -- "$0"\nexec ${head.join(" ")} "$@"\n`, { mode: 0o600 });
+  return {
+    line: ["/bin/sh", file, ...command].map(shellWord).join(" "),
+    drop: () => {
+      rmSync(file, { force: true });
+    },
+  };
 }
 
 export class CharacterWorkspace {
@@ -172,18 +195,18 @@ export class CharacterWorkspace {
     return { command: setprivFor(env.PATH), args: [...setprivArgs(user, this.tools.noNewPrivs), "--", "env", `--chdir=${cwd}`, "--", program, ...args], cwd: "/", env };
   }
 
-  async shellLine(program: string, args: readonly string[], options: ShellLineOptions = {}): Promise<string | undefined> {
+  async shellLine(program: string, args: readonly string[], options: ShellLineOptions = {}): Promise<ShellLine | undefined> {
     const user = await this.user();
     const limited = options.limitMs === undefined ? [] : ["timeout", `--kill-after=${String(SHELL_LINE_KILL_AFTER_SECS)}`, String(Math.ceil(options.limitMs / 1000))];
     if (user === undefined) {
       const bare = hasAmbientCapabilities() ? [setprivFor(process.env.PATH), ...setprivArgs(undefined), "--"] : [];
       const carried = options.carried === true ? ["env", ...settingsOf(withChanges({ PATH: process.env.PATH }, options.env, options.pathFirst))] : [];
       if (bare.length + carried.length + limited.length === 0) return undefined;
-      return [...bare, ...carried, ...limited, program, ...args].map(shellWord).join(" ");
+      return launched([...bare, ...carried, ...limited].map(shellWord), [program, ...args]);
     }
     const env = withChanges(characterEnv(user, process.env, this.tools.passEnv), options.env, options.pathFirst);
     const head = [setprivFor(env.PATH), ...setprivArgs(user, this.tools.noNewPrivs), "--", "env", "-i"].map(shellWord);
-    return [...head, '--chdir="$PWD"', ...[...settingsOf(env), ...limited, program, ...args].map(shellWord)].join(" ");
+    return launched([...head, '"--chdir=$PWD"', ...[...settingsOf(env), ...limited].map(shellWord)], [program, ...args]);
   }
 
   async make(signal?: AbortSignal): Promise<void> {

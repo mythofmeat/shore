@@ -517,8 +517,9 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
     const work = ctx.recordWorkspaceWrite === undefined ? tracked() : ctx.recordWorkspaceWrite(tracked);
     await Promise.race([started.promise, work.catch(() => undefined)]);
     return {
-      ...(wrapped === undefined ? {} : { command: wrapped }),
+      ...(wrapped === undefined ? {} : { command: wrapped.line }),
       finish: async (outcome) => {
+        wrapped?.drop();
         ran.resolve(undefined);
         let changed: string[] = [];
         try {
