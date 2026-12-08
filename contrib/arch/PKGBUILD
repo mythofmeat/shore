@@ -53,10 +53,6 @@ package_shore() {
         "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
     install -Dm644 "./LICENSE-APACHE-2.0" \
         "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE-2.0"
-    install -Dm644 "./daemon/src/tools/patch/LICENSE" \
-        "$pkgdir/usr/share/licenses/$pkgname/codex-apply-patch.LICENSE"
-    install -Dm644 "./daemon/src/tools/patch/NOTICE" \
-        "$pkgdir/usr/share/licenses/$pkgname/codex-apply-patch.NOTICE"
 
     cd "./daemon/dist" || exit
     install -Dm755 "./shore" "$pkgdir/usr/bin/shore"

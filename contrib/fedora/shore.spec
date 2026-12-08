@@ -86,7 +86,7 @@ install -Dm644 desktop/assets/shore.png %{buildroot}%{_datadir}/icons/hicolor/51
 %systemd_postun_with_restart shore-daemon.service
 
 %files
-%license LICENSE-MIT LICENSE-APACHE-2.0 daemon/src/tools/patch/NOTICE
+%license LICENSE-MIT LICENSE-APACHE-2.0
 %{_bindir}/shore
 %{_unitdir}/shore-daemon.service
 %{_sysusersdir}/shore.conf
