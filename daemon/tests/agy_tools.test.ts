@@ -124,7 +124,7 @@ test("agy's own tools for a character's shell and file reader are run_command an
 
 test("Shore's note on agy's own tools explains the hook line on each command's result, names the time limit in whole seconds when there is one, says read_file wants an absolute path and how much media a turn may open; a character with neither tool gets no note", () => {
   const hook = "Each result of `run_command` starts by saying that a pre-tool hook changed the arguments of the call. That is Shore giving the command your shell's environment: the command that ran is the one you wrote.";
-  const read = "Give `read_file` an absolute path: it refuses a relative one. A picture, sound file, video or PDF that `read_file` shows you is sent along again with every later step of the turn and slows each one down, so a turn may open at most 10 MB of them: cut a long recording down to the part you need, or re-encode it smaller, before you open it. Your next turn starts without them, so open one again if you still need it.";
+  const read = "Give `read_file` an absolute path: it refuses a relative one. A picture, sound file, video or PDF that `read_file` shows you is sent along again with every later step, in later turns too, and slows each one down, so a turn may open at most 10 MB of them: cut a long recording down to the part you need, or re-encode it smaller, before you open it.";
   expect(agyToolNote(OWN, undefined)).toBe(`${hook}\n\n${read}`);
   expect(agyToolNote(["run_command"], 20_000)).toBe(`${hook} Shore stops a command that is still running after 20 seconds, and it then exits with code 124.`);
   expect(agyToolNote(["run_command"], 1_001)).toContain("after 2 seconds");
@@ -134,7 +134,7 @@ test("Shore's note on agy's own tools explains the hook line on each command's r
 
 test("a turn on agy may open 10 MB of media, and a read past that is refused with the file's size, what the turn has opened already, and what to do instead", () => {
   expect(AGY_TURN_MEDIA_BYTES).toBe(10_000_000);
-  const tail = ": a turn may open at most 10 MB of pictures, sound, video and PDFs, since each one is sent again with every later step of the turn. Cut it down to the part you need, or re-encode it smaller, and open that instead.";
+  const tail = ": a turn may open at most 10 MB of pictures, sound, video and PDFs, since each one is sent again with every later step, in later turns too. Cut it down to the part you need, or re-encode it smaller, and open that instead.";
   expect(agyMediaRefusal(12_345_678, 0)).toBe(`Shore did not open this 12.3 MB file${tail}`);
   expect(agyMediaRefusal(1_400_000, 9_960_000)).toBe(`Shore did not open this 1.4 MB file on top of the 10 MB this turn has opened already${tail}`);
   expect(agyMediaRefusal(1_250_000, 8_000_001)).toBe(`Shore did not open this 1.3 MB file on top of the 8 MB this turn has opened already${tail}`);
