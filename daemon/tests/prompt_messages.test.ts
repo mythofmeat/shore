@@ -34,7 +34,7 @@ function sized(tokens: number, letter: string): string {
 }
 
 const OPENING: PromptSection[] = [{
-  label: "system_prompt",
+  label: "opening.md",
   template: true,
   text: "You are {{char}}, in conversation with {{user}}.\nThis is a text conversation. Communicate directly rather than narrating actions or using roleplay formatting.\nBe consistent with established details and avoid fabricating memory.",
 }];
@@ -233,19 +233,19 @@ test("the system prompt has a block for each listed part that has something in i
   const sections: PromptSection[] = [
     { shore: "thread_pins" },
     { label: "MAP.md", text: "- {{char}}'s notes", template: false },
-    { label: "system_prompt", text: "You are {{char}}, talking with {{user}}.", template: true },
+    { label: "opening.md", text: "You are {{char}}, talking with {{user}}.", template: true },
     { label: "SOUL.md", text: undefined, template: false },
     { label: "USER.md", text: " \n", template: false },
     { shore: "thread" },
   ];
   const full = prompt([said("user", "hi", 0)], { sections, thread }).system;
-  expect(full.map((block) => block.label)).toEqual(["thread_pins", "MAP.md", "system_prompt", "thread"]);
+  expect(full.map((block) => block.label)).toEqual(["thread_pins", "MAP.md", "opening.md", "thread"]);
   expect(full[1]?.content).toBe("- {{char}}'s notes");
   expect(full[2]?.content).toBe("You are ada, talking with eve.");
   expect(full[3]?.content).toContain(`side thread "story"`);
 
-  expect(prompt([said("user", "hi", 0)], { sections }).system.map((block) => block.label)).toEqual(["MAP.md", "system_prompt"]);
-  expect(prompt([said("user", "hi", 0)], { sections, thread: { ...thread, pins: [] } }).system.map((block) => block.label)).toEqual(["MAP.md", "system_prompt", "thread"]);
+  expect(prompt([said("user", "hi", 0)], { sections }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md"]);
+  expect(prompt([said("user", "hi", 0)], { sections, thread: { ...thread, pins: [] } }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md", "thread"]);
 });
 
 test("the time line after a gap says how long in rough words, turning over at an hour and a half, eighteen hours and a day and a half", () => {

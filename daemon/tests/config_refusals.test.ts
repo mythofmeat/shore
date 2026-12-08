@@ -128,7 +128,7 @@ describe("a model's settings", () => {
       [{ bogus: 1 }, "unknown field `bogus`, expected one of "],
       [{ sdk: 5 }, "sdk: invalid type: integer `5`, expected string"],
       [{ sdk: "pigeon" }, "sdk: unknown variant `pigeon`, expected one of "],
-      [{ system_prompt: 5 }, "system_prompt: invalid type: integer `5`, expected string"],
+      [{ cache_ttl: 5 }, "cache_ttl: invalid type: integer `5`, expected string"],
       [{ max_output_tokens: "5" }, 'max_output_tokens: invalid type: string "5", expected integer'],
       [{ max_output_tokens: 1.5 }, "max_output_tokens: invalid type: floating point `1.5`, expected integer"],
       [{ max_output_tokens: -1 }, "max_output_tokens: invalid value: integer `-1`, expected an integer from 0 to 4294967295"],
@@ -139,8 +139,8 @@ describe("a model's settings", () => {
     ] as const) {
       expect(settingRefusal(table)).toStartWith(refusal);
     }
-    expect(readModelConfigFields({ sdk: "anthropic", system_prompt: "Be brief.", max_output_tokens: 4_294_967_295, top_p: 0.5, supports_images: false, reasoning_replay: "none" }))
-      .toEqual({ ok: { sdk: "anthropic", systemPrompt: "Be brief.", maxOutputTokens: 4_294_967_295, topP: 0.5, supportsImages: false, reasoningReplay: "none" } });
+    expect(readModelConfigFields({ sdk: "anthropic", cache_ttl: "5m", max_output_tokens: 4_294_967_295, top_p: 0.5, supports_images: false, reasoning_replay: "none" }))
+      .toEqual({ ok: { sdk: "anthropic", cacheTtl: "5m", maxOutputTokens: 4_294_967_295, topP: 0.5, supportsImages: false, reasoningReplay: "none" } });
   });
 });
 

@@ -506,7 +506,6 @@ function synthesizeSelectedProviderModel(
   const fields: ModelConfigFields = { ...hardcodedProviderDefaults(provider).fields };
   if (entry.sdk !== undefined) fields.sdk = entry.sdk;
   if (entry.baseUrl !== undefined) fields.baseUrl = entry.baseUrl;
-  if (entry.defaults.systemPrompt !== undefined) fields.systemPrompt = entry.defaults.systemPrompt;
 
   return resolvedModelFromParts(
     modelId,

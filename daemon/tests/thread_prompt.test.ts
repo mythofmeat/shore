@@ -61,7 +61,7 @@ async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
   const app = promptedAppConfig();
   app.chat.display_name = "Sam";
   app.chat.model = "fixture";
-  app.chat.system_prompt = "system.md";
+  app.prompt.unshift({ file: "system.md" });
   const models = emptyCatalog();
   models.chat.set("chat.fixture", {
     name: "fixture", qualifiedName: "chat.fixture", category: "chat", providerKey: "anthropic", sdk: "anthropic",
@@ -104,7 +104,7 @@ describe("a thread's prompt", () => {
 
     const before = await view();
     expect(before.thread).toBe("story");
-    expect(before.parts.map(({ label }) => label)).toEqual(["system_prompt", "SOUL.md", "thread", "thread_pins"]);
+    expect(before.parts.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", "thread", "thread_pins"]);
     expect(before.parts[0]?.text).toBe("frank talks with Sam.");
     expect(before.parts[3]?.text).toBe(`${SIDE_HEADER}\n\n## notes/plan.md\n\nChapter three next.`);
     expect(before.pins).toEqual([{ pin: "notes/plan.md", bytes: 19, shown: "whole", changed: false }]);
@@ -144,7 +144,7 @@ describe("a thread's prompt", () => {
     await writeFile(join(workspace, "SOUL.md"), "Frank sails.");
 
     const waiting = await view();
-    expect(waiting.parts.map(({ label, changed }) => [label, changed])).toEqual([["system_prompt", false], ["SOUL.md", true], ["thread", false], ["thread_pins", false]]);
+    expect(waiting.parts.map(({ label, changed }) => [label, changed])).toEqual([["system.md", false], ["SOUL.md", true], ["thread", false], ["thread_pins", false]]);
     expect(waiting.parts[1]?.text).toBe("Frank keeps the lighthouse.");
     expect(waiting.parts[3]?.text).toContain("## notes/plan.md\n\nChapter three next.");
     expect(waiting.pins).toEqual([{ pin: "notes/plan.md", bytes: 19, shown: "whole", changed: true }, { pin: "!echo printed", bytes: 7, shown: "whole", changed: false }]);
@@ -204,11 +204,11 @@ describe("a thread's prompt", () => {
     const { dirs, workspace, view, sent, talking } = await setup({ "SOUL.md": "  \n" });
     await createThread(dirs.data, "frank", "story", NOW);
     talking();
-    expect(required(await sent()).map(({ label }) => label)).toEqual(["system_prompt", "thread"]);
+    expect(required(await sent()).map(({ label }) => label)).toEqual(["system.md", "thread"]);
     await writeFile(join(workspace, "SOUL.md"), "Frank.");
 
     const shown = await view();
-    expect(shown.parts.map(({ label }) => label)).toEqual(["system_prompt", "thread"]);
+    expect(shown.parts.map(({ label }) => label)).toEqual(["system.md", "thread"]);
     expect(shownParts(shown)).toEqual(required(await sent()));
   });
 
@@ -227,7 +227,7 @@ describe("the home thread's prompt", () => {
     talking("main");
 
     const request = required(await sent("main"));
-    expect(request.map(({ label }) => label)).toEqual(["system_prompt", "SOUL.md", "thread_pins"]);
+    expect(request.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", "thread_pins"]);
     expect(request.at(-1)?.text).toBe(`${HOME_HEADER}\n\n## notes/plan.md\n\nChapter three next.`);
     expect(shownParts(await view("main"))).toEqual(request);
   });

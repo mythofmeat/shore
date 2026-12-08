@@ -354,14 +354,14 @@ describe("the model a character runs", () => {
 
   test("pinned by provider and id is made from that provider's settings when its found models can't be read, and only for a provider that is on", async () => {
     const view = await configured([
-      "[providers.r]", 'sdk = "anthropic"', 'base_url = "https://relay.example"', 'system_prompt = "Be brief."', 'api_key_env = "K"', "discover = true",
+      "[providers.r]", 'sdk = "anthropic"', 'base_url = "https://relay.example"', 'api_key_env = "K"', "discover = true",
       "[providers.off]", "enabled = false", 'api_key_env = "K"',
       '[providers.""]', 'api_key_env = "K"',
     ]);
     await mkdir(cachePath(view.dirs.cache, "r"), { recursive: true });
     expect(pinnedModel(view, "r:m", find)).toEqual({
       name: "m", qualifiedName: "r:m", category: "chat", providerKey: "r", sdk: "anthropic", modelId: "m",
-      baseUrl: "https://relay.example", cacheTtl: "1h", systemPrompt: "Be brief.",
+      baseUrl: "https://relay.example", cacheTtl: "1h",
     });
     expect([pinnedModel(view, "r:", find), pinnedModel(view, ":m", find), pinnedModel(view, "off:m", find)]).toEqual([undefined, undefined, undefined]);
   });

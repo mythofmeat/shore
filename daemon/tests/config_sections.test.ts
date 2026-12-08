@@ -443,7 +443,7 @@ test("[providers.<name>] is read under the names in the file: whether to look fo
   expect(() => ProviderRegistry.fromSection({ x: { discovery: { enabled: true } } })).toThrow(
     "providers.x: unknown field `discovery`, expected one of `enabled`, `subscription`, `no_auth`, `pin`, `sdk`, `base_url`, `api_key_env`, `keys`, `discover`, `ignore_models`, " +
       "`max_context_tokens`, `max_output_tokens`, `temperature`, `top_p`, `reasoning_effort`, `reasoning_budget_tokens`, `cache_ttl`, `reasoning_replay`, `max_tool_rounds`, `openrouter_routing`, " +
-      "`gemini_thinking_mode`, `zai_clear_reasoning`, `supports_images`, `system_prompt`",
+      "`gemini_thinking_mode`, `zai_clear_reasoning`, `supports_images`",
   );
   expect(() => ProviderRegistry.fromSection({ x: { gemini_thinking_mode: "fast" } })).toThrow("providers.x.gemini_thinking_mode: must be auto, budget, or level");
   expect(() => ProviderRegistry.fromSection({ x: { keys: [{ name: "work", env: "K" }] } })).toThrow(

@@ -17,6 +17,8 @@ enabled = ["bash", "read"]
 
 # The system prompt, in this order. A part is a file in this directory (file),
 # a file in the character's workspace (workspace), or a part Shore writes (shore).
+# A part with model = "<regular expression>" goes only to the models whose
+# provider:model_id it matches, such as "claude-opus-5" or "^agy:".
 [[prompt]]
 workspace = "SOUL.md"
 

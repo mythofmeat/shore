@@ -5,7 +5,6 @@ export const MODEL_FIELDS = [
   "max_context_tokens", "max_output_tokens", "temperature", "top_p", "reasoning_effort",
   "reasoning_budget_tokens", "cache_ttl", "reasoning_replay",
   "max_tool_rounds", "openrouter_routing", "gemini_thinking_mode", "zai_clear_reasoning", "supports_images",
-  "system_prompt",
 ] as const;
 
 export function isConfigTable(value: unknown): value is ConfigTable {

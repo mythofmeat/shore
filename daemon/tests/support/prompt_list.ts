@@ -1,7 +1,6 @@
 import { defaultAppConfig, type AppConfig, type PromptPart } from "../../src/config/app.ts";
 
 export const PROMPT_LIST: readonly PromptPart[] = [
-  { shore: "system_prompt" },
   { workspace: "TOOLS.md" },
   { workspace: "SOUL.md" },
   { workspace: "USER.md" },

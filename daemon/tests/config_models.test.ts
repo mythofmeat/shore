@@ -41,7 +41,7 @@ describe("a chat model's settings", () => {
       apiKeyEnv: "RELAY_KEY", baseUrl: "https://relay.example", maxContextTokens: 1000, maxOutputTokens: 200,
       temperature: 0.3, topP: 0.9, reasoningEffort: "high", reasoningBudgetTokens: 1024, cacheTtl: "5m",
       openrouterRouting: { order: ["a"] }, geminiThinkingMode: "auto", zaiClearReasoning: true, supportsImages: false,
-      reasoningReplay: "none", maxToolRounds: 4, systemPrompt: "Be brief.",
+      reasoningReplay: "none", maxToolRounds: 4,
     };
     const [model, said] = warnings(() => resolvedModelFromParts("x", "relay:x", "chat", "relay", "x", "openrouter", fields, support, true));
     expect(model).toEqual({
@@ -97,11 +97,11 @@ describe("a chat model's settings", () => {
       return "err" in read ? placed(read) : "accepted";
     };
     expect(settingRefusal({ sdk: ["anthropic"] })).toBe("sdk: invalid type: sequence, expected string");
-    expect(settingRefusal({ system_prompt: null })).toBe("system_prompt: invalid type: unit `null`, expected string");
+    expect(settingRefusal({ cache_ttl: null })).toBe("cache_ttl: invalid type: unit `null`, expected string");
     expect(settingRefusal({ bogus: 1 })).toBe(
       "unknown field `bogus`, expected one of `max_context_tokens`, `max_output_tokens`, `temperature`, `top_p`, `reasoning_effort`, " +
         "`reasoning_budget_tokens`, `cache_ttl`, `reasoning_replay`, `max_tool_rounds`, `openrouter_routing`, `gemini_thinking_mode`, " +
-        "`zai_clear_reasoning`, `supports_images`, `system_prompt`, `sdk`, `api_key_env`, `base_url`",
+        "`zai_clear_reasoning`, `supports_images`, `sdk`, `api_key_env`, `base_url`",
     );
   });
 });

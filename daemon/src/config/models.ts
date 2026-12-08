@@ -53,7 +53,6 @@ export interface ModelConfigFields {
   geminiThinkingMode?: GeminiThinkingMode;
   zaiClearReasoning?: boolean;
   supportsImages?: boolean;
-  systemPrompt?: string;
 }
 
 const FIELD_KEYS = [
@@ -73,7 +72,6 @@ const FIELD_KEYS = [
   "geminiThinkingMode",
   "zaiClearReasoning",
   "supportsImages",
-  "systemPrompt",
 ] as const satisfies readonly (keyof ModelConfigFields)[];
 
 export function mergeFrom(target: ModelConfigFields, overlay: ModelConfigFields): void {
@@ -129,7 +127,6 @@ export interface ResolvedModel {
   support?: DiscoveredModelSupport;
   discoveredSupportsImages?: boolean;
   supportsImages?: boolean;
-  systemPrompt?: string;
 }
 
 export function resolvedReasoningReplay(
@@ -233,7 +230,6 @@ export function resolvedModelFromParts(
   assignIfPresent(resolved, "supportsImages", merged.supportsImages);
   assignIfPresent(resolved, "reasoningReplay", merged.reasoningReplay);
   assignIfPresent(resolved, "maxToolRounds", merged.maxToolRounds);
-  assignIfPresent(resolved, "systemPrompt", merged.systemPrompt);
   return resolved;
 }
 
@@ -607,7 +603,6 @@ export function readModelConfigFields(table: Record<string, unknown>): ParseResu
     ["baseUrl", "base_url"],
     ["reasoningEffort", "reasoning_effort"],
     ["cacheTtl", "cache_ttl"],
-    ["systemPrompt", "system_prompt"],
   ];
   for (const [field, key] of strings) {
     const read = readString(table, key);

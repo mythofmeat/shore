@@ -409,7 +409,8 @@ test("the prompt list and each kind of part are described as parts of the prompt
   expect(described("prompt")).toStartWith("The parts of the system prompt, in the order they are sent.");
   expect(described('prompt."<index>".file')).toStartWith("File in the config directory, relative to it; the character can't read it.");
   expect(described('prompt."<index>".workspace')).toStartWith("File in the character's workspace, relative to its root;");
-  expect(described('prompt."<index>".shore')).toStartWith("A part Shore writes: system_prompt is the file");
+  expect(described('prompt."<index>".shore')).toStartWith("A part Shore writes: thread says which side thread this is");
+  expect(described('prompt."<index>".model')).toStartWith("Regular expression for the models this part is sent to, searched for in their provider:model_id");
 });
 
 test("the schema lists each key once, in key order, with a table above each group of keys, and says which keys can be set, which may be left out and what unit a number is in", () => {
