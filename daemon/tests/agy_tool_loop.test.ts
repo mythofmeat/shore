@@ -1244,3 +1244,43 @@ test("a call that ends while agy says nothing more is recorded as soon as Shore 
   ]);
   expect([turns, cancels(w.fake)]).toEqual([2, 1]);
 }, 3000);
+
+test("calls that are over at the same moment are all recorded then, each followed by the loop's check between rounds, without waiting for agy's next word", async () => {
+  const lost = "the command's process is gone";
+  const w = world({
+    turns: [{ steps: [{ background: command("sleep 13; echo slept", "", { fails: lost }), during: [{ tool: reading("/w/note.txt", "water the fern") }] }, HOLD] }],
+  });
+  let turns = 0;
+  const { log, phase } = natively({
+    begin: (called) => ({
+      finish: async (outcome) => {
+        if (called.id === "call_1") await Bun.sleep(20);
+        log.push(["finish", called.id, outcome]);
+        return undefined;
+      },
+    }),
+  }, {
+    beforeTurn: () => {
+      turns += 1;
+      if (turns === 3) throw new ToolLoopStop();
+    },
+  });
+  const all = await events(w.provider, request([user("go")], { tools: OWN }), phase);
+  expect(all.at(-1)).toMatchObject({ type: "done", content: "", finish_reason: "end_turn" });
+  expect(log.filter((entry) => ["finish", "record"].includes(String((entry as unknown[])[0])))).toEqual([
+    ["record", "assistant", [toolUse("call_1", "bash", { command: "sleep 13; echo slept" })]],
+    ["finish", "call_2", { output: "water the fern", isError: false }],
+    ["finish", "call_1", { output: lost, isError: true }],
+    ["record", "user", [{ type: "tool_result", tool_use_id: "call_1", content: lost, is_error: true }]],
+    ["record", "assistant", [toolUse("call_2", "read", { file_path: "/w/note.txt" })]],
+    ["record", "user", [{ type: "tool_result", tool_use_id: "call_2", content: "water the fern" }]],
+  ]);
+  expect([turns, cancels(w.fake)]).toEqual([3, 1]);
+}, 3000);
+
+test("a turn agy ends without having said or reported anything ends the way agy ended it: with agy's reason, or as aborted when agy calls it cancelled", async () => {
+  const short = world({ turns: [{ noSize: true, stopReason: "max_tokens" }] });
+  expect((await events(short.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "done", content: "", finish_reason: "max_tokens" });
+  const told = world({ turns: [{ noSize: true, stopReason: "cancelled" }] });
+  expect((await events(told.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "error", aborted: true });
+});

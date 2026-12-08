@@ -35,6 +35,7 @@ export interface FakeAcpTurn {
   stopReason?: string;
   usage?: AcpUsage;
   noUsage?: boolean;
+  noSize?: boolean;
   error?: { code: number; message: string; data?: unknown };
   after?: FakeAcpStep[];
   ignoreCancel?: boolean;
@@ -342,7 +343,7 @@ export class FakeAcpAgent {
     });
     const running: Running = { cancelled: false, refused: false, release };
     this.#running.set(sessionId, running);
-    this.#update(sessionId, { sessionUpdate: "usage_update", used: 0, size: 1_048_576 });
+    if (turn.noSize !== true) this.#update(sessionId, { sessionUpdate: "usage_update", used: 0, size: 1_048_576 });
     for (const step of turn.steps ?? []) {
       await this.#step(sessionId, step, running, turn.ignoreCancel === true ? new Promise<void>(() => {}) : cancelled);
       if (this.#dead) return;

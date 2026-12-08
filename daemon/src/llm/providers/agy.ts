@@ -291,17 +291,18 @@ export class AgyProvider implements SidecarProvider {
         rounds += 1;
       };
       const closeFinished = async (): Promise<boolean> => {
-        for (let head = queue[0]; head !== undefined; head = queue[0]) {
+        let cut = false;
+        for (let head = queue[0]; head !== undefined && !cut; head = queue[0]) {
           if (!head.recorded) await open(head);
-          if (head.result === undefined || (!head.call.over && queue.length === 1)) return false;
+          if (head.result === undefined || (!head.call.over && queue.length === 1)) break;
           queue.shift();
           await close(head, head.result);
           const next = stopAtCap && rounds >= cap ? { stop: true, note: "" } : await between(phase, req);
           stopped = next.stop;
           if (next.note !== "") prompt = [{ type: "text", text: next.note }];
-          if (stopped || next.note !== "") return true;
+          cut = stopped || next.note !== "";
         }
-        return false;
+        return cut;
       };
       while (prompt !== undefined) {
         const { client, session } = required(turn.opened);
