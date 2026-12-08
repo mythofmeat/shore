@@ -115,31 +115,30 @@ test("a config with no prompt list stops the request rather than sending no syst
   expect(await outcomeOf(system())).toThrow("the config has no [[prompt]] list");
 });
 
-test("the system_prompt part is the model's own system_prompt file as a template, over chat's, and an unreadable one names itself", async () => {
-  const opening = (setting: string | undefined, chat: string | undefined) => world([{ shore: "system_prompt" }], (app, model) => {
-    app.chat.system_prompt = chat;
-    if (setting !== undefined) model["systemPrompt"] = setting;
-  });
-  const own = await opening("prompts/model.md", "prompts/chat.md");
-  await mkdir(join(own.configDir, "prompts"), { recursive: true });
-  await writeFile(join(own.configDir, "prompts", "model.md"), "Model opening for {{char}}.");
-  await writeFile(join(own.configDir, "prompts", "chat.md"), "Chat opening.");
-  expect(await own.system()).toEqual(["Model opening for ada."]);
-
-  const shared = await opening(undefined, "prompts/chat.md");
-  await mkdir(join(shared.configDir, "prompts"), { recursive: true });
-  await writeFile(join(shared.configDir, "prompts", "chat.md"), "Chat opening for {{user}}.");
-  expect(await shared.system()).toEqual(["Chat opening for eve."]);
-
-  const gone = await opening("prompts/gone.md", undefined);
-  expect(await outcomeOf(gone.system())).toThrow(`system_prompt "prompts/gone.md" for chat.fixture could not be read at ${join(gone.configDir, "prompts", "gone.md")}: ENOENT`);
-});
-
-test("the system_prompt part is left out when no system_prompt is set", async () => {
-  const { configDir, system } = await world([{ shore: "system_prompt" }, { file: "after.md" }]);
-  await mkdir(configDir, { recursive: true });
-  await writeFile(join(configDir, "after.md"), "After.");
-  expect(await system()).toEqual(["After."]);
+test("a part with a model pattern is sent only to models whose provider:model_id it matches somewhere, and its file is not read for the others", async () => {
+  const parts: PromptPart[] = [
+    { file: "prompts/opus.md", model: "claude-opus-5" },
+    { file: "prompts/gemini.md", model: "gemini-4" },
+    { file: "prompts/agy.md", model: "^agy:" },
+    { file: "prompts/gone.md", model: "^nobody:" },
+    { workspace: "SOUL.md", model: "carbon$" },
+    { file: "prompts/all.md" },
+  ];
+  const as = async (qualifiedName: string): Promise<string[]> => {
+    const { configDir, workspace, system } = await world(parts, (_, model) => {
+      model["qualifiedName"] = qualifiedName;
+    });
+    await mkdir(join(configDir, "prompts"), { recursive: true });
+    await mkdir(workspace, { recursive: true });
+    for (const name of ["opus", "gemini", "agy", "all"]) await writeFile(join(configDir, "prompts", `${name}.md`), `${name} for {{char}}`);
+    await writeFile(join(workspace, "SOUL.md"), "soul");
+    return await system();
+  };
+  expect(await as("claude_agent:claude-opus-5-5[1m]")).toEqual(["opus for ada", "all for ada"]);
+  expect(await as("anthropic:claude-opus-5-2")).toEqual(["opus for ada", "all for ada"]);
+  expect(await as("agy:gemini-4-neon")).toEqual(["gemini for ada", "agy for ada", "all for ada"]);
+  expect(await as("gemini:gemini-4-carbon")).toEqual(["gemini for ada", "soul", "all for ada"]);
+  expect(await as("anthropic:claude-fable-5-2")).toEqual(["all for ada"]);
 });
 
 test("the times on the user's messages are given in the zone asked for", async () => {

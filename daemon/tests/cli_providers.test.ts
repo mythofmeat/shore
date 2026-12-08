@@ -102,7 +102,7 @@ describe("each provider command line sends the daemon exactly this command", () 
     [["provider", "set", "local", "--sdk", "openai", "--base-url", "http://x/v1", "--no-discover", "--no-auth", "--disable"], "update_provider", { provider: "local", sdk: "openai", base_url: "http://x/v1", discover: false, no_auth: true, enabled: false }],
     [["provider", "set", "openrouter", "--default", "Discover-It=x"], "update_provider", { provider: "openrouter", setting: "Discover_It", value: "x" }],
     [["provider", "set", "openrouter", "--default", "max-output-tokens=8192"], "update_provider", { provider: "openrouter", setting: "max_output_tokens", value: "8192" }],
-    [["provider", "set", "openrouter", "--default", "system-prompt=be brief = short"], "update_provider", { provider: "openrouter", setting: "system_prompt", value: "be brief = short" }],
+    [["provider", "set", "openrouter", "--default", "reasoning-effort=high = max"], "update_provider", { provider: "openrouter", setting: "reasoning_effort", value: "high = max" }],
     [["provider", "set", "openrouter", "--reset", "base-url"], "update_provider", { provider: "openrouter", setting: "base_url", value: null }],
     [["provider", "remove", "openrouter", "--yes"], "remove_provider", { provider: "openrouter" }],
     [["provider", "remove", "openrouter", "-y"], "remove_provider", { provider: "openrouter" }],

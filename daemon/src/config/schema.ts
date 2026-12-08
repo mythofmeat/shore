@@ -213,7 +213,8 @@ const PROMPT_DESCRIPTIONS: Record<string, string> = {
   prompt: "The parts of the system prompt, in the order they are sent. Each part takes one of file, workspace or shore. A character's own list replaces this one. Without a list a reply fails.",
   file: "File in the config directory, relative to it; the character can't read it. A template ({{char}}, {{user}}), read fresh on every request; a missing file is an error.",
   workspace: "File in the character's workspace, relative to its root; the character can read and edit it. Sent as written. It is held as it was when the conversation started, and an edit reaches the prompt after a long pause or a compaction. A missing or empty file is left out.",
-  shore: "A part Shore writes: system_prompt is the file the model's system_prompt setting names, thread says which side thread this is, and thread_pins is that thread's prompt files. thread is only in side threads; thread_pins is in any thread with prompt files, home included.",
+  shore: "A part Shore writes: thread says which side thread this is, and thread_pins is that thread's prompt files. thread is only in side threads; thread_pins is in any thread with prompt files, home included.",
+  model: "Regular expression for the models this part is sent to, searched for in their provider:model_id: claude-opus-5 matches every Claude Opus 5, gemini-4 every Gemini 4 on any provider, ^agy: every model on agy. Unset sends the part to every model.",
 };
 
 const SETTING_DESCRIPTIONS: Record<string, string> = {
@@ -326,7 +327,6 @@ function describeOption(path: readonly string[]): string {
     spend_period: "Window for spend_limit_usd: hour, day, week or month (the default).",
     reasoning_budget_tokens: "Maximum reasoning token budget, where supported by the model SDK.",
     max_tool_rounds: "Maximum model/tool iterations; positive integer.",
-    system_prompt: "Markdown file, relative to the config directory, sent where the prompt list has shore = \"system_prompt\". A chat model's own setting wins over its provider's, which wins over chat.system_prompt; with none set, that part is left out. A template, read fresh on every request.",
     max_inline_image_bytes: "Total prepared (resized) image bytes sent to the model per tool result; defaults to 5 MiB. Zero disables inline images. agy shows the model only images of about 10 KB or less from a tool result and saves larger ones to a file, so there an image over 9,000 bytes also goes as a preview of 9,000 bytes or less, which counts here too, and the model opens the image itself with agy's read_file.",
     pass_env: "Environment variables of the daemon's that a character with its own tools.user gets. It gets no others besides its locale and time zone.",
     no_new_privs: "Whether a character with its own tools.user runs its commands under no_new_privs, which stops sudo and other setuid programs from raising privileges. True by default; false only takes effect when the daemon itself runs without NoNewPrivileges.",

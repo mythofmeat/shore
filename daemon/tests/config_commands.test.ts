@@ -94,7 +94,7 @@ describe("[chat] in config output", () => {
     "[providers.anthropic]", 'api_key_env = "K"', "temperature = 0.7", "",
   ].join("\n");
   const settings = {
-    model: "anthropic:claude-x", display_name: "eve", system_prompt: null, user_timestamps: "always", reasoning_replay: "none", max_retries: 2, retry_backoff: "3s",
+    model: "anthropic:claude-x", display_name: "eve", user_timestamps: "always", reasoning_replay: "none", max_retries: 2, retry_backoff: "3s",
   };
   const profiles = {
     "anthropic:claude-x": { temperature: 0.5, reasoning_replay: "all", max_tool_rounds: 9 },
@@ -117,7 +117,7 @@ describe("[chat] in config output", () => {
 
     const plain = await build(undefined, '[chat]\ndisplay_name = "eve"\n');
     const shown = (config(plain.ctx, {}) as { config: Record<string, unknown> }).config;
-    expect(shown.chat).toEqual({ model: null, display_name: "eve", system_prompt: null, user_timestamps: "auto", reasoning_replay: "all", max_retries: null, retry_backoff: null });
+    expect(shown.chat).toEqual({ model: null, display_name: "eve", user_timestamps: "auto", reasoning_replay: "all", max_retries: null, retry_backoff: null });
     expect(shown.providers).toEqual({});
   });
 
@@ -337,14 +337,14 @@ describe("a model's settings in the model commands", () => {
     const rows = (prefix: string): string[] => schemaOf(w.ctx).filter((row) => row.key.startsWith(prefix) && !row.key.includes("keys")).map((row) => `${row.key.slice(prefix.length)}: ${row.type}${row.optional ? "?" : ""}`);
     const settings = [
       "cache_ttl: duration?", "gemini_thinking_mode: auto | budget | level?", "max_context_tokens: integer?", "max_output_tokens: integer?", "max_tool_rounds: integer?", "openrouter_routing: table?",
-      "reasoning_budget_tokens: integer?", "reasoning_effort: string?", "reasoning_replay: all | none?", "sdk: string?", "supports_images: boolean?", "system_prompt: string?", "temperature: number?",
+      "reasoning_budget_tokens: integer?", "reasoning_effort: string?", "reasoning_replay: all | none?", "sdk: string?", "supports_images: boolean?", "temperature: number?",
       "top_p: number?", "zai_clear_reasoning: boolean?",
     ];
     expect(rows('chat."openrouter:x/y".')).toEqual(settings);
     expect(rows("providers.anthropic.")).toEqual([
       "api_key_env: string?", "base_url: string?", "cache_ttl: duration?", "discover: boolean", "enabled: boolean", "gemini_thinking_mode: auto | budget | level?", "ignore_models: list of string",
       "max_context_tokens: integer?", "max_output_tokens: integer?", "max_tool_rounds: integer?", "no_auth: boolean", "openrouter_routing: table?", "pin: string?", "reasoning_budget_tokens: integer?",
-      "reasoning_effort: string?", "reasoning_replay: all | none?", "sdk: string?", "subscription: boolean", "supports_images: boolean?", "system_prompt: string?", "temperature: number?",
+      "reasoning_effort: string?", "reasoning_replay: all | none?", "sdk: string?", "subscription: boolean", "supports_images: boolean?", "temperature: number?",
       "top_p: number?", "zai_clear_reasoning: boolean?",
     ]);
   });

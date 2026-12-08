@@ -8,6 +8,7 @@ import {
   newUsageBudget,
   parseAppConfig,
   parseDayWindow,
+  promptPartsFor,
   timeoutFor,
   toolPatternMatches,
   validateCompaction,
@@ -182,12 +183,21 @@ describe("settings read by the rest of the daemon", () => {
 });
 
 describe("the prompt list", () => {
-  test("keeps its parts in order, each as the one thing it names, with workspace paths made plain", () => {
-    expect((parsed('[[prompt]]\nshore = "system_prompt"\n[[prompt]]\nworkspace = "./workspace/notes//MAP.md"\n[[prompt]]\nfile = "prompts/x.md"\n') as { prompt: unknown }).prompt)
-      .toEqual([{ shore: "system_prompt" }, { workspace: "notes/MAP.md" }, { file: "prompts/x.md" }]);
+  test("keeps its parts in order, each as the one thing it names, with workspace paths made plain and any model pattern kept", () => {
+    expect((parsed('[[prompt]]\nshore = "thread"\n[[prompt]]\nworkspace = "./workspace/notes//MAP.md"\nmodel = "gemini-4"\n[[prompt]]\nfile = "prompts/x.md"\nmodel = "^claude_agent:claude-(opus|fable)-5"\n') as { prompt: unknown }).prompt)
+      .toStrictEqual([{ shore: "thread" }, { workspace: "notes/MAP.md", model: "gemini-4" }, { file: "prompts/x.md", model: "^claude_agent:claude-(opus|fable)-5" }]);
   });
 
-  test("refuses a part with none or two of file, workspace and shore, a workspace path that leaves the workspace or is empty, and a wrong type", () => {
+  test("sends a part with a model pattern only to the models it matches somewhere in their provider:model_id", () => {
+    const opus = { file: "opus.md", model: "claude-opus-5" };
+    const agy = { file: "agy.md", model: "^agy:" };
+    const all = { file: "all.md" };
+    expect(promptPartsFor([opus, agy, all], "claude_agent:claude-opus-5-5[1m]")).toStrictEqual([opus, all]);
+    expect(promptPartsFor([opus, agy, all], "agy:gemini-4-neon")).toStrictEqual([agy, all]);
+    expect(promptPartsFor([opus, agy, all], "gemini:agy:x")).toStrictEqual([all]);
+  });
+
+  test("refuses a part with none or two of file, workspace and shore, a workspace path that leaves the workspace or is empty, a model pattern that is no regular expression, and a wrong type", () => {
     const refusal = (toml: string): unknown => {
       const result = parseAppConfig(parseToml(toml));
       return "err" in result ? { err: result.err, at: (result as { at?: unknown }).at } : "parsed";
@@ -200,8 +210,11 @@ describe("the prompt list", () => {
     }
     expect(refusal("[[prompt]]\nworkspace = 3\n")).toEqual({ err: "invalid type: integer `3`, expected string", at: ["prompt", 0, "workspace"] });
     expect(refusal("[[prompt]]\nfile = 3\n")).toEqual({ err: "invalid type: integer `3`, expected string", at: ["prompt", 0, "file"] });
-    expect(refusal('[[prompt]]\nshore = "memory"\n')).toEqual({ err: "unknown variant `memory`, expected one of `system_prompt`, `thread`, `thread_pins`", at: ["prompt", 0, "shore"] });
-    expect(refusal('[[prompt]]\nfile = "a.md"\nwhen = "home"\n')).toEqual({ err: "unknown field `when`, expected one of `file`, `workspace`, `shore`", at: ["prompt", 0] });
+    expect(refusal('[[prompt]]\nshore = "memory"\n')).toEqual({ err: "unknown variant `memory`, expected `thread` or `thread_pins`", at: ["prompt", 0, "shore"] });
+    expect(refusal('[[prompt]]\nfile = "a.md"\nwhen = "home"\n')).toEqual({ err: "unknown field `when`, expected one of `file`, `workspace`, `shore`, `model`", at: ["prompt", 0] });
+    expect(refusal('[[prompt]]\nfile = "a.md"\nmodel = "gemini-(4"\n')).toEqual({ err: "`gemini-(4` is not a regular expression: missing )", at: ["prompt", 0, "model"] });
+    expect(refusal('[[prompt]]\nfile = "a.md"\nmodel = 4\n')).toEqual({ err: "invalid type: integer `4`, expected string", at: ["prompt", 0, "model"] });
+    expect(refusal('[[prompt]]\nmodel = "gemini-4"\n')).toEqual(exactlyOne);
   });
 
 });

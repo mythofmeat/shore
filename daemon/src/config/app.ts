@@ -713,7 +713,6 @@ const THINKING_REPLAY_MODES: readonly ThinkingReplay[] = ["all", "none"];
 export interface ChatConfig {
   model: string | undefined;
   display_name: string | undefined;
-  system_prompt: string | undefined;
   user_timestamps: UserTimestampMode;
   reasoning_replay: ThinkingReplay;
   max_retries: number | undefined;
@@ -723,7 +722,6 @@ export interface ChatConfig {
 const defaultChatConfig = (): ChatConfig => ({
   model: undefined,
   display_name: undefined,
-  system_prompt: undefined,
   user_timestamps: "auto",
   reasoning_replay: "all",
   max_retries: undefined,
@@ -737,7 +735,6 @@ const CHAT: StructSpec<ChatConfig> = {
   fields: {
     model: optional(readChatModelName),
     display_name: optional(readString),
-    system_prompt: optional(readString),
     user_timestamps: readEnum(USER_TIMESTAMP_MODES),
     reasoning_replay: readEnum(THINKING_REPLAY_MODES),
     max_retries: optional(readU32),
@@ -1018,7 +1015,7 @@ export function mcpBearerToken(
   return typeof token === "string" && token !== "" ? token : undefined;
 }
 
-export const SHORE_PROMPT_PARTS = ["system_prompt", "thread", "thread_pins"] as const;
+export const SHORE_PROMPT_PARTS = ["thread", "thread_pins"] as const;
 
 export type ShorePromptPart = (typeof SHORE_PROMPT_PARTS)[number];
 
@@ -1026,9 +1023,27 @@ interface PromptPartFields {
   file: string | undefined;
   workspace: string | undefined;
   shore: ShorePromptPart | undefined;
+  model: string | undefined;
 }
 
-export type PromptPart = { file: string } | { workspace: string } | { shore: ShorePromptPart };
+export type PromptPart = ({ file: string } | { workspace: string } | { shore: ShorePromptPart }) & { model?: string };
+
+export function promptPartsFor(parts: readonly PromptPart[], qualifiedName: string): PromptPart[] {
+  return parts.filter((part) => part.model === undefined || new RegExp(part.model).test(qualifiedName));
+}
+
+const readModelPattern: Reader<string> = typed(
+  (v) => {
+    if (typeof v !== "string") return { err: invalidType(v, "string") };
+    try {
+      new RegExp(v);
+    } catch (e) {
+      return { err: `\`${v}\` is not a regular expression: ${(e as Error).message.replace(/^Invalid regular expression: (\/.*\/[a-z]*: )?/, "")}` };
+    }
+    return { ok: v };
+  },
+  { kind: "string" },
+);
 
 const readPromptWorkspacePath: Reader<string> = typed(
   (v) => {
@@ -1041,11 +1056,12 @@ const readPromptWorkspacePath: Reader<string> = typed(
 
 const PROMPT_PART: StructSpec<PromptPartFields> = {
   name: "PromptPart",
-  make: () => ({ file: undefined, workspace: undefined, shore: undefined }),
+  make: () => ({ file: undefined, workspace: undefined, shore: undefined, model: undefined }),
   fields: {
     file: optional(readString),
     workspace: optional(readPromptWorkspacePath),
     shore: optional(readEnum(SHORE_PROMPT_PARTS)),
+    model: optional(readModelPattern),
   },
 };
 
@@ -1053,10 +1069,11 @@ const readPromptPart: Reader<PromptPart> = typed(
   (v) => {
     const parsed = readStruct(PROMPT_PART, v);
     if ("err" in parsed) return parsed;
-    const { file, workspace, shore } = parsed.ok;
+    const { file, workspace, shore, model } = parsed.ok;
     const given = [file, workspace, shore].filter((value) => value !== undefined).length;
     if (given !== 1) return { err: "a prompt part takes exactly one of `file`, `workspace` or `shore`" };
-    return { ok: file !== undefined ? { file } : workspace !== undefined ? { workspace } : { shore: required(shore) } };
+    const part: PromptPart = file !== undefined ? { file } : workspace !== undefined ? { workspace } : { shore: required(shore) };
+    return { ok: model === undefined ? part : { ...part, model } };
   },
   { kind: "table", table: () => shapeOf(PROMPT_PART) },
 );

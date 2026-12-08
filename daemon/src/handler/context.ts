@@ -5,7 +5,7 @@ import { shoreLog } from "../log.ts";
 
 import type { LoadedConfig } from "../config/loader.ts";
 import { resolveDisplayName } from "../config/app.ts";
-import { anyToolEnabled } from "../config/app.ts";
+import { anyToolEnabled, promptPartsFor } from "../config/app.ts";
 import {
   resolvedReasoningReplay,
   toRequestModel,
@@ -79,15 +79,6 @@ async function configFile(config: LoadedConfig, file: string, setting: string): 
   }
 }
 
-export async function loadSystemPrompt(
-  config: LoadedConfig,
-  resolved: ResolvedModel,
-): Promise<string | undefined> {
-  const configured = resolved.systemPrompt ?? config.app.chat.system_prompt;
-  if (configured === undefined) return undefined;
-  return await configFile(config, configured, `system_prompt "${configured}" for ${resolved.qualifiedName}`);
-}
-
 async function promptSections(
   config: LoadedConfig,
   resolved: ResolvedModel,
@@ -96,10 +87,9 @@ async function promptSections(
   if (config.app.prompt.length === 0) {
     throw new Error("the config has no [[prompt]] list, so there is no system prompt: add [[prompt]] parts to config.toml");
   }
-  return await Promise.all(config.app.prompt.map(async (part): Promise<PromptSection> => {
+  return await Promise.all(promptPartsFor(config.app.prompt, resolved.qualifiedName).map(async (part): Promise<PromptSection> => {
     if ("file" in part) return { label: part.file, text: await configFile(config, part.file, `prompt file "${part.file}"`), template: true };
     if ("workspace" in part) return { label: part.workspace, text: await workspaceFile(part.workspace), template: false };
-    if (part.shore === "system_prompt") return { label: "system_prompt", text: await loadSystemPrompt(config, resolved), template: true };
     return { shore: part.shore };
   }));
 }

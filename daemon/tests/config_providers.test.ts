@@ -49,7 +49,7 @@ describe("the provider registry", () => {
       "ProviderRegistryError: providers.x: unknown field `bogus`, expected one of `enabled`, `subscription`, `no_auth`, `pin`, `sdk`, " +
         "`base_url`, `api_key_env`, `keys`, `discover`, `ignore_models`, `max_context_tokens`, `max_output_tokens`, `temperature`, " +
         "`top_p`, `reasoning_effort`, `reasoning_budget_tokens`, `cache_ttl`, `reasoning_replay`, `max_tool_rounds`, `openrouter_routing`, " +
-        "`gemini_thinking_mode`, `zai_clear_reasoning`, `supports_images`, `system_prompt`",
+        "`gemini_thinking_mode`, `zai_clear_reasoning`, `supports_images`",
     );
     expect(refusalOf({ x: { keys: [{ name: "work", bogus: 1 }] } })).toBe(
       "ProviderRegistryError: providers.x.keys[0]: unknown field `bogus`, expected one of `name`, `api_key_env`, `enabled`, " +
