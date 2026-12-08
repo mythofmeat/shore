@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 
 import { BASH_ARGS, bashEnvironment, withPromptChanges, type BashResult } from "./bash.ts";
 import { CharacterWorkspace } from "./character_workspace.ts";
@@ -26,6 +27,7 @@ import type { ServerMessage } from "../protocol/server.ts";
 import {
   dispatchWithinDeadline,
   imageBytesCeiling,
+  mediaFilesCeiling,
   openShell,
   inlineImageBytesFor,
   resultCharsFor,
@@ -42,6 +44,7 @@ import {
   previewNote,
   reductionNote,
   toolMediaOf,
+  type ToolMediaFile,
   type ToolMediaItem,
   type ToolResultPayload,
 } from "./media.ts";
@@ -109,6 +112,7 @@ export async function runToolUse(
 
   const maxResultChars = resultCharsFor(exec.limits, toolUse.name);
   const measure = resultMeasure();
+  const mediaFiles = mediaFilesCeiling();
   let rawOutput: string;
   let isError: boolean;
   let payload: ToolResultPayload | undefined;
@@ -116,7 +120,7 @@ export async function runToolUse(
     const dispatch = async () => await dispatchWithinDeadline(
       toolUse.name,
       toolUse.input,
-      { ...exec.ctx, maxResultChars, resultMeasure: measure, maxInlineImageBytes: inlineImageBytesFor(exec.limits, toolUse.name) },
+      { ...exec.ctx, maxResultChars, resultMeasure: measure, maxInlineImageBytes: inlineImageBytesFor(exec.limits, toolUse.name), ...(mediaFiles === undefined ? {} : { mediaFileBytes: mediaFiles.maxBytes }) },
       timeoutFor(exec.limits, toolUse.name),
     );
     const record = exec.ctx.recordWorkspaceWrite;
@@ -133,8 +137,9 @@ export async function runToolUse(
 
   const windowed = windowToolResult(exec.ctx.texts, rawOutput, maxResultChars, measure);
   const attached = await attachToolMedia(payload, exec, toolUse);
-  isError ||= attached.failed;
-  const content = toolResultContent(windowed, [...(payload?.notes ?? []), ...attached.notes], attached.placed);
+  const saved = mediaFiles === undefined ? { notes: [], failed: false } : await saveMediaFiles(payload?.files ?? [], exec.ctx.texts, mediaFiles.folder);
+  isError ||= attached.failed || saved.failed;
+  const content = toolResultContent(windowed, [...(payload?.notes ?? []), ...attached.notes, ...saved.notes], attached.placed);
   const output = toolResultText(content);
 
   emitToolResult(exec, toolUse, output, isError, attached.images);
@@ -283,6 +288,24 @@ async function attachToolMedia(
   const skippedText = skipped.length > 0 ? skippedNote(exec.ctx.texts, skipped, maxBytes) : undefined;
   if (skippedText !== undefined) attached.notes.push(skippedText);
   return attached;
+}
+
+async function saveMediaFiles(files: readonly ToolMediaFile[], texts: Texts, folder: string): Promise<{ notes: string[]; failed: boolean }> {
+  const notes: (string | undefined)[] = [];
+  let failed = false;
+  for (const file of files) {
+    const bytes = Buffer.from(file.data, "base64");
+    const path = join(folder, sha256Hex(bytes).slice(0, 16), file.name);
+    try {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, bytes);
+      notes.push(texts.render("tool_media_file", { label: file.label, file: path, sound: file.mime_type.startsWith("audio/") ? "yes" : undefined }));
+    } catch (error) {
+      failed = true;
+      notes.push(texts.render("tool_media_failed", { label: file.label, error: error instanceof Error ? error.message : String(error) }));
+    }
+  }
+  return { notes: notes.filter((note) => note !== undefined), failed };
 }
 
 async function reduceToolImage(item: ToolMediaItem, exec: ToolExecution, toolUse: ToolUseEvent): Promise<ReducedImage> {

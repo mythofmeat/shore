@@ -1,3 +1,5 @@
+import { join } from "node:path";
+
 import { resolveShoreDirs } from "../../config/dirs.ts";
 import { shoreLog } from "../../log.ts";
 import { AbortError } from "../abort.ts";
@@ -14,7 +16,7 @@ import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
 import { agyBrain } from "./agy_profile.ts";
-import { AGY_IMAGE_CEILING_BYTES, AGY_LIST_TOOL, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyMcpCall, agyPromptWith } from "./agy_mcp.ts";
+import { AGY_IMAGE_CEILING_BYTES, AGY_LIST_TOOL, AGY_MEDIA_FILE_BYTES, AGY_MEDIA_FOLDER, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyMcpCall, agyPromptWith } from "./agy_mcp.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, continuesThread, readAgyBook, writeAgyBook, type AgyBook } from "./agy_sessions.ts";
 import { AgyCall, agyReadsItsOwn } from "./agy_tools.ts";
@@ -338,7 +340,9 @@ export class AgyProvider implements SidecarProvider {
             await phase.onTurn?.(round);
             await phase.recordTurn("assistant", blocks);
             req.messages.push({ role: "assistant", content: blocks });
-            const result = await withResultCeiling(AGY_RESULT_CEILING_BYTES, () => phase.runTool(use), "bytes", AGY_IMAGE_CEILING_BYTES);
+            const brain = agyBrain(this.#connection.paths, session.sessionId);
+            const media = brain === undefined ? {} : { media: { folder: join(brain, AGY_MEDIA_FOLDER), maxBytes: AGY_MEDIA_FILE_BYTES } };
+            const result = await withResultCeiling(AGY_RESULT_CEILING_BYTES, () => phase.runTool(use), "bytes", { imageBytes: AGY_IMAGE_CEILING_BYTES, ...media });
             desk.leave(session.sessionId, id, agyAnswerOf(result));
             call.allow();
             while (!call.over && waiting === 0) await stirred();

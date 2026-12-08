@@ -1,0 +1,1 @@
+{{path}}: {{type}}, {{bytes}} bytes; sound files are not supported, because this model can't hear them through Shore

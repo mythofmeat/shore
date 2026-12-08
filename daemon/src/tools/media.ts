@@ -20,15 +20,23 @@ export interface ToolMediaItem {
   at?: number;
 }
 
+export interface ToolMediaFile {
+  mime_type: string;
+  data: string;
+  name: string;
+  label: string;
+}
+
 export interface ToolResultPayload {
   value: unknown;
   media: ToolMediaItem[];
   extra: string[];
   notes?: string[];
+  files?: ToolMediaFile[];
 }
 
 export function carryToolMedia(payload: ToolResultPayload): unknown {
-  if (payload.media.length === 0 && payload.extra.length === 0 && (payload.notes ?? []).length === 0) return payload.value;
+  if (payload.media.length === 0 && payload.extra.length === 0 && (payload.notes ?? []).length === 0 && (payload.files ?? []).length === 0) return payload.value;
   return { [CARRIER]: payload };
 }
 

@@ -69,6 +69,13 @@ test("the prompt tells the model how to call each tool Shore gives it, in Shore'
   expect(agyPromptWith("You are Ada.", [])).toBe("You are Ada.");
 });
 
+test("when Shore's read is among the tools, the prompt says read_file opens only what a result names, and that read hands over sound and whole videos for read_file", () => {
+  const read: ToolDefinition = { name: "read", description: "Read a file.", input_schema: { type: "object", properties: {} } };
+  const media = "Your own `read_file` opens only the files a tool result tells you to open with it: read any other file with Shore's `read`. Shore's `read` also takes sound files and whole videos: it saves a copy, and its result names the copy for you to open with `read_file`, which lets you hear the sound, or watch the video with its sound.";
+  expect(agyToolGuide([PRUNE, read])).toBe(`# Tools\n\n${HOW}\n\n${media}\n\n## mcp__garden__prune\n\nCut a plant back.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}\n\n## read\n\nRead a file.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}`);
+  expect(agyToolGuide([{ ...read, name: "reader" }])).not.toContain("read_file");
+});
+
 test("a call agy makes through its MCP tool to Shore's server is read as a call of the tool it names, and any other call is left as agy's own", () => {
   expect(agyMcpCall(called("call_mcp_tool", { ServerName: "shore", ToolName: "mcp__garden__water_plant", Arguments: { plant: "fern" } }))).toEqual({
     name: "mcp__garden__water_plant", input: { plant: "fern" },
