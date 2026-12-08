@@ -19,7 +19,7 @@ const plans = (windows: unknown[], accounts: unknown[] = []) => ({ updated_at: D
 const attempts = (pending: number, unresolved: number) => ({ pending, unresolved, estimated_cost_at_risk: 0.25 });
 const summary = (extra: Record<string, unknown> = {}) => ({
   mode: "summary", period: "day", timezone: "UTC", summary: [], cache_health: [], anomaly_count_7d: 0, anomaly_counts_7d: [], cache_coverage: [], cost_sources: [], rate_limits: [],
-  nanogpt_subscription: null, claude_plan_limits: null, call_attempts: attempts(0, 0), budgets: [], ...extra,
+  nanogpt_subscription: null, claude_plan_limits: null, agy_plan_limits: null, call_attempts: attempts(0, 0), budgets: [], ...extra,
 });
 const totals = { call_count: 1234, total_input: 1, total_output: 2, total_cache_read: 3, total_cache_write: 4, total_cost: 0.5 };
 
@@ -94,9 +94,28 @@ describe("the usage page", () => {
     expect(view.section("Limits")?.querySelector(".settings-empty")).toBeNull();
   });
 
+  test("agy's limits follow Claude's, each window named by the models it covers, and one past its limit says what it stops", async () => {
+    const format = await formats();
+    serve({ summary: () => summary({
+      claude_plan_limits: plans([limit("five_hour", { percent_used: 1, over_limit: true, action: "block", status: "over_limit" })]),
+      agy_plan_limits: { updated_at: DAY, groups: [
+        { name: "Gemini Models", windows: [limit("five_hour", { percent_used: 0.25 }), limit("seven_day", { percent_used: 1, over_limit: true, action: "block", status: "over_limit" })] },
+        { name: "Claude and GPT models", windows: [limit("seven_day", { percent_used: 0, resets_at: null })] },
+      ] },
+    }) });
+    const view = await page();
+    const resets = format.time(DAY);
+    expect(bars(view.section("Limits")).map((bar) => [...bar.head, ...bar.notes])).toEqual([
+      ["Claude 5-hour limit", "100% of the plan", `resets ${resets} · past its 90% limit, so it blocks Claude calls`],
+      ["agy Gemini Models 5-hour limit", "25% of the plan", `resets ${resets}`],
+      ["agy Gemini Models weekly limit", "100% of the plan", `resets ${resets} · past its 90% limit, so it blocks agy calls`],
+      ["agy Claude and GPT models weekly limit", "0% of the plan", "no reset reported"],
+    ]);
+  });
+
   test("with no limits set the page says how to set one, and a plan limit or a budget alone shows on its own", async () => {
-    const answers = [summary(), summary({ claude_plan_limits: plans([limit("seven_day")]) }), summary({ budgets: [budget("daily")] })];
-    for (const [heads, empty] of [[[], "No spending limits are set. Add a [[budgets]] section to the configuration to cap what is spent."], [["Claude weekly limit"], null], [["daily"], null]] as const) {
+    const answers = [summary(), summary({ claude_plan_limits: plans([limit("seven_day")]) }), summary({ agy_plan_limits: { updated_at: DAY, groups: [{ name: "Gemini Models", windows: [limit("seven_day")] }] } }), summary({ budgets: [budget("daily")] })];
+    for (const [heads, empty] of [[[], "No spending limits are set. Add a [[budgets]] section to the configuration to cap what is spent."], [["Claude weekly limit"], null], [["agy Gemini Models weekly limit"], null], [["daily"], null]] as const) {
       const next = answers.shift();
       serve({ summary: () => next });
       const view = await page();

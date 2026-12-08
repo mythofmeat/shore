@@ -39,7 +39,7 @@ import { Texts } from "../texts/texts.ts";
 import { listProviderModels, refreshProviderModels, refreshAllProviderModels, reportedNanoGptSubscription, type ProvidersContext } from "./providers.ts";
 import {
   addCredential, addProvider, cancelSignIn, finishSignIn, listProviderStatuses, orderCredentials, providerPresets, refreshedProviderDetail, removeCredential, removeProvider,
-  selectCredential, setCredentialLimit, startSignIn, testCredential, updateCredential, updateProvider, type ProviderAdminContext,
+  runsOnAgy, selectCredential, setCredentialLimit, startSignIn, testCredential, updateCredential, updateProvider, type ProviderAdminContext,
 } from "./provider_admin.ts";
 
 export interface CommandOperationContext {
@@ -200,7 +200,10 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     export_csv: { label: "Export CSV", hint: "Full filtered ledger; takes precedence over grouping and anomalies" }, export_tsv: { label: "Export TSV", hint: "Full filtered ledger; takes precedence over CSV" },
   } }, ({ session, deps }, args) => {
     const chatModel = args.budget === true ? effectiveChatModel(session.config, session.characterName, sessionThread(session)) : undefined;
-    return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent" }, args);
+    const agyPlanLimits = args.budget === true
+      ? chatModel?.sdk === "agy" ? { model: chatModel.modelId } : undefined
+      : runsOnAgy(session.config) ? {} : undefined;
+    return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent", agyPlanLimits }, args);
   }),
   mark_report: register("mark_report", { category: "Usage", scope: "optional_character", prerequisites: ["ledger"], effects: ["read"], confirmation: "none", label: "Likes, dislikes and regenerates", fields: {
     last: { label: "Period", hint: "today, week, month, all, or a count such as 4h, 7d, 2w, 1M; omit for all time" },

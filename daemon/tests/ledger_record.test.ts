@@ -3,6 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { configureClaudePlanLimits, type ClaudePlanCheck } from "../src/ledger/plan_limits.ts";
+import { configureAgyAccount } from "../src/llm/agy_account.ts";
+import type { AgyAccount } from "../src/llm/providers/agy_usage.ts";
 import {
   beginCallAttempt,
   cacheTtlSeconds,
@@ -115,6 +117,29 @@ test("a background Claude call waits for plan limits five minutes old to be read
   expect(await settlesAtOnce(waiting)).toBe(false);
   expect(checks).toHaveLength(2);
   required(checks[1])(read());
+  await waiting;
+});
+
+test("a background agy call waits for agy's limits five minutes old to be read again, while a foreground call never waits", async () => {
+  const reads: Array<(account: AgyAccount) => void> = [];
+  configureAgyAccount(() => new Promise((resolve) => { reads.push(resolve); }));
+  restores.push(() => configureAgyAccount());
+  const read: AgyAccount = { signedIn: true, detail: "", limits: [] };
+  const foreground = request(context(undefined), { sdk: "agy" });
+  const background = request(context(undefined, { call_type: "wake" }), { sdk: "agy" });
+
+  expect(await settlesAtOnce(prepareCallAccounting(foreground, fetch, T))).toBe(true);
+  expect(reads).toHaveLength(1);
+  required(reads[0])(read);
+  await turn();
+
+  await prepareCallAccounting(background, fetch, T + 5 * MINUTE - 1);
+  expect(reads).toHaveLength(1);
+
+  const waiting = prepareCallAccounting(background, fetch, T + 5 * MINUTE);
+  expect(await settlesAtOnce(waiting)).toBe(false);
+  expect(reads).toHaveLength(2);
+  required(reads[1])(read);
   await waiting;
 });
 

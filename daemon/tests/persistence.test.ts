@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ContentBlock, ImageRef, Message } from "../src/engine/types.ts";
 import { completedResponseMessages, emitNewMessageEvent, lastRequestWithResponse, persistAndNotify, type PersistContext, type PersistParams, type WireRequest } from "../src/handler/persistence.ts";
 import type { UsageBudgetWarningEvent } from "../src/ledger/budget.ts";
-import type { PlanLimitWarningEvent } from "../src/ledger/plan_limits.ts";
+import type { PlanCall, PlanLimitWarningEvent } from "../src/ledger/plan_limits.ts";
 import type { StreamResult } from "../src/llm/stream.ts";
 import { shoreLog } from "../src/log.ts";
 import type { NotificationService } from "../src/notifications.ts";
@@ -47,7 +47,7 @@ interface World {
   replied: [string, number][];
 }
 
-function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?: () => Promise<PlanLimitWarningEvent[]> } = {}): World {
+function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?: (character: string, call: PlanCall) => Promise<PlanLimitWarningEvent[]> } = {}): World {
   const frames: ServerMessage[] = [];
   const events: ServerMessage[] = [];
   const notified: unknown[][] = [];
@@ -229,20 +229,39 @@ describe("after a reply is kept", () => {
   });
 
   test("a Claude plan limit it crossed is told the same way, and only for a reply made on the plan", async () => {
-    const asked: string[] = [];
-    const plan = async (): Promise<PlanLimitWarningEvent[]> => {
-      asked.push("plan");
+    const asked: [string, PlanCall][] = [];
+    const plan = async (character: string, planned: PlanCall): Promise<PlanLimitWarningEvent[]> => {
+      asked.push([character, planned]);
       return [planWarning];
     };
     const off = world({ plan });
-    await persistAndNotify(off.ctx, new Thread(), params({ onClaudePlan: false }));
+    await persistAndNotify(off.ctx, new Thread(), params({ plan: undefined }));
     await persistAndNotify(off.ctx, new Thread(), params());
     expect([asked, off.frames, off.notified]).toEqual([[], [], []]);
 
     const on = world({ plan });
-    await persistAndNotify(on.ctx, new Thread(), params({ onClaudePlan: true }));
+    await persistAndNotify(on.ctx, new Thread(), params({ plan: { sdk: "claude_agent", model: "opus" } }));
+    expect(asked).toEqual([["ada", { sdk: "claude_agent", model: "opus" }]]);
     expect(on.frames).toEqual([{ type: "plan_limit_warning", rid: null, ...planWarning }]);
     expect(on.notified).toEqual([["usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
+  });
+
+  test("an agy plan limit it crossed is told once agy's slow reading of its limits lands, without holding the reply up", async () => {
+    let land = (_warnings: PlanLimitWarningEvent[]): void => {};
+    const asked: PlanCall[] = [];
+    const { ctx, frames, notified } = world({
+      plan: (_character, planned) => {
+        asked.push(planned);
+        return new Promise((resolve) => { land = resolve; });
+      },
+    });
+    await persistAndNotify(ctx, new Thread(), params({ plan: { sdk: "agy", model: "gemini-4-carbon" } }));
+    expect([asked, frames, notified]).toEqual([[{ sdk: "agy", model: "gemini-4-carbon" }], [], []]);
+    land([planWarning]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(frames).toEqual([{ type: "plan_limit_warning", rid: null, ...planWarning }]);
+    expect(notified).toEqual([["usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
   });
 
   test("a check for crossed limits that fails is logged and the reply still lands", async () => {
@@ -250,7 +269,7 @@ describe("after a reply is kept", () => {
     try {
       const { ctx, frames } = world({ usage: async () => { throw new Error("ledger locked"); }, plan: async () => { throw new Error("plan unknown"); } });
       const thread = new Thread();
-      await persistAndNotify(ctx, thread, params({ onClaudePlan: true }));
+      await persistAndNotify(ctx, thread, params({ plan: { sdk: "claude_agent", model: "opus" } }));
       expect(thread.kept.map((message) => message.msg_id)).toEqual(["m_reply_1"]);
       expect(frames).toEqual([]);
       expect(warned.mock.calls.map(([line]) => String(line))).toEqual([

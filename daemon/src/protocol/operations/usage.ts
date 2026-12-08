@@ -20,8 +20,8 @@ export type UsageCacheState = Static<typeof UsageCacheState>;
 export const NanoGptAccountState = Enum(["active", "grace", "inactive"]);
 export type NanoGptAccountState = Static<typeof NanoGptAccountState>;
 
-export const ClaudePlanWindow = Enum(["five_hour", "seven_day"]);
-export type ClaudePlanWindow = Static<typeof ClaudePlanWindow>;
+export const PlanWindow = Enum(["five_hour", "seven_day"]);
+export type PlanWindow = Static<typeof PlanWindow>;
 
 export const UsageArgs = Type.Object({
   last: Type.Optional(Nullable(Type.String())),
@@ -169,8 +169,8 @@ export const NanoGptSubscriptionState = Type.Object({
 });
 export type NanoGptSubscriptionState = Static<typeof NanoGptSubscriptionState>;
 
-export const ClaudePlanLimit = Type.Object({
-  window: Ref(ClaudePlanWindow),
+export const PlanLimit = Type.Object({
+  window: Ref(PlanWindow),
   percent_used: F64(),
   resets_at: Nullable(Type.String()),
   status: Ref(UsageBudgetLevel),
@@ -180,9 +180,9 @@ export const ClaudePlanLimit = Type.Object({
   action: Ref(UsageBudgetAction),
   over_limit: Type.Boolean(),
 });
-export type ClaudePlanLimit = Static<typeof ClaudePlanLimit>;
+export type PlanLimit = Static<typeof PlanLimit>;
 
-export const ClaudeAccountWindow = Type.Object({ window: Ref(ClaudePlanWindow), percent_used: F64(), resets_at: Nullable(Type.String()) });
+export const ClaudeAccountWindow = Type.Object({ window: Ref(PlanWindow), percent_used: F64(), resets_at: Nullable(Type.String()) });
 export type ClaudeAccountWindow = Static<typeof ClaudeAccountWindow>;
 
 export const ClaudeAccountState = Enum(["ok", "limited", "out", "unknown"]);
@@ -203,11 +203,17 @@ export type ClaudeAccountReport = Static<typeof ClaudeAccountReport>;
 export const ClaudePlanLimitsReport = Type.Object({
   updated_at: Type.String(),
   subscription_type: Nullable(Type.String()),
-  windows: Type.Array(Ref(ClaudePlanLimit)),
+  windows: Type.Array(Ref(PlanLimit)),
   account: Type.Optional(Type.String()),
   accounts: Type.Array(Ref(ClaudeAccountReport), { default: [] }),
 });
 export type ClaudePlanLimitsReport = Static<typeof ClaudePlanLimitsReport>;
+
+export const AgyPlanGroup = Type.Object({ name: Type.String(), windows: Type.Array(Ref(PlanLimit)) });
+export type AgyPlanGroup = Static<typeof AgyPlanGroup>;
+
+export const AgyPlanLimitsReport = Type.Object({ updated_at: Type.String(), groups: Type.Array(Ref(AgyPlanGroup)) });
+export type AgyPlanLimitsReport = Static<typeof AgyPlanLimitsReport>;
 
 export const UsageSummaryReport = Type.Object({
   period: Type.String(),
@@ -222,6 +228,7 @@ export const UsageSummaryReport = Type.Object({
   rate_limits: Type.Array(Ref(UsageRateLimitReading)),
   nanogpt_subscription: Nullable(Ref(NanoGptSubscriptionState)),
   claude_plan_limits: Nullable(Ref(ClaudePlanLimitsReport)),
+  agy_plan_limits: Nullable(Ref(AgyPlanLimitsReport)),
   call_attempts: Ref(UsageCallAttempts),
   budgets: Type.Array(Ref(UsageBudget)),
 });
@@ -240,6 +247,7 @@ export const UsageBudgetReport = Type.Object({
   budgets: Type.Array(Ref(UsageBudget)),
   call_attempts: Ref(UsageCallAttempts),
   claude_plan_limits: Type.Optional(Ref(ClaudePlanLimitsReport)),
+  agy_plan_limits: Type.Optional(Ref(AgyPlanLimitsReport)),
 });
 export type UsageBudgetReport = Static<typeof UsageBudgetReport>;
 

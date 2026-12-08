@@ -19,7 +19,6 @@ const BUDGET_ACTIONS: ReadonlyMap<string, string> = new Map([
 ]);
 
 const PLAN_ACTIONS: ReadonlyMap<string, string> = new Map([
-  ["block", "blocks Claude calls"],
   ["warn", "only warns"],
   ["pause_wakes", "pauses wakes"],
   ["pause_background", "pauses background work"],
@@ -93,8 +92,10 @@ function nanoGpt(screen: Screen, subscription: unknown): string {
   return single(screen, "NanoGPT subscription", reset === "" ? state : `${state}${DOT}resets ${shortWhen(reset)}`, { tone }) + rows.drawn(screen);
 }
 
-function claudePlanOf(data: unknown): unknown {
-  const plan = present(data, "claude_plan_limits");
+type PlanRow = readonly [label: string, window: unknown];
+
+function planOf(data: unknown, key: "claude_plan_limits" | "agy_plan_limits"): unknown {
+  const plan = present(data, key);
   return isRecord(plan) ? plan : undefined;
 }
 
@@ -106,11 +107,15 @@ function wholePercent(fraction: number): string {
   return String(Math.round(fraction * 100));
 }
 
-function planWindowMeters(screen: Screen, windows: readonly unknown[]): string {
-  const width = Math.max(...windows.map((window) => charCount(planWindow(text(window, "window")))));
-  return windows.map((window) => {
+function windowRows(windows: readonly unknown[], prefix = ""): PlanRow[] {
+  return windows.map((window) => [`${prefix}${planWindow(text(window, "window"))}`, window]);
+}
+
+function planWindowMeters(screen: Screen, rows: readonly PlanRow[]): string {
+  const width = Math.max(...rows.map(([label]) => charCount(label)));
+  return rows.map(([label, window]) => {
     const reset = text(window, "resets_at");
-    return new Meter(decimal(window, "percent_used"), 1).row(screen, planWindow(text(window, "window")), width, reset === "" ? "" : `resets ${shortWhen(reset)}`);
+    return new Meter(decimal(window, "percent_used"), 1).row(screen, label, width, reset === "" ? "" : `resets ${shortWhen(reset)}`);
   }).join("");
 }
 
@@ -128,24 +133,36 @@ function claudeAccounts(screen: Screen, accounts: readonly unknown[]): string {
     const login = text(account, "login_command");
     const tone = ACCOUNT_TONES.get(text(account, "state")) ?? "muted";
     return single(screen, name, accountStanding(account), { mark: field(account, "in_use") === true ? "active" : "none", note: who, tone })
-      + planWindowMeters(screen, listed(account, "windows"))
+      + planWindowMeters(screen, windowRows(listed(account, "windows")))
       + (login === "" ? "" : note(screen, `sign in with: ${login}`));
   }).join("");
 }
 
-function planLimitNotes(screen: Screen, windows: readonly unknown[]): string {
-  return windows.filter((window) => field(window, "over_limit") === true).map((window) => {
+function planLimitNotes(screen: Screen, rows: readonly PlanRow[], plan: string): string {
+  return rows.filter(([, window]) => field(window, "over_limit") === true).map(([label, window]) => {
     const action = text(window, "action");
-    return note(screen, `${planWindow(text(window, "window"))} is past its ${wholePercent(decimal(window, "limit_at"))}% limit and ${PLAN_ACTIONS.get(action) ?? spaced(action)}`);
+    const does = action === "block" ? `blocks ${plan} calls` : PLAN_ACTIONS.get(action) ?? spaced(action);
+    return note(screen, `${label} is past its ${wholePercent(decimal(window, "limit_at"))}% limit and ${does}`);
   }).join("");
 }
 
 function claudePlan(screen: Screen, plan: unknown): string {
   const accounts = listed(plan, "accounts");
-  const windows = listed(plan, "windows");
-  if (accounts.length > 0) return single(screen, "Claude accounts", `using ${text(plan, "account")}`) + claudeAccounts(screen, accounts) + planLimitNotes(screen, windows);
+  const rows = windowRows(listed(plan, "windows"));
+  if (accounts.length > 0) return single(screen, "Claude accounts", `using ${text(plan, "account")}`) + claudeAccounts(screen, accounts) + planLimitNotes(screen, rows, "Claude");
   const subscription = text(plan, "subscription_type");
-  return single(screen, "Claude plan", subscription === "" ? "subscription" : subscription) + planWindowMeters(screen, windows) + planLimitNotes(screen, windows);
+  return single(screen, "Claude plan", subscription === "" ? "subscription" : subscription) + planWindowMeters(screen, rows) + planLimitNotes(screen, rows, "Claude");
+}
+
+function agyPlan(screen: Screen, plan: unknown): string {
+  const rows = listed(plan, "groups").flatMap((group) => windowRows(listed(group, "windows"), `${text(group, "name")} `));
+  return single(screen, "agy plan", `checked ${shortWhen(text(plan, "updated_at"))}`) + planWindowMeters(screen, rows) + planLimitNotes(screen, rows, "agy");
+}
+
+function plans(screen: Screen, data: unknown): string[] {
+  const claude = planOf(data, "claude_plan_limits");
+  const agy = planOf(data, "agy_plan_limits");
+  return [...(claude === undefined ? [] : [claudePlan(screen, claude)]), ...(agy === undefined ? [] : [agyPlan(screen, agy)])];
 }
 
 function meterRow(screen: Screen, label: string, width: number, current: number, limit: number): string {
@@ -173,8 +190,7 @@ export function summaryView(screen: Screen, data: unknown): string {
   if (budgets.length > 0) drawn += `\n${budgets.map((budget) => budgetMeters(screen, budget)).join("")}`;
   const subscription = present(data, "nanogpt_subscription");
   if (isRecord(subscription) && text(subscription, "state") !== "inactive") drawn += `\n${nanoGpt(screen, subscription)}`;
-  const plan = claudePlanOf(data);
-  if (plan !== undefined) drawn += `\n${claudePlan(screen, plan)}`;
+  for (const plan of plans(screen, data)) drawn += `\n${plan}`;
   const headline = new Rows();
   cacheRows(headline, data);
   return headline.empty ? drawn : `${drawn}\n${headline.drawn(screen)}`;
@@ -186,10 +202,10 @@ export function breakdownView(screen: Screen, data: unknown): string {
 }
 
 export function budgetsView(screen: Screen, data: unknown): string {
-  const plan = claudePlanOf(data);
-  let drawn = section(screen, "budgets", periodOf(data)) + (plan === undefined ? "" : `${claudePlan(screen, plan)}\n`);
+  const drawnPlans = plans(screen, data);
+  let drawn = section(screen, "budgets", periodOf(data)) + drawnPlans.map((plan) => `${plan}\n`).join("");
   const budgets = listed(data, "budgets");
-  if (budgets.length === 0) return plan === undefined ? drawn + empty(screen, "no budgets configured") : drawn;
+  if (budgets.length === 0) return drawnPlans.length === 0 ? drawn + empty(screen, "no budgets configured") : drawn;
   return drawn + budgets.map((budget) => {
     const reset = text(budget, "reset_at");
     const pace = field(budget, "pace");

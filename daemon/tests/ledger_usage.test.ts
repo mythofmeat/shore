@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { UsageConfig } from "../src/ledger/budget.ts";
 import { configureClaudePlanLimits, refreshClaudePlanLimits, type ClaudePlanCheck } from "../src/ledger/plan_limits.ts";
 import { closeLedgers, ledgerFor } from "../src/ledger/record.ts";
+import { configureAgyAccount } from "../src/llm/agy_account.ts";
 import { backfillLedgerCosts, parseLastPeriod, usageReport, UsageArgumentError } from "../src/ledger/usage.ts";
 import { shoreLog } from "../src/log.ts";
 import type { UsageResult } from "../src/protocol/operations.ts";
@@ -287,6 +288,31 @@ test("a budget report carries Claude's plan limits only when the caller asks for
   const asked = await budget(true);
   expect(asked.mode === "budget" ? asked.claude_plan_limits?.windows.map((window) => window.percent_used) : undefined).toEqual([0.3]);
   expect("claude_plan_limits" in await budget(false)).toBe(false);
+});
+
+test("a usage report carries agy's limits when the caller asks: all of them in a summary, and the chat model's in a budget report", async () => {
+  let reads = 0;
+  configureAgyAccount(() => {
+    reads += 1;
+    return Promise.resolve({ signedIn: true, detail: "", limits: [
+      { group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 40, resetsAt: "2026-03-20T12:00:00Z" },
+      { group: "Claude and GPT models", label: "Weekly Limit Remaining", percentLeft: 100, resetsAt: "2026-03-20T12:00:00Z" },
+    ] });
+  });
+  try {
+    const { path } = ledgerWith();
+    const asked = (args: Record<string, unknown>, agyPlanLimits?: { model?: string }) =>
+      usageReport({ ledger: path, args, usage: UTC, ...(agyPlanLimits === undefined ? {} : { agyPlanLimits }) }, { now: NOON });
+    const groups = (result: UsageResult): unknown => result.mode === "summary" || result.mode === "budget"
+      ? result.agy_plan_limits?.groups.map((group) => [group.name, group.windows.map((window) => window.percent_used)])
+      : "other";
+    expect(groups(await asked({}, {}))).toEqual([["Gemini Models", [0.6]], ["Claude and GPT models", [0]]]);
+    expect(groups(await asked({ budget: true }, { model: "gemini-4-carbon" }))).toEqual([["Gemini Models", [0.6]]]);
+    const without = await asked({});
+    expect([without.mode === "summary" ? without.agy_plan_limits : "other", "agy_plan_limits" in await asked({ budget: true }), reads]).toEqual([null, false, 1]);
+  } finally {
+    configureAgyAccount();
+  }
 });
 
 const CHAT_RATE = { id: "deepseek/deepseek-chat", pricing: { prompt: "0.000001", completion: "0.000002" } };

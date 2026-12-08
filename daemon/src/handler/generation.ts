@@ -33,7 +33,7 @@ import type {
   SidecarRequest,
   WireMessage,
 } from "../llm/types.ts";
-import { runsOnClaudePlan } from "../ledger/plan_limits.ts";
+import { planCallOf } from "../ledger/plan_limits.ts";
 import { imageSettingsFor, resolveDisplayName } from "../config/app.ts";
 import { imageLimitsFor } from "../llm/prepare_images.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
@@ -426,7 +426,7 @@ async function runGenerationCore(
     await persistAndNotify(persistCtx, engine, {
       charName,
       resolvedProviderKey: resolved.providerKey,
-      onClaudePlan: runsOnClaudePlan(request),
+      plan: planCallOf(request),
       result,
       request: {
         ...sentBody,

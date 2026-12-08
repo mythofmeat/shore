@@ -1,4 +1,4 @@
-import type { ClaudePlanWindow, UsageBudget, UsagePace } from "../protocol/operations.ts";
+import type { AgyPlanLimitsReport, ClaudePlanLimitsReport, PlanLimit, PlanWindow, UsageBudget, UsagePace } from "../protocol/operations.ts";
 import { budgetFocus, type BudgetScope } from "./preferences.ts";
 
 export type DisplayLevel = Pick<UsageBudget, "percent_used" | "over_limit" | "crossed_warn_at">;
@@ -26,10 +26,27 @@ export function focusedBudget(budgets: readonly DisplayBudget[], value: string):
   return budget === undefined ? undefined : { budget, ...budgetLevel(budget, focus.scope) };
 }
 
-export const PLAN_WINDOWS: Readonly<Record<ClaudePlanWindow, { short: string; name: string }>> = {
-  five_hour: { short: "5h", name: "Claude 5-hour limit" },
-  seven_day: { short: "7d", name: "Claude weekly limit" },
+export const PLAN_WINDOWS: Readonly<Record<PlanWindow, { short: string; name: string }>> = {
+  five_hour: { short: "5h", name: "5-hour limit" },
+  seven_day: { short: "7d", name: "weekly limit" },
 };
+
+export function planLimitName(plan: string, window: PlanWindow): string {
+  return `${plan} ${PLAN_WINDOWS[window].name}`;
+}
+
+export interface NamedPlanLimit {
+  name: string;
+  limit: PlanLimit;
+}
+
+export function claudePlanLimits(report: ClaudePlanLimitsReport): NamedPlanLimit[] {
+  return report.windows.map((limit) => ({ name: planLimitName("Claude", limit.window), limit }));
+}
+
+export function agyPlanLimits(report: AgyPlanLimitsReport): NamedPlanLimit[] {
+  return report.groups.flatMap((group) => group.windows.map((limit) => ({ name: planLimitName(`agy ${group.name}`, limit.window), limit })));
+}
 
 export function showPlanLimit(mode: string, limit: DisplayLevel): boolean {
   return showUsage(mode, { ...limit, name: "" });

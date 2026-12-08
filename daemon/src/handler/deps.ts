@@ -28,7 +28,9 @@ import {
   type UsageConfig,
 } from "../ledger/budget.ts";
 import { ledgerFor } from "../ledger/record.ts";
-import { claudePlanLimitsState, newlyCrossedPlanLimitWarnings, type PlanLimitWarningEvent } from "../ledger/plan_limits.ts";
+import { claudePlanLimitsState, newlyCrossedPlanLimitWarnings, type PlanCall, type PlanLimitWarningEvent } from "../ledger/plan_limits.ts";
+import { newlyCrossedAgyPlanLimitWarnings } from "../ledger/agy_plan_limits.ts";
+import { refreshAgyAccount } from "../llm/agy_account.ts";
 import type { SidecarProvider, SidecarRequest } from "../llm/types.ts";
 import { queueDeferredEdit } from "../memory/deferred_edits.ts";
 import { compactionRunner } from "../memory/compaction/run.ts";
@@ -243,13 +245,16 @@ export function planLimitWarnings(
   ledgerPath: string,
   usage: (character: string) => UsageConfig | undefined,
   now: (() => number) | undefined,
-): (character: string) => Promise<PlanLimitWarningEvent[]> {
+): (character: string, call: PlanCall) => Promise<PlanLimitWarningEvent[]> {
   const clock = now ?? (() => Date.now());
-  return (character) => {
-    if (claudePlanLimitsState() === undefined) return Promise.resolve([]);
+  return async (character, call) => {
+    if (call.sdk === "agy") await refreshAgyAccount(0, clock());
+    else if (claudePlanLimitsState() === undefined) return [];
     const ledger = ledgerFor(ledgerPath);
-    if (ledger === null) return Promise.resolve([]);
-    return Promise.resolve(newlyCrossedPlanLimitWarnings(ledger.database, usage(character), clock()));
+    if (ledger === null) return [];
+    return call.sdk === "agy"
+      ? newlyCrossedAgyPlanLimitWarnings(ledger.database, usage(character), clock(), call.model)
+      : newlyCrossedPlanLimitWarnings(ledger.database, usage(character), clock());
   };
 }
 

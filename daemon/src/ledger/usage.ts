@@ -1,5 +1,5 @@
 import { shoreLog } from "../log.ts";
-import type { ClaudePlanLimitsReport, UsageCallAttempts, UsageRateLimitReading, UsageResult } from "../protocol/operations.ts";
+import type { AgyPlanLimitsReport, ClaudePlanLimitsReport, UsageCallAttempts, UsageRateLimitReading, UsageResult } from "../protocol/operations.ts";
 
 import type { Database } from "bun:sqlite";
 
@@ -35,6 +35,7 @@ import {
   claudePlanLimitsKnown,
   refreshClaudePlanLimits,
 } from "./plan_limits.ts";
+import { currentAgyPlanLimits } from "./agy_plan_limits.ts";
 import type { Ledger } from "./store.ts";
 import type { NanoGptSubscriptionState } from "../llm/nanogpt_subscription.ts";
 import {
@@ -62,6 +63,7 @@ export interface UsageRequest {
   usage?: UsageConfig | undefined;
   rateLimits?: () => UsageRateLimitReading[];
   claudePlanLimits?: boolean;
+  agyPlanLimits?: { model?: string };
 }
 
 export interface UsageOptions extends BudgetOptions {
@@ -197,7 +199,8 @@ export async function usageReport(
 
   if (flag(args, "budget")) {
     const plan = request.claudePlanLimits === true ? currentClaudePlanLimits(config, now) : undefined;
-    return budgetPayload(db, config, now, opts, plan);
+    const agy = request.agyPlanLimits === undefined ? undefined : await currentAgyPlanLimits(config, now, request.agyPlanLimits.model);
+    return budgetPayload(db, config, now, opts, plan, agy);
   }
   if (flag(args, "export_tsv")) {
     return { mode: "tsv", data: exportTsv(db, filter) };
@@ -235,6 +238,7 @@ export async function usageReport(
     request.rateLimits?.() ?? [],
     request.nanoGptSubscription?.(),
     claudePlanLimitsKnown() ? currentClaudePlanLimits(config, now) : undefined,
+    request.agyPlanLimits === undefined ? undefined : await currentAgyPlanLimits(config, now),
   );
 }
 
@@ -249,6 +253,7 @@ function budgetPayload(
   now: number,
   opts: UsageOptions,
   claudePlanLimits: ClaudePlanLimitsReport | undefined,
+  agyPlanLimits: AgyPlanLimitsReport | undefined,
 ): Extract<UsageResult, { mode: "budget" }> {
   return {
     mode: "budget",
@@ -256,6 +261,7 @@ function budgetPayload(
     budgets: budgetStatuses(db, config, now, opts),
     call_attempts: callAttemptStatus(db),
     ...(claudePlanLimits === undefined ? {} : { claude_plan_limits: claudePlanLimits }),
+    ...(agyPlanLimits === undefined ? {} : { agy_plan_limits: agyPlanLimits }),
   };
 }
 
@@ -311,6 +317,7 @@ function summaryPayload(
   rateLimits: UsageRateLimitReading[],
   nanoGptSubscription: NanoGptSubscriptionState | undefined,
   claudePlanLimits: ClaudePlanLimitsReport | undefined,
+  agyPlanLimits: AgyPlanLimitsReport | undefined,
 ): Extract<UsageResult, { mode: "summary" }> {
   const cacheHealth = activeAnthropicCharacters(db, filter).map(([character, lastRow]) => ({
     character,
@@ -343,6 +350,7 @@ function summaryPayload(
     call_attempts: callAttemptStatus(db),
     budgets: budgetStatuses(db, config, now, opts),
     claude_plan_limits: claudePlanLimits ?? null,
+    agy_plan_limits: agyPlanLimits ?? null,
   };
 }
 

@@ -1,17 +1,27 @@
 import { useEffect, useState } from "react";
-import type { ClaudePlanLimitsReport, UsageBudget } from "../../protocol/operations.ts";
+import type { UsageBudget, UsageResult } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
-import { focusedBudget, levelWarning, PLAN_WINDOWS, showPlanLimit, showUsage } from "../budget_display.ts";
+import { agyPlanLimits, claudePlanLimits, focusedBudget, levelWarning, PLAN_WINDOWS, showPlanLimit, showUsage, type NamedPlanLimit } from "../budget_display.ts";
 import { configAt } from "../settings_forms.ts";
 import { navigate } from "../app/route.ts";
 import { useDisplay, workspace } from "../app/state.ts";
 
-function PlanChip({ plan, mode }: { plan: ClaudePlanLimitsReport; mode: string }) {
-  const shown = plan.windows.filter((limit) => showPlanLimit(mode, limit));
+interface ChipPlan {
+  account: string | undefined;
+  limits: NamedPlanLimit[];
+}
+
+function chipPlan(result: Extract<UsageResult, { mode: "budget" }>): ChipPlan | undefined {
+  if (result.claude_plan_limits !== undefined) return { account: result.claude_plan_limits.account, limits: claudePlanLimits(result.claude_plan_limits) };
+  return result.agy_plan_limits === undefined ? undefined : { account: undefined, limits: agyPlanLimits(result.agy_plan_limits) };
+}
+
+function PlanChip({ plan, mode }: { plan: ChipPlan; mode: string }) {
+  const shown = plan.limits.filter(({ limit }) => showPlanLimit(mode, limit));
   if (shown.length === 0) return null;
   const percentOf = (fraction: number) => Math.round(fraction * 100);
-  return <button type="button" className="budget-chip" title={`${plan.account === undefined ? "" : `${plan.account}: `}${shown.map((limit) => `${PLAN_WINDOWS[limit.window].name}: ${String(percentOf(limit.percent_used))}% used`).join(" · ")}`} onClick={() => navigate({ view: "settings", page: "usage" })}>
-    {shown.map((limit) => <span key={limit.window} className={`budget-chip-window ${levelWarning(limit) ? "warning" : ""}`}>
+  return <button type="button" className="budget-chip" title={`${plan.account === undefined ? "" : `${plan.account}: `}${shown.map(({ name, limit }) => `${name}: ${String(percentOf(limit.percent_used))}% used`).join(" · ")}`} onClick={() => navigate({ view: "settings", page: "usage" })}>
+    {shown.map(({ name, limit }) => <span key={name} className={`budget-chip-window ${levelWarning(limit) ? "warning" : ""}`}>
       <span className="budget-chip-bar"><span style={{ width: `${String(Math.min(100, percentOf(limit.percent_used)))}%` }} /></span>
       <span>{PLAN_WINDOWS[limit.window].short} {percentOf(limit.percent_used)}%</span>
     </span>)}
@@ -21,11 +31,11 @@ function PlanChip({ plan, mode }: { plan: ClaudePlanLimitsReport; mode: string }
 export function BudgetChip({ state }: { state: ChromeSnapshot }) {
   const values = useDisplay();
   const [budgets, setBudgets] = useState<UsageBudget[]>([]);
-  const [plan, setPlan] = useState<ClaudePlanLimitsReport | undefined>(undefined);
+  const [plan, setPlan] = useState<ChipPlan | undefined>(undefined);
   useEffect(() => {
     if (values.usage === "off" || state.status !== "ready") return;
     let alive = true;
-    workspace.actions.run("usage", { budget: true }).then((result) => { if (alive && result.mode === "budget") { setBudgets(result.budgets); setPlan(result.claude_plan_limits); } }).catch(() => { if (alive) { setBudgets([]); setPlan(undefined); } });
+    workspace.actions.run("usage", { budget: true }).then((result) => { if (alive && result.mode === "budget") { setBudgets(result.budgets); setPlan(chipPlan(result)); } }).catch(() => { if (alive) { setBudgets([]); setPlan(undefined); } });
     return () => { alive = false; };
   }, [values.usage, state.status, state.character, state.thread, configAt(state.config, "active_model"), state.spendingRequestsFinished]);
   if (plan !== undefined) return <PlanChip plan={plan} mode={values.usage} />;

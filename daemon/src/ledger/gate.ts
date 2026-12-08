@@ -2,6 +2,7 @@ import { required } from "../util/required.ts";
 
 import { enforceBudgetForCall, type BudgetBlock, type CallBlock } from "./budget.ts";
 import { claudePlanBlockFor } from "./plan_limits.ts";
+import { agyPlanBlockFor } from "./agy_plan_limits.ts";
 import { recentCallCost } from "./query.ts";
 import { continuationOf, ledgerFor } from "./record.ts";
 import type { CallContext, SidecarRequest } from "../llm/types.ts";
@@ -14,7 +15,7 @@ export function budgetBlockFor(
   if (context === undefined) {
     return undefined;
   }
-  return costBudgetBlock(request, context, now) ?? claudePlanBlockFor(request, now);
+  return costBudgetBlock(request, context, now) ?? claudePlanBlockFor(request, now) ?? agyPlanBlockFor(request, now);
 }
 
 function costBudgetBlock(

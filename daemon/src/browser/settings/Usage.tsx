@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
-import type { ClaudeAccountReport, ClaudePlanLimit, ClaudePlanLimitsReport, UsageArgs, UsageBudget, UsageDimension, UsageResult, UsageSummaryRow } from "../../protocol/operations.ts";
+import type { ClaudeAccountReport, ClaudePlanLimitsReport, UsageArgs, UsageBudget, UsageDimension, UsageResult, UsageSummaryRow } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { budgetFocus, VIEW_CONTROLS } from "../preferences.ts";
-import { PLAN_WINDOWS } from "../budget_display.ts";
+import { agyPlanLimits, claudePlanLimits, planLimitName, type NamedPlanLimit } from "../budget_display.ts";
 import { toasts } from "../ui/toast.tsx";
 import { display, useDisplay, workspace } from "../app/state.ts";
 import { SettingRow, SettingsSection } from "./layout.tsx";
@@ -25,13 +25,13 @@ function BudgetBar({ budget }: { budget: UsageBudget }) {
   </div>;
 }
 
-const PLAN_ACTIONS = { warn: "warns only", block: "blocks Claude calls", pause_background: "pauses background work", pause_wakes: "pauses wakes" } as const;
+const PLAN_ACTIONS = { warn: "warns only", block: "blocks", pause_background: "pauses background work", pause_wakes: "pauses wakes" } as const;
 
-function PlanLimitBar({ limit }: { limit: ClaudePlanLimit }) {
+function PlanLimitBar({ name, limit, plan }: NamedPlanLimit & { plan: string }) {
   const used = limit.percent_used * 100;
   const percent = Math.min(100, Math.max(0, used));
-  const name = PLAN_WINDOWS[limit.window].name;
-  const past = limit.over_limit ? ` · past its ${String(Math.round(limit.limit_at * 100))}% limit, so it ${PLAN_ACTIONS[limit.action]}` : "";
+  const action = limit.action === "block" ? `blocks ${plan} calls` : PLAN_ACTIONS[limit.action];
+  const past = limit.over_limit ? ` · past its ${String(Math.round(limit.limit_at * 100))}% limit, so it ${action}` : "";
   return <div className="budget">
     <div className="budget-head"><span className="setting-label">{name}</span><span className="mono">{Math.round(used)}% of the plan</span></div>
     <div className={`budget-track ${limit.status}`} role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}><span style={{ width: `${String(percent)}%` }} /></div>
@@ -47,7 +47,7 @@ function ClaudeAccount({ account }: { account: ClaudeAccountReport }) {
     <div className="budget-head"><span className="setting-label">{account.name}{account.in_use ? " (in use)" : ""}</span><span className="mono">{who}</span></div>
     {account.windows.map((window) => {
       const percent = Math.min(100, Math.max(0, window.percent_used * 100));
-      const name = PLAN_WINDOWS[window.window].name;
+      const name = planLimitName("Claude", window.window);
       return <div key={window.window} className={`budget-track ${account.state === "limited" ? "over_limit" : "ok"}`} role="progressbar" aria-label={`${account.name} ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)} title={`${name}: ${String(Math.round(percent))}%${window.resets_at === null ? "" : `, resets ${formatTime(window.resets_at)}`}`}><span style={{ width: `${String(percent)}%` }} /></div>;
     })}
     <div className="setting-description">{ACCOUNT_STATES[account.state]}: {account.detail}</div>
@@ -57,7 +57,7 @@ function ClaudeAccount({ account }: { account: ClaudeAccountReport }) {
 
 function PlanLimits({ report }: { report: ClaudePlanLimitsReport }) {
   return <div className="budgets">
-    {report.windows.map((limit) => <PlanLimitBar key={limit.window} limit={limit} />)}
+    {claudePlanLimits(report).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="Claude" />)}
     {report.accounts.map((account) => <ClaudeAccount key={account.name} account={account} />)}
   </div>;
 }
@@ -75,9 +75,11 @@ const totals = (row: { call_count: number; total_input: number; total_output: nu
 
 function Limits({ result }: { result: Extract<UsageResult, { mode: "summary" }> }) {
   const plan = result.claude_plan_limits;
+  const agy = result.agy_plan_limits;
   return <SettingsSection title="Limits" description="How much of each limit is used. Each has its own window, whatever the period below.">
-    {result.budgets.length === 0 && plan === null ? <p className="settings-empty">No spending limits are set. Add a <code>[[budgets]]</code> section to the configuration to cap what is spent.</p> : null}
+    {result.budgets.length === 0 && plan === null && agy === null ? <p className="settings-empty">No spending limits are set. Add a <code>[[budgets]]</code> section to the configuration to cap what is spent.</p> : null}
     {plan === null ? null : <PlanLimits report={plan} />}
+    {agy === null ? null : <div className="budgets">{agyPlanLimits(agy).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="agy" />)}</div>}
     {result.budgets.length === 0 ? null : <div className="budgets">{result.budgets.map((budget) => <BudgetBar key={budget.name} budget={budget} />)}</div>}
   </SettingsSection>;
 }
