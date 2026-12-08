@@ -17,6 +17,13 @@ export interface AgyThread {
 
 export type AgyBook = Record<string, AgyThread>;
 
+export interface AgyStore {
+  threads: AgyBook;
+  snapshots: Record<string, AgyThread[]>;
+}
+
+export const AGY_SNAPSHOTS_KEPT = 5;
+
 function digest(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 32);
 }
@@ -52,16 +59,35 @@ export function continuesThread(thread: AgyThread, agent: string, hashes: readon
   return thread.agent === agent && thread.count < hashes.length && agyChain(hashes.slice(0, thread.count)) === thread.chain;
 }
 
-export function readAgyBook(path: string): AgyBook {
+export function samePoint(a: AgyThread, b: AgyThread): boolean {
+  return a.agent === b.agent && a.chain === b.chain;
+}
+
+export function snapshotFor(snapshots: readonly AgyThread[], agent: string, hashes: readonly string[]): AgyThread | undefined {
+  return snapshots.filter((snapshot) => continuesThread(snapshot, agent, hashes)).toSorted((a, b) => b.count - a.count)[0];
+}
+
+export function keptSnapshots(snapshots: readonly AgyThread[], added: AgyThread): { kept: AgyThread[]; dropped: AgyThread[] } {
+  const all = [...snapshots, added];
+  const cut = Math.max(0, all.length - AGY_SNAPSHOTS_KEPT);
+  return { kept: all.slice(cut), dropped: all.slice(0, cut) };
+}
+
+export function readAgyStore(path: string): AgyStore {
   try {
-    const stored = JSON.parse(readFileSync(path, "utf8")) as { version?: number; threads?: AgyBook };
-    return stored.version === BOOK_VERSION ? stored.threads ?? {} : {};
+    const stored = JSON.parse(readFileSync(path, "utf8")) as { version?: number; threads?: AgyBook; snapshots?: Record<string, AgyThread[]> };
+    if (stored.version !== BOOK_VERSION) return { threads: {}, snapshots: {} };
+    return { threads: stored.threads ?? {}, snapshots: stored.snapshots ?? {} };
   } catch {
-    return {};
+    return { threads: {}, snapshots: {} };
   }
 }
 
-export function writeAgyBook(path: string, book: AgyBook): void {
-  writeFileSync(`${path}.tmp`, JSON.stringify({ version: BOOK_VERSION, threads: book }));
+export function readAgyBook(path: string): AgyBook {
+  return readAgyStore(path).threads;
+}
+
+export function writeAgyStore(path: string, store: AgyStore): void {
+  writeFileSync(`${path}.tmp`, JSON.stringify({ version: BOOK_VERSION, threads: store.threads, snapshots: store.snapshots }));
   renameSync(`${path}.tmp`, path);
 }

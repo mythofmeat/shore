@@ -681,7 +681,7 @@ test("a second turn with tools in a thread whose turn is still running gets a se
   expect(await slow.next()).toEqual({ done: false, value: { type: "text", text: "slow" } });
   expect((await events(w.provider, request(next), watched().phase)).at(-1)).toMatchObject({ type: "done", content: "quick" });
   expect(prompts(w.fake)).toEqual([said("hello"), said("next"), agyOpening(next).prompt]);
-  expect([w.fake.sessions.length, closes(w.fake)]).toEqual([2, ["fake-session-2"]]);
+  expect([w.fake.sessions.length, closes(w.fake)]).toEqual([2, ["fake-fork-1", "fake-session-2"]]);
   expect(w.book()).toEqual(before);
   stop.abort();
   expect((await slow.next()).value).toMatchObject({ type: "error", aborted: true });
@@ -1384,5 +1384,5 @@ test("a turn in which read_file showed the model media keeps the thread's agy se
   const next = request([...req.messages, assistant("A cat."), user("and now?")], { tools: OWN });
   expect((await events(w.provider, next, natively().phase)).at(-1)).toMatchObject({ type: "done", content: "Still a cat." });
   expect(w.fake.sessions.map((session) => session.sessionId)).toEqual(["fake-session-1"]);
-  expect(w.fake.received.filter((message) => message.method === "session/close")).toEqual([]);
+  expect([w.fake.forks, closes(w.fake), w.book()[KEY]?.sessionId]).toEqual([[{ sessionId: "fake-fork-1", from: "fake-session-1", agent: w.fake.sessions[0]?.agent }], ["fake-fork-1"], "fake-session-1"]);
 });

@@ -6,7 +6,7 @@ import { shoreLog } from "../src/log.ts";
 import { sharedAgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { forgetAgySessions } from "../src/llm/providers/agy_forget.ts";
 import { agyPaths } from "../src/llm/providers/agy_profile.ts";
-import { readAgyBook, writeAgyBook, type AgyBook, type AgyThread } from "../src/llm/providers/agy_sessions.ts";
+import { readAgyBook, readAgyStore, writeAgyStore, type AgyBook, type AgyThread } from "../src/llm/providers/agy_sessions.ts";
 import { testTmp } from "./support/tmp.ts";
 
 function held(sessionId: string): AgyThread {
@@ -14,12 +14,12 @@ function held(sessionId: string): AgyThread {
 }
 
 let folders = 0;
-function holding(book: AgyBook | undefined) {
+function holding(book: AgyBook | undefined, snapshots: Record<string, AgyThread[]> = {}) {
   folders += 1;
   const paths = agyPaths(testTmp(`agy-forget-${String(folders)}`));
   if (book !== undefined) {
     mkdirSync(dirname(paths.sessions), { recursive: true });
-    writeAgyBook(paths.sessions, book);
+    writeAgyStore(paths.sessions, { threads: book, snapshots });
   }
   const ended: string[] = [];
   return { paths, ended, connection: { paths, end: (sessionId: string) => void ended.push(sessionId) } };
@@ -30,6 +30,20 @@ test("the sessions agy holds under the keys asked about are struck from the book
   expect(forgetAgySessions((key) => key.startsWith("ada side"), w.connection)).toBe(2);
   expect(readAgyBook(w.paths.sessions)).toStrictEqual({ "ada main": held("three"), "bo side": held("four") });
   expect(w.ended).toStrictEqual(["one", "two"]);
+});
+
+test("the copies kept of a thread's sessions go with it, and a thread that has copies but no session of its own still has them ended", () => {
+  const w = holding({ "ada side": held("one"), "bo side": held("four") }, { "ada side": [held("one-a"), held("one-b")], "ada main": [held("three-a")], "bo side": [held("four-a")] });
+  expect(forgetAgySessions((key) => key.startsWith("ada"), w.connection)).toBe(4);
+  expect(readAgyStore(w.paths.sessions)).toStrictEqual({ threads: { "bo side": held("four") }, snapshots: { "bo side": [held("four-a")] } });
+  expect(w.ended).toStrictEqual(["one", "one-a", "one-b", "three-a"]);
+  const copiesOnly = holding({}, { "ada side": [held("five-a")] });
+  expect(forgetAgySessions((key) => key === "ada side", copiesOnly.connection)).toBe(1);
+  expect(copiesOnly.ended).toStrictEqual(["five-a"]);
+  expect(readAgyStore(copiesOnly.paths.sessions)).toStrictEqual({ threads: {}, snapshots: {} });
+  const both = holding({ "ada side": held("six") }, { "ada side": [held("six-a")] });
+  expect(forgetAgySessions((key) => key === "ada side", both.connection)).toBe(2);
+  expect(both.ended).toStrictEqual(["six", "six-a"]);
 });
 
 test("with nothing held under the keys asked about, the book is not written and nothing is ended", () => {
@@ -68,7 +82,7 @@ test("left to itself, forgetting works on the connection the daemon's providers 
   const path = shared.paths.sessions;
   const ended = spyOn(shared, "end").mockImplementation(() => {});
   mkdirSync(dirname(path), { recursive: true });
-  writeAgyBook(path, { "ada side": held("one"), "ada main": held("two") });
+  writeAgyStore(path, { threads: { "ada side": held("one"), "ada main": held("two") }, snapshots: {} });
   try {
     expect(forgetAgySessions((key) => key === "ada side")).toBe(1);
     expect(ended.mock.calls).toStrictEqual([["one"]]);

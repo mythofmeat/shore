@@ -354,7 +354,7 @@ test("left to itself, a connection runs the agy SHORE_AGY_PATH names, and withou
     serve: noAgyServe, start: pathed.start, root: () => root, env: () => ({ PATH: tools, TZ: "UTC" }), ambient: () => true,
     read: (command, env) => {
       seen.push([command, env, existsSync(home)]);
-      return Promise.resolve({ code: 0, out: "1.5.22\n", err: "" });
+      return Promise.resolve({ code: 0, out: "1.5.23\n", err: "" });
     },
   });
   expect(existsSync(root)).toBe(false);
@@ -372,17 +372,17 @@ test("left to itself, a connection runs the agy SHORE_AGY_PATH names, and withou
   const kept = fakeAcp();
   const third = new AgyConnection({
     run: noAgyRuns, serve: noAgyServe, start: kept.start, root: () => cached, env: () => ({}), ambient: () => false,
-    read: (command) => Promise.resolve({ code: command[0] === join(cached, "bin", "agy") ? 0 : 1, out: "1.5.22\n", err: "" }),
+    read: (command) => Promise.resolve({ code: command[0] === join(cached, "bin", "agy") ? 0 : 1, out: "1.5.23\n", err: "" }),
   });
   await third.client();
   expect(kept.started[0]?.command[0]).toBe(join(cached, "bin", "agy"));
 });
 
 test("an agy older than the oldest version Shore works with is stopped and refused by version", async () => {
-  const { fake, connection } = open({ version: "1.5.21" });
+  const { fake, connection } = open({ version: "1.5.22" });
   const error = await rejectionOf(connection.session({ systemPrompt: "x" }));
   expect(error).toBeInstanceOf(AgyUnavailable);
-  expect((error as Error).message).toBe("agy 1.5.21 is older than 1.5.22, the oldest version Shore works with. Update agy");
+  expect((error as Error).message).toBe("agy 1.5.22 is older than 1.5.23, the oldest version Shore works with. Update agy");
   expect(fake.kills).toBe(1);
   expect(fake.sessions).toEqual([]);
 });
@@ -480,6 +480,43 @@ test("a session the running agy already holds is handed back as it is, and one i
   expect(refused).toBeInstanceOf(AcpError);
   expect(asked(fake).slice(1)).toEqual([["session/load", { sessionId: "never-made", cwd: agyPaths(root).cwd, mcpServers: [] }]]);
   expect(connection.paths).toEqual(agyPaths(root));
+});
+
+test("a copy of a session is made with the agent file of the session it copies written for agy, in the folder it is to work in, and is held like one made; agy refusing to copy one fails with its reason", async () => {
+  const { fake, connection, root } = open();
+  await connection.session({ systemPrompt: "x" });
+  const copy = await connection.fork("fake-session-1", { systemPrompt: "You are Ada.", tools: ["read_file"], cwd: "/w" });
+  expect(copy.session.sessionId).toBe("fake-fork-1");
+  expect(copy.client).toBe(await connection.client());
+  expect(fake.forks).toEqual([{ sessionId: "fake-fork-1", from: "fake-session-1", agent: agentFile("You are Ada.", ["read_file"]) }]);
+  expect(await connection.load("fake-fork-1", { systemPrompt: "y" })).toBe(copy);
+  await connection.fork("fake-fork-1", { systemPrompt: "z" });
+  expect(asked(fake)).toEqual([
+    ["session/fork", { sessionId: "fake-session-1", cwd: "/w", mcpServers: [] }],
+    ["session/fork", { sessionId: "fake-fork-1", cwd: agyPaths(root).cwd, mcpServers: [] }],
+  ]);
+  const refused = await rejectionOf(connection.fork("never-made", { systemPrompt: "x" }));
+  expect(refused).toBeInstanceOf(AcpError);
+  expect((refused as Error).message).toBe("session/fork: Session not found: never-made");
+});
+
+test("putting a session away closes it in agy and lets it go, so the next turn loads it again, and one agy does not hold is put away without a word to agy", async () => {
+  const { fake, connection } = open();
+  const made = await connection.session({ systemPrompt: "x" });
+  connection.unload("fake-session-1");
+  connection.unload("fake-session-1");
+  connection.unload("never-made");
+  await until(() => asked(fake).length > 0, "the close");
+  const loaded = await connection.load("fake-session-1", { systemPrompt: "x" });
+  expect(loaded).not.toBe(made);
+  expect(fake.received.filter((message) => message.method === "session/close" || message.method === "session/load").map((message) => [message.method, message.params?.["sessionId"]])).toEqual([["session/close", "fake-session-1"], ["session/load", "fake-session-1"]]);
+  expect(fake.sessions.map((session) => session.sessionId)).toEqual(["fake-session-1"]);
+  const refusing = open({ noClose: true });
+  await refusing.connection.session({ systemPrompt: "x" });
+  refusing.connection.unload("fake-session-1");
+  await until(() => asked(refusing.fake).length > 0, "the refused close");
+  await turnOfTheLoop();
+  expect((await refusing.connection.load("fake-session-1", { systemPrompt: "x" })).session.sessionId).toBe("fake-session-1");
 });
 
 test("a session is made, and loaded, with the tools of agy's own it is to have and in the folder it is to work in, and in agy's empty folder when none is named", async () => {
@@ -1124,7 +1161,7 @@ test("left to itself, a connection that runs the agy on the daemon's PATH looks 
     run: noAgyRuns, serve: noAgyServe, root: () => root, env: () => ({}), ambient: () => false,
     read: (command) => {
       probed.push(String(command[0]));
-      return Promise.resolve({ code: 0, out: "1.5.22\n", err: "" });
+      return Promise.resolve({ code: 0, out: "1.5.23\n", err: "" });
     },
   });
   const fetched = spyOn(globalThis, "fetch");

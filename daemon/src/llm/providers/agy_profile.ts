@@ -5,7 +5,7 @@ import { resolveShoreDirs } from "../../config/dirs.ts";
 import { hostZone } from "../../ledger/zoned.ts";
 
 export const AGY_AGENT = "shore";
-export const AGY_MIN_VERSION = "1.5.22";
+export const AGY_MIN_VERSION = "1.5.23";
 export const AGY_DATA_FOLDER = ".agy";
 export const AGY_HOOKS_FILE = "hooks.json";
 
