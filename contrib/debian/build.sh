@@ -24,8 +24,6 @@ dist/shore completions bash >"$pkg/usr/share/bash-completion/completions/shore"
 dist/shore completions zsh >"$pkg/usr/share/zsh/vendor-completions/_shore"
 dist/shore completions fish >"$pkg/usr/share/fish/vendor_completions.d/shore.fish"
 install -Dm644 -t "$doc" "$root/LICENSE-MIT" "$root/LICENSE-APACHE-2.0"
-install -Dm644 src/tools/patch/LICENSE "$doc/codex-apply-patch.LICENSE"
-install -Dm644 src/tools/patch/NOTICE "$doc/codex-apply-patch.NOTICE"
 install -Dm755 -t "$pkg/DEBIAN" "$here/postinst" "$here/prerm" "$here/postrm"
 
 printf 'Source: shore\n\nPackage: shore\nArchitecture: any\n' >"$stage/debian/control"

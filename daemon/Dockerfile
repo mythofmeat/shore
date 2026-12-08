@@ -86,8 +86,6 @@ RUN ln -sf /usr/local/bin/bun /usr/local/bin/bunx \
 COPY --from=daemon-builder /build/daemon/dist/shore /opt/shore/
 COPY daemon/scripts/healthcheck.sh /opt/shore/healthcheck
 RUN ln -s /opt/shore/shore /usr/local/bin/shore
-COPY daemon/src/tools/patch/LICENSE /usr/local/share/licenses/shore/codex-apply-patch.LICENSE
-COPY daemon/src/tools/patch/NOTICE /usr/local/share/licenses/shore/codex-apply-patch.NOTICE
 
 ARG SHORE_UID=1000
 ARG SHORE_GID=1000
