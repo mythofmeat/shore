@@ -122,7 +122,6 @@ interface Turn {
   continued: boolean;
   sent: boolean;
   said?: WireMessage[];
-  showed?: boolean;
 }
 
 export class AgyProvider implements SidecarProvider {
@@ -374,7 +373,6 @@ export class AgyProvider implements SidecarProvider {
           const id = update.toolCallId ?? "";
           const outcome = agyOutcomeOf(update);
           lastWord.set(id, outcome);
-          if (outcome.shown !== undefined) turn.showed = true;
           const round = running.get(id);
           const over = (): void => {
             calls.get(id)?.finished();
@@ -571,7 +569,7 @@ export class AgyProvider implements SidecarProvider {
     const path = this.#connection.paths.sessions;
     const { sessionId } = turn.opened.session;
     this.#connection.tools.close(sessionId);
-    if (turn.ours && turn.said !== undefined && turn.showed !== true) {
+    if (turn.ours && turn.said !== undefined) {
       const hashes = [...turn.hashes, ...turn.said.map(agyMessageHash)];
       this.#save(path, { ...readAgyBook(path), [turn.key]: { sessionId, agent: turn.agent, count: hashes.length, chain: agyChain(hashes) } });
       return;

@@ -1376,14 +1376,13 @@ test("a turn may open 10 MB of media, and a call that opens none counts for noth
   expect(results(log)[2]).toEqual([{ type: "tool_result", tool_use_id: "call_3", content: refusal, is_error: true }]);
 });
 
-test("after a turn in which read_file showed the model media the thread's agy session is let go, so the next turn starts a new one without that media", async () => {
+test("a turn in which read_file showed the model media keeps the thread's agy session, so the next turn goes on in it", async () => {
   const w = world({ turns: [{ steps: [{ tool: reading("/w/clip.mp4", SHOWN_VIDEO) }, { text: "A cat." }] }, { steps: [{ text: "Still a cat." }] }] });
   const req = request([user("look")], { tools: OWN });
   await events(w.provider, req, natively({ media: { call_1: 2_000_000 } }).phase);
-  expect(w.book()).toEqual({});
+  expect(w.book()[KEY]?.sessionId).toBe("fake-session-1");
   const next = request([...req.messages, assistant("A cat."), user("and now?")], { tools: OWN });
   expect((await events(w.provider, next, natively().phase)).at(-1)).toMatchObject({ type: "done", content: "Still a cat." });
-  expect(w.fake.sessions.map((session) => session.sessionId)).toEqual(["fake-session-1", "fake-session-2"]);
-  expect(w.fake.received.filter((message) => message.method === "session/close").map((message) => message.params?.["sessionId"])).toEqual(["fake-session-1"]);
-  expect(w.book()[KEY]?.sessionId).toBe("fake-session-2");
+  expect(w.fake.sessions.map((session) => session.sessionId)).toEqual(["fake-session-1"]);
+  expect(w.fake.received.filter((message) => message.method === "session/close")).toEqual([]);
 });
