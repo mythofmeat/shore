@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -142,8 +143,10 @@ test("for a harness that starts each command in a process of its own, the comman
     try {
       const start = finishing(await tools.begin({ id: "toolu_1", name: "bash", input: { command: "echo \"$SHORE_TURN|$SHORE_WORKSPACE_DIR|${PATH%%:*}\"" } }));
       const command = required(start.command);
-      expect(command.startsWith(`env PATH=${join(dir, "bin")}:`)).toBe(true);
-      expect(command).toContain(" timeout --kill-after=5 20 bash --noprofile --norc -o pipefail -c ");
+      expect(command).toMatch(/^\/bin\/sh \S+ bash --noprofile --norc -o pipefail -c /);
+      const launcher = await readFile(required(command.split(" ")[1]), "utf8");
+      expect(launcher).toContain(`exec env PATH=${join(dir, "bin")}:`);
+      expect(launcher).toContain(" timeout --kill-after=5 20 \"$@\"\n");
       const ran = Bun.spawnSync(["bash", "-c", command], { cwd: dir, env: { PATH: process.env["PATH"] ?? "" } });
       expect(ran.stdout.toString()).toBe(`${String(shell.env["SHORE_TURN"])}|${dir}|${join(dir, "bin")}\n`);
       await start.finish({ output: "", isError: false });
@@ -319,6 +322,11 @@ test.skipIf(process.platform !== "linux")("under a user of its own, a command is
       await start.finish({ output: "", isError: false });
       finishing(await tools.begin({ id: "toolu_2", name: "read", input: { file_path: "soul.md" } }));
       expect(await tools.begin({ id: "toolu_3", name: "read", input: { file_path: "gone.md" } })).toEqual({ refused: "Your user can't read gone.md." });
+      const unrun = finishing(await tools.begin({ id: "toolu_4", name: "bash", input: { command: "true" } }));
+      const launcher = required(required(unrun.command).split(" ")[1]);
+      expect(existsSync(launcher)).toBe(true);
+      await unrun.finish({ output: "", isError: true });
+      expect(existsSync(launcher)).toBe(false);
     } finally {
       shell.close();
     }
