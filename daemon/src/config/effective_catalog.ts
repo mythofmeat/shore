@@ -14,7 +14,7 @@ import {
 import { CatalogError } from "./models.ts";
 import { isVisible, type ProviderEntry } from "./providers.ts";
 import type { LoadedConfigView } from "./preferences.ts";
-import { readLearnedContextSizes } from "../llm/context_sizes.ts";
+import { withLearnedContextSize } from "../llm/context_sizes.ts";
 import { cachePath, readCacheSync, type DiscoveredModel } from "../llm/discovery.ts";
 import { discoveredMediaInputs } from "../llm/media_support.ts";
 import { withoutRefusedEfforts } from "../llm/settings.ts";
@@ -63,19 +63,13 @@ export interface EffectiveModel {
   subscriptionIncluded?: boolean;
 }
 
-function withLearnedContext(cacheDir: string, model: ResolvedModel): ResolvedModel {
-  if (model.maxContextTokens !== undefined) return model;
-  const learned = readLearnedContextSizes(cacheDir, model.providerKey)[model.modelId];
-  return learned === undefined ? model : { ...model, maxContextTokens: learned };
-}
-
 export function findEffectiveModel(
   config: LoadedConfigView,
   cacheDir: string,
   name: string,
   includeHidden: boolean,
 ): ResolvedModel {
-  return withLearnedContext(cacheDir, findConfiguredOrDiscovered(config, cacheDir, name, includeHidden));
+  return withLearnedContextSize(cacheDir, findConfiguredOrDiscovered(config, cacheDir, name, includeHidden));
 }
 
 function findConfiguredOrDiscovered(
@@ -173,7 +167,7 @@ export function listEffectiveModels(
       });
     }
   }
-  return out.map((model) => ({ ...model, resolved: withLearnedContext(cacheDir, model.resolved) }));
+  return out.map((model) => ({ ...model, resolved: withLearnedContextSize(cacheDir, model.resolved) }));
 }
 
 function optionalSubscription(

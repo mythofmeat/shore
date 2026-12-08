@@ -3,6 +3,7 @@ import { shoreLog } from "../log.ts";
 import fs from "node:fs";
 import path from "node:path";
 
+import type { ResolvedModel } from "../config/models.ts";
 import { makeProviderCacheFolderSync, providerCacheDir } from "../storage/provider_cache.ts";
 import { describeError } from "./errors.ts";
 
@@ -31,6 +32,12 @@ export function readLearnedContextSizes(cacheDir: string, providerKey: string): 
     if (isSize(value)) out[key] = value;
   }
   return out;
+}
+
+export function withLearnedContextSize(cacheDir: string, model: ResolvedModel): ResolvedModel {
+  if (model.maxContextTokens !== undefined) return model;
+  const learned = readLearnedContextSizes(cacheDir, model.providerKey)[model.modelId];
+  return learned === undefined ? model : { ...model, maxContextTokens: learned };
 }
 
 export function recordContextSize(cacheDir: string, providerKey: string, modelId: string, size: unknown): void {

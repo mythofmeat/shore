@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { NO_CHAT_MODELS_MESSAGE } from "../src/config/models.ts";
 import { ImagesUnsupportedError, NoModelError, resolveGenerationModel } from "../src/handler/setup.ts";
+import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -33,6 +34,13 @@ test("a reply's model is the one the config names even when its provider hides i
   const empty = await configWith([]);
   empty.app.chat.model = undefined;
   expect(String(await rejectionOf(Promise.resolve().then(() => resolveGenerationModel(undefined, empty, {}))))).toBe(`NoModelError: ${NO_CHAT_MODELS_MESSAGE}`);
+});
+
+test("a reply's model, when it is the first chat model and the config gives it no context size, takes the one its provider reported", async () => {
+  const config = await configWith(["[providers.agy]", '[chat."agy:carbon"]']);
+  config.app.chat.model = undefined;
+  recordContextSize(config.dirs.cache, "agy", "carbon", 1_048_576);
+  expect(resolveGenerationModel(undefined, config, {}).maxContextTokens).toBe(1_048_576);
 });
 
 test("a reply stopped for want of a model, or by pictures its model won't take, says so under its own name", () => {
