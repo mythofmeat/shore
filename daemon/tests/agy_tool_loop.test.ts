@@ -1362,18 +1362,18 @@ test("each word from agy gives a turn with tools the whole stall limit again", a
 
 const SHOWN_VIDEO = "Showing binary file of type video/mp4";
 
-test("a turn may open 10 MB of media: a read that would take it past that is refused through the hook and recorded with why, and the reads that fit run", async () => {
+test("a turn may open 10 MB of media, and a call that opens none counts for nothing: a read that would take it past that is refused through the hook and recorded with why, and the reads that fit run", async () => {
   const w = world({
-    turns: [{ steps: [{ tool: reading("/w/clip.mp4", SHOWN_VIDEO) }, { tool: reading("/w/song.ogg", "never read") }, { tool: reading("/w/still.png", "Showing binary file of type image/png") }, { text: "Done." }] }],
+    turns: [{ steps: [{ tool: command("ls", "clip.mp4") }, { tool: reading("/w/clip.mp4", SHOWN_VIDEO) }, { tool: reading("/w/song.ogg", "never read") }, { tool: reading("/w/still.png", "Showing binary file of type image/png") }, { text: "Done." }] }],
   });
-  const { log, phase } = natively({ media: { call_1: 6_000_000, call_2: 5_000_000, call_3: 4_000_000 } });
+  const { log, phase } = natively({ media: { call_2: 6_000_000, call_3: 5_000_000, call_4: 4_000_000 } });
   const all = await events(w.provider, request([user("look")], { tools: OWN }), phase);
   expect(all.at(-1)).toMatchObject({ type: "done", content: "Done." });
   const refusal = agyMediaRefusal(5_000_000, 6_000_000);
-  expect(w.fake.ran.map((run) => run.args["Path"])).toEqual(["/w/clip.mp4", "/w/still.png"]);
+  expect(w.fake.ran.map((run) => run.args["Path"] ?? run.args["CommandLine"])).toEqual(["wrapped ls", "/w/clip.mp4", "/w/still.png"]);
   expect(w.fake.failed).toEqual([`tool call denied by pre-tool hook: ${refusal}`]);
-  expect(log.filter((entry) => (entry as unknown[])[0] === "finish" && (entry as unknown[])[1] === "call_2")).toEqual([["finish", "call_2", { output: refusal, isError: true }]]);
-  expect(results(log)[1]).toEqual([{ type: "tool_result", tool_use_id: "call_2", content: refusal, is_error: true }]);
+  expect(log.filter((entry) => (entry as unknown[])[0] === "finish" && (entry as unknown[])[1] === "call_3")).toEqual([["finish", "call_3", { output: refusal, isError: true }]]);
+  expect(results(log)[2]).toEqual([{ type: "tool_result", tool_use_id: "call_3", content: refusal, is_error: true }]);
 });
 
 test("after a turn in which read_file showed the model media the thread's agy session is let go, so the next turn starts a new one without that media", async () => {
