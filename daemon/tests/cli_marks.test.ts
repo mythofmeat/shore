@@ -73,7 +73,8 @@ describe("shore marks", () => {
 
   test("asks for the period, grouping and character given, and nothing else", async () => {
     const daemon = answering(() => report());
-    expect((await daemon.run(["marks"])).code).toBe(0);
+    const ran = await daemon.run(["marks"]);
+    expect([ran.code, shown(ran.stdout)[0]]).toEqual([0, "── marks · all"]);
     expect((await daemon.run(["marks", "--by", "week", "--last", "2w"])).code).toBe(0);
     expect((await daemon.run(["-c", "ada", "marks", "--by", "model"])).code).toBe(0);
     expect(daemon.calls.map((call) => [call.name, call.body])).toEqual([
