@@ -125,13 +125,13 @@ describe("a section that holds named tables beside its settings", () => {
     expect(rejected("[tools]\nbash = 5\n")).toBe("invalid type: integer `5`, expected table");
   });
 
-  test("a tool or an MCP server that is on counts as tools being on, and the sub-agents an old config turns on do not", () => {
+  test("a tool or an MCP server that is on counts as tools being on", () => {
     const on = (toml: string): boolean => {
       const result = parseAppConfig(parseToml(toml));
       if ("err" in result) throw new Error(result.err);
       return anyToolEnabled(result.ok);
     };
-    expect([on('[tools]\nenabled = ["bash"]\n'), on('[tools]\nmcp = ["search"]\n'), on('[subagents]\nenabled = ["scout"]\n'), on('[tools]\ntimeout = "1m"\n')]).toEqual([true, true, false, false]);
+    expect([on('[tools]\nenabled = ["bash"]\n'), on('[tools]\nmcp = ["search"]\n'), on('[tools]\ntimeout = "1m"\n')]).toEqual([true, true, false]);
   });
 });
 

@@ -172,14 +172,14 @@ test("a turn's shell has its chat logs, brought up to date with its own thread's
     expect(lastToolResult(await thread("main"))?.text).toMatch(/^[1-9]\d*$/);
   });
 });
-test("a call under an old tool's name is answered with what in the shell does its work now, stays in the thread as it was made, and the conversation goes on with it", async () => {
+test("a call to a tool the character isn't offered is refused, stays in the thread as it was made, and the conversation goes on with it", async () => {
   await withCharacter(async ({ script, say, thread }) => {
     await say("hello");
     script.replyTool = { name: "chat_logs", input: { action: "search", query: "Mara" } };
     at(1);
     await say("what did I call the keeper?");
     expect(lastToolResult(await thread("main"))).toEqual({
-      text: "The call to chat_logs was not run because Shore no longer has this tool. In your shell, use the SQLite database at `$SHORE_CHAT_LOGS`. Nothing was executed and no state changed. Issue the call again with complete, well-formed arguments.",
+      text: "The call to chat_logs was not run because this tool is not available in the current tool set. Nothing was executed and no state changed. Issue the call again with complete, well-formed arguments.",
       failed: true,
     });
 

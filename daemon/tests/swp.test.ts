@@ -47,7 +47,7 @@ describe("what the peer sends", () => {
 
   test("a connector cannot bypass aggregate attachment admission", async () => {
     const { server, routed } = await fixture();
-    const peer = await server.attachLocal({ clientType: "bridge", clientName: "shore-matrix" });
+    const peer = await server.attachLocal({ clientType: "bridge", clientName: "shore-bridge" });
     const events = peer.events();
     await events.next();
     const data = Buffer.alloc(MAX_TOTAL_ATTACHMENT_BYTES / 4).toString("base64");

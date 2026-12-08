@@ -7,7 +7,6 @@ import { loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
 import { resolvedReasoningReplay } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { restartRequiredChanges } from "../src/config/restart.ts";
-import { attemptMatrixBridge, unusableReason } from "../src/connections/matrix/start.ts";
 import { resolveStartup, resolveWebConfig, StartupError } from "../src/daemon/startup.ts";
 import { defaultWebConfig } from "../src/config/app.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
@@ -75,23 +74,16 @@ test("a compaction setting that can't work is refused, naming the key as the fil
   expect(read()[0]).toBe(false);
 });
 
-test("[marks] and [matrix] are read from the file, and a section with nothing under its heading leaves the defaults", async () => {
+test("[marks] is read from the file, and a section with nothing under its heading leaves the defaults", async () => {
   const root = await mkdtemp(testTmp("shore-sections-config-"));
-  await writeFile(join(root, "config.toml"), [
-    "[marks]", 'like_tags = ["funny"]', 'dislike_tags = ["flat"]',
-    "[matrix]", "enabled = true", 'homeserver_url = "https://matrix.example"', 'user_id = "@ada:example"', 'room_id = "!room:example"', "mirror_user_messages = false", "",
-  ].join("\n"));
+  await writeFile(join(root, "config.toml"), ["[marks]", 'like_tags = ["funny"]', 'dislike_tags = ["flat"]', ""].join("\n"));
   const { app } = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} });
-  expect([app.marks, app.matrix]).toEqual([
-    { like_tags: ["funny"], dislike_tags: ["flat"] },
-    { enabled: true, homeserver_url: "https://matrix.example", user_id: "@ada:example", room_id: "!room:example", mirror_user_messages: false },
-  ]);
+  expect(app.marks).toEqual({ like_tags: ["funny"], dislike_tags: ["flat"] });
 
-  await writeFile(join(root, "config.toml"), "[triggers]\n[compaction]\n[marks]\n[matrix]\n");
+  await writeFile(join(root, "config.toml"), "[triggers]\n[compaction]\n[marks]\n");
   const bare = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} }).app;
-  expect([bare.triggers.enabled, bare.compaction.enabled, bare.marks, bare.matrix]).toEqual([
+  expect([bare.triggers.enabled, bare.compaction.enabled, bare.marks]).toEqual([
     false, true, { like_tags: [], dislike_tags: ["didn't look hard enough", "out of character", "too long", "repetitive"] },
-    { enabled: false, homeserver_url: "", user_id: "", room_id: "", mirror_user_messages: true },
   ]);
 });
 
@@ -117,7 +109,7 @@ test("the browser listener's address is checked only while it is on, and image s
   expect(await outcomeOf(load("[images]\nquality = 0\n"))).toThrow(/^images\.quality is 0; it must be from 1 to 100$/);
 });
 
-test("[daemon] holds the web listener, on by default, and the cache forensics switch; the old TCP address is refused by name; a change to it, to [matrix] or to [notifications] needs a restart", async () => {
+test("[daemon] holds the web listener, on by default, and the cache forensics switch; a change to it or to [notifications] needs a restart", async () => {
   const root = await mkdtemp(testTmp("shore-config-sections-"));
   const loaded = async (toml: string) => {
     await writeFile(join(root, "config.toml"), toml);
@@ -127,7 +119,6 @@ test("[daemon] holds the web listener, on by default, and the cache forensics sw
   expect([plain.app.daemon.web.enabled, plain.app.daemon.web.bind_addr, plain.app.daemon.cache_forensics]).toEqual([true, "127.0.0.1:7340", false]);
   const set = await loaded('[daemon]\ncache_forensics = true\n[daemon.web]\nbind_addr = "0.0.0.0:7000"\n');
   expect([set.app.daemon.web.bind_addr, set.app.daemon.cache_forensics]).toEqual(["0.0.0.0:7000", true]);
-  expect(await outcomeOf(loaded('[daemon]\nlisten_addr = "0.0.0.0:7320"\n'))).toThrow("daemon.listen_addr is gone with the raw TCP port");
 
   const web = set.app.daemon.web;
   expect(resolveWebConfig(web, {})).toEqual([web, "config"]);
@@ -139,7 +130,6 @@ test("[daemon] holds the web listener, on by default, and the cache forensics sw
 
   expect(restartRequiredChanges(plain, plain)).toEqual([]);
   expect(restartRequiredChanges(plain, set)).toEqual(["[daemon]"]);
-  expect(restartRequiredChanges(plain, await loaded('[matrix]\nenabled = true\nhomeserver_url = "https://matrix.example"\n'))).toEqual(["[matrix]"]);
   expect(restartRequiredChanges(plain, await loaded('[notifications]\ntopic = "shore"\n'))).toEqual(["[notifications]"]);
   expect(restartRequiredChanges(plain, await loaded('[marks]\nlike_tags = ["funny"]\n'))).toEqual([]);
 });
@@ -205,33 +195,23 @@ test("[tools] holds the tools that are on, the limits for all of them, and a tab
   expect(await outcomeOf(load('[tools.config.bash]\ntimeout = "1m"\n'))).toThrow("unknown field `tools.config.bash`");
 });
 
-test("a config from before sub-agents and their texts were removed still loads, and the daemon names each thing it no longer reads", async () => {
+test("a section or key Shore doesn't have is refused by name, whether Shore once had it or never did", async () => {
   const { root, load } = await sections();
-  const noted: (readonly [string, readonly (readonly [string, string])[]])[] = [];
-  const read = (): ReturnType<typeof loadConfig> => loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root, K: "k" }, onWarn: (message, fields) => { noted.push([message, fields]); } });
-  await writeFile(join(root, "config.toml"), [
-    "[subagents]", 'model = "anthropic:claude-x"', 'enabled = ["scout"]',
-    "[subagents.scout]", 'description = "looks"', 'prompt = "look"', 'tools = ["read"]', "max_iterations = 3",
-    "[texts]", 'subagent_system = "who.md"', "subagent_images = false", "wake_running = false",
-    "[tools]", 'enabled = ["read"]', "",
-  ].join("\n"));
-  const { app } = read();
-  const gone = "the config sets something Shore no longer reads; delete it";
-  expect(noted).toEqual([[gone, [["key", "subagents"]]], [gone, [["key", "texts.subagent_system"]]], [gone, [["key", "texts.subagent_images"]]]]);
-  expect(["subagents" in app, app.texts, app.tools.enabled]).toEqual([false, { wake_running: false }, ["read"]]);
-
-  noted.length = 0;
-  expect((await load('[tools]\nenabled = ["bash"]\n')).app.tools.enabled).toEqual(["bash"]);
-  read();
-  expect(noted, "a config with nothing left over is not warned about").toEqual([]);
-  expect(await outcomeOf(load('[texts]\nsubagent_sistem = "who.md"\n'))).toThrow("unknown field `texts.subagent_sistem`");
-  expect(await outcomeOf(load('[subagent]\nmodel = "anthropic:claude-x"\n'))).toThrow("unknown field `subagent`, expected one of ");
-  expect(await outcomeOf(load('[defaults]\nsubagent_model = "anthropic:claude-x"\n'))).toThrow("unknown field `defaults`, expected one of ");
+  for (const [toml, refusal] of [
+    ['[subagents]\nenabled = ["scout"]\n', "unknown field `subagents`, expected one of "],
+    ['[matrix]\nenabled = true\n', "unknown field `matrix`, expected one of "],
+    ['[subagent]\nmodel = "anthropic:claude-x"\n', "unknown field `subagent`, expected one of "],
+    ['[texts]\nsubagent_system = "who.md"\n', "unknown field `texts.subagent_system`"],
+    ['[daemon]\nlisten_addr = "0.0.0.0:7320"\n', "unknown field `daemon.listen_addr`"],
+    ['[marks]\ntags = ["cold"]\n', "unknown field `marks.tags`"],
+  ] as const) {
+    expect(await outcomeOf(load(toml))).toThrow(refusal);
+  }
 
   await mkdir(join(root, "characters", "ada"), { recursive: true });
-  await writeFile(join(root, "characters", "ada", "config.toml"), '[subagents]\nenabled = ["scout"]\n[texts]\ntool_ask_query = "ask.md"\n[tools]\nenabled = ["bash"]\n');
+  await writeFile(join(root, "characters", "ada", "config.toml"), '[texts]\ntool_ask_query = "ask.md"\n');
   const global = await load("");
-  expect(loadCharacterConfig(global, "ada")?.app.tools.enabled).toEqual(["bash"]);
+  expect(() => loadCharacterConfig(global, "ada")).toThrow("unknown field `texts.tool_ask_query`");
 });
 
 test("[mcp.<name>] is read under the names in the file, and a server starts in its working_dir", async () => {
@@ -300,27 +280,6 @@ test("the tools a reply runs are given whatever the caller offers, and nothing i
   expect([given.dryRun, given.deferEdit, given.sendMessage]).toEqual([true, defer, send]);
   await given.historyUpToDate?.();
   expect(asked).toEqual(["ada"]);
-});
-
-test("the Matrix bridge signs in to [matrix]'s homeserver_url as its user_id", async () => {
-  const { root, load } = await sections();
-  const loaded = await load('[matrix]\nenabled = true\nhomeserver_url = "https://matrix.example"\nuser_id = "@ada:example"\n');
-  const signIns: unknown[] = [];
-  const outcome = await attemptMatrixBridge({
-    config: { ...loaded, dirs: { ...loaded.dirs, data: join(root, "data") } },
-    server: {} as never,
-    env: { SHORE_MATRIX_ACCESS_TOKEN: "tk" },
-    login: async (options) => { signIns.push(options); throw new Error("no homeserver in a test"); },
-  });
-  expect(signIns).toEqual([{ homeserver: "https://matrix.example", userId: "@ada:example", accessToken: "tk" }]);
-  expect(outcome.kind).toBe("failed");
-});
-
-test("the Matrix bridge says which of [matrix]'s settings it still needs", () => {
-  const matrix = { enabled: true, homeserver_url: "https://matrix.example", user_id: "@ada:example", room_id: "", mirror_user_messages: true };
-  expect(unusableReason({ ...matrix, homeserver_url: " ", user_id: "" }, { accessToken: "t", password: undefined, deviceId: undefined })).toBe("[matrix] is missing homeserver_url and user_id");
-  expect(unusableReason({ ...matrix, user_id: "" }, { accessToken: "t", password: undefined, deviceId: undefined })).toBe("[matrix] is missing user_id");
-  expect(unusableReason(matrix, { accessToken: "t", password: undefined, deviceId: undefined })).toBeUndefined();
 });
 
 async function budgetsIn(): Promise<{ root: string; write: (toml: string) => Promise<void>; read: () => ReturnType<typeof loadConfig> }> {
@@ -401,14 +360,6 @@ test("a budget, a plan limit or a timezone that can't work is refused, naming th
     ['cost_usd = 1\npace_period = "day"', 'budgets.1.pace_period = "day" must be shorter than period = "day"'],
     ['cost_usd = 1\nperiod = "week"\npace_period = "day"\npace_warn_fractions = [0.0]', "budgets.1.pace_warn_fractions values must be greater than 0"],
     ['cost_usd = 1\nname = " first "', 'usage budget name "first" is duplicated'],
-  ] as const) {
-    await write(`[[budgets]]\ncost_usd = 1\nname = "first"\n[[budgets]]\n${second}\n`);
-    expect(read).toThrow(refusal);
-  }
-  for (const [second, refusal] of [
-    ['cost_usd = 1\ncall_type = "heartbeat"', 'budgets.1.call_type is "heartbeat"; a wake\'s calls are recorded as "wake" now'],
-    ['cost_usd = 1\ncall_type = "heartbeat_tool_loop"', 'budgets.1.call_type is "heartbeat_tool_loop"; a wake\'s calls are recorded as "wake_tool_loop" now'],
-    ['cost_usd = 1\nusage_kinds = ["message", "heartbeat"]', 'budgets.1.usage_kinds has "heartbeat"; a wake\'s calls are counted as "wake" now'],
   ] as const) {
     await write(`[[budgets]]\ncost_usd = 1\nname = "first"\n[[budgets]]\n${second}\n`);
     expect(read).toThrow(refusal);

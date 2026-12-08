@@ -14,7 +14,7 @@ import {
 } from "../llm/prepare_images.ts";
 import { resolveImageBlock } from "../llm/images.ts";
 import { imageSettingsWithin, type ImageSettings } from "../llm/image_settings.ts";
-import { defaultImagesConfig, imageSettingsFor, TOOLS_NOW_IN_THE_SHELL } from "../config/app.ts";
+import { defaultImagesConfig, imageSettingsFor } from "../config/app.ts";
 import { keepCachedImage, noteCachedImages, toolImageCacheDir } from "../storage/image_cache.ts";
 import { insideWorkspace } from "../storage/image_locations.ts";
 
@@ -342,13 +342,6 @@ async function saveToolMedia(
   }
 }
 
-function notOffered(texts: Texts, name: string, schemas: ToolSchemas): string {
-  const now = TOOLS_NOW_IN_THE_SHELL.get(name);
-  return now !== undefined && schemas.has("bash")
-    ? texts.always("tool_in_shell", { instead: now })
-    : texts.always("tool_not_offered");
-}
-
 export function argumentRejection(
   texts: Texts,
   toolUse: ToolUseEvent,
@@ -357,7 +350,7 @@ export function argumentRejection(
   const unparsed = toolUse.input_error === undefined ? undefined : texts.always("tool_arg_json", { why: toolUse.input_error, chars: String(toolUse.input_length ?? 0) });
   const reason =
     unparsed ?? (schemas !== undefined && !schemas.has(toolUse.name)
-      ? notOffered(texts, toolUse.name, schemas)
+      ? texts.always("tool_not_offered")
       : schemaViolation(texts, schemas?.get(toolUse.name), toolUse.input));
   if (reason === undefined) return undefined;
   return texts.always("tool_rejected", { tool: toolUse.name, reason });

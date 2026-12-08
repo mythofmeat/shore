@@ -7,7 +7,6 @@ import { TurnAutonomyBridge } from "../autonomy/registration.ts";
 import { Diagnostics } from "../diagnostics.ts";
 import { emitNewMessageEvent } from "../handler/persistence.ts";
 import { createDefaultConfig } from "../config/loader.ts";
-import { superviseMatrixBridge } from "../connections/matrix/supervise.ts";
 import { ArchiveSpool } from "../commands/archive_spool.ts";
 import { rustJoin } from "../config/dirs.ts";
 import { buildMessageHandlerDeps, configReloader, labelNewSegments } from "../handler/deps.ts";
@@ -312,17 +311,6 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
             ...(log === undefined ? {} : { log }),
           });
     teardown.push(["auto-discovery", () => discovery?.stop()]);
-
-    const matrixBridge = superviseMatrixBridge({
-      config: loaded,
-      server,
-      env,
-      ...(log === undefined ? {} : { log }),
-    });
-    teardown.push(["matrix bridge", async () => await matrixBridge.stop()]);
-    matrixBridge.done.catch((e: unknown) => {
-      log?.warn?.("Matrix bridge supervisor stopped", { error: String(e) });
-    });
 
     const served = server.stopped();
 

@@ -1,4 +1,4 @@
-import { resolveDisplayName, TOOLS_NOW_IN_THE_SHELL, toolEnabled } from "../config/app.ts";
+import { resolveDisplayName, toolEnabled } from "../config/app.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import type { ToolTurn } from "../handler/generation.ts";
 import { buildToolContext, type ToolContextDeps } from "../handler/tool_context.ts";
@@ -272,8 +272,6 @@ export function toolRunImages(frames: readonly ServerMessage[]): ImageRef[] {
 }
 
 function unknownBuiltin(name: string): string {
-  const now = TOOLS_NOW_IN_THE_SHELL.get(name);
-  if (now !== undefined) return `Shore no longer has the tool '${name}'. With bash on, a character uses ${now.replaceAll("`", "")} instead.`;
   return (
     `There is no tool named '${name}'. Built-in tools: ` +
     `${ALL_TOOLS.map((t) => t.name).join(", ")}. ` +

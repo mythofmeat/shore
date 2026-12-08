@@ -117,15 +117,6 @@ describe("a preferences file", () => {
     expect(serializePreferences(await preferences(text))).toBe(text);
   });
 
-  test("from when sub-agents had settings of their own is read without them, whatever they hold, and written back without them", async () => {
-    const kept = '[selected]\n\n[defaults.sampler]\n\n[models."openai:gpt-x"]\ntemperature = 0.4\n';
-    const old = `${kept}\n[subagent_models."openai:gpt-x"]\nreasoning_budget_tokens = 2048\n\n[subagents."scout"]\nreasoning_replay = "sometimes"\nbogus = 1\n`;
-    const read = await preferences(old);
-    expect(Object.keys(read)).toEqual(["selected", "favorites", "defaults", "models", "background"]);
-    expect(serializePreferences(read)).toBe(kept);
-    expect(serializePreferences(await preferences("subagents = 5\nsubagent_models = 6\n"))).toBe("[selected]\n\n[defaults.sampler]\n\n[models]\n");
-  });
-
   test("with nothing in it is written as its empty sections, and a heading with nothing under it is nothing", async () => {
     const empty = "[selected]\n\n[defaults.sampler]\n\n[models]\n";
     expect(serializePreferences(emptyPreferences())).toBe(empty);
@@ -144,6 +135,7 @@ describe("a preferences file", () => {
     };
     for (const [text, why] of [
       ["bogus = 1", "unknown field `bogus`, expected one of `selected`, `favorites`, `defaults`, `models`, `background`"],
+      ['[subagent_models."openai:gpt-x"]\nreasoning_budget_tokens = 2048', "unknown field `subagent_models`, expected one of `selected`, `favorites`, `defaults`, `models`, `background`"],
       ['favorites = "x"', "invalid type: expected an array for `favorites`"],
       ["favorites = [1]", "invalid type: integer `1`, expected a string"],
       ["selected = 5", "invalid type: expected a table for `selected`"],

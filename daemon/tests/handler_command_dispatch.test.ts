@@ -68,10 +68,10 @@ function world(options: { reloaded?: LoadedConfig; warm?: string; history?: () =
 describe("after a config command", () => {
   test("an applied reload adopts the config it loaded and says what it invalidated, keeping the restart list it came with", async () => {
     const { ctx, done } = world();
-    const data = { applied: true, restart_required: ["[matrix]"], invalidated: { earlier: true } };
+    const data = { applied: true, restart_required: ["[notifications]"], invalidated: { earlier: true } };
     expect(await afterConfigurationCommand("config_reload", {}, data, ctx)).toEqual({
       applied: true,
-      restart_required: ["[matrix]"],
+      restart_required: ["[notifications]"],
       invalidated: { earlier: true, character_discovery: true, merged_character_configs: true, removed_character_engines: 2 },
     });
     expect(done).toEqual([["applied", true]]);
@@ -81,7 +81,7 @@ describe("after a config command", () => {
     const changed = world({ reloaded: configWith(true) });
     expect(await afterConfigurationCommand("config_reload", {}, { applied: false }, changed.ctx)).toEqual({ applied: false, restart_required: ["[daemon]"] });
     const same = world({ reloaded: configWith(false) });
-    expect(await afterConfigurationCommand("config_reload", {}, { applied: false, restart_required: ["[matrix]"] }, same.ctx)).toEqual({ applied: false, restart_required: ["[matrix]"] });
+    expect(await afterConfigurationCommand("config_reload", {}, { applied: false, restart_required: ["[notifications]"] }, same.ctx)).toEqual({ applied: false, restart_required: ["[notifications]"] });
     expect(await afterConfigurationCommand("config_reload", {}, {}, same.ctx)).toEqual({ restart_required: [] });
     expect([changed.done, same.done]).toEqual([[], []]);
   });

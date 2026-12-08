@@ -32,12 +32,11 @@ test("the oldest supported release's archive restores current data through the c
   expect(await importCharacter(context, { archive })).toMatchObject({ character: "ada", imported: true });
   expect(refreshed).toBe(true);
   expect(await readFile(join(dirs.workspace, "ada", "SOUL.md"), "utf8")).toBe("You are ada.\n");
-  const loaded = loadConfig(join(dirs.config, "characters/ada/config.toml"), {
+  expect(await readFile(join(dirs.config, "characters/ada/config.toml"), "utf8"), "the config comes back as it was written").toBe('[chat]\nmodel = "openai:gpt-test"\n[heartbeat]\nenabled = false\n');
+  expect(() => loadConfig(join(dirs.config, "characters/ada/config.toml"), {
     env: { SHORE_CONFIG_DIR: dirs.config, SHORE_DATA_DIR: dirs.data, SHORE_CACHE_DIR: dirs.cache },
     onWarn: () => {},
-  });
-  expect(loaded.app.chat.model).toBe("openai:gpt-test");
-  expect(await readFile(join(dirs.config, "characters/ada/config.toml"), "utf8")).toBe('[chat]\nmodel = "openai:gpt-test"\n[triggers]\nenabled = false\n');
+  }), "a section Shore no longer has is named, so it can be deleted by hand").toThrow("unknown field `heartbeat`");
   expect((await readThreadsIndex(dirs.data, "ada"))?.home).toBe("main");
   const engine = await ConversationEngine.load("ada", dirs.data, undefined, "main");
   expect(engine.messages()).toHaveLength(1);

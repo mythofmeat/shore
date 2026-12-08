@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { writeDocument } from "./documents.ts";
 import { unpack } from "./store.ts";
 
-const DOCUMENTS = ["halt.json", "presence.json", "last_seen.json", "web_preferences.json", "texts_seen.json", "matrix/*"];
+const DOCUMENTS = ["halt.json", "presence.json", "last_seen.json", "web_preferences.json", "texts_seen.json"];
 
 const CHARACTER_DOCUMENTS = [
   "threads.json", "asked_wakes.json", "autonomy_state.json", "push.json", "sealed.json", "triggers.json",

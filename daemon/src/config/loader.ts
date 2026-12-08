@@ -10,9 +10,7 @@ import {
   budgetPeriodRank,
   chatModelProfiles,
   parseAppConfig,
-  keysNoLongerRead,
   toolGrants,
-  TOOLS_NOW_IN_THE_SHELL,
   validateCompaction,
   validateMarks,
   validateTriggers,
@@ -333,7 +331,6 @@ export function parseConfigTable(
   }
 
   validateConfig(app, models, providers, onWarn);
-  for (const key of keysNoLongerRead(table)) onWarn("the config sets something Shore no longer reads; delete it", [["key", key]]);
 
   return { app, models, providers, dirs, rawTable, files };
 }
@@ -461,10 +458,6 @@ function validateMcpServers(app: AppConfig, onWarn: ConfigWarn): void {
     }
   }
   for (const pattern of toolGrants(app.tools)) {
-    const now = TOOLS_NOW_IN_THE_SHELL.get(pattern);
-    if (now !== undefined) {
-      onWarn("the config names a tool Shore no longer has; it grants nothing, and with bash on a character reaches its work from the shell", [["tool", pattern], ["now", now.replaceAll("`", "")]]);
-    }
     if (!pattern.startsWith("mcp__")) continue;
     const server = pattern.slice("mcp__".length).split("__")[0] ?? "";
     if (server !== "" && server !== "*" && !app.mcp.has(server)) {
@@ -501,12 +494,6 @@ function validateUsageConfig(config: Pick<AppConfig, "usage" | "budgets" | "plan
     }
     validateBudgetAnchors(idx, budget);
     validateBudgetPace(idx, budget);
-    if (budget.call_type !== undefined && OLD_WAKE_CALL_TYPES.includes(budget.call_type)) {
-      throw validationError(`budgets.${idx}.call_type is "${budget.call_type}"; a wake's calls are recorded as "${budget.call_type.replace("heartbeat", "wake")}" now`);
-    }
-    if (budget.usage_kinds.includes("heartbeat")) {
-      throw validationError(`budgets.${idx}.usage_kinds has "heartbeat"; a wake's calls are counted as "wake" now`);
-    }
 
     const trimmed = rustTrim(budget.name);
     const name = trimmed === "" ? `budget ${idx + 1}` : trimmed;
@@ -526,8 +513,6 @@ function validateUsageConfig(config: Pick<AppConfig, "usage" | "budgets" | "plan
     }
   }
 }
-
-const OLD_WAKE_CALL_TYPES: readonly string[] = ["heartbeat", "heartbeat_tool_loop"];
 
 function validateBudgetAnchors(idx: number, budget: UsageBudgetConfig): void {
   if (budget.reset_hour !== undefined) {
