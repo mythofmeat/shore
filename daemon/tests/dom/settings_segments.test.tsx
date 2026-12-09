@@ -28,19 +28,19 @@ describe("the segments page", () => {
     await settle();
     expect(none.host.textContent).toContain("Choose a character");
     expect(askedFor(before)).toEqual([]);
-    app.answer((request) => request["name"] === "segments" ? listing("story", [
+    app.answer((request) => request["name"] !== "segments" ? undefined : (request["args"] as { thread: string }).thread === "main" ? listing("main", []) : listing("story", [
       summary(1, { label: "The start", note: "keep", excluded: true }),
       summary(2, { last_message_at: "2026-11-05T00:00:00Z" }),
       summary(3, { last_message_at: null, compacted_at: "2026-11-04T00:00:00Z" }),
       summary(4, { last_message_at: "2026-11-05T00:00:00Z" }),
-    ]) : undefined);
+    ]));
     const view = await mount(<SegmentsPage state={{ ...snapshot, character: "ada", thread: "story" }} />);
     await settle();
-    expect(askedFor(before)).toEqual([{ thread: "story" }]);
+    expect(askedFor(before), "every thread is asked once").toEqual([{ thread: "main" }, { thread: "story" }]);
     expect(view.host.querySelector("h2")?.textContent).toBe("Segments in ada");
     expect(view.host.querySelector(".settings-description")?.textContent).toBe("When a thread is compacted, its older turns become a segment. The character can search segments for past conversations, unless you exclude one from search.");
     const picker = view.host.querySelector<HTMLSelectElement>("select[aria-label=Thread]");
-    expect([picker?.value, [...(picker?.options ?? [])].map((option) => [option.value, option.textContent])]).toEqual(["story", [["", "All threads"], ["main", "Home"], ["story", "story"]]]);
+    expect([picker?.value, [...(picker?.options ?? [])].map((option) => [option.value, option.textContent])]).toEqual(["story", [["", "All threads"], ["story", "story"]]]);
     expect(segmentRows(view.host).map(([label]) => label)).toEqual(["Segment 4", "Segment 2", "Segment 3", "The startexcluded"]);
     const first = view.host.querySelectorAll(".segment")[3];
     expect([first?.className, first?.querySelectorAll(".setting-description")[0]?.textContent, first?.querySelectorAll(".setting-description")[1]?.textContent]).toEqual([
@@ -48,9 +48,27 @@ describe("the segments page", () => {
     ]);
     expect(view.host.querySelectorAll(".segment")[0]?.querySelectorAll(".setting-description")).toHaveLength(1);
     const asked = app.socket().sent.length;
-    await mount(<SegmentsPage state={{ ...snapshot, character: "ada", thread: null, threads: [] }} />);
+    const unnamed = await mount(<SegmentsPage state={{ ...snapshot, character: "ada", thread: null, threads: [thread("main", "Home")] }} />);
     await settle();
-    expect(askedFor(asked), "the main thread is the open one when none is named, listed or not").toEqual([{ thread: "main" }]);
+    expect([askedFor(asked), unnamed.host.querySelector<HTMLSelectElement>("select[aria-label=Thread]")?.value], "the main thread is the open one when none is named").toEqual([[{ thread: "main" }], "main"]);
+  });
+
+  test("the thread picker offers only threads with segments and the open one, with archived threads in a group of their own at the end", async () => {
+    const SegmentsPage = await page();
+    const threads = [thread("main", "Home"), thread("story"), thread("quiet"), { ...thread("old", "Old story"), archived: "2026-11-04T00:00:00Z" }, { ...thread("gone"), archived: "2026-11-05T00:00:00Z" }];
+    app.answer((request) => {
+      if (request["name"] !== "segments") return undefined;
+      const name = (request["args"] as { thread: string }).thread;
+      return listing(name, name === "story" || name === "old" ? [summary(1)] : []);
+    });
+    const view = await mount(<SegmentsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "quiet", threads }} />);
+    await settle();
+    const picker = view.host.querySelector<HTMLSelectElement>("select[aria-label=Thread]");
+    expect([...(picker?.children ?? [])].map((child) => child instanceof HTMLOptGroupElement ? [child.label, [...child.children].map((option) => (option as HTMLOptionElement).value)] : (child as HTMLOptionElement).value)).toEqual(["", "story", "quiet", ["Archived", ["old"]]]);
+    expect(view.host.querySelector(".settings-empty")?.textContent).toBe("No segments yet. They appear when a thread is compacted.");
+    await type(picker, "old");
+    await settle();
+    expect(segmentRows(view.host).map(([label]) => label)).toEqual(["Segment 1"]);
   });
 
   test("all threads lists every thread's segments together, newest first, each saying which thread it is from, and acts on each in its own thread", async () => {
@@ -66,12 +84,12 @@ describe("the segments page", () => {
       if (args.action !== undefined) { changes.push(args); return { character: "ada", thread: args.thread, action: args.action, segment: summary(1) }; }
       return args.thread === "main" ? listing("main", [summary(1)]) : listing("story", [summary(1, { last_message_at: "2026-11-03T00:00:00Z" }), summary(2, { last_message_at: "2026-11-01T00:00:00Z" })]);
     });
+    const before = app.socket().sent.length;
     const view = await mount(<SegmentsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: THREADS }} />);
     await settle();
-    const before = app.socket().sent.length;
     await type(view.host.querySelector("select[aria-label=Thread]"), "");
     await settle();
-    expect(askedFor(before)).toEqual([{ thread: "main" }, { thread: "story" }]);
+    expect(askedFor(before), "choosing all threads asks nothing more").toEqual([{ thread: "main" }, { thread: "story" }]);
     expect(segmentRows(view.host).map(([label, about]) => [label, about?.split(" · ")[0]])).toEqual([["Segment 1", "story"], ["Segment 1", "Home"], ["Segment 2", "story"]]);
     const home = view.host.querySelectorAll<HTMLElement>(".segment")[1];
     const own = view.host.querySelectorAll<HTMLElement>(".segment")[0];
@@ -88,7 +106,7 @@ describe("the segments page", () => {
     expect(segmentRows(view.host).map(([, about]) => about?.startsWith("12 turns"))).toEqual([true, true]);
   });
 
-  test("says when there are no segments yet, or why they could not be listed until another thread lists, and ignores an answer for a thread no longer shown", async () => {
+  test("says when there are no segments yet, or why a thread's could not be listed until another thread is shown, and ignores answers asked for a list of threads since changed", async () => {
     const SegmentsPage = await page();
     const snapshot = { ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: THREADS };
     app.answer((request) => request["name"] === "segments" ? listing("story", []) : undefined);
@@ -118,17 +136,21 @@ describe("the segments page", () => {
     const late = await mount(<SegmentsPage state={snapshot} />);
     await settle();
     const held = app.socket().sent.filter((request) => request["name"] === "segments").at(-1);
-    await type(late.host.querySelector("select[aria-label=Thread]"), "main");
+    expect(held?.["args"]).toEqual({ thread: "story" });
+    app.answer((request) => request["name"] === "segments" ? listing("any", (request["args"] as { thread: string }).thread === "main" ? [summary(8)] : []) : undefined);
+    await late.update(<SegmentsPage state={{ ...snapshot, threads: [...THREADS, thread("fresh")] }} />);
     await settle();
     app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "segments", data: listing("story", [summary(9)]) });
     app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
+    await settle();
+    await type(late.host.querySelector("select[aria-label=Thread]"), "");
     await settle();
     expect(segmentRows(late.host).map(([label]) => label)).toEqual(["Segment 8"]);
   });
 
   test("shows a segment's memory and messages once, by who said them", async () => {
     const SegmentsPage = await page();
-    const snapshot = { ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: THREADS };
+    const snapshot = { ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: [thread("story")] };
     let shows = 0;
     const message = (id: string, role: string, content: string) => ({ msg_id: id, role, content, images: [], content_blocks: [], timestamp: "2026-11-01T00:00:00Z" });
     app.answer((request) => {
@@ -176,7 +198,7 @@ describe("the segments page", () => {
       if (args.action === "include") excluded = false;
       return { character: "ada", thread: "story", action: args.action, segment: summary(4) };
     });
-    const view = await mount(<SegmentsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: THREADS }} />);
+    const view = await mount(<SegmentsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: [thread("story")] }} />);
     await settle();
     await click(button(view.host, "Exclude from search"));
     await settle();
@@ -223,7 +245,7 @@ describe("the segments page", () => {
   }
   const mountStory = async () => {
     const SegmentsPage = await page();
-    const view = await mount(<SegmentsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: THREADS }} />);
+    const view = await mount(<SegmentsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: [thread("story")] }} />);
     await settle();
     return view.host;
   };

@@ -19,6 +19,7 @@ import { deriveContentFromBlocks, isToolResultOnly } from "./message_store.ts";
 import type { Message } from "./types.ts";
 import { forgetThreadSessions } from "../llm/providers/agent_sessions.ts";
 import { archiveAndRetain } from "../memory/compaction/archive.ts";
+import { moveThreadStorage } from "./thread_rename.ts";
 import { normalizeWorkspacePath, pathComponents, WORKSPACE_LINK } from "../tools/workspace_path.ts";
 import { Texts, type TextValues } from "../texts/texts.ts";
 import type { ThreadChoice } from "../config/preferences.ts";
@@ -89,6 +90,7 @@ export interface ThreadRecord {
   locked?: true;
   on_hold?: true;
   archived?: string;
+  archived_name?: string;
   forked_from?: ThreadForkOrigin;
 }
 
@@ -134,7 +136,7 @@ export function threadsTheCharacterSees<T extends Pick<ThreadRecord, "on_hold" |
 
 export function requireNameFree(index: ThreadsIndex, character: string, id: string): void {
   const taken = threadRecord(index, id);
-  if (taken?.archived !== undefined) throw new ThreadError("archived", `thread ${JSON.stringify(id)} already exists for ${character}, archived`);
+  if (taken?.archived !== undefined) return;
   if (taken?.on_hold === true) throw new ThreadError("on_hold", `thread ${JSON.stringify(id)} already exists for ${character}, on hold`);
   if (taken !== undefined) throw threadRefusal("exists", "threads_exists", { thread: JSON.stringify(id), character });
 }
@@ -592,8 +594,9 @@ export async function createThread(
   options: NewThread = {},
 ): Promise<ThreadsIndex> {
   assertThreadId(id);
-  const index = await ensureThreads(data, character, now);
-  requireNameFree(index, character, id);
+  const listed = await ensureThreads(data, character, now);
+  requireNameFree(listed, character, id);
+  const index = await moveArchivedAside(data, character, listed, id);
   const pins = options.pins === undefined ? [] : threadPins(options.pins);
   await mkdir(threadDataDir(data, character, id), { recursive: true });
   const record: ThreadRecord = {
@@ -899,11 +902,45 @@ export async function archiveThread(
   });
 }
 
+function withForkSource(record: ThreadRecord, from: string, to: string): ThreadRecord {
+  return record.forked_from?.source === from ? { ...record, forked_from: { ...record.forked_from, source: to } } : record;
+}
+
+function renamed(index: ThreadsIndex, from: string, record: ThreadRecord): ThreadsIndex {
+  return { ...index, threads: index.threads.map((t) => t.id === from ? record : withForkSource(t, from, record.id)) };
+}
+
+function asideName(index: ThreadsIndex, record: ThreadRecord): string {
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(record.archived ?? "")?.[0] ?? "archived";
+  for (let n = 1; ; n += 1) {
+    const suffix = n === 1 ? `.${day}` : `.${day}-${String(n)}`;
+    const name = `${record.id.slice(0, MAX_THREAD_ID_LENGTH - suffix.length)}${suffix}`;
+    if (threadRecord(index, name) === undefined) return name;
+  }
+}
+
+export async function moveArchivedAside(data: string, character: string, index: ThreadsIndex, id: string): Promise<ThreadsIndex> {
+  const record = threadRecord(index, id);
+  if (record?.archived === undefined) return index;
+  const aside = asideName(index, record);
+  moveThreadStorage(data, character, id, aside);
+  const next = renamed(index, id, { ...record, id: aside, label: record.label ?? id, archived_name: record.archived_name ?? id });
+  await writeThreadsIndex(data, character, next);
+  return next;
+}
+
 export async function unarchiveThread(data: string, character: string, id: string, now: string): Promise<ThreadsIndex> {
-  const index = await ensureThreads(data, character, now);
-  const record = requireThread(index, character, id);
-  if (record.archived === undefined) throw new ThreadError("not_archived", `thread ${JSON.stringify(id)} for ${character} isn't archived`);
-  const next = replaceThread(index, withSetting(record, "archived", undefined));
+  const listed = await ensureThreads(data, character, now);
+  const wanted = requireThread(listed, character, id);
+  if (wanted.archived === undefined) throw new ThreadError("not_archived", `thread ${JSON.stringify(id)} for ${character} isn't archived`);
+  const index = wanted.archived_name === undefined ? listed : await moveArchivedAside(data, character, listed, wanted.archived_name);
+  const { archived: _archived, archived_name: name, ...record } = requireThread(index, character, id);
+  let next = replaceThread(index, record);
+  if (name !== undefined && threadRecord(index, name) === undefined) {
+    moveThreadStorage(data, character, id, name);
+    const { label, ...rest } = record;
+    next = renamed(index, id, { ...rest, id: name, ...(label === undefined || label === name ? {} : { label }) });
+  }
   await writeThreadsIndex(data, character, next);
   return next;
 }

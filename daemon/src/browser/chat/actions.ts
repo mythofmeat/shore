@@ -42,9 +42,13 @@ export async function holdThread(thread: Pick<ThreadView, "id">, onHold: boolean
   }
 }
 
-export async function unarchiveThread(thread: Pick<ThreadView, "id">): Promise<void> {
+export async function unarchiveThread(thread: Pick<ThreadView, "id" | "archived_name">): Promise<void> {
   try {
-    workspace.applyThreadListing(await workspace.actions.run("unarchive_thread", { name: thread.id }));
+    const listing = await workspace.actions.run("unarchive_thread", { name: thread.id });
+    workspace.applyThreadListing(listing);
+    const name = thread.archived_name;
+    const open = workspace.getSnapshot().thread === thread.id;
+    if (name !== undefined && open && !listing.threads.some((each) => each.id === thread.id)) await workspace.openThread(name);
   } catch (error) {
     await workspace.refreshThreads();
     toasts.show(errorText(error), "error");

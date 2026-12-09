@@ -251,12 +251,11 @@ describe("concurrent thread-index mutations", () => {
     );
   });
 
-  test("archiving a thread forgets its engine and keeps its name taken until it is unarchived, which starts it afresh", async () => {
+  test("archiving a thread forgets its engine until it is unarchived, which starts it afresh", async () => {
     const { registry } = await registryWith("aria");
     await registry.createThread("aria", "side");
     const old = await registry.getOrCreate("aria", "side");
     await registry.archiveThread("aria", "side");
-    expect(await outcomeOf(registry.createThread("aria", "side"))).toThrow('thread "side" already exists for aria, archived');
     expect(registry.listThreads("aria").find((t) => t.id === "side")?.archived).toBeString();
     await registry.unarchiveThread("aria", "side");
     expect(registry.listThreads("aria").find((t) => t.id === "side")).not.toHaveProperty("archived");
@@ -968,7 +967,7 @@ describe("thread order and folders", () => {
     expect((await archiveThread(data, "ada", "side")).order).toEqual(["main"]);
   });
 
-  test("archiving a thread takes it out of its folder for good, the empty folder stays until deleted, and the name stays taken", async () => {
+  test("archiving a thread takes it out of its folder for good, and the empty folder stays until deleted", async () => {
     const data = join(mkdtempSync(testTmp("shore-thread-folders-")), "data");
     await createThread(data, "ada", "side", now);
     const start = await readThreadsIndex(data, "ada");
@@ -976,7 +975,6 @@ describe("thread order and folders", () => {
     await writeThreadsIndex(data, "ada", moveThread(createFolder(start, "Stories"), "ada", "side", { folder: "Stories" }, noActivity));
     const archived = await archiveThread(data, "ada", "side");
     expect(archived.folders).toEqual([{ name: "Stories", threads: [] }]);
-    expect(await outcomeOf(createThread(data, "ada", "side", now))).toThrow('thread "side" already exists for ada, archived');
     const back = await unarchiveThread(data, "ada", "side", now);
     expect([back.folders, back.threads.map((thread) => thread.archived)]).toEqual([[{ name: "Stories", threads: [] }], [undefined, undefined]]);
   });

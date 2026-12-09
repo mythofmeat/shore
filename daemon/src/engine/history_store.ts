@@ -175,6 +175,11 @@ export interface ThreadForkRecord {
   turn_count: number;
 }
 
+export interface ArchivedThreadName {
+  thread: string;
+  key: string;
+}
+
 export const CHARACTER_ARCHIVES_SQL = "(character = ?1 OR substr(character, 1, length(?1) + 1) = ?1 || '/')";
 
 const ZSTD_LEVEL = 3;
@@ -564,6 +569,24 @@ export class HistoryStore {
     this.#db
       .query("DELETE FROM history_thread_forks WHERE character = ?1 AND fork_id = ?2")
       .run(character, forkId);
+  }
+
+  moveArchive(character: string, from: ArchivedThreadName, to: ArchivedThreadName): void {
+    this.#db.transaction(() => {
+      if (this.#db.query("SELECT 1 FROM history_segments WHERE character = ?1 LIMIT 1").get(to.key) !== null) {
+        throw new Error(`archive ${to.key} already holds history`);
+      }
+      for (const table of ["history_segments", "history_messages", "history_pending"]) {
+        this.#db.query(`UPDATE ${table} SET character = ?2 WHERE character = ?1`).run(from.key, to.key);
+      }
+      for (const column of ["child", "source"]) {
+        this.#db.query(`UPDATE history_thread_forks SET ${column} = ?3 WHERE character = ?1 AND ${column} = ?2`).run(character, from.thread, to.thread);
+      }
+      for (const key of [from.key, to.key]) {
+        this.#db.query(`INSERT INTO history_archive_revision(character, revision) VALUES (?1, 1)
+          ON CONFLICT(character) DO UPDATE SET revision = revision + 1`).run(key);
+      }
+    })();
   }
 
   archivedCopies(character: string, msgIds: readonly string[]): ArchivedCopy[] {

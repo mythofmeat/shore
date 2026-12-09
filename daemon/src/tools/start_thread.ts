@@ -50,7 +50,6 @@ export function startThreadRequest(texts: Texts, input: Record<string, unknown>)
 }
 
 export function startRefusal(texts: Texts, e: ThreadError, name: unknown, userName: string): ToolIoError {
-  if (e.kind === "archived") return new ToolIoError(texts.always("threads_name_archived", { user: userName, name: JSON.stringify(name) }));
   if (e.kind !== "on_hold") return new ToolIoError(threadErrorText(texts, e));
   return new ToolIoError(texts.always("threads_name_on_hold", { user: userName, name: JSON.stringify(name) }));
 }
