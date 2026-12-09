@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -6,7 +7,7 @@ import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
 import { ingestImages } from "../src/handler/images.ts";
 import { stripImageBlocks, textOnlyReason } from "../src/llm/image_support.ts";
-import { findModelCopy, modelCopies, modelCopyPath, resolveImage, resolveImageBlock } from "../src/llm/images.ts";
+import { findModelCopy, MAX_IMAGE_BYTES, modelCopies, modelCopyPath, resolveImage, resolveImageBlock } from "../src/llm/images.ts";
 import type { WireMessage } from "../src/llm/types.ts";
 import * as imageCache from "../src/storage/image_cache.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -58,6 +59,12 @@ describe("deciding whether a picture can be sent", () => {
     const named = join(dir, `${wrong}.gif`);
     await writeFile(named, GIF_BYTES);
     expect(resolveImage({ path: named, sha256: wrong })).toEqual({ image: { mediaType: "image/gif", base64: GIF } });
+  });
+
+  test("a file whose name doesn't end in a type models take is left out, naming the end of its name when it has one", () => {
+    expect(resolveImage({ path: "/pics/scan.bmp", data: GIF })).toEqual({ omitted: { reason: "image_extension", values: { extension: ".bmp" } } });
+    expect(resolveImage({ path: "/pics/scan", data: GIF })).toEqual({ omitted: { reason: "image_extension", values: { extension: "" } } });
+    expect(resolveImage({ path: "/pics/DOT.GIF", data: GIF })).toEqual({ image: { mediaType: "image/gif", base64: GIF } });
   });
 });
 
@@ -136,6 +143,23 @@ describe("taking in pictures a client sends", () => {
       expect(taken.blocks).toEqual([]);
       expect(counted.mock.calls.map(([, bytes]) => bytes)).toEqual([Buffer.from(data, "base64").length]);
       await ingestImages(new Texts(), dir, "ada", [], [{ filename: "notes.txt", data }]);
+      expect(counted.mock.calls).toHaveLength(1);
+    } finally {
+      counted.mockRestore();
+    }
+  });
+
+  test("a new picture too big for a model is kept and counted in the cache once, but not taken in, and is noted with its size", async () => {
+    const dir = await cache();
+    const counted = spyOn(imageCache, "noteCachedImages");
+    try {
+      const big = Buffer.alloc(MAX_IMAGE_BYTES + 1);
+      const data = big.toString("base64");
+      const taken = await ingestImages(new Texts(), dir, "ada", ["big.png"], [{ filename: "big.png", data }]);
+      expect(taken).toEqual({ images: [], blocks: [{ type: "text", text: `[image omitted: big.png — it is ${String(big.byteLength)} bytes, over the ${String(MAX_IMAGE_BYTES)}-byte limit]` }] });
+      expect(existsSync(join(imageCache.attachmentCacheDir(dir, "ada"), `${sha256Hex(big)}.png`))).toBe(true);
+      expect(counted.mock.calls.map(([, bytes]) => bytes)).toEqual([big.byteLength]);
+      await ingestImages(new Texts(), dir, "ada", [], [{ filename: "big.png", data }]);
       expect(counted.mock.calls).toHaveLength(1);
     } finally {
       counted.mockRestore();

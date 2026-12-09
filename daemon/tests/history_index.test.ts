@@ -20,6 +20,7 @@ import { initializeDatabase } from "../src/storage/database.ts";
 import { insertEvent, withStorage } from "../src/storage/store.ts";
 import { Texts, useCharacterTexts } from "../src/texts/texts.ts";
 import { required } from "../src/util/required.ts";
+import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -267,16 +268,18 @@ describe("what the chat logs hold", () => {
     ]);
   });
 
-  test("is a file anyone can read, and one from an older Shore is made afresh", async () => {
+  test("is a file anyone can read, and one from an older Shore is made afresh, leaving no handle on it open", async () => {
     const w = await archive();
     w.live("main", [message("u1", "one", 0)]);
     await w.refresh();
     expect(statSync(w.indexPath).mode & 0o777).toBe(0o644);
+    expect(handlesUnder(w.cache)).toBe(0);
     const db = new Database(w.indexPath, { readwrite: true });
     db.run("UPDATE metadata SET value = 'old' WHERE key = 'version'");
     db.run("DELETE FROM entries");
     db.close();
     expect(await w.refresh()).toBe(true);
+    expect(handlesUnder(w.cache)).toBe(0);
     expect(indexedMessages(w.indexPath)).toBe(1);
     chmodSync(w.indexPath, 0o600);
     await w.refresh();

@@ -408,7 +408,6 @@ export class AgyProvider implements SidecarProvider {
         }, { signal: ending, cancelGraceMs: this.#cancelGraceMs });
         const over = (): void => {
           mailbox.close();
-          giveUp();
         };
         prompted.then(over, over);
         prompt = undefined;
