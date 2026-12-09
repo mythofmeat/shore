@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ConfigSchemaEntry, ThreadView } from "../src/protocol/operations.ts";
-import { hasTag, matches, ON_HOLD, readOnlyThread, shownFilter, sortThreads, tagsOf, threadSections, threadsOnScreen } from "../src/browser/sidebar/order.ts";
+import { filterKeys, filterOptions, filtering, hasTag, matches, NO_FILTER, ON_HOLD, readOnlyThread, shownFilter, sortThreads, tagsOf, threadSections, threadsOnScreen, toggled, unreadHidden } from "../src/browser/sidebar/order.ts";
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 
 function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
@@ -11,6 +11,8 @@ function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
 const ids = (threads: readonly ThreadView[]) => threads.map((item) => item.id);
 
 const local = (day: number, hour = 12) => new Date(2026, 10, day, hour).toISOString();
+const only = (...show: string[]) => ({ show, hide: [] });
+const not = (...hide: string[]) => ({ show: [], hide });
 const NOW = new Date(2026, 10, 20, 15).getTime();
 
 describe("the sidebar's thread order", () => {
@@ -32,56 +34,88 @@ describe("the sidebar's thread order", () => {
   const groups = (sections: ReturnType<typeof threadSections>) => sections.groups.map((group) => [group.name, ids(group.threads)]);
 
   test("home leads, then the favorites in the order they were made favorites, then the rest by last message under Today, This week and Earlier", () => {
-    const sections = threadSections(threads, null, null, NOW);
+    const sections = threadSections(threads, NO_FILTER, null, NOW);
     expect(ids(sections.home)).toEqual(["main"]);
     expect(ids(sections.favorites), "an archived favorite is archived").toEqual(["star1", "star2"]);
-    expect(groups(sections), "a thread with no messages goes by when it was made; on hold is left out of All").toEqual([
-      ["Today", ["fresh", "midnight"]],
+    expect(groups(sections), "a thread with no messages goes by when it was made, and nothing chosen shows the threads on hold too").toEqual([
+      ["Today", ["paused", "fresh", "midnight"]],
       ["This week", ["yesterday", "week"]],
       ["Earlier", ["older", "ancient"]],
     ]);
     expect(ids(sections.wakes)).toEqual(["wakes"]);
     expect(ids(sections.archived), "latest archived first").toEqual(["gone", "long-gone"]);
-    expect(threadSections(threads.filter((each) => ["main", "fresh"].includes(each.id)), null, null, NOW).groups.map((group) => group.name), "an empty group is left out").toEqual(["Today"]);
+    expect(threadSections(threads.filter((each) => ["main", "fresh"].includes(each.id)), NO_FILTER, null, NOW).groups.map((group) => group.name), "an empty group is left out").toEqual(["Today"]);
   });
 
-  test("a tag shows every thread with it, on hold or not, whatever the tag's case, and home, the favorites, wakes and the archived threads stay", () => {
-    const sections = threadSections(threads, "WORK", null, NOW);
+  test("a tag shown shows every thread with it, on hold or not, whatever the tag's case, and home, the favorites, wakes and the archived threads stay", () => {
+    const sections = threadSections(threads, only("WORK"), null, NOW);
     expect([ids(sections.home), ids(sections.favorites), groups(sections), ids(sections.wakes), ids(sections.archived)]).toEqual([
       ["main"], ["star1", "star2"], [["Today", ["paused", "fresh"]], ["This week", ["yesterday"]]], ["wakes"], ["gone", "long-gone"],
     ]);
-    expect(groups(threadSections(threads, "fiction", null, NOW))).toEqual([["This week", ["yesterday"]], ["Earlier", ["older"]]]);
+    expect(groups(threadSections(threads, only("fiction"), null, NOW))).toEqual([["This week", ["yesterday"]], ["Earlier", ["older"]]]);
+    expect(groups(threadSections(threads, only("fiction", ON_HOLD), null, NOW)), "several shown, a thread with any of them").toEqual([["Today", ["paused"]], ["This week", ["yesterday"]], ["Earlier", ["older"]]]);
   });
 
-  test("On hold shows only the threads on hold, and the open thread stays in sight whatever is chosen", () => {
-    expect(groups(threadSections(threads, ON_HOLD, null, NOW))).toEqual([["Today", ["paused"]]]);
-    expect(groups(threadSections(threads, "fiction", "midnight", NOW)), "the open thread keeps its place").toEqual([["Today", ["midnight"]], ["This week", ["yesterday"]], ["Earlier", ["older"]]]);
-    expect(groups(threadSections(threads, null, "paused", NOW))[0]).toEqual(["Today", ["paused", "fresh", "midnight"]]);
+  test("a tag hidden hides every thread with it, favorites too, and wins over one shown; the open thread stays in sight whatever is chosen", () => {
+    const sections = threadSections(threads, not("work"), null, NOW);
+    expect([ids(sections.favorites), groups(sections)]).toEqual([["star2"], [["Today", ["midnight"]], ["This week", ["week"]], ["Earlier", ["older", "ancient"]]]]);
+    expect(groups(threadSections(threads, not(ON_HOLD), null, NOW))[0], "On hold hidden").toEqual(["Today", ["fresh", "midnight"]]);
+    expect(groups(threadSections(threads, { show: ["fiction"], hide: ["work"] }, null, NOW)), "a thread with both is hidden").toEqual([["Earlier", ["older"]]]);
+    expect(groups(threadSections(threads, only(ON_HOLD), null, NOW))).toEqual([["Today", ["paused"]]]);
+    expect(groups(threadSections(threads, only("fiction"), "midnight", NOW)), "the open thread keeps its place").toEqual([["Today", ["midnight"]], ["This week", ["yesterday"]], ["Earlier", ["older"]]]);
+    expect(groups(threadSections(threads, not(ON_HOLD), "paused", NOW))[0]).toEqual(["Today", ["paused", "fresh", "midnight"]]);
+    expect(ids(threadSections(threads, not("work"), "star1", NOW).favorites), "an open favorite stays too").toEqual(["star1", "star2"]);
   });
 
-  test("the chips list each tag once, by its first spelling, from threads not archived, most used first, and a chosen filter that is gone falls back to All", () => {
+  test("the filter offers each tag once, by its first spelling, from threads not archived, most used first, then On hold while a thread is on hold", () => {
     expect(tagsOf(threads)).toEqual(["work", "Fiction"]);
     expect(tagsOf([thread("a", { tags: ["b", "Beta"] }), thread("b", { tags: ["alpha", "a"] }), thread("c", { tags: ["beta"] })]), "a tie goes by name").toEqual(["Beta", "a", "alpha", "b"]);
     expect(tagsOf([thread("a", { tags: ["b", "B"] }), thread("b", { tags: ["c"] }), thread("c", { tags: ["c"] })]), "a tag counts the threads that have it, once each").toEqual(["c", "b"]);
     expect([hasTag(thread("x", { tags: ["Work"] }), "work"), hasTag(thread("x"), "work")]).toEqual([true, false]);
+    expect(filterKeys(threads)).toEqual(["work", "Fiction", ON_HOLD]);
+    expect(filterKeys(threads.filter((each) => each.on_hold !== true)), "nothing on hold").toEqual(["work", "Fiction"]);
+    expect(filterKeys([thread("x", { on_hold: true, archived: "2026-11-02T00:00:00Z" }), thread("y", { on_hold: true, wakes: true }), thread("z", { on_hold: true, home: true })]), "an archived thread, the wakes thread and home aren't on hold in the list").toEqual([]);
+    const unread = new Map([["fresh", 2], ["wakes", 1], ["gone", 3]]);
+    expect(filterOptions(threads, (each) => unread.get(each.id) ?? 0), "counted and lit only by threads the list would show").toEqual([
+      { key: "work", count: 4, unread: true }, { key: "Fiction", count: 2, unread: false }, { key: ON_HOLD, count: 1, unread: false },
+    ]);
+    expect(filterOptions(threads, (each) => (each.id === "paused" ? 1 : 0))[2]).toEqual({ key: ON_HOLD, count: 1, unread: true });
+  });
+
+  test("a thread matches what is shown and not what is hidden, a choice is kept only for what is still there, and a tag goes on one side at a time", () => {
     const fresh = thread("fresh", { tags: ["work"] });
     const paused = thread("paused", { tags: ["work"], on_hold: true });
-    expect([matches(fresh, null), matches(paused, null), matches(paused, ON_HOLD), matches(paused, "WORK"), matches(fresh, ON_HOLD), matches(fresh, "fiction")]).toEqual([true, false, true, true, false, false]);
-    expect([shownFilter(threads, "FICTION"), shownFilter(threads, "old tag"), shownFilter(threads, null), shownFilter(threads, ON_HOLD)]).toEqual(["Fiction", null, null, ON_HOLD]);
-    expect(shownFilter(threads.filter((each) => each.on_hold !== true), ON_HOLD), "On hold with nothing on hold").toBeNull();
-    expect(shownFilter([thread("x", { on_hold: true, archived: "2026-11-02T00:00:00Z" })], ON_HOLD), "an archived thread is not on hold in the list").toBeNull();
+    expect([NO_FILTER, only(ON_HOLD), only("WORK"), only("fiction"), not(ON_HOLD), not("work"), only("fiction", "work")].map((filter) => [matches(fresh, filter), matches(paused, filter)])).toEqual([
+      [true, true], [false, true], [true, true], [false, false], [true, false], [false, false], [true, true],
+    ]);
+    expect([filtering(NO_FILTER), filtering(only("a")), filtering(not("a"))]).toEqual([false, true, true]);
+    expect(shownFilter(threads, { show: ["FICTION", "old tag", ON_HOLD], hide: ["WORK", "fiction"] }), "by the list's spelling, in the list's order, shown before hidden").toEqual({ show: ["Fiction", ON_HOLD], hide: ["work"] });
+    expect([shownFilter(threads, only("WORK")), shownFilter(threads, not(ON_HOLD))]).toEqual([only("work"), not(ON_HOLD)]);
+    expect(shownFilter(threads, { show: ["old tag"], hide: [] }), "nothing left").toBe(NO_FILTER);
+    expect(shownFilter(threads.filter((each) => each.on_hold !== true), only(ON_HOLD))).toBe(NO_FILTER);
+    expect([toggled(NO_FILTER, "work", "show"), toggled(only("work"), "WORK", "show"), toggled(only("work"), "work", "hide"), toggled(not("work"), "Work", "show"), toggled(not("work"), "work", "hide"), toggled(only("a"), "b", "show"), toggled(not("a"), "b", "hide")]).toEqual([
+      only("work"), NO_FILTER, not("work"), only("Work"), NO_FILTER, only("a", "b"), not("a", "b"),
+    ]);
+    expect(toggled({ show: ["a", "b"], hide: ["c"] }, "a", "hide"), "the other choices stay").toEqual({ show: ["b"], hide: ["c", "a"] });
+  });
+
+  test("the filter knows when a thread it keeps out of the list has unread messages", () => {
+    const lit = (id: string) => (each: ThreadView) => (each.id === id ? 1 : 0);
+    expect([unreadHidden(threads, only("work"), null, lit("midnight")), unreadHidden(threads, only("work"), "midnight", lit("midnight")), unreadHidden(threads, only("work"), null, lit("fresh"))]).toEqual([true, false, false]);
+    expect([unreadHidden(threads, only("fiction"), null, lit("star2")), unreadHidden(threads, not("work"), null, lit("star1"))], "a favorite is hidden only when struck out").toEqual([false, true]);
+    expect([unreadHidden(threads, only("fiction"), null, lit("main")), unreadHidden(threads, only("fiction"), null, lit("wakes")), unreadHidden(threads, only("fiction"), null, lit("gone"))], "home, wakes and the archived threads aren't the filter's").toEqual([false, false, false]);
   });
 
   test("Alt and the arrows go through the threads in the order the sidebar draws them, reaching the archived ones only while their group is open", () => {
-    expect(ids(threadsOnScreen(threads, null, false, null, NOW))).toEqual(["main", "star1", "star2", "fresh", "midnight", "yesterday", "week", "older", "ancient", "wakes"]);
-    expect(ids(threadsOnScreen(threads, "work", false, "long-gone", NOW))).toEqual(["main", "star1", "star2", "paused", "fresh", "yesterday", "wakes", "long-gone"]);
-    expect(ids(threadsOnScreen(threads, ON_HOLD, true, null, NOW)).slice(3)).toEqual(["paused", "wakes", "gone", "long-gone"]);
+    expect(ids(threadsOnScreen(threads, NO_FILTER, false, null, NOW))).toEqual(["main", "star1", "star2", "paused", "fresh", "midnight", "yesterday", "week", "older", "ancient", "wakes"]);
+    expect(ids(threadsOnScreen(threads, only("work"), false, "long-gone", NOW))).toEqual(["main", "star1", "star2", "paused", "fresh", "yesterday", "wakes", "long-gone"]);
+    expect(ids(threadsOnScreen(threads, only(ON_HOLD), true, null, NOW)).slice(3)).toEqual(["paused", "wakes", "gone", "long-gone"]);
   });
 
   test("the next unread thread is looked for in every thread, filter or not: home, favorites, then the rest newest first, wakes and the archived last", () => {
     expect(ids(sortThreads(threads))).toEqual(["main", "star1", "star2", "paused", "fresh", "midnight", "yesterday", "week", "older", "ancient", "wakes", "gone", "long-gone"]);
-    expect(ids(threadSections([thread("main", { home: true, wakes: true })], null, null, NOW).wakes), "home stays home").toEqual([]);
-    expect(ids(threadSections([thread("wakes", { wakes: true, archived: "2026-11-02T00:00:00Z" })], null, null, NOW).wakes), "an archived one is archived").toEqual([]);
+    expect(ids(threadSections([thread("main", { home: true, wakes: true })], NO_FILTER, null, NOW).wakes), "home stays home").toEqual([]);
+    expect(ids(threadSections([thread("wakes", { wakes: true, archived: "2026-11-02T00:00:00Z" })], NO_FILTER, null, NOW).wakes), "an archived one is archived").toEqual([]);
     expect([readOnlyThread(undefined), readOnlyThread(thread("x")), readOnlyThread(thread("x", { wakes: true })), readOnlyThread(thread("x", { archived: "2026-11-02T00:00:00Z" }))]).toEqual([false, false, true, true]);
   });
 });

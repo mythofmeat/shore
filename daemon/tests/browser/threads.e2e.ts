@@ -209,7 +209,7 @@ test("another character's unread replies light the header's chevron, count besid
 interface Colored { ownerDocument: { defaultView: { getComputedStyle: (part: Colored) => { color: string } } | null } }
 const colorOf = async (part: Locator) => await part.evaluate((label: Colored) => label.ownerDocument.defaultView?.getComputedStyle(label).color);
 
-test("threads on hold leave All for their tags and the On hold chip, drawn dimmer there, archived threads wait below a line in a shut group that counts them, a long character name gives way to the header's buttons, and the chips never run off the side, at the largest text and on the narrowest phone", async ({ page }) => {
+test("with nothing chosen threads on hold show among the rest, drawn dimmer; the filter shows a tag's threads or hides the ones on hold; archived threads wait below a line in a shut group that counts them; a long character name gives way to the header's buttons, and the filter, its panel and its pills never run off the side, at the largest text and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   const long = "a-character-whose-name-runs-on-past-the-sidebar";
   await signIn(page);
@@ -223,23 +223,35 @@ test("threads on hold leave All for their tags and the On hold chip, drawn dimme
   await expect(archive).toBeHidden();
   const list = page.getByRole("navigation", { name: `${long} threads` });
   const rows = () => list.locator(".thread-row .sidebar-name");
-  const chips = page.getByRole("group", { name: "Show threads" });
-  const chip = (label: string) => chips.getByRole("button", { name: label, exact: true });
+  const filter = page.getByRole("button", { name: "Filter threads" });
+  const panel = page.getByRole("dialog", { name: "Filter threads" });
+  const pills = page.getByRole("group", { name: "Filters" });
+  const clear = pills.getByRole("button", { name: "Clear", exact: true });
+  const choose = async (label: string, side: "show" | "hide") => {
+    await filter.click();
+    await panel.getByRole("button", { name: side === "show" ? new RegExp(`^${label}`) : `Hide ${label}` }).click();
+    await page.keyboard.press("Escape");
+  };
   const archived = list.getByRole("group", { name: "Archived" }).locator("button.system");
-  await expect(rows(), "threads on hold aren't under All, and the archived group starts shut").toHaveText(["main", "kept"]);
-  await expect(chips.getByRole("button")).toHaveText(["All", "Shelf", "On hold"]);
+  await expect(rows(), "nothing chosen shows the threads on hold too, and the archived group starts shut").toHaveText(["main", "paused", "resting", "kept"]);
   await expect(archived).toHaveAttribute("aria-expanded", "false");
   await expect(archived.locator(".sidebar-count")).toHaveText("1");
+  await filter.click();
+  await expect(panel.locator(".filter-label")).toHaveText(["Shelf", "On hold"]);
+  await page.keyboard.press("Escape");
   await page.mouse.move(0, 0);
-  await chip("Shelf").click();
-  await expect(rows()).toHaveText(["main", "resting", "kept"]);
   const held = list.locator(".thread-row", { has: page.getByText("resting", { exact: true }) }).locator(".sidebar-item");
   await expect(held).toHaveAttribute("aria-description", "on hold");
   expect(await colorOf(held.locator(".sidebar-name")), "the thread on hold is drawn dimmer than the others").not.toBe(await colorOf(list.locator(".thread-row", { has: page.getByText("kept", { exact: true }) }).locator(".sidebar-name")));
-  await chip("On hold").click();
-  await expect(rows()).toHaveText(["main", "paused", "resting"]);
-  await chip("All").click();
+  await choose("Shelf", "show");
+  await expect(rows()).toHaveText(["main", "resting", "kept"]);
+  await choose("On hold", "hide");
   await expect(rows()).toHaveText(["main", "kept"]);
+  await clear.click();
+  await expect(rows()).toHaveText(["main", "paused", "resting", "kept"]);
+  await choose("On hold", "show");
+  await expect(rows()).toHaveText(["main", "paused", "resting"]);
+  await clear.click();
 
   const measure = async (where: string) => {
     await page.mouse.move(0, 0);
@@ -248,9 +260,19 @@ test("threads on hold leave All for their tags and the On hold chip, drawn dimme
     expect(line.bottom, `${where}: and above the archived group`).toBeLessThanOrEqual(group.top);
     expect(Math.abs(line.left - icon.left), `${where}: the line starts where the rows' icons do`).toBeLessThanOrEqual(1);
     expect(count.right, `${where}: the archived count stays inside its row`).toBeLessThanOrEqual(group.right);
-    expect(await chips.evaluate(spill), `${where}: the chips don't run off the side`).toBe(0);
-    const box = await edgesOf(chips);
-    for (const each of await chips.getByRole("button").all()) expect((await edgesOf(each)).right, `${where}: every chip shown is inside the row`).toBeLessThanOrEqual(box.right);
+    const [side, search, button] = await Promise.all([edgesOf(list), edgesOf(page.locator(".sidebar-search")), edgesOf(filter)]);
+    expect(search.right, `${where}: the search box stops before the filter button`).toBeLessThanOrEqual(button.left);
+    expect(button.right, `${where}: the filter button ends where the list does`).toBeLessThanOrEqual(side.right + 1);
+    await filter.click();
+    const box = await edgesOf(panel);
+    expect([box.left >= side.left - 1, box.right <= side.right + 1], `${where}: the panel stays over the list`).toEqual([true, true]);
+    expect(await panel.evaluate(spill), `${where}: nothing in the panel runs off the side`).toBe(0);
+    for (const each of await panel.locator(".filter-hide").all()) expect((await edgesOf(each)).right, `${where}: every ⊘ is inside the panel`).toBeLessThanOrEqual(box.right);
+    await page.keyboard.press("Escape");
+    if (await pills.count() > 0) {
+      expect(await pills.evaluate(spill), `${where}: the pills don't run off the side`).toBe(0);
+      for (const each of await pills.getByRole("button").all()) expect((await edgesOf(each)).right, `${where}: every pill is inside the row`).toBeLessThanOrEqual(side.right + 1);
+    }
     await expectHeaderLaidOut(page, where);
   };
   await measure("default text");
@@ -259,21 +281,15 @@ test("threads on hold leave All for their tags and the On hold chip, drawn dimme
   await expect(archived.locator(".sidebar-count")).toHaveText("1");
   await measure("largest text");
   await tagThread(page, "kept", ["a-tag-whose-name-runs-on", "notes", "ideas", "reading list"]);
+  for (const tag of ["a-tag-whose-name-runs-on", "notes", "ideas"]) await choose(tag, "show");
+  await choose("reading list", "hide");
+  await choose("On hold", "hide");
+  await expect(pills.locator(".filter-pill")).toHaveCount(5);
   await measure("largest text with many tags");
   await page.setViewportSize({ width: 280, height: 653 });
   await page.getByRole("button", { name: /^Open sidebar/ }).click();
   await expect.poll(async () => (await edgesOf(page.locator("aside.sidebar"))).left, "the drawer has slid in").toBe(0);
   await measure("narrowest phone");
-
-  const more = chips.locator(".chip.more");
-  await expect(more, "the chips that don't fit wait behind a count").toHaveText(/^\+\d+ more tags?$/);
-  const shut = await edgesOf(chips);
-  await more.click();
-  await expect(chips.getByRole("button")).toHaveText(["All", "Shelf", "a-tag-whose-name-runs-on", "ideas", "notes", "reading list", "On hold", "Fewer"]);
-  expect((await edgesOf(chips)).bottom, "opened, they wrap onto more lines").toBeGreaterThan(shut.bottom);
-  await measure("narrowest phone with every chip");
-  await chip("Fewer").click();
-  await expect(more).toBeVisible();
 
   await page.getByRole("button", { name: "New thread", exact: true }).click();
   await expect(page.getByRole("dialog", { name: `New thread with ${long}` })).toBeVisible();

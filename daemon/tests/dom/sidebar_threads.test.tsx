@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 
 import type { ThreadView } from "../../src/protocol/operations.ts";
@@ -32,7 +32,7 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}) {
   const { openGroups, threadFilters } = app.state();
   app.restores.push(() => {
     for (const name of openGroups.of("ada")) openGroups.toggle("ada", name);
-    threadFilters.choose("ada", null);
+    threadFilters.choose("ada", { show: [], hide: [] });
   });
   serve();
   const make = async (next: Partial<ChromeSnapshot>): Promise<ChromeSnapshot> => ({ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME], ...over, ...next });
@@ -51,8 +51,25 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}) {
     named,
     tags: (name: string) => { const tags = named(name)?.querySelector(".sidebar-tags"); return tags === null || tags === undefined ? null : visible(tags); },
     unread: (name: string) => /^\((\d+) unread/.exec(named(name)?.querySelector(".sidebar-item.unread > .sr-only:last-child")?.textContent ?? "")?.[1] ?? null,
-    chips: () => [...view.host.querySelectorAll<HTMLButtonElement>(".chips:not(.ruler) button.chip")].map((chip) => `${visible(chip)}${chip.getAttribute("aria-pressed") === "true" ? "*" : ""}${present(chip.querySelector(".chip-dot")) ? "•" : ""}`),
-    chip: (label: string) => [...view.host.querySelectorAll<HTMLButtonElement>(".chips:not(.ruler) button.chip")].find((chip) => visible(chip) === label),
+    filter: () => view.host.querySelector<HTMLButtonElement>(".sidebar-filter"),
+    panel: () => view.host.querySelector<HTMLElement>("[role=dialog][aria-label='Filter threads']"),
+    options: () => [...view.host.querySelectorAll(".filter-option")].map((option) => {
+      const shown = option.querySelector(".filter-show")?.getAttribute("aria-pressed") === "true";
+      const hidden = option.querySelector(".filter-hide")?.getAttribute("aria-pressed") === "true";
+      const marked = [option.classList.contains("shown"), option.classList.contains("hidden"), option.querySelector(".filter-box svg")?.getAttribute("width") ?? "none", option.querySelector(".filter-hide svg")?.getAttribute("width")];
+      if (marked.join() !== [shown, hidden, shown ? "12" : "none", "14"].join()) throw new Error(`a filter option is drawn ${marked.join()}`);
+      return `${shown ? "+" : ""}${hidden ? "-" : ""}${option.querySelector(".filter-label")?.textContent ?? ""}${present(option.querySelector(".filter-dot")) ? "•" : ""} ${option.querySelector(".filter-count")?.textContent ?? ""}`;
+    }),
+    option: (label: string) => [...view.host.querySelectorAll(".filter-option")].find((option) => option.querySelector(".filter-label")?.textContent === label),
+    pills: () => [...view.host.querySelectorAll(".filter-pill")].map((pill) => {
+      const hiding = pill.classList.contains("hiding");
+      const label = visible(pill);
+      const said = [pill.getAttribute("aria-label"), pill.getAttribute("title"), [...pill.querySelectorAll("svg")].map((icon) => icon.getAttribute("width")).join(" ")];
+      const meant = hiding ? [`Stop hiding ${label}`, `Hiding ${label}`, "12 12"] : [`Stop showing only ${label}`, `Showing only ${label}`, "12"];
+      if (said.join() !== meant.join()) throw new Error(`a pill says ${said.join()}`);
+      return `${hiding ? "-" : "+"}${label}`;
+    }),
+    pill: (label: string) => [...view.host.querySelectorAll<HTMLButtonElement>(".filter-pill")].find((pill) => visible(pill) === label),
     menu: async (label: string) => {
       await click(view.host.querySelector(`[aria-label='${label}']`));
       return [...document.body.querySelectorAll<HTMLButtonElement>(`[role=menu][aria-label='${label}'] [role=menuitem]`)];
@@ -80,7 +97,7 @@ test("home comes first, then the favorites in the order they were made, then the
   expect(view.host.querySelector(".thread-row .sidebar-unread"), "a thread's own row shows no count: its dot does").toBeNull();
   expect([view.named("first")?.querySelector(".sidebar-item")?.getAttribute("aria-description"), view.named("story")?.querySelector(".sidebar-item")?.getAttribute("aria-description")]).toEqual(["a favorite", "home"]);
   expect(present(view.named("story")?.querySelector(".sidebar-item.on"))).toBe(true);
-  expect(view.chips(), "with no tags and nothing on hold there are no chips").toEqual([]);
+  expect(view.filter(), "with no tags and nothing on hold there is nothing to filter by").toBeNull();
   await view.rerender({ thread: "side" });
   expect([view.unread("story"), view.unread("side")], "once another thread is open, home's own count shows").toEqual(["5", null]);
 });
@@ -98,7 +115,13 @@ test("the open thread shows its unread count while the window is in the backgrou
   expect([view.unread("story"), view.unread("side")]).toEqual([null, "1"]);
 });
 
-test("the chips narrow the list to a tag, held threads included, or to the threads on hold, keep the choice for the character, and the chosen chip again goes back to All", async () => {
+async function toggle(view: Awaited<ReturnType<typeof sidebar>>, label: string, side: "show" | "hide"): Promise<void> {
+  if (view.panel() === null) await click(view.filter());
+  const option = view.option(label);
+  await click(side === "show" ? option?.querySelector(".filter-show") : option?.querySelector(".filter-hide"));
+}
+
+test("with nothing chosen every thread shows, on hold too; the filter shows only the tags ticked, any of them, hides the ones struck out, keeps the choice for the character, and Clear shows everything again", async () => {
   const threads = [
     HOME,
     thread("star", { favorite: "2026-11-02T00:00:00Z", tags: ["Fiction"] }),
@@ -110,116 +133,143 @@ test("the chips narrow the list to a tag, held threads included, or to the threa
     thread("gone", { archived: "2026-11-02T00:00:00Z", tags: ["old"] }),
   ];
   const view = await sidebar({ threads });
-  expect(view.chips(), "most used first, an archived thread's tags left out, and On hold last").toEqual(["All*", "Fiction", "work•", "On hold"]);
-  expect([view.layout(), view.tags("draft"), view.tags("star")]).toEqual([["story", "star", "# Today", "draft", "# This week", "report", "# Earlier", "loose", "—", "wakes", "Archived"], "fiction · work", "Fiction"]);
-  await click(view.chip("Fiction"));
-  expect([view.chips(), view.layout()]).toEqual([["All•", "Fiction*", "work•", "On hold"], ["story", "star", "# Today", "draft", "# Earlier", "paused", "—", "wakes", "Archived"]]);
-  expect([view.tags("draft"), view.tags("star"), view.named("paused")?.querySelector(".sidebar-item")?.classList.contains("held")], "the chosen tag isn't repeated on its rows").toEqual(["work", null, true]);
-  expect(app.state().threadFilters.of("ada")).toBe("Fiction");
+  const { threadFilters } = app.state();
+  expect([view.layout(), view.tags("draft"), view.tags("star"), view.pills(), view.panel(), view.filter()?.classList.contains("on")]).toEqual([
+    ["story", "star", "# Today", "draft", "# This week", "report", "# Earlier", "paused", "loose", "—", "wakes", "Archived"], "fiction · work", "Fiction", [], null, false,
+  ]);
+  expect(view.named("paused")?.querySelector(".sidebar-item")?.classList.contains("held"), "a thread on hold is drawn dimmer").toBe(true);
+  await click(view.filter());
+  expect(view.options(), "most used first, an archived thread's tags left out, and On hold last, each with the threads it has").toEqual(["Fiction 3", "work• 2", "On hold 1"]);
+  expect([...view.host.querySelectorAll(".filter-show")].map((each) => [each.querySelector(":scope > svg")?.getAttribute("width") ?? null, each.querySelector(".sr-only:last-child")?.textContent]), "On hold alone has an icon").toEqual([[null, "(3 threads)"], [null, "(2 threads)"], ["13", "(1 thread)"]]);
+  await toggle(view, "Fiction", "show");
+  expect([view.layout(), view.pills(), view.options()[0], view.filter()?.classList.contains("on")]).toEqual([["story", "star", "# Today", "draft", "# Earlier", "paused", "—", "wakes", "Archived"], ["+Fiction"], "+Fiction 3", true]);
+  expect([view.tags("draft"), view.tags("star")], "a tag shown alone isn't repeated on its rows").toEqual(["work", null]);
+  await toggle(view, "work", "show");
+  expect([view.layout().slice(1, 7), view.tags("draft"), threadFilters.of("ada")], "either tag").toEqual([["star", "# Today", "draft", "# This week", "report", "# Earlier"], "fiction · work", { show: ["Fiction", "work"], hide: [] }]);
+  await toggle(view, "On hold", "hide");
+  expect([view.layout(), view.pills()]).toEqual([["story", "star", "# Today", "draft", "# This week", "report", "—", "wakes", "Archived"], ["+Fiction", "+work", "-On hold"]]);
+  await toggle(view, "Fiction", "hide");
+  expect([view.layout(), view.pills(), view.options()], "struck out, it is no longer ticked, and a favorite with it goes too").toEqual([
+    ["story", "# This week", "report", "—", "wakes", "Archived"], ["+work", "-Fiction", "-On hold"], ["-Fiction 3", "+work• 2", "-On hold 1"],
+  ]);
   await view.rerender({ threads: [...threads] });
-  expect(view.chips()[1], "the choice is kept").toBe("Fiction*");
-  await click(view.chip("On hold"));
+  expect(view.pills(), "the choice is kept").toEqual(["+work", "-Fiction", "-On hold"]);
+  await click(view.pill("Fiction"));
+  await click(view.pill("work"));
+  expect([view.pills(), view.layout().slice(0, 4)], "a pill's × undoes it").toEqual([["-On hold"], ["story", "star", "# Today", "draft"]]);
+  await toggle(view, "On hold", "hide");
+  expect([view.pills(), view.host.querySelector(".filter-pills"), threadFilters.of("ada")], "undone, there is nothing to show").toEqual([[], null, { show: [], hide: [] }]);
+  await toggle(view, "On hold", "show");
   expect(view.layout()).toEqual(["story", "star", "# Earlier", "paused", "—", "wakes", "Archived"]);
-  await click(view.chip("On hold"));
-  expect([view.chips()[0], app.state().threadFilters.of("ada")]).toEqual(["All*", null]);
-  await click(view.chip("work"));
+  await toggle(view, "work", "hide");
+  await click(view.host.querySelector(".filter-pills-clear"));
+  expect([view.pills(), view.layout().length, threadFilters.of("ada")]).toEqual([[], 12, { show: [], hide: [] }]);
+  await toggle(view, "work", "show");
+  await toggle(view, "On hold", "hide");
+  const clear = view.panel()?.querySelector<HTMLButtonElement>(".filter-clear");
+  expect(clear?.disabled).toBe(false);
+  await click(clear);
+  expect([view.pills(), clear?.disabled], "Clear filters in the panel does the same").toEqual([[], true]);
+  await toggle(view, "work", "show");
   await view.rerender({ threads: threads.map(({ tags: _tags, ...each }) => each) });
-  expect([view.chips(), view.layout().slice(0, 4)], "a chosen tag that is gone falls back to All").toEqual([["All*", "On hold"], ["story", "star", "# Today", "draft"]]);
+  expect([view.options(), view.pills(), view.layout().slice(0, 4)], "a chosen tag that is gone is dropped").toEqual([["On hold 1"], [], ["story", "star", "# Today", "draft"]]);
 });
 
-test("the open thread stays in view whatever is chosen, and a choice with nothing in it says so unless a favorite has it", async () => {
+test("the open thread stays in view whatever is chosen, and a choice with nothing in it says so unless a favorite is left", async () => {
   const { threadFilters } = app.state();
   const { ON_HOLD } = await import("../../src/browser/sidebar/order.ts");
   const threads = [HOME, thread("side", { tags: ["work"] }), thread("star", { favorite: "2026-11-02T00:00:00Z", tags: ["notes"] }), thread("paused", { on_hold: true }), thread("wakes", { wakes: true, tags: ["solo"] })];
   const view = await sidebar({ threads, thread: "paused" });
-  expect(view.layout(), "the open thread on hold shows under All").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "wakes"]);
-  await acting(() => { threadFilters.choose("ada", "work"); });
+  const choose = async (show: string[], hide: string[] = []) => { await acting(() => { threadFilters.choose("ada", { show, hide }); }); };
+  await choose([], [ON_HOLD]);
+  expect(view.layout(), "the open thread on hold stays").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "wakes"]);
+  await choose(["work"]);
   expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "paused", "—", "wakes"]);
   await view.rerender({ threads, thread: "story" });
   expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "—", "wakes"]);
-  await acting(() => { threadFilters.choose("ada", "notes"); });
+  await choose(["notes"]);
   expect(view.layout(), "the favorite has it, so nothing is missing").toEqual(["story", "star", "—", "wakes"]);
-  await acting(() => { threadFilters.choose("ada", "solo"); });
-  expect(view.layout(), "a tag only the wakes thread has").toEqual(["story", "star", "(No threads tagged solo.)", "—", "wakes"]);
-  await acting(() => { threadFilters.choose("ada", ON_HOLD); });
-  expect(view.layout()).toEqual(["story", "star", "# Earlier", "paused", "—", "wakes"]);
+  await choose(["solo"]);
+  expect(view.layout(), "a tag only the wakes thread has").toEqual(["story", "star", "(No threads match these filters.)", "—", "wakes"]);
+  await choose([], ["notes"]);
+  expect(view.layout(), "struck out, the favorite goes").toEqual(["story", "# Earlier", "side", "paused", "—", "wakes"]);
+  await view.rerender({ threads, thread: "star" });
+  expect(view.layout(), "unless it is open").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "wakes"]);
+  await choose([ON_HOLD]);
   await view.rerender({ threads: [HOME, thread("wakes", { wakes: true, tags: ["solo"] })], thread: "story" });
-  expect([view.chips(), view.layout()], "nothing on hold any more, so All").toEqual([["All*", "solo"], ["story", "(No other threads yet.)", "—", "wakes"]]);
+  expect([view.pills(), view.layout()], "nothing on hold any more, so nothing chosen").toEqual([[], ["story", "(No other threads yet.)", "—", "wakes"]]);
 });
 
-test("the chips that don't fit wait behind a +N chip that counts them and shows their unread, which opens them all until Fewer, and the chosen chip always stays in view", async () => {
-  const { chipsShown } = await import("../../src/browser/sidebar/TagChips.tsx");
-  expect(chipsShown([30, 40, 50, 60], 0, 30, 0), "unmeasured, every chip shows").toEqual([0, 1, 2, 3]);
-  expect(chipsShown([30, 40, 50, 60], 198, 30, 0), "all fit").toEqual([0, 1, 2, 3]);
-  expect(chipsShown([30, 40, 50, 60], 197, 30, 0), "room for the +N chip after the ones that fit").toEqual([0, 1, 2]);
-  expect(chipsShown([30, 40, 50, 60], 167, 30, 0)).toEqual([0, 1]);
-  expect(chipsShown([30, 40, 50, 60], 197, 30, 3), "the chosen one takes the last place").toEqual([0, 1, 3]);
-  expect(chipsShown([30, 40, 50, 60], 197, 30, 1)).toEqual([0, 1, 2]);
-  expect(chipsShown([30, 40, 50, 60], 20, 30, 2), "at least one, and the chosen one").toEqual([0, 2]);
-  expect(chipsShown([30, 40, 50, 60], 20, 30, 0)).toEqual([0]);
-  expect(chipsShown([30, 40], 1, 30, 0), "any room at all is measured").toEqual([0]);
-  expect([chipsShown([30, 40], 76, 30, 0), chipsShown([30, 40], 75, 30, 0)], "all fit to the pixel").toEqual([[0, 1], [0]]);
-  expect([chipsShown([30, 40, 50], 112, 30, 0), chipsShown([30, 40, 50], 111, 30, 0)], "the +N chip fits to the pixel").toEqual([[0, 1], [0]]);
-  expect(chipsShown([30, 40, 50, 60], 167, 30, 3), "the chosen one takes the place of the last that fit").toEqual([0, 3]);
-
-  let room = 242;
-  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
-  const roomOf = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
-  const drawn = (node: HTMLElement) => {
-    const label = node.querySelector(".chip-label")?.textContent ?? node.firstChild?.textContent ?? "";
-    const icons = [...node.querySelectorAll("svg")].reduce((total, svg) => total + Number(svg.getAttribute("width")), 0);
-    return 20 + 8 * label.length + icons + 12 * node.querySelectorAll(".chip-dot").length;
+test("the filter opens a panel by its button, moves through it with the arrows, and shuts on Escape, a click outside or the button again", async () => {
+  const [adds, removes] = [spyOn(document, "addEventListener"), spyOn(document, "removeEventListener")];
+  app.restores.push(() => { adds.mockRestore(); removes.mockRestore(); });
+  const presses = (spy: typeof adds) => spy.mock.calls.filter(([type]) => type === "pointerdown").map(([, listener]) => listener);
+  const threads = [HOME, thread("side", { tags: ["work"] }), thread("other", { tags: ["play"] }), thread("paused", { on_hold: true })];
+  const view = await sidebar({ threads });
+  expect(presses(adds), "shut, it listens for no presses").toEqual([]);
+  const button = view.filter();
+  expect([button?.getAttribute("aria-label"), button?.getAttribute("aria-haspopup"), button?.getAttribute("aria-expanded"), button?.getAttribute("aria-controls"), button?.querySelector("svg")?.getAttribute("width")]).toEqual(["Filter threads", "dialog", "false", null, "16"]);
+  await click(button);
+  const panel = view.panel();
+  const focused = () => document.activeElement?.closest(".filter-option")?.querySelector(".filter-label")?.textContent ?? document.activeElement?.textContent;
+  expect([button?.getAttribute("aria-expanded"), button?.getAttribute("aria-controls") === panel?.id, focused()], "the first tag takes the focus").toEqual(["true", true, "play"]);
+  expect([...(panel?.querySelectorAll("ul") ?? [])].map((list) => list.getAttribute("aria-label")), "tags apart from On hold").toEqual(["Tags", "On hold"]);
+  expect(view.option("work")?.querySelector(".filter-show")?.textContent, "a screen reader hears how many threads").toBe("work1(1 thread)");
+  expect([...(view.option("work")?.querySelectorAll("button") ?? [])].map((each) => [each.getAttribute("aria-pressed"), each.getAttribute("aria-label")])).toEqual([["false", null], ["false", "Hide work"]]);
+  const heard: string[] = [];
+  const listen = (event: KeyboardEvent) => { heard.push(event.key); };
+  document.addEventListener("keydown", listen);
+  app.restores.push(() => { document.removeEventListener("keydown", listen); });
+  const press = async (key: string) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    await acting(() => { document.activeElement?.dispatchEvent(event); });
+    return event.defaultPrevented;
   };
-  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: HTMLElement) { return this.hasAttribute("data-chip") || this.hasAttribute("data-more") ? drawn(this) : 0; } });
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get(this: HTMLElement) { return this.classList.contains("ruler") ? room : 0; } });
-  app.restores.push(() => {
-    if (width !== undefined) Object.defineProperty(HTMLElement.prototype, "offsetWidth", width);
-    if (roomOf === undefined) Reflect.deleteProperty(HTMLElement.prototype, "clientWidth"); else Object.defineProperty(HTMLElement.prototype, "clientWidth", roomOf);
-  });
-  const observers: { measure: () => void; watched: Element[]; stopped: boolean }[] = [];
-  replace(app.restores, globalThis, "ResizeObserver", class {
-    readonly seen: { measure: () => void; watched: Element[]; stopped: boolean };
-    constructor(measure: () => void) { this.seen = { measure, watched: [], stopped: false }; observers.push(this.seen); }
-    observe(node: Element) { this.seen.watched.push(node); }
-    disconnect() { this.seen.stopped = true; }
-  });
-  const resize = async (next: number) => { room = next; await acting(() => { for (const each of observers) if (!each.stopped) each.measure(); }); };
-  const threads = [HOME, ...["alpha", "beta", "gamma", "delta"].map((tag, at) => thread(tag, { tags: [tag], unread: tag === "delta" ? 1 : 0, created_at: `2026-11-0${String(at + 1)}T00:00:00Z` })), thread("paused", { on_hold: true })];
-  const view = await sidebar({ threads, thread: "story" });
-  const ruler = view.host.querySelector(".chips.ruler");
-  expect([ruler !== null && observers.filter((each) => !each.stopped).flatMap((each) => each.watched).at(-1) === ruler, view.chips()], "measured with every chip's label, icon and unread dot, and the +N chip's widest").toEqual([true, ["All*", "alpha", "beta", "+3•"]]);
-  const more = view.host.querySelector<HTMLButtonElement>(".chips:not(.ruler) button.chip.more");
-  expect([more?.getAttribute("aria-expanded"), more?.getAttribute("title"), more?.querySelector(".sr-only:last-child")?.textContent]).toEqual(["false", "delta, gamma, On hold", " more tags"]);
-  await resize(300);
-  expect(view.chips()).toEqual(["All*", "alpha", "beta", "+3•"]);
-  await resize(330);
-  expect(view.chips(), "the unread one in view, the hidden ones read").toEqual(["All*", "alpha", "beta", "delta•", "+2"]);
-  await resize(390);
-  expect([view.chips(), view.host.querySelector(".chips:not(.ruler) button.chip.more .sr-only:last-child")?.textContent]).toEqual([["All*", "alpha", "beta", "delta•", "gamma", "+1"], " more tag"]);
-  await resize(418);
-  expect(view.chips(), "everything fits to the pixel").toEqual(["All*", "alpha", "beta", "delta•", "gamma", "On hold"]);
-  expect(view.chip("On hold")?.querySelector("svg")?.getAttribute("width"), "On hold alone has an icon").toBe("12");
-  expect([...view.host.querySelectorAll(".chips:not(.ruler) button.chip svg")]).toHaveLength(1);
-  await resize(242);
-  await click(view.host.querySelector(".chips:not(.ruler) button.chip.more"));
-  expect([view.chips(), app.state().openGroups.of("ada").has("chips"), view.host.querySelector(".chips:not(.ruler)")?.classList.contains("expanded")]).toEqual([["All*", "alpha", "beta", "delta•", "gamma", "On hold", "Fewer"], true, true]);
-  await click(view.chip("gamma"));
-  expect(view.chip("gamma")?.classList.contains("on")).toBe(true);
-  await click(view.chip("Fewer"));
-  expect([view.chips(), view.host.querySelector(".chips:not(.ruler)")?.classList.contains("expanded")], "the chosen chip stays in view").toEqual([["All•", "alpha", "gamma*", "+3•"], false]);
-  await click(view.host.querySelector(".chips:not(.ruler) button.chip.more"));
-  await resize(500);
-  expect(view.chips(), "opened, with everything fitting there is nothing to fold").toEqual(["All•", "alpha", "beta", "delta•", "gamma*", "On hold"]);
+  expect([await press("ArrowDown"), await press("ArrowDown")], "the arrows don't scroll the page").toEqual([true, true]);
+  expect(focused()).toBe("On hold");
+  await acting(() => { view.option("On hold")?.querySelector<HTMLButtonElement>(".filter-hide")?.focus(); });
+  await press("ArrowDown");
+  expect(focused(), "from the ⊘, on to the next row; Clear filters is skipped while there is nothing to clear").toBe("play");
+  await press("ArrowUp");
+  expect(focused(), "and round").toBe("On hold");
+  await click(view.option("work")?.querySelector(".filter-show"));
+  await press("ArrowDown");
+  expect(focused(), "something chosen, Clear filters takes its turn").toBe("Clear filters");
+  await press("ArrowDown");
+  expect(focused()).toBe("play");
+  expect([await press("Tab"), view.panel() !== null, heard], "other keys do nothing").toEqual([false, true, ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowDown", "ArrowDown", "Tab"]]);
+  expect([await press("Escape"), heard.at(-1)], "Escape stops at the panel").toEqual([true, "Tab"]);
+  expect([view.panel(), document.activeElement === view.filter(), view.pills()], "Escape shuts it and goes back to the button").toEqual([null, true, ["+work"]]);
+  expect([await press("ArrowDown"), view.panel()], "shut, the arrows do nothing").toEqual([false, null]);
+  await click(view.filter());
+  await acting(() => { view.filter()?.focus(); });
+  await press("ArrowDown");
+  expect(focused(), "from the button, down goes to the first row").toBe("play");
+  await acting(() => { view.filter()?.focus(); });
+  await press("ArrowUp");
+  expect(focused(), "and up to the last").toBe("Clear filters");
+  await click(view.filter());
+  await click(view.filter());
+  await acting(() => { view.host.querySelector(".sidebar-list")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+  expect(view.panel(), "a click outside shuts it").toBeNull();
+  await click(view.filter());
+  await acting(() => { view.option("play")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+  expect(view.panel(), "a click inside doesn't").not.toBeNull();
+  await click(view.filter());
+  expect(view.panel(), "the button again shuts it").toBeNull();
+  await click(view.filter());
+  const blur = async (from: Element | null | undefined, to: Element | null) => { await acting(() => { from?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: to })); }); };
+  await blur(view.option("play")?.querySelector(".filter-show"), view.option("work")?.querySelector(".filter-hide") ?? null);
+  await blur(view.option("play")?.querySelector(".filter-show"), null);
+  expect(view.panel(), "the focus moving inside it, or out of the window, keeps it").not.toBeNull();
+  await blur(view.option("play")?.querySelector(".filter-show"), view.host.querySelector(".sidebar-search"));
+  expect(view.panel(), "the focus leaving it shuts it").toBeNull();
+  await click(view.filter());
   await view.unmount();
-  expect(observers.every((each) => each.stopped), "gone, it stops watching").toBe(true);
-  replace(app.restores, globalThis, "ResizeObserver", undefined);
-  app.state().openGroups.toggle("ada", "chips");
-  room = 242;
-  const plain = await sidebar({ threads, thread: "story" });
-  expect(plain.chips(), "with no way to watch for resizing it measures once").toEqual(["All•", "alpha", "gamma*", "+3•"]);
+  expect(presses(removes), "each listener it added is gone").toEqual(presses(adds));
 });
 
-test("a tag chip's own menu renames it or takes it off every thread, and All and On hold have none", async () => {
+test("a tag's own menu in the panel renames it or takes it off every thread and shuts the panel, and On hold has none", async () => {
   const { TAG_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   const asked: unknown[] = [];
   const listen = (event: Event) => { asked.push((event as CustomEvent).detail); };
@@ -227,29 +277,36 @@ test("a tag chip's own menu renames it or takes it off every thread, and All and
   app.restores.push(() => { removeEventListener(TAG_DIALOG_EVENT, listen); });
   const view = await sidebar({ threads: [HOME, thread("side", { tags: ["work"] }), thread("paused", { on_hold: true })] });
   const menu = () => [...document.body.querySelectorAll<HTMLButtonElement>("[role=menu] [role=menuitem]")];
-  for (const plain of ["All", "On hold"]) {
-    await acting(() => { view.chip(plain)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-    expect(menu(), plain).toEqual([]);
-  }
-  await acting(() => { view.chip("work")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  const rightClick = async (label: string) => { await acting(() => { view.option(label)?.querySelector(".filter-show")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); };
+  await click(view.filter());
+  await rightClick("On hold");
+  expect(menu()).toEqual([]);
+  await rightClick("work");
   expect([document.body.querySelector("[role=menu]")?.getAttribute("aria-label"), menu().map((item) => [item.textContent, item.className])]).toEqual(["Options for the tag work", [["Rename tag…", ""], ["Remove from every thread…", "danger"]]]);
+  await acting(() => { menu()[0]?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+  await acting(() => { view.option("work")?.querySelector(".filter-show")?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: menu()[0] ?? null })); });
+  expect(view.panel(), "pressing the menu, or the focus going to it, keeps the panel").not.toBeNull();
   await click(menu()[0]);
-  await acting(() => { view.chip("work")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  expect(view.panel(), "choosing shuts it").toBeNull();
+  await click(view.filter());
+  await rightClick("work");
   await click(menu()[1]);
-  expect(asked).toEqual([{ kind: "rename", tag: "work" }, { kind: "delete", tag: "work" }]);
-  expect(view.chips()[0], "the right-click chose nothing").toBe("All*");
+  expect([asked, view.pills()], "the right-click chose nothing").toEqual([[{ kind: "rename", tag: "work" }, { kind: "delete", tag: "work" }], []]);
 });
 
-test("a chip's dot counts only the threads it would bring into view: not home, the wakes thread or archived threads", async () => {
+test("a tag's dot counts only the threads it would bring into view, and the filter's own dot the threads it keeps out of view", async () => {
   const quiet = [HOME, thread("side", { tags: ["work"] }), thread("wakes", { wakes: true, tags: ["work"], unread: 2 }), thread("gone", { archived: "2026-11-02T00:00:00Z", tags: ["work"], unread: 4 }), thread("paused", { on_hold: true })];
   const view = await sidebar({ threads: quiet, thread: "side" });
-  await click(view.chip("work"));
-  expect([view.unread("story"), view.chips()], "home's unread show on its own row").toEqual(["5", ["All", "work*", "On hold"]]);
+  const dot = () => [present(view.filter()?.querySelector(".unread-dot")), view.filter()?.querySelector(".sr-only")?.textContent ?? null];
+  await toggle(view, "work", "show");
+  expect([view.unread("story"), view.options(), dot()], "home's unread show on its own row").toEqual(["5", ["+work 1", "On hold 1"], [false, null]]);
   await view.rerender({ threads: [...quiet.slice(0, 4), thread("paused", { on_hold: true, unread: 1 })], thread: "side" });
-  expect(view.chips()).toEqual(["All", "work*", "On hold•"]);
-  expect([view.chip("On hold")?.textContent, view.chip("All")?.textContent], "a screen reader hears the dot").toEqual(["On hold(unread)", "All"]);
-  await view.rerender({ threads: [HOME, thread("side", { tags: ["work"], unread: 1 }), quiet[2] ?? HOME], thread: "story" });
-  expect(view.chips()).toEqual(["All•", "work*"]);
+  expect([view.options(), dot()]).toEqual([["+work 1", "On hold• 1"], [true, "(unread in threads the filter hides)"]]);
+  expect(view.option("On hold")?.querySelector(".filter-show")?.textContent, "a screen reader hears the dot").toBe("On hold(unread)1(1 thread)");
+  await view.rerender({ threads: [HOME, thread("side", { tags: ["work"], unread: 1 }), thread("loose", { unread: 1 })], thread: "loose" });
+  expect([view.options(), dot()], "the open thread is in view and counts nothing").toEqual([["+work• 1"], [false, null]]);
+  await view.rerender({ threads: [HOME, thread("side", { tags: ["work"] }), thread("loose", { unread: 1 }), thread("star", { favorite: "2026-11-02T00:00:00Z", unread: 1 })], thread: "story" });
+  expect(dot(), "a thread with no tags is kept out too; a favorite is not").toEqual([true, "(unread in threads the filter hides)"]);
 });
 
 test("the wakes thread sits below the line, ahead of the archived group, whatever its tags and however lately it was active", async () => {

@@ -52,6 +52,8 @@ const ICONS = {
   clock: stroke(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>),
   dot: { children: <circle cx="12" cy="12" r="4.5" />, width: 0, fill: true },
   flag: stroke(<path d="M6 21V4M6 4.5h11l-2.5 4 2.5 4H6" />),
+  filter: stroke(<path d="M4 5.5h16l-6.2 7.3V18l-3.6 1.8v-7z" />),
+  ban: stroke(<><circle cx="12" cy="12" r="8" /><path d="M6.4 6.4l11.2 11.2" /></>),
 } as const;
 
 export type IconName = keyof typeof ICONS;

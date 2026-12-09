@@ -16,6 +16,7 @@ import { FontSizeStore, FONT_SIZE_STORAGE_KEY, type FontSizeId } from "../font_s
 import { ThemeStore, THEME_STORAGE_KEY, type ThemeId } from "../theme.ts";
 import { LAST_PAGE_KEY, navigate } from "./route.ts";
 import { KEY_BINDINGS_KEY } from "./shortcuts.ts";
+import { filtering, type ThreadFilter } from "../sidebar/order.ts";
 import { toasts } from "../ui/toast.tsx";
 import { Workspace, type ChromeSnapshot, type WorkspaceSnapshot } from "../workspace.ts";
 
@@ -172,35 +173,48 @@ export function useOpenGroups(character: string | null): ReadonlySet<string> {
   return useSyncExternalStore(openGroups.subscribe, () => openGroups.of(character));
 }
 
+function storedFilter(value: unknown): ThreadFilter {
+  const sides = new Object(value) as Record<string, unknown>;
+  const keys = (side: unknown) => Array.isArray(side) ? side.filter((key): key is string => typeof key === "string") : [];
+  return { show: keys(sides["show"]), hide: keys(sides["hide"]) };
+}
+
 class ThreadFilters {
   readonly #listeners = new Set<() => void>();
   #raw: string | null = null;
-  #all: Record<string, string> = {};
+  #all: Record<string, unknown> = {};
+  readonly #filters = new Map<string, ThreadFilter>();
   constructor(readonly storage: Pick<Storage, "getItem" | "setItem">) { this.reload(); }
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
   reload(): void {
     const raw = this.storage.getItem(THREAD_FILTER_KEY);
     if (raw === this.#raw) return;
     this.#raw = raw;
-    try { const parsed: unknown = JSON.parse(raw ?? "{}"); this.#all = typeof parsed === "object" && parsed !== null ? parsed as Record<string, string> : {}; } catch { this.#all = {}; }
+    try { const parsed: unknown = JSON.parse(raw ?? "{}"); this.#all = typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {}; } catch { this.#all = {}; }
+    this.#filters.clear();
     for (const listener of this.#listeners) listener();
   }
-  of = (character: string | null): string | null => {
-    const chosen = this.#all[character ?? ""];
-    return typeof chosen === "string" ? chosen : null;
+  of = (character: string | null): ThreadFilter => {
+    const key = character ?? "";
+    const known = this.#filters.get(key);
+    if (known !== undefined) return known;
+    const filter = storedFilter(this.#all[key]);
+    this.#filters.set(key, filter);
+    return filter;
   };
-  choose(character: string, filter: string | null): void {
+  choose(character: string, filter: ThreadFilter): void {
     const { [character]: _dropped, ...rest } = this.#all;
-    this.#all = filter === null ? rest : { ...rest, [character]: filter };
+    this.#all = filtering(filter) ? { ...rest, [character]: filter } : rest;
     this.#raw = JSON.stringify(this.#all);
     try { this.storage.setItem(THREAD_FILTER_KEY, this.#raw); } catch {}
+    this.#filters.set(character, filter);
     for (const listener of this.#listeners) listener();
   }
 }
 
 export const threadFilters = new ThreadFilters(kept);
 
-export function useThreadFilter(character: string | null): string | null {
+export function useThreadFilter(character: string | null): ThreadFilter {
   return useSyncExternalStore(threadFilters.subscribe, () => threadFilters.of(character));
 }
 

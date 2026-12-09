@@ -39,7 +39,7 @@ test("every thread shows an icon: home, the Wakes thread, archived, on hold, a f
     return [html, says];
   };
   const row = async (thread: ThreadView, unread = 0) => {
-    const view = await mount(<ThreadRow thread={thread} label={thread.id} filter={null} current={false} unread={unread} drafted={false} replying={false} opening={false} ready select={() => {}} />);
+    const view = await mount(<ThreadRow thread={thread} label={thread.id} filter={{ show: [], hide: [] }} current={false} unread={unread} drafted={false} replying={false} opening={false} ready select={() => {}} />);
     const shown = [view.host.querySelector(".sidebar-item .sidebar-icon")?.innerHTML, view.host.querySelector(".sidebar-item")?.getAttribute("aria-description") ?? null];
     await view.unmount();
     return shown;
@@ -88,14 +88,17 @@ test("a thread's options wait for the daemon; mark as read needs an unread messa
   expect(shown(HOME, true).at(-1)).toEqual(["Archive…", true, true]);
 });
 
-test("a thread's tags show after its name, leaving out the one chosen, and say they are tags to a screen reader", async () => {
+test("a thread's tags show after its name, leaving out a tag shown alone, and say they are tags to a screen reader", async () => {
   const { ThreadRow, rowTags } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const { ON_HOLD } = await import("../../src/browser/sidebar/order.ts");
+  const { NO_FILTER, ON_HOLD } = await import("../../src/browser/sidebar/order.ts");
   const tagged: ThreadView = { ...SIDE, tags: ["Fiction", "work"] };
-  expect([rowTags(SIDE, null), rowTags(tagged, null), rowTags(tagged, "fiction"), rowTags(tagged, ON_HOLD)]).toEqual([[], ["Fiction", "work"], ["work"], ["Fiction", "work"]]);
-  const view = await mount(<ThreadRow thread={tagged} label="side" filter="WORK" current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} />);
+  const only = (...show: string[]) => ({ show, hide: [] });
+  expect([rowTags(SIDE, NO_FILTER), rowTags(tagged, NO_FILTER), rowTags(tagged, only("fiction")), rowTags(tagged, only(ON_HOLD)), rowTags(tagged, only("fiction", "work")), rowTags(tagged, { show: [], hide: ["work"] })]).toEqual([
+    [], ["Fiction", "work"], ["work"], ["Fiction", "work"], ["Fiction", "work"], ["Fiction", "work"],
+  ]);
+  const view = await mount(<ThreadRow thread={tagged} label="side" filter={only("WORK")} current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} />);
   expect(view.host.querySelector(".sidebar-tags")?.outerHTML).toBe('<span class="sidebar-tags"><span class="sr-only">(tagged </span>Fiction<span class="sr-only">)</span></span>');
-  await view.update(<ThreadRow thread={SIDE} label="side" filter={null} current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} />);
+  await view.update(<ThreadRow thread={SIDE} label="side" filter={NO_FILTER} current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} />);
   expect(view.host.querySelector(".sidebar-tags")).toBeNull();
 });
 
