@@ -54,7 +54,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/web/auth.ts:LoginCodes.create: ….#codes) if (expiresAt <= now) 「this.#codes.delete(id); → {}」",
   "src/tools/workspace_turns.ts:aliasTurn: if (record === undefined 「|| → &&」 completeSegments(record).lengt…",
   "src/tools/workspace_turns.ts:aliasTurn: …Segments(record).length === 0) 「return; → {}」",
-  "src/tools/workspace_turns.ts:pruneTurns: 「await git(turns, [\"-c\", \"gc.autoDetach=… → {}」",
   "src/tools/workspace_turns.ts:replay: if (versions.length === 0) 「return total; → {}」",
   "src/tools/workspace_turns.ts:completeSegments: …ted(([a], [b]) => (a === \"\" ? -「1 → 2」 : Number(a)) - (b === \"\" ? -1 …",
   "src/tools/workspace_turns.ts:move: if (changes.length === 0) 「return { restored: [], skipped: [] }; → {}」",
