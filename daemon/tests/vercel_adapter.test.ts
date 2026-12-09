@@ -1,6 +1,7 @@
 import { required } from "../src/util/required.ts";
 
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { Texts } from "../src/texts/texts.ts";
 import { generateText, type LanguageModel } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import type { LanguageModelV3CallOptions, LanguageModelV3GenerateResult } from "@ai-sdk/provider";
@@ -121,6 +122,32 @@ describe("turns as the ai SDK takes them", () => {
     expect(turnToVercel(turn, names, "moonshot")).toStrictEqual([{ role: "assistant", content: [{ type: "reasoning", text: "plan" }, { type: "text", text: "hi" }] }]);
     expect(turnToVercel(turn, names, "openrouter")).toStrictEqual([{ role: "assistant", content: [{ type: "text", text: "hi" }], providerOptions: { openrouter: { reasoning_details: details } } }]);
     expect(turnToVercel({ role: "assistant", content: [{ type: "text", text: "hi" }] }, names, "openrouter")).toStrictEqual([{ role: "assistant", content: [{ type: "text", text: "hi" }] }]);
+  });
+
+  test("each tool's sound and video follow the results as files, each under a label, as do those in a message", () => {
+    const media = (media_type: string) => ({ type: "media" as const, source: { type: "base64" as const, media_type, data: "T2dn" } });
+    const turn: TurnMessage = { role: "user", content: [
+      { type: "tool_result", tool_use_id: "tc_1", content: [{ type: "text", text: "heard" }, media("audio/ogg")] },
+      { type: "tool_result", tool_use_id: "tc_2", content: [media("video/mp4")] },
+      media("audio/wav"),
+    ] };
+    expect(turnToVercel(turn, names)).toStrictEqual([
+      { role: "tool", content: [
+        { type: "tool-result", toolCallId: "tc_1", toolName: "search", output: { type: "text", value: "heard" } },
+        { type: "tool-result", toolCallId: "tc_2", toolName: "look", output: { type: "text", value: "" } },
+      ] },
+      { role: "user", content: [
+        { type: "text", text: "Sound from tool search (tool_call_id: tc_1):" },
+        { type: "file", data: "T2dn", mediaType: "audio/ogg" },
+        { type: "text", text: "Video from tool look (tool_call_id: tc_2):" },
+        { type: "file", data: "T2dn", mediaType: "video/mp4" },
+        { type: "file", data: "T2dn", mediaType: "audio/wav" },
+      ] },
+    ]);
+    const unnamed = new Map([...names, ["tc_3", "read"]]);
+    expect(turnToVercel({ role: "user", content: [{ type: "tool_result", tool_use_id: "tc_3", content: [media("audio/ogg")] }] }, unnamed, "openrouter", Texts.from({ media_from_tool: "" }))[1]).toStrictEqual(
+      { role: "user", content: [{ type: "file", data: "T2dn", mediaType: "audio/ogg" }] },
+    );
   });
 
   test("each tool's pictures follow the results under a header, and a picture that can't go becomes a notice", () => {

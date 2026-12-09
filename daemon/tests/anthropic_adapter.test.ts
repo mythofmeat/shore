@@ -168,6 +168,12 @@ describe("image blocks", () => {
     });
     expect(blockCC(content)).toEqual([false, true]);
   });
+
+  test("a sound or video, which Claude doesn't take and Shore leaves out before this, would go as its type alone", () => {
+    const p = buildAnthropicParams(req({ messages: [{ role: "user", content: [{ type: "media", source: { type: "base64", media_type: "audio/wav", data: "UklG" } }, { type: "text", text: "hear?" }] }] }));
+    const content = (p.messages as Array<{ content: unknown }>)[0]?.content as Rec[] | undefined;
+    expect(content?.[0]).toEqual({ type: "text", text: "[audio/wav]" });
+  });
 });
 
 describe("sampling parameters", () => {

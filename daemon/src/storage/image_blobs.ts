@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { extensionForMediaType, sniffMediaType } from "../handler/images.ts";
 import type { Texts } from "../texts/texts.ts";
+import { isVideoType } from "../llm/media_support.ts";
 import { shoreLog } from "../log.ts";
 import { imageCacheDir, markImagesUsed, noteCachedImages } from "./image_cache.ts";
 
@@ -78,15 +79,17 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const BLOB_BLOCKS = new Set<unknown>(["image", "media"]);
+
 function inlineImage(value: unknown): { media_type: string; data: string } | undefined {
-  if (!isObject(value) || value["type"] !== "image" || !isObject(value["source"])) return undefined;
+  if (!isObject(value) || !BLOB_BLOCKS.has(value["type"]) || !isObject(value["source"])) return undefined;
   const source = value["source"];
   if (source["type"] !== "base64" || typeof source["media_type"] !== "string" || typeof source["data"] !== "string") return undefined;
   return { media_type: source["media_type"], data: source["data"] };
 }
 
 function cachedReference(value: unknown): ImageReference | undefined {
-  if (!isObject(value) || value["type"] !== "image" || !isObject(value["source"])) return undefined;
+  if (!isObject(value) || !BLOB_BLOCKS.has(value["type"]) || !isObject(value["source"])) return undefined;
   const source = value["source"];
   if (source["type"] !== CACHED_IMAGE_SOURCE || typeof source["sha256"] !== "string" || typeof source["media_type"] !== "string" || typeof source["bytes"] !== "number") return undefined;
   return { sha256: source["sha256"], media_type: source["media_type"], bytes: source["bytes"] };
@@ -131,10 +134,15 @@ export function withImageData<T>(value: T, blobs: ImageBlobs | undefined, texts:
     const reference = cachedReference(item);
     if (reference === undefined) return item;
     const data = blobs?.load(reference);
-    if (data === undefined) return { type: "text", text: texts().always("picture_gone", { name: referenceLabel(reference) }) };
+    if (data === undefined) return { type: "text", text: goneText(texts(), (item as Record<string, unknown>)["type"] === "media", reference) };
     const { source: _source, ...rest } = item as Record<string, unknown>;
     return { ...rest, source: { type: "base64", media_type: reference.media_type, data } };
   }) as T;
+}
+
+function goneText(texts: Texts, media: boolean, reference: ImageReference): string {
+  const name = referenceLabel(reference);
+  return media ? texts.always("media_gone", { name, video: isVideoType(reference.media_type) ? "yes" : undefined }) : texts.always("picture_gone", { name });
 }
 
 function referenceLabel(reference: ImageReference): string {

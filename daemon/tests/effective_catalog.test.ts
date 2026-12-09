@@ -4,7 +4,10 @@ import { join } from "node:path";
 
 import { findEffectiveModel, listEffectiveModels } from "../src/config/effective_catalog.ts";
 import { loadConfig } from "../src/config/loader.ts";
-import type { ResolvedModel } from "../src/config/models.ts";
+import { toRequestModel, type ResolvedModel } from "../src/config/models.ts";
+import { mediaSupportFor } from "../src/llm/media_support.ts";
+import { buildRequestWithResolvedKey } from "../src/llm/request.ts";
+import { Texts } from "../src/texts/texts.ts";
 import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, writeCache, type DiscoveredModel } from "../src/llm/discovery.ts";
 import { shoreLog } from "../src/log.ts";
@@ -181,6 +184,20 @@ test("a provider with discover on that has found nothing yet offers nothing more
     ["deepseek:deep-a", true, true],
     ["deepseek:shared", false, undefined],
   ]);
+});
+
+test("what a provider's model list says a model hears and watches reaches its requests, and a model the list says nothing of takes neither", async () => {
+  const { model } = await catalog(PROVIDERS, { openrouter: [
+    { model_id: "listener", raw_provider_metadata: { architecture: { input_modalities: ["text", "audio", "video"] } } },
+    { model_id: "reader", raw_provider_metadata: { architecture: { input_modalities: ["text", "image"] } } },
+    "silent",
+  ] });
+  expect([model("openrouter:listener").discoveredMedia, model("openrouter:reader").discoveredMedia, model("openrouter:silent").discoveredMedia]).toEqual([{ sound: true, video: true }, { sound: false, video: false }, undefined]);
+  const request = (resolved: ReturnType<typeof toRequestModel>) => buildRequestWithResolvedKey(resolved, "k", { texts: new Texts(), messages: [], replay: "all" }).request;
+  expect(request(toRequestModel(model("openrouter:listener"))).media).toEqual(mediaSupportFor("openrouter", "listener", { sound: true, video: true }));
+  expect(request(toRequestModel(model("openrouter:silent"))).media).toEqual({ sound: [], video: [] });
+  const { media: _media, ...unsaid } = toRequestModel(model("openrouter:listener"));
+  expect("media" in request(unsaid)).toBe(false);
 });
 
 test("a model a provider offers takes its sdk, address and limits from what was found, then from what is known of the provider, then from the provider's sdk", async () => {

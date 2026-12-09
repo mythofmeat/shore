@@ -52,6 +52,25 @@ test("an inline picture is kept in the image cache once and replaced by a refere
   expect(withImageData(stored, blobs, texts)).toEqual([picture(gif)]);
 });
 
+test("a tool's sound or video is kept the same way, and one no longer kept is told in its place as sound or video", () => {
+  const cache = freshCache();
+  const blobs = imageBlobs(cache, "ada", false);
+  const bytes = Buffer.concat([Buffer.from("ID3"), Buffer.alloc(9, 7)]);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const sound = { type: "base64", media_type: "audio/mpeg", data: bytes.toString("base64") };
+  const stored = withImageReferences([picture(sound, "media")], blobs);
+  expect(stored).toEqual([picture({ type: "shore_image", sha256, media_type: "audio/mpeg", bytes: 12 }, "media")]);
+  expect(readFileSync(join(imageBlobDir(cache, "ada"), `${sha256}.bin`))).toEqual(bytes);
+  expect(withImageData(stored, blobs, texts)).toEqual([picture(sound, "media")]);
+  const gone = imageBlobs(freshCache(), "ada", false);
+  const video = picture({ type: "shore_image", sha256, media_type: "video/mp4", bytes: 12 }, "media");
+  expect(withImageData([...stored, video, picture(reference)], gone, texts)).toEqual([
+    { type: "text", text: `[sound omitted: ${sha256.slice(0, 12)}.bin — no longer cached]` },
+    { type: "text", text: `[video omitted: ${sha256.slice(0, 12)}.bin — no longer cached]` },
+    { type: "text", text: `[image omitted: ${GIF_SHA256.slice(0, 12)}.gif — no longer cached]` },
+  ]);
+});
+
 test("only base64 pictures with a media type and data are kept, and only references with every field are read back", () => {
   const blobs = imageBlobs(freshCache(), "ada", false);
   const untouched = [

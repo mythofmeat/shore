@@ -18,6 +18,7 @@ import type { EditThreadRequest } from "./edit_thread.ts";
 import type { ToolInput } from "./workspace.ts";
 import { McpCancelled } from "../mcp/client.ts";
 import type { ImagesConfig, ToolsConfig } from "../config/app.ts";
+import type { MediaSupport } from "../llm/media_support.ts";
 import type { NewSealedThread } from "../engine/sealed.ts";
 import type { ThreadRecord } from "../engine/threads.ts";
 import type { Texts } from "../texts/texts.ts";
@@ -32,6 +33,7 @@ export interface ToolContext {
   resultMeasure?: ResultMeasure;
   maxInlineImageBytes?: number;
   images?: ImagesConfig;
+  media?: MediaSupport | undefined;
   cacheDir?: string;
   workspaceDir: string;
   workspace?: CharacterWorkspace;
@@ -139,6 +141,7 @@ export async function dispatchTool(
         measure: ctx.resultMeasure,
         ...(ctx.maxInlineImageBytes === undefined ? {} : { maxImageBytes: ctx.maxInlineImageBytes }),
         ...(ctx.images === undefined ? {} : { images: ctx.images }),
+        media: ctx.media,
       }, ctx.signal));
 
     case "bash": {

@@ -30,7 +30,8 @@ export type ContentBlock =
        content: string | ContentBlock[];
       is_error?: boolean;
     }
-  | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
+  | { type: "image"; source: { type: "base64"; media_type: string; data: string } }
+  | { type: "media"; source: { type: "base64"; media_type: string; data: string } };
 
 export type NotePlace = "before" | "start" | "instead" | "end" | "after";
 

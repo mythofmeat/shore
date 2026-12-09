@@ -284,6 +284,8 @@ function terminalBlocksForWire(blocks: readonly ContentBlock[]): WireContentBloc
         }];
       case "image":
         return [{ type: "image", source: { ...block.source } }];
+      case "media":
+        return [];
     }
   });
 }

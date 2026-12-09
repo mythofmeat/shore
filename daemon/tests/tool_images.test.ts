@@ -11,6 +11,7 @@ import { BUILTIN_TOOL_SCHEMAS } from "./support/builtin_tool_schemas.ts";
 import { noisePng } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { mediaSupportFor } from "../src/llm/media_support.ts";
 
 async function world() {
   const root = testTmp(`tool-images-${crypto.randomUUID()}`);
@@ -100,4 +101,25 @@ test("a picture outside the workspace that is overwritten keeps every version it
 
   expect([embedded(before), embedded(after)]).toEqual([first.toString("base64"), second.toString("base64")]);
   expect([await readFile(before.path), await readFile(after.path)]).toEqual([first, second]);
+});
+
+test("for a model that hears, a sound read goes in the result as sound after what it is, and is neither shown nor kept as a picture", async () => {
+  const { workspaceDir, exec } = await world();
+  const sent: string[] = [];
+  const song = Buffer.concat([Buffer.from("ID3"), Buffer.from([4, 0, 0]), Buffer.alloc(26, 7)]);
+  await writeFile(join(workspaceDir, "song.mp3"), song);
+  const messages: Message[] = [];
+  const phase = toolPhase({ ...exec, media: mediaSupportFor("gemini", "gemini-3-flash"), sendDirect: (frame) => sent.push(frame.type) }, messages);
+  const block = await phase.runTool({ id: "t1", name: "read", input: { file_path: "song.mp3" } });
+  await phase.recordTurn("user", [block]);
+  const path = join(workspaceDir, "song.mp3");
+  expect(block).toEqual({ type: "tool_result", tool_use_id: "t1", is_error: false, content: [
+    { type: "text", text: `${path}: audio/mpeg, 32 bytes\n[${path} attached]` },
+    { type: "media", source: { type: "base64", media_type: "audio/mpeg", data: song.toString("base64") } },
+  ] });
+  expect(sent).toEqual(["tool_call", "tool_result"]);
+  expect(messages.at(-1)?.images).toEqual([]);
+  const quiet = toolPhase({ ...exec, ctx: { ...exec.ctx, texts: Texts.from({ tool_media_attached: "" }) }, media: mediaSupportFor("gemini", "gemini-3-flash") });
+  expect(await quiet.runTool({ id: "t2", name: "read", input: { file_path: "song.mp3" } })).toMatchObject({ content: [{ type: "text", text: `${path}: audio/mpeg, 32 bytes` }, { type: "media" }] });
+  expect(await toolPhase(exec).runTool({ id: "t3", name: "read", input: { file_path: "song.mp3" } })).toMatchObject({ is_error: true });
 });

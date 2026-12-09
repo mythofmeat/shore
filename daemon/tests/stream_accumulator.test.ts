@@ -178,7 +178,7 @@ describe("the end of a reply on the wire", () => {
       { type: "tool_use", id: "t2", name: "bash", input: {} },
       { type: "redacted_thinking", data: "hidden" },
       { type: "tool_result", tool_use_id: "t1", content: "contents" },
-      { type: "tool_result", tool_use_id: "t2", content: [{ type: "text", text: "failed" }, picture], is_error: true },
+      { type: "tool_result", tool_use_id: "t2", content: [{ type: "text", text: "failed" }, picture, { type: "media", source: { type: "base64", media_type: "audio/wav", data: "UklG" } }], is_error: true },
       picture,
     ]), { isFinal: true });
     expect(frame?.type === "stream_end" ? frame.terminal_content_blocks : undefined).toStrictEqual([

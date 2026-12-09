@@ -35,6 +35,7 @@ import type {
   } from "../types.ts";
 import { systemToText, toolResultImages, toolResultText, toTurn } from "../types.ts";
 import { replayableMessages } from "../replay.ts";
+import { mediaFromTool, toolResultMedia } from "../media_support.ts";
 import { foldInlineSystemMessages, translatesToAnthropic } from "../inline_system.ts";
 import { REASONING_OFF } from "../types.ts";
 
@@ -334,7 +335,7 @@ export function turnToVercel(
   if (toolParts.length > 0) out.push({ role: "tool", content: toolParts });
 
   const userParts: Array<
-    { type: "text"; text: string } | { type: "image"; image: string; mediaType: string }
+    { type: "text"; text: string } | { type: "image"; image: string; mediaType: string } | { type: "file"; data: string; mediaType: string }
   > = [];
   for (const b of turn.content) {
     if (b.type === "tool_result") {
@@ -342,10 +343,16 @@ export function turnToVercel(
       const label = images.length > 0 ? texts.render("image_from_tool", { tool: toolNames.get(b.tool_use_id), id: b.tool_use_id }) : undefined;
       if (label !== undefined) userParts.push({ type: "text", text: label });
       for (const image of images) userParts.push(...vercelImage(texts, image.source, "image_in_tool_result"));
+      for (const media of toolResultMedia(b.content)) {
+        const mediaLabel = mediaFromTool(texts, media, toolNames.get(b.tool_use_id) ?? b.tool_use_id, b.tool_use_id);
+        userParts.push(...(mediaLabel === undefined ? [] : [{ type: "text" as const, text: mediaLabel }]), { type: "file", data: media.source.data, mediaType: media.source.media_type });
+      }
     } else if (b.type === "text") {
       userParts.push({ type: "text", text: b.text });
     } else if (b.type === "image") {
       userParts.push(...vercelImage(texts, b.source, "image_in_message"));
+    } else if (b.type === "media") {
+      userParts.push({ type: "file", data: b.source.data, mediaType: b.source.media_type });
     }
   }
   if (userParts.length > 0) out.push({ role: "user", content: userParts });

@@ -38,6 +38,7 @@ export const ContentBlock = OneOf([
   }),
   Type.Object({ type: Type.Literal("redacted_thinking"), data: Type.String() }),
   Type.Object({ type: Type.Literal("image"), source: Ref(ImageSource) }),
+  Type.Object({ type: Type.Literal("media"), source: Ref(ImageSource) }),
   Type.Object({
     type: Type.Literal("tool_result"),
     tool_use_id: Type.String(),

@@ -139,6 +139,8 @@ describe("how a message is recognised as one a session already holds", () => {
     ["text", user("hello"), user("goodbye")],
     ["role", user("hello"), reply("hello")],
     ["picture", said("user", image("AAAA")), said("user", image("BBBB"))],
+    ["sound", said("user", { type: "media", source: { type: "base64", media_type: "audio/wav", data: "AAAA" } }), said("user", { type: "media", source: { type: "base64", media_type: "audio/wav", data: "BBBB" } })],
+    ["kind of media", said("user", image("AAAA")), said("user", { type: "media", source: { type: "base64", media_type: "image/png", data: "AAAA" } })],
     ["call input", said("assistant", call({ path: "a" })), said("assistant", call({ path: "b" }))],
     ["list in a call", said("assistant", call({ path: ["a"] })), said("assistant", call({ path: { 0: "a" } }))],
     ["failed result", said("user", result(true)), said("user", result())],

@@ -118,6 +118,7 @@ export function blockViews(blocks: readonly ContentBlock[]): BlockView[] {
         else { view.output = output; view.error = block.is_error === true; view.images = images; }
         break;
       }
+      case "media": break;
     }
   });
   return views;

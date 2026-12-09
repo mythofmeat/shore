@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { ContentBlock } from "../src/engine/types.ts";
 import { MAX_REQUEST_IMAGES } from "../src/llm/image_support.ts";
 import { withToolImages, type ImagePolicy } from "../src/llm/tool_images.ts";
+import { mediaSupportFor } from "../src/llm/media_support.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent, WireMessage } from "../src/llm/types.ts";
 import type { ToolPhase } from "../src/tools/execute.ts";
 import { required } from "../src/util/required.ts";
@@ -65,6 +66,16 @@ async function* failing(before: StreamEvent[], error: unknown): AsyncIterable<St
   await Promise.resolve();
   throw error;
 }
+
+test("sound and video the model doesn't take are told in their place before a request goes, and a request the model takes whole goes as it is", async () => {
+  const { wrapped, seen } = world([]);
+  const heard = request([{ role: "user", content: [{ type: "media", source: { type: "base64", media_type: "audio/wav", data: "UklG" } }] }]);
+  await wrapped.generate(heard);
+  expect(seen.calls[0]?.messages).toEqual([{ role: "user", content: [{ type: "text", text: "[sound omitted: audio/wav — local/m does not accept it]" }] }]);
+  const taken = { ...heard, media: mediaSupportFor("gemini", "gemini-3-flash") };
+  await wrapped.generate(taken);
+  expect(seen.calls[1]).toBe(taken);
+});
 
 describe("pictures on their way to a provider", () => {
   test("a request within the limits goes as it is, and one past them goes with the oldest pictures left out and one warning however often it happens", async () => {

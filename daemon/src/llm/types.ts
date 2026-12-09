@@ -3,6 +3,7 @@ import type { UsageConfig } from "../ledger/budget.ts";
 import { isAbortError, isTimeoutError } from "./abort.ts";
 import { retryAfterMsFromError } from "./retry_after.ts";
 import type { Texts } from "../texts/texts.ts";
+import type { MediaSupport } from "./media_support.ts";
 
 export type Sdk =
   | "anthropic"
@@ -128,6 +129,7 @@ export interface CallContext {
 export interface SidecarRequest {
   texts?: Texts;
   supports_images?: boolean;
+  media?: MediaSupport;
   sdk: Sdk;
   model: string;
   api_key: string;
