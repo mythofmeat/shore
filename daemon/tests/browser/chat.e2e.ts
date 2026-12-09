@@ -364,7 +364,7 @@ test("a thread's menu changes its settings without opening it, and archiving the
   await finish();
 });
 
-test("favorites sit under home whatever chip is chosen, a tag's chip narrows the list and stays chosen across a reload, Alt and the arrows follow the list as shown, and a new message in a thread not shown lights All", async ({ page }) => {
+test("favorites sit under home whatever tag is shown, showing a tag narrows the list and stays chosen across a reload, Alt and the arrows follow the list as shown, and a new message in a thread kept out lights the filter", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "marten");
@@ -373,8 +373,8 @@ test("favorites sit under home whatever chip is chosen, a tag's chip narrows the
   const rows = () => threads.locator(".thread-row .sidebar-name");
   await expect(rows()).toHaveText(["main", "third", "second", "first"]);
   await expect(threads.locator(".thread-group-name")).toHaveText(["Today"]);
-  const chips = page.getByRole("group", { name: "Show threads" });
-  await expect(chips, "with no tags there is nothing to choose").toHaveCount(0);
+  const filter = page.getByRole("button", { name: "Filter threads" });
+  await expect(filter, "with no tags there is nothing to choose").toHaveCount(0);
 
   await threads.getByRole("button", { name: "first", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Add to favorites" }).click();
@@ -388,18 +388,26 @@ test("favorites sit under home whatever chip is chosen, a tag's chip narrows the
   await tags.getByRole("button", { name: "Save", exact: true }).click();
   await expect(tags).toBeHidden();
   await expect(threads.locator(".thread-row", { has: page.getByText("second", { exact: true }) }).locator(".sidebar-tags")).toContainText("Stories");
-  await expect(chips.getByRole("button")).toHaveText(["All", "Stories"]);
+  await filter.click();
+  const panel = page.getByRole("dialog", { name: "Filter threads" });
+  await expect(panel.locator(".filter-label")).toHaveText(["Stories"]);
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
 
   await threads.getByRole("button", { name: "main", exact: true }).click();
   await expect(page.locator(".topbar-thread")).toHaveText("main");
-  const stories = chips.getByRole("button", { name: "Stories", exact: true });
+  await filter.click();
+  const stories = panel.getByRole("button", { name: /^Stories/ });
   await stories.click();
   await expect(stories).toHaveAttribute("aria-pressed", "true");
   await expect(rows()).toHaveText(["main", "first", "second"]);
+  await page.keyboard.press("Escape");
+  const pill = page.getByRole("button", { name: "Stop showing only Stories" });
+  await expect(pill).toBeVisible();
 
   await page.reload();
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(stories).toHaveAttribute("aria-pressed", "true");
+  await expect(pill).toBeVisible();
   await expect(rows()).toHaveText(["main", "first", "second"]);
 
   await page.keyboard.press("Alt+ArrowDown");
@@ -414,14 +422,15 @@ test("favorites sit under home whatever chip is chosen, a tag's chip narrows the
   await other.goto("/workspace/marten/third");
   await send(other, "written from another tab");
   await other.close();
-  const all = chips.getByRole("button", { name: /^All/ });
-  await expect(all, "All says a thread not shown has a new message").toHaveAccessibleName(/^All ?\(unread\)$/);
+  await expect(filter, "the filter says a thread it keeps out has a new message").toHaveAccessibleName("Filter threads");
+  await expect(filter.locator(".unread-dot")).toBeVisible();
+  await expect(filter).toContainText("(unread in threads the filter hides)");
   await expect(rows()).toHaveText(["main", "first", "second"]);
   await page.keyboard.press("Alt+Shift+ArrowDown");
   await expect(page.locator(".topbar-thread"), "Alt, Shift and Down reach it").toHaveText("third");
   await expect(rows(), "and the open thread stays in view").toHaveText(["main", "first", "third", "second"]);
-  await all.click();
-  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(pill).toBeHidden();
   await expect(rows()).toHaveText(["main", "first", "third", "second"]);
   await finish();
 });

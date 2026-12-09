@@ -57,7 +57,8 @@ export function rowIcon(thread: ThreadView, unread: boolean): { name: IconName |
 }
 
 export function rowTags(thread: ThreadView, filter: ThreadFilter): string[] {
-  return (thread.tags ?? []).filter((tag) => filter === null || !hasTag({ tags: [tag] }, filter));
+  const [only, ...more] = filter.show;
+  return (thread.tags ?? []).filter((tag) => only === undefined || more.length > 0 || !hasTag({ tags: [tag] }, only));
 }
 
 const lastMessage = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
