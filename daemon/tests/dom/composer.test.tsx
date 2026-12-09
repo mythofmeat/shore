@@ -350,8 +350,9 @@ test("pictures and other files are attached from the button, a paste or a drop, 
   await acting(async () => { await view.store.save({ text: "", images: [] }); });
   await settle();
   expect(await paste([])).toBe(false);
-  expect(await paste([picture("pasted.webp", "image/webp"), picture("note.txt", "text/plain")])).toBe(true);
-  expect([shown().map(([alt]) => alt), fileChips().map(([name]) => name)]).toEqual([["pasted.webp"], ["note.txt"]]);
+  expect(await paste([picture("pasted.webp", "image/webp")])).toBe(true);
+  expect(await paste([picture("note.txt", "text/plain"), picture("todo.txt", "text/plain")])).toBe(true);
+  expect([shown().map(([alt]) => alt), fileChips().map(([name]) => name)]).toEqual([["pasted.webp"], ["note.txt", "todo.txt"]]);
 
   const zone = view.host.querySelector(".composer");
   const drag = async (name: string, files: string[]) => {

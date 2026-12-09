@@ -8,21 +8,7 @@ export function requiresRestart(key: string): boolean {
 }
 
 export function restartRequiredChanges(old: LoadedConfig, fresh: LoadedConfig): string[] {
-  return RESTART_REQUIRED_SECTIONS.filter((section) => !same(old.app[section], fresh.app[section])).map((section) => `[${section}]`);
-}
-
-function same(a: unknown, b: unknown): boolean {
-  return equal(serializeConfigValue(a), serializeConfigValue(b));
-}
-
-function equal(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  const left = a as Record<string, unknown>;
-  const right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  return (
-    keys.length === Object.keys(right).length &&
-    keys.every((k) => Object.hasOwn(right, k) && equal(left[k], right[k]))
-  );
+  return RESTART_REQUIRED_SECTIONS
+    .filter((section) => !Bun.deepEquals(serializeConfigValue(old.app[section]), serializeConfigValue(fresh.app[section])))
+    .map((section) => `[${section}]`);
 }
