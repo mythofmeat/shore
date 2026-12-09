@@ -1,11 +1,15 @@
 import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { shellCall } from "./support/self.ts";
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { rebuildRequestFromDisk } from "../src/cache/rebuild.ts";
+import { decodeEvent } from "../src/autonomy/wake_log.ts";
 import { wakeRecord } from "../src/autonomy/wake_record.ts";
+import { historyIndexPath } from "../src/memory/history_index.ts";
+import { unpack, withStorage } from "../src/storage/store.ts";
 import { triggerFiredNote } from "../src/autonomy/wake_shape.ts";
 import { isWakeOpener, markThreadRead, threadActivityNow } from "../src/engine/threads.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
@@ -561,8 +565,23 @@ test("the message a wake sends in a side thread is announced, and deleting it pu
   }, (app) => { app.tools.enabled = [...app.tools.enabled, "bash"]; });
 });
 
+function wakeLines(data: string): { kind: string; detail: string; wake: string | null }[] {
+  return withStorage(data, (db) => (db.query("SELECT content, event_key FROM events WHERE character = 'ada' AND kind = 'wake' ORDER BY id").all() as { content: Uint8Array; event_key: string | null }[])
+    .map((row) => ({ ...required(decodeEvent(unpack(row.content))), wake: row.event_key })).map(({ kind, detail, wake }) => ({ kind, detail, wake })));
+}
+
+async function readable(runtime: ShoreRuntime, data: string): Promise<string[]> {
+  await runtime.historyIndex.reconcileAll();
+  const db = new Database(historyIndexPath(join(dirname(data), "cache"), "ada"), { readonly: true });
+  try {
+    return (db.query("SELECT detail FROM wake_events ORDER BY id").all() as { detail: string }[]).map((row) => row.detail);
+  } finally {
+    db.close();
+  }
+}
+
 test("deleting a wake from the wakes thread takes everything it wrote out of the thread it ran in, puts back the files it changed, and the next wake there opens as if it never ran", async () => {
-  await withCharacter(async ({ script, workspace, data, say, wakeNow, thread, command }) => {
+  await withCharacter(async ({ runtime, script, workspace, data, say, wakeNow, thread, command }) => {
     await say("the keeper's name is Mara");
     at(10);
     await wakeNow();
@@ -578,6 +597,12 @@ test("deleting a wake from the wakes thread takes everything it wrote out of the
     const ours = { at: new Date(T0 + 30 * MINUTE).toISOString(), thread: "main" };
     expect((await thread("main")).slice(before.main.length).map((message) => message.wake)).toEqual([ours, ours, ours]);
     expect((await thread("wakes")).slice(before.wakes.length).map((message) => message.wake)).toEqual([ours, ours, ours, ours]);
+    const earlier = `main ${new Date(T0 + 10 * MINUTE).toISOString()}`;
+    const theirs = wakeLines(data).filter((line) => line.wake === `main ${ours.at}`);
+    expect(theirs.map((line) => line.kind)).toEqual(["tick_fired", "tool_use", "tool_use", "message_sent"]);
+    expect(theirs.at(-1)?.detail).toBe("Autonomous message sent: The cat is called Pip.");
+    expect(wakeLines(data).filter((line) => line.wake === earlier).map((line) => line.kind)).toEqual(["tick_fired", "tool_use", "tool_use", "message_sent"]);
+    expect(await readable(runtime, data)).toContain("Autonomous message sent: The cat is called Pip.");
 
     const opening = (await thread("wakes")).filter(isWakeOpener).at(-1);
     const deleted = await command("delete_wake", { ref: required(opening).msg_id }, "wakes");
@@ -589,6 +614,9 @@ test("deleting a wake from the wakes thread takes everything it wrote out of the
     expect(await thread("wakes")).toEqual(before.wakes);
     expect(existsSync(join(workspace, "cat.md"))).toBe(false);
     expect(wakeRecord(join(data, "ada"), "main")).toEqual({ through: T0 + 10 * MINUTE });
+    expect(wakeLines(data).filter((line) => line.wake === `main ${ours.at}` || line.detail.includes("Pip"))).toEqual([]);
+    expect(wakeLines(data).filter((line) => line.wake === earlier).map((line) => line.kind)).toEqual(["tick_fired", "tool_use", "tool_use", "message_sent"]);
+    expect((await readable(runtime, data)).filter((detail) => detail.includes("Pip") || detail.includes("cat.md"))).toEqual([]);
 
     script.wakes.length = 0;
     script.sends = undefined;

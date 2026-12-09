@@ -222,7 +222,7 @@ function WakeDeleteConfirm({ message, done }: { message: Message; done: () => vo
     } catch (error) { toasts.show(errorText(error), "error"); done(); }
   };
   return <div className="confirm-bar" role="group" aria-label="Confirm deleting the wake">
-    <span>Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there.</span>
+    <span>Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there. Its lines in the wake log go too.</span>
     <button type="button" className="button" onClick={done}>Cancel</button>
     <button type="button" ref={confirm} className="button danger" disabled={busy} onClick={() => void remove()}>{busy ? "Deleting…" : "Delete wake"}</button>
   </div>;

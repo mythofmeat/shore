@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 
 import { ActivityTracker, weekdayOf, type ActivityStats } from "./activity.ts";
 import { Dormancy, type DormancyConfig } from "./dormancy.ts";
-import { WakeLog, type WakeEventKind } from "./wake_log.ts";
+import { wakeEventKey, WakeLog, type LoggedWake, type WakeEventKind } from "./wake_log.ts";
 import { tickDecision, type CompactionReason, type TickInputs } from "./tick.ts";
 import { saveState, toRfc3339, type AutonomyStateFile, type PersistedKeepalive } from "./state_file.ts";
 import { TRIGGERS_FILE } from "./triggers.ts";
@@ -101,6 +101,7 @@ export interface WakeRun {
 
 export interface WakeResult extends AutonomyActionResult {
   interrupted?: true;
+  wake?: LoggedWake | undefined;
 }
 
 interface LiveWake extends RunningWake {
@@ -422,9 +423,8 @@ export class CharacterAutonomy {
         }
         const kept = await this.#notCalledOff(here, thread);
         if (kept.length === 0) continue;
-        this.note("tick_fired", `Woken in "${thread}" by ${firedBy(kept)}`, started);
         const limitMs = Math.max(...kept.map((firing) => firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS));
-        await this.#wake({ startedAt: started, thread, news: [], firings: [...kept], userTold: false }, async (hooks) =>
+        await this.#wake({ startedAt: started, thread, news: [], firings: [...kept], userTold: false }, `Woken in "${thread}" by ${firedBy(kept)}`, async (hooks) =>
           await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, interrupted: () => lastActive() >= started }, hooks)));
       }
 
@@ -459,12 +459,13 @@ export class CharacterAutonomy {
     return runs;
   }
 
-  async #wake(running: LiveWake, run: (hooks: WakeHooks) => Promise<WakeResult>): Promise<void> {
+  async #wake(running: LiveWake, woken: string, run: (hooks: WakeHooks) => Promise<WakeResult>): Promise<void> {
     this.#wakeRunning = running;
     this.#asked.gone(running.firings);
     this.#dormancy.wakeStarted();
     this.#state.dirty = true;
     await this.persist();
+    const fired = this.#log.push("tick_fired", woken, toRfc3339(running.startedAt));
     let result: WakeResult | undefined;
     const shown: TriggerFiring[] = [];
     try {
@@ -478,7 +479,9 @@ export class CharacterAutonomy {
         },
         newsHeard: () => { shown.length = 0; },
       });
-      this.#apply(result);
+      const key = result.wake === undefined ? undefined : wakeEventKey(result.wake.thread, result.wake.at);
+      fired(key);
+      this.#apply(result, key);
     } finally {
       this.#wakeRunning = undefined;
       const stoppedAt = this.#now();
@@ -514,9 +517,9 @@ export class CharacterAutonomy {
     });
   }
 
-  #apply(result: AutonomyActionResult): void {
+  #apply(result: AutonomyActionResult, key?: string): void {
     const now = this.#now();
-    for (const event of result.events) this.note(event.kind, event.detail, event.at ?? now);
+    for (const event of result.events) this.#log.push(event.kind, event.detail, toRfc3339(event.at ?? now), key);
   }
 
   #applyCompaction(result: AutonomyActionResult): void {

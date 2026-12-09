@@ -381,7 +381,7 @@ test("deleting a wake asks first, can be called off, and says which other thread
   const confirm = () => [...shown.querySelectorAll<HTMLButtonElement>(".confirm-bar button")].find((each) => each.classList.contains("danger"));
   expect([bar()?.getAttribute("aria-label"), bar()?.textContent, document.activeElement === confirm(), confirm()?.disabled, shown.querySelector("details > button")]).toEqual([
     "Confirm deleting the wake",
-    "Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there.CancelDelete wake",
+    "Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there. Its lines in the wake log go too.CancelDelete wake",
     true, false, null,
   ]);
   await click(button(shown, "Cancel"));

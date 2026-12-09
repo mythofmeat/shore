@@ -321,6 +321,23 @@ describe("what the chat logs hold", () => {
     expect(w.rows("SELECT at, kind, detail FROM wake_events")).toEqual([{ at: "2026-11-01 09:00:00", kind: "fired", detail: "Trim the lamp." }]);
   });
 
+  test("lets go of a wake log event no longer stored, as when its wake is deleted or it is past keeping, and counts that as a change", async () => {
+    const w = await archive();
+    const fired = (detail: string) => ({ character: "frank", kind: "wake", timestamp: "2026-11-01T09:00:00Z", content: JSON.stringify({ kind: "fired", detail }) });
+    withStorage(w.data, (db) => {
+      for (const detail of ["Trim the lamp.", "Feed the cat.", "Wind the clock."]) insertEvent(db, fired(detail));
+      insertEvent(db, { ...fired("Not frank's."), character: "ada" });
+    });
+    await w.refresh();
+    withStorage(w.data, (db) => db.run("DELETE FROM events WHERE id = (SELECT id FROM events WHERE character = 'frank' ORDER BY id LIMIT 1 OFFSET 1)"));
+    expect(await w.refresh()).toBe(true);
+    expect(w.rows("SELECT detail FROM wake_events ORDER BY id")).toEqual([{ detail: "Trim the lamp." }, { detail: "Wind the clock." }]);
+    expect(await w.refresh()).toBe(false);
+    withStorage(w.data, (db) => db.run("DELETE FROM events WHERE character = 'frank'"));
+    expect(await w.refresh()).toBe(true);
+    expect(w.rows("SELECT detail FROM wake_events")).toEqual([]);
+  });
+
   test("a thread sealed after it was taken in is forgotten, and the list of sealed threads is replaced whole", async () => {
     const w = await archive();
     w.put("gift", 0, [message("u1", "a secret", 0)]);

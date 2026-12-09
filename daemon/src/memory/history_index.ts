@@ -546,13 +546,15 @@ interface WakeEventRow {
   content: Uint8Array;
 }
 
-function addWakeEvents(db: Database, ref: CharacterHistoryRef, zone: string): boolean {
+function syncWakeEvents(db: Database, ref: CharacterHistoryRef, zone: string): boolean {
   const data = dirname(ref.dbPath);
   const last = (db.query("SELECT coalesce(max(id), 0) AS id FROM wake_events").get() as { id: number }).id;
-  const events = withStorage(data, (store) => store.query("SELECT id, timestamp, content FROM events WHERE character = ?1 AND kind = 'wake' AND id > ?2 ORDER BY id")
-    .all(ref.character, last) as WakeEventRow[]);
-  if (events.length === 0) return false;
-  db.transaction(() => {
+  const [kept, events] = withStorage(data, (store) => [
+    store.query("SELECT id FROM events WHERE character = ?1 AND kind = 'wake'").values(ref.character).map(([id]) => id),
+    store.query("SELECT id, timestamp, content FROM events WHERE character = ?1 AND kind = 'wake' AND id > ?2 ORDER BY id").all(ref.character, last) as WakeEventRow[],
+  ] as const);
+  return db.transaction(() => {
+    const gone = db.query("DELETE FROM wake_events WHERE id NOT IN (SELECT value FROM json_each(?1))").run(JSON.stringify(kept)).changes;
     for (const event of events) {
       let parsed: { kind?: unknown; detail?: unknown };
       try {
@@ -563,8 +565,8 @@ function addWakeEvents(db: Database, ref: CharacterHistoryRef, zone: string): bo
       if (typeof parsed.kind !== "string" || typeof parsed.detail !== "string") continue;
       db.query("INSERT INTO wake_events VALUES (?1, ?2, ?3, ?4)").run(event.id, localTime(event.timestamp, zone), parsed.kind, parsed.detail);
     }
+    return gone > 0 || events.length > 0;
   })();
-  return true;
 }
 
 function builtVersion(path: string): string | undefined {
@@ -626,7 +628,7 @@ export async function refreshHistoryIndex(ref: CharacterHistoryRef, path: string
       if (failure !== undefined) throw failure;
       changed = addUsage(db, ref, zone) || changed;
       changed = addMarks(db, data, ref.character, hidden, zone) || changed;
-      return addWakeEvents(db, ref, zone) || changed;
+      return syncWakeEvents(db, ref, zone) || changed;
     } finally {
       reader.close();
     }
