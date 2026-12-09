@@ -247,6 +247,7 @@ test("a chip's dot counts only the threads it would bring into view: not home, t
   expect([view.unread("story"), view.chips()], "home's unread show on its own row").toEqual(["5", ["All", "work*", "On hold"]]);
   await view.rerender({ threads: [...quiet.slice(0, 4), thread("paused", { on_hold: true, unread: 1 })], thread: "side" });
   expect(view.chips()).toEqual(["All", "work*", "On hold•"]);
+  expect([view.chip("On hold")?.textContent, view.chip("All")?.textContent], "a screen reader hears the dot").toEqual(["On hold(unread)", "All"]);
   await view.rerender({ threads: [HOME, thread("side", { tags: ["work"], unread: 1 }), quiet[2] ?? HOME], thread: "story" });
   expect(view.chips()).toEqual(["All•", "work*"]);
 });
