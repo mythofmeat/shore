@@ -142,7 +142,7 @@ describe("pure helpers", () => {
 describe("the workspace", () => {
   test("starts empty, tells subscribers of every change until they leave, and keeps errors until dismissed", () => {
     const link = rig();
-    expect(link.state()).toMatchObject({ characters: [], threads: [], messages: [], status: "idle", error: "", character: null, thread: null, segmentView: null, opening: null, spendingRequestsFinished: 0, mediaLimited: false, manualOrder: false });
+    expect(link.state()).toMatchObject({ characters: [], threads: [], messages: [], status: "idle", error: "", character: null, thread: null, segmentView: null, opening: null, spendingRequestsFinished: 0, mediaLimited: false });
     let heard = 0;
     const leave = link.workspace.subscribe(() => { heard += 1; });
     link.workspace.report(new Error("broke"));
@@ -181,7 +181,7 @@ describe("the workspace", () => {
     link.setStatus("signed_out");
     expect(link.state()).toMatchObject({
       error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [],
-      previousSegment: null, segmentView: null, opening: null, folders: [], manualOrder: false, status: "signed_out", allThreads: [], halt: null,
+      previousSegment: null, segmentView: null, opening: null, status: "signed_out", allThreads: [], halt: null,
     });
   });
 
@@ -299,18 +299,10 @@ describe("the workspace", () => {
   test("with no character selected there are no threads to list", async () => {
     const link = rig();
     link.workspace.noteThreads([thread("main")]);
-    link.workspace.applyThreadListing(listing([thread("main")], { folders: [{ name: "f" }], manual_order: true }));
+    link.workspace.applyThreadListing(listing([thread("main")]));
     await link.workspace.refreshThreads();
     expect(link.named("list_threads")).toHaveLength(0);
-    expect(link.state()).toMatchObject({ threads: [], folders: [], manualOrder: false });
-  });
-
-  test("a thread listing brings folders and manual order, and defaults each", () => {
-    const link = rig();
-    link.workspace.applyThreadListing(listing([thread("main")], { folders: [{ name: "f" }], manual_order: true }));
-    expect(link.state()).toMatchObject({ threads: [thread("main")], folders: [{ name: "f" }], manualOrder: true });
-    link.workspace.applyThreadListing(listing([thread("main")], { manual_order: false }));
-    expect(link.state()).toMatchObject({ folders: [], manualOrder: false });
+    expect(link.state()).toMatchObject({ threads: [] });
   });
 
   test("unread counts that arrive while a listing is on its way are kept over the listing's older counts", async () => {

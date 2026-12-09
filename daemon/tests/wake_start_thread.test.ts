@@ -77,18 +77,18 @@ test("a thread started and edited on a wake opens with her message, takes the ed
   });
 });
 
-test("a thread started with a folder goes in that folder of the user's thread list, which is made if it isn't there, and a folder name that can't be used starts nothing", async () => {
+test("a thread started with tags carries them in the user's thread list, spelled as another thread already has them, and a tag that can't be used starts nothing", async () => {
   const toolResults: string[] = [];
-  const start = (id: string, name: string, folder: string): GenerateResponse["content_blocks"][number] =>
-    shell(id, `shore self thread start ${name} --label ${name} --folder '${folder}'`);
+  const start = (id: string, name: string, tags: readonly string[]): GenerateResponse["content_blocks"][number] =>
+    shell(id, `shore self thread start ${name} --label ${name}${tags.map((tag) => ` --tag '${tag}'`).join("")}`);
   await afterFirstChat({
-    name: "start-thread-folder",
+    name: "start-thread-tags",
     keyEnv: KEY_ENV,
     provider: threadToolsProvider(toolResults, [
-      start("a", "lighthouse", " Projects "),
-      start("b", "harbor", "projects"),
-      start("c", "quay", "p".repeat(65)),
-      start("d", "pier", "Stories"),
+      start("a", "lighthouse", [" Projects ", "sea"]),
+      start("b", "harbor", ["projects"]),
+      start("c", "quay", ["p".repeat(65)]),
+      start("d", "pier", []),
     ]),
     tools: ["bash"],
     autonomy: true,
@@ -99,20 +99,19 @@ test("a thread started with a folder goes in that folder of the user's thread li
 
     const said = toolResults.map((result) => (JSON.parse(result) as { content: string }).content);
     expect(said).toHaveLength(4);
-    expect(said[0]).toContain('Started the thread "lighthouse" (lighthouse). It\'s in the "Projects" folder of peggy\'s thread list, and peggy decides when to switch to it; you\'re still in this thread.');
-    expect(said[1]).toContain('Started the thread "harbor" (harbor). It\'s in the "projects" folder of peggy\'s thread list');
-    expect(said[2]).toContain("a folder name can be at most 64 characters");
+    expect(said[0]).toContain('Started the thread "lighthouse" (lighthouse). It\'s in peggy\'s thread list, tagged Projects, sea, and peggy decides when to switch to it; you\'re still in this thread.');
+    expect(said[1]).toContain("It's in peggy's thread list, tagged Projects, and");
+    expect(said[2]).toContain("a tag can be at most 64 characters");
     expect(said[2]).not.toContain("Started");
-    expect(said[3]).toContain('Started the thread "pier" (pier). It\'s in the "Stories" folder of peggy\'s thread list');
+    expect(said[3]).toContain("It's in peggy's thread list, and peggy decides");
     const index = await readThreadsIndex(config.dirs.data, "ada");
-    expect(index?.folders).toEqual([{ name: "Projects", threads: ["lighthouse", "harbor"] }, { name: "Stories", threads: ["pier"] }]);
-    expect(index?.threads.map((thread) => thread.id)).toEqual(["main", "wakes", "lighthouse", "harbor", "pier"]);
-    expect(await chatLogRows(config.dirs.data, "ada", "SELECT id, folder, kind FROM threads ORDER BY id")).toEqual([
-      { id: "harbor", folder: "Projects", kind: null },
-      { id: "lighthouse", folder: "Projects", kind: null },
-      { id: "main", folder: null, kind: "home" },
-      { id: "pier", folder: "Stories", kind: null },
-      { id: "wakes", folder: null, kind: "wakes" },
+    expect(index?.threads.map((thread) => [thread.id, thread.tags])).toEqual([["main", undefined], ["wakes", undefined], ["lighthouse", ["Projects", "sea"]], ["harbor", ["Projects"]], ["pier", undefined]]);
+    expect(await chatLogRows(config.dirs.data, "ada", "SELECT id, tags, kind FROM threads ORDER BY id")).toEqual([
+      { id: "harbor", tags: '["Projects"]', kind: null },
+      { id: "lighthouse", tags: '["Projects","sea"]', kind: null },
+      { id: "main", tags: "[]", kind: "home" },
+      { id: "pier", tags: "[]", kind: null },
+      { id: "wakes", tags: "[]", kind: "wakes" },
     ]);
   });
 });

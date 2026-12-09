@@ -63,18 +63,12 @@ describe("each thread command line sends the daemon exactly this command", () =>
     [["thread", "set", "lighthouse", "--no-compaction"], "thread_compaction", { name: "lighthouse", compaction: false }],
     [["thread", "set", "lighthouse", "--model", "anthropic:opus"], "thread_model", { name: "lighthouse", model: "anthropic:opus" }],
     [["thread", "set", "lighthouse", "--no-model"], "thread_model", { name: "lighthouse", model: null }],
-    [["thread", "move", "lighthouse", "--folder", "Stories", "--before", "tide"], "thread_move", { name: "lighthouse", folder: "Stories", before: "tide" }],
-    [["thread", "move", "lighthouse", "--no-folder"], "thread_move", { name: "lighthouse", folder: "", before: null }],
-    [["thread", "move", "lighthouse"], "thread_move", { name: "lighthouse", folder: null, before: null }],
-    [["thread", "sort", "activity"], "thread_sort", { by_activity: true }],
-    [["thread", "sort", "manual"], "thread_sort", { by_activity: false }],
-    [["thread", "folder", "new", "Stories"], "thread_folder_create", { name: "Stories" }],
-    [["thread", "folder", "rename", "Stories", "Tales"], "thread_folder_rename", { name: "Stories", to: "Tales" }],
-    [["thread", "folder", "delete", "Stories"], "thread_folder_delete", { name: "Stories" }],
-    [["thread", "folder", "move", "Stories", "--before", "Work"], "thread_folder_move", { name: "Stories", before: "Work" }],
-    [["thread", "folder", "move", "Stories"], "thread_folder_move", { name: "Stories", before: null }],
-    [["thread", "folder", "sort", "Stories", "manual"], "thread_folder_sort", { name: "Stories", by_activity: false }],
-    [["thread", "folder", "sort", "Stories", "activity"], "thread_folder_sort", { name: "Stories", by_activity: true }],
+    [["thread", "set", "lighthouse", "--tag", "Stories", "--tag", "sea"], "thread_tags", { name: "lighthouse", tags: ["Stories", "sea"] }],
+    [["thread", "set", "lighthouse", "--no-tags"], "thread_tags", { name: "lighthouse", tags: [] }],
+    [["thread", "set", "lighthouse", "--favorite"], "thread_favorite", { name: "lighthouse", favorite: true }],
+    [["thread", "set", "lighthouse", "--no-favorite"], "thread_favorite", { name: "lighthouse", favorite: false }],
+    [["thread", "tag", "rename", "Stories", "Tales"], "thread_tag_rename", { name: "Stories", to: "Tales" }],
+    [["thread", "tag", "delete", "Stories"], "thread_tag_delete", { name: "Stories" }],
     [["thread", "fork", "draft"], "fork_thread", { name: "draft", from: null, turns: null }],
     [["thread", "fork", "draft", "--from", "main", "--turns", "3"], "fork_thread", { name: "draft", from: "main", turns: 3 }],
   ];
@@ -96,12 +90,12 @@ describe("each thread command line sends the daemon exactly this command", () =>
     expect(daemon.calls.map((call) => [call.name, call.body])).toEqual([["thread_prompt", { name: "story" }], ["thread_prompt_refresh", { name: "story" }]]);
   });
 
-  test("a fork's turns must be a count, and a folder and --no-folder can't go together", async () => {
+  test("a fork's turns must be a count, and a tag rename needs the new name", async () => {
     const daemon = answering(() => LISTING);
     const turns = await daemon.run(["thread", "fork", "x", "--turns", "-1"]);
     expect(turns.code).toBe(2);
-    const both = await daemon.run(["thread", "move", "x", "--folder", "A", "--no-folder"]);
-    expect(both.stderr).toStartWith("error: the argument '--folder <FOLDER>' cannot be used with '--no-folder'");
+    const rename = await daemon.run(["thread", "tag", "rename", "Stories"]);
+    expect([rename.code, rename.stderr.split("\n")[0]]).toEqual([2, "error: the following required arguments were not provided:"]);
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -109,7 +103,7 @@ describe("each thread command line sends the daemon exactly this command", () =>
 describe("changing a thread", () => {
   test("every change given is made, an archived thread is brought back first and archiving comes last", async () => {
     const daemon = answering(() => LISTING);
-    const ran = await daemon.run(["thread", "set", "old", "--archive", "--home", "--no-hold", "--lock", "--no-compaction", "--model", "m", "--file", "a.md", "--purpose", "P", "--label", "L"]);
+    const ran = await daemon.run(["thread", "set", "old", "--archive", "--home", "--favorite", "--tag", "T", "--no-hold", "--lock", "--no-compaction", "--model", "m", "--file", "a.md", "--purpose", "P", "--label", "L"]);
     expect([ran.code, ran.stderr]).toEqual([0, ""]);
     expect(daemon.calls.map((call) => [call.name, call.body])).toEqual([
       ["thread_label", { name: "old", label: "L" }],
@@ -119,6 +113,8 @@ describe("changing a thread", () => {
       ["thread_compaction", { name: "old", compaction: false }],
       ["thread_lock", { name: "old", locked: true }],
       ["thread_hold", { name: "old", on_hold: false }],
+      ["thread_tags", { name: "old", tags: ["T"] }],
+      ["thread_favorite", { name: "old", favorite: true }],
       ["thread_home", { name: "old" }],
       ["archive_thread", { name: "old" }],
     ]);
@@ -131,7 +127,7 @@ describe("changing a thread", () => {
   test("nothing to change, or a change and its opposite, is refused before anything is sent", async () => {
     const daemon = answering(() => LISTING);
     expect(await daemon.run(["thread", "set", "main"])).toEqual({ code: 1, stdout: "", stderr: "error: say what to change; `shore thread set --help` lists what can be\n" });
-    for (const [on, off, value] of [["label", "no-label", " <LABEL>"], ["purpose", "no-purpose", " <PURPOSE>"], ["file", "no-files", " <FILE>"], ["model", "no-model", " <MODEL>"], ["lock", "no-lock", ""], ["hold", "no-hold", ""], ["compaction", "no-compaction", ""], ["archive", "no-archive", ""]] as const) {
+    for (const [on, off, value] of [["label", "no-label", " <LABEL>"], ["purpose", "no-purpose", " <PURPOSE>"], ["file", "no-files", " <FILE>"], ["model", "no-model", " <MODEL>"], ["lock", "no-lock", ""], ["hold", "no-hold", ""], ["tag", "no-tags", " <TAG>"], ["favorite", "no-favorite", ""], ["compaction", "no-compaction", ""], ["archive", "no-archive", ""]] as const) {
       const both = await daemon.run(["thread", "set", "main", `--${on}`, ...(value === "" ? [] : ["x"]), `--${off}`]);
       expect([on, both.code, both.stderr.split("\n")[0]]).toEqual([on, 2, `error: the argument '--${on}${value}' cannot be used with '--${off}'`]);
     }
@@ -140,24 +136,22 @@ describe("changing a thread", () => {
 });
 
 describe("thread listings", () => {
-  test("a thread list shows unread counts, labels and purposes, and folders with nothing in them", () => {
+  test("a thread list shows unread counts, favorites, tags, labels and purposes", () => {
     const lines = shown(threadList(PLAIN, {
       character: "ada", home: "main", current: "main",
       threads: [
         thread("main", { current: true, home: true, unread: 0, compaction: true, label: "daily", purpose: "" }),
-        thread("side", { folder: "work", unread: 2, label: "", purpose: "planning" }),
-        thread("trip", { folder: "work", label: "Lisbon", purpose: "the june trip" }),
+        thread("side", { favorite: "2026-11-01T00:00:00Z", tags: ["work"], unread: 2, label: "", purpose: "planning" }),
+        thread("trip", { tags: ["work", "travel plans"], label: "Lisbon", purpose: "the june trip" }),
       ],
-      folders: [{ name: "work" }, { name: "someday" }],
     }));
-    expect(lines.slice(0, 5)).toEqual([
+    expect(lines).toEqual([
       "── threads · ada",
       "* main home · compacts at limits daily",
-      "side in work · 2 new · compacts when full planning",
-      "trip in work · compacts when full Lisbon — the june trip",
+      "side favorite · tagged work · 2 new · compacts when full planning",
+      "trip tagged work, travel plans · compacts when full Lisbon — the june trip",
       "",
     ]);
-    expect(lines).toContain("empty folders: someday");
   });
 
   test("a thread list carries no legend; the thread commands' help explains each mark", () => {
@@ -187,7 +181,7 @@ describe("thread listings", () => {
     expect(threadFacts(thread("a", { turns: 1, unread: 1 }))).toBe("1 new · 1 turn · compacts when full");
     expect(threadFacts(thread("a", { turns: 7 }))).toBe("7 turns · compacts when full");
     expect(threadFacts(thread("a", { chat_model: "anthropic:opus", forked_from: { fork_id: "f", source: "main", created_at: "x", turns: 2 }, pins: ["a.md"] }))).toBe("compacts when full · anthropic:opus · forked from main · 1 prompt file");
-    expect(threadFacts(thread("a", { chat_model: "", forked_from: { fork_id: "f", source: "", created_at: "x", turns: 2 }, pins: ["a.md", "b.md"], folder: "" }))).toBe("compacts when full · 2 prompt files");
+    expect(threadFacts(thread("a", { chat_model: "", forked_from: { fork_id: "f", source: "", created_at: "x", turns: 2 }, pins: ["a.md", "b.md"], tags: [] }))).toBe("compacts when full · 2 prompt files");
     expect(threadNote({ label: "L", purpose: "P" })).toBe("L — P");
     expect(threadNote({ purpose: "P" })).toBe("P");
     expect(threadNote({ label: "L" })).toBe("L");
@@ -204,7 +198,7 @@ describe("thread listings", () => {
     const daemon = answering(() => LISTING);
     const listed = await daemon.run(["thread"]);
     expect(listed.stdout).toStartWith("── threads · ada");
-    const changes = [["thread", "set", "main", "--home"], ["thread", "sort", "activity"], ["thread", "folder", "new", "Stories"]];
+    const changes = [["thread", "set", "main", "--home"], ["thread", "tag", "rename", "a", "b"], ["thread", "tag", "delete", "Stories"]];
     for (const change of changes) expect((await daemon.run(change)).stdout).toBe(listed.stdout);
     expect(JSON.parse((await daemon.run(["thread", "--json"])).stdout)).toEqual(LISTING);
     for (const change of changes) expect(JSON.parse((await daemon.run([...change, "--json"])).stdout)).toEqual(LISTING);

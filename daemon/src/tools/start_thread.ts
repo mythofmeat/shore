@@ -1,6 +1,5 @@
 import { InvalidArgs, ToolIoError } from "./errors.ts";
-import { cleanFolderName } from "../engine/thread_layout.ts";
-import { isValidThreadId, MAX_THREAD_ID_LENGTH, ThreadError, threadErrorText } from "../engine/threads.ts";
+import { cleanTag, isValidThreadId, MAX_THREAD_ID_LENGTH, ThreadError, threadErrorText, type ThreadRecord } from "../engine/threads.ts";
 import type { Texts } from "../texts/texts.ts";
 
 export interface StartThreadRequest {
@@ -9,7 +8,7 @@ export interface StartThreadRequest {
   purpose?: string;
   pins?: string[];
   opening?: string;
-  folder?: string;
+  tags?: string[];
 }
 
 function text(texts: Texts, input: Record<string, unknown>, field: string): string | undefined {
@@ -19,9 +18,12 @@ function text(texts: Texts, input: Record<string, unknown>, field: string): stri
   return trimmed === "" ? undefined : trimmed;
 }
 
-function folderName(texts: Texts, raw: string): string {
+export function tagList(texts: Texts, input: Record<string, unknown>): string[] | undefined {
+  const tags = input["tags"];
+  if (tags === undefined || tags === null) return undefined;
+  if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string")) throw new InvalidArgs(texts.always("threads_tags_form"));
   try {
-    return cleanFolderName(raw);
+    return tags.map(cleanTag);
   } catch (e) {
     throw new ThreadError((e as ThreadError).kind, threadErrorText(texts, e as ThreadError));
   }
@@ -36,8 +38,7 @@ export function startThreadRequest(texts: Texts, input: Record<string, unknown>)
   if (pins !== undefined && (!Array.isArray(pins) || !pins.every((pin) => typeof pin === "string"))) throw new InvalidArgs(texts.always("threads_pins_form"));
   const purpose = text(texts, input, "purpose");
   const opening = text(texts, input, "opening");
-  const named = text(texts, input, "folder");
-  const folder = named === undefined ? undefined : folderName(texts, named);
+  const tags = tagList(texts, input) ?? [];
   const given = pins?.map((pin) => pin.trim()).filter((pin) => pin !== "") ?? [];
   return {
     name,
@@ -45,7 +46,7 @@ export function startThreadRequest(texts: Texts, input: Record<string, unknown>)
     ...(purpose === undefined ? {} : { purpose }),
     ...(given.length === 0 ? {} : { pins: given }),
     ...(opening === undefined ? {} : { opening }),
-    ...(folder === undefined ? {} : { folder }),
+    ...(tags.length === 0 ? {} : { tags }),
   };
 }
 
@@ -57,17 +58,18 @@ export function startRefusal(texts: Texts, e: ThreadError, name: unknown, userNa
 export async function handleStartThread(
   texts: Texts,
   input: Record<string, unknown>,
-  start: ((request: StartThreadRequest) => Promise<void>) | undefined,
+  start: ((request: StartThreadRequest) => Promise<ThreadRecord>) | undefined,
   userName: string,
 ): Promise<string> {
   if (start === undefined) throw new ToolIoError(texts.always("threads_start_unavailable"));
   let request: StartThreadRequest;
+  let started: ThreadRecord;
   try {
     request = startThreadRequest(texts, input);
-    await start(request);
+    started = await start(request);
   } catch (e) {
     if (e instanceof ThreadError) throw startRefusal(texts, e, input["name"], userName);
     throw e;
   }
-  return texts.render("threads_started", { name: request.name, label: request.label, opening: request.opening === undefined ? undefined : "yes", folder: request.folder, user: userName }) ?? "";
+  return texts.render("threads_started", { name: request.name, label: request.label, opening: request.opening === undefined ? undefined : "yes", tags: started.tags?.join(", "), user: userName }) ?? "";
 }

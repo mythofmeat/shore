@@ -15,7 +15,7 @@ import { ToolAccessResult } from "./operations/tool_access.ts";
 import { TextListing } from "./operations/texts.ts";
 import { ProviderArgs, ProviderModelsArgs, ProviderStatus, ProviderListing, ProviderPresetListing, AddProviderArgs, UpdateProviderArgs, ProviderChanged, ProviderRemoved, AddCredentialArgs, UpdateCredentialArgs, CredentialArgs, OrderCredentialsArgs, SelectCredentialArgs, SetCredentialLimitArgs, StartSignInArgs, SignInStarted, FinishSignInArgs, SignInCancelled, CredentialTested, ProviderModelListing, ProviderRefreshed, ProvidersRefreshed } from "./operations/providers.ts";
 import { ConversationLogArgs, HistoryPageArgs, GetMessageArgs, EditMessageArgs, DeleteMessagesArgs, DeleteWakeArgs, ListAlternativesArgs, SelectAlternativeArgs, InjectSystemArgs, ConversationPage, MessageEdited, MessagesDeleted, WakeDeleted, AlternativeListing, AlternativeSelected, MarkArgs, UnmarkArgs, ListMarksArgs, MarkListing, MarkChanged, MarkReportArgs, MarkReport, SystemInjected } from "./operations/messages.ts";
-import { EmptyOperationArgs, NamedOperationArgs, CharacterInfoArgs, CreateThreadArgs, SwitchCharacterArgs, SwitchThreadArgs, ThreadLabelArgs, ThreadPurposeArgs, WorkspaceFileListing, ThreadPromptView, AllThreads, ThreadContextUse, ThreadPinsArgs, ThreadLockArgs, ThreadHoldArgs, ThreadLaterArgs, ThreadMoveArgs, ThreadSortArgs, ThreadFolderRenameArgs, ThreadFolderMoveArgs, ThreadFolderSortArgs, ThreadCompactionArgs, ThreadModelArgs, ThreadEffortArgs, MarkThreadReadArgs, ForkThreadArgs, CharacterListing, CharacterCreated, CharacterDetails, CharacterSelection, ThreadSelection, ThreadUnread, ThreadListing, ThreadForkResult } from "./operations/threads.ts";
+import { EmptyOperationArgs, NamedOperationArgs, CharacterInfoArgs, CreateThreadArgs, SwitchCharacterArgs, SwitchThreadArgs, ThreadLabelArgs, ThreadPurposeArgs, WorkspaceFileListing, ThreadPromptView, AllThreads, ThreadContextUse, ThreadPinsArgs, ThreadLockArgs, ThreadHoldArgs, ThreadTagsArgs, ThreadFavoriteArgs, ThreadTagRenameArgs, ThreadCompactionArgs, ThreadModelArgs, ThreadEffortArgs, MarkThreadReadArgs, ForkThreadArgs, CharacterListing, CharacterCreated, CharacterDetails, CharacterSelection, ThreadSelection, ThreadUnread, ThreadListing, ThreadForkResult } from "./operations/threads.ts";
 
 export * from "./operations/catalogue.ts";
 export * from "./operations/archives.ts";
@@ -123,15 +123,11 @@ export const operationContracts = {
   thread_prompt_refresh: { input: NamedOperationArgs, output: ThreadPromptView },
   thread_lock: { input: ThreadLockArgs, output: ThreadListing },
   thread_hold: { input: ThreadHoldArgs, output: ThreadListing },
-  thread_later: { input: ThreadLaterArgs, output: ThreadListing },
   thread_compaction: { input: ThreadCompactionArgs, output: ThreadListing },
-  thread_move: { input: ThreadMoveArgs, output: ThreadListing },
-  thread_sort: { input: ThreadSortArgs, output: ThreadListing },
-  thread_folder_create: { input: NamedOperationArgs, output: ThreadListing },
-  thread_folder_rename: { input: ThreadFolderRenameArgs, output: ThreadListing },
-  thread_folder_delete: { input: NamedOperationArgs, output: ThreadListing },
-  thread_folder_move: { input: ThreadFolderMoveArgs, output: ThreadListing },
-  thread_folder_sort: { input: ThreadFolderSortArgs, output: ThreadListing },
+  thread_tags: { input: ThreadTagsArgs, output: ThreadListing },
+  thread_favorite: { input: ThreadFavoriteArgs, output: ThreadListing },
+  thread_tag_rename: { input: ThreadTagRenameArgs, output: ThreadListing },
+  thread_tag_delete: { input: NamedOperationArgs, output: ThreadListing },
   thread_model: { input: ThreadModelArgs, output: ThreadListing },
   thread_effort: { input: ThreadEffortArgs, output: ThreadListing },
   mark_thread_read: { input: MarkThreadReadArgs, output: ThreadUnread },

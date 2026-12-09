@@ -8,11 +8,11 @@ import { handleStartSealedThread, type StartedSealedThread } from "./start_seale
 import { handleStartThread, type StartThreadRequest } from "./start_thread.ts";
 
 const TAKES = {
-  start: ["name", "label", "purpose", "pins", "opening", "folder", "sealed_until"],
-  edit: ["name", "label", "purpose", "pins"],
+  start: ["name", "label", "purpose", "pins", "opening", "tags", "sealed_until"],
+  edit: ["name", "label", "purpose", "pins", "tags"],
 } as const;
 
-const OPTION_OF = { purpose: "--purpose", pins: "--file", opening: "--opening", folder: "--folder" } as const;
+const OPTION_OF = { purpose: "--purpose", pins: "--file", opening: "--opening", tags: "--tag" } as const;
 const NOT_SEALED_IN = Object.keys(OPTION_OF) as (keyof typeof OPTION_OF)[];
 
 export interface ThreadsTool {
@@ -20,7 +20,7 @@ export interface ThreadsTool {
   userName: string;
   timeZone: string;
   dryRun?: boolean | undefined;
-  start?: ((request: StartThreadRequest) => Promise<void>) | undefined;
+  start?: ((request: StartThreadRequest) => Promise<ThreadRecord>) | undefined;
   seal?: ((request: NewSealedThread) => Promise<StartedSealedThread>) | undefined;
   edit?: ((request: EditThreadRequest) => Promise<ThreadRecord | undefined>) | undefined;
 }

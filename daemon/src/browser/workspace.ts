@@ -1,5 +1,5 @@
 import { accumulateMetadata } from "./metadata.ts";
-import type { CharacterThreads, ConversationPage, HaltState, OperationDescriptor, SegmentSummary, ThreadFolderView, ThreadListing, ThreadUnread, ThreadView } from "../protocol/operations.ts";
+import type { CharacterThreads, ConversationPage, HaltState, OperationDescriptor, SegmentSummary, ThreadListing, ThreadUnread, ThreadView } from "../protocol/operations.ts";
 import type { History, SendImage, ServerMessage } from "../protocol/server.ts";
 import type { CharacterInfo, ContentBlock, Message, StreamMetadata } from "../protocol/types.ts";
 import type { WebRequestList } from "../protocol/web.ts";
@@ -32,7 +32,7 @@ export interface WorkspaceSnapshot {
   messages: Message[]; metadata: Record<string, StreamMetadata>; streams: LiveTurn[]; media: LiveImage[]; mediaLimited: boolean; activity: Activity[];
   config: unknown; error: string; status: string; detail: string;
   character: string | null; thread: string | null; previousSegment: SegmentSummary | null; segmentView: SegmentView | null; uncertain: UncertainRequest[];
-  opening: OpeningTarget | null; folders: ThreadFolderView[]; manualOrder: boolean; spendingRequestsFinished: number;
+  opening: OpeningTarget | null; spendingRequestsFinished: number;
   allThreads: CharacterThreads[]; halt: HaltState | null;
 }
 
@@ -97,7 +97,7 @@ export class Workspace {
   #segmentEpoch: object = {};
   #loadingEarlier = false;
   #unread = new Map<string, ThreadUnread>();
-  #state: WorkspaceSnapshot = { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "idle", detail: "", character: null, thread: null, previousSegment: null, segmentView: null, uncertain: [], opening: null, folders: [], manualOrder: false, spendingRequestsFinished: 0, allThreads: [], halt: null };
+  #state: WorkspaceSnapshot = { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "idle", detail: "", character: null, thread: null, previousSegment: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null };
   constructor(readonly connection: BrowserConnection, readonly listRequests: () => Promise<WebRequestList>, frame: FrameScheduler = (callback) => { callback(); }) {
     this.#frame = frame;
     this.actions = new OperationClient(connection);
@@ -226,14 +226,14 @@ export class Workspace {
     this.#threadListing = generation;
     const known = new Set(this.#unread.values());
     try {
-      if (this.#state.character === null) { this.#patch({ threads: [], folders: [], manualOrder: false }); return; }
+      if (this.#state.character === null) { this.#patch({ threads: [] }); return; }
       const listing = await this.actions.run("list_threads", {});
       if (generation !== this.#threadListing) return;
       this.#applyListing(listing, known);
     } catch (error) { if (generation === this.#threadListing && this.connection.status === "ready") this.report(error); }
   }
   #applyListing(listing: ThreadListing, known: ReadonlySet<ThreadUnread>): void {
-    this.#patch({ threads: this.#laterUnread(listing.character, listing.threads, known), folders: listing.folders ?? [], manualOrder: listing.manual_order === true });
+    this.#patch({ threads: this.#laterUnread(listing.character, listing.threads, known) });
   }
   applyThreadListing(listing: ThreadListing): void {
     this.#threadListing = {};
@@ -338,7 +338,7 @@ export class Workspace {
     if (update.kind === "status") {
       if (update.status !== "ready") { this.#navigation = {}; this.#threadListing = {}; this.#allListing = {}; this.#haltListing = {}; }
       if (update.status === "signed_out") this.#segmentEpoch = {};
-      this.#patch({ status: update.status, detail: update.detail, streams: update.status === "ready" ? this.#state.streams : [], ...(update.status === "signed_out" ? { error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [], previousSegment: null, segmentView: null, opening: null, folders: [], manualOrder: false, allThreads: [], halt: null } : {}) });
+      this.#patch({ status: update.status, detail: update.detail, streams: update.status === "ready" ? this.#state.streams : [], ...(update.status === "signed_out" ? { error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [], previousSegment: null, segmentView: null, opening: null, allThreads: [], halt: null } : {}) });
       if (update.status === "ready") { void this.refreshNavigation(); void this.#refreshHalt(); }
       if (update.status === "ready" || update.status === "error" || update.status === "reload_required") void this.#settleInterrupted();
       return;

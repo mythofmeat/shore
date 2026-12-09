@@ -189,7 +189,7 @@ test("a message the daemon saved is never brought back when the thread switches 
   await box.press("Enter");
   await expect.poll(() => held.length).toBe(1);
   holding = false;
-  const threads = page.getByRole("group", { name: "tern threads" });
+  const threads = page.getByRole("navigation", { name: "tern threads" });
   await threads.getByRole("button", { name: "main", exact: true }).click();
   await expect(page.locator(".topbar-thread")).toHaveText("main");
   await expect(page.getByRole("alert").filter({ hasText: "Fixture reply failure" })).toBeVisible();
@@ -231,7 +231,7 @@ test("archiving the open thread takes every tab on it home, closes what was open
   for (const tab of [page, otherTab]) {
     await expect(tab.locator(".topbar-thread")).toHaveText("main");
     await expect(tab).toHaveURL(/\/workspace\/wren\/main$/);
-    await expect(tab.getByRole("group", { name: "wren threads" }).getByRole("button", { name: "side", exact: true })).toHaveCount(0);
+    await expect(tab.getByRole("navigation", { name: "wren threads" }).getByRole("button", { name: "side", exact: true })).toHaveCount(0);
     await expect(tab.locator("dialog[open]")).toHaveCount(0);
     await expect(tab.locator("article.message.user")).toContainText("A message for home");
   }
@@ -325,7 +325,7 @@ test("a thread's menu changes its settings without opening it, and archiving the
   await createCharacter(page, "plover");
   await createThread(page, "plover", "side");
   await send(page, "written in side");
-  const threads = page.getByRole("group", { name: "plover threads" });
+  const threads = page.getByRole("navigation", { name: "plover threads" });
 
   await threads.getByRole("button", { name: "main", exact: true }).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Options for main" });
@@ -364,69 +364,65 @@ test("a thread's menu changes its settings without opening it, and archiving the
   await finish();
 });
 
-test("threads can be dragged into order and into folders, the layout survives a reload, and a collapsed folder keeps a thread with an unread message in view", async ({ page }) => {
+test("favorites sit under home whatever chip is chosen, a tag's chip narrows the list and stays chosen across a reload, Alt and the arrows follow the list as shown, and a new message in a thread not shown lights All", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "marten");
   for (const name of ["first", "second", "third"]) await createThread(page, "marten", name);
-  const threads = page.getByRole("group", { name: "marten threads" });
-  const rows = () => threads.locator(".thread-row:not(.folder-row) .sidebar-name");
+  const threads = page.getByRole("navigation", { name: "marten threads" });
+  const rows = () => threads.locator(".thread-row .sidebar-name");
   await expect(rows()).toHaveText(["main", "third", "second", "first"]);
-
-  await threads.getByRole("button", { name: "first", exact: true }).dragTo(threads.getByRole("button", { name: "third", exact: true }), { targetPosition: { x: 40, y: 2 } });
-  await expect(rows()).toHaveText(["main", "first", "third", "second"]);
-
-  await threads.getByRole("button", { name: "third", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Move down" }).click();
-  await expect(rows()).toHaveText(["main", "first", "second", "third"]);
-
-  await page.getByRole("button", { name: "marten", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "New folder…" }).click();
-  const newFolder = page.getByRole("dialog", { name: "New folder" });
-  await newFolder.getByLabel("Name").fill("Stories");
-  await newFolder.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(newFolder).toBeHidden();
-
-  const folder = page.getByRole("group", { name: "Folder Stories" });
-  await threads.getByRole("button", { name: "second", exact: true }).dragTo(folder.getByRole("button", { name: "Stories", exact: true }));
-  await expect(folder.locator(".thread-row:not(.folder-row) .sidebar-name")).toHaveText(["second"]);
+  await expect(threads.locator(".thread-group-name")).toHaveText(["Today"]);
+  const chips = page.getByRole("group", { name: "Show threads" });
+  await expect(chips, "with no tags there is nothing to choose").toHaveCount(0);
 
   await threads.getByRole("button", { name: "first", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Move to folder…" }).click();
-  const move = page.getByRole("dialog", { name: "Move “first”" });
-  await move.getByLabel("Folder").selectOption("Stories");
-  await move.getByRole("button", { name: "Move", exact: true }).click();
-  await expect(move).toBeHidden();
-  await expect(folder.locator(".thread-row:not(.folder-row) .sidebar-name")).toHaveText(["second", "first"]);
-  await expect(rows()).toHaveText(["main", "third", "second", "first"]);
+  await page.getByRole("menuitem", { name: "Add to favorites" }).click();
+  await expect(rows()).toHaveText(["main", "first", "third", "second"]);
+
+  await threads.getByRole("button", { name: "second", exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Tags…" }).click();
+  const tags = page.getByRole("dialog", { name: "Tags for “second”" });
+  await tags.getByLabel("Add a tag").fill("Stories");
+  await tags.getByLabel("Add a tag").press("Enter");
+  await tags.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(tags).toBeHidden();
+  await expect(threads.locator(".thread-row", { has: page.getByText("second", { exact: true }) }).locator(".sidebar-tags")).toContainText("Stories");
+  await expect(chips.getByRole("button")).toHaveText(["All", "Stories"]);
+
+  await threads.getByRole("button", { name: "main", exact: true }).click();
+  await expect(page.locator(".topbar-thread")).toHaveText("main");
+  const stories = chips.getByRole("button", { name: "Stories", exact: true });
+  await stories.click();
+  await expect(stories).toHaveAttribute("aria-pressed", "true");
+  await expect(rows()).toHaveText(["main", "first", "second"]);
 
   await page.reload();
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(folder.locator(".thread-row:not(.folder-row) .sidebar-name")).toHaveText(["second", "first"]);
-  await expect(rows()).toHaveText(["main", "third", "second", "first"]);
+  await expect(stories).toHaveAttribute("aria-pressed", "true");
+  await expect(rows()).toHaveText(["main", "first", "second"]);
 
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(page.locator(".topbar-thread")).toHaveText("first");
   await page.keyboard.press("Alt+ArrowDown");
   await expect(page.locator(".topbar-thread")).toHaveText("second");
-  await page.keyboard.press("Alt+ArrowUp");
-  await expect(page.locator(".topbar-thread")).toHaveText("third");
-
-  await folder.getByRole("button", { name: "Stories", exact: true }).click();
-  await expect(rows()).toHaveText(["main", "third"]);
   await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread")).toHaveText("main");
-  await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread")).toHaveText("third");
+  await expect(page.locator(".topbar-thread"), "third isn't shown, so down from the bottom is the top").toHaveText("main");
 
   const other = await page.context().newPage();
   await other.addInitScript("document.hasFocus = () => false");
-  await other.goto("/workspace/marten/second");
+  await other.goto("/workspace/marten/third");
   await send(other, "written from another tab");
   await other.close();
-  const second = folder.locator(".thread-row:not(.folder-row)", { has: page.getByText("second", { exact: true }) });
-  await expect(second.locator(".sidebar-item > .sr-only"), "the thread with the new message comes into view").toHaveText("(1 unread message)");
-  await expect(rows()).toHaveText(["main", "third", "second"]);
-  await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread"), "and Alt and the arrows reach it").toHaveText("second");
+  const all = chips.getByRole("button", { name: /^All/ });
+  await expect(all, "All says a thread not shown has a new message").toHaveAccessibleName(/^All ?\(unread\)$/);
+  await expect(rows()).toHaveText(["main", "first", "second"]);
+  await page.keyboard.press("Alt+Shift+ArrowDown");
+  await expect(page.locator(".topbar-thread"), "Alt, Shift and Down reach it").toHaveText("third");
+  await expect(rows(), "and the open thread stays in view").toHaveText(["main", "first", "third", "second"]);
+  await all.click();
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await expect(rows()).toHaveText(["main", "first", "third", "second"]);
   await finish();
 });
 

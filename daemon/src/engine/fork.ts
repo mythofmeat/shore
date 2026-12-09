@@ -14,7 +14,6 @@ import {
 import { shoreLog } from "../log.ts";
 import { HISTORY_DB_FILE, HistoryStore, type ThreadForkRecord } from "./history_store.ts";
 import { sealedIn } from "./sealed_list.ts";
-import { folderOf, placeInFolder } from "./thread_layout.ts";
 import {
   MessageStore,
   serializeMessages,
@@ -207,6 +206,7 @@ async function forkThreadLocked(
     ...(sourceRecord.pins === undefined ? {} : { pins: sourceRecord.pins }),
     ...(sourceRecord.chat_model === undefined ? {} : { chat_model: sourceRecord.chat_model }),
     ...(sourceRecord.reasoning_effort === undefined ? {} : { reasoning_effort: sourceRecord.reasoning_effort }),
+    ...(sourceRecord.tags === undefined || fromHome ? {} : { tags: sourceRecord.tags }),
     forked_from: {
       fork_id: marker.fork_id,
       source,
@@ -214,9 +214,7 @@ async function forkThreadLocked(
       turns: marker.turn_count,
     },
   };
-  const added: ThreadsIndex = { ...index, threads: [...index.threads, record] };
-  const folder = fromHome ? undefined : folderOf(index, source);
-  const published = folder === undefined ? added : placeInFolder(added, character, child, folder);
+  const published: ThreadsIndex = { ...index, threads: [...index.threads, record] };
   await writeThreadsIndex(data, character, published);
   if (options.failAfter === "publish") throw new Error("injected fork failure after publish");
 

@@ -3,7 +3,7 @@ import { shoreLog } from "../log.ts";
 export type { ThreadListing, ThreadForkResult };
 import type { Args } from "./navigation.ts";
 import { busy, internalError, invalidRequest, notFound } from "./errors.ts";
-import { createFolder, deleteFolder, moveFolder, moveThread, placedThreads, renameFolder, setFolderSort, setThreadsSort, type PlacedThread } from "../engine/thread_layout.ts";
+import { deleteTag, renameTag } from "../engine/thread_tags.ts";
 import {
   homeThread,
   threadActivities,
@@ -33,6 +33,18 @@ function optionalText(value: unknown, field: string): string | undefined {
   if (typeof value !== "string") throw invalidRequest(`${field} must be a string`);
   const trimmed = value.trim();
   return trimmed === "" ? undefined : trimmed;
+}
+
+function requiredText(args: Args, field: string): string {
+  const value = asStr(args[field]);
+  if (value === undefined) throw invalidRequest(`Missing required argument: ${field}`);
+  return value;
+}
+
+function requiredFlag(args: Args, field: string): boolean {
+  const value = args[field];
+  if (typeof value !== "boolean") throw invalidRequest(`${field} must be true or false`);
+  return value;
 }
 
 export interface ThreadRegistry {
@@ -93,7 +105,8 @@ export interface ThreadRegistry {
     onHold: boolean,
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
-  setThreadLater(character: string, id: string, later: boolean, signal?: AbortSignal): Promise<void>;
+  setThreadTags(character: string, id: string, tags: readonly string[], signal?: AbortSignal): Promise<ThreadsIndex>;
+  setThreadFavorite(character: string, id: string, favorite: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
   unarchiveThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadCompaction(
     character: string,
@@ -102,7 +115,7 @@ export interface ThreadRegistry {
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
   threads?(character: string): ThreadsIndex | undefined;
-  changeThreadLayout(
+  changeThreads(
     character: string,
     change: (index: ThreadsIndex) => ThreadsIndex,
     signal?: AbortSignal,
@@ -134,24 +147,28 @@ function threadCommandError(e: unknown): unknown {
   return e.kind === "not_found" ? notFound(e.message) : invalidRequest(e.message);
 }
 
-function view(ctx: ThreadContext, { record, folder, position }: PlacedThread, home: string, wakes: string | undefined, current: string): ThreadView {
+function view(ctx: ThreadContext, record: ThreadRecord, home: string, wakes: string | undefined, current: string): ThreadView {
   const activity = ctx.activity?.get(record.id);
   return {
     ...record,
-    ...(folder === undefined ? {} : { folder }),
-    ...(position === undefined ? {} : { position }),
     home: record.id === home,
     ...(record.id === wakes ? { wakes: true } : {}),
     current: record.id === current,
     ...(ctx.activity === undefined ? {} : { turns: activity?.turns ?? 0, unread: activity?.unread ?? 0 }),
     ...(activity?.last_active === undefined ? {} : { last_active: activity.last_active }),
-    ...(activity?.later === undefined ? {} : { later: activity.later }),
     ...(ctx.warm === record.id ? { warm: true } : {}),
   };
 }
 
-function lastActivity(ctx: ThreadContext): (id: string) => string | undefined {
-  return (id) => ctx.activity?.get(id)?.last_active;
+function listedOrder(ctx: ThreadContext, records: readonly ThreadRecord[], home: string): ThreadRecord[] {
+  const recent = (record: ThreadRecord) => ctx.activity?.get(record.id)?.last_active ?? record.created_at;
+  const live = records.filter((record) => record.id !== home && record.archived === undefined);
+  return [
+    ...records.filter((record) => record.id === home),
+    ...live.filter((record) => record.favorite !== undefined).sort((a, b) => (a.favorite ?? "").localeCompare(b.favorite ?? "")),
+    ...live.filter((record) => record.favorite === undefined).sort((a, b) => recent(b).localeCompare(recent(a))),
+    ...records.filter((record) => record.id !== home && record.archived !== undefined).sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? "")),
+  ];
 }
 
 function listing(ctx: ThreadContext, index?: ThreadsIndex): ThreadListing {
@@ -160,14 +177,11 @@ function listing(ctx: ThreadContext, index?: ThreadsIndex): ThreadListing {
   const wakes = wakesThread(known);
   const records = known?.threads ?? ctx.registry.listThreads(ctx.character);
   const current = records.some((t) => t.id === ctx.current) ? ctx.current : home;
-  const placed: readonly PlacedThread[] = known === undefined ? records.map((record) => ({ record })) : placedThreads(known, lastActivity(ctx));
   return {
     character: ctx.character,
-    threads: placed.map((item) => view(ctx, item, home, wakes, current)),
+    threads: listedOrder(ctx, records, home).map((record) => view(ctx, record, home, wakes, current)),
     home,
     current,
-    ...(known?.folders === undefined || known.folders.length === 0 ? {} : { folders: known.folders.map((folder) => ({ name: folder.name, ...(folder.by_activity === true ? { by_activity: true } : {}) })) }),
-    ...(known?.order === undefined ? {} : { manual_order: true }),
   };
 }
 
@@ -293,10 +307,21 @@ export async function threadLock(ctx: ThreadContext, args: Args): Promise<Thread
   }
 }
 
-export async function threadLater(ctx: ThreadContext, args: Args): Promise<void> {
+export async function threadTags(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
+  const id = requiredId(args);
+  const tags = args["tags"];
+  if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string")) throw invalidRequest("tags must be a list of names");
+  try {
+    return listing(ctx, await ctx.registry.setThreadTags(ctx.character, id, tags, ctx.signal));
+  } catch (e) {
+    throw threadCommandError(e);
+  }
+}
+
+export async function threadFavorite(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
   try {
-    await ctx.registry.setThreadLater(ctx.character, id, args["later"] === true, ctx.signal);
+    return listing(ctx, await ctx.registry.setThreadFavorite(ctx.character, id, requiredFlag(args, "favorite"), ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }
@@ -322,64 +347,23 @@ export async function threadCompaction(ctx: ThreadContext, args: Args): Promise<
   }
 }
 
-async function changeLayout(ctx: ThreadContext, change: (index: ThreadsIndex) => ThreadsIndex): Promise<ThreadListing> {
+async function changeThreads(ctx: ThreadContext, change: (index: ThreadsIndex) => ThreadsIndex): Promise<ThreadListing> {
   try {
-    return listing(ctx, await ctx.registry.changeThreadLayout(ctx.character, change, ctx.signal));
+    return listing(ctx, await ctx.registry.changeThreads(ctx.character, change, ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }
 }
 
-function requiredText(args: Args, field: string): string {
-  const value = asStr(args[field]);
-  if (value === undefined) throw invalidRequest(`Missing required argument: ${field}`);
-  return value;
-}
-
-function requiredFlag(args: Args, field: string): boolean {
-  const value = args[field];
-  if (typeof value !== "boolean") throw invalidRequest(`${field} must be true or false`);
-  return value;
-}
-
-export async function threadMove(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
-  const folder = asStr(args["folder"]);
-  const before = asStr(args["before"]);
-  return await changeLayout(ctx, (index) => moveThread(index, ctx.character, id, { ...(folder === undefined ? {} : { folder }), ...(before === undefined ? {} : { before }) }, lastActivity(ctx)));
-}
-
-export async function threadSort(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const byActivity = requiredFlag(args, "by_activity");
-  return await changeLayout(ctx, (index) => setThreadsSort(index, byActivity, lastActivity(ctx)));
-}
-
-export async function threadFolderCreate(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const name = requiredId(args);
-  return await changeLayout(ctx, (index) => createFolder(index, name));
-}
-
-export async function threadFolderRename(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
+export async function threadTagRename(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const name = requiredId(args);
   const to = requiredText(args, "to");
-  return await changeLayout(ctx, (index) => renameFolder(index, ctx.character, name, to));
+  return await changeThreads(ctx, (index) => renameTag(index, ctx.character, name, to));
 }
 
-export async function threadFolderDelete(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
+export async function threadTagDelete(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const name = requiredId(args);
-  return await changeLayout(ctx, (index) => deleteFolder(index, ctx.character, name));
-}
-
-export async function threadFolderMove(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const name = requiredId(args);
-  const before = asStr(args["before"]);
-  return await changeLayout(ctx, (index) => moveFolder(index, ctx.character, name, before));
-}
-
-export async function threadFolderSort(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const name = requiredId(args);
-  const byActivity = requiredFlag(args, "by_activity");
-  return await changeLayout(ctx, (index) => setFolderSort(index, ctx.character, name, byActivity));
+  return await changeThreads(ctx, (index) => deleteTag(index, ctx.character, name));
 }
 
 export async function threadEffort(ctx: ThreadContext, args: Args): Promise<ThreadListing> {

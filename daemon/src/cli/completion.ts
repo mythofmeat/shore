@@ -154,7 +154,7 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       if (completes === "calls") return callCandidates(await connection.operation("call_log", { count: RECENT_CALLS }, terminal));
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
-      if (completes === "folders") return (listing.folders ?? []).map((folder) => ({ value: folder.name }));
+      if (completes === "tags") return [...new Set(listing.threads.flatMap((thread) => thread.tags ?? []))].toSorted().map((value) => ({ value }));
       return listing.threads.map((thread) => ({ value: thread.id, help: thread.label ?? undefined }));
     } catch {
       return [];

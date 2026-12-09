@@ -5,7 +5,7 @@ import { shellCall } from "./support/self.ts";
 import { join } from "node:path";
 
 import { estimateHistoryTokens } from "../src/engine/prompt.ts";
-import { markThreadRead, setThreadLater, threadContextTokens } from "../src/engine/threads.ts";
+import { markThreadRead, threadContextTokens } from "../src/engine/threads.ts";
 import * as engineThreads from "../src/engine/threads.ts";
 import type { AllThreads, ThreadContextUse, ThreadListing } from "../src/protocol/operations.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
@@ -16,20 +16,19 @@ import { MINUTE, SHOW, T0, at, fires, handOff, lastToolResult, repliedAt, withCh
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
 
-function listedThread(output: ServerMessage, id: string): unknown {
+function listedThread(output: ServerMessage, id: string): ThreadListing["threads"][number] | undefined {
   return (output as unknown as { data: ThreadListing }).data.threads.find((each) => each.id === id);
 }
 
-test("the user puts any thread but home and the wakes thread on hold and resumes it in its folder, and making a thread on hold home resumes it", async () => {
+test("the user puts any thread but home and the wakes thread on hold and resumes it with its tags, and making a thread on hold home resumes it", async () => {
   await withCharacter(async ({ runtime, command }) => {
     await runtime.registry.createThread("ada", "garden");
     await runtime.registry.ensureWakesThread("ada");
-    await command("thread_folder_create", { name: "Outside" });
-    await command("thread_move", { name: "garden", folder: "Outside" });
+    await command("thread_tags", { name: "garden", tags: ["Outside"] });
 
-    expect(listedThread(await command("thread_hold", { name: "garden", on_hold: true }), "garden")).toMatchObject({ on_hold: true, folder: "Outside" });
+    expect(listedThread(await command("thread_hold", { name: "garden", on_hold: true }), "garden")).toMatchObject({ on_hold: true, tags: ["Outside"] });
     const resumed = listedThread(await command("thread_hold", { name: "garden", on_hold: false }), "garden");
-    expect(resumed).toMatchObject({ folder: "Outside" });
+    expect(resumed).toMatchObject({ tags: ["Outside"] });
     expect(resumed).not.toHaveProperty("on_hold");
     await command("thread_hold", { name: "garden", on_hold: true });
     const home = listedThread(await command("thread_home", { name: "garden" }), "garden");
@@ -47,40 +46,37 @@ test("the user puts any thread but home and the wakes thread on hold and resumes
   });
 });
 
-test("a thread marked for later says when on every client, a regenerate leaves the mark, the user's next message there clears it, and the character's request is the same with it or without", async () => {
+test("a favorite and a thread's tags reach every client, a message there leaves them, and the character's request is the same with them or without", async () => {
   await withCharacter(async ({ runtime, command, say, regenerate, script, events, fromReplies }) => {
     await runtime.registry.createThread("ada", "garden");
     await say("hello", "garden");
     events.length = 0;
-    const marked = listedThread(await command("thread_later", { name: "garden", later: true }), "garden") as { later?: string };
-    expect(Number.isNaN(Date.parse(marked.later ?? ""))).toBe(false);
-    expect(events.filter((event) => event.type === "threads_changed")).toEqual([{ type: "threads_changed", character: "ada", thread: "garden" }]);
-    expect(listedThread(await command("list_threads", {}), "garden")).toMatchObject({ later: marked.later });
+    const marked = listedThread(await command("thread_favorite", { name: "garden", favorite: true }), "garden");
+    expect(Number.isNaN(Date.parse(marked?.favorite ?? ""))).toBe(false);
+    expect(listedThread(await command("thread_tags", { name: "garden", tags: ["beans"] }), "garden")).toMatchObject({ favorite: marked?.favorite, tags: ["beans"] });
+    expect(events.filter((event) => event.type === "threads_changed")).toEqual([{ type: "threads_changed", character: "ada", thread: "garden" }, { type: "threads_changed", character: "ada", thread: "garden" }]);
 
     script.replies.length = 0;
     await regenerate("garden");
-    expect(listedThread(await command("list_threads", {}), "garden"), "a regenerate is not a message").toMatchObject({ later: marked.later });
-    await command("thread_later", { name: "garden", later: false });
-    expect(listedThread(await command("list_threads", {}), "garden")).not.toHaveProperty("later");
+    await command("thread_favorite", { name: "garden", favorite: false });
+    await command("thread_tags", { name: "garden", tags: [] });
     await regenerate("garden");
-    const [withMark, without] = script.replies.map((request) => JSON.stringify({ system: request.system, messages: request.messages, tools: request.tools }));
-    expect(withMark, "the character never sees the mark").toBe(without);
+    const [marks, none] = script.replies.map((request) => JSON.stringify({ system: request.system, messages: request.messages, tools: request.tools }));
+    expect(marks, "neither is in the character's prompt").toBe(none);
 
-    await command("thread_later", { name: "garden", later: true });
+    const again = listedThread(await command("thread_favorite", { name: "garden", favorite: true }), "garden")?.favorite;
     fromReplies.length = 0;
     await say("back to the beans", "garden");
-    expect(listedThread(await command("list_threads", {}), "garden")).not.toHaveProperty("later");
-    expect(fromReplies.filter((event) => event.type === "threads_changed")).toEqual([{ type: "threads_changed", character: "ada", thread: "garden" }]);
-    fromReplies.length = 0;
-    await say("and again", "garden");
-    expect(fromReplies.filter((event) => event.type === "threads_changed"), "a thread with no mark changes nothing").toEqual([]);
+    expect([typeof again, listedThread(await command("list_threads", {}), "garden")?.favorite]).toEqual(["string", again]);
+    expect(fromReplies.filter((event) => event.type === "threads_changed"), "a message changes neither").toEqual([]);
 
-    expect(await command("thread_later", { name: "nowhere", later: true })).toMatchObject({ type: "error", code: "not_found" });
-    expect(await command("thread_later", { name: "garden", later: "yes" })).toMatchObject({ type: "error", message: "/later must be boolean" });
+    expect(await command("thread_favorite", { name: "nowhere", favorite: true })).toMatchObject({ type: "error", code: "not_found" });
+    expect(await command("thread_favorite", { name: "garden", favorite: "yes" })).toMatchObject({ type: "error", message: "/favorite must be boolean" });
+    expect(await command("thread_tags", { name: "garden", tags: "beans" })).toMatchObject({ type: "error", message: "/tags must be array" });
   });
 });
 
-test("every character's threads come in one listing, each with its unread replies, later mark and archived time, from any session", async () => {
+test("every character's threads come in one listing, each with its unread replies, favorite, tags and archived time, from any session", async () => {
   await withCharacter(async ({ runtime, command, say, data, workspace, script }) => {
     const bo = join(workspace, "..", "..", "bo", "workspace");
     await mkdir(bo, { recursive: true });
@@ -91,13 +87,14 @@ test("every character's threads come in one listing, each with its unread replie
     await runtime.registry.createThread("bo", "shelf");
     markThreadRead(data, "ada", "side", T0 - MINUTE);
     await repliedAt(1, script, () => say("hello", "side"));
-    await setThreadLater(data, "bo", "rowing", true, "2026-11-28T09:00:00.000Z");
+    await runtime.registry.setThreadFavorite("bo", "rowing", true);
+    await runtime.registry.setThreadTags("bo", "shelf", ["Books"]);
     expect(await command("archive_thread", { name: "garden" })).toMatchObject({ type: "command_output" });
     const all = (await command("all_threads", {}, "main") as unknown as { data: AllThreads }).data;
-    const shown = all.characters.map(({ character, threads }) => [character, threads.map(({ id, home, unread, later, archived }) => [id, home, unread ?? null, later ?? null, archived === undefined ? null : "archived"])]);
+    const shown = all.characters.map(({ character, threads }) => [character, threads.map(({ id, home, unread, favorite, tags, archived }) => [id, home, unread ?? null, favorite === undefined ? tags ?? null : "favorite", archived === undefined ? null : "archived"])]);
     expect(shown).toEqual([
       ["ada", [["main", true, 0, null, null], ["side", false, 1, null, null], ["garden", false, 0, null, "archived"]]],
-      ["bo", [["main", true, 0, null, null], ["rowing", false, 0, "2026-11-28T09:00:00.000Z", null], ["shelf", false, 0, null, null]]],
+      ["bo", [["main", true, 0, null, null], ["rowing", false, 0, "favorite", null], ["shelf", false, 0, ["Books"], null]]],
     ]);
 
     const real = engineThreads.threadActivities;
@@ -107,9 +104,9 @@ test("every character's threads come in one listing, each with its unread replie
     });
     try {
       const broken = (await command("all_threads", {}, "main") as unknown as { data: AllThreads }).data;
-      expect(broken.characters.map(({ character, threads }) => [character, threads.map(({ id, unread, later }) => [id, unread, later ?? null])]), "one character whose replies can't be counted doesn't stop the others").toEqual([
+      expect(broken.characters.map(({ character, threads }) => [character, threads.map(({ id, unread, favorite }) => [id, unread, favorite === undefined ? null : "favorite"])]), "one character whose replies can't be counted doesn't stop the others").toEqual([
         ["ada", [["main", 0, null], ["side", 0, null], ["garden", 0, null]]],
-        ["bo", [["main", 0, null], ["rowing", 0, "2026-11-28T09:00:00.000Z"], ["shelf", 0, null]]],
+        ["bo", [["main", 0, null], ["rowing", 0, "favorite"], ["shelf", 0, null]]],
       ]);
     } finally { reading.mockRestore(); }
   });
@@ -152,7 +149,7 @@ test("the open thread's context use says how far it is from its next compaction 
   });
 });
 
-test("an archived thread is kept to read: the character can't see or reach it, the user can't write, move, hold or make it home, no wake runs there, and unarchiving brings it back for every client", async () => {
+test("an archived thread is kept to read: the character can't see or reach it, the user can't write, favorite, hold or make it home, no wake runs there, and unarchiving brings it back for every client", async () => {
   await withCharacter(async ({ runtime, script, data, say, thread, command, events }) => {
     await runtime.registry.createThread("ada", "garden", { label: "Beans", purpose: "Watering" });
     await say("the beans are up", "garden");
@@ -173,7 +170,7 @@ test("an archived thread is kept to read: the character can't see or reach it, t
     expect(String(await rejectionOf(say("let me in", "garden")))).toBe('ArchivedThreadError: "garden" is archived, so you can read it but not write there. Unarchive it to write to ada there again.');
     expect(await command("thread_home", { name: "garden" })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be home; unarchive it first' });
     expect(await command("thread_hold", { name: "garden", on_hold: true })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be put on hold; unarchive it first' });
-    expect(await command("thread_move", { name: "garden", folder: "" })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it stays in the archived threads; unarchive it first' });
+    expect(await command("thread_favorite", { name: "garden", favorite: true })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be a favorite; unarchive it first' });
     expect(await command("archive_thread", { name: "garden" })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be archived again; unarchive it first' });
 
     runtime.autonomy.wakeFor("ada", { name: "water", reason: "r", at: T0 + 30 * MINUTE, thread: "garden" });

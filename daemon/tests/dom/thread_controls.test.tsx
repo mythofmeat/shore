@@ -1,7 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 
 import type { ThreadView } from "../../src/protocol/operations.ts";
-import type { ThreadNeighbours } from "../../src/browser/sidebar/ThreadRow.tsx";
 import { HOLD, useApp } from "./app.ts";
 import { LISTING } from "./daemon.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
@@ -22,38 +21,39 @@ async function quiet(): Promise<void> {
   await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
 }
 
-test("every thread shows an icon: home, the Wakes thread, on hold, marked for later, in that order, or a dot; home and the Wakes thread stay where they are, and any other thread can be dragged and offers to become home or move", async () => {
+test("every thread shows an icon: home, the Wakes thread, archived, on hold, a favorite, in that order, or a dot while unread, and its tags after its name", async () => {
   const { ThreadRow, threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const neighbours = { up: undefined, down: undefined, atEnd: true, byActivity: false };
-  const offered = (thread: ThreadView) => threadMenuItems(thread, true, neighbours).flatMap((item) => item === "separator" ? [] : [item.label]);
-  expect(offered(HOME)).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Archive…"]);
-  expect(offered(SIDE)).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Put on hold", "Make home", "Move up", "Move down", "Move to folder…", "Archive…"]);
-  expect(offered({ ...SIDE, wakes: true })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Archive…"]);
-  expect(offered({ ...SIDE, on_hold: true })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Resume", "Make home", "Move up", "Move down", "Move to folder…", "Archive…"]);
+  const offered = (thread: ThreadView) => threadMenuItems(thread, true).flatMap((item) => item === "separator" ? [] : [item.label]);
+  expect(offered(HOME)).toEqual(["Thread settings…", "Fork…", "Mark as read", "Archive…"]);
+  expect(offered(SIDE)).toEqual(["Thread settings…", "Fork…", "Mark as read", "Add to favorites", "Tags…", "Put on hold", "Make home", "Archive…"]);
+  expect(offered({ ...SIDE, wakes: true })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Archive…"]);
+  expect(offered({ ...SIDE, on_hold: true, favorite: "2026-11-27T10:00:00Z" })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Remove from favorites", "Tags…", "Resume", "Make home", "Archive…"]);
+  expect(offered({ ...SIDE, archived: "2026-11-27T10:00:00Z" })).toEqual(["Unarchive"]);
 
-  const icon = async (name: "home" | "clock" | "pause" | "flag" | "dot", says: string | null) => {
+  const icon = async (name: "home" | "clock" | "archive" | "pause" | "star" | "dot" | null, says: string | null) => {
+    if (name === null) return ["", says];
     const drawn = await mount(<Icon name={name} size={14} />);
     const html = drawn.host.innerHTML;
     await drawn.unmount();
     return [html, says];
   };
-  const row = async (thread: ThreadView) => {
-    const view = await mount(<ThreadRow thread={thread} label={thread.id} current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} neighbours={neighbours} drop={() => {}} />);
-    const shown = [view.host.querySelector(".thread-row")?.getAttribute("draggable"), [view.host.querySelector(".sidebar-item .sidebar-icon")?.innerHTML, view.host.querySelector(".sidebar-item")?.getAttribute("aria-description") ?? null]];
+  const row = async (thread: ThreadView, unread = 0) => {
+    const view = await mount(<ThreadRow thread={thread} label={thread.id} filter={null} current={false} unread={unread} drafted={false} replying={false} opening={false} ready select={() => {}} />);
+    const shown = [view.host.querySelector(".sidebar-item .sidebar-icon")?.innerHTML, view.host.querySelector(".sidebar-item")?.getAttribute("aria-description") ?? null];
     await view.unmount();
     return shown;
   };
-  expect(await row(HOME)).toEqual(["false", await icon("home", "home")]);
-  expect(await row({ ...HOME, wakes: true }), "home goes by home first").toEqual(["false", await icon("home", "home")]);
-  expect(await row({ ...SIDE, wakes: true })).toEqual(["false", await icon("clock", "where wakes are kept")]);
-  expect(await row({ ...SIDE, on_hold: true })).toEqual(["true", await icon("pause", "on hold")]);
-  const later = "2026-11-27T10:00:00Z";
-  expect(await row({ ...SIDE, later })).toEqual(["true", await icon("flag", "marked for later")]);
-  expect(await row({ ...SIDE, on_hold: true, later }), "on hold goes before marked for later").toEqual(["true", await icon("pause", "on hold")]);
-  expect(await row({ ...HOME, later }), "home goes before marked for later").toEqual(["false", await icon("home", "home")]);
-  expect(await row(SIDE)).toEqual(["true", await icon("dot", null)]);
-  expect(await row({ ...SIDE, created_by: "character" }), "who started a thread isn't worth a mark of its own").toEqual(["true", await icon("dot", null)]);
+  const favorite = "2026-11-27T10:00:00Z";
+  expect(await row(HOME)).toEqual(await icon("home", "home"));
+  expect(await row({ ...HOME, wakes: true }), "home goes by home first").toEqual(await icon("home", "home"));
+  expect(await row({ ...SIDE, wakes: true })).toEqual(await icon("clock", "where wakes are kept"));
+  expect(await row({ ...SIDE, archived: favorite, on_hold: true })).toEqual(await icon("archive", "archived"));
+  expect(await row({ ...SIDE, on_hold: true, favorite }), "on hold goes before a favorite").toEqual(await icon("pause", "on hold"));
+  expect(await row({ ...SIDE, favorite }, 2)).toEqual(await icon("star", "a favorite"));
+  expect(await row(SIDE, 1)).toEqual(await icon("dot", null));
+  expect(await row(SIDE)).toEqual(await icon(null, null));
+  expect(await row({ ...SIDE, created_by: "character" }), "who started a thread isn't worth a mark of its own").toEqual(await icon(null, null));
 });
 
 test("a side thread's options put it on hold and a thread on hold's resume it, once the daemon is ready, while home and the wakes thread offer neither", async () => {
@@ -74,57 +74,29 @@ test("a side thread's options put it on hold and a thread on hold's resume it, o
   expect(asked(since, "thread_hold")).toEqual([{ name: "side", on_hold: true }, { name: "side", on_hold: false }]);
 });
 
-test("a thread's options wait for the daemon; mark as read needs an unread message, a move needs somewhere to go, and home can't be archived", async () => {
-  app.answer(answered("thread_move"));
+test("a thread's options wait for the daemon; mark as read needs an unread message, and home can't be archived", async () => {
   const { threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const free: ThreadNeighbours = { up: "above", down: "below", atEnd: false, byActivity: false };
-  const shown = (thread: ThreadView, ready: boolean, neighbours = free) => threadMenuItems(thread, ready, neighbours).flatMap((item) => item === "separator" ? [] : [[item.label, item.disabled ?? false, item.danger ?? false]]);
+  const shown = (thread: ThreadView, ready: boolean) => threadMenuItems(thread, ready).flatMap((item) => item === "separator" ? [] : [[item.label, item.disabled ?? false, item.danger ?? false]]);
   const UNREAD = { ...SIDE, unread: 1 };
   expect(shown(UNREAD, true)).toEqual([
-    ["Thread settings…", false, false], ["Fork…", false, false], ["Mark as read", false, false], ["Mark for later", false, false], ["Put on hold", false, false], ["Make home", false, false],
-    ["Move up", false, false], ["Move down", false, false], ["Move to folder…", false, false], ["Archive…", false, true],
+    ["Thread settings…", false, false], ["Fork…", false, false], ["Mark as read", false, false], ["Add to favorites", false, false], ["Tags…", false, false], ["Put on hold", false, false], ["Make home", false, false], ["Archive…", false, true],
   ]);
   expect(shown(UNREAD, false).filter(([, disabled]) => disabled !== true)).toEqual([]);
+  expect(shown({ ...UNREAD, archived: "2026-11-27T10:00:00Z" }, false)).toEqual([["Unarchive", true, false]]);
   const markable = (unread: number | undefined) => shown(unread === undefined ? SIDE : { ...SIDE, unread }, true).find(([label]) => label === "Mark as read")?.[1];
   expect([markable(undefined), markable(0), markable(1), markable(2)]).toEqual([true, true, false, false]);
-  expect(shown(SIDE, true, { up: undefined, down: undefined, atEnd: true, byActivity: false }).filter(([label]) => label === "Move up" || label === "Move down")).toEqual([["Move up", true, false], ["Move down", true, false]]);
   expect(shown(HOME, true).at(-1)).toEqual(["Archive…", true, true]);
-
-  const since = app.socket().sent.length;
-  for (const label of ["Move up", "Move down"]) {
-    const item = threadMenuItems(SIDE, true, free).find((each) => each !== "separator" && each.label === label);
-    if (item !== undefined && item !== "separator") await acting(() => { item.onSelect(); });
-  }
-  await settle();
-  expect(asked(since, "thread_move")).toEqual([{ name: "side", before: "above" }, { name: "side", before: "below" }]);
 });
 
-test("a thread is marked for later or has its mark cleared from its menu, which says so, and its row shows the mark after its name only when its icon is taken by something else", async () => {
-  const { laterItem, ThreadRow } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const { toasts } = await import("../../src/browser/ui/toast.tsx");
-  app.answer((request) => request["name"] === "thread_later" ? LISTING : undefined);
-  await acting(() => { for (const toast of toasts.getSnapshot()) toasts.dismiss(toast.id); });
-  const marked: ThreadView = { ...SIDE, label: "Side road", later: "2026-11-27T10:00:00Z" };
-  expect([laterItem(SIDE, true), laterItem(marked, false)].map((item) => [item.label, item.icon, item.disabled])).toEqual([["Mark for later", "flag", false], ["Clear later mark", "flag", true]]);
-  const since = app.socket().sent.length;
-  await acting(() => { laterItem(SIDE, true).onSelect(); });
-  await acting(() => { laterItem(marked, true).onSelect(); });
-  await settle();
-  expect(asked(since, "thread_later")).toEqual([{ name: "side", later: true }, { name: "side", later: false }]);
-  expect(toasts.getSnapshot().map((toast) => toast.text)).toEqual(["“side” is marked for later", "“Side road” is no longer marked for later"]);
-  await acting(() => { for (const toast of toasts.getSnapshot()) toasts.dismiss(toast.id); });
-
-  const flag = await mount(<Icon name="flag" size={12} />);
-  const drawn = flag.host.innerHTML;
-  await flag.unmount();
-  const row = async (thread: ThreadView) => {
-    const view = await mount(<ThreadRow thread={thread} label={thread.id} current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} neighbours={{ up: undefined, down: undefined, atEnd: true, byActivity: false }} drop={() => {}} />);
-    const shown = view.host.querySelector(".sidebar-later")?.outerHTML ?? null;
-    await view.unmount();
-    return shown;
-  };
-  expect([await row(SIDE), await row(marked), await row({ ...marked, home: true })]).toEqual([null, null, `<span class="sidebar-later" title="Marked for later">${drawn}<span class="sr-only">(marked for later)</span></span>`]);
+test("a thread's tags show after its name, leaving out the one chosen, and say they are tags to a screen reader", async () => {
+  const { ThreadRow, rowTags } = await import("../../src/browser/sidebar/ThreadRow.tsx");
+  const { ON_HOLD } = await import("../../src/browser/sidebar/order.ts");
+  const tagged: ThreadView = { ...SIDE, tags: ["Fiction", "work"] };
+  expect([rowTags(SIDE, null), rowTags(tagged, null), rowTags(tagged, "fiction"), rowTags(tagged, ON_HOLD)]).toEqual([[], ["Fiction", "work"], ["work"], ["Fiction", "work"]]);
+  const view = await mount(<ThreadRow thread={tagged} label="side" filter="WORK" current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} />);
+  expect(view.host.querySelector(".sidebar-tags")?.outerHTML).toBe('<span class="sidebar-tags"><span class="sr-only">(tagged </span>Fiction<span class="sr-only">)</span></span>');
+  await view.update(<ThreadRow thread={SIDE} label="side" filter={null} current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} />);
+  expect(view.host.querySelector(".sidebar-tags")).toBeNull();
 });
 
 test("an unread count reads 99+ past 99, and tells a screen reader one message or how many", async () => {
@@ -428,13 +400,13 @@ test("each kind of thread dialog opens its own form, and one for a thread no lon
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, SIDE] };
-  const title = async (kind: "settings" | "fork" | "archive" | "move", thread = "side") => {
+  const title = async (kind: "settings" | "fork" | "archive" | "tags", thread = "side") => {
     const view = await mount(<ThreadDialogs state={state} request={{ kind, thread }} close={() => {}} />);
     const shown = document.body.querySelector("dialog h2")?.textContent ?? null;
     await view.unmount();
     return shown;
   };
-  expect([await title("settings"), await title("fork"), await title("archive"), await title("move"), await title("settings", "gone")]).toEqual(["Thread settings", "Fork “side”", "Archive “side”?", "Move “side”", null]);
+  expect([await title("settings"), await title("fork"), await title("archive"), await title("tags"), await title("settings", "gone")]).toEqual(["Thread settings", "Fork “side”", "Archive “side”?", "Tags for “side”", null]);
 });
 
 test("a fork's id is made from its name, which becomes its label, copies the turns asked for, and opens once made", async () => {

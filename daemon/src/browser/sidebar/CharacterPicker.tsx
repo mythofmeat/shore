@@ -50,7 +50,7 @@ export function CharacterPicker({ state, close }: { state: ChromeSnapshot; close
         if (event.key === "ArrowUp") { event.preventDefault(); setActive(Math.max(current - 1, 0)); }
         if (event.key === "Enter") { event.preventDefault(); const pick = flat[current]; if (pick !== undefined) open(pick.character.name); }
       }} /></label>
-    {pinned === null ? <p className="character-picker-note">Nothing is pinned, so the sidebar shows everyone. Pin the ones to keep there.</p> : null}
+    {pinned === null ? <p className="character-picker-note">Nothing is pinned, so the character menu in the sidebar lists everyone. Pin the ones to keep there.</p> : null}
     <div className="palette-list character-picker" ref={list}>
       {flat.length === 0 ? <p className="picker-empty">Nothing matches.</p> : null}
       {section("Pinned", picks.pinned, 0)}

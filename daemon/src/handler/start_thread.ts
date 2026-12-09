@@ -1,7 +1,6 @@
 import type { CharacterRegistry } from "../characters.ts";
 import { threadDataDir } from "../config/dirs.ts";
 import { withConversation } from "../engine/lifecycle.ts";
-import { placeInFolder } from "../engine/thread_layout.ts";
 import type { Message } from "../engine/types.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 import { sentPicturesDir } from "../storage/sent_pictures.ts";
@@ -11,6 +10,8 @@ import type { StartThreadRequest } from "../tools/start_thread.ts";
 import { emitNewMessageEvent } from "./persistence.ts";
 import { pictureProblems, sendPictures, type PictureSender } from "./pictures.ts";
 import { Texts } from "../texts/texts.ts";
+import type { ThreadRecord } from "../engine/threads.ts";
+import { required } from "../util/required.ts";
 
 export interface ThreadStarter {
   registry: CharacterRegistry;
@@ -18,7 +19,7 @@ export interface ThreadStarter {
   emitEvent?: ((message: ServerMessage) => void) | undefined;
 }
 
-export async function startCharacterThread(starter: ThreadStarter, character: string, request: StartThreadRequest): Promise<void> {
+export async function startCharacterThread(starter: ThreadStarter, character: string, request: StartThreadRequest): Promise<ThreadRecord> {
   const { registry, emitEvent } = starter;
   const config = registry.effectiveConfig(character);
   const pictures: PictureSender = { workspace: characterWorkspace(config, character), dir: sentPicturesDir(starter.dataDir, character) };
@@ -28,17 +29,14 @@ export async function startCharacterThread(starter: ThreadStarter, character: st
       throw new ToolIoError(Texts.of(config).always("start_refused", { pictures: problems.map((problem) => `- ${problem}`).join("\n") }));
     }
   }
-  await registry.createThread(character, request.name, {
+  const created = await registry.createThread(character, request.name, {
     label: request.label,
     compaction: true,
     created_by: "character",
     ...(request.purpose === undefined ? {} : { purpose: request.purpose }),
     ...(request.pins === undefined ? {} : { pins: request.pins }),
+    ...(request.tags === undefined ? {} : { tags: request.tags }),
   });
-  if (request.folder !== undefined) {
-    const folder = request.folder;
-    await registry.changeThreadLayout(character, (index) => placeInFolder(index, character, request.name, folder));
-  }
   if (request.opening !== undefined) {
     const opening = request.opening;
     const engine = await registry.getOrCreate(character, request.name);
@@ -59,4 +57,5 @@ export async function startCharacterThread(starter: ThreadStarter, character: st
     }
   }
   emitEvent?.({ type: "threads_changed", character, thread: request.name });
+  return required(created.threads.find((thread) => thread.id === request.name));
 }

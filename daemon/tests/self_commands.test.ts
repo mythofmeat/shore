@@ -55,7 +55,10 @@ function turn(dryRun = false): { ctx: ToolContext; asked: unknown[] } {
     texts: new Texts(),
     workspaceDir: data, characterName: "ada", characterDataDir: join(data, "ada"), conversationDir: data,
     historyDbPath: join(data, HISTORY_DB_FILE), configDir: data, thread: "main", userName: "eve", dryRun,
-    startThread: async (request: StartThreadRequest) => { asked.push(["start", request]); },
+    startThread: async (request: StartThreadRequest) => {
+      asked.push(["start", request]);
+      return { id: request.name, created_at: "2026-11-01T00:00:00Z", compaction: true, label: request.label, ...(request.tags === undefined ? {} : { tags: request.tags }) };
+    },
     sealThread: async (request: NewSealedThread) => {
       asked.push(["seal", request]);
       return { unsealAt: new Date(request.unsealAt).toISOString(), filesDir: "/sealed/gift" };
@@ -100,12 +103,16 @@ test("a sealed thread is refused anything that would say what it is for, in the 
     output: "invalid args: a sealed thread takes only --label, not --purpose: this command stays where eve can read it, so say what the thread is for inside it, in your first wake there",
     failed: true,
   });
+  expect(await failure({ action: "start", name: "gift", label: "G", sealed_until: "2099-12-24 08:00", tags: ["gifts"] })).toEqual({
+    output: "invalid args: a sealed thread takes only --label, not --tag: this command stays where eve can read it, so say what the thread is for inside it, in your first wake there",
+    failed: true,
+  });
   expect(await failure({ action: "start", name: "gift", label: "G", sealed_until: "soon" })).toEqual({
     output: 'invalid args: --sealed-until must be a local date and 24-hour time, like "2026-12-24 08:00"',
     failed: true,
   });
   expect(await failure({ action: "edit", name: "ring" })).toEqual({
-    output: "invalid args: give at least one of --label, --purpose or --file to change, or --no-label, --no-purpose or --no-files to clear one",
+    output: "invalid args: give at least one of --label, --purpose, --file or --tag to change, or --no-label, --no-purpose, --no-files or --no-tags to clear one",
     failed: true,
   });
   expect(asked).toEqual([]);

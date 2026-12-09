@@ -1,4 +1,5 @@
 import { InvalidArgs, ToolIoError } from "./errors.ts";
+import { tagList } from "./start_thread.ts";
 import { ThreadError, threadErrorText, type ThreadEdit, type ThreadRecord } from "../engine/threads.ts";
 import type { Texts } from "../texts/texts.ts";
 
@@ -26,12 +27,14 @@ export function editThreadRequest(texts: Texts, input: Record<string, unknown>):
   const label = setting(texts, input, "label");
   const purpose = setting(texts, input, "purpose");
   const pins = pinList(texts, input);
-  if (label === undefined && purpose === undefined && pins === undefined) throw new InvalidArgs(texts.always("threads_edit_nothing"));
+  const tags = tagList(texts, input);
+  if (label === undefined && purpose === undefined && pins === undefined && tags === undefined) throw new InvalidArgs(texts.always("threads_edit_nothing"));
   return {
     name,
     ...(label === undefined ? {} : { label }),
     ...(purpose === undefined ? {} : { purpose }),
     ...(pins === undefined ? {} : { pins }),
+    ...(tags === undefined ? {} : { tags }),
   };
 }
 
@@ -40,6 +43,7 @@ function changes(texts: Texts, request: EditThreadRequest, record: ThreadRecord 
     request.label === undefined ? undefined : texts.render("threads_change_label", { label: record?.label }),
     request.purpose === undefined ? undefined : texts.render("threads_change_purpose", { set: record?.purpose === undefined ? undefined : "yes" }),
     request.pins === undefined ? undefined : texts.render("threads_change_pins", { pins: record?.pins?.join(", ") }),
+    request.tags === undefined ? undefined : texts.render("threads_change_tags", { tags: record?.tags?.join(", ") }),
   ].filter((change) => change !== undefined);
 }
 

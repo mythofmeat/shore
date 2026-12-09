@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 
 import { useApp } from "./app.ts";
-import { acting, mount } from "./dom.ts";
+import { acting, click, mount } from "./dom.ts";
 
 const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-test("the sidebar lists the characters with the open one's threads, and under them the user's status, settings and the connection", async () => {
+test("the sidebar heads the open character's threads with its name, and under them come the user's status, settings and the connection", async () => {
   app.answer((request) => request["name"] === "presence" ? { statuses: [{ status: "busy", set_at: "2026-10-30T12:00:00.000Z" }], history: ["asleep", "busy"] } : undefined);
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -19,8 +19,7 @@ test("the sidebar lists the characters with the open one's threads, and under th
 
   const sidebar = view.host.querySelector("aside.sidebar");
   expect(sidebar?.getAttribute("aria-label")).toBe("Characters and threads");
-  expect(sidebar?.querySelector(".wordmark")?.textContent).toBe("shore");
-  expect([...(sidebar?.querySelectorAll(".sidebar-list .sidebar-item.character .sidebar-name") ?? [])].map((name) => name.textContent)).toEqual(["ada"]);
+  expect([sidebar?.querySelector(".sidebar-character-name")?.textContent, sidebar?.querySelector(".sidebar-character > .sr-only")?.textContent, sidebar?.querySelector(".sidebar-character")?.getAttribute("aria-haspopup")]).toEqual(["ada", " (switch character)", "menu"]);
   expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["busy", "Settings", "Connected"]);
   expect(app.sent(since).filter((request) => request["name"] === "presence").map((request) => request["args"])).toEqual([{}]);
 });
@@ -90,11 +89,16 @@ async function sideBar(over: Record<string, unknown>, mobile = false, close: () 
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true }, { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false }];
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads, characters: [{ name: "ada" }, { name: "bo" }], ...over };
-  const view = await mount(<Sidebar state={state} mobile={mobile} close={close} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
+  const called: string[] = [];
+  const view = await mount(<Sidebar state={state} mobile={mobile} close={close} collapse={() => called.push("collapse")} newCharacter={() => called.push("new character")} newThread={() => called.push("new thread")} openSwitcher={() => {}} openCharacters={() => called.push("characters")} />);
   await settle();
-  const character = (name: string) => [...view.host.querySelectorAll<HTMLButtonElement>(".sidebar-item.character")].find((item) => item.querySelector(".sidebar-name")?.textContent === name);
+  const header = () => view.host.querySelector<HTMLButtonElement>(".sidebar-character");
+  const items = () => [...document.body.querySelectorAll<HTMLButtonElement>("[role=menu][aria-label='Characters'] [role=menuitem]")];
+  const opened = async () => { if (header()?.getAttribute("aria-expanded") !== "true") await acting(() => { header()?.click(); }); return items(); };
+  const character = async (name: string) => (await opened()).find((item) => item.querySelector(".menu-label")?.textContent === name);
   const thread = (name: string) => [...view.host.querySelectorAll<HTMLElement>(".sidebar-item.thread")].find((item) => item.querySelector(".sidebar-name")?.textContent === name);
-  return { ...view, character, thread };
+  const shown = async () => (await opened()).map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-detail")?.textContent ?? null, item.getAttribute("aria-current"), item.disabled]);
+  return { ...view, header, character, thread, shown, called };
 }
 
 test("choosing a character or thread shows the chat, closes the phone drawer, and opens it only when it isn't the one shown", async () => {
@@ -106,35 +110,53 @@ test("choosing a character or thread shows the chat, closes the phone drawer, an
     const view = await sideBar({}, mobile, () => closed.push(mobile ? "phone" : "desk"));
     navigate({ view: "settings", page: "usage" });
     let since = app.socket().sent.length;
-    await acting(() => { view.character("bo")?.click(); });
+    const bo = await view.character("bo");
+    await acting(() => { bo?.click(); });
     expect([location.hash, asked(since)]).toEqual(["", [["switch_character", { name: "bo" }]]]);
     navigate({ view: "settings", page: "usage" });
     since = app.socket().sent.length;
     await acting(() => { view.thread("side")?.click(); });
     expect([location.hash, asked(since)]).toEqual(["", [["switch_thread", { name: "side", resync: true }]]]);
     since = app.socket().sent.length;
-    await acting(() => { view.character("ada")?.click(); view.thread("story")?.click(); });
+    const ada = await view.character("ada");
+    await acting(() => { ada?.click(); view.thread("story")?.click(); });
     expect(asked(since), "the one already shown").toEqual([]);
     await view.unmount();
   }
   expect(closed).toEqual(["phone", "phone", "phone", "phone"]);
 });
 
-test("the shown character is marked, one being opened says so, the search shows a small icon, and only a ready daemon with no characters says there are none", async () => {
+test("the header names the shown character, or the one being opened with a spinner, its menu marks it, the search shows a small icon, and only a ready daemon with no characters says there are none", async () => {
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const icon = await mount(<Icon name="search" size={16} />);
   const drawn = icon.host.innerHTML;
   await icon.unmount();
   const opening = await sideBar({ opening: { character: "bo", thread: null } });
-  const marks = (name: string) => [opening.character(name)?.getAttribute("aria-current") ?? null, opening.character(name)?.getAttribute("aria-busy"), opening.character(name)?.querySelector(".sidebar-replying .sr-only")?.textContent ?? null];
-  expect([marks("ada"), marks("bo")]).toEqual([[null, "false", null], ["true", "true", "(opening)"]]);
+  expect([opening.header()?.querySelector(".sidebar-character-name")?.textContent, opening.header()?.querySelector(".sidebar-replying .sr-only")?.textContent, opening.header()?.querySelector<HTMLElement>(".avatar")?.style.width]).toEqual(["bo", "(opening)", "28px"]);
+  expect(await opening.shown()).toEqual([["ada", null, null, false], ["bo", null, "true", false], ["All characters…", null, null, false], ["New character…", null, null, false]]);
   expect(opening.host.querySelector("button.sidebar-search svg")?.outerHTML).toBe(drawn);
   await opening.unmount();
+  const pictured = await sideBar({ characters: [{ name: "ada", avatar: { mime_type: "image/png", data: "QURB" } }, { name: "bo", avatar: { mime_type: "image/png", data: "Qk8=" } }] });
+  expect([pictured.header()?.querySelector("img.avatar")?.getAttribute("src"), pictured.header()?.querySelector(".sidebar-character-chevron svg")?.getAttribute("width")]).toEqual(["data:image/png;base64,QURB", "14"]);
+  await pictured.shown();
+  expect([...document.body.querySelectorAll<HTMLElement>("[role=menu][aria-label='Characters'] > *")].map((item) => item.getAttribute("role") === "separator" ? "—" : `${String(item.querySelector(".menu-label")?.textContent)} ${item.querySelector<HTMLElement>(".avatar")?.style.width ?? ""}`), "each character with its picture, then a line").toEqual(["ada 22px", "bo 22px", "—", "All characters… ", "New character… "]);
+  await pictured.unmount();
   const settled = await sideBar({ opening: { character: "ada", thread: "side" } });
-  expect([settled.character("ada")?.getAttribute("aria-busy"), settled.character("ada")?.getAttribute("aria-current")], "the open character opening another thread isn't busy").toEqual(["false", "true"]);
+  expect([settled.header()?.querySelector(".sidebar-character-name")?.textContent, settled.header()?.querySelector(".sidebar-replying")], "the open character opening another thread isn't busy").toEqual(["ada", null]);
   await settled.unmount();
-  const empty = (over: Record<string, unknown>) => sideBar(over).then(async (view) => { const text = view.host.querySelector(".sidebar-empty")?.textContent ?? null; await view.unmount(); return text; });
-  expect([await empty({ characters: [] }), await empty({ characters: [], status: "reconnecting" }), await empty({})]).toEqual(["No characters yet.", null, null]);
+  const empty = (over: Record<string, unknown>) => sideBar(over).then(async (view) => {
+    const button = [...view.host.querySelectorAll<HTMLButtonElement>(".sidebar-list button")].find((each) => each.textContent === "New character");
+    await acting(() => { button?.click(); });
+    const text = [view.host.querySelector(".sidebar-empty")?.textContent ?? null, view.header()?.textContent ?? null, view.called];
+    await view.unmount();
+    return text;
+  });
+  expect(await empty({ characters: [], character: null })).toEqual(["No characters yet.", "Shore (choose a character)", ["new character"]]);
+  const nobody = await sideBar({ characters: [], character: null });
+  expect([nobody.header()?.querySelector(".character-more-icon svg")?.getAttribute("width"), (await nobody.shown()).map((item) => item[0]), document.body.querySelector("[role=menu] [role=separator]")], "no characters, no line").toEqual(["18", ["All characters…", "New character…"], null]);
+  await nobody.unmount();
+  expect(await empty({ characters: [], character: null, status: "reconnecting" })).toEqual([null, "Shore (choose a character)", []]);
+  expect((await empty({}))[0]).toBeNull();
 });
 
 test("a reply starting elsewhere shows on its thread without the sidebar being drawn again", async () => {
@@ -146,91 +168,50 @@ test("a reply starting elsewhere shows on its thread without the sidebar being d
   expect(view.thread("story")?.querySelector(".sidebar-replying .sr-only")?.textContent).toBe("(replying)");
 });
 
-test("another character's row counts its unread replies and threads marked for later, and the open character's row leaves that to its threads", async () => {
+test("another character's unread replies show in the switcher and as a dot on its chevron, the open character's are left to its threads, and those of characters not pinned count on All characters", async () => {
+  const { pinnedCharacters } = app.state();
   const thread = (id: string, over: Record<string, unknown> = {}) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: false, home: false, current: false, ...over });
-  const view = await sideBar({
-    characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }],
-    threads: [thread("story", { home: true, unread: 5, later: "2026-11-27T00:00:00Z" })],
-    allThreads: [
-      { character: "ada", threads: [thread("story", { unread: 9 })] },
-      { character: "bo", threads: [thread("main", { unread: 2 }), thread("rowing", { unread: 1, later: "2026-11-27T00:00:00Z" }), thread("shelf", { later: "2026-11-26T00:00:00Z" })] },
-      { character: "cy", threads: [thread("main")] },
-    ],
-  });
-  const counts = (name: string) => [view.character(name)?.querySelector(".sidebar-later-count .sr-only")?.textContent ?? null, view.character(name)?.querySelector(".sidebar-unread .sr-only")?.textContent ?? null];
-  expect([counts("ada"), counts("bo"), counts("cy"), counts("dee")]).toEqual([
-    [null, null], ["(2 marked for later)", "(3 unread messages)"], [null, null], [null, null],
-  ]);
-});
-
-test("a single unread reply or thread marked for later still counts on another character's row, the later count beside a small flag", async () => {
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const flag = await mount(<Icon name="flag" size={12} />);
-  const drawn = flag.host.innerHTML;
-  await flag.unmount();
-  const thread = (id: string, over: Record<string, unknown> = {}) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: false, home: false, current: false, ...over });
-  const view = await sideBar({ allThreads: [{ character: "bo", threads: [thread("main", { unread: 1, later: "2026-11-27T00:00:00Z" })] }] });
-  expect([view.character("bo")?.querySelector(".sidebar-later-count .sr-only")?.textContent, view.character("bo")?.querySelector(".sidebar-unread .sr-only")?.textContent]).toEqual(["(1 marked for later)", "(1 unread message)"]);
-  expect(view.character("bo")?.querySelector(".sidebar-later-count")?.innerHTML).toBe(`${drawn}<span aria-hidden="true">1</span><span class="sr-only">(1 marked for later)</span>`);
-});
-
-test("the open character's row, drawn at its size and marked on, has a menu from its button or a right-click that makes a folder or sorts its threads, and another character's row has none", async () => {
-  const { toasts } = await import("../../src/browser/ui/toast.tsx");
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const { FOLDER_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
-  const drawn = await mount(<Icon name="more" size={16} />);
-  const moreIcon = drawn.host.innerHTML;
-  await drawn.unmount();
-  const folders: unknown[] = [];
-  const asked = (event: Event) => { folders.push((event as CustomEvent).detail); };
-  addEventListener(FOLDER_DIALOG_EVENT, asked);
-  app.restores.push(() => { removeEventListener(FOLDER_DIALOG_EVENT, asked); });
-  let sortFails = false;
-  const sorting = () => app.answer((request) => {
-    if (request["name"] !== "thread_sort") return request["name"] === "presence" ? { statuses: [], history: [] } : undefined;
-    if (sortFails) throw new Error("the index is locked");
-    return { character: "ada", threads: [], home: "story", current: "story" };
-  });
-  const view = await sideBar({ manualOrder: true });
-  sorting();
-  const row = (name: string) => view.character(name)?.closest(".character-row");
-  const more = () => view.host.querySelector<HTMLButtonElement>(".character-row .thread-more");
-  const menu = () => document.body.querySelector("[role=menu]");
-  const items = () => [...(menu()?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ?? [])];
-  const shown = () => items().map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-detail")?.textContent ?? null, item.disabled]);
-  const choose = async (label: string) => { await acting(() => { items().find((item) => item.querySelector(".menu-label")?.textContent === label)?.click(); }); await settle(); };
-
-  expect([view.character("ada")?.classList.contains("on"), view.character("bo")?.classList.contains("on"), view.character("ada")?.querySelector<HTMLElement>(".avatar")?.style.width]).toEqual([true, false, "30px"]);
-  expect([...view.host.querySelectorAll(".character-row .thread-more")].map((button) => [button.getAttribute("aria-label"), button.getAttribute("aria-expanded"), button.innerHTML])).toEqual([["Options for ada’s threads", "false", moreIcon]]);
-  await acting(() => { view.character("bo")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-  expect(menu(), "another character's row has no menu").toBeNull();
-
-  await acting(() => { more()?.click(); });
-  expect([menu()?.getAttribute("aria-label"), more()?.getAttribute("aria-expanded"), row("ada")?.classList.contains("menu-open"), shown()]).toEqual([
-    "Options for ada’s threads", "true", true, [["New folder…", null, false], ["Sort threads by activity", null, false]],
-  ]);
-  await choose("New folder…");
-  expect([folders, menu(), row("ada")?.classList.contains("menu-open")]).toEqual([[{ kind: "new" }], null, false]);
-
-  await acting(() => { view.character("ada")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-  const since = app.socket().sent.length;
-  await choose("Sort threads by activity");
-  expect([app.sent(since).filter((request) => request["name"] === "thread_sort").map((request) => request["args"]), app.state().workspace.getSnapshot().manualOrder]).toEqual([[{ by_activity: true }], false]);
+  const allThreads = [
+    { character: "ada", threads: [thread("story", { unread: 9 })] },
+    { character: "bo", threads: [thread("main", { unread: 2 }), thread("rowing", { unread: 1 })] },
+    { character: "cy", threads: [thread("main")] },
+    { character: "dee", threads: [thread("main", { unread: 1 })] },
+  ];
+  const dot = (view: Awaited<ReturnType<typeof sideBar>>) => view.header()?.querySelector(".sidebar-character-chevron .sr-only")?.textContent ?? null;
+  const view = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], threads: [thread("story", { home: true, unread: 5 })], allThreads });
+  expect([dot(view), (await view.shown()).slice(0, 4)]).toEqual(["(unread messages from other characters)", [["ada", null, "true", false], ["bo", "3 unread", null, false], ["cy", null, null, false], ["dee", "1 unread", null, false]]]);
   await view.unmount();
+  await acting(() => { pinnedCharacters.toggle("ada"); pinnedCharacters.toggle("cy"); });
+  app.restores.push(() => { pinnedCharacters.toggle("ada"); pinnedCharacters.toggle("cy"); });
+  const pinned = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], allThreads });
+  expect((await pinned.shown()).map((item) => [item[0], item[1]])).toEqual([["ada", null], ["cy", null], ["All characters…", "4 unread"], ["New character…", null]]);
+  await pinned.unmount();
+  const one = await sideBar({ allThreads: [{ character: "bo", threads: [thread("main", { unread: 1 })] }] });
+  expect(dot(one), "one unread message is enough").toBe("(unread messages from other characters)");
+  await one.unmount();
+  const quiet = await sideBar({ allThreads: [{ character: "bo", threads: [thread("main")] }] });
+  expect(dot(quiet)).toBeNull();
+});
 
-  const sorted = await sideBar({ manualOrder: false });
-  sorting();
-  sortFails = true;
-  await acting(() => { sorted.host.querySelector<HTMLButtonElement>(".character-row .thread-more")?.click(); });
-  expect(shown()[1]).toEqual(["Sort threads by activity", "On", false]);
-  const again = app.socket().sent.length;
-  await choose("Sort threads by activity");
-  expect([app.sent(again).filter((request) => request["name"] === "thread_sort").map((request) => request["args"]), toasts.getSnapshot().at(-1)?.text]).toEqual([[{ by_activity: false }], "the index is locked"]);
-  await sorted.unmount();
-
+test("the header starts a thread with its +, collapses the sidebar or closes the drawer, and its menu opens every character or makes a new one, none of it working while the daemon is away", async () => {
+  const closed: string[] = [];
+  const view = await sideBar({}, false);
+  const newThread = view.host.querySelector<HTMLButtonElement>(".sidebar-header [aria-label='New thread']");
+  await acting(() => { newThread?.click(); view.host.querySelector<HTMLButtonElement>(".sidebar-header [aria-label='Collapse sidebar']")?.click(); });
+  await click(await view.character("All characters…"));
+  await click(await view.character("New character…"));
+  expect(view.called).toEqual(["new thread", "collapse", "characters", "new character"]);
+  await view.unmount();
+  const phone = await sideBar({}, true, () => closed.push("close"));
+  await acting(() => { phone.host.querySelector<HTMLButtonElement>(".sidebar-header [aria-label='Close sidebar']")?.click(); });
+  await click(await phone.character("All characters…"));
+  expect([closed, phone.called, phone.host.querySelector(".sidebar-header [aria-label='Collapse sidebar']")]).toEqual([["close", "close"], ["characters"], null]);
+  await phone.unmount();
   const offline = await sideBar({ status: "reconnecting" });
-  await acting(() => { offline.host.querySelector<HTMLButtonElement>(".character-row .thread-more")?.click(); });
-  expect(shown().map((item) => item[2]), "nothing in it works while the daemon is away").toEqual([true, true]);
+  expect([offline.host.querySelector<HTMLButtonElement>(".sidebar-header [aria-label='New thread']")?.disabled, (await offline.shown()).map((item) => item[3])]).toEqual([true, [true, true, true, true]]);
+  await offline.unmount();
+  const none = await sideBar({ character: null, characters: [] });
+  expect([none.host.querySelector(".sidebar-header [aria-label='New thread']"), none.header()?.textContent]).toEqual([null, "Shore (choose a character)"]);
 });
 
 test("the sidebar's search names the palette's keys as they are now, and none once it has none", async () => {
@@ -248,7 +229,7 @@ test("the sidebar's search names the palette's keys as they are now, and none on
   expect(hint()).toBeNull();
 });
 
-test("the search at the top of the sidebar opens the switcher, closing the phone drawer first, and every character stays listed", async () => {
+test("the search at the top of the sidebar opens the switcher, closing the phone drawer first", async () => {
   app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -257,15 +238,15 @@ test("the search at the top of the sidebar opens the switcher, closing the phone
   const open = async (mobile: boolean) => {
     const view = await mount(<Sidebar state={state} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => steps.push("switcher")} openCharacters={() => steps.push("characters")} />);
     const search = view.host.querySelector<HTMLButtonElement>("button.sidebar-search");
-    const shown = [search?.querySelector(".sidebar-search-text")?.textContent, search?.querySelector("kbd")?.textContent ?? null, [...view.host.querySelectorAll(".sidebar-item.character .sidebar-name")].map((name) => name.textContent)];
+    const shown = [search?.querySelector(".sidebar-search-text")?.textContent, search?.querySelector("kbd")?.textContent ?? null];
     await acting(() => { search?.click(); });
     await view.unmount();
     return shown;
   };
-  expect(await open(false)).toEqual(["Find a thread or command", "Ctrl K", ["ada", "bo"]]);
+  expect(await open(false)).toEqual(["Find a thread or command", "Ctrl K"]);
   expect(steps).toEqual(["switcher"]);
   steps.length = 0;
-  expect(await open(true)).toEqual(["Find a thread or command", null, ["ada", "bo"]]);
+  expect(await open(true)).toEqual(["Find a thread or command", null]);
   expect(steps).toEqual(["close", "switcher"]);
 });
 

@@ -47,12 +47,13 @@ export const STREAM_KEY = "shore.stream";
 export const ENTER_SENDS_KEY = "shore.enter-sends";
 export const VIM_MODE_KEY = "shore.vim-mode";
 export const SIDEBAR_KEY = "shore.sidebar";
-const COLLAPSED_FOLDERS_KEY = "shore.folders.collapsed";
+const OPEN_GROUPS_KEY = "shore.threads.open";
+const THREAD_FILTER_KEY = "shore.threads.filter";
 const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, COLLAPSED_FOLDERS_KEY, PINNED_CHARACTERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
-  perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, LAST_PAGE_KEY],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, OPEN_GROUPS_KEY, PINNED_CHARACTERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, LAST_PAGE_KEY, THREAD_FILTER_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
 export const themes = new ThemeStore(kept);
@@ -62,7 +63,7 @@ export const browserPush = new BrowserPush(browserPushPlatform(), workspace.conn
 export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
 
 function reloadStored(): void {
-  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); collapsedFolders.reload(); pinnedCharacters.reload();
+  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); openGroups.reload(); threadFilters.reload(); pinnedCharacters.reload();
   storedChanged();
 }
 
@@ -131,7 +132,7 @@ export function enterSends(): boolean {
   return readStored(ENTER_SENDS_KEY) !== "false";
 }
 
-class CollapsedFolders {
+class OpenGroups {
   readonly #listeners = new Set<() => void>();
   #raw: string | null = null;
   #all: Record<string, string[]> = {};
@@ -139,7 +140,7 @@ class CollapsedFolders {
   constructor(readonly storage: Pick<Storage, "getItem" | "setItem">) { this.reload(); }
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
   reload(): void {
-    const raw = this.storage.getItem(COLLAPSED_FOLDERS_KEY);
+    const raw = this.storage.getItem(OPEN_GROUPS_KEY);
     if (raw === this.#raw) return;
     this.#raw = raw;
     try { const parsed: unknown = JSON.parse(raw ?? "{}"); this.#all = typeof parsed === "object" && parsed !== null ? parsed as Record<string, string[]> : {}; } catch { this.#all = {}; }
@@ -154,21 +155,53 @@ class CollapsedFolders {
     this.#sets.set(key, set);
     return set;
   };
-  toggle(character: string, folder: string): void {
+  toggle(character: string, group: string): void {
     const next = new Set(this.of(character));
-    if (!next.delete(folder)) next.add(folder);
+    if (!next.delete(group)) next.add(group);
     this.#all = { ...this.#all, [character]: [...next] };
     this.#raw = JSON.stringify(this.#all);
-    try { this.storage.setItem(COLLAPSED_FOLDERS_KEY, this.#raw); } catch {}
+    try { this.storage.setItem(OPEN_GROUPS_KEY, this.#raw); } catch {}
     this.#sets.set(character, next);
     for (const listener of this.#listeners) listener();
   }
 }
 
-export const collapsedFolders = new CollapsedFolders(kept);
+export const openGroups = new OpenGroups(kept);
 
-export function useCollapsedFolders(character: string | null): ReadonlySet<string> {
-  return useSyncExternalStore(collapsedFolders.subscribe, () => collapsedFolders.of(character));
+export function useOpenGroups(character: string | null): ReadonlySet<string> {
+  return useSyncExternalStore(openGroups.subscribe, () => openGroups.of(character));
+}
+
+class ThreadFilters {
+  readonly #listeners = new Set<() => void>();
+  #raw: string | null = null;
+  #all: Record<string, string> = {};
+  constructor(readonly storage: Pick<Storage, "getItem" | "setItem">) { this.reload(); }
+  subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
+  reload(): void {
+    const raw = this.storage.getItem(THREAD_FILTER_KEY);
+    if (raw === this.#raw) return;
+    this.#raw = raw;
+    try { const parsed: unknown = JSON.parse(raw ?? "{}"); this.#all = typeof parsed === "object" && parsed !== null ? parsed as Record<string, string> : {}; } catch { this.#all = {}; }
+    for (const listener of this.#listeners) listener();
+  }
+  of = (character: string | null): string | null => {
+    const chosen = this.#all[character ?? ""];
+    return typeof chosen === "string" ? chosen : null;
+  };
+  choose(character: string, filter: string | null): void {
+    const { [character]: _dropped, ...rest } = this.#all;
+    this.#all = filter === null ? rest : { ...rest, [character]: filter };
+    this.#raw = JSON.stringify(this.#all);
+    try { this.storage.setItem(THREAD_FILTER_KEY, this.#raw); } catch {}
+    for (const listener of this.#listeners) listener();
+  }
+}
+
+export const threadFilters = new ThreadFilters(kept);
+
+export function useThreadFilter(character: string | null): string | null {
+  return useSyncExternalStore(threadFilters.subscribe, () => threadFilters.of(character));
 }
 
 class PinnedCharacters {

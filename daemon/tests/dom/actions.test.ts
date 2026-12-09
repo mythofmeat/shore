@@ -148,37 +148,19 @@ describe("thread actions", () => {
     expect(toasts()).toEqual([["hold failed", "error"]]);
   });
 
-  test("moving a thread shows the move at once and then the daemon's listing, or relists with the reason", async () => {
+  test("making a thread a favorite shows the daemon's listing, or relists with the reason", async () => {
     const { actions, state, toasts } = await load();
-    state.workspace.applyThreadListing({ ...LISTING, threads, folders: [{ name: "work" }] });
-    const moved = { ...LISTING, threads: [{ ...side, folder: "work" }, story], folders: [{ name: "work" }], manual_order: true };
-    answer = (request) => request["name"] === "thread_move" ? moved : catalogue(request);
+    const starred = { ...LISTING, threads: [{ ...side, favorite: "2026-11-27T10:00:00Z" }, story] };
+    answer = (request) => request["name"] === "thread_favorite" ? starred : catalogue(request);
     const before = socket.sent.length;
-    const moving = actions.moveThreadTo("side", { folder: "work" });
-    expect(state.workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.folder).toBe("work");
-    await moving;
-    expect(sentSince(before)).toMatchObject([{ name: "thread_move", args: { name: "side", folder: "work" } }]);
-    expect(state.workspace.getSnapshot()).toMatchObject({ manualOrder: true, threads: moved.threads });
-    answer = (request) => { if (request["name"] === "thread_move") throw new Error("move failed"); return catalogue(request); };
+    await actions.favoriteThread({ id: "side" }, true);
+    expect(sentSince(before)).toMatchObject([{ name: "thread_favorite", args: { name: "side", favorite: true } }]);
+    expect([state.workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.favorite, toasts()]).toEqual(["2026-11-27T10:00:00Z", []]);
+    answer = (request) => { if (request["name"] === "thread_favorite") throw new Error("favorite failed"); return catalogue(request); };
     const failed = socket.sent.length;
-    await actions.moveThreadTo("story", { before: "side" });
-    expect(sentSince(failed).map((request) => request["name"])).toEqual(["thread_move", "list_threads"]);
-    expect(sentSince(failed)[0]).toMatchObject({ args: { name: "story", before: "side" } });
-    expect(toasts()).toEqual([["move failed", "error"]]);
-  });
-
-  test("marking a thread for later shows the daemon's listing, or relists with the reason", async () => {
-    const { actions, state, toasts } = await load();
-    const marked = { ...LISTING, threads: [{ ...side, later: "2026-11-27T10:00:00Z" }, story] };
-    answer = (request) => request["name"] === "thread_later" ? marked : catalogue(request);
-    await actions.laterThread({ id: "side", label: "" }, true);
-    expect(state.workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.later).toBe("2026-11-27T10:00:00Z");
-    expect(toasts()).toEqual([["“side” is marked for later", "info"]]);
-    answer = (request) => { if (request["name"] === "thread_later") throw new Error("later failed"); return catalogue(request); };
-    const failed = socket.sent.length;
-    await actions.laterThread(side, false);
-    expect(sentSince(failed).map((request) => [request["name"], request["args"]])).toEqual([["thread_later", { name: "side", later: false }], ["list_threads", {}]]);
-    expect(toasts().at(-1)).toEqual(["later failed", "error"]);
+    await actions.favoriteThread(side, false);
+    expect(sentSince(failed).map((request) => [request["name"], request["args"]])).toEqual([["thread_favorite", { name: "side", favorite: false }], ["list_threads", {}]]);
+    expect(toasts().at(-1)).toEqual(["favorite failed", "error"]);
   });
 
   test("unarchiving a thread shows the daemon's listing, or relists with the reason", async () => {
@@ -211,20 +193,5 @@ describe("thread actions", () => {
     viewing.mockRestore();
     await actions.unarchiveThread(aside);
     expect(opened, "another thread is open").toEqual(["side"]);
-  });
-
-  test("moving a folder shows the daemon's listing, or relists with the reason", async () => {
-    const { actions, state, toasts } = await load();
-    const moved = { ...LISTING, threads, folders: [{ name: "play" }, { name: "work" }] };
-    answer = (request) => request["name"] === "thread_folder_move" ? moved : catalogue(request);
-    const before = socket.sent.length;
-    await actions.moveFolderTo("play", "work");
-    expect(sentSince(before)).toMatchObject([{ name: "thread_folder_move", args: { name: "play", before: "work" } }]);
-    expect(state.workspace.getSnapshot().folders).toEqual(moved.folders);
-    answer = (request) => { if (request["name"] === "thread_folder_move") throw new Error("folder move failed"); return catalogue(request); };
-    const failed = socket.sent.length;
-    await actions.moveFolderTo("work", undefined);
-    expect(sentSince(failed).map((request) => [request["name"], request["args"]])).toEqual([["thread_folder_move", { name: "work" }], ["list_threads", {}]]);
-    expect(toasts()).toEqual([["folder move failed", "error"]]);
   });
 });

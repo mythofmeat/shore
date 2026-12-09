@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 
 import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
-import { HOLD, useApp } from "./app.ts";
+import { useApp } from "./app.ts";
 import { LISTING } from "./daemon.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 
@@ -11,9 +11,9 @@ const app = useApp();
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
 const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false, folder: "Work" };
-const LAMP: ThreadView = { id: "lamp", created_at: "2026-11-03T00:00:00Z", compaction: true, home: false, current: false };
-const FOLDERS = [{ name: "Work" }, { name: "Play" }];
+const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false, tags: ["Work"] };
+const LAMP: ThreadView = { id: "lamp", created_at: "2026-11-03T00:00:00Z", compaction: true, home: false, current: false, tags: ["Play", "work"] };
+const GONE: ThreadView = { id: "gone", created_at: "2026-11-03T00:00:00Z", compaction: true, home: false, current: false, tags: ["Old"], archived: "2026-11-04T00:00:00Z" };
 
 afterEach(async () => {
   await acting(() => { app.state().workspace.applyThreadListing(LISTING); });
@@ -21,7 +21,7 @@ afterEach(async () => {
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  return { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME, SIDE, LAMP], folders: FOLDERS, ...over };
+  return { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME, SIDE, LAMP, GONE], ...over };
 }
 
 async function toastSpy() {
@@ -41,7 +41,7 @@ async function dialog(element: (close: () => void) => ReactElement) {
   return { ...view, closed: () => closed, title: () => document.body.querySelector("dialog h2")?.textContent, text: () => document.body.querySelector("dialog p.form-text")?.textContent };
 }
 
-async function threadDialog(kind: "archive" | "move", thread: string, state: ChromeSnapshot) {
+async function threadDialog(kind: "archive" | "tags", thread: string, state: ChromeSnapshot) {
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   return await dialog((close) => <ThreadDialogs state={state} request={{ kind, thread }} close={close} />);
 }
@@ -60,92 +60,65 @@ test("archiving a thread says whether Shore moves to the home thread, then archi
   expect([commands(since), toasts(), here.closed()]).toEqual([[["archive_thread", { name: "side" }], ["list_threads", {}]], ["Archived “By the lamp”"], 1]);
 });
 
-test("moving a thread offers no folder, each folder or a new one, which needs a name and is made first, and a thread leaving its folder goes before the first loose thread", async () => {
-  let moving: Record<string, unknown> | undefined;
-  let holding = false;
-  app.answer((request) => {
-    if (request["name"] === "thread_move") { if (!holding) return LISTING; moving = request; return HOLD; }
-    if (request["name"] === "thread_folder_create") return { ...LISTING, folders: [{ name: (request["args"] as { name: string }).name }] };
-    return undefined;
-  });
-  const moved = async (thread: string, choice: string, name?: string) => {
-    const view = await threadDialog("move", thread, await chrome());
-    const offered = [...document.body.querySelectorAll("dialog option")].map((option) => option.textContent);
-    const start = [(field("Folder") as HTMLSelectElement | undefined)?.value, field("New folder name") === undefined, submit()?.disabled, submit()?.className];
-    await type(field("Folder"), choice);
-    const blank = [field("New folder name") === undefined, submit()?.disabled];
-    if (name !== undefined) await type(field("New folder name"), name);
-    const since = app.socket().sent.length;
-    await click(submit());
-    await settle();
-    await view.unmount();
-    return { offered, start, blank, sent: commands(since).filter(([command]) => command !== "list_threads"), closed: view.closed() };
-  };
-  expect(await moved("side", "Play")).toEqual({
-    offered: ["No folder", "Work", "Play", "New folder…"], start: ["Work", true, false, "button primary"], blank: [true, false], sent: [["thread_move", { name: "side", folder: "Play" }]], closed: 1,
-  });
-  expect((await moved("side", "")).sent).toEqual([["thread_move", { name: "side", folder: "", before: "lamp" }]]);
-  expect((await moved("lamp", "")).sent, "with no other loose thread there is nothing to go before").toEqual([["thread_move", { name: "lamp", folder: "" }]]);
-  holding = true;
-  const view = await threadDialog("move", "side", await chrome());
-  await type(field("Folder"), "\u0000new");
-  const blank = [field("New folder name") === undefined, submit()?.disabled];
-  await type(field("New folder name"), "  Ideas  ");
+test("a thread's tags are taken off with their buttons, added by typing one and pressing Enter or by choosing one other threads have, in the spelling they have, and saved together", async () => {
+  app.answer((request) => request["name"] === "thread_tags" ? LISTING : undefined);
+  const view = await threadDialog("tags", "side", await chrome());
+  const pills = () => [...document.body.querySelectorAll("dialog .tag-pill")].map((pill) => pill.textContent);
+  const offers = () => [...document.body.querySelectorAll("dialog .tag-offers button")].map((offer) => offer.textContent);
+  const input = () => field("Add a tag") as HTMLInputElement | undefined;
+  const press = async (key: string) => { const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }); await acting(() => { input()?.dispatchEvent(event); }); return event.defaultPrevented; };
+  const enter = async () => press("Enter");
+  expect([view.title(), pills(), offers()], "a tag only an archived thread has isn't offered, and Work is the same tag as work").toEqual(["Tags for “By the lamp”", ["Work"], ["Play"]]);
+  expect([button(document.body, "Remove Work").querySelector("svg")?.getAttribute("width"), document.body.querySelector("dialog .tag-offers button svg")?.getAttribute("width")]).toEqual(["12", "12"]);
+  await click(button(document.body, "Remove Work"));
+  expect([pills(), document.body.querySelector("dialog .tag-list .muted")?.textContent, offers()]).toEqual([[], "No tags yet.", ["Work", "Play"]]);
+  await type(input(), "  play ");
+  expect([await press("a"), pills()], "only Enter adds what is typed").toEqual([false, []]);
+  expect(await enter(), "Enter adds it instead of saving the dialog").toBe(true);
+  await type(input(), "PLAY");
+  await enter();
+  expect([pills(), input()?.value, offers()], "typed, a tag takes the spelling it already has, and once is enough").toEqual([["Play"], "", ["Work"]]);
+  await click(document.body.querySelector("dialog .tag-offers button"));
+  await type(input(), "Drafts");
   const since = app.socket().sent.length;
   await click(submit());
   await settle();
-  const { workspace } = app.state();
-  expect([blank, commands(since), workspace.getSnapshot().folders], "the new folder is in the sidebar while the move is on its way").toEqual([
-    [false, true], [["thread_folder_create", { name: "Ideas" }], ["thread_move", { name: "side", folder: "Ideas" }]], [{ name: "Ideas" }],
-  ]);
-  await acting(async () => {
-    app.socket().receive({ type: "command_output", rid: moving?.["rid"], name: "thread_move", data: LISTING });
-    app.socket().receive({ type: "request_finished", rid: moving?.["rid"], outcome: "completed" });
-    await Bun.sleep(5);
-  });
-  expect(view.closed()).toBe(1);
+  expect([commands(since)[0], view.closed()], "a tag still being typed is saved with the rest").toEqual([["thread_tags", { name: "side", tags: ["Play", "Work", "Drafts"] }], 1]);
+  await view.unmount();
+  const again = await threadDialog("tags", "side", await chrome());
+  const sent = app.socket().sent.length;
+  expect(await enter(), "Enter with nothing typed saves").toBe(false);
+  await acting(() => { input()?.closest("form")?.requestSubmit(); });
+  await settle();
+  expect([commands(sent)[0], again.closed()]).toEqual([["thread_tags", { name: "side", tags: ["Work"] }], 1]);
 });
 
-test("a folder is made, renamed or deleted from its own dialog, each waiting for a name where it needs one, and the sidebar takes the list that comes back", async () => {
-  app.answer((request) => {
-    const args = request["args"] as { name: string; to?: string };
-    switch (request["name"]) {
-      case "thread_folder_create": return { ...LISTING, folders: [{ name: args.name }] };
-      case "thread_folder_rename": return { ...LISTING, folders: [{ name: args.to }] };
-      case "thread_folder_delete": return { ...LISTING, folders: [] };
-      default: return undefined;
-    }
-  });
-  const { FolderDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
-  const folders = () => app.state().workspace.getSnapshot().folders.map((folder) => folder.name);
+test("a thread on hold shows on hold among its tags, where it can't be taken off", async () => {
+  await threadDialog("tags", "lamp", await chrome({ threads: [HOME, { ...LAMP, on_hold: true, tags: [] }] }));
+  const pill = document.body.querySelector("dialog .tag-pill.fixed");
+  expect([pill?.textContent, pill?.getAttribute("title"), pill?.querySelector("button"), pill?.querySelector("svg")?.getAttribute("width"), document.body.querySelector("dialog .tag-list .muted")]).toEqual(["on hold", "It comes off when you resume the thread", null, "12", null]);
+});
 
-  const made = await dialog((close) => <FolderDialogs request={{ kind: "new" }} close={close} />);
-  expect([made.title(), submit()?.textContent, submit()?.disabled]).toEqual(["New folder", "Create", true]);
-  await type(field("Name"), "   ");
+test("a tag is renamed or taken off every thread from its own dialog, the name waiting to be filled in, and the sidebar takes the list that comes back", async () => {
+  const back = { ...LISTING, threads: [HOME, { ...SIDE, tags: ["Plans"] }] };
+  app.answer((request) => request["name"] === "thread_tag_rename" || request["name"] === "thread_tag_delete" ? back : undefined);
+  const { TagDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
+  const renamed = await dialog((close) => <TagDialogs request={{ kind: "rename", tag: "Work" }} close={close} />);
+  expect([renamed.title(), (field("Name") as HTMLInputElement | undefined)?.value, submit()?.textContent, submit()?.disabled]).toEqual(["Rename the tag “Work”", "Work", "Rename", false]);
+  await type(field("Name"), " ");
   expect(submit()?.disabled).toBe(true);
-  await type(field("Name"), " Ideas ");
+  await type(field("Name"), " Plans ");
   let since = app.socket().sent.length;
   await click(submit());
   await settle();
-  expect([commands(since), folders(), made.closed()]).toEqual([[["thread_folder_create", { name: "Ideas" }]], ["Ideas"], 1]);
-  await made.unmount();
-
-  const renamed = await dialog((close) => <FolderDialogs request={{ kind: "rename", folder: "Ideas" }} close={close} />);
-  expect([renamed.title(), (field("Name") as HTMLInputElement | undefined)?.value, submit()?.textContent, submit()?.disabled]).toEqual(["Rename “Ideas”", "Ideas", "Rename", false]);
-  await type(field("Name"), " ");
-  expect(submit()?.disabled).toBe(true);
-  await type(field("Name"), "Plans ");
-  since = app.socket().sent.length;
-  await click(submit());
-  await settle();
-  expect([commands(since), folders()]).toEqual([[["thread_folder_rename", { name: "Ideas", to: "Plans" }]], ["Plans"]]);
+  expect([commands(since), app.state().workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.tags, renamed.closed()]).toEqual([[["thread_tag_rename", { name: "Work", to: "Plans" }]], ["Plans"], 1]);
   await renamed.unmount();
 
-  const deleted = await dialog((close) => <FolderDialogs request={{ kind: "delete", folder: "Plans" }} close={close} />);
-  expect([deleted.title(), deleted.text(), submit()?.textContent, submit()?.className]).toEqual(["Delete “Plans”?", "Its threads go back to the list outside folders. None of them is archived.", "Delete", "button danger"]);
+  const deleted = await dialog((close) => <TagDialogs request={{ kind: "delete", tag: "Plans" }} close={close} />);
+  expect([deleted.title(), deleted.text(), submit()?.textContent, submit()?.className]).toEqual(["Remove the tag “Plans”?", "It comes off every thread that has it. The threads themselves stay as they are.", "Remove", "button danger"]);
   since = app.socket().sent.length;
   await click(submit());
   await settle();
-  expect([commands(since), folders()]).toEqual([[["thread_folder_delete", { name: "Plans" }]], []]);
+  expect([commands(since), deleted.closed()]).toEqual([[["thread_tag_delete", { name: "Plans" }]], 1]);
   expect(button(document.body, "Cancel").textContent).toBe("Cancel");
 });

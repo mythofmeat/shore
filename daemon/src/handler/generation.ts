@@ -63,7 +63,7 @@ import {
 } from "./persistence.ts";
 import { failedReplyBlocks, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
-import { clearThreadLater, homeThreadOf, isWakeOpener, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
+import { homeThreadOf, isWakeOpener, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
 import { liveThread } from "./commands.ts";
 import {
   appendUserTurn,
@@ -212,7 +212,6 @@ export async function runGeneration(
     await deps.registry.resumeThread?.(params.charName, engine.thread);
     deps.emitEvent({ type: "threads_changed", character: params.charName, thread: engine.thread });
   }
-  if (!params.regen && clearThreadLater(deps.dataDir, params.charName, engine.thread)) deps.emitEvent({ type: "threads_changed", character: params.charName, thread: engine.thread });
   deps.userActiveIn?.(params.charName, engine.thread);
   return await withLogFields({ character: params.charName, thread: engine.thread }, async () => await withConversation(threadDataDir(deps.dataDir, params.charName, engine.thread), "turn", async (signal) => {
   params = { ...params, signal };

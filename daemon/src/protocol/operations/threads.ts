@@ -80,11 +80,10 @@ export const ThreadView = Type.Object({
   compaction: Type.Boolean(),
   locked: Omittable(Type.Boolean()),
   on_hold: Omittable(Type.Boolean()),
-  later: Omittable(Type.String()),
+  tags: Omittable(Type.Array(Type.String())),
+  favorite: Omittable(Type.String()),
   archived: Omittable(Type.String()),
   archived_name: Omittable(Type.String()),
-  folder: Omittable(Type.String()),
-  position: Omittable(U64()),
   home: Type.Boolean(),
   wakes: Omittable(Type.Boolean()),
   current: Type.Boolean(),
@@ -129,30 +128,14 @@ export type ThreadLockArgs = Static<typeof ThreadLockArgs>;
 export const ThreadHoldArgs = Type.Object({ name: Type.String(), on_hold: Type.Boolean() }, { additionalProperties: false });
 export type ThreadHoldArgs = Static<typeof ThreadHoldArgs>;
 
-export const ThreadLaterArgs = Type.Object({ name: Type.String(), later: Type.Boolean() }, { additionalProperties: false });
-export type ThreadLaterArgs = Static<typeof ThreadLaterArgs>;
+export const ThreadTagsArgs = Type.Object({ name: Type.String(), tags: Type.Array(Type.String()) }, { additionalProperties: false });
+export type ThreadTagsArgs = Static<typeof ThreadTagsArgs>;
 
-export const ThreadMoveArgs = Type.Object({
-  name: Type.String(),
-  folder: Type.Optional(Nullable(Type.String())),
-  before: Type.Optional(Nullable(Type.String())),
-}, { additionalProperties: false });
-export type ThreadMoveArgs = Static<typeof ThreadMoveArgs>;
+export const ThreadFavoriteArgs = Type.Object({ name: Type.String(), favorite: Type.Boolean() }, { additionalProperties: false });
+export type ThreadFavoriteArgs = Static<typeof ThreadFavoriteArgs>;
 
-export const ThreadSortArgs = Type.Object({ by_activity: Type.Boolean() }, { additionalProperties: false });
-export type ThreadSortArgs = Static<typeof ThreadSortArgs>;
-
-export const ThreadFolderRenameArgs = Type.Object({ name: Type.String(), to: Type.String() }, { additionalProperties: false });
-export type ThreadFolderRenameArgs = Static<typeof ThreadFolderRenameArgs>;
-
-export const ThreadFolderMoveArgs = Type.Object({
-  name: Type.String(),
-  before: Type.Optional(Nullable(Type.String())),
-}, { additionalProperties: false });
-export type ThreadFolderMoveArgs = Static<typeof ThreadFolderMoveArgs>;
-
-export const ThreadFolderSortArgs = Type.Object({ name: Type.String(), by_activity: Type.Boolean() }, { additionalProperties: false });
-export type ThreadFolderSortArgs = Static<typeof ThreadFolderSortArgs>;
+export const ThreadTagRenameArgs = Type.Object({ name: Type.String(), to: Type.String() }, { additionalProperties: false });
+export type ThreadTagRenameArgs = Static<typeof ThreadTagRenameArgs>;
 
 export const ThreadCompactionArgs = Type.Object({ name: Type.String(), compaction: Type.Boolean() }, { additionalProperties: false });
 export type ThreadCompactionArgs = Static<typeof ThreadCompactionArgs>;
@@ -230,16 +213,11 @@ export const ThreadUnread = Type.Object({
 });
 export type ThreadUnread = Static<typeof ThreadUnread>;
 
-export const ThreadFolderView = Type.Object({ name: Type.String(), by_activity: Omittable(Type.Boolean()) });
-export type ThreadFolderView = Static<typeof ThreadFolderView>;
-
 export const ThreadListing = Type.Object({
   character: Type.String(),
   threads: Type.Array(Ref(ThreadView)),
   home: Type.String(),
   current: Type.String(),
-  folders: Omittable(Type.Array(Ref(ThreadFolderView))),
-  manual_order: Omittable(Type.Boolean()),
   invalidated: Omittable(Ref(CacheInvalidation)),
 });
 export type ThreadListing = Static<typeof ThreadListing>;

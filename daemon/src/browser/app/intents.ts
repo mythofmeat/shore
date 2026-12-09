@@ -22,7 +22,7 @@ export function openEffortMenu(): void {
 
 export const THREAD_DIALOG_EVENT = "shore:thread-dialog";
 
-export type ThreadDialogKind = "settings" | "fork" | "archive" | "move";
+export type ThreadDialogKind = "settings" | "fork" | "archive" | "tags";
 
 export interface ThreadDialogRequest { kind: ThreadDialogKind; thread: string }
 
@@ -30,10 +30,10 @@ export function openThreadDialog(kind: ThreadDialogKind, thread: string): void {
   dispatchEvent(new CustomEvent<ThreadDialogRequest>(THREAD_DIALOG_EVENT, { detail: { kind, thread } }));
 }
 
-export const FOLDER_DIALOG_EVENT = "shore:folder-dialog";
+export const TAG_DIALOG_EVENT = "shore:tag-dialog";
 
-export type FolderDialogRequest = { kind: "new" } | { kind: "rename" | "delete"; folder: string };
+export interface TagDialogRequest { kind: "rename" | "delete"; tag: string }
 
-export function openFolderDialog(request: FolderDialogRequest): void {
-  dispatchEvent(new CustomEvent<FolderDialogRequest>(FOLDER_DIALOG_EVENT, { detail: request }));
+export function openTagDialog(request: TagDialogRequest): void {
+  dispatchEvent(new CustomEvent<TagDialogRequest>(TAG_DIALOG_EVENT, { detail: request }));
 }

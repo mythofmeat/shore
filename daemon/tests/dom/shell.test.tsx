@@ -167,29 +167,6 @@ test("the shortcuts follow the keys the user chose, so a moved key works and the
   expect(view.dialog()).toBe("Command palette");
 });
 
-test("Mod, Shift and L mark the open thread for later or clear its mark, once connected, and do nothing else", async () => {
-  const later = (since: number) => app.sent(since).filter((request) => request["name"] === "thread_later").map((request) => request["args"]);
-  const { toasts } = await import("../../src/browser/ui/toast.tsx");
-  const view = await shell();
-  let since = app.sent(0).length;
-  await press("ArrowDown", { altKey: true });
-  expect(later(since), "the next thread is only opened").toEqual([]);
-  since = app.sent(0).length;
-  await press("L", { ...MOD, shiftKey: true });
-  expect(later(since)).toEqual([{ name: "story", later: true }]);
-  expect([switched(since), toasts.getSnapshot().map((toast) => toast.text)], "nothing else is opened or said").toEqual([[], []]);
-  await view.rerender({ threads: [{ ...HOME, later: "2026-11-27T10:00:00Z" }, SIDE] });
-  since = app.sent(0).length;
-  await press("l", { ...MOD, shiftKey: true });
-  expect(later(since)).toEqual([{ name: "story", later: false }]);
-  await view.rerender({ status: "connecting" });
-  since = app.sent(0).length;
-  await press("l", { ...MOD, shiftKey: true });
-  await view.rerender({ thread: "gone" });
-  await press("l", { ...MOD, shiftKey: true });
-  expect(later(since), "nothing to mark until connected, or with no thread open").toEqual([]);
-});
-
 test("the sidebar's search opens the switcher, where Enter goes back to the thread open before this one", async () => {
   const threads = [{ ...HOME, last_active: "2026-11-27T10:00:00Z" }, SIDE, NOTES];
   const view = await shell({ threads });
@@ -297,8 +274,8 @@ test("Alt, Shift and Down open the next thread with unread messages, or say ther
   expect([switched(since), toasts.getSnapshot().map((shown) => shown.text)]).toEqual([[], ["No unread messages in other threads"]]);
 });
 
-test("a thread or folder dialog asked for from elsewhere opens over the shell, and a shell that is gone stops listening", async () => {
-  const { FOLDER_DIALOG_EVENT, THREAD_DIALOG_EVENT, openFolderDialog, openThreadDialog } = await import("../../src/browser/app/intents.ts");
+test("a thread or tag dialog asked for from elsewhere opens over the shell, and a shell that is gone stops listening", async () => {
+  const { TAG_DIALOG_EVENT, THREAD_DIALOG_EVENT, openTagDialog, openThreadDialog } = await import("../../src/browser/app/intents.ts");
   const added = spyOn(window, "addEventListener");
   const removed = spyOn(window, "removeEventListener");
   app.restores.push(() => { added.mockRestore(); removed.mockRestore(); });
@@ -306,21 +283,26 @@ test("a thread or folder dialog asked for from elsewhere opens over the shell, a
   await acting(() => { openThreadDialog("settings", "side"); });
   expect(threadView.dialog()).toBe("Thread settings");
   await threadView.unmount();
-  const folderView = await shell();
-  await acting(() => { openFolderDialog({ kind: "new" }); });
-  expect(folderView.dialog()).toBe("New folder");
-  await folderView.unmount();
-  for (const name of [THREAD_DIALOG_EVENT, FOLDER_DIALOG_EVENT]) {
+  const tagView = await shell();
+  await acting(() => { openTagDialog({ kind: "rename", tag: "work" }); });
+  expect(tagView.dialog()).toBe("Rename the tag “work”");
+  await tagView.unmount();
+  for (const name of [THREAD_DIALOG_EVENT, TAG_DIALOG_EVENT]) {
     const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([type]) => type === name).map(([, listener]) => listener);
     expect(listening(added.mock.calls), name).not.toEqual([]);
     expect(listening(added.mock.calls).filter((listener) => !listening(removed.mock.calls).includes(listener)), name).toEqual([]);
   }
 });
 
-test("the sidebar's new character button opens its dialog", async () => {
+test("the sidebar's character menu, and with no characters its own button, open the new character dialog", async () => {
   const view = await shell();
-  await click(view.host.querySelector("[aria-label='New character']"));
+  await click(view.host.querySelector(".sidebar-character"));
+  await click([...document.body.querySelectorAll("[role=menu][aria-label='Characters'] [role=menuitem]")].find((item) => item.textContent === "New character…"));
   expect(view.dialog()).toBe("New character");
+  await view.unmount();
+  const none = await shell({ character: null, characters: [] });
+  await click([...none.host.querySelectorAll(".sidebar-list button")].find((button) => button.textContent === "New character"));
+  expect(none.dialog()).toBe("New character");
 });
 
 test("an error from the daemon is shown once as an error toast and then cleared", async () => {

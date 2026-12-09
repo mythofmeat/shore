@@ -11,8 +11,8 @@ const settle = async () => { await acting(() => Bun.sleep(5)); };
 const frame = async () => { await acting(async () => { await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); }); }); };
 
 const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const lamp = (name: string, position: number): ThreadView => ({ id: `lamp-${name}`, created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false, position });
-const LAMPS = [lamp("a", 1), lamp("b", 2), lamp("c", 3)];
+const lamp = (name: string): ThreadView => ({ id: `lamp-${name}`, created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false });
+const LAMPS = [lamp("a"), lamp("b"), lamp("c")];
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -76,13 +76,13 @@ test("with nothing typed the threads come first: the one visited before this one
   const { noteVisit } = await import("../../src/browser/app/recent.ts");
   noteVisit("ada", "lamp-c");
   noteVisit("ada", "story");
-  const threads = [HOME, { ...lamp("a", 1), last_active: "2026-11-05T00:00:00Z", unread: 3 }, { ...lamp("b", 2), last_active: "2026-11-09T00:00:00Z" }, lamp("c", 3), { ...lamp("d", 4), archived: "2026-11-10T00:00:00Z", last_active: "2026-11-11T00:00:00Z" }];
+  const threads = [HOME, { ...lamp("a"), last_active: "2026-11-05T00:00:00Z", unread: 3 }, { ...lamp("b"), last_active: "2026-11-09T00:00:00Z" }, lamp("c"), { ...lamp("d"), archived: "2026-11-10T00:00:00Z", last_active: "2026-11-11T00:00:00Z" }];
   const view = await palette(await chrome({ threads }));
   expect(view.labels().slice(0, 5)).toEqual(["Open lamp-c", "Open lamp-b", "Open lamp-a", "Open lamp-d", "New thread"]);
   const shown = [...view.host.querySelectorAll("[role=option]")].slice(0, 4).map((item) => [item.querySelector(".sidebar-unread [aria-hidden]")?.textContent ?? null, item.querySelector(".palette-detail")?.textContent]);
   expect(shown).toEqual([[null, "ada"], [null, "ada"], ["3", "ada"], [null, "ada · archived"]]);
   expect(view.host.querySelectorAll("[role=option] .sidebar-unread"), "only threads with unread replies count them").toHaveLength(1);
-  await view.rerender(await chrome({ threads: [HOME, { ...lamp("a", 1), unread: 1 }] }));
+  await view.rerender(await chrome({ threads: [HOME, { ...lamp("a"), unread: 1 }] }));
   expect([...view.host.querySelectorAll("[role=option] .sidebar-unread [aria-hidden]")].map((badge) => badge.textContent)).toEqual(["1"]);
 });
 
@@ -103,7 +103,7 @@ test("other characters' threads are listed under their names, the visit before f
   const { noteVisit } = await import("../../src/browser/app/recent.ts");
   noteVisit("bo", "shelf");
   noteVisit("ada", "story");
-  const bo = [{ ...HOME, id: "main", current: false }, { ...lamp("x", 1), id: "rowing", last_active: "2026-11-20T00:00:00Z", unread: 2 }, { ...lamp("y", 2), id: "shelf" }];
+  const bo = [{ ...HOME, id: "main", current: false }, { ...lamp("x"), id: "rowing", last_active: "2026-11-20T00:00:00Z", unread: 2 }, { ...lamp("y"), id: "shelf" }];
   const view = await palette(await chrome({ allThreads: [{ character: "ada", threads: [HOME] }, { character: "bo", threads: bo }] }));
   const rows = () => [...view.host.querySelectorAll("[role=option]")].slice(0, 3).map((item) => [item.querySelector(".palette-label")?.textContent, item.querySelector(".palette-detail")?.textContent, item.querySelector(".sidebar-unread [aria-hidden]")?.textContent ?? null]);
   expect(rows()).toEqual([["Open shelf", "bo", null], ["Open rowing", "bo", "2"], ["Open lamp-a", "ada", null]]);
@@ -135,7 +135,7 @@ test("Another take from the palette opens its dialog in the chat, and isn't offe
 });
 
 test("a thread is found by its name or its label", async () => {
-  const view = await palette(await chrome({ threads: [HOME, { ...lamp("a", 1), label: "Harbour lights" }, lamp("b", 2)] }));
+  const view = await palette(await chrome({ threads: [HOME, { ...lamp("a"), label: "Harbour lights" }, lamp("b")] }));
   await view.search("lamp-a");
   expect(view.labels()).toEqual(["Open Harbour lights"]);
   await view.search("harbour");
@@ -143,7 +143,7 @@ test("a thread is found by its name or its label", async () => {
 });
 
 test("the palette shows at most sixty commands", async () => {
-  const many = Array.from({ length: 60 }, (_, index) => lamp(String(index), index + 1));
+  const many = Array.from({ length: 60 }, (_, index) => lamp(String(index)));
   const view = await palette(await chrome({ threads: [HOME, ...many] }));
   expect(view.labels()).toHaveLength(60);
 });
@@ -171,7 +171,7 @@ test("typing, the pointer and the arrow keys pick a command, the pick stays put 
   await view.press("ArrowDown");
   await view.press("ArrowDown");
   expect(view.picked()).toEqual(["Open lamp-c"]);
-  await view.rerender({ ...state, threads: [HOME, ...LAMPS, lamp("d", 4)] });
+  await view.rerender({ ...state, threads: [HOME, ...LAMPS, lamp("d")] });
   expect(view.picked()).toEqual(["Open lamp-c"]);
 
   expect(await view.press("ArrowUp")).toBe(true);
@@ -182,7 +182,7 @@ test("typing, the pointer and the arrow keys pick a command, the pick stays put 
 
   await view.point(3);
   expect(view.picked()).toEqual(["Open lamp-d"]);
-  await view.rerender({ ...state, threads: [HOME, lamp("a", 1)] });
+  await view.rerender({ ...state, threads: [HOME, lamp("a")] });
   expect([view.labels(), view.picked()]).toEqual([["Open lamp-a"], ["Open lamp-a"]]);
   expect(closed).toBe(0);
 

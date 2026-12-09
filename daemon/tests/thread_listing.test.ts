@@ -16,48 +16,45 @@ function registry(index?: Partial<ThreadsIndex>): ThreadRegistry {
 }
 
 const listed = (from: ThreadRegistry, current = "notes"): ReturnType<typeof listThreads> => listThreads({ registry: from, character: "ada", current });
-const shape = (listing: ReturnType<typeof listThreads>) => ({ ...listing, threads: listing.threads.map((thread) => [thread.id, thread.home, thread.current, thread.folder ?? null]) });
+const shape = (listing: ReturnType<typeof listThreads>) => ({ ...listing, threads: listing.threads.map((thread) => [thread.id, thread.home, thread.current]) });
 
-test("without a saved thread index the registry names home, and the threads come in its order with no folders", () => {
+test("without a saved thread index the registry names home, and home leads the threads", () => {
   expect(shape(listed(registry()))).toEqual({
     character: "ada", home: "side", current: "notes",
-    threads: [["story", false, false, null], ["side", true, false, null], ["notes", false, true, null]],
+    threads: [["side", true, false], ["story", false, false], ["notes", false, true]],
   });
 });
 
-test("with a saved index its home is home, and its folders and manual order come with the threads", () => {
-  const index = { order: ["notes", "side"], folders: [{ name: "Drafts", threads: ["side"] }, { name: "Busy", threads: [], by_activity: true as const }] };
-  expect(shape(listed(registry(index)))).toEqual({
-    character: "ada", home: "story", current: "notes",
-    threads: [["story", true, false, null], ["notes", false, true, null], ["side", false, false, "Drafts"]],
-    folders: [{ name: "Drafts" }, { name: "Busy", by_activity: true }],
-    manual_order: true,
-  });
+test("home leads, then the favorites in the order they were made favorites, then the others by last message, then the archived ones latest first", () => {
+  const records = [
+    { ...record("old"), created_at: "2026-10-01T00:00:00Z" },
+    { ...record("busy"), created_at: "2026-09-01T00:00:00Z" },
+    { ...record("later-star"), favorite: "2026-11-25T00:00:00Z", tags: ["work"] },
+    { ...record("first-star"), favorite: "2026-11-20T00:00:00Z" },
+    record("story"),
+    { ...record("gone"), archived: "2026-11-02T00:00:00Z" },
+    { ...record("long-gone"), archived: "2026-11-01T00:00:00Z" },
+  ];
+  const activity = new Map([["busy", { turns: 1, user_turns: 1, unread: 0, last_active: "2026-11-25T00:00:00Z" }]]);
+  const listing = listThreads({ registry: registry({ threads: records }), character: "ada", current: "story", activity });
+  expect(listing.threads.map((thread) => thread.id)).toEqual(["story", "first-star", "later-star", "busy", "old", "gone", "long-gone"]);
+  expect(listing.threads[2]).toMatchObject({ favorite: "2026-11-25T00:00:00Z", tags: ["work"] });
+  expect(Object.keys(listing)).toEqual(["character", "threads", "home", "current"]);
 });
 
-test("an index with no folders and no order lists neither", () => {
-  expect(Object.keys(listed(registry({ folders: [] })))).toEqual(["character", "threads", "home", "current"]);
-  expect(listed(registry({ folders: [{ name: "Drafts", threads: ["side"] }] })).folders).toEqual([{ name: "Drafts" }]);
-});
-
-test("each thread carries its activity: turns and unread wherever activity was read, a thread missing from it at none, its last message and later mark when it has them, and the warm thread says so", () => {
+test("each thread carries its activity: turns and unread wherever activity was read, a thread missing from it at none, its last message when it has one, and the warm thread says so", () => {
   const activity = new Map([
-    ["story", { turns: 3, user_turns: 2, unread: 1, last_active: "2026-11-25T00:00:00Z", later: "2026-11-26T00:00:00Z" }],
+    ["story", { turns: 3, user_turns: 2, unread: 1, last_active: "2026-11-25T00:00:00Z" }],
     ["side", { turns: 0, user_turns: 0, unread: 0 }],
   ]);
   const listing = listThreads({ registry: registry({}), character: "ada", current: "story", activity, warm: "side" });
-  expect(listing.threads.map(({ id, turns, unread, last_active, later, warm }) => ({ id, turns, unread, last_active, later, warm }))).toEqual([
-    { id: "story", turns: 3, unread: 1, last_active: "2026-11-25T00:00:00Z", later: "2026-11-26T00:00:00Z", warm: undefined },
-    { id: "side", turns: 0, unread: 0, last_active: undefined, later: undefined, warm: true },
-    { id: "notes", turns: 0, unread: 0, last_active: undefined, later: undefined, warm: undefined },
+  expect(listing.threads.map(({ id, turns, unread, last_active, warm }) => ({ id, turns, unread, last_active, warm }))).toEqual([
+    { id: "story", turns: 3, unread: 1, last_active: "2026-11-25T00:00:00Z", warm: undefined },
+    { id: "side", turns: 0, unread: 0, last_active: undefined, warm: true },
+    { id: "notes", turns: 0, unread: 0, last_active: undefined, warm: undefined },
   ]);
   expect(Object.keys(listing.threads[1] ?? {})).not.toContain("last_active");
   expect(listed(registry({})).threads.map((thread) => [thread.turns, thread.unread]), "without activity there are no counts").toEqual([[undefined, undefined], [undefined, undefined], [undefined, undefined]]);
-});
-
-test("threads placed by hand carry their place, and threads sorted by activity carry none", () => {
-  expect(listed(registry({ order: ["notes", "side"] })).threads.map((thread) => [thread.id, thread.position])).toEqual([["story", undefined], ["notes", 0], ["side", 1]]);
-  expect(listed(registry({})).threads.map((thread) => Object.keys(thread).includes("position"))).toEqual([false, false, false]);
 });
 
 test("a current thread that no longer exists is shown as home", () => {

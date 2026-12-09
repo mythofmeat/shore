@@ -101,7 +101,7 @@ test("a sealed thread is kept out of the user's thread list and the character's 
       return String(lastToolResult(await thread("main"))?.text);
     };
     expect(await answered({ name: "t".repeat(65), label: "A", sealed_until: "2026-11-02 08:00" })).toBe("invalid args: a thread's id must be letters, digits, dot, dash or underscore, starting with a letter or digit, at most 64 characters");
-    expect(await answered({ name: "box", label: "A", sealed_until: "2026-11-02 08:00", purpose: "a secret", folder: "Gifts" })).toBe("invalid args: a sealed thread takes only --label, not --purpose or --folder: this command stays where peggy can read it, so say what the thread is for inside it, in your first wake there");
+    expect(await answered({ name: "box", label: "A", sealed_until: "2026-11-02 08:00", purpose: "a secret", tags: ["Gifts"] })).toBe("invalid args: a sealed thread takes only --label, not --purpose or --tag: this command stays where peggy can read it, so say what the thread is for inside it, in your first wake there");
     expect(await answered({ name: "b", label: "A", sealed_until: "2026-11-02 08:00" })).toStartWith('Sealed the thread "b" (A) until Monday 2026-11-02 · 8:00 AM.');
     expect(runtime.registry.sealedThreads("ada").map((sealed) => sealed.id)).toEqual(["gift", "b"]);
 

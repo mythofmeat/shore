@@ -79,21 +79,24 @@ test("shore self send sends what it is given, or what is on standard input, to a
 test("shore self thread start passes on every option it is given, and only those", async () => {
   expect(await asked([
     "thread", "start", "lighthouse", "--label", "-The lighthouse-", "--purpose", "-For the story-", "--file", "a.md", "--file", "b.md",
-    "--opening", "-Where were we?", "--folder", "stories", "--sealed-until", "2099-12-24 08:00",
+    "--opening", "-Where were we?", "--tag", "stories", "--tag", "drafts", "--sealed-until", "2099-12-24 08:00",
   ])).toEqual(["thread", {
     action: "start", name: "lighthouse", label: "-The lighthouse-", purpose: "-For the story-", pins: ["a.md", "b.md"],
-    opening: "-Where were we?", folder: "stories", sealed_until: "2099-12-24 08:00",
+    opening: "-Where were we?", tags: ["stories", "drafts"], sealed_until: "2099-12-24 08:00",
   }]);
   expect(await asked(["thread", "start", "lighthouse", "--file", "a.md"])).toEqual(["thread", { action: "start", name: "lighthouse", pins: ["a.md"] }]);
   expect(await asked(["thread", "start", "lighthouse"])).toEqual(["thread", { action: "start", name: "lighthouse" }]);
 });
 
-test("shore self thread edit changes only what it is given, and clears what it is told to", async () => {
+test("shore self thread edit changes only what it is given, tags included, and clears what it is told to", async () => {
   expect(await asked(["thread", "edit", "lighthouse", "--label", "-L-", "--purpose", "-P-", "--file", "a.md", "--file", "b.md"]))
     .toEqual(["thread", { action: "edit", name: "lighthouse", label: "-L-", purpose: "-P-", pins: ["a.md", "b.md"] }]);
   expect(await asked(["thread", "edit", "lighthouse", "--file", "a.md"])).toEqual(["thread", { action: "edit", name: "lighthouse", pins: ["a.md"] }]);
   expect(await asked(["thread", "edit", "lighthouse", "--no-label", "--no-purpose", "--no-files"]))
     .toEqual(["thread", { action: "edit", name: "lighthouse", label: "", purpose: "", pins: [] }]);
+  expect(await asked(["thread", "edit", "lighthouse", "--tag", "stories", "--tag", "drafts"])).toEqual(["thread", { action: "edit", name: "lighthouse", tags: ["stories", "drafts"] }]);
+  expect(await asked(["thread", "edit", "lighthouse", "--tag", "stories"])).toEqual(["thread", { action: "edit", name: "lighthouse", tags: ["stories"] }]);
+  expect(await asked(["thread", "edit", "lighthouse", "--no-tags"])).toEqual(["thread", { action: "edit", name: "lighthouse", tags: [] }]);
   expect(await asked(["thread", "edit", "lighthouse"])).toEqual(["thread", { action: "edit", name: "lighthouse" }]);
 });
 

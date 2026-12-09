@@ -159,6 +159,7 @@ import t__tools__threads__threads__answers__edit_unavailable from "../../prompts
 import t__tools__threads__threads__answers__locked from "../../prompts/tools/threads/threads/answers/locked.md" with { type: "text" };
 import t__tools__threads__threads__answers__changed from "../../prompts/tools/threads/threads/answers/changed.md" with { type: "text" };
 import t__tools__threads__threads__answers__change_label from "../../prompts/tools/threads/threads/answers/change_label.md" with { type: "text" };
+import t__tools__threads__threads__answers__change_tags from "../../prompts/tools/threads/threads/answers/change_tags.md" with { type: "text" };
 import t__tools__threads__threads__answers__change_purpose from "../../prompts/tools/threads/threads/answers/change_purpose.md" with { type: "text" };
 import t__tools__threads__threads__answers__change_pins from "../../prompts/tools/threads/threads/answers/change_pins.md" with { type: "text" };
 import t__tools__threads__threads__answers__sealed_until_form from "../../prompts/tools/threads/threads/answers/sealed_until_form.md" with { type: "text" };
@@ -317,9 +318,12 @@ import t__tools__autonomy__list_triggers__file__limit_short from "../../prompts/
 import t__tools__autonomy__list_triggers__file__self from "../../prompts/tools/autonomy/list_triggers/file/self.md" with { type: "text" };
 import t__tools__autonomy__list_triggers__file__lost from "../../prompts/tools/autonomy/list_triggers/file/lost.md" with { type: "text" };
 import t__tools__autonomy__list_triggers__file__loop from "../../prompts/tools/autonomy/list_triggers/file/loop.md" with { type: "text" };
-import t__tools__threads__threads__folders__empty from "../../prompts/tools/threads/threads/folders/empty.md" with { type: "text" };
-import t__tools__threads__threads__folders__long from "../../prompts/tools/threads/threads/folders/long.md" with { type: "text" };
-import t__tools__threads__threads__folders__control from "../../prompts/tools/threads/threads/folders/control.md" with { type: "text" };
+import t__tools__threads__threads__tags__empty from "../../prompts/tools/threads/threads/tags/empty.md" with { type: "text" };
+import t__tools__threads__threads__tags__long from "../../prompts/tools/threads/threads/tags/long.md" with { type: "text" };
+import t__tools__threads__threads__tags__control from "../../prompts/tools/threads/threads/tags/control.md" with { type: "text" };
+import t__tools__threads__threads__tags__reserved from "../../prompts/tools/threads/threads/tags/reserved.md" with { type: "text" };
+import t__tools__threads__threads__tags__many from "../../prompts/tools/threads/threads/tags/many.md" with { type: "text" };
+import t__tools__threads__threads__tags__form from "../../prompts/tools/threads/threads/tags/form.md" with { type: "text" };
 import messages__earlier_not_shown from "../../prompts/messages/earlier_not_shown.md" with { type: "text" };
 import messages__opened_by_you from "../../prompts/messages/opened_by_you.md" with { type: "text" };
 import messages__picture_gone from "../../prompts/messages/picture_gone.md" with { type: "text" };
@@ -702,7 +706,7 @@ export const THREADS_TOOL_TEXTS: readonly TextSpec[] = [
   must("threads_pins_form", t__tools__threads__threads__answers__pins_form, "shore self thread's error for prompt files that aren't a list of words."),
   must("threads_name_on_hold", t__tools__threads__threads__answers__name_on_hold, "shore self thread's error for a new thread named like one on hold.", { user: "the user's name", name: "the name, in quotes" }),
   must("threads_start_unavailable", t__tools__threads__threads__answers__start_unavailable, "shore self thread's error for start where no thread can be started."),
-  text("threads_started", t__tools__threads__threads__answers__started, "What threads answers once it starts a thread.", { name: "its id", label: "its label", opening: "set when it was given an opening message", folder: "the folder it is in, when it is in one", user: "the user's name" }),
+  text("threads_started", t__tools__threads__threads__answers__started, "What threads answers once it starts a thread.", { name: "its id", label: "its label", opening: "set when it was given an opening message", tags: "its tags, with \", \" between them, when it has any", user: "the user's name" }),
   must("threads_edit_no_name", t__tools__threads__threads__answers__edit_no_name, "shore self thread's error for edit with no thread named."),
   must("threads_edit_nothing", t__tools__threads__threads__answers__edit_nothing, "shore self thread's error for edit with nothing to change."),
   must("threads_edit_unavailable", t__tools__threads__threads__answers__edit_unavailable, "shore self thread's error for edit where no thread can be changed."),
@@ -711,6 +715,7 @@ export const THREADS_TOOL_TEXTS: readonly TextSpec[] = [
   text("threads_change_label", t__tools__threads__threads__answers__change_label, "In threads_changed, for its label.", { label: "the label now, when it has one" }),
   text("threads_change_purpose", t__tools__threads__threads__answers__change_purpose, "In threads_changed, for its purpose.", { set: "set when it has one now" }),
   text("threads_change_pins", t__tools__threads__threads__answers__change_pins, "In threads_changed, for its prompt files.", { pins: "its prompt files now, with \", \" between them, when it has any" }),
+  text("threads_change_tags", t__tools__threads__threads__answers__change_tags, "In threads_changed, for its tags.", { tags: "its tags now, with \", \" between them, when it has any" }),
   must("threads_sealed_until_form", t__tools__threads__threads__answers__sealed_until_form, "shore self thread's error for a --sealed-until it can't read."),
   must("threads_seal_unavailable", t__tools__threads__threads__answers__seal_unavailable, "shore self thread's error for a sealed thread where none can be started."),
   text("threads_sealed", t__tools__threads__threads__answers__sealed, "What threads answers once it starts a sealed thread.", { name: "its id", label: "its label", opens: "when the seal comes off", user: "the user's name", folder: "the folder for what the character makes for it" }),
@@ -909,10 +914,13 @@ export const TRIGGER_FILE_TEXTS: readonly TextSpec[] = [
   must("trigger_file_loop", t__tools__autonomy__list_triggers__file__loop, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: triggers that follow each other round in a loop.", { trigger: "the one it follows" }),
 ];
 
-export const THREAD_FOLDER_TEXTS: readonly TextSpec[] = [
-  must("threads_folder_empty", t__tools__threads__threads__folders__empty, "shore self thread's error for a folder name that is blank."),
-  must("threads_folder_long", t__tools__threads__threads__folders__long, "shore self thread's error for a folder name that is too long.", { max: "how long it can be" }),
-  must("threads_folder_control", t__tools__threads__threads__folders__control, "shore self thread's error for a folder name with a control character in it."),
+export const THREAD_TAG_TEXTS: readonly TextSpec[] = [
+  must("threads_tag_empty", t__tools__threads__threads__tags__empty, "shore self thread's error for a tag that is blank."),
+  must("threads_tag_long", t__tools__threads__threads__tags__long, "shore self thread's error for a tag that is too long.", { max: "how long it can be" }),
+  must("threads_tag_control", t__tools__threads__threads__tags__control, "shore self thread's error for a tag with a control character in it."),
+  must("threads_tag_reserved", t__tools__threads__threads__tags__reserved, "shore self thread's error for a tag named like one of the thread list's own filters, All and On hold.", { tag: "the tag" }),
+  must("threads_tags_many", t__tools__threads__threads__tags__many, "shore self thread's error for more tags than a thread can have.", { max: "how many it can have" }),
+  must("threads_tags_form", t__tools__threads__threads__tags__form, "shore self thread's error for tags that aren't a list of names."),
 ];
 
 const GUIDE_VALUES = { user: "the user's name" };
@@ -945,7 +953,7 @@ export const TOOL_TEXTS: readonly TextSpec[] = Object.entries(TOOL_TEXTS_SHIPPED
   ...Object.entries(parameters).map(([parameter, shipped]) => text(parameterText(tool, parameter), shipped, `The description of the ${parameter} parameter of ${tool}.`, TOOL_VALUES)),
 ]);
 
-export const TEXTS: readonly TextSpec[] = [...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...WAKE_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...MEDIA_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...SEND_TEXTS, ...ARG_TEXTS, ...WAKE_TOOL_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...THREADS_TOOL_TEXTS, ...TRIGGERS_TOOL_TEXTS, ...FILE_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...SEAL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS, ...TRIGGER_FILE_TEXTS, ...THREAD_FOLDER_TEXTS, ...GUIDE_TEXTS];
+export const TEXTS: readonly TextSpec[] = [...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...WAKE_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...MEDIA_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...SEND_TEXTS, ...ARG_TEXTS, ...WAKE_TOOL_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...THREADS_TOOL_TEXTS, ...TRIGGERS_TOOL_TEXTS, ...FILE_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...SEAL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS, ...TRIGGER_FILE_TEXTS, ...THREAD_TAG_TEXTS, ...GUIDE_TEXTS];
 
 export const TEXT_SPECS: ReadonlyMap<string, TextSpec> = new Map(TEXTS.map((spec) => [spec.name, spec]));
 

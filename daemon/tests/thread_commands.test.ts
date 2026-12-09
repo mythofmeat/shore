@@ -11,17 +11,14 @@ import {
   switchThread,
   threadCompaction,
   threadEffort,
-  threadFolderCreate,
-  threadFolderDelete,
-  threadFolderMove,
-  threadFolderRename,
-  threadFolderSort,
+  threadFavorite,
   threadLabel,
   threadLock,
   threadModel,
-  threadMove,
   threadPurpose,
-  threadSort,
+  threadTagDelete,
+  threadTagRename,
+  threadTags,
   type ThreadContext,
 } from "../src/commands/threads.ts";
 import { defaultAppConfig } from "../src/config/app.ts";
@@ -134,33 +131,33 @@ describe("changing a thread's settings", () => {
   });
 });
 
-describe("arranging threads", () => {
-  test("threads are listed by activity or in the order they were put in, and the choice must be true or false", async () => {
+describe("tags and favorites", () => {
+  const tagsOf = (listing: { threads: readonly { id: string; tags?: string[] }[] }) => Object.fromEntries(listing.threads.filter((thread) => thread.tags !== undefined).map((thread) => [thread.id, thread.tags]));
+
+  test("a thread's tags are set as a list of names, renamed and deleted across every thread, and refused as the engine refuses them", async () => {
     const { user } = await ada();
-    expect((await threadSort(user, { by_activity: false })).manual_order).toBe(true);
-    expect((await threadSort(user, { by_activity: true })).manual_order).toBeUndefined();
-    expect(await refusal(() => threadSort(user, {}))).toEqual(["invalid_request", "by_activity must be true or false"]);
+    for (const name of ["a", "b"]) await newThread(user, { name });
+    await threadTags(user, { name: "a", tags: ["Work", "Fiction"] });
+    expect(tagsOf(await threadTags(user, { name: "b", tags: ["work"] }))).toEqual({ a: ["Work", "Fiction"], b: ["Work"] });
+    expect(await refusal(() => threadTags(user, { name: "a", tags: "Work" }))).toEqual(["invalid_request", "tags must be a list of names"]);
+    expect(await refusal(() => threadTags(user, { name: "a", tags: ["Work", 3] }))).toEqual(["invalid_request", "tags must be a list of names"]);
+    expect(await refusal(() => threadTags(user, { name: "a", tags: ["All"] }))).toEqual(["invalid_request", '"All" can\'t be a tag, because the thread list uses that name itself']);
+    expect(await refusal(() => threadTags(user, { name: "nowhere", tags: [] }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
+    expect(tagsOf(await threadTagRename(user, { name: "work", to: "Jobs" }))).toEqual({ a: ["Jobs", "Fiction"], b: ["Jobs"] });
+    expect(await refusal(() => threadTagRename(user, { name: "Jobs" }))).toEqual(["invalid_request", "Missing required argument: to"]);
+    expect(await refusal(() => threadTagRename(user, { name: "nowhere", to: "x" }))).toEqual(["not_found", 'none of ada\'s threads has the tag "nowhere"']);
+    expect(tagsOf(await threadTagDelete(user, { name: "jobs" }))).toEqual({ a: ["Fiction"] });
+    expect(await refusal(() => threadTagDelete(user, { name: "jobs" }))).toEqual(["not_found", 'none of ada\'s threads has the tag "jobs"']);
   });
 
-  test("a thread moved above another is listed above it, and one moved with no place goes to the end", async () => {
+  test("a favorite must be true or false, leads the list after home, and an archived thread can't be one", async () => {
     const { user } = await ada();
-    for (const name of ["a", "b", "c"]) await newThread(user, { name });
-    await threadSort(user, { by_activity: false });
-    for (const name of ["a", "b", "c"]) await threadMove(user, { name });
-    expect(ids(await threadMove(user, { name: "c", before: "a" }))).toEqual(["main", "c", "a", "b"]);
-    expect(ids(await threadMove(user, { name: "c" }))).toEqual(["main", "a", "b", "c"]);
-  });
-
-  test("a folder can be made, renamed, moved, sorted by activity and deleted, and renaming one needs the new name", async () => {
-    const { user } = await ada();
-    await threadFolderCreate(user, { name: "Drafts" });
-    expect((await threadFolderCreate(user, { name: "Busy" })).folders).toEqual([{ name: "Drafts" }, { name: "Busy" }]);
-    expect((await threadFolderRename(user, { name: "Drafts", to: "Old" })).folders).toEqual([{ name: "Old" }, { name: "Busy" }]);
-    expect(await refusal(() => threadFolderRename(user, { name: "Old" }))).toEqual(["invalid_request", "Missing required argument: to"]);
-    expect((await threadFolderMove(user, { name: "Busy", before: "Old" })).folders).toEqual([{ name: "Busy" }, { name: "Old" }]);
-    expect((await threadFolderSort(user, { name: "Busy", by_activity: true })).folders).toEqual([{ name: "Busy", by_activity: true }, { name: "Old" }]);
-    expect(await refusal(() => threadFolderSort(user, { name: "Busy" }))).toEqual(["invalid_request", "by_activity must be true or false"]);
-    expect((await threadFolderDelete(user, { name: "Busy" })).folders).toEqual([{ name: "Old" }]);
+    for (const name of ["a", "b"]) await newThread(user, { name });
+    expect(await refusal(() => threadFavorite(user, { name: "a" }))).toEqual(["invalid_request", "favorite must be true or false"]);
+    const listing = await threadFavorite(user, { name: "a", favorite: true });
+    expect([ids(listing)[1], typeof listing.threads[1]?.favorite]).toEqual(["a", "string"]);
+    expect((await threadFavorite(user, { name: "a", favorite: false })).threads.find((thread) => thread.id === "a")?.favorite).toBeUndefined();
+    expect(await refusal(() => threadFavorite(user, { name: "nowhere", favorite: true }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
   });
 });
 

@@ -40,10 +40,16 @@ async function sidebar(state: ChromeSnapshot, mobile = false) {
   const steps: string[] = [];
   const view = await mount(<Sidebar state={state} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => steps.push("characters")} />);
   await settle();
+  const items = async () => {
+    const header = view.host.querySelector<HTMLButtonElement>(".sidebar-character");
+    if (header?.getAttribute("aria-expanded") !== "true") await click(header);
+    return [...document.body.querySelectorAll<HTMLButtonElement>("[role=menu][aria-label='Characters'] [role=menuitem]")];
+  };
+  const label = (item: Element) => item.querySelector(".menu-label")?.textContent;
   return {
     ...view, steps,
-    names: () => [...view.host.querySelectorAll(".sidebar-list .sidebar-item.character .sidebar-name")].map((name) => name.textContent),
-    more: () => view.host.querySelector<HTMLButtonElement>(".sidebar-item.character-more"),
+    names: async () => (await items()).map(label).filter((name) => name !== "All characters…" && name !== "New character…"),
+    more: async () => (await items()).find((item) => label(item) === "All characters…"),
   };
 }
 
@@ -88,14 +94,15 @@ test("with nothing pinned the sidebar lists everyone as before, and the picker s
   pinning();
   const state = await chrome();
   const side = await sidebar(state);
-  expect(side.names()).toEqual(NAMES);
-  expect(side.more()).toBeNull();
-  await click(button(side.host, "All characters"));
+  expect(await side.names()).toEqual(NAMES);
+  const more = await side.more();
+  expect(more?.querySelector(".menu-detail")).toBeNull();
+  await click(more);
   expect(side.steps).toEqual(["characters"]);
   await side.unmount();
 
   const view = await picker(state);
-  expect(view.note()).toBe("Nothing is pinned, so the sidebar shows everyone. Pin the ones to keep there.");
+  expect(view.note()).toBe("Nothing is pinned, so the character menu in the sidebar lists everyone. Pin the ones to keep there.");
   expect(view.sections().map(([title, rows]) => [title, (rows as string[][]).map(([name]) => name)])).toEqual([["Recent", ["cy", "bo", "ada", "eli", "dee"]]]);
   expect((view.sections()[0]?.[1] as (string | null)[][] | undefined)?.map(([name, unread]) => [name, unread])).toEqual([["cy", "(1 unread message)"], ["bo", "(2 unread messages)"], ["ada", null], ["eli", null], ["dee", "(4 unread messages)"]]);
   expect(view.lit()).toEqual(["cy"]);
@@ -113,15 +120,16 @@ test("pinning keeps the pinned and the open character in the sidebar, and the re
   await view.unmount();
 
   const side = await sidebar(state, true);
-  expect(side.names()).toEqual(["ada", "bo", "cy"]);
-  expect([side.more()?.querySelector(".sidebar-name")?.textContent, side.more()?.querySelector(".character-more-count")?.textContent, side.more()?.querySelector(".sr-only")?.textContent]).toEqual(["All characters", "2 more", "(4 unread messages)"]);
-  await click(side.more());
+  expect(await side.names()).toEqual(["ada", "bo", "cy"]);
+  const more = await side.more();
+  expect(more?.querySelector(".menu-detail")?.textContent, "the unread of everyone left out").toBe("4 unread");
+  await click(more);
   expect(side.steps, "on a phone the drawer closes first").toEqual(["close", "characters"]);
   await side.unmount();
 
   const elsewhere = await sidebar({ ...state, character: "eli" });
-  expect(elsewhere.names(), "the open character shows where it sorts, pinned or not").toEqual(["bo", "cy", "eli"]);
-  expect(elsewhere.more()?.querySelector(".character-more-count")?.textContent).toBe("2 more");
+  expect(await elsewhere.names(), "the open character shows where it sorts, pinned or not").toEqual(["bo", "cy", "eli"]);
+  expect((await elsewhere.more())?.querySelector(".menu-detail")?.textContent).toBe("4 unread");
 });
 
 test("unpinning the last pinned character, or pinning only ones that are gone, shows everyone again", async () => {
@@ -137,7 +145,7 @@ test("unpinning the last pinned character, or pinning only ones that are gone, s
   await settle();
   expect(view.sections().map(([title]) => title)).toEqual(["Recent"]);
   await view.unmount();
-  expect((await sidebar(state)).names()).toEqual(NAMES);
+  expect(await (await sidebar(state)).names()).toEqual(NAMES);
 });
 
 test("the picker finds a character by name, moves with the arrow keys, and opens the one picked with Enter, closing first", async () => {
@@ -263,15 +271,20 @@ test("the picker starts on the first pinned character, and Enter opens it in the
   expect(app.sent(since).filter((request) => request["name"] === "switch_character").map((request) => request["args"])).toEqual([{ name: "eli" }]);
 });
 
-test("the sidebar's row for everyone left out shows the people icon, and their unread only when there is some", async () => {
+test("the character menu's All characters shows the people icon, and the unread of everyone left out only when there is some", async () => {
   const pins = pinning();
   const state = await chrome();
   pins.toggle("bo");
   pins.toggle("dee");
   const some = await sidebar(state);
-  expect([some.more()?.querySelector(".character-more-count")?.textContent, some.more()?.querySelector(".sr-only")?.textContent, some.more()?.querySelector(".character-more-icon svg")?.getAttribute("width")]).toEqual(["2 more", "(1 unread message)", "18"]);
+  const { Icon } = await import("../../src/browser/ui/icons.tsx");
+  const people = await mount(<Icon name="people" size={16} />);
+  const drawn = people.host.innerHTML;
+  await people.unmount();
+  const more = await some.more();
+  expect([more?.querySelector("svg")?.outerHTML, more?.querySelector(".menu-detail")?.textContent]).toEqual([drawn, "1 unread"]);
   await some.unmount();
   pins.toggle("cy");
   const none = await sidebar(state);
-  expect([none.more()?.querySelector(".character-more-count")?.textContent, none.more()?.querySelector(".sidebar-unread") ?? null]).toEqual(["1 more", null]);
+  expect((await none.more())?.querySelector(".menu-detail") ?? null).toBeNull();
 });

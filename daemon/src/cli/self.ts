@@ -50,6 +50,7 @@ const SEND: CommandSpec = {
 };
 
 const FILE_HELP = "A prompt file for the thread: a workspace path, a [[link]], or !command; repeat for more";
+const TAG_HELP = "A tag the user's thread list can be narrowed to; repeat for more";
 
 const THREAD: CommandSpec = {
   name: "thread",
@@ -66,11 +67,12 @@ const THREAD: CommandSpec = {
         { long: "purpose", value: "TEXT", help: "A line or two on what the thread is for", hyphens: true },
         { long: "file", value: "FILE", help: FILE_HELP, repeats: true },
         { long: "opening", value: "TEXT", help: "Your first message in the thread", hyphens: true },
-        { long: "folder", value: "FOLDER", help: "The folder in the thread list to put it in" },
+        { long: "tag", value: "TAG", help: TAG_HELP, repeats: true },
         { long: "sealed-until", value: "TIME", help: "Seal it until this local time, like '2026-12-24 08:00'" },
       ],
       run: async (invocation) => {
         const files = list(invocation, "file");
+        const tags = list(invocation, "tag");
         await ask(invocation, "thread", {
           action: "start",
           name: text(invocation, "name"),
@@ -78,15 +80,15 @@ const THREAD: CommandSpec = {
           ...optional("purpose", text(invocation, "purpose")),
           ...(files.length === 0 ? {} : { pins: [...files] }),
           ...optional("opening", text(invocation, "opening")),
-          ...optional("folder", text(invocation, "folder")),
+          ...(tags.length === 0 ? {} : { tags: [...tags] }),
           ...optional("sealed_until", text(invocation, "sealed-until")),
         });
       },
     },
     {
       name: "edit",
-      about: "Change a side thread's label, purpose or prompt files",
-      more: "Give only what should change. --file replaces the thread's whole list of prompt files. It works on any side thread but the home thread and those the user has locked.",
+      about: "Change a side thread's label, purpose, prompt files or tags",
+      more: "Give only what should change. --file and --tag replace the thread's whole list. It works on any side thread but the home thread and those the user has locked.",
       examples: ["shore self thread edit lighthouse --purpose 'The second book' --file notes/lighthouse.md"],
       args: [{ name: "NAME", help: "The thread's id" }],
       options: [
@@ -96,9 +98,12 @@ const THREAD: CommandSpec = {
         { long: "no-purpose", help: "Clear the purpose" },
         { long: "file", value: "FILE", help: FILE_HELP, repeats: true, conflicts: ["no-files"] },
         { long: "no-files", help: "Clear the prompt files" },
+        { long: "tag", value: "TAG", help: TAG_HELP, repeats: true, conflicts: ["no-tags"] },
+        { long: "no-tags", help: "Clear the tags" },
       ],
       run: async (invocation) => {
         const files = list(invocation, "file");
+        const tags = list(invocation, "tag");
         const label = cleared(invocation, "label");
         const purpose = cleared(invocation, "purpose");
         await ask(invocation, "thread", {
@@ -107,6 +112,7 @@ const THREAD: CommandSpec = {
           ...(label === undefined ? {} : { label: label ?? "" }),
           ...(purpose === undefined ? {} : { purpose: purpose ?? "" }),
           ...(files.length > 0 || flag(invocation, "no-files") ? { pins: [...files] } : {}),
+          ...(tags.length > 0 || flag(invocation, "no-tags") ? { tags: [...tags] } : {}),
         });
       },
     },

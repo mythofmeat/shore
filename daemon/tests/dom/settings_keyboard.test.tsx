@@ -52,7 +52,6 @@ test("the keyboard page lists every shortcut with its keys, which ones can't be 
     ["Previous thread", null, [["Alt+↑", "Alt ↑"]], change],
     ["Next thread", null, [["Alt+↓", "Alt ↓"]], change],
     ["Next thread with unread messages", null, [["Alt+Shift+↓", "Alt Shift ↓"]], change],
-    ["Mark the open thread for later, or clear its mark", null, [["Ctrl+Shift+L", "Ctrl Shift L"]], change],
     ["Show or hide the sidebar", null, [["Ctrl+\\", "Ctrl \\"]], change],
     ["Open settings", null, [["Ctrl+,", "Ctrl ,"]], change],
     ["Show keyboard shortcuts", null, [["?", "?"]], change],
