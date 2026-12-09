@@ -56,16 +56,16 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}) {
     options: () => [...view.host.querySelectorAll(".filter-option")].map((option) => {
       const shown = option.querySelector(".filter-show")?.getAttribute("aria-pressed") === "true";
       const hidden = option.querySelector(".filter-hide")?.getAttribute("aria-pressed") === "true";
-      const marked = [option.classList.contains("shown"), option.classList.contains("hidden"), present(option.querySelector(".filter-box svg"))];
-      if (marked.join() !== [shown, hidden, shown].join()) throw new Error("a filter option is drawn one way and told another");
+      const marked = [option.classList.contains("shown"), option.classList.contains("hidden"), option.querySelector(".filter-box svg")?.getAttribute("width") ?? "none", option.querySelector(".filter-hide svg")?.getAttribute("width")];
+      if (marked.join() !== [shown, hidden, shown ? "12" : "none", "14"].join()) throw new Error(`a filter option is drawn ${marked.join()}`);
       return `${shown ? "+" : ""}${hidden ? "-" : ""}${option.querySelector(".filter-label")?.textContent ?? ""}${present(option.querySelector(".filter-dot")) ? "•" : ""} ${option.querySelector(".filter-count")?.textContent ?? ""}`;
     }),
     option: (label: string) => [...view.host.querySelectorAll(".filter-option")].find((option) => option.querySelector(".filter-label")?.textContent === label),
     pills: () => [...view.host.querySelectorAll(".filter-pill")].map((pill) => {
       const hiding = pill.classList.contains("hiding");
       const label = visible(pill);
-      const said = [pill.getAttribute("aria-label"), pill.getAttribute("title"), pill.querySelectorAll("svg").length];
-      const meant = hiding ? [`Stop hiding ${label}`, `Hiding ${label}`, 2] : [`Stop showing only ${label}`, `Showing only ${label}`, 1];
+      const said = [pill.getAttribute("aria-label"), pill.getAttribute("title"), [...pill.querySelectorAll("svg")].map((icon) => icon.getAttribute("width")).join(" ")];
+      const meant = hiding ? [`Stop hiding ${label}`, `Hiding ${label}`, "12 12"] : [`Stop showing only ${label}`, `Showing only ${label}`, "12"];
       if (said.join() !== meant.join()) throw new Error(`a pill says ${said.join()}`);
       return `${hiding ? "-" : "+"}${label}`;
     }),
@@ -208,7 +208,7 @@ test("the filter opens a panel by its button, moves through it with the arrows, 
   const view = await sidebar({ threads });
   expect(presses(adds), "shut, it listens for no presses").toEqual([]);
   const button = view.filter();
-  expect([button?.getAttribute("aria-label"), button?.getAttribute("aria-haspopup"), button?.getAttribute("aria-expanded"), button?.getAttribute("aria-controls")]).toEqual(["Filter threads", "dialog", "false", null]);
+  expect([button?.getAttribute("aria-label"), button?.getAttribute("aria-haspopup"), button?.getAttribute("aria-expanded"), button?.getAttribute("aria-controls"), button?.querySelector("svg")?.getAttribute("width")]).toEqual(["Filter threads", "dialog", "false", null, "16"]);
   await click(button);
   const panel = view.panel();
   const focused = () => document.activeElement?.closest(".filter-option")?.querySelector(".filter-label")?.textContent ?? document.activeElement?.textContent;
