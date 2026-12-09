@@ -218,6 +218,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
   };
 
   let afterwards: (() => Promise<void>) | undefined;
+  let opened: WakeResult["wake"];
   const result = await withConversation(threadDataDir(config.dirs.data, character, thread), "turn", async (signal): Promise<WakeResult> => {
     const index = await readThreadsIndex(config.dirs.data, character);
     const home = homeThread(index);
@@ -343,6 +344,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       await engine.appendMessage(opener(later));
       await keepWorking(log, { ...opener([texts.always("wake_opener_kept", { thread }), ...setOff].join("\n\n")), msg_id: newId() }, read);
     }
+    opened = wakeOf;
     const working: Message[] = [];
     const conversation = { thread };
     const pictures: PictureSender = { workspace, dir: sentPicturesDir(config.dirs.data, character) };
@@ -475,5 +477,5 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     return { events };
   });
   await afterwards?.();
-  return result;
+  return { ...result, wake: opened };
 }

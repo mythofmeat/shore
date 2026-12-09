@@ -1,3 +1,4 @@
+import { forgetWakeEvents } from "../autonomy/wake_log.ts";
 import { forgetWake } from "../autonomy/wake_record.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import { withConversation } from "../engine/lifecycle.ts";
@@ -101,6 +102,8 @@ export async function deleteWake(ctx: WakeDeleteContext, args: OperationInput<"d
   const here = ctx.engine.thread === ctx.wakes;
   const ran = here ? await ranIn(ctx, opener) : ctx.engine;
   const kept = here ? ctx.engine : await keptIn(ctx, opener);
+  const ranThread = opener.wake?.thread ?? (typeof ran === "string" ? ran : ran?.thread);
+  if (ranThread !== undefined && (here || ranThread === ctx.engine.thread)) forgetWakeEvents(ctx.characterDir, { thread: ranThread, at: opener.timestamp });
   const threads: WakeThreadDeleted[] = [];
   if (ran !== undefined && typeof ran !== "string") threads.push(await removeWake(ctx, ran, opener.timestamp));
   if (kept !== undefined) threads.push(await removeWake(ctx, kept, opener.timestamp));

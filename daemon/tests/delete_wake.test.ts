@@ -1,14 +1,18 @@
-import { expect, spyOn, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
+import { decodeEvent } from "../src/autonomy/wake_log.ts";
 import { keepWakeRecord, wakeRecord } from "../src/autonomy/wake_record.ts";
 import { deleteWake, type WakeDeleteContext } from "../src/commands/delete_wake.ts";
 import type { ConversationEngine } from "../src/engine/conversation.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import { shoreLog } from "../src/log.ts";
+import { closeStorageConnections, insertEvent, unpack, withStorage } from "../src/storage/store.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { testTmp } from "./support/tmp.ts";
+
+afterEach(closeStorageConnections);
 
 const minute = (n: number): string => new Date(Date.UTC(2026, 9, 30, 12, n)).toISOString();
 
@@ -247,4 +251,95 @@ test("a wake already gone from a thread by the time it is deleted there is left 
 
   const failing = thread("main", MAIN(), { fails: "the disk is full" });
   expect(await deleteWake(context(failing, [failing], undefined, dir), { ref: "w1" }).catch((error: unknown) => (error as Error).message)).toBe("the disk is full");
+});
+
+const stamp = (n: number, seconds = 0): string => new Date(Date.UTC(2026, 9, 30, 12, n, seconds)).toISOString().replace(/\.\d{3}Z$/, "+00:00");
+
+function logged(dir: string, events: readonly [string, string, string, string?][]): void {
+  withStorage(dirname(dir), (db) => {
+    for (const [timestamp, kind, detail, key] of events) insertEvent(db, { character: "ada", kind: "wake", key, timestamp, content: JSON.stringify({ timestamp, kind, detail }) });
+  });
+}
+
+function logLeft(dir: string): string[] {
+  return withStorage(dirname(dir), (db) => (db.query("SELECT content FROM events ORDER BY id").all() as { content: Uint8Array }[])
+    .map((row) => decodeEvent(unpack(row.content))?.detail ?? ""));
+}
+
+const KEYED = (ranIn = "main"): [string, string, string, string?][] => [
+  [stamp(5), "tick_fired", `Woken in "${ranIn}" by trigger "dawn"`, `${ranIn} ${minute(5)}`],
+  [stamp(6), "message_sent", "Autonomous message sent: Morning.", `${ranIn} ${minute(5)}`],
+  [stamp(10), "tick_fired", `Woken in "${ranIn}" by trigger "noon"`, `${ranIn} ${minute(10)}`],
+  [stamp(11), "wake", "User returned — idle counter reset"],
+  [stamp(12), "tool_use", "Tool: read → the keeper's log", `${ranIn} ${minute(10)}`],
+  [stamp(12), "message_sent", "Autonomous message sent: I found the keeper's log.", `${ranIn} ${minute(10)}`],
+];
+
+test("a deleted wake's lines go from the wake log, from the thread it ran in or from the wakes thread, even when the thread it ran in can't be opened or is archived, and the other wakes' lines stay", async () => {
+  const left = ["Woken in \"main\" by trigger \"dawn\"", "Autonomous message sent: Morning.", "User returned — idle counter reset"];
+  const ranIn = await character();
+  logged(ranIn, KEYED());
+  const main = thread("main", TAGGED_MAIN());
+  await deleteWake(context(main, [main, thread("wakes", TAGGED_WAKES())], "wakes", ranIn), { ref: "s1" });
+  expect(logLeft(ranIn)).toEqual(left);
+
+  const fromWakes = await character();
+  logged(fromWakes, KEYED());
+  const wakes = thread("wakes", TAGGED_WAKES());
+  await deleteWake(context(wakes, [thread("main", TAGGED_MAIN()), wakes], "wakes", fromWakes), { ref: "f1" });
+  expect(logLeft(fromWakes)).toEqual(left);
+
+  const unopened = await character();
+  logged(unopened, KEYED("gone"));
+  const alone = thread("wakes", TAGGED_WAKES().map((message) => ({ ...message, wake: { at: message.wake?.at ?? "", thread: "gone" } })));
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    await deleteWake(context(alone, [alone], "wakes", unopened, ["wakes", "main"]), { ref: "c1" });
+  } finally {
+    warned.mockRestore();
+  }
+  expect(logLeft(unopened)).toEqual(left.map((line) => line.replace('"main"', '"gone"')));
+
+  const archived = await character();
+  logged(archived, KEYED());
+  const kept = thread("wakes", TAGGED_WAKES());
+  await deleteWake(context(kept, [kept], "wakes", archived, ["wakes"], [], ["main"]), { ref: "k1" });
+  expect(logLeft(archived)).toEqual(left);
+});
+
+test("a copy of a wake deleted from a thread forked from the one it ran in leaves the wake's lines in the wake log, since the wake itself is still there", async () => {
+  const dir = await character();
+  logged(dir, KEYED());
+  const fork = thread("side", TAGGED_MAIN());
+  await deleteWake(context(fork, [fork, thread("wakes", TAGGED_WAKES())], "wakes", dir, ["main", "side", "wakes"]), { ref: "w1" });
+  expect(logLeft(dir)).toEqual(KEYED().map(([, , detail]) => detail));
+});
+
+test("a wake from before its lines were kept with it loses the firing that started it and what it wrote after, found in the thread it ran in, or the archived one its opening names", async () => {
+  const unkeyed = (): [string, string, string][] => [
+    [stamp(5), "tick_fired", 'Woken in "main" by trigger "dawn"'],
+    [stamp(6), "message_sent", "Autonomous message sent: Morning."],
+    [stamp(10), "tick_fired", 'Woken in "main" by trigger "noon"'],
+    [stamp(10, 30), "wake", "User returned — idle counter reset"],
+    [stamp(12), "message_sent", "Autonomous message sent: I found the keeper's log."],
+  ];
+  const left = ['Woken in "main" by trigger "dawn"', "Autonomous message sent: Morning.", "User returned — idle counter reset"];
+  const own = await character();
+  logged(own, unkeyed());
+  const main = thread("main", MAIN());
+  await deleteWake(context(main, [main], undefined, own), { ref: "s1" });
+  expect(logLeft(own)).toEqual(left);
+
+  const named = await character();
+  logged(named, unkeyed());
+  const wakes = thread("wakes", WAKES());
+  await deleteWake(context(wakes, [wakes], "wakes", named, ["wakes"], [], ["main"]), { ref: "f1" });
+  expect(logLeft(named)).toEqual(left);
+
+  const nowhere = await character();
+  const elsewhere = unkeyed().map(([at, kind, detail]): [string, string, string] => [at, kind, detail.replace('"main"', '"undefined"')]);
+  logged(nowhere, elsewhere);
+  const lost = thread("wakes", WAKES().map((message) => message.msg_id === "k1" ? { ...message, content: "[woken for main]", content_blocks: words("[woken for main]") } : message));
+  await deleteWake(context(lost, [lost], "wakes", nowhere, ["wakes"]), { ref: "f1" });
+  expect(logLeft(nowhere), "the thread it ran in can't be told, so a thread that happens to be called undefined keeps its lines").toEqual(elsewhere.map(([, , detail]) => detail));
 });
