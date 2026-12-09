@@ -223,6 +223,7 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/tools/read_folder.ts:walk: …t((a, b) => a.name < b.name ? -「1 → 2」 : 1);",
   "src/tools/read_folder.ts:walk: …, b) => a.name < b.name ? -1 : 「1 → 2」);",
   "src/tools/video.ts:<module>: const FRAME_TIMEOUT_MS = 「30_000 → 30001」;",
+  "src/tools/sound.ts:<module>: const CONVERT_TIMEOUT_MS = 「120_000 → 120001」;",
   "src/web/push.ts:<module>: const SEND_TIMEOUT_MS = 「10_000 → 10001」;",
   "src/web/push.ts:encryptPush: …\"ECDH\", namedCurve: \"P-256\" }, 「false → true」, [\"deriveBits\"]);",
   "src/web/push.ts:encryptPush: …\"ECDH\", namedCurve: \"P-256\" }, 「false → true」, []);",

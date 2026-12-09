@@ -3,6 +3,7 @@ import { MODEL_FIELDS } from "./surface.ts";
 
 import { settingApplicability, validateSetting } from "../llm/settings.ts";
 import type { DiscoveredModelSupport } from "../llm/discovery.ts";
+import { mediaSupportFor, type MediaInputs } from "../llm/media_support.ts";
 import { isGeminiThinkingMode, SDK_VARIANTS, sdkFromWire, type GeminiThinkingMode, type Sdk } from "../llm/types.ts";
 import type { ParseResult } from "./duration.ts";
 import { placed, within } from "./failure.ts";
@@ -126,6 +127,7 @@ export interface ResolvedModel {
   maxToolRounds?: number;
   support?: DiscoveredModelSupport;
   discoveredSupportsImages?: boolean;
+  discoveredMedia?: MediaInputs;
   supportsImages?: boolean;
 }
 
@@ -160,6 +162,7 @@ export function toRequestModel(model: ResolvedModel): RequestResolvedModel {
     ...opt("zai_clear_reasoning", model.zaiClearReasoning),
     ...opt("max_tool_rounds", model.maxToolRounds),
     ...opt("supports_images", effectiveSupportsImages(model)),
+    media: mediaSupportFor(model.sdk, model.modelId, model.discoveredMedia),
   };
 }
 
@@ -186,6 +189,7 @@ export function resolvedModelFromParts(
   fields: ModelConfigFields,
   support?: DiscoveredModelSupport,
   discoveredSupportsImages?: boolean,
+  discoveredMedia?: MediaInputs,
 ): ResolvedModel {
   const merged: ModelConfigFields = { ...fields };
 
@@ -224,6 +228,7 @@ export function resolvedModelFromParts(
   assignIfPresent(resolved, "cacheTtl", merged.cacheTtl);
   assignIfPresent(resolved, "support", support);
   assignIfPresent(resolved, "discoveredSupportsImages", discoveredSupportsImages);
+  assignIfPresent(resolved, "discoveredMedia", discoveredMedia);
   assignIfPresent(resolved, "openrouterRouting", merged.openrouterRouting);
   assignIfPresent(resolved, "geminiThinkingMode", merged.geminiThinkingMode);
   assignIfPresent(resolved, "zaiClearReasoning", merged.zaiClearReasoning);

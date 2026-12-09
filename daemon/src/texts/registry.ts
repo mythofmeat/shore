@@ -85,6 +85,15 @@ import read__image from "../../prompts/tools/workspace/read/answers/image.md" wi
 import read__video_frame from "../../prompts/tools/workspace/read/answers/video_frame.md" with { type: "text" };
 import read__no_frame from "../../prompts/tools/workspace/read/answers/no_frame.md" with { type: "text" };
 import read__sound_off from "../../prompts/tools/workspace/read/answers/sound_off.md" with { type: "text" };
+import read__sound from "../../prompts/tools/workspace/read/answers/sound.md" with { type: "text" };
+import read__sound_too_big from "../../prompts/tools/workspace/read/answers/sound_too_big.md" with { type: "text" };
+import read__sound_unconverted from "../../prompts/tools/workspace/read/answers/sound_unconverted.md" with { type: "text" };
+import read__video from "../../prompts/tools/workspace/read/answers/video.md" with { type: "text" };
+import media__omitted from "../../prompts/media/omitted.md" with { type: "text" };
+import media__not_taken from "../../prompts/media/not_taken.md" with { type: "text" };
+import media__request_cap from "../../prompts/media/request_cap.md" with { type: "text" };
+import media__from_tool from "../../prompts/media/from_tool.md" with { type: "text" };
+import media__gone from "../../prompts/media/gone.md" with { type: "text" };
 import read__not_reduced from "../../prompts/tools/workspace/read/answers/not_reduced.md" with { type: "text" };
 import read__not_decoded from "../../prompts/tools/workspace/read/answers/not_decoded.md" with { type: "text" };
 import read__md_images_off from "../../prompts/tools/workspace/read/answers/md_images_off.md" with { type: "text" };
@@ -567,6 +576,14 @@ export const IMAGE_TEXTS: readonly TextSpec[] = [
   text("image_from_tool_one", images__from_tool_one, "Before each picture of a tool's result on Gemini models before Gemini 3.", { tool: "the tool's name, or the call's id when Shore doesn't know it", id: "the tool call's id" }),
 ];
 
+export const MEDIA_TEXTS: readonly TextSpec[] = [
+  text("media_omitted", media__omitted, "In place of a sound or video that can't be sent to the model.", { type: "its type, like audio/mpeg", video: "set when it is a video", reason: "why, as media_not_taken or media_request_cap has it" }),
+  text("media_not_taken", media__not_taken, "media_omitted's reason when the model doesn't take sound or video of its type.", { model: "the provider and model, like openrouter/some-model" }),
+  text("media_request_cap", media__request_cap, "media_omitted's reason for an older sound or video left out so that those sent stay within what a request can carry.", { chars: "how many base64 characters they can be together" }),
+  text("media_from_tool", media__from_tool, "Before each sound or video of a tool's result, on providers that take it in a part or message of its own: Gemini's, OpenAI's and the AI SDK's.", { video: "set when it is a video", tool: "the tool's name, or the call's id when Shore doesn't know it", id: "the tool call's id" }),
+  must("media_gone", media__gone, "In place of a sound or video a tool returned that Shore no longer keeps.", { video: "set when it is a video", name: "its file name in Shore's cache" }),
+];
+
 const READ_PATH = "the file's path";
 const READ_LIST = "the images' names, with \", \" between them and how many more after the first few";
 
@@ -592,9 +609,13 @@ export const READ_TEXTS: readonly TextSpec[] = [
   text("read_folder_cut", read__folder_cut, "The last line of a folder's listing that is too long to show whole.", { entries: "how many entries are shown", one: "set when there is one" }),
   text("read_folder_counts", read__folder_counts, "The last line of a folder's listing.", { folders: "how many folders, like 1 folder or 3 folders", files: "how many files, like 1 file or 3 files", hidden: "how many hidden files and folders are left out, when any are" }),
   text("read_image", read__image, "What read answers for a picture, before the picture.", { path: READ_PATH, type: "its type, like image/png", width: "its width in pixels", height: "its height in pixels", bytes: "how many bytes it is" }),
-  text("read_video_frame", read__video_frame, "What read answers for a video, before its first frame.", { path: READ_PATH, type: "its type, like video/mp4", bytes: "how many bytes it is" }),
+  text("read_video", read__video, "What read answers for a video it sends whole, to a model that takes video, before the video.", { path: READ_PATH, type: "its type, like video/mp4", bytes: "how many bytes it is" }),
+  text("read_video_frame", read__video_frame, "What read answers for a video, before its first frame: to a model that doesn't take video, or for a video too big to send whole.", { path: READ_PATH, type: "its type, like video/mp4", bytes: "how many bytes it is", limit: "how many bytes a video sent whole can be, when the model takes video but this one is too big" }),
   must("read_no_frame", read__no_frame, "read's error for a video whose first frame can't be read.", { path: READ_PATH, type: "its type, like video/mp4", bytes: "how many bytes it is" }),
-  must("read_sound_off", read__sound_off, "read's error for a sound file, which the model can't hear through Shore.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is" }),
+  must("read_sound_off", read__sound_off, "read's error for a sound file, when the model doesn't take sound.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is" }),
+  text("read_sound", read__sound, "What read answers for a sound file, to a model that takes sound, before the sound.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is", converted: "set when it was made into an MP3, because the model doesn't take its type or it was too big" }),
+  must("read_sound_too_big", read__sound_too_big, "read's error for a sound file too big to send, even made into an MP3.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is", limit: "how many bytes a sound can be" }),
+  must("read_sound_unconverted", read__sound_unconverted, "read's error for a sound file of a type the model doesn't take, or too big, that ffmpeg couldn't make into an MP3.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is" }),
   must("read_not_reduced", read__not_reduced, "read's error for a picture that can't be made small enough to send.", { path: READ_PATH, error: "why" }),
   must("read_not_decoded", read__not_decoded, "read's error for a picture that can't be decoded.", { path: READ_PATH }),
   text("read_md_images_off", read__md_images_off, "After what read answers for a Markdown file whose pictures aren't sent because pictures are off for read.", { images: READ_LIST }),
@@ -922,7 +943,7 @@ export const TOOL_TEXTS: readonly TextSpec[] = Object.entries(TOOL_TEXTS_SHIPPED
   ...Object.entries(parameters).map(([parameter, shipped]) => text(parameterText(tool, parameter), shipped, `The description of the ${parameter} parameter of ${tool}.`, TOOL_VALUES)),
 ]);
 
-export const TEXTS: readonly TextSpec[] = [...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...WAKE_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...SEND_TEXTS, ...ARG_TEXTS, ...WAKE_TOOL_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...THREADS_TOOL_TEXTS, ...TRIGGERS_TOOL_TEXTS, ...FILE_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...SEAL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS, ...TRIGGER_FILE_TEXTS, ...THREAD_FOLDER_TEXTS, ...GUIDE_TEXTS];
+export const TEXTS: readonly TextSpec[] = [...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...WAKE_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...MEDIA_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...SEND_TEXTS, ...ARG_TEXTS, ...WAKE_TOOL_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...THREADS_TOOL_TEXTS, ...TRIGGERS_TOOL_TEXTS, ...FILE_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...SEAL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS, ...TRIGGER_FILE_TEXTS, ...THREAD_FOLDER_TEXTS, ...GUIDE_TEXTS];
 
 export const TEXT_SPECS: ReadonlyMap<string, TextSpec> = new Map(TEXTS.map((spec) => [spec.name, spec]));
 

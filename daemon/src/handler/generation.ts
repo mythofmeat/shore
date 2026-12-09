@@ -630,6 +630,7 @@ async function streamTurn(
         ctx: toolCtx,
         limits: toolLimits(config),
         imageLimits: imageLimitsFor(call.sdk, call.model),
+        media: call.media,
         ...(params.rid === undefined ? {} : { rid: params.rid }),
         now: params.now,
         newMessageId: params.newMessageId,

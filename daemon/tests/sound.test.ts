@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
-import { soundMime } from "../src/tools/sound.ts";
+import { soundAsMp3, soundMime } from "../src/tools/sound.ts";
+import { rejectionOf } from "./support/outcome.ts";
 
 const header = (...parts: (string | number[])[]): Buffer => Buffer.concat(parts.map((part) => typeof part === "string" ? Buffer.from(part, "latin1") : Buffer.from(part)));
 
@@ -55,4 +56,39 @@ test("other files, and files that only look partly like sound, are not taken for
     header("hello there"),
     Buffer.alloc(0),
   ].map(soundMime)).toEqual(Array.from({ length: 19 }, () => undefined));
+});
+
+describe("a sound made into an MP3", () => {
+  const ffmpeg = (run: () => { exit: number; sound: string }) => spyOn(Bun, "spawn").mockImplementation((() => {
+    const { exit, sound } = run();
+    return { stdout: new Response(sound).body, exited: Promise.resolve(exit) };
+  }) as never);
+
+  test("is what ffmpeg writes from the file's first sound when it ends well, even a single byte, and nothing when it writes nothing or fails", async () => {
+    const outcomes = [{ exit: 0, sound: "mp3!" }, { exit: 0, sound: "m" }, { exit: 0, sound: "" }, { exit: 1, sound: "mp3!" }];
+    let next = 0;
+    const spawn = ffmpeg(() => outcomes[next++] ?? { exit: 1, sound: "" });
+    try {
+      const sounds = [];
+      for (let n = 0; n < outcomes.length; n += 1) sounds.push((await soundAsMp3("voice.ogg"))?.toString());
+      expect(sounds).toStrictEqual(["mp3!", "m", undefined, undefined]);
+      expect(spawn.mock.calls[0]?.[0]).toEqual(["ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file", "-i", "voice.ogg", "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", "-"]);
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
+  test("is nothing when ffmpeg can't be started, and a stop is passed on instead", async () => {
+    const spawn = ffmpeg(() => {
+      throw new Error("ffmpeg: not found");
+    });
+    try {
+      expect(await soundAsMp3("voice.ogg")).toBeUndefined();
+      const stop = new AbortController();
+      stop.abort(new Error("the reply was stopped"));
+      expect(await rejectionOf(soundAsMp3("voice.ogg", stop.signal))).toBe(stop.signal.reason);
+    } finally {
+      spawn.mockRestore();
+    }
+  });
 });

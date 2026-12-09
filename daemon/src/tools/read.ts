@@ -5,7 +5,7 @@ import { InvalidArgs, ToolIoError } from "./errors.ts";
 import { filePath, openFileToRead } from "./file_access.ts";
 import { IMAGE_EXTENSIONS, imageMime, readImage, readVideoFrame } from "./read_image.ts";
 import { MEDIA_HEADER_BYTES, videoMime } from "./video.ts";
-import { soundMime } from "./sound.ts";
+import { readSound, soundMime } from "./sound.ts";
 import { expandMarkdownImages, type TextPage } from "./markdown_images.ts";
 import { readFolder } from "./read_folder.ts";
 import { measuredSize, type ResultMeasure } from "./result_measure.ts";
@@ -13,6 +13,7 @@ import { byteSize, MAX_THREAD_PIN_BYTES, MAX_THREAD_PINS_BYTES, threadFileText }
 import { linkedFile, namedFile, workspaceNames, type WorkspaceNames } from "./workspace_names.ts";
 import { WORKSPACE_LINK } from "./workspace_path.ts";
 import { defaultImagesConfig, imageSettingsFor, type ImagesConfig } from "../config/app.ts";
+import { MAX_MEDIA_BYTES, NO_MEDIA, takesMedia, type MediaSupport } from "../llm/media_support.ts";
 import type { Texts } from "../texts/texts.ts";
 
 const MAX_READ_LINES = 2000;
@@ -140,7 +141,7 @@ async function withListing(texts: Texts, page: TextPage, folder: string, workspa
 
 export async function handleRead(
   input: Record<string, unknown>, workspaceDir: string, texts: Texts, signal?: AbortSignal, maxChars = 50_000,
-  maxImageBytes = DEFAULT_MAX_INLINE_IMAGE_BYTES, images: ImagesConfig = defaultImagesConfig(), measure: ResultMeasure = "chars",
+  maxImageBytes = DEFAULT_MAX_INLINE_IMAGE_BYTES, images: ImagesConfig = defaultImagesConfig(), measure: ResultMeasure = "chars", media: MediaSupport = NO_MEDIA,
 ): Promise<unknown> {
   signal?.throwIfAborted();
   const requested = filePath(texts, input, workspaceDir);
@@ -163,13 +164,19 @@ export async function handleRead(
       if (mime === undefined) throw new ToolIoError(texts.always("read_image_data", { path }));
       if (input.offset !== undefined || input.limit !== undefined) throw new InvalidArgs(texts.always("read_text_options"));
       if (original && !images.read.allow_original) throw new InvalidArgs(texts.always("read_original_off"));
-      const { description, image } = await (video === undefined ? readImage : readVideoFrame)(texts, file, path, mime, signal);
+      const watched = video !== undefined && !original && takesMedia(media, video);
+      const bytes = (await file.stat()).size;
+      if (watched && bytes <= MAX_MEDIA_BYTES) {
+        const value = texts.render("read_video", { path, type: video, bytes: String(bytes) }) ?? "";
+        return withNote(carryToolMedia({ value, media: [{ mime_type: video, data: (await file.readFile()).toString("base64"), label: path, path }], extra: [] }), note);
+      }
+      const { description, image } = video === undefined ? await readImage(texts, file, path, mime, signal) : await readVideoFrame(texts, file, path, mime, signal, watched ? MAX_MEDIA_BYTES : undefined);
       return withNote(carryToolMedia({ value: description, media: [original ? { ...image, original } : image], extra: [] }), note);
     }
     const sound = soundMime(sniffed);
     if (sound !== undefined && (input.offset !== undefined || input.limit !== undefined)) throw new InvalidArgs(texts.always("read_text_options"));
     if (original) throw new InvalidArgs(texts.always("read_original_image"));
-    if (sound !== undefined) throw new ToolIoError(texts.always("read_sound_off", { path, type: sound, bytes: String((await file.stat()).size) }));
+    if (sound !== undefined) return withNote(await readSound(texts, file, path, sound, media.sound, signal), note);
     const text = await readText(texts, file, path, offset, limit, maxChars, measure, signal);
     const page = folder === undefined ? text : await withListing(texts, text, folder, workspaceDir, maxChars, signal);
     return withNote(MARKDOWN_EXTENSIONS.has(extname(path).toLowerCase())

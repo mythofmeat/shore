@@ -2,6 +2,7 @@ import type { ContentBlock } from "../engine/types.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent, WireMessage } from "./types.ts";
 import { capRequestImages, countImageBlocks, isImageRejection, stripImageBlocks, textOnlyReason } from "./image_support.ts";
 import { requestTexts } from "./images.ts";
+import { limitRequestMedia } from "./media_support.ts";
 
 export interface ImagePolicy {
   support: (request: SidecarRequest) => boolean | undefined;
@@ -12,8 +13,9 @@ export interface ImagePolicy {
 export function withToolImages(provider: SidecarProvider, policy: ImagePolicy): SidecarProvider {
   let refused = false;
   let capWarned = false;
-  const project = (req: SidecarRequest): SidecarRequest => {
-    const texts = requestTexts(req);
+  const project = (call: SidecarRequest): SidecarRequest => {
+    const texts = requestTexts(call);
+    const req = limitRequestMedia(call);
     if (!refused && policy.support(req) !== false) {
       const capped = capRequestImages(texts, req.messages);
       if (capped.stripped === 0) return req;

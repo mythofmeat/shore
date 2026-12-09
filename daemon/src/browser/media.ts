@@ -29,7 +29,7 @@ function blockImages(blocks: readonly ContentBlock[], prefix: string): GalleryIm
     switch (block.type) {
       case "image": return [{ id, caption: "Inline image", data: block.source.data, mime: block.source.media_type }];
       case "tool_result": return typeof block.content === "string" ? [] : blockImages(block.content, id);
-      case "text": case "thinking": case "redacted_thinking": case "tool_use": return [];
+      case "text": case "thinking": case "redacted_thinking": case "tool_use": case "media": return [];
       default: { const unsupported: never = block; throw new Error(`Unsupported image block: ${JSON.stringify(unsupported)}`); }
     }
   });

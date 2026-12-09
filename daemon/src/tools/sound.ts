@@ -1,6 +1,15 @@
+import type { FileHandle } from "node:fs/promises";
+
+import { MAX_MEDIA_BYTES } from "../llm/media_support.ts";
+import type { Texts } from "../texts/texts.ts";
+import { ToolIoError } from "./errors.ts";
+import { carryToolMedia } from "./media.ts";
+
 const M4A_BRAND = /^M4[ABP] $/;
 const ADTS_SYNC = /^fff[0189]$/;
 const MPEG_SYNC = /^ff(?:e[2-7]|f[2-7a-f])$/;
+
+const CONVERT_TIMEOUT_MS = 120_000;
 
 export function soundMime(header: Buffer): string | undefined {
   const tag = (from: number, to: number): string => header.toString("latin1", from, to);
@@ -14,4 +23,32 @@ export function soundMime(header: Buffer): string | undefined {
   if (ADTS_SYNC.test(sync)) return "audio/aac";
   if (MPEG_SYNC.test(sync)) return "audio/mpeg";
   return undefined;
+}
+
+export async function soundAsMp3(path: string, signal?: AbortSignal): Promise<Buffer | undefined> {
+  const command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file", "-i", path, "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", "-"];
+  const stop = AbortSignal.any([AbortSignal.timeout(CONVERT_TIMEOUT_MS), ...(signal === undefined ? [] : [signal])]);
+  try {
+    const ffmpeg = Bun.spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "ignore", signal: stop });
+    const [sound, status] = await Promise.all([new Response(ffmpeg.stdout).arrayBuffer(), ffmpeg.exited]);
+    return status === 0 && sound.byteLength > 0 ? Buffer.from(sound) : undefined;
+  } catch {
+    signal?.throwIfAborted();
+    return undefined;
+  }
+}
+
+export async function readSound(texts: Texts, file: FileHandle, path: string, type: string, taken: readonly string[], signal?: AbortSignal): Promise<unknown> {
+  const values = { path, type, bytes: String((await file.stat()).size) };
+  if (taken.length === 0) throw new ToolIoError(texts.always("read_sound_off", values));
+  const sent = (mime: string, data: Buffer, converted: boolean): unknown => carryToolMedia({
+    value: texts.render("read_sound", { ...values, converted: converted ? "yes" : undefined }) ?? "",
+    media: [{ mime_type: mime, data: data.toString("base64"), label: path, path }],
+    extra: [],
+  });
+  if (taken.includes(type) && Number(values.bytes) <= MAX_MEDIA_BYTES) return sent(type, await file.readFile(), false);
+  const mp3 = await soundAsMp3(path, signal);
+  if (mp3 === undefined) throw new ToolIoError(texts.always("read_sound_unconverted", values));
+  if (mp3.length > MAX_MEDIA_BYTES) throw new ToolIoError(texts.always("read_sound_too_big", { ...values, limit: String(MAX_MEDIA_BYTES) }));
+  return sent("audio/mpeg", mp3, true);
 }

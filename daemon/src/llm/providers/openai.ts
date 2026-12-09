@@ -31,6 +31,7 @@ import type {
   } from "../types.ts";
 import { systemToText, toolResultImages, toolResultText, toTurn } from "../types.ts";
 import { replayableMessages } from "../replay.ts";
+import { mediaFromTool, toolResultMedia, type MediaBlock } from "../media_support.ts";
 import { foldInlineSystemMessagesWithTail, translatesToAnthropic } from "../inline_system.ts";
 import { parseToolArgs } from "../tool_args.ts";
 import { required } from "../../util/required.ts";
@@ -328,7 +329,7 @@ export function turnToOpenAI(turn: TurnMessage, toolNames: ReadonlyMap<string, s
   }
 
   const out: ChatCompletionMessageParam[] = [];
-  const parts: Array<OpenAITextPart | OpenAIImagePart> = [];
+  const parts: Array<OpenAITextPart | OpenAIImagePart | OpenAIAudioPart> = [];
   for (const b of turn.content) {
     if (b.type === "tool_result") {
       const toolMsg: ChatCompletionToolMessageParam = {
@@ -341,10 +342,16 @@ export function turnToOpenAI(turn: TurnMessage, toolNames: ReadonlyMap<string, s
       const label = images.length > 0 ? texts.render("image_from_tool", { tool: toolNames.get(b.tool_use_id), id: b.tool_use_id }) : undefined;
       if (label !== undefined) parts.push({ type: "text", text: label });
       for (const image of images) parts.push(...imagePart(texts, image.source, "image_in_tool_result"));
+      for (const media of toolResultMedia(b.content)) {
+        const mediaLabel = mediaFromTool(texts, media, toolNames.get(b.tool_use_id) ?? b.tool_use_id, b.tool_use_id);
+        parts.push(...(mediaLabel === undefined ? [] : [{ type: "text" as const, text: mediaLabel }]), audioPart(media));
+      }
     } else if (b.type === "text") {
       parts.push({ type: "text", text: b.text });
     } else if (b.type === "image") {
       parts.push(...imagePart(texts, b.source, "image_in_message"));
+    } else if (b.type === "media") {
+      parts.push(audioPart(b));
     }
   }
   if (parts.length > 0) {
@@ -355,6 +362,11 @@ export function turnToOpenAI(turn: TurnMessage, toolNames: ReadonlyMap<string, s
 
 type OpenAITextPart = { type: "text"; text: string };
 type OpenAIImagePart = { type: "image_url"; image_url: { url: string } };
+type OpenAIAudioPart = { type: "input_audio"; input_audio: { data: string; format: "wav" | "mp3" } };
+
+function audioPart(block: MediaBlock): OpenAIAudioPart {
+  return { type: "input_audio", input_audio: { data: block.source.data, format: block.source.media_type === "audio/wav" ? "wav" : "mp3" } };
+}
 
 function imagePart(texts: Texts, source: Parameters<typeof resolveImageBlock>[0], place: ImagePlace): Array<OpenAITextPart | OpenAIImagePart> {
   const resolution = resolveImageBlock(source);

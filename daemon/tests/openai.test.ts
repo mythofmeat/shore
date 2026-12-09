@@ -1,5 +1,6 @@
 import { afterEach, expect, test, describe } from "bun:test";
 import { type ChatCompletionChunk, type ChatCompletionCreateParams } from "openai/resources/chat/completions";
+import { Texts } from "../src/texts/texts.ts";
 import { openAIStreamEvents, applyPromptCaching, buildOpenAIMessages, buildOpenAIMessagesWithTail, OpenAIProvider, turnToOpenAI } from "../src/llm/providers/openai.ts";
 import { base64ImageDimensions } from "../src/llm/image_dimensions.ts";
 import { collect, tickingClock, timedChunks } from "./support/stream.ts";
@@ -422,6 +423,26 @@ describe("how conversation turns are written for OpenAI", () => {
       ] },
     ] as never);
     expect(turnToOpenAI({ role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "only" }] })).toEqual([{ role: "tool", tool_call_id: "t1", content: "only" }]);
+    const sound = (media_type: string) => ({ type: "media" as const, source: { type: "base64" as const, media_type, data: "UklG" } });
+    expect(turnToOpenAI({ role: "user", content: [
+      { type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: "heard" }, sound("audio/wav")] },
+      { type: "tool_result", tool_use_id: "t2", content: [sound("audio/mpeg")] },
+      sound("audio/mpeg"),
+    ] }, toolNames)).toEqual([
+      { role: "tool", tool_call_id: "t1", content: "heard" },
+      { role: "tool", tool_call_id: "t2", content: "" },
+      { role: "user", content: [
+        { type: "text", text: "Sound from tool screenshot (tool_call_id: t1):" },
+        { type: "input_audio", input_audio: { data: "UklG", format: "wav" } },
+        { type: "text", text: "Sound from tool t2 (tool_call_id: t2):" },
+        { type: "input_audio", input_audio: { data: "UklG", format: "mp3" } },
+        { type: "input_audio", input_audio: { data: "UklG", format: "mp3" } },
+      ] },
+    ] as never);
+    expect(turnToOpenAI({ role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [sound("audio/wav")] }] }, toolNames, Texts.from({ media_from_tool: "" }))).toEqual([
+      { role: "tool", tool_call_id: "t1", content: "" },
+      { role: "user", content: [{ type: "input_audio", input_audio: { data: "UklG", format: "wav" } }] },
+    ] as never);
     expect(turnToOpenAI({ role: "user", content: [] })).toEqual([]);
   });
 

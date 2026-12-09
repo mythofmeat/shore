@@ -7,6 +7,8 @@ import type { Sent } from "./embeds.ts";
 import { base64ImageDimensions, fileImageDimensions } from "../llm/image_dimensions.ts";
 import { HIGH_RESOLUTION_IMAGE_TIER, imageTokens, sentImageTokens, type ImageTier } from "../llm/image_tokens.ts";
 import { findModelCopy } from "../llm/images.ts";
+import { MEDIA_BYTES_PER_TOKEN } from "../llm/media_support.ts";
+import { base64Bytes } from "../util/base64.ts";
 import { isToolResultOnly } from "./message_store.ts";
 import { pinnedCommand } from "./threads.ts";
 import { DEFAULT_MAX_CONTEXT_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS } from "../config/model_defaults.ts";
@@ -191,6 +193,8 @@ function estimateBlockTokens(block: ContentBlock, tier: ImageTier): number {
         : block.content.reduce((total, inner) => total + estimateBlockTokens(inner, tier), 0);
     case "image":
       return sentImageTokens(base64ImageDimensions(block.source.data), tier);
+    case "media":
+      return Math.ceil(base64Bytes(block.source.data) / MEDIA_BYTES_PER_TOKEN);
   }
 }
 

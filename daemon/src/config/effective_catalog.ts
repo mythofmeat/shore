@@ -16,6 +16,7 @@ import { isVisible, type ProviderEntry } from "./providers.ts";
 import type { LoadedConfigView } from "./preferences.ts";
 import { readLearnedContextSizes } from "../llm/context_sizes.ts";
 import { cachePath, readCacheSync, type DiscoveredModel } from "../llm/discovery.ts";
+import { discoveredMediaInputs } from "../llm/media_support.ts";
 import { withoutRefusedEfforts } from "../llm/settings.ts";
 import { readRefusedThinkingLevels } from "../llm/thinking_levels.ts";
 
@@ -288,6 +289,7 @@ function buildResolvedFromProvider(
     fields,
     withoutRefusedEfforts(sdkFallback, disc?.support, refused),
     disc?.supports_images,
+    discoveredMediaInputs(disc?.raw_provider_metadata),
   );
 }
 

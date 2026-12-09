@@ -578,6 +578,8 @@ function toContentBlockParam(b: ContentBlock): ContentBlockParam {
           data: b.source.data,
         },
       };
+    case "media":
+      return { type: "text", text: `[${b.source.media_type}]` };
   }
 }
 

@@ -30,6 +30,7 @@ import type {
 } from "../types.ts";
 import { toolResultImages, toolResultText } from "../types.ts";
 import { replayableMessages } from "../replay.ts";
+import { mediaFromTool, toolResultMedia, type MediaBlock } from "../media_support.ts";
 
 type GeminiSchema = NonNullable<FunctionDeclaration["parameters"]>;
 
@@ -254,6 +255,11 @@ function geminiImage(texts: Texts, source: Parameters<typeof resolveImageBlock>[
   return { mimeType: resolution.image.mediaType, data: resolution.image.base64 };
 }
 
+function geminiMedia(block: MediaBlock): Part {
+  const type = block.source.media_type;
+  return { inlineData: { mimeType: type === "audio/mpeg" ? "audio/mp3" : type, data: block.source.data } };
+}
+
 function translateParts(content: WireMessage["content"], toolIdToName: Map<string, string>, thirdGeneration: boolean, texts: Texts): Part[] {
   const parts: Part[] = [];
   for (const block of content) {
@@ -283,8 +289,15 @@ function translateParts(content: WireMessage["content"], toolIdToName: Map<strin
             parts.push(...(label === undefined ? [] : [{ text: label }]), { inlineData });
           }
         }
+        for (const media of toolResultMedia(block.content)) {
+          const label = mediaFromTool(texts, media, name, block.tool_use_id);
+          parts.push(...(label === undefined ? [] : [{ text: label }]), geminiMedia(media));
+        }
         break;
       }
+      case "media":
+        parts.push(geminiMedia(block));
+        break;
       case "image": {
         const inlineData = geminiImage(texts, block.source, "image_in_message");
         parts.push(...(Array.isArray(inlineData) ? inlineData : [{ inlineData }]));

@@ -34,11 +34,11 @@ export async function readImage(texts: Texts, file: FileHandle, path: string, mi
   return { description, image: await withinImageLimit(texts, path, { mime_type: mime, data: data.toString("base64"), label: path, path }, data.length) };
 }
 
-export async function readVideoFrame(texts: Texts, file: FileHandle, path: string, mime: string, signal?: AbortSignal): Promise<{ description: string; image: ToolMediaItem }> {
+export async function readVideoFrame(texts: Texts, file: FileHandle, path: string, mime: string, signal?: AbortSignal, limit?: number): Promise<{ description: string; image: ToolMediaItem }> {
   const bytes = String((await file.stat()).size);
   const frame = await firstVideoFrame(path, signal);
   if (frame === undefined) throw new ToolIoError(texts.always("read_no_frame", { path, type: mime, bytes }));
-  const description = texts.render("read_video_frame", { path, type: mime, bytes }) ?? "";
+  const description = texts.render("read_video_frame", { path, type: mime, bytes, limit: limit === undefined ? undefined : String(limit) }) ?? "";
   return { description, image: await withinImageLimit(texts, path, { mime_type: "image/png", data: frame.toString("base64"), label: path }, frame.length) };
 }
 

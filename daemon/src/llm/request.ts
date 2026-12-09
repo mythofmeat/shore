@@ -22,6 +22,7 @@ import { NANOGPT_BASE_URL, NANOGPT_PROVIDER, nanogptTransportError } from "./pro
 import { DEFAULT_KEEPALIVE_PINGS } from "../config/keepalive.ts";
 import { DEFAULT_MAX_OUTPUT_TOKENS } from "../config/model_defaults.ts";
 import type { Texts } from "../texts/texts.ts";
+import type { MediaSupport } from "./media_support.ts";
 
 export interface ResolvedModel {
   name: string;
@@ -46,6 +47,7 @@ export interface ResolvedModel {
   zai_clear_reasoning?: boolean;
   max_tool_rounds?: number;
   supports_images?: boolean;
+  media?: MediaSupport;
 }
 
 export interface BuiltRequest {
@@ -146,6 +148,7 @@ export function buildRequestWithResolvedKey(
     sdk: model.sdk,
     model: model.model_id,
     ...(model.supports_images === undefined ? {} : { supports_images: model.supports_images }),
+    ...(model.media === undefined ? {} : { media: model.media }),
     api_key: apiKey,
     ...(model.base_url !== undefined ? { base_url: model.base_url } : {}),
     messages: inputs.messages,

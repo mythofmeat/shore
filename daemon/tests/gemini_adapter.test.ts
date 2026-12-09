@@ -1,5 +1,6 @@
 import { HarmBlockThreshold, HarmCategory, type GenerateContentResponse } from "@google/genai";
 import { describe, expect, test } from "bun:test";
+import { Texts } from "../src/texts/texts.ts";
 
 import { buildGeminiParams, detectGeminiGeneration, geminiGenerateResponse, geminiStreamEvents, mergeConsecutiveRoles, translateMessages } from "../src/llm/providers/gemini.ts";
 import { collect, tickingClock } from "./support/stream.ts";
@@ -200,6 +201,25 @@ describe("messages", () => {
     ]);
     expect(translateMessages([{ role: "user", content: [{ type: "image", source: tiff }] }])).toStrictEqual([
       { role: "user", parts: [{ text: "[image omitted: an attached image — image/tiff is not a supported format]" }] },
+    ]);
+  });
+
+  test("a tool's sound or video goes beside its response under a label, as does one in a message, with MP3 named as Gemini names it", () => {
+    const sound = { type: "media" as const, source: { type: "base64" as const, media_type: "audio/mpeg", data: "SUQz" } };
+    const clip = { type: "media" as const, source: { type: "base64" as const, media_type: "video/webm", data: "GkXf" } };
+    expect(translateMessages(looked([{ type: "text", text: "here" }, sound, clip]), true)[1]?.parts).toStrictEqual([
+      { functionResponse: { id: "call_1", name: "look", response: { result: "here" } } },
+      { text: "Sound from tool look (tool_call_id: call_1):" },
+      { inlineData: { mimeType: "audio/mp3", data: "SUQz" } },
+      { text: "Video from tool look (tool_call_id: call_1):" },
+      { inlineData: { mimeType: "video/webm", data: "GkXf" } },
+    ]);
+    expect(translateMessages(looked([clip]), false, Texts.from({ media_from_tool: "" }))[1]?.parts).toStrictEqual([
+      { functionResponse: { id: "call_1", name: "look", response: { result: "" } } },
+      { inlineData: { mimeType: "video/webm", data: "GkXf" } },
+    ]);
+    expect(translateMessages([{ role: "user", content: [{ type: "text", text: "listen" }, { ...sound, source: { ...sound.source, media_type: "audio/wav" } }] }])).toStrictEqual([
+      { role: "user", parts: [{ text: "listen" }, { inlineData: { mimeType: "audio/wav", data: "SUQz" } }] },
     ]);
   });
 

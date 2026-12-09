@@ -104,7 +104,8 @@ function blockFingerprint(block: ContentBlock): string {
     case "text":
       return `text:${block.text}`;
     case "image":
-      return `image:${block.source.media_type}:${digest(block.source.data)}`;
+    case "media":
+      return `${block.type}:${block.source.media_type}:${digest(block.source.data)}`;
     case "tool_use":
       return `tool_use:${block.id}:${block.name}:${canonicalJson(block.input)}`;
     case "tool_result": {

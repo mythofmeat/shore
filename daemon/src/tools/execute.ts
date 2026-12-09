@@ -13,6 +13,7 @@ import {
   type ReducedImage,
 } from "../llm/prepare_images.ts";
 import { resolveImageBlock } from "../llm/images.ts";
+import { isMediaType, type MediaSupport } from "../llm/media_support.ts";
 import { imageSettingsWithin, type ImageSettings } from "../llm/image_settings.ts";
 import { defaultImagesConfig, imageSettingsFor } from "../config/app.ts";
 import { keepCachedImage, noteCachedImages, toolImageCacheDir } from "../storage/image_cache.ts";
@@ -57,6 +58,7 @@ export interface ToolExecution {
   ctx: ToolContext;
   limits: ToolLimitsView;
   imageLimits?: ImageLimits | undefined;
+  media?: MediaSupport | undefined;
   rid?: string;
   now: () => string;
   newMessageId: () => string;
@@ -116,7 +118,7 @@ export async function runToolUse(
     const dispatch = async () => await dispatchWithinDeadline(
       toolUse.name,
       toolUse.input,
-      { ...exec.ctx, maxResultChars, resultMeasure: measure, maxInlineImageBytes: inlineImageBytesFor(exec.limits, toolUse.name) },
+      { ...exec.ctx, maxResultChars, resultMeasure: measure, maxInlineImageBytes: inlineImageBytesFor(exec.limits, toolUse.name), media: exec.media },
       timeoutFor(exec.limits, toolUse.name),
     );
     const record = exec.ctx.recordWorkspaceWrite;
@@ -226,6 +228,11 @@ async function attachToolMedia(
   const skipped: string[] = [];
 
   for (const [index, item] of payload.media.entries()) {
+    if (isMediaType(item.mime_type)) {
+      const note = exec.ctx.texts.render("tool_media_attached", { label: item.label });
+      attached.placed.push({ block: { type: "media", source: { type: "base64", media_type: item.mime_type, data: item.data } }, notes: note === undefined ? [] : [note] });
+      continue;
+    }
     const saved = await saveToolMedia(item, exec, toolUse);
     const unsaved = [saved === undefined ? exec.ctx.texts.render("tool_media_unsaved", { label: item.label }) : undefined].filter((note) => note !== undefined);
     if (saved !== undefined) {

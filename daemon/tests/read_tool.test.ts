@@ -19,6 +19,7 @@ import { required } from "../src/util/required.ts";
 import { sizedImage } from "./support/sized_image.ts";
 import { testTmp } from "./support/tmp.ts";
 import * as video from "../src/tools/video.ts";
+import { mediaSupportFor, NO_MEDIA, type MediaSupport } from "../src/llm/media_support.ts";
 
 async function workspace(files: Record<string, string | Buffer> = {}): Promise<string> {
   const dir = await mkdtemp(testTmp("read-tool-"));
@@ -686,5 +687,78 @@ describe("reading a sound file", () => {
     expect(await refused(dir, { file_path: "song.mp3", offset: 2 })).toBe("InvalidArgs: invalid args: offset and limit apply only to text files");
     expect(await refused(dir, { file_path: "song.mp3", limit: 2 })).toBe("InvalidArgs: invalid args: offset and limit apply only to text files");
     expect(await refused(dir, { file_path: "song.mp3", original: true })).toMatch(/^InvalidArgs: /);
+  });
+
+  const LIMIT = 20 * 1024 * 1024;
+  const hearing = mediaSupportFor("openai", "gpt-audio");
+  const heard = async (dir: string, file_path: string, media: MediaSupport = hearing) => toolMediaOf(await handleRead({ file_path }, dir, shipped, undefined, undefined, undefined, undefined, undefined, media));
+  const ffmpeg = (run: () => { exit: number; sound: string | Buffer }) => spyOn(Bun, "spawn").mockImplementation((() => {
+    const { exit, sound } = run();
+    return { stdout: new Response(sound).body, exited: Promise.resolve(exit) };
+  }) as never);
+
+  test("to a model that hears, a sound of a type it takes is sent as it is, up to 20 MiB, with what it is", async () => {
+    const big = Buffer.concat([song, Buffer.alloc(LIMIT - song.length)]);
+    const dir = await workspace({ "song.mp3": song, "long.mp3": big });
+    const path = join(dir, "song.mp3");
+    expect(await heard(dir, "song.mp3")).toEqual({ value: `${path}: audio/mpeg, 64 bytes`, media: [{ mime_type: "audio/mpeg", data: song.toString("base64"), label: path, path }], extra: [] });
+    const long = await heard(dir, "long.mp3");
+    expect([long?.value, long?.media[0]?.data.length]).toEqual([`${join(dir, "long.mp3")}: audio/mpeg, ${String(LIMIT)} bytes`, big.toString("base64").length]);
+    expect(await refused(dir, { file_path: "song.mp3" })).toMatch(/sound files are not supported/);
+    expect(String(await rejectionOf(handleRead({ file_path: "song.mp3" }, dir, shipped, undefined, undefined, undefined, undefined, undefined, NO_MEDIA)))).toMatch(/sound files are not supported/);
+  });
+
+  test("a sound of a type the model doesn't take, or bigger than 20 MiB, goes as an MP3 made of it, and is refused when ffmpeg can't make one or it is still too big", async () => {
+    const ogg = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(28, 2)]);
+    const dir = await workspace({ "voice.ogg": ogg, "huge.mp3": Buffer.concat([song, Buffer.alloc(LIMIT + 1 - song.length)]) });
+    const path = join(dir, "voice.ogg");
+    const outcomes = [{ exit: 0, sound: "mp3!" }, { exit: 0, sound: Buffer.alloc(LIMIT, 1) }, { exit: 1, sound: "" }, { exit: 0, sound: Buffer.alloc(LIMIT + 1) }];
+    let next = 0;
+    const spawn = ffmpeg(() => outcomes[next++] ?? { exit: 1, sound: "" });
+    try {
+      expect(await heard(dir, "voice.ogg")).toEqual({
+        value: `${path}: audio/ogg, 32 bytes; sent as MP3, which this model takes`,
+        media: [{ mime_type: "audio/mpeg", data: Buffer.from("mp3!").toString("base64"), label: path, path }],
+        extra: [],
+      });
+      const huge = await heard(dir, "huge.mp3");
+      expect([huge?.value, huge?.media[0]?.data]).toEqual([`${join(dir, "huge.mp3")}: audio/mpeg, ${String(LIMIT + 1)} bytes; sent as MP3, which this model takes`, Buffer.alloc(LIMIT, 1).toString("base64")]);
+      expect(String(await rejectionOf(heard(dir, "voice.ogg")))).toBe(`ToolIoError: io: ${path}: audio/ogg, 32 bytes; it could not be made into an MP3 this model takes, because ffmpeg is missing or could not decode it`);
+      expect(String(await rejectionOf(heard(dir, "voice.ogg")))).toBe(`ToolIoError: io: ${path}: audio/ogg, 32 bytes; too big to send, even as MP3 (the limit is 20971520 bytes)`);
+      expect(spawn.mock.calls.map((call) => call[0].at(7))).toEqual([path, join(dir, "huge.mp3"), path, path]);
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+});
+
+describe("reading a video for a model that watches video", () => {
+  const LIMIT = 20 * 1024 * 1024;
+  const clip = Buffer.from(SQUARE_WEBM_16X16_ONE_SECOND, "base64");
+  const watching = mediaSupportFor("gemini", "gemini-3-flash");
+  const watched = async (dir: string, input: Record<string, unknown>) => toolMediaOf(await handleRead(input, dir, shipped, undefined, undefined, undefined, { ...defaultImagesConfig(), read: { ...defaultImagesConfig().read, allow_original: true } }, undefined, watching));
+
+  test("a video up to 20 MiB is sent whole, with what it is", async () => {
+    const full = Buffer.concat([clip, Buffer.alloc(LIMIT - clip.length)]);
+    const dir = await workspace({ "clip.webm": clip, "full.webm": full });
+    const path = join(dir, "clip.webm");
+    expect(await watched(dir, { file_path: "clip.webm" })).toEqual({ value: `${path}: video/webm, ${String(clip.length)} bytes`, media: [{ mime_type: "video/webm", data: clip.toString("base64"), label: path, path }], extra: [] });
+    expect((await watched(dir, { file_path: "full.webm" }))?.media.map((item) => [item.mime_type, item.data.length])).toEqual([["video/webm", full.toString("base64").length]]);
+    expect(await rejectionOf(handleRead({ file_path: "clip.webm", offset: 2 }, dir, shipped, undefined, undefined, undefined, undefined, undefined, watching))).toBeInstanceOf(Error);
+  });
+
+  test("a bigger video, or one asked for at its original size, is sent as its first frame, and a picture stays a picture", async () => {
+    const dir = await workspace({ "long.webm": Buffer.concat([clip, Buffer.alloc(LIMIT + 1 - clip.length)]), "clip.webm": clip, "dot.png": Buffer.from(transparentPng(4, 4)) });
+    const frame = spyOn(video, "firstVideoFrame").mockResolvedValue(transparentPng(16, 16));
+    try {
+      const long = await watched(dir, { file_path: "long.webm" });
+      expect(long?.value).toBe(`${join(dir, "long.webm")}: video/webm, ${String(LIMIT + 1)} bytes; too big to send whole (the limit is 20971520 bytes), so this is its first frame`);
+      expect(long?.media.map((item) => item.mime_type)).toEqual(["image/png"]);
+      const original = await watched(dir, { file_path: "clip.webm", original: true });
+      expect([original?.value, original?.media[0]?.mime_type, original?.media[0]?.original]).toEqual([`${join(dir, "clip.webm")}: video/webm, ${String(clip.length)} bytes; this is its first frame`, "image/png", true]);
+      expect((await watched(dir, { file_path: "dot.png" }))?.media.map((item) => item.mime_type)).toEqual(["image/png"]);
+    } finally {
+      frame.mockRestore();
+    }
   });
 });

@@ -23,6 +23,11 @@ test("a message's size counts its words and each picture attached to it, a pictu
   expect(estimateMessageTokens(said({ images: [lamp, { path: "/nowhere/door.png" }] }))).toBe(4 + 2 * UNREADABLE_PICTURE);
 });
 
+test("a tool's sound or video counts a token for each 500 of its bytes, rounded up", () => {
+  const sound = (bytes: number): Message => said({ content: "", content_blocks: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "media", source: { type: "base64", media_type: "audio/mpeg", data: Buffer.alloc(bytes).toString("base64") } }] }] });
+  expect([estimateMessageTokens(sound(500)), estimateMessageTokens(sound(501)), estimateMessageTokens(sound(1500))]).toEqual([1, 2, 3]);
+});
+
 test("a file attached that isn't a picture costs nothing as a picture", () => {
   expect(estimateMessageTokens(said({ images: [{ path: "/nowhere/notes.png", file: true }] }))).toBe(4);
 });

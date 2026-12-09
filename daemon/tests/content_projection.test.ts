@@ -31,6 +31,22 @@ test("a client that takes structured tool results gets every message as it was s
   expect(contentForClient(message, [MULTIMODAL_TOOL_RESULTS])).toBe(message);
 });
 
+test("no client is sent a tool's sound or video, in a message, an alternative or a history, and messages without any pass as they are", () => {
+  const sound: ContentBlock = { type: "media", source: { type: "base64", media_type: "audio/mpeg", data: "SUQz" } };
+  const heard = newMessage([call, result([{ type: "text", text: "song.mp3" }, sound]), result("plain"), sound], [[result([sound])]]);
+  expect(contentForClient(heard, [MULTIMODAL_TOOL_RESULTS])).toEqual(newMessage([call, result([{ type: "text", text: "song.mp3" }]), result("plain")], [[result([])]]));
+  expect(blocksOf(contentForClient(newMessage([result([sound])]), []))).toEqual([result("")]);
+  const quiet = newMessage([call], [[result([picture])]]);
+  expect(contentForClient(quiet, [MULTIMODAL_TOOL_RESULTS])).toBe(quiet);
+  expect(contentForClient(newMessage([call], [[result([sound])]]), [MULTIMODAL_TOOL_RESULTS])).toMatchObject({ alternatives: [{ content_blocks: [result([])] }] });
+  const history = (blocks: ContentBlock[]) => ({ type: "history", messages: [{ ...newMessage([call]), type: undefined }, { ...newMessage(blocks), type: undefined }], config: {}, revision: 1 }) as unknown as ServerMessage;
+  const plain = history([result([picture])]);
+  expect(contentForClient(plain, [MULTIMODAL_TOOL_RESULTS])).toBe(plain);
+  expect(contentForClient(history([result([sound])]), [MULTIMODAL_TOOL_RESULTS])).toMatchObject({ messages: [{ content_blocks: [call] }, { content_blocks: [result([])] }] });
+  const ended = streamEnd([call]);
+  expect(contentForClient(ended, [MULTIMODAL_TOOL_RESULTS])).toBe(ended);
+});
+
 test("for any other client, a picture becomes a line saying one is attached, and a tool result made of blocks becomes their text, one per line, leaving out what has no text", () => {
   const projected = contentForClient(newMessage([result(mixed), picture, call, result("plain")]), []);
   expect(blocksOf(projected)).toEqual([
