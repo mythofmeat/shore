@@ -299,6 +299,7 @@ export function listAlternatives(engine: ConversationEngine, args: Args): Operat
       content: alternative.content,
       images,
       timestamp: alternative.timestamp,
+      ...(alternative.failed === undefined ? {} : { failed: alternative.failed }),
     };
   });
 

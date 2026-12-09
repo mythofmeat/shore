@@ -503,6 +503,18 @@ describe("choosing an alternative", () => {
     expect([first.provider_key, first.model, first.timestamp, first.version, first.attempt]).toEqual(["openai", "gpt", "2026-08-27T00:01:00Z", "mv_first", "at_first"]);
   });
 
+  test("an attempt that failed partway says so wherever it is shown, and one that didn't says nothing of it", async () => {
+    const { store, path } = await storeWith([
+      message("q", "user", [text("go")]),
+      message("a", "assistant", [text("whole")], { alternatives: [option("whole"), { ...option("half"), failed: "the model went away" }], alt_index: 0 }),
+    ]);
+    await store.selectAlt("a", 1);
+    expect(store.messages()[1]?.failed).toBe("the model went away");
+    expect(await reloaded(path)).toEqual(store.messages());
+    await store.selectAlt("a", 0);
+    expect(store.messages()[1]).not.toHaveProperty("failed");
+  });
+
   test("choosing an alternative of an earlier reply changes only that reply", async () => {
     const { store } = await storeWith([
       message("q1", "user", [text("go")]),

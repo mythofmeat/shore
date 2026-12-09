@@ -137,6 +137,7 @@ function mergeGroup(group: Message[]): Message {
     ...(lastAssistant.origin !== undefined ? { origin: lastAssistant.origin } : {}),
     ...(lastAssistant.version !== undefined ? { version: lastAssistant.version } : {}),
     ...(lastAssistant.attempt !== undefined ? { attempt: lastAssistant.attempt } : {}),
+    ...(lastAssistant.failed !== undefined ? { failed: lastAssistant.failed } : {}),
   };
 }
 

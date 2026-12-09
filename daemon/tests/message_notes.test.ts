@@ -82,6 +82,24 @@ test("each note Shore puts at the start of a user's message is recorded word for
   ]);
 });
 
+test("a reply that failed partway ends with a note that it was cut short there, recorded on it, and has none once that note is turned off", async () => {
+  const cut = "[your reply failed partway through and was cut short here]";
+  const history = [
+    said("u1", "user", "hello", 0),
+    said("a1", "assistant", [{ type: "thinking", thinking: "hm", signature: "s" }, { type: "text", text: "Half of" }], 1, { failed: "the model went away" }),
+    said("u2", "user", "go on", 2),
+  ];
+  const { wire, sent } = await request(history);
+  expect(texts(wire[1])).toEqual(["<thinking>", "Half of", cut]);
+  expect(sent[1]).toEqual({ msg_id: "a1", notes: [{ place: "end", text: cut }] });
+  const prompt = assemblePrompt({ character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages: history, texts: new Texts() }, "UTC");
+  expect(prompt.messages[1]?.content).toBe(`Half of\n\n${cut}`);
+
+  const off = await request(history, { texts: Texts.from({ reply_failed: null }) });
+  expect(texts(off.wire[1])).toEqual(["<thinking>", "Half of"]);
+  expect(off.sent[1]).toEqual({ msg_id: "a1", notes: [] });
+});
+
 test("a time line is recorded on the message it went into, which is the next with words of its own when a tool's result or a picture sent alone came first", async () => {
   const call: ContentBlock = { type: "tool_use", id: "t1", name: "read", input: {} };
   const result: ContentBlock = { type: "tool_result", tool_use_id: "t1", content: "done" };

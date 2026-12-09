@@ -25,6 +25,8 @@ import { outcomeOf } from "./support/outcome.ts";
 import { until } from "./support/until.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
+import { askedFor } from "../src/engine/marks.ts";
+import { required } from "../src/util/required.ts";
 
 afterAll(restoreTestEnv);
 
@@ -258,23 +260,37 @@ describe("workspace turns", () => {
   });
 });
 
-test("a failed tool loop is durable before the final answer and repaired after restart", async () => {
+test("a tool round is kept as it is made, and a call a stopped reply left unanswered is answered after a restart", async () => {
+  const stop = new AbortController();
+  const call: ContentBlock[] = [{ type: "tool_use", id: "tool_interrupted", name: "activity", input: {} }];
   const run = await runTurn({
     history: [],
     regen: false,
     tools: ["*"],
-    toolRound: [{ type: "tool_use", id: "tool_interrupted", name: "activity", input: {} }],
-    events: [
-      { type: "start", model: "claude-fixture" },
-      { type: "error", message: "daemon connection dropped", usage: { ...usage, output_tokens: 1 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } },
-    ],
+    events: [],
+    signal: stop.signal,
+    provider: {
+      async *stream() {
+        yield* [];
+        throw new Error("a tool reply streams with its tools");
+      },
+      generate: () => {
+        throw new Error("no turn here generates");
+      },
+      async *streamWithTools(_request, phase) {
+        yield { type: "start", model: "claude-fixture" };
+        await phase.recordTurn("assistant", call);
+        stop.abort(new Error("stopped by the user"));
+        throw new Error("stopped");
+      },
+    },
   });
 
   expect(run.error).toBeDefined();
   const raw = readConversation(conversationOf(run.dataDir, "ada", MAIN_THREAD)) ?? "";
   const durable = raw.trim().split("\n").map((line) => JSON.parse(line) as Message);
   expect(durable.map((message) => message.role)).toEqual(["user", "assistant"]);
-  expect(durable[1]?.content_blocks).toEqual([{ type: "tool_use", id: "tool_interrupted", name: "activity", input: {} }]);
+  expect(durable[1]?.content_blocks).toEqual(call);
 
   const restarted = await ConversationEngine.load("ada", run.dataDir, undefined);
   expect(await restarted.recoverInterruptedToolLoop("the daemon was restarted")).toBe(1);
@@ -286,6 +302,157 @@ test("a failed tool loop is durable before the final answer and repaired after r
     content: "the daemon was restarted",
     is_error: true,
   }]);
+});
+
+describe("a reply that fails partway", () => {
+  const question: Message = {
+    msg_id: "m_question", role: "user", content: "Leave me a note", images: [],
+    content_blocks: [{ type: "text", text: "Leave me a note" }], timestamp: "2026-01-01T10:00:00-05:00",
+  };
+  const answer: Message = {
+    msg_id: "m_answer", role: "assistant", content: "Done.", images: [],
+    content_blocks: [{ type: "text", text: "Done." }], timestamp: "2026-01-01T10:00:01-05:00", attempt: "at_answer",
+  };
+  const failure = (message: string): StreamEvent => ({ type: "error", message, usage, timing, cause: new Error(message) });
+  const halfway = (thinking: string, text: string): StreamEvent[] => [
+    { type: "start", model: "claude-fixture" },
+    { type: "thinking", text: thinking },
+    { type: "text", text: "  " },
+    { type: "text", text },
+    failure("the model went away"),
+  ];
+  const emitted = (into: ServerMessage[]) => (generation: GenerationDeps): void => {
+    generation.emitEvent = (message) => { into.push(message); };
+  };
+
+  test("is kept in its thread, marked failed with why, holding the thinking and words it had streamed, as a reply that is seen", async () => {
+    const events: ServerMessage[] = [];
+    const run = await runTurn({ history: [], regen: false, events: halfway("pondering", "Half of"), adjust: emitted(events) });
+    expect(run.error).toContain("the model went away");
+    const [, kept] = await readBack(run.dataDir);
+    expect(kept).toMatchObject({
+      role: "assistant",
+      content: "Half of",
+      content_blocks: [{ type: "thinking", thinking: "pondering" }, { type: "text", text: "  Half of" }],
+      provider_key: "anthropic",
+      model: "claude-fixture",
+      failed: "the model went away",
+      timestamp: "2026-01-01T00:00:00-05:00",
+    });
+    expect(kept?.attempt).toStartWith("at_");
+    expect(askedFor({ data: run.dataDir, character: "ada", thread: MAIN_THREAD }, [kept?.attempt ?? ""])).toEqual(new Map([[kept?.attempt ?? "", "first"]]));
+    const told = events.flatMap((event) => event.type === "new_message" ? [[event.origin, event.content, event.failed]] : []);
+    expect(told).toStrictEqual([["user_input", "Leave me a note", undefined], ["assistant_reply", "Half of", "the model went away"]]);
+  });
+
+  test("that had streamed nothing, or was stopped, keeps nothing of itself", async () => {
+    const nothing = await runTurn({ history: [], regen: false, events: [{ type: "start", model: "claude-fixture" }, failure("refused")] });
+    expect(nothing.error).toContain("refused");
+    expect((await readBack(nothing.dataDir)).map((message) => message.role)).toEqual(["user"]);
+
+    const stop = new AbortController();
+    const stopped = await runTurn({
+      history: [], regen: false, signal: stop.signal,
+      events: [{ type: "start", model: "claude-fixture" }, { type: "text", text: "Half of" }, failure("stopped")],
+      during: async () => { stop.abort(new Error("stopped by the user")); },
+    });
+    expect(stopped.error).toBeDefined();
+    expect((await readBack(stopped.dataDir)).map((message) => message.role)).toEqual(["user"]);
+  });
+
+  test("asked for again is kept as a new attempt beside the reply it was to replace, and the next attempt goes beside it in turn", async () => {
+    const failed = await runTurn({ history: [question, answer], regen: true, events: halfway("again", "Second") });
+    expect(failed.error).toContain("the model went away");
+    const [, kept] = await readBack(failed.dataDir);
+    expect([kept?.content, kept?.failed, kept?.alt_index, kept?.alt_count]).toEqual(["Second", "the model went away", 1, 2]);
+    expect(kept?.alternatives?.map((alternative) => [alternative.content, alternative.failed])).toEqual([["Done.", undefined], ["Second", kept?.failed]]);
+
+    const after = await runTurn({ history: [question, required(kept)], regen: true, events: [
+      { type: "start", model: "claude-fixture" },
+      { type: "text", text: "Third." },
+      { type: "done", content: "Third.", finish_reason: "end_turn", usage, timing },
+    ] });
+    expect(after.error).toBeUndefined();
+    const [, landed] = await readBack(after.dataDir);
+    expect(landed?.failed).toBeUndefined();
+    expect(landed?.alternatives?.map((alternative) => [alternative.content, alternative.failed])).toEqual([["Done.", undefined], ["Second", kept?.failed], ["Third.", undefined]]);
+  });
+
+  test("after its tools ran keeps their rounds, answers a call that never returned, and holds only what it streamed after the last round", async () => {
+    const thinking: ContentBlock = { type: "thinking", thinking: "first look" };
+    const call: ContentBlock = { type: "tool_use", id: "tool_read", name: "read", input: { file_path: "SOUL.md" } };
+    const hanging: ContentBlock = { type: "tool_use", id: "tool_hanging", name: "read", input: { file_path: "NOTES.md" } };
+    const provider: SidecarProvider = {
+      async *stream() {
+        yield* [];
+        throw new Error("a tool reply streams with its tools");
+      },
+      generate: () => {
+        throw new Error("no turn here generates");
+      },
+      async *streamWithTools(_request, phase) {
+        yield { type: "start", model: "claude-fixture" };
+        yield { type: "thinking", text: "first look" };
+        yield { type: "tool_use", id: "tool_read", name: "read", input: { file_path: "SOUL.md" } };
+        await phase.recordTurn("assistant", [thinking, call]);
+        await phase.recordTurn("user", [{ type: "tool_result", tool_use_id: "tool_read", content: "ada system prompt" }]);
+        yield { type: "thinking", text: "and then" };
+        yield { type: "tool_use", id: "tool_hanging", name: "read", input: { file_path: "NOTES.md" } };
+        await phase.recordTurn("assistant", [{ type: "thinking", thinking: "and then" }, hanging]);
+        yield { type: "thinking", text: "still waiting" };
+        yield { type: "tool_use", id: "tool_never_kept", name: "read", input: {} };
+        yield { type: "text", text: "Hm" };
+        yield failure("agy went silent");
+      },
+    };
+    const run = await runTurn({ history: [], regen: false, events: [], tools: ["read"], provider });
+    expect(run.error).toContain("agy went silent");
+    const thread = await readBack(run.dataDir);
+    expect(thread.map((message) => [message.role, message.content_blocks.map((block) => block.type)])).toEqual([
+      ["user", ["text"]],
+      ["assistant", ["thinking", "tool_use"]],
+      ["user", ["tool_result"]],
+      ["assistant", ["thinking", "tool_use"]],
+      ["user", ["tool_result"]],
+      ["assistant", ["thinking", "text"]],
+    ]);
+    expect(thread[4]?.content_blocks).toEqual([{ type: "tool_result", tool_use_id: "tool_hanging", content: "The reply failed before this tool returned a result.", is_error: true }]);
+    expect(thread[5]?.content_blocks).toEqual([{ type: "thinking", thinking: "still waiting" }, { type: "text", text: "Hm" }]);
+    expect(thread[5]?.failed).toBe("agy went silent");
+  });
+
+  test("right after a round, with nothing streamed since, is still kept as failed", async () => {
+    const run = await runTurn({
+      history: [], regen: false, tools: ["read"],
+      toolRound: [{ type: "tool_use", id: "tool_read", name: "read", input: { file_path: "SOUL.md" } }],
+      events: [{ type: "start", model: "claude-fixture" }, failure("the model went away")],
+    });
+    expect(run.error).toContain("the model went away");
+    const thread = await readBack(run.dataDir);
+    expect(thread.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect([thread[3]?.content_blocks, thread[3]?.failed]).toEqual([[], "the model went away"]);
+  });
+
+  test("that can't be kept is still reported for why it failed, and what went wrong keeping it is logged", async () => {
+    const warned: unknown[][] = [];
+    const run = await runTurn({
+      history: [], regen: false, events: halfway("pondering", "Half of"),
+      adjust: (generation) => {
+        const registry = generation.registry;
+        generation.registry = { ...registry, getOrCreate: async (name, thread) => {
+          const engine = await registry.getOrCreate(name, thread);
+          return { ...engine, appendMessage: async (message) => {
+            if (message.failed !== undefined) throw new Error("the disk is full");
+            await engine.appendMessage(message);
+          } };
+        } };
+        generation.log = { warn: (...args) => { warned.push(args); } };
+      },
+    });
+    expect(run.error).toContain("the model went away");
+    expect((await readBack(run.dataDir)).map((message) => message.role)).toEqual(["user"]);
+    expect(warned).toEqual([["could not keep what a failed reply had streamed", { error: "the disk is full" }]]);
+  });
 });
 
 test("a turn with no model configured leaves the conversation untouched", async () => {

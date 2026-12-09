@@ -232,6 +232,13 @@
   font-style: italic;
 }
 
+.reply-failed {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: var(--text-md);
+  white-space: pre-line;
+}
+
 .message-metadata {
   margin-top: 8px;
   color: var(--text-3);

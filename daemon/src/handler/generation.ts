@@ -21,11 +21,11 @@ import {
 } from "../llm/image_support.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { SegmentRecord } from "../engine/segments.ts";
-import type { Message } from "../engine/types.ts";
+import type { ContentBlock, Message } from "../engine/types.ts";
 import type { FallbackEvent } from "../llm/fallback.ts";
 import { describeError } from "../llm/errors.ts";
 import { runGeneration as runModelGeneration } from "../llm/generate.ts";
-import type { RegenStart, StreamResult } from "../llm/stream.ts";
+import type { CutShort, RegenStart, StreamResult } from "../llm/stream.ts";
 import type {
   CallContext,
   ProviderOptions,
@@ -55,10 +55,13 @@ import {
   type SetupEngine,
 } from "./setup.ts";
 import {
+  applyGeneratedMessagesToEngine,
+  messageFromResponse,
   persistAndNotify,
   type PersistContext,
   type PersistEngine,
 } from "./persistence.ts";
+import { failedReplyBlocks, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
 import { clearThreadLater, homeThreadOf, isWakeOpener, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
 import { liveThread } from "./commands.ts";
@@ -368,6 +371,7 @@ async function runGenerationCore(
     await engine.saveNotes(withAttemptNoted(built.sent, plan.note));
 
     let intermediatePersisted = false;
+    const rounds: Message[] = [];
     const persistIntermediate = async (message: Message): Promise<void> => {
       const persisted = message.role === "assistant"
         ? {
@@ -383,7 +387,31 @@ async function runGenerationCore(
         await engine.appendMessage(persisted);
       }
       intermediatePersisted = true;
+      rounds.push(persisted);
       noteAttempt();
+    };
+    let streamedBeforeFailing: ContentBlock[] = [];
+    const keepFailedReply = async (error: unknown): Promise<void> => {
+      const blocks = failedReplyBlocks(streamedBeforeFailing, rounds);
+      if (params.signal.aborted || (blocks.length === 0 && !intermediatePersisted)) return;
+      const failed: Message = {
+        ...messageFromResponse({ now, newMessageId }, { role: "assistant", content_blocks: blocks }, resolved.providerKey, request.model),
+        attempt: plan.attempt,
+        failed: describeError(error),
+      };
+      try {
+        const cutOff = unansweredToolResults(rounds, Texts.of(config).always("reply_failed_tool"), { msg_id: newMessageId(), timestamp: failed.timestamp });
+        await applyGeneratedMessagesToEngine(engine, [...rounds, ...cutOff, failed], {
+          regenAlt,
+          responseEventIds: [failed.msg_id],
+          emitEvent: deps.emitEvent,
+          charName,
+          replaceGeneratedTail: intermediatePersisted,
+        });
+        noteAttempt();
+      } catch (lost) {
+        deps.log?.warn?.("could not keep what a failed reply had streamed", { error: describeError(lost) });
+      }
     };
 
     const streamed = await streamTurn(deps, {
@@ -399,12 +427,15 @@ async function runGenerationCore(
       newMessageId,
       persistIntermediate,
       recordWorkspaceWrite: recorder.track,
-    }).catch((e: unknown) => {
+      cutShort: (blocks) => { streamedBeforeFailing = blocks; },
+    }).catch(async (e: unknown) => {
+      let error = e;
       if (imageSupport !== false && isImageRejection(e)) {
         recordImageRejection(config.dirs.cache, resolved.providerKey, resolved.modelId);
-        throw new ImagesUnsupportedError(resolved.qualifiedName, countImageBlocks(request.messages));
+        error = new ImagesUnsupportedError(resolved.qualifiedName, countImageBlocks(request.messages));
       }
-      throw e;
+      await keepFailedReply(error);
+      throw error;
     });
     result = streamed.result;
     const intermediate = streamed.intermediate;
@@ -575,6 +606,7 @@ interface StreamTurnParams {
   newMessageId: () => string;
   persistIntermediate: (message: Message) => Promise<void>;
   recordWorkspaceWrite: NonNullable<ToolContext["recordWorkspaceWrite"]>;
+  cutShort: CutShort;
 }
 
 async function streamTurn(
@@ -612,6 +644,7 @@ async function streamTurn(
     regen: params.regen,
     ...(params.rid === undefined ? {} : { rid: params.rid }),
     sink: params.send,
+    cutShort: params.cutShort,
     onFallback: (event) => recordKeyFallback(deps, params, event),
     onRetry: (error, attemptIndex, delayMs) => {
       deps.log?.warn?.("retrying provider stream", {

@@ -14,7 +14,7 @@ export interface LogFilter {
 
 type LogParts = Pick<LogFilter, "reasoning" | "tools">;
 
-type Shown = Pick<Message, "role" | "content" | "content_blocks" | "images" | "timestamp">;
+type Shown = Pick<Message, "role" | "content" | "content_blocks" | "images" | "timestamp" | "failed">;
 type Rendered = Extract<ContentBlock, { type: "text" | "thinking" | "tool_use" | "tool_result" }>;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -130,7 +130,7 @@ function blockRenders(filter: LogParts, block: ContentBlock): block is Rendered 
 }
 
 function renders(message: Shown, filter: LogParts): boolean {
-  if (message.images.length > 0) return true;
+  if (message.images.length > 0 || message.failed !== undefined) return true;
   return message.content_blocks.length === 0 ? message.content !== "" : message.content_blocks.some((block) => blockRenders(filter, block));
 }
 
@@ -210,6 +210,7 @@ export function drawnLog(screen: Screen, messages: readonly Shown[], frame: Segm
     if (!isToolResults(message)) text += speakerHeading(screen, message.role, name, time);
     text += drawnContent(screen, message, filter);
     text += message.images.map((image) => `${GUTTER}${painted(screen, "warn", `\u{1F4CE} ${attachmentLabel(image)}`)}\n`).join("");
+    if (message.failed !== undefined) text += `${GUTTER}${painted(screen, "bad", `This reply failed partway through: ${message.failed}`)}\n`;
     text += "\n";
   }
   if (frame?.newer !== undefined) text += `${painted(screen, "muted", frame.newer)}\n`;
@@ -236,7 +237,7 @@ export function plainLog(messages: readonly Shown[], frame: SegmentFrame | undef
   }
   for (const message of messages.filter((candidate) => renders(candidate, filter))) {
     const at = parseTimestamp(message.timestamp);
-    text += `${plainSpeaker(message.role, name)} [${at === undefined ? "" : clock(at)}]:\n${plainContent(message, filter)}\n`;
+    text += `${plainSpeaker(message.role, name)} [${at === undefined ? "" : clock(at)}]:\n${plainContent(message, filter)}${message.failed === undefined ? "" : `[failed] ${message.failed}\n`}\n`;
   }
   if (frame?.newer !== undefined) text += `--- ${frame.newer} ---\n`;
   return text;

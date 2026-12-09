@@ -32,7 +32,7 @@ import {
   type RetrySettings,
   type Sleep,
 } from "./fallback.ts";
-import { consumeStream, type FrameSink, type RegenStart, type StreamResult } from "./stream.ts";
+import { consumeStream, type CutShort, type FrameSink, type RegenStart, type StreamResult } from "./stream.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "./types.ts";
 import { characterWorkspaceDir, rustJoin } from "../config/dirs.ts";
 import { usageConfigView, type CallBlock } from "../ledger/budget.ts";
@@ -161,6 +161,7 @@ export interface GenerationOptions extends StreamedGenerateOptions {
   onFallback?: (event: FallbackEvent) => void;
   onRetry?: import("./fallback.ts").RetryContext["onRetry"];
   useRequestKey?: boolean;
+  cutShort?: CutShort;
 }
 
 export async function runGeneration(
@@ -251,7 +252,7 @@ export async function runGeneration(
         if (block) throw BudgetBlocked.from(block);
         return beginCallAttempt(continued.context, continued);
       }),
-      { regen: options.regen ?? false, sink, ...(options.rid === undefined ? {} : { rid: options.rid }) },
+      { regen: options.regen ?? false, sink, ...(options.rid === undefined ? {} : { rid: options.rid }), cutShort: options.cutShort },
     );
     if ("err" in outcome) throw outcome.err.kind === "stream_errored" ? outcome.err.cause ?? outcome.err : outcome.err;
     return outcome.ok;

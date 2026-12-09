@@ -253,7 +253,7 @@ function AlternativesDialog({ message, scope, close }: { message: Message; scope
         const open = editing !== null && editing.place === "dialog" && editing.ref === message.msg_id && editing.position === item.position ? editing : null;
         return <div key={item.index} role="listitem" className={`alternative ${item.active ? "on" : ""}`}>
           <button type="button" className="alternative-pick" aria-current={item.active} aria-label={`Response ${String(item.position)}${item.active ? ", shown" : ". Show it"}`} disabled={busy} onClick={() => void choose(item.position)}>
-            <span className="alternative-head"><span>Response {item.position}</span>{item.active ? <span className="tag">shown</span> : null}<time dateTime={item.timestamp}>{timeLabel(item.timestamp)}</time></span>
+            <span className="alternative-head"><span>Response {item.position}</span>{item.active ? <span className="tag">shown</span> : null}{typeof item.failed === "string" ? <span className="tag">failed</span> : null}<time dateTime={item.timestamp}>{timeLabel(item.timestamp)}</time></span>
             <span className="alternative-text">{item.content}</span>
           </button>
           <div className="alternative-marks">
@@ -375,6 +375,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       </div>
       <Notes notes={notes} places={["start", "instead"]} />
       {mode === "edit" ? <EditBox message={message} done={() => setMode("view")} /> : <div className="message-body" ref={body}><MessageBody message={message} display={display} openImage={openImage} embeds={assistant} /></div>}
+      {message.failed !== undefined ? <p className="reply-failed" role="note">This reply failed partway through: {message.failed}</p> : null}
       <Notes notes={notes} places={["end", "after"]} />
       {meta === "" ? null : <div className="message-metadata">{meta}</div>}
       {assistant && mode === "view" ? <>

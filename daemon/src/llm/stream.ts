@@ -174,6 +174,12 @@ export class StreamAccumulator {
     }
   }
 
+  streamed(): ContentBlock[] {
+    this.flushText();
+    this.flushThinking();
+    return [...this.#contentBlocks];
+  }
+
   finish(content: string, finishReason: string, usage: Usage, timing: Timing): StreamResult {
     this.flushText();
     this.flushThinking();
@@ -197,17 +203,27 @@ export type StreamStep =
 
 export type ConsumeOutcome = { ok: StreamResult } | { err: LlmError };
 
+export type CutShort = (streamed: ContentBlock[]) => void;
+
 export async function consumeStream(
   events: AsyncIterable<StreamEvent>,
-  options: { regen: RegenStart; sink: FrameSink; rid?: string },
+  options: { regen: RegenStart; sink: FrameSink; rid?: string; cutShort?: CutShort | undefined },
 ): Promise<ConsumeOutcome> {
   const accumulator = new StreamAccumulator();
-  for await (const event of events) {
-    const step = accumulator.handle(event, options.regen, options.sink, options.rid);
-    if (step.kind === "done") return { ok: step.result };
-    if (step.kind === "error") return { err: step.error };
+  let finished = false;
+  try {
+    for await (const event of events) {
+      const step = accumulator.handle(event, options.regen, options.sink, options.rid);
+      if (step.kind === "done") {
+        finished = true;
+        return { ok: step.result };
+      }
+      if (step.kind === "error") return { err: step.error };
+    }
+    return { err: { kind: "incomplete_stream" } };
+  } finally {
+    if (!finished) options.cutShort?.(accumulator.streamed());
   }
-  return { err: { kind: "incomplete_stream" } };
 }
 
 export function emitStreamEnd(
