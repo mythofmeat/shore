@@ -1,7 +1,7 @@
 {
   "name": "shore-desktop",
   "productName": "Shore",
-  "version": "4.80.7",
+  "version": "4.80.8",
   "description": "Desktop app for Shore's browser client",
   "private": true,
   "type": "module",
