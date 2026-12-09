@@ -89,6 +89,7 @@ export class Workspace {
   #frame: FrameScheduler;
   #framePending = false;
   #navigation: object = {};
+  #opens = 0;
   #threadListing: object = {};
   #allListing: object = {};
   #haltListing: object = {};
@@ -251,18 +252,21 @@ export class Workspace {
     await this.#open({ character: this.#state.character, thread: name }, async () => { await this.actions.run("switch_thread", { name, resync: true }); });
   }
   async openThreadIn(character: string, thread: string): Promise<void> {
-    if (character === this.#state.character) {
-      if (thread !== (this.#state.thread ?? "main")) await this.openThread(thread);
-      return;
-    }
+    const headedFor = this.#state.opening ?? { character: this.#state.character, thread: this.#state.thread ?? "main" };
+    if (character === headedFor.character && thread === headedFor.thread) return;
+    if (character === this.#state.character && character === headedFor.character) { await this.openThread(thread); return; }
     await this.#open({ character, thread }, async () => { await this.actions.run("switch_character", { name: character, thread }); });
   }
   async openCharacter(name: string): Promise<void> {
     await this.#open({ character: name, thread: null }, async () => { await this.actions.run("switch_character", { name }); });
   }
   async #open(target: OpeningTarget, work: () => Promise<void>): Promise<void> {
+    this.#opens += 1;
     this.#patch({ opening: target });
-    try { await work(); } finally { if (this.#state.opening === target) this.#patch({ opening: null }); }
+    try { await work(); } finally {
+      this.#opens -= 1;
+      if (this.#state.opening === target) this.#patch({ opening: null });
+    }
   }
   noteActiveModel(model: string | null): void {
     const config = this.#state.config;
@@ -362,7 +366,7 @@ export class Workspace {
         if (changed) this.#segmentEpoch = {};
         const sameCharacter = character === this.#state.character;
         const target = this.#state.opening;
-        const reached = target !== null && target.character === character && (target.thread === null || target.thread === thread);
+        const reached = target !== null && this.#opens === 1 && target.character === character && (target.thread === null || target.thread === thread);
         this.#patch({ opening: reached ? null : target, messages: changed ? messages : retainImages(messages, this.#state.messages, this.#state.media), media: changed ? [] : reconcileImages(this.#state.media, messages, this.#state.messages), previousSegment, segmentView: changed ? null : this.#state.segmentView,
           character, thread, mediaLimited: changed ? false : this.#state.mediaLimited, metadata: changed ? {} : Object.fromEntries(Object.entries(this.#state.metadata).filter(([id]) => messages.some((item) => item.msg_id === id))), config: !changed && historyOnly ? this.#state.config : message.config, activity: changed ? this.#state.activity.filter((item) => item.type !== "phase") : this.#state.activity, streams: changed ? [] : this.#state.streams.filter((stream) => !stream.final || !messages.some((item) => item.msg_id === stream.msgId)) });
         if (changed && this.connection.status === "ready") void (sameCharacter ? this.refreshThreads() : this.refreshNavigation());

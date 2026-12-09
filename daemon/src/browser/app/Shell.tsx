@@ -43,7 +43,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     toasts.show(state.error, "error");
     workspace.dismissError();
   }, [state.error]);
-  useThreadUrl(state.character, state.thread);
+  useThreadUrl(state.character, state.thread, state.opening === null);
   const shownThread = state.threads.find((thread) => thread.id === state.thread);
   const place = shownThread === undefined ? state.thread ?? "main" : threadLabel(shownThread);
   useEffect(() => {
