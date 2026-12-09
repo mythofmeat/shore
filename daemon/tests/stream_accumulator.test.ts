@@ -127,6 +127,27 @@ test("a stream that ends without saying so is incomplete", async () => {
   expect((await consume([{ type: "text", text: "and then" }])).outcome).toEqual({ err: { kind: "incomplete_stream" } });
 });
 
+test("what a stream had gathered when it failed, broke off or threw is handed over, and nothing is once it finished", async () => {
+  const handed = async (source: AsyncIterable<StreamEvent>): Promise<ContentBlock[][]> => {
+    const cut: ContentBlock[][] = [];
+    await consumeStream(source, { regen: false, sink: () => {}, cutShort: (blocks) => cut.push(blocks) }).catch(() => undefined);
+    return cut;
+  };
+  expect(await handed(events([
+    { type: "start", model: "m" },
+    { type: "thinking", text: "hm" },
+    { type: "text", text: "Hal" },
+    { type: "text", text: "f" },
+    { type: "error", message: "gone", usage, timing },
+  ]))).toEqual([[{ type: "thinking", thinking: "hm" }, { type: "text", text: "Half" }]]);
+  expect(await handed(events([{ type: "start", model: "m" }, { type: "thinking", text: "still" }]))).toEqual([[{ type: "thinking", thinking: "still" }]]);
+  expect(await handed((async function* () {
+    yield { type: "text", text: "then" } satisfies StreamEvent;
+    throw new Error("the socket closed");
+  })())).toEqual([[{ type: "text", text: "then" }]]);
+  expect(await handed(events([{ type: "text", text: "all" }, done()]))).toEqual([]);
+});
+
 describe("the end of a reply on the wire", () => {
   const result = (content_blocks: ContentBlock[]): StreamResult => ({ content: "said", model: "m", finish_reason: "end_turn", usage, timing, tool_uses: [], content_blocks });
   const ended = (reply: StreamResult, options: Parameters<typeof emitStreamEnd>[2]): ServerMessage[] => {

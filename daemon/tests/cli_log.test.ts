@@ -203,6 +203,37 @@ describe("the log", () => {
     ].join("\n"));
   });
 
+  test("a reply that failed partway says so after what it had written, even when that was only its thinking", async () => {
+    const failed = [
+      message("m_1", "user", "2026-11-23T09:58:00Z", "Is the lamp lit?", [{ type: "text", text: "Is the lamp lit?" }]),
+      { ...message("m_2", "assistant", "2026-11-23T09:59:00Z", "", [{ type: "thinking", thinking: "Check the log." }]), failed: "agy went silent" },
+    ];
+    expect((await asked(page(failed, false), ["log"])).stdout).toBe([
+      "--- current context · 30 turns · since Nov 23 09:58 ---",
+      "",
+      "you [09:58]:",
+      "Is the lamp lit?",
+      "",
+      "ada [09:59]:",
+      "[failed] agy went silent",
+      "",
+      "",
+    ].join("\n"));
+    expect((await asked(page(failed, false), ["log", "--reasoning"], DRAWN)).stdout).toBe([
+      rule("── current context · 30 turns · since Nov 23 09:58 "),
+      "",
+      rule("── You · 09:58 "),
+      "Is the lamp lit?",
+      "",
+      rule("── ada · 09:59 "),
+      " │ ◌ Thinking",
+      " │   Check the log.",
+      "  This reply failed partway through: agy went silent",
+      "",
+      "",
+    ].join("\n"));
+  });
+
   test("cut short counts the turns it shows and drops the since", async () => {
     expect((await asked(page(conversation(), true), ["log"])).stdout).toStartWith("--- current context · 30 turns · last 2 turns shown ---\n");
     expect((await asked(page(conversation().slice(0, 1), true), ["log"])).stdout).toStartWith("--- current context · 30 turns · last 1 turn shown ---\n");

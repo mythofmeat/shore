@@ -23,7 +23,7 @@ import { letOthersRun } from "../util/let_others_run.ts";
 import { required } from "../util/required.ts";
 
 export const HISTORY_INDEX_FILE = CHAT_LOGS_FILE;
-const SCHEMA_VERSION = "9";
+const SCHEMA_VERSION = "10";
 const READABLE = 0o644;
 
 const PICTURE_TEXTS = ["picture", "embed_sent", "embed_not_sent"];
@@ -130,6 +130,7 @@ CREATE TABLE attempt_list (
   shown        INTEGER NOT NULL,
   at           TEXT,
   model        TEXT,
+  failed       INTEGER NOT NULL,
   text         TEXT    NOT NULL
 );
 CREATE INDEX attempt_list_entry ON attempt_list (entry);
@@ -182,13 +183,13 @@ CREATE VIEW attempts AS
     (SELECT u.effort FROM usage u WHERE u.attempt = a.attempt ORDER BY u.id LIMIT 1) AS effort,
     (SELECT q.asked FROM asks q WHERE q.thread = a.thread AND q.attempt = a.attempt) AS asked,
     EXISTS (SELECT 1 FROM asks q WHERE q.thread = a.thread AND q.replaces = a.attempt) AS regenerated,
-    a.text
+    a.failed, a.text
   FROM attempt_list a
   WHERE a.entry = (SELECT max(b.entry) FROM attempt_list b WHERE b.thread = a.thread AND b.attempt = a.attempt)
   ORDER BY a.entry, a.position;
 CREATE VIEW marks AS
   SELECT m.id, m.at, m.thread, a.message_id, m.attempt, a.position, a.shown, m.kind, m.phrase, m.reason, m.tags,
-    a.asked, a.regenerated, a.model, a.effort, a.text
+    a.asked, a.regenerated, a.model, a.effort, a.failed, a.text
   FROM mark_list m JOIN attempts a ON a.thread = m.thread AND a.attempt = m.attempt
   ORDER BY m.id;
 `;
@@ -196,8 +197,8 @@ CREATE VIEW marks AS
 const ADD_ENTRY = `INSERT INTO entries (thread, conversation, at, instant, kind, message_id, speaker, wake, model, text, tool, input, call, key)
   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`;
 
-const ADD_ATTEMPT = `INSERT INTO attempt_list (entry, thread, conversation, message_id, attempt, position, shown, at, model, text)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`;
+const ADD_ATTEMPT = `INSERT INTO attempt_list (entry, thread, conversation, message_id, attempt, position, shown, at, model, failed, text)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`;
 
 const NEW_CALLS = `SELECT id, ts, model, provider, call_type, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_cost,
   total_ms / 1000.0, wake_trigger, reasoning_effort, attempt FROM calls WHERE character = ?1 AND id > ?2 ORDER BY id`;
@@ -288,6 +289,7 @@ interface IndexedAttempt {
   shown: boolean;
   at: string;
   model: string | null;
+  failed: boolean;
   text: string;
 }
 
@@ -328,7 +330,7 @@ function attemptsOf(reply: Message): IndexedAttempt[] {
   return replyOf(reply).attempts.flatMap((each) => {
     if (each.attempt === undefined) return [];
     const written = alternatives[each.index] ?? reply;
-    return [{ attempt: each.attempt, position: each.index + 1, shown: each.shown, at: written.timestamp, model: written.model ?? null, text: each.text }];
+    return [{ attempt: each.attempt, position: each.index + 1, shown: each.shown, at: written.timestamp, model: written.model ?? null, failed: written.failed !== undefined, text: each.text }];
   });
 }
 
@@ -382,7 +384,7 @@ class ThreadWriter {
     });
     for (const each of attempts) {
       this.#db.query(ADD_ATTEMPT).run(required(ids[0]), this.#thread, conversation, message.msg_id, each.attempt, each.position, each.shown ? 1 : 0,
-        localTime(each.at, this.#zone), each.model, each.text);
+        localTime(each.at, this.#zone), each.model, each.failed ? 1 : 0, each.text);
     }
   }
 }

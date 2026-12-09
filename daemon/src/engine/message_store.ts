@@ -151,12 +151,14 @@ function serializeForStorage(msg: Message): string {
         if (a.model !== undefined) out["model"] = a.model;
         if (a.version !== undefined) out["version"] = a.version;
         if (a.attempt !== undefined) out["attempt"] = a.attempt;
+        if (a.failed !== undefined) out["failed"] = a.failed;
         return out;
       }),
     ]);
   }
   if (msg.version !== undefined) ordered.push(["version", msg.version]);
   if (msg.attempt !== undefined) ordered.push(["attempt", msg.attempt]);
+  if (msg.failed !== undefined) ordered.push(["failed", msg.failed]);
   ordered.push(["timestamp", msg.timestamp]);
   if (msg.provider_key !== undefined) ordered.push(["provider_key", msg.provider_key]);
   if (msg.model !== undefined) ordered.push(["model", msg.model]);
@@ -264,6 +266,7 @@ function alternativeFromMessage(msg: Message): MessageAlternative {
     ...(msg.model !== undefined ? { model: msg.model } : {}),
     ...(versionOf(msg) === undefined ? {} : { version: msg.version }),
     ...(msg.attempt === undefined ? {} : { attempt: msg.attempt }),
+    ...(msg.failed === undefined ? {} : { failed: msg.failed }),
   };
 }
 
@@ -294,6 +297,7 @@ function messageFromAlternative(template: Message, index: number): Message | und
     ...(model !== undefined ? { model } : {}),
     ...(template.origin !== undefined ? { origin: template.origin } : {}),
     ...(alt.attempt === undefined ? {} : { attempt: alt.attempt }),
+    ...(alt.failed === undefined ? {} : { failed: alt.failed }),
     timestamp: alt.timestamp === "" ? template.timestamp : alt.timestamp,
   });
 }

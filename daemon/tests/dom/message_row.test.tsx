@@ -479,6 +479,19 @@ test("the list of responses loads under a spinner, shows another when picked, an
   expect([document.querySelector("dialog [role=alert]")?.textContent, document.querySelector("dialog [role=status]") === null, picks()]).toEqual(["the archive is busy", true, []]);
 });
 
+test("a reply that failed partway says so, with why, and the list of responses tags each one that failed", async () => {
+  const failed = await row(message({ role: "assistant", content: "Half of", content_blocks: [{ type: "text", text: "Half of" }], failed: "agy went silent" }), true);
+  expect(failed.querySelector(".reply-failed")?.textContent).toBe("This reply failed partway through: agy went silent");
+  expect((await row(message({ role: "assistant", content: "Whole." }), true)).querySelector(".reply-failed")).toBeNull();
+
+  const held = hold(["list_alternatives"]);
+  const shown = await row(swiped(1, 2), true);
+  await click(button(shown, "Response 2 / 2. Show all responses"));
+  const listing = LISTED("Try");
+  await held[0]?.finish({ ...listing, alternatives: listing.alternatives.map((alternative) => alternative.position === 1 ? { ...alternative, failed: "agy went silent" } : alternative) });
+  expect([...document.querySelectorAll("dialog .alternative-head")].map((head) => [...head.querySelectorAll(".tag")].map((tag) => tag.textContent))).toEqual([["failed"], ["shown"]]);
+});
+
 test("the list of responses moved to another message shows that message's, and a failure that arrives late for the one before says nothing", async () => {
   const held = hold(["list_alternatives"]);
   const view = await mount(await rowElement(swiped(1, 2), true, {}));

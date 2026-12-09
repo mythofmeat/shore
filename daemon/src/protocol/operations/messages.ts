@@ -97,6 +97,7 @@ export const AlternativeView = Type.Object({
   content: Type.String(),
   images: Type.Array(Ref(ImageRef)),
   timestamp: Type.String(),
+  failed: Omittable(Type.String()),
 });
 export type AlternativeView = Static<typeof AlternativeView>;
 

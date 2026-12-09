@@ -48,6 +48,7 @@ export interface MessageAlternative {
   model?: string;
   version?: string;
   attempt?: string;
+  failed?: string;
 }
 
 export interface Message {
@@ -65,6 +66,7 @@ export interface Message {
   origin?: MessageOrigin;
   version?: string;
   attempt?: string;
+  failed?: string;
   last_elsewhere?: { thread: string; at: string };
   wake_running?: { started_at: string; thread?: string | undefined };
   presence?: { statuses: { status: string; set_at: string }[]; changed_at: string };

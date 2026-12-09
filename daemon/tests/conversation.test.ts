@@ -398,6 +398,14 @@ describe("listing a reply's alternates", () => {
     expect(listAlternatives(engine, { ref: "latest" }).ref).toBe("m_a2");
   });
 
+  test("an alternate that failed partway is listed as failed, with why", async () => {
+    const { engine } = await conversation([said("m_u1", "user", "hi"), said("m_a1", "assistant", "whole", {
+      alternatives: [attempt("half", { failed: "the model went away" }), attempt("whole")], alt_count: 2, alt_index: 1,
+    })]);
+    expect(listAlternatives(engine, {}).alternatives.map((alternative) => [alternative.content, alternative.failed])).toStrictEqual([["half", "the model went away"], ["whole", undefined]]);
+    expect(listAlternatives(engine, {}).alternatives[1]).not.toHaveProperty("failed");
+  });
+
   test("an earlier reply is named by its id or its place", async () => {
     const { engine } = await conversation(several());
 

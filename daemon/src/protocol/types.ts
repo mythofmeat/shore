@@ -63,6 +63,7 @@ export const MessageAlternative = Type.Object({
   timestamp: Type.String({ default: "" }),
   provider_key: Type.Optional(Nullable(Type.String())),
   model: Type.Optional(Nullable(Type.String())),
+  failed: Type.Optional(Type.String()),
 });
 export type MessageAlternative = Static<typeof MessageAlternative>;
 
@@ -80,6 +81,7 @@ export const Message = Type.Object({
   model: Type.Optional(Nullable(Type.String())),
   origin: Type.Optional(Nullable(Ref(MessageOrigin))),
   notes: Type.Optional(Type.Array(Ref(MessageNote))),
+  failed: Type.Optional(Type.String()),
 });
 export type Message = Static<typeof Message>;
 

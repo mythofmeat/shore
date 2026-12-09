@@ -315,6 +315,8 @@ import t__tools__threads__threads__folders__control from "../../prompts/tools/th
 import messages__earlier_not_shown from "../../prompts/messages/earlier_not_shown.md" with { type: "text" };
 import messages__opened_by_you from "../../prompts/messages/opened_by_you.md" with { type: "text" };
 import messages__picture_gone from "../../prompts/messages/picture_gone.md" with { type: "text" };
+import messages__reply_failed from "../../prompts/messages/reply_failed.md" with { type: "text" };
+import messages__reply_failed_tool from "../../prompts/messages/reply_failed_tool.md" with { type: "text" };
 import messages__embed_not_sent from "../../prompts/messages/embed_not_sent.md" with { type: "text" };
 import messages__embed_sent from "../../prompts/messages/embed_sent.md" with { type: "text" };
 import messages__picture from "../../prompts/messages/picture.md" with { type: "text" };
@@ -411,6 +413,8 @@ export const MESSAGE_TEXTS: readonly TextSpec[] = [
   must("earlier_not_shown", messages__earlier_not_shown, "A user turn put first when the conversation would otherwise open with the character's turn and earlier turns were left out."),
   must("opened_by_you", messages__opened_by_you, "The same, when the character opened the conversation."),
   must("wake_turn", messages__wake_turn, "A user turn put before a message the character sent from a wake.", { at: `when it was sent, unless chat.user_timestamps is never: ${WHEN}` }),
+  text("reply_failed", messages__reply_failed, "At the end of a reply of the character's that failed partway through, kept with what it had written by then."),
+  must("reply_failed_tool", messages__reply_failed_tool, "The result of a tool call the character made in a reply that failed before the tool returned."),
   must("sent_picture", messages__sent_picture, "In place of a picture the character sent, where the picture itself is not sent back.", { caption: "its caption, when it has one" }),
   must("working_here", messages__working_here, "In place of a wake's working, kept in its own thread, when the wake finished.", WORKING),
   must("working_here_unfinished", messages__working_here_unfinished, "The same, when the wake ended before it had finished.", WORKING),

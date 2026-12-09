@@ -328,7 +328,7 @@ function trimMessages(
   timeZone: string,
   imageTier: ImageTier,
 ): { pm: PromptMessage; source: PromptSource }[] {
-  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; elsewhere: Message["last_elsewhere"]; running: Message["wake_running"]; presence: Message["presence"] }[] = [];
+  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; failed: boolean; elsewhere: Message["last_elsewhere"]; running: Message["wake_running"]; presence: Message["presence"] }[] = [];
   let usedTokens = 0;
 
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -348,6 +348,7 @@ function trimMessages(
       id: msg.msg_id,
       ts: msg.timestamp,
       wake: msg.role === "assistant" && msg.origin === "autonomous",
+      failed: msg.failed !== undefined,
       elsewhere: msg.last_elsewhere,
       running: msg.wake_running,
       presence: msg.presence,
@@ -377,7 +378,7 @@ function trimMessages(
     return pm;
   };
 
-  for (const { pm, id, ts, wake, elsewhere, running, presence } of selected) {
+  for (const { pm, id, ts, wake, failed, elsewhere, running, presence } of selected) {
     const currentMs = parseRfc3339(ts);
     const notes: MessageNote[] = [];
 
@@ -411,6 +412,12 @@ function trimMessages(
     };
     lead(presence === undefined || currentMs === undefined ? undefined : presenceText(texts, presence, currentMs));
     lead(running === undefined ? undefined : wakeRunningText(texts, running, timeZone));
+    const cut = failed ? texts.render("reply_failed", {}) : undefined;
+    if (cut !== undefined) {
+      pm.content = `${pm.content}\n\n${cut}`;
+      pm.content_blocks = [...pm.content_blocks, { type: "text", text: cut }];
+      notes.push({ place: "end", text: cut });
+    }
 
     if (currentMs !== undefined) prevMs = currentMs;
     if (pm.role === "assistant") unsent.push(...pm.images);

@@ -465,10 +465,11 @@ const twoTries = (): Message[] => [
 ];
 
 describe("what the user thought of the character's replies", () => {
-  test("each attempt at a reply, shown or not, with how it was asked for, whether it was regenerated, and the effort of its first call", async () => {
+  test("each attempt at a reply, shown or not, with how it was asked for, whether it was regenerated, whether it failed partway, and the effort of its first call", async () => {
     const w = await archive();
     w.live("main", [
-      ...twoTries(),
+      message("u1", "light the lamp", 0),
+      regenerated("a1", 1, [{ ...alternative("First try.", 1, "at_1", "claude-one"), failed: "the model went away" }, alternative("Second try.", 2, "at_2", "claude-two")]),
       message("u2", "and the door?", 3),
       thought("a2", 4, "I should look.", [{ id: "t1", name: "bash", input: { command: "cat door" } }], "Let me look."),
       results("u3", 5, [{ id: "t1", content: "shut" }]),
@@ -478,7 +479,7 @@ describe("what the user thought of the character's replies", () => {
       message("u5", "and the window?", 9),
       thought("a5", 10, "Look again.", [{ id: "t2", name: "bash", input: { command: "cat window" } }], "Open."),
       results("u6", 11, [{ id: "t2", content: "open" }]),
-      message("a6", "", 12, { attempt: "at_6" }),
+      message("a6", "", 12, { attempt: "at_6", failed: "agy went silent" }),
     ]);
     asked(w, "main", "at_1", "first");
     asked(w, "main", "at_2", "reroll", "at_1");
@@ -493,11 +494,11 @@ describe("what the user thought of the character's replies", () => {
       }, () => new Date("2026-11-01T09:02:00Z"));
     }
     await w.refresh();
-    expect(w.rows("SELECT thread, conversation, message_id, attempt, position, shown, at, model, effort, asked, regenerated, text FROM attempts")).toEqual([
-      { thread: "main", conversation: null, message_id: "a1", attempt: "at_1", position: 1, shown: 0, at: "2026-11-01 09:01:00", model: "claude-one", effort: null, asked: "first", regenerated: 1, text: "First try." },
-      { thread: "main", conversation: null, message_id: "a1", attempt: "at_2", position: 2, shown: 1, at: "2026-11-01 09:02:00", model: "claude-two", effort: "high", asked: "reroll", regenerated: 0, text: "Second try." },
-      { thread: "main", conversation: null, message_id: "a3", attempt: "at_3", position: 1, shown: 1, at: "2026-11-01 09:06:00", model: "claude-three", effort: null, asked: "first", regenerated: 0, text: "Let me look.\nIt is shut." },
-      { thread: "main", conversation: null, message_id: "a5", attempt: "at_6", position: 1, shown: 1, at: "2026-11-01 09:12:00", model: null, effort: null, asked: null, regenerated: 0, text: "Open." },
+    expect(w.rows("SELECT thread, conversation, message_id, attempt, position, shown, at, model, effort, asked, regenerated, failed, text FROM attempts")).toEqual([
+      { thread: "main", conversation: null, message_id: "a1", attempt: "at_1", position: 1, shown: 0, at: "2026-11-01 09:01:00", model: "claude-one", effort: null, asked: "first", regenerated: 1, failed: 1, text: "First try." },
+      { thread: "main", conversation: null, message_id: "a1", attempt: "at_2", position: 2, shown: 1, at: "2026-11-01 09:02:00", model: "claude-two", effort: "high", asked: "reroll", regenerated: 0, failed: 0, text: "Second try." },
+      { thread: "main", conversation: null, message_id: "a3", attempt: "at_3", position: 1, shown: 1, at: "2026-11-01 09:06:00", model: "claude-three", effort: null, asked: "first", regenerated: 0, failed: 0, text: "Let me look.\nIt is shut." },
+      { thread: "main", conversation: null, message_id: "a5", attempt: "at_6", position: 1, shown: 1, at: "2026-11-01 09:12:00", model: null, effort: null, asked: null, regenerated: 0, failed: 1, text: "Open." },
     ]);
     expect(w.rows("SELECT effort, attempt FROM usage")).toEqual([{ effort: "high", attempt: "at_2" }, { effort: "low", attempt: "at_2" }]);
   });
@@ -514,9 +515,9 @@ describe("what the user thought of the character's replies", () => {
     asked(w, "gift", "at_9", "first");
     marked(w, "gift", "at_9", { kind: "like" });
     await w.refresh("Europe/Paris");
-    expect(w.rows("SELECT at, thread, message_id, attempt, position, shown, kind, phrase, reason, tags, asked, regenerated, model, text FROM marks")).toEqual([
-      { at: "2026-11-01 10:30:00", thread: "main", message_id: "a1", attempt: "at_1", position: 1, shown: 0, kind: "dislike", phrase: null, reason: "too long", tags: '["repetitive","out of character"]', asked: null, regenerated: 1, model: "claude-one", text: "First try." },
-      { at: "2026-11-01 10:31:00", thread: "main", message_id: "a1", attempt: "at_2", position: 2, shown: 1, kind: "like", phrase: "Second", reason: null, tags: "[]", asked: "with_reason", regenerated: 0, model: "claude-two", text: "Second try." },
+    expect(w.rows("SELECT at, thread, message_id, attempt, position, shown, kind, phrase, reason, tags, asked, regenerated, model, failed, text FROM marks")).toEqual([
+      { at: "2026-11-01 10:30:00", thread: "main", message_id: "a1", attempt: "at_1", position: 1, shown: 0, kind: "dislike", phrase: null, reason: "too long", tags: '["repetitive","out of character"]', asked: null, regenerated: 1, model: "claude-one", failed: 0, text: "First try." },
+      { at: "2026-11-01 10:31:00", thread: "main", message_id: "a1", attempt: "at_2", position: 2, shown: 1, kind: "like", phrase: "Second", reason: null, tags: "[]", asked: "with_reason", regenerated: 0, model: "claude-two", failed: 0, text: "Second try." },
     ]);
     expect(w.rows("SELECT attempt FROM mark_list WHERE attempt = 'at_gone'")).toEqual([{ attempt: "at_gone" }]);
     expect(w.rows("SELECT thread, attempt FROM asks")).toEqual([{ thread: "main", attempt: "at_2" }]);
