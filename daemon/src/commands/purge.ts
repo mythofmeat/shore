@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { forgetWakeEvents } from "../autonomy/wake_log.ts";
@@ -61,10 +61,10 @@ function turnFrom(messages: readonly Message[], start: number): Message[] {
 }
 
 function wakeIn(messages: readonly Message[], at: string): Message[] {
-  const opener = messages.findIndex((message) => isWakeOpener(message) && message.timestamp === at);
-  if (opener === -1) return [];
-  const tag = messages[opener]?.wake;
-  return tag === undefined ? turnFrom(messages, opener) : messages.filter((message) => message.wake?.at === tag.at);
+  const opener = messages.find((message) => isWakeOpener(message) && message.timestamp === at);
+  if (opener === undefined) return [];
+  const tag = opener.wake;
+  return tag === undefined ? turnFrom(messages, messages.indexOf(opener)) : messages.filter((message) => message.wake?.at === tag.at);
 }
 
 function refsOf(value: Args["refs"]): string[] {
@@ -96,12 +96,11 @@ async function wakeTargets(ctx: PurgeContext, store: HistoryStore, opener: Messa
   const places = new Set([ran, ctx.wakes].filter((thread) => thread !== undefined));
   const taken: Taken[] = [];
   for (const thread of places) {
-    if (ctx.archived.includes(thread)) {
-      taken.push(...archivedWake(store, archiveKey(ctx.character, thread), thread, opener.timestamp));
-      continue;
+    if (ctx.archived.includes(thread)) taken.push(...archivedWake(store, archiveKey(ctx.character, thread), thread, opener.timestamp));
+    else {
+      const engine = thread === ctx.engine.thread ? ctx.engine : await openThread(ctx, thread);
+      if (engine !== undefined) taken.push({ thread, engine, messages: wakeIn(engine.messages(), opener.timestamp) });
     }
-    const engine = thread === ctx.engine.thread ? ctx.engine : await openThread(ctx, thread);
-    if (engine !== undefined) taken.push({ thread, engine, messages: wakeIn(engine.messages(), opener.timestamp) });
   }
   return taken;
 }
@@ -238,9 +237,9 @@ function removePictures(ctx: PurgeContext, store: HistoryStore, messages: readon
   let removed = 0;
   for (const path of pictureNames(messages)) {
     if (stillShown(ctx, store, path)) continue;
+    if (existsSync(path)) removed += 1;
     rmSync(path, { force: true });
     rmSync(displayCopyPath(path), { force: true });
-    removed += 1;
   }
   return removed;
 }

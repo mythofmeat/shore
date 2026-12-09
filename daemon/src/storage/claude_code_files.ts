@@ -18,7 +18,7 @@ export function removeClaudeCodeFiles(sessionId: string, configDirs: readonly st
   let removed = 0;
   const remove = (path: string): void => {
     if (!existsSync(path)) return;
-    rmSync(path, { recursive: true, force: true });
+    rmSync(path, { recursive: true });
     removed += 1;
   };
   for (const configDir of configDirs) {

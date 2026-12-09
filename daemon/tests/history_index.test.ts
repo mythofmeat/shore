@@ -913,8 +913,11 @@ describe("wiping what leaves the chat log", () => {
     w.put("main", 0, [message("u1", words, 0), message("a1", "kept reply", 1)], { excluded: true });
     await w.refresh();
     expect([held(w.indexPath, words), held(w.indexPath, "zanzibarquux")]).toEqual([false, true]);
+    const closed = spyOn(Database.prototype, "close");
     scrubHistoryIndex(w.indexPath);
-    expect([held(w.indexPath, "zanzibarquux"), indexedMessages(w.indexPath)]).toEqual([false, 1]);
+    const closes = closed.mock.calls.length;
+    closed.mockRestore();
+    expect([held(w.indexPath, "zanzibarquux"), indexedMessages(w.indexPath), closes]).toEqual([false, 1, 1]);
   });
 
   test("there is nothing to scrub before the index is built", async () => {

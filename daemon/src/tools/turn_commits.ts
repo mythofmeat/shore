@@ -17,8 +17,8 @@ export interface CommitsUndone {
   moved: TurnCommit[];
 }
 
-const ABSENT = "0".repeat(40);
 const REMOTE = "refs/remotes/";
+const REFLOG_LINE = /^([^\t]+)\t(refs\/[^\t]+)\t([^\t]+)\t([^\t]+)$/;
 
 const REFLOGS = String.raw`since=$1; shift
 for root in "$@"; do
@@ -46,8 +46,9 @@ export async function commitsSince(turns: WorkspaceTurns, sinceMs: number): Prom
   if (output.code !== 0) throw new Error(`reading git reflogs failed: ${output.stderr.trim()}`);
   const moved = new Map<string, TurnCommit>();
   for (const line of output.stdout.split("\n")) {
-    const [repo, ref, from, to] = line.split("\t");
-    if (repo === undefined || ref === undefined || from === undefined || to === undefined || !ref.startsWith("refs/")) continue;
+    const found = REFLOG_LINE.exec(line);
+    if (found === null) continue;
+    const [, repo = "", ref = "", from = "", to = ""] = found;
     const key = `${repo}\t${ref}`;
     const seen = moved.get(key);
     moved.set(key, { repo, ref, from: seen?.from ?? from, to });
@@ -82,7 +83,6 @@ async function undoOne(access: CharacterWorkspace, commit: TurnCommit): Promise<
   const { repo, ref, from, to } = commit;
   if (await git(access, repo, ["rev-parse", "--verify", "--quiet", ref]) !== to) return false;
   const current = await git(access, repo, ["symbolic-ref", "--quiet", "HEAD"]);
-  if (from === ABSENT) return current !== ref && await git(access, repo, ["update-ref", "-d", ref, to]) !== undefined;
   if (current === ref) return await git(access, repo, ["reset", "--keep", "--quiet", from]) !== undefined;
   return await git(access, repo, ["update-ref", "-m", "shore: purged a turn", ref, from, to]) !== undefined;
 }
@@ -96,7 +96,7 @@ export async function undoCommits(turns: WorkspaceTurns, commits: readonly TurnC
     else done.moved.push(commit);
   }
   for (const repo of new Set(done.undone.map((commit) => commit.repo))) {
-    const refs = done.undone.filter((commit) => commit.repo === repo && commit.from !== ABSENT).map((commit) => commit.ref);
+    const refs = done.undone.filter((commit) => commit.repo === repo).map((commit) => commit.ref);
     await git(access, repo, ["reflog", "expire", "--expire=never", "--expire-unreachable=now", "HEAD", ...new Set(refs)]);
     await git(access, repo, ["-c", "gc.autoDetach=false", "gc", "--prune=now", "--quiet"]);
     await git(access, repo, ["lfs", "prune"]);

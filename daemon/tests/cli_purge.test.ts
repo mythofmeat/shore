@@ -47,6 +47,18 @@ test("a purge says what went from each thread, what else went, what it left and 
   ]);
 });
 
+test("a purge that took only what was asked says just that, and a branch that moved on since is listed without a command", async () => {
+  const only: Purged = { threads: [{ thread: "main", deleted: ["u1", "r1"], segment: null }, { thread: "garden", deleted: [], segment: null }], removed: { ...NOTHING_ELSE, messages: 2 }, pushed: [], moved: [], readers: [] };
+  expect((await asked(only, ["msg", "purge", "-1"])).shown).toEqual(['Purged 2 messages from "main"']);
+  const moved: Purged = { ...only, removed: { ...NOTHING_ELSE, messages: 2, sessions: 1 }, moved: [{ repo: "/workspace/ada/notes", ref: "refs/heads/dev", from: "c".repeat(40), to: "d".repeat(40) }] };
+  expect((await asked(moved, ["msg", "purge", "-1"])).shown.map((line) => line.replace(/^─+ (.+?) ─*$/, "$1"))).toEqual([
+    'Purged 2 messages from "main"',
+    "Also removed 1 model session",
+    "Changed since, so left in place",
+    `/workspace/ada/notes refs/heads/dev ${"c".repeat(12)}..${"d".repeat(12)}`,
+  ]);
+});
+
 test("a rollback sends its time as written, a segment purge its index, and either prints raw JSON when asked", async () => {
   const data: Purged = { threads: [{ thread: "main", deleted: ["u1"], segment: null }], removed: { ...NOTHING_ELSE, messages: 1 }, pushed: [], moved: [], readers: [] };
   expect((await asked(data, ["msg", "rollback", "2026-12-09 14:30"])).sent).toEqual([["purge", { since: "2026-12-09 14:30" }]]);

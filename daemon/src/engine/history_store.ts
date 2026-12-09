@@ -529,12 +529,10 @@ export class HistoryStore {
 
   purgeSegmentMessages(character: string, idx: number, msgIds?: readonly string[]): Message[] {
     return this.#db.transaction(() => {
-      const entry = this.entry(character, idx);
-      if (entry === undefined) return [];
       const messages = this.readSegment(character, idx);
       const doomed = msgIds === undefined ? messages : messages.filter((message) => msgIds.includes(message.msg_id));
       if (doomed.length === 0) return [];
-      const { idx: _idx, turn_count: _turns, first_message_at: _first, last_message_at: _last, label, note, excluded, ...rest } = entry;
+      const { idx: _idx, turn_count: _turns, first_message_at: _first, last_message_at: _last, label, note, excluded, ...rest } = required(this.entry(character, idx));
       const whole = doomed.length === messages.length;
       const kept: SegmentEntry = whole ? { ...rest, excluded: true } : {
         ...rest,

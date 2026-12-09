@@ -332,6 +332,7 @@ export async function pruneTurns(turns: WorkspaceTurns, thread: string, messages
     if (doomed.length === 0) return;
     const lines = doomed.flatMap((version) => records.get(version)?.refs.map((ref) => `delete ${ref}\n`) ?? []);
     await git(turns, ["update-ref", "--stdin"], { stdin: lines.join("") });
+    if (options.now === true) await git(turns, ["add", "--all", "--", "."]);
     await git(turns, ["-c", "gc.autoDetach=false", "gc", options.now === true ? "--prune=now" : "--auto", "--quiet"]);
   });
 }

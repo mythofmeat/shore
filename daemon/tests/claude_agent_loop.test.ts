@@ -10,6 +10,7 @@ import { readBook } from "../src/llm/providers/agent_sessions.ts";
 import { claudeAgentToolLoopEvents, conversationKey, nativeOutcome } from "../src/llm/providers/claude_agent.ts";
 import { shoreLog } from "../src/log.ts";
 import { footprintsOf } from "../src/storage/footprints.ts";
+import * as footprints from "../src/storage/footprints.ts";
 import { closeStorageConnections } from "../src/storage/store.ts";
 import { RESUME_PROMPT } from "../src/llm/providers/claude_agent_injections.ts";
 import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
@@ -1119,9 +1120,14 @@ describe("a tool phase that stops the turn as it adds to it", () => {
 
 describe("what a turn leaves behind", () => {
   test("each Claude Code session a turn runs in is noted under the turn, and a call outside any thread notes nothing", async () => {
-    const script: FakeScript = { sessionId: "11111111-0000-4000-8000-000000000000", rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }, { blocks: [{ kind: "text", text: "done" }] }] };
+    const unnamed = { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "five_hour" }, uuid: "r-0" };
+    const script: FakeScript = { sessionId: "11111111-0000-4000-8000-000000000000", rounds: [{ blocks: [], toolCalls: [{ name: "read" }], frames: [unnamed] }, { blocks: [{ kind: "text", text: "done" }] }] };
     const context = { character: "ada", call_type: "message", thinking_enabled: false, attempt: "at_1" };
+    const noted = spyOn(footprints, "noteFootprint");
     const threaded = await drive(script, phase(), request({ context: { ...context, thread: "main" } }));
+    const notes = noted.mock.calls.map((args) => [args[2], args[3]]);
+    noted.mockRestore();
+    expect(notes).toEqual([["session", "11111111-0000-4000-8000-000000000000"]]);
     expect(footprintsOf(dirname(threaded.path), { character: "ada", thread: "main", turns: ["at_1"] }).map((each) => [each.kind, each.value])).toEqual([["session", "11111111-0000-4000-8000-000000000000"]]);
     const warned = spyOn(shoreLog, "warn");
     const loose = await drive(script, phase(), request({ context }));

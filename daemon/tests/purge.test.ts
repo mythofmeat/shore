@@ -1,9 +1,10 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { Database, type Changes } from "bun:sqlite";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
+import { keepWakeRecord, wakeRecord } from "../src/autonomy/wake_record.ts";
 import { CallStore, ZERO_USAGE } from "../src/call_store.ts";
 import { purge, type PurgeContext } from "../src/commands/purge.ts";
 import { onPurge } from "../src/commands/purge_listeners.ts";
@@ -126,6 +127,7 @@ test("a reply goes with its sessions, their stored transcripts and Claude Code's
   const garden = fake("garden", [user("g1", 0, "seeds"), reply("g2", 5, "Sprouted, said the wake.")], w.data);
   noteFootprint(w.data, { character: "ada", thread: "main", turn: "at_2" }, "session", SESSION(2), minute(3));
   noteFootprint(w.data, { character: "ada", thread: "main", turn: "at_2" }, "message", messageFootprint("garden", "g2"), minute(4));
+  noteFootprint(w.data, { character: "ada", thread: "main", turn: "at_2" }, "message", messageFootprint("garden", "g9"), minute(4));
   noteFootprint(w.data, { character: "ada", thread: "main", turn: "at_1" }, "session", SESSION(1), minute(1));
   noteFootprint(w.data, { character: "ada", thread: "garden", turn: "at_g" }, "session", SESSION(5), minute(5));
   writeBook(bookPathIn(w.data), {
@@ -142,8 +144,12 @@ test("a reply goes with its sessions, their stored transcripts and Claude Code's
   captured(w, "unthreaded", 7, null, null);
   const told: string[] = [];
   const stop = onPurge((character) => told.push(character));
+  const closed = spyOn(HistoryStore.prototype, "close");
   const result = await purge(w.ctx(main, [main, garden]), { refs: "r2b" });
+  const closes = closed.mock.calls.length;
+  closed.mockRestore();
   stop();
+  expect([closes, garden.removed]).toEqual([1, [["g2"]]]);
   expect(result).toStrictEqual({
     threads: [{ thread: "main", deleted: ["r2", "r2t", "r2b"], segment: null }],
     removed: { messages: 4, wake_log: 0, sessions: 2, transcript_entries: 4, claude_code_files: 6, captures: 6, pictures: 0, commits: 0 },
@@ -188,6 +194,7 @@ test("a wake picked by any of its messages goes from the thread it ran in and th
   const key = "ada\u0000shore.db\u0000main\u0000wake";
   writeAgyStore(agyPath, { threads: { [key]: copy("after", 4), other: copy("elsewhere", 9) }, snapshots: { [key]: [copy("before", 1), copy("later", 3)] } });
   noteFootprint(w.data, { character: "ada", thread: "main", turn }, "agy", agyTurnFootprint(key, 1), minute(10));
+  for (const thread of ["main", "wakes"]) keepWakeRecord(join(w.data, "ada"), thread, { through: Date.parse(minute(11)) });
   const ended: string[] = [];
   const result = await purge(w.ctx(wakes, [main, wakes], { agy: { path: agyPath, end: (id) => ended.push(id) } }), { refs: "c1r" });
   expect(result.threads).toEqual([
@@ -199,6 +206,7 @@ test("a wake picked by any of its messages goes from the thread it ran in and th
   expect(readAgyStore(agyPath)).toEqual({ threads: { other: copy("elsewhere", 9) }, snapshots: { [key]: [copy("before", 1)] } });
   expect(result.readers).toEqual([{ thread: "main", msg_id: "q1", at: minute(21), tool: "bash", matched: "text" }]);
   expect(withStorage(w.data, (db) => db.query("SELECT count(*) AS n FROM events").get())).toEqual({ n: 0 });
+  expect([wakeRecord(join(w.data, "ada"), "main"), wakeRecord(join(w.data, "ada"), "wakes")]).toEqual([{}, { through: Date.parse(minute(11)) }]);
 });
 
 test("a whole segment is emptied and kept out of search, and a rollback takes every turn from a time on in every thread, segments too", async () => {
@@ -257,7 +265,9 @@ test("a local time is read in the given zone, and a time with an offset as writt
   const w = await world();
   const ids = async (since: string): Promise<string[][]> => {
     const main = fake("main", [user("u1", 0, "hello"), reply("r1", 1, "hi"), user("u2", 30, "late"), reply("r2", 31, "very")], w.data);
-    return (await purge(w.ctx(main, [main], { zone: "Europe/Paris" }), { since })).threads.map((each) => each.deleted);
+    const result = await purge(w.ctx(main, [main], { zone: "Europe/Paris", captures: undefined }), { since });
+    expect(result.removed.captures).toBe(0);
+    return result.threads.map((each) => each.deleted);
   };
   expect(await ids("2026-12-09 13:30")).toEqual([["u2", "r2"]]);
   expect(await ids("2026-12-09T13:30")).toEqual([["u2", "r2"]]);
@@ -297,10 +307,10 @@ test("a wake kept before wakes were tagged is found by the line it was kept unde
   withStorage(w.data, (db) => {
     for (const at of [10, 30]) insertEvent(db, { character: "ada", kind: "wake", key: `main ${minute(at)}`, timestamp: minute(at), content: JSON.stringify({ timestamp: minute(at), kind: "tick_fired", detail: "Woken" }) });
   });
-  const fromWakes = await purge(w.ctx(wakes, [main, wakes]), { refs: "k2" });
-  expect([fromWakes.threads.map((each) => [each.thread, each.deleted]), fromWakes.removed.wake_log]).toEqual([[["main", ["w1", "s1"]], ["wakes", ["k1", "k2"]]], 1]);
   const fromMain = await purge(w.ctx(main, [main, wakes]), { refs: "s3" });
   expect([fromMain.threads.map((each) => [each.thread, each.deleted]), fromMain.removed.wake_log]).toEqual([[["main", ["w3", "s3"]], ["wakes", ["k3", "k4"]]], 1]);
+  const fromWakes = await purge(w.ctx(wakes, [main, wakes]), { refs: "k2" });
+  expect([fromWakes.threads.map((each) => [each.thread, each.deleted]), fromWakes.removed.wake_log]).toEqual([[["main", ["w1", "s1"]], ["wakes", ["k1", "k2"]]], 1]);
   expect(wakes.engine.messages().map((message) => message.msg_id)).toEqual(["k5", "k6"]);
 });
 
@@ -314,7 +324,9 @@ test("a sent picture goes with a purged reply or its other takes unless somethin
     writeFileSync(join(sent, "display", `${letter.repeat(64)}.webp`), "webp");
     return { path };
   };
-  const [only, inSegment, inThread, otherTake] = [picture("a"), picture("b"), picture("c"), picture("d")];
+  const [only, inSegment, inThread, otherTake, noCopy] = [picture("a"), picture("b"), picture("c"), picture("d"), picture("f")];
+  rmSync(join(sent, "display", `${"f".repeat(64)}.webp`));
+  const gone = { path: join(sent, `${"e".repeat(64)}.png`) };
   const elsewhere = join(w.data, "pictures", "mine.png");
   writeFileSync(elsewhere, "png");
   const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
@@ -322,13 +334,13 @@ test("a sent picture goes with a purged reply or its other takes unless somethin
   store.close();
   withStorage(w.data, (db) => db.query("INSERT INTO conversation_lines VALUES ('ada', 'garden', 0, ?1)").run(pack(JSON.stringify({ images: [inThread] }))));
   const take = { content: "other", images: [otherTake], content_blocks: words("other"), timestamp: minute(3), attempt: "at_alt" };
-  const main = fake("main", [user("u1", 2, "draw"), { ...reply("r1", 3, "here", "at_1"), images: [only, inSegment, inThread, { path: elsewhere }], alternatives: [take] }], w.data);
+  const main = fake("main", [user("u1", 2, "draw"), { ...reply("r1", 3, "here", "at_1"), images: [only, inSegment, inThread, { path: elsewhere }, noCopy, gone], alternatives: [take] }], w.data);
   const garden = fake("garden", [user("g1", 0, "seeds"), reply("g2", 4, "posted by the other take")], w.data);
   noteFootprint(w.data, { character: "ada", thread: "main", turn: "at_alt" }, "message", messageFootprint("garden", "g2"), minute(3));
   const result = await purge(w.ctx(main, [main, garden]), { refs: "r1" });
-  expect([result.removed.pictures, result.removed.messages]).toEqual([2, 2]);
+  expect([result.removed.pictures, result.removed.messages]).toEqual([3, 2]);
   const files = (ref: ImageRef): boolean[] => [existsSync(ref.path), existsSync(join(sent, "display", `${ref.path.slice(-68, -4)}.webp`))];
-  expect([only, inSegment, inThread, otherTake].map(files)).toEqual([[false, false], [true, true], [true, true], [false, false]]);
+  expect([only, inSegment, inThread, otherTake, noCopy].map(files)).toEqual([[false, false], [true, true], [true, true], [false, false], [false, false]]);
   expect([existsSync(elsewhere), garden.engine.messages().map((message) => message.msg_id)]).toEqual([true, ["g1"]]);
 });
 

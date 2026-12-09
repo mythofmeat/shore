@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -164,4 +165,33 @@ test("undoing a turn's commits puts each branch back, newest first, deletes the 
   expect([git(notes, ["rev-parse", "main"]), git(notes, ["rev-parse", "side"]), git(notes, ["branch", "--list", "fresh"]), git(notes, ["symbolic-ref", "HEAD"]), readFileSync(join(notes, "a.md"), "utf8")]).toEqual([start, start, "", "refs/heads/main", "start"]);
   expect([one, two, sideways].map((sha) => exists(notes, sha))).toEqual([false, false, false]);
   expect([git(site, ["rev-parse", "main"]), git(site, ["rev-parse", "origin/main"]), git(site, ["symbolic-ref", "HEAD"]), exists(site, published), exists(site, drafted)]).toEqual([siteStart, published, "refs/heads/draft", true, true]);
+});
+
+test("a commit on the checked-out branch that has moved on since is left where it is", async () => {
+  const { turns } = await place();
+  const notes = newRepo(turns.workspace, "notes");
+  const start = commit(notes, "a.md", "start", YESTERDAY);
+  const one = commit(notes, "a.md", "one");
+  const after = commit(notes, "a.md", "after");
+  const left = { repo: notes, ref: "refs/heads/main", from: start, to: one };
+  expect(await undoCommits(turns, [left])).toEqual({ undone: [], pushed: [], moved: [left] });
+  expect([git(notes, ["rev-parse", "main"]), readFileSync(join(notes, "a.md"), "utf8"), exists(notes, one)]).toEqual([after, "after", true]);
+});
+
+test.skipIf(Bun.which("git-lfs") === null)("undoing a commit wipes the Git LFS files it added", async () => {
+  const { turns } = await place();
+  const art = newRepo(turns.workspace, "art");
+  git(art, ["lfs", "install", "--local", "--skip-repo"]);
+  git(art, ["lfs", "track", "*.bin"]);
+  git(art, ["add", ".gitattributes"], YESTERDAY);
+  git(art, ["commit", "--quiet", "-m", "attributes"], YESTERDAY);
+  const start = git(art, ["rev-parse", "HEAD"]);
+  writeFileSync(join(art, "big.bin"), randomBytes(4096));
+  git(art, ["add", "big.bin"]);
+  git(art, ["commit", "--quiet", "-m", "big"]);
+  const big = git(art, ["rev-parse", "HEAD"]);
+  const objects = (): number => readdirSync(join(art, ".git", "lfs", "objects"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length;
+  expect(objects()).toBe(1);
+  expect((await undoCommits(turns, [{ repo: art, ref: "refs/heads/main", from: start, to: big }])).undone).toHaveLength(1);
+  expect([objects(), exists(art, big)]).toEqual([0, false]);
 });
