@@ -24,6 +24,7 @@ const servedAssets = new Map(Object.entries(browserAssets).map(([path, asset]) =
 }]));
 import { ArchiveTransfers, ArchiveTransferError, type ArchiveTransferLimits } from "./archives.ts";
 import { WebRecovery, type WebRecoveryOptions } from "./recovery.ts";
+import { onPurge } from "../commands/purge_listeners.ts";
 import { RequestHistory, RequestHistoryError } from "./requests.ts";
 import { PreferenceError, PreferenceStore, PREFERENCE_LIMITS } from "./preferences.ts";
 
@@ -84,6 +85,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
   const codes = new LoginCodes(options.loginCodeMs ?? WEB_LIMITS.loginCodeMs, WEB_LIMITS.loginCodes);
   let archives: ArchiveTransfers;
   let recovery: WebRecovery | undefined;
+  let stopForgetting = (): void => {};
   let pushes: WebPusher | undefined;
   const preferences = new PreferenceStore(options.dataDir);
   const devices = new DeviceStore(options.dataDir);
@@ -379,6 +381,8 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     archives.restore(sessions);
     requests = new RequestHistory(recovery);
     requests.restore(sessions);
+    const history = requests;
+    stopForgetting = onPurge((character) => history.forgetCharacter(character));
     peers = new WebSocketPeers(options.server, config.max_queued_bytes,
       options.handshakeTimeoutMs ?? WEB_LIMITS.handshakeTimeoutMs,
       options.drainTimeoutMs ?? WEB_LIMITS.drainTimeoutMs, requests);
@@ -392,6 +396,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     stop() {
       if (stopping !== undefined) return stopping;
       active = false;
+      stopForgetting();
       const drained = Promise.all([peers.stop(), archives.close()]);
       sessions.close();
       stopping = (async () => {

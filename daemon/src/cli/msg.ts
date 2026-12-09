@@ -6,6 +6,7 @@ import type { ImageUpload } from "../protocol/client.ts";
 import type { Message } from "../protocol/types.ts";
 import { charCount, GUTTER, painted, screenOf, textLines, type Screen } from "./drawing.ts";
 import { chosenEditor, editedText, editText } from "./editor.ts";
+import { purgeRefs, purgeSince } from "./purge.ts";
 import { streamReply } from "./reply.ts";
 import { connect } from "./session.ts";
 import { flag, list, messageRef, optional, text, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
@@ -230,7 +231,7 @@ function markCommand(name: "like" | "dislike", about: string): CommandSpec {
 
 export const MSG: CommandSpec = {
   name: "msg",
-  about: "Send, regenerate, edit, delete or mark messages",
+  about: "Send, regenerate, edit, delete, purge or mark messages",
   commands: [
     {
       name: "send", about: "Send a message and print the reply", readsThread: true,
@@ -285,6 +286,22 @@ export const MSG: CommandSpec = {
       args: [refArg("MSG_REFS", `The messages: ${MESSAGE_REFS}`, { many: true })],
       options: [JSON_OPTION],
       run: remove,
+    },
+    {
+      name: "purge", about: "Delete messages and everything they left behind", readsThread: true,
+      more: "A reply goes with its tool calls, your message with the replies to it, and any message of a wake with the whole wake, here and in the wakes thread. With them go what they posted in other threads, the commits they made that weren't pushed, the model sessions that held them, Claude Code's files for those sessions, the captured calls from then on in the thread, sent pictures nothing else shows, and their lines in the wake log and the character's chat log database. Freed space is wiped. Afterwards it lists later turns that read what was purged, which may still carry it.",
+      examples: ["shore msg purge -1", "shore msg purge m_3f9a2c"],
+      args: [refArg("MSG_REFS", `The messages: ${MESSAGE_REFS}`, { many: true })],
+      options: [JSON_OPTION],
+      run: purgeRefs,
+    },
+    {
+      name: "rollback", about: "Purge every turn from a time on, in every thread",
+      more: "Takes out every reply and wake that began at or after TIME, with your messages among them, in every thread and compacted segment, and everything they left behind, as `shore msg purge` does.",
+      examples: ["shore msg rollback '2026-12-09 14:30'"],
+      args: [{ name: "TIME", help: "A local time, like '2026-12-09 14:30', or a time with its offset, like 2026-12-09T14:30:00+11:00" }],
+      options: [JSON_OPTION],
+      run: purgeSince,
     },
   ],
 };

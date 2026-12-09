@@ -145,7 +145,7 @@ test("Delete asks before it removes a message, and Copy puts the message's words
     expect(written).toEqual(["And then?"]);
     expect(shown.querySelector(".confirm-bar")).toBeNull();
     await click(shown.querySelector("button[aria-label=Delete]"));
-    expect(shown.querySelector(".confirm-bar")?.textContent).toBe("Delete this message?CancelDelete");
+    expect(shown.querySelector(".confirm-bar")?.textContent).toBe("Delete this message?CancelPurge…Delete");
     await click([...shown.querySelectorAll(".confirm-bar button")].find((each) => each.textContent === "Cancel"));
     expect(shown.querySelector(".confirm-bar")).toBeNull();
   } finally {
@@ -381,7 +381,7 @@ test("deleting a wake asks first, can be called off, and says which other thread
   const confirm = () => [...shown.querySelectorAll<HTMLButtonElement>(".confirm-bar button")].find((each) => each.classList.contains("danger"));
   expect([bar()?.getAttribute("aria-label"), bar()?.textContent, document.activeElement === confirm(), confirm()?.disabled, shown.querySelector("details > button")]).toEqual([
     "Confirm deleting the wake",
-    "Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there. Its lines in the wake log go too.CancelDelete wake",
+    "Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there. Its lines in the wake log go too.CancelPurge…Delete wake",
     true, false, null,
   ]);
   await click(button(shown, "Cancel"));
@@ -616,4 +616,24 @@ test("a chat log search shows where its messages are kept even when React mounts
   const { host } = await mount(<StrictMode>{await rowElement(searched(SEARCH), false, {})}</StrictMode>);
   await openTool(host);
   expect(copies(host).map(([, text]) => text)).toEqual(["story segment 3Exclude", "main, not compacted", "side segment 1, excludedInclude"]);
+});
+
+test("Purge… in place of a delete closes the question and asks to purge the reply, the message or the wake", async () => {
+  const { PURGE_EVENT } = await import("../../src/browser/chat/purge.tsx");
+  const wanted: unknown[] = [];
+  const heard = (event: Event) => { wanted.push((event as CustomEvent).detail); };
+  addEventListener(PURGE_EVENT, heard);
+  app.restores.push(() => { removeEventListener(PURGE_EVENT, heard); });
+  const held = hold(["delete"]);
+  for (const [shown, opener] of [[asked(), "Delete"], [message({ msg_id: "m2", role: "assistant", content: "Yes.", content_blocks: [{ type: "text", text: "Yes." }] }), "Delete"], [opening("m3"), "Delete wake…"]] as const) {
+    const host = await row(shown);
+    await click(button(host, opener));
+    await click(button(host, "Purge…"));
+    expect(host.querySelector(".confirm-bar")).toBeNull();
+  }
+  expect(wanted).toEqual([{ kind: "message", ref: "m1" }, { kind: "reply", ref: "m2" }, { kind: "wake", ref: "m3" }]);
+  const busy = await row(asked("m4"));
+  await click(button(busy, "Delete"));
+  await click([...busy.querySelectorAll<HTMLButtonElement>(".confirm-bar button")].find((each) => each.classList.contains("danger")));
+  expect([asks(held), button(busy, "Purge…").disabled]).toEqual([[["delete", { refs: "m4" }]], true]);
 });

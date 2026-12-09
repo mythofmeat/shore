@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -12,7 +12,7 @@ import { recordAttempt, removeMark, setMark, type AttemptAsked, type MarkInput }
 import { serializeMessages } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { ledgerFor } from "../src/ledger/record.ts";
-import { indexedMessages, messageText, refreshHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
+import { indexedMessages, messageText, refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import { HistoryIndexService, type HistoryIndexRegistration } from "../src/memory/history_index_service.ts";
 import { shoreLog } from "../src/log.ts";
 import { conversationOf, forgetThreadState, writeConversation } from "../src/storage/conversations.ts";
@@ -897,5 +897,29 @@ describe("keeping each character's chat log index up to date", () => {
     await closing;
     expect(messagesIn(w.indexPath)).toBe(1);
     await Promise.all([pass, held]);
+  });
+});
+
+describe("wiping what leaves the chat log", () => {
+  const held = (path: string, text: string): boolean => readFileSync(path).includes(Buffer.from(text));
+
+  test("a message that leaves the index leaves its words nowhere in the file, and a scrub takes its search terms out too", async () => {
+    const w = await archive();
+    const words = "zanzibarquux forgotten words that only this message holds";
+    w.put("main", 0, [message("u1", words, 0), message("a1", "kept reply", 1)]);
+    w.live("main", [message("u2", "kept", 5)]);
+    await w.refresh();
+    expect([held(w.indexPath, words), held(w.indexPath, "zanzibarquux")]).toEqual([true, true]);
+    w.put("main", 0, [message("u1", words, 0), message("a1", "kept reply", 1)], { excluded: true });
+    await w.refresh();
+    expect([held(w.indexPath, words), held(w.indexPath, "zanzibarquux")]).toEqual([false, true]);
+    scrubHistoryIndex(w.indexPath);
+    expect([held(w.indexPath, "zanzibarquux"), indexedMessages(w.indexPath)]).toEqual([false, 1]);
+  });
+
+  test("there is nothing to scrub before the index is built", async () => {
+    const w = await archive();
+    scrubHistoryIndex(w.indexPath);
+    expect(existsSync(w.indexPath)).toBe(false);
   });
 });

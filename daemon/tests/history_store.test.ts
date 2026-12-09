@@ -335,3 +335,47 @@ test("each archived conversation is listed with its turns, its first and last ti
   expect(store.entries("ada/side").map((entry) => entry.turn_count)).toEqual([1]);
   store.close();
 });
+
+test("purging messages from a segment keeps the rest with its label and note, a whole segment is emptied and excluded, and their bodies go", () => {
+  const dir = testTmp(`history-purge-${crypto.randomUUID()}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const path = join(dir, HISTORY_DB_FILE);
+  const store = HistoryStore.open(path);
+  const entry = { file: HISTORY_DB_FILE, compacted_at: "2026-08-13T11:00:00+10:00", label: "Storm", note: "keep" };
+  const blobs = (): number => {
+    const db = new Database(path, { readonly: true });
+    try {
+      return (db.query("SELECT count(*) AS n FROM history_blobs").get() as { n: number }).n;
+    } finally {
+      db.close();
+    }
+  };
+  store.putSegment("ada", 0, entry, [message("u1", "one"), message("a1", "two words"), message("u2", "three"), message("a2", "four")]);
+  store.putSegment("ada", 1, { ...entry, excluded: true }, [message("u3", "five"), message("a3", "six")]);
+  store.putSegment("ada", 2, entry, [message("u4", "seven"), message("a4", "eight")]);
+  store.putSegment("ada", 3, entry, []);
+  const stored = blobs();
+  const ids = (messages: readonly Message[]): string[] => messages.map((each) => each.msg_id);
+  expect(ids(store.purgeSegmentMessages("ada", 0, ["a1", "u2", "zz"]))).toEqual(["a1", "u2"]);
+  expect([ids(store.readSegment("ada", 0)), store.entry("ada", 0)]).toMatchObject([["u1", "a2"], { label: "Storm", note: "keep", turn_count: 1 }]);
+  expect(store.entry("ada", 0)?.excluded).toBeUndefined();
+  expect(blobs()).toBeLessThan(stored);
+  expect(ids(store.purgeSegmentMessages("ada", 1, ["a3"]))).toEqual(["a3"]);
+  expect(store.entry("ada", 1)?.excluded).toBe(true);
+  expect(ids(store.purgeSegmentMessages("ada", 2))).toEqual(["u4", "a4"]);
+  const emptied = store.entry("ada", 2);
+  expect([store.readSegment("ada", 2), emptied?.excluded, emptied?.label, emptied?.note, emptied?.compacted_at]).toEqual([[], true, undefined, undefined, entry.compacted_at]);
+  expect([store.purgeSegmentMessages("ada", 3), store.entry("ada", 3)?.label, store.entry("ada", 3)?.excluded]).toEqual([[], "Storm", undefined]);
+  expect([store.purgeSegmentMessages("ada", 0, ["gone"]), store.purgeSegmentMessages("ada", 9)]).toEqual([[], []]);
+  store.close();
+});
+
+test("a sent picture is still shown while any archived message or response of the character names it", () => {
+  const store = HistoryStore.openInMemory();
+  const picture = (name: string) => ({ path: `/data/media/ada/sent/${name}`, media_type: "image/png" });
+  const reply = { ...message("a1", "look"), images: [picture("one.png")], alt_index: 0, alt_count: 2, alternatives: [{ content: "look", images: [picture("two.png")], content_blocks: [], timestamp: "2026-08-13T10:00:00+10:00" }, { content: "or", images: [], content_blocks: [], timestamp: "2026-08-13T10:00:00+10:00" }] };
+  store.putSegment("ada/garden", 0, { file: HISTORY_DB_FILE, compacted_at: "2026-08-13T11:00:00+10:00" }, [reply]);
+  store.putSegment("bo", 0, { file: HISTORY_DB_FILE, compacted_at: "2026-08-13T11:00:00+10:00" }, [{ ...message("a9", "mine"), images: [picture("three.png")] }]);
+  expect(["one.png", "two.png", "three.png", "four.png"].map((name) => store.imagesNamed("ada", name))).toEqual([true, true, false, false]);
+  expect(store.imagesNamed("bo", "three.png")).toBe(true);
+});

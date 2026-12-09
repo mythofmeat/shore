@@ -7,6 +7,7 @@ import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
 import { threadLabel } from "../sidebar/Sidebar.tsx";
 import { readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { holdThread, makeHome, unarchiveThread } from "./actions.ts";
+import { askPurge } from "./purge.tsx";
 import { readOnlyThread } from "../sidebar/order.ts";
 import { ContextChip } from "./context_use.tsx";
 import { listedItems } from "../sidebar/ThreadRow.tsx";
@@ -50,6 +51,7 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chro
     { label: "Images…", icon: "image", onSelect: () => setDialog("gallery") },
     { label: "Compact context…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
     { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", threadId), disabled: !ready },
+    { label: "Roll back…", icon: "clock", onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
     "separator",
     ...(thread === undefined ? [] : listedItems(thread, ready)),
     ...(thread === undefined || thread.home || readOnlyThread(thread) ? [] : [{ label: "Make home", icon: "home" as const, onSelect: () => { void makeHome(thread); }, disabled: !ready }]),

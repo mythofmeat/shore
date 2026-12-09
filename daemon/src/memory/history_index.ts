@@ -594,7 +594,20 @@ function openIndex(path: string, version: string): Database {
     }
   }
   chmodSync(path, READABLE);
-  return new Database(path, { readwrite: true });
+  const db = new Database(path, { readwrite: true });
+  db.run("PRAGMA secure_delete = FAST");
+  return db;
+}
+
+export function scrubHistoryIndex(path: string): void {
+  if (!existsSync(path)) return;
+  const db = new Database(path, { readwrite: true });
+  try {
+    db.run("INSERT INTO messages_fts (messages_fts) VALUES ('optimize')");
+    db.run("VACUUM");
+  } finally {
+    db.close();
+  }
 }
 
 export interface RefreshOptions {

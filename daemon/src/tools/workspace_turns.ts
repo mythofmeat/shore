@@ -194,12 +194,18 @@ export class WorkspaceRecorder {
   readonly #records: Promise<CallRecord | undefined>[] = [];
   #group: WriteGroup | undefined;
   #lastAfter: Promise<unknown> = Promise.resolve();
+  #used = false;
 
   constructor(turns: WorkspaceTurns) {
     this.#turns = turns;
   }
 
+  get used(): boolean {
+    return this.#used;
+  }
+
   readonly track = async <T>(run: () => Promise<T>): Promise<T> => {
+    this.#used = true;
     let group = this.#group;
     if (group === undefined) {
       const window = openWindow(this.#turns, this.#owner);
@@ -318,7 +324,7 @@ export async function aliasTurn(turns: WorkspaceTurns, thread: string, from: str
   });
 }
 
-export async function pruneTurns(turns: WorkspaceTurns, thread: string, messages: readonly Message[]): Promise<void> {
+export async function pruneTurns(turns: WorkspaceTurns, thread: string, messages: readonly Message[], options: { now?: boolean } = {}): Promise<void> {
   await bestEffort(turns, undefined, async () => {
     const live = liveVersions(messages);
     const records = await readRecords(turns, thread);
@@ -326,7 +332,7 @@ export async function pruneTurns(turns: WorkspaceTurns, thread: string, messages
     if (doomed.length === 0) return;
     const lines = doomed.flatMap((version) => records.get(version)?.refs.map((ref) => `delete ${ref}\n`) ?? []);
     await git(turns, ["update-ref", "--stdin"], { stdin: lines.join("") });
-    await git(turns, ["-c", "gc.autoDetach=false", "gc", "--auto", "--quiet"]);
+    await git(turns, ["-c", "gc.autoDetach=false", "gc", options.now === true ? "--prune=now" : "--auto", "--quiet"]);
   });
 }
 

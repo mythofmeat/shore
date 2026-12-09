@@ -1,3 +1,4 @@
+import { noteTurnCommits } from "../tools/turn_commits.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
 import { resolveDisplayName, toolEnabled, toolGrants } from "../config/app.ts";
 import { characterDataDir, threadDataDir } from "../config/dirs.ts";
@@ -31,6 +32,7 @@ import { canArchiveTurns } from "../memory/compaction/plan.ts";
 import { applyDeferredEdits } from "../memory/deferred_edits.ts";
 import { truncateSummary, type NotificationPicture } from "../notifications.ts";
 import { sentPicturesDir } from "../storage/sent_pictures.ts";
+import { wakeTurn } from "../storage/footprints.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { pruneTurns, replyVersions, WorkspaceRecorder, workspaceTurnsFor } from "../tools/workspace_turns.ts";
 import { backgroundModelRequest, backgroundTaskModel } from "./background_model.ts";
@@ -324,6 +326,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       usage: usageConfigView(config.app),
       character,
       thread,
+      turn: wakeTurn(wakeOf.at),
       call_type: "wake",
       ...(setOffBy === "" ? {} : { trigger: setOffBy }),
       thinking_enabled: thinkingEnabled(request.provider_options),
@@ -425,8 +428,9 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     let sent: Message | undefined;
     for (const sending of here) sent = await postMessage(character, request, sending, heard, note, { thread, engine, wake: wakeOf }, pictures) ?? sent;
     afterwards = async () => {
-      await postElsewhere(away, { character, from: thread, turn: "wake", engine: async (name) => await deps.engine(character, name) }, request, heard, note, pictures);
+      await postElsewhere(away, { character, from: thread, turn: "wake", footprint: { data: config.dirs.data, turn: wakeTurn(wakeOf.at) }, engine: async (name) => await deps.engine(character, name) }, request, heard, note, pictures);
     };
+    if (recorder.used) await noteTurnCommits(workspaceTurns, config.dirs.data, { character, thread, turn: wakeTurn(wakeOf.at) }, nowMs);
     const keptIn = sent === undefined && log !== undefined ? log.engine : engine;
     const newest = replyVersions(keptIn.messages()).filter((version) => !known.has(version)).at(-1);
     if (newest !== undefined) {

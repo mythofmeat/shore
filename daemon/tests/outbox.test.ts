@@ -8,6 +8,7 @@ import type { PushRefusal } from "../src/autonomy/push.ts";
 import { createThread } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
+import { footprintParts, footprintsOf } from "../src/storage/footprints.ts";
 import { closeStorageConnections } from "../src/storage/store.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -147,4 +148,22 @@ test("messages for other threads are posted in the order they were sent, and one
     ["call_failed", 'A message for the thread "attic" was not sent: that thread was gone by the time the wake in "main" ended'],
     ["message_sent", "Autonomous message sent: Two."],
   ]);
+});
+
+test("each message a turn posts in another thread is noted under that turn, so purging the turn can take it back", async () => {
+  const { data, workspace } = scratch();
+  const posted: string[] = [];
+  const engine = (thread: string) => ({ appendMessage: async (message: Message) => { posted.push(`${thread} ${message.msg_id}`); }, currentRevision: () => 1 });
+  await postElsewhere(
+    [{ text: "One.", thread: "garden", push: false }, { text: "Two.", thread: "attic", push: false }],
+    { character: "ada", from: "main", turn: "turn", footprint: { data, turn: "at_7" }, engine: async (thread) => engine(thread) },
+    { provider_key: "anthropic", model: "claude-lamp" },
+    {},
+    () => {},
+    { workspace: new CharacterWorkspace(workspace), dir: join(workspace, "sent") },
+  );
+  const noted = footprintsOf(data, { character: "ada", thread: "main", turns: ["at_7"] }).map((each) => [each.kind, footprintParts(each.value).join(" ")]);
+  const byText = (a: string[], b: string[]): number => String(a[1]).localeCompare(String(b[1]));
+  expect(noted.toSorted(byText)).toEqual(posted.map((each) => ["message", each]).toSorted(byText));
+  expect(noted).toHaveLength(2);
 });

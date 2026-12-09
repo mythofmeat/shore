@@ -35,6 +35,14 @@ export type DeleteMessagesArgs = Static<typeof DeleteMessagesArgs>;
 export const DeleteWakeArgs = Type.Object({ ref: Type.String() }, { additionalProperties: false });
 export type DeleteWakeArgs = Static<typeof DeleteWakeArgs>;
 
+export const PurgeArgs = Type.Object({
+  refs: Type.Optional(Ref(MessageReferences)),
+  segment: Type.Optional(Nullable(U64({ maximum: Number.MAX_SAFE_INTEGER }))),
+  since: Type.Optional(Nullable(Type.String())),
+  thread: Type.Optional(Nullable(Type.String())),
+}, { additionalProperties: false });
+export type PurgeArgs = Static<typeof PurgeArgs>;
+
 export const ListAlternativesArgs = Type.Object({ ref: Type.Optional(Nullable(Type.String())) }, { additionalProperties: false });
 export type ListAlternativesArgs = Static<typeof ListAlternativesArgs>;
 
@@ -89,6 +97,44 @@ export type WakeThreadDeleted = Static<typeof WakeThreadDeleted>;
 
 export const WakeDeleted = Type.Object({ threads: Type.Array(Ref(WakeThreadDeleted)), archived: Omittable(Type.String()) });
 export type WakeDeleted = Static<typeof WakeDeleted>;
+
+export const PurgedThread = Type.Object({
+  thread: Type.String(),
+  deleted: Type.Array(Type.String()),
+  segment: Nullable(Usize()),
+  workspace: Omittable(Ref(WorkspaceRewind)),
+});
+export type PurgedThread = Static<typeof PurgedThread>;
+
+export const PurgeRemoved = Type.Object({
+  messages: Usize(),
+  wake_log: Usize(),
+  sessions: Usize(),
+  transcript_entries: Usize(),
+  claude_code_files: Usize(),
+  captures: Usize(),
+  pictures: Usize(),
+  commits: Usize(),
+});
+export type PurgeRemoved = Static<typeof PurgeRemoved>;
+
+export const PurgeCommit = Type.Object({ repo: Type.String(), ref: Type.String(), from: Type.String(), to: Type.String() });
+export type PurgeCommit = Static<typeof PurgeCommit>;
+
+export const PurgeReaderMatch = Enum(["id", "time", "text"]);
+export type PurgeReaderMatch = Static<typeof PurgeReaderMatch>;
+
+export const PurgeReader = Type.Object({ thread: Type.String(), msg_id: Type.String(), at: Type.String(), tool: Type.String(), matched: Ref(PurgeReaderMatch) });
+export type PurgeReader = Static<typeof PurgeReader>;
+
+export const Purged = Type.Object({
+  threads: Type.Array(Ref(PurgedThread)),
+  removed: Ref(PurgeRemoved),
+  pushed: Type.Array(Ref(PurgeCommit)),
+  moved: Type.Array(Ref(PurgeCommit)),
+  readers: Type.Array(Ref(PurgeReader)),
+});
+export type Purged = Static<typeof Purged>;
 
 export const AlternativeView = Type.Object({
   index: Usize(),

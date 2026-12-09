@@ -238,6 +238,7 @@ export class HistoryStore {
     this.#data = data;
     db.run(`PRAGMA auto_vacuum = INCREMENTAL;
              PRAGMA journal_mode = WAL;
+             PRAGMA secure_delete = FAST;
              PRAGMA busy_timeout = 5000;`);
     db.run(HISTORY_SCHEMA);
     addAttemptColumns(db);
@@ -524,6 +525,33 @@ export class HistoryStore {
       ...(row.label === null ? {} : { label: row.label }),
       ...(row.note === null ? {} : { note: row.note }),
     }));
+  }
+
+  purgeSegmentMessages(character: string, idx: number, msgIds?: readonly string[]): Message[] {
+    return this.#db.transaction(() => {
+      const entry = this.entry(character, idx);
+      if (entry === undefined) return [];
+      const messages = this.readSegment(character, idx);
+      const doomed = msgIds === undefined ? messages : messages.filter((message) => msgIds.includes(message.msg_id));
+      if (doomed.length === 0) return [];
+      const { idx: _idx, turn_count: _turns, first_message_at: _first, last_message_at: _last, label, note, excluded, ...rest } = entry;
+      const whole = doomed.length === messages.length;
+      const kept: SegmentEntry = whole ? { ...rest, excluded: true } : {
+        ...rest,
+        ...(excluded === true ? { excluded } : {}),
+        ...(label === undefined ? {} : { label }),
+        ...(note === undefined ? {} : { note }),
+      };
+      this.#replaceSegment(character, idx, kept, messages.filter((message) => !doomed.includes(message)), true);
+      this.#collectGarbage();
+      return doomed;
+    })();
+  }
+
+  imagesNamed(character: string, name: string): boolean {
+    return this.#db.query(`SELECT 1 FROM history_messages WHERE ${CHARACTER_ARCHIVES_SQL} AND instr(images, ?2) > 0
+      UNION ALL SELECT 1 FROM history_alternatives a JOIN history_messages m ON m.id = a.message_id WHERE ${CHARACTER_ARCHIVES_SQL.replaceAll("character", "m.character")} AND instr(a.images, ?2) > 0
+      LIMIT 1`).get(character, name) !== null;
   }
 
   setExcluded(character: string, idx: number, excluded: boolean): boolean {

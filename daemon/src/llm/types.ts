@@ -122,6 +122,7 @@ export interface CallContext {
   forensics_dir?: string;
   rid?: string;
   attempt?: string;
+  turn?: string;
   usage?: UsageConfig;
   thinking_dropped?: number;
 }

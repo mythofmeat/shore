@@ -28,6 +28,11 @@ import { archiveWithSignal, threadContext, threadListingContext } from "./thread
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
 import { deleteWake, type WakeDeleteContext } from "./delete_wake.ts";
+import { purge, type PurgeContext } from "./purge.ts";
+import { refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../memory/history_index.ts";
+import { claudeConfigDirs } from "../ledger/plan_limits.ts";
+import { sharedAgyConnection } from "../llm/providers/agy_connection.ts";
+import { hostZone } from "../ledger/zoned.ts";
 import { characterDataDir } from "../config/dirs.ts";
 import { listMarks, mark, unmark, type MarkContext } from "./marks.ts";
 import { workspaceTurnsFor, type WorkspaceTurns } from "../tools/workspace_turns.ts";
@@ -86,6 +91,28 @@ function wakeDeleteContext(context: CommandOperationContext): WakeDeleteContext 
     engineFor: async (thread) => await registry.getOrCreate(character, thread),
     texts: Texts.of(context.session.config),
     turns: workspaceTurnsOf(context),
+  };
+}
+
+function purgeContext(context: CommandOperationContext): PurgeContext {
+  const wake = wakeDeleteContext(context);
+  const character = wake.engine.characterName;
+  const progress = context.deps.historyIndex?.progressFor(character);
+  return {
+    ...wake,
+    turns: required(wake.turns),
+    data: context.session.dataDir,
+    character,
+    captures: context.deps.callStore,
+    claudeConfigDirs,
+    agy: { get path() { return sharedAgyConnection().paths.sessions; }, end: (id) => { sharedAgyConnection().end(id); } },
+    ...(progress === undefined ? {} : { refreshIndex: async () => {
+      await withHistoryIndexLock(progress.indexPath, async () => {
+        await refreshHistoryIndex({ character, dbPath: progress.dbPath, mainConversationDir: progress.conversationDir }, progress.indexPath);
+        scrubHistoryIndex(progress.indexPath);
+      });
+    } }),
+    zone: hostZone(),
   };
 }
 
@@ -400,6 +427,12 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     (context, args) => deleteMessages(engineOf(context), args, workspaceTurnsOf(context))),
   delete_wake: register("delete_wake", { ...conversationPresentation, prerequisites: ["threads"], label: "Delete a wake", effects: ["history_write", "workspace_write"], confirmation: "delete", fields: { ref: { ...messageRef, hint: "Any message of the wake. All it wrote goes from the thread it ran in, from the wakes thread and from the wake log, and the next wake there isn't told of it. For a wake from before Shore marked what wakes write, that is everything from its opening up to your next message" } } },
     (context, args) => deleteWake(wakeDeleteContext(context), args)),
+  purge: register("purge", { ...conversationPresentation, prerequisites: ["threads"], label: "Purge", effects: ["history_write", "workspace_write"], confirmation: "delete", fields: {
+    refs: { label: "Message references", hint: "A reply goes with its tool calls, your message with the replies to it, and any message of a wake with the whole wake" },
+    segment: { label: "Segment", hint: "A segment's index in this thread; every message in it goes" },
+    since: { label: "Since", hint: "A date and time; every reply and wake from then on goes, in every thread, with your messages among them" },
+    thread: { label: "Thread", choices: "threads", hint: "The thread the references or segment are in; omit for this conversation's thread" },
+  } }, (context, args) => purge(purgeContext(context), args)),
   list_alternatives: register("list_alternatives", { ...conversationPresentation, label: "Browse alternative responses", fields: { ref: { ...messageRef, hint: "Omit for the latest assistant message" } } },
     (context, args) => listAlternatives(engineOf(context), args)),
   alt: register("alt", { ...conversationPresentation, label: "Select alternative response", effects: ["history_write", "workspace_write"], fields: {

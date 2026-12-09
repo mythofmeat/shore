@@ -1,3 +1,4 @@
+import { turnOf } from "../storage/footprints.ts";
 import { watchedNative, type NativeTools, type ToolPhase } from "../tools/execute.ts";
 import { ToolLoopStop } from "../llm/tool_loop_control.ts";
 
@@ -17,6 +18,8 @@ export interface LoopToolResult {
 
 export interface TranscriptRound {
   callType: string;
+  thread?: string | undefined;
+  turn?: string | undefined;
   iteration: number;
   response: GenerateResponse;
   captured: CapturedTool[];
@@ -109,6 +112,8 @@ export async function runBackgroundLoop(
     }
     deps.recordTranscript?.({
       callType: iteration === 0 ? firstCall : loopCall,
+      thread: request.context?.thread,
+      turn: turnOf(request.context),
       iteration,
       response,
       captured,

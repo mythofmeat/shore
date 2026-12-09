@@ -28,7 +28,7 @@ describe("help", () => {
 Usage: shore [OPTIONS] <COMMAND>
 
 Conversation:
-  msg             Send, regenerate, edit, delete or mark messages
+  msg             Send, regenerate, edit, delete, purge or mark messages
   log             Show the conversation
   compact         Compact the conversation now
   segments        List compacted segments, find messages in them, or change one

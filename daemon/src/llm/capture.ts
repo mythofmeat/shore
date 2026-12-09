@@ -1,6 +1,7 @@
 import { toolLoopEvents } from "./tool_loop.ts";
 import { ZERO_USAGE, type CallRecord, type CallStore, type Usage as StoreUsage } from "../call_store.ts";
 import { redactRequest } from "./redact.ts";
+import { turnOf } from "../storage/footprints.ts";
 import { newWireScope, withWireScope, wireScopedIteration } from "./wire_capture.ts";
 import { providerEventIteration, withProviderEvents, type ProviderEvent } from "./provider_events.ts";
 import type {
@@ -53,6 +54,8 @@ function baseRecord(req: SidecarRequest, ts: Date): Omit<CallRecord, "usage"> {
     provider: req.provider_key ?? req.sdk,
     sdk: req.sdk,
     rid: ctx?.rid ?? null,
+    thread: ctx?.thread ?? null,
+    turn: turnOf(ctx) ?? null,
     request_body: requestBody(req),
   };
 }

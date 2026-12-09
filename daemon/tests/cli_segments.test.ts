@@ -264,8 +264,9 @@ describe("completing segment command lines", () => {
       const current = parts.pop() ?? "";
       return (await candidates(ROOT, parts.filter((word) => word !== ""), current, async (completes) => [{ value: completes }])).map((candidate) => candidate.value);
     };
-    expect(await offered("segments ")).toEqual(["find", "set"]);
+    expect(await offered("segments ")).toEqual(["find", "set", "purge"]);
     expect(await offered("segments set ")).toEqual(["segments"]);
+    expect(await offered("segments purge ")).toEqual(["segments"]);
     expect(await offered("segments set 3 --auto-label --model ")).toEqual(["models"]);
   });
 });

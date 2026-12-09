@@ -1,0 +1,55 @@
+import { afterEach, expect, test } from "bun:test";
+
+import type { Purged } from "../src/protocol/operations.ts";
+import { output, standIn, type StandIn } from "./support/cli_stand_in.ts";
+
+const running: StandIn[] = [];
+
+afterEach(async () => {
+  await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
+});
+
+const NOTHING_ELSE = { wake_log: 0, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
+
+async function asked(data: Purged, args: readonly string[]): Promise<{ shown: string[]; sent: [string, unknown][]; stdout: string }> {
+  const daemon = standIn((call) => output(call, data));
+  running.push(daemon);
+  const ran = await daemon.run(args, {});
+  expect([ran.code, ran.stderr]).toEqual([0, ""]);
+  return {
+    shown: ran.stdout.split("\n").filter((line) => line !== "").map((line) => line.split(/\s+/).filter((word) => word !== "").join(" ")),
+    sent: daemon.calls.map(({ name, body }) => [name, body]),
+    stdout: ran.stdout,
+  };
+}
+
+test("a purge says what went from each thread, what else went, what it left and which later turns read it", async () => {
+  const data: Purged = {
+    threads: [{ thread: "main", deleted: ["w1", "s1"], segment: null }, { thread: "wakes", deleted: ["k1", "c1", "f1"], segment: null }, { thread: "garden", deleted: ["p1"], segment: 2 }],
+    removed: { ...NOTHING_ELSE, messages: 7, wake_log: 2, sessions: 1, captures: 12, commits: 1 },
+    pushed: [{ repo: "/workspace/ada/notes", ref: "refs/remotes/origin/main", from: "a".repeat(40), to: "b".repeat(40) }],
+    moved: [],
+    readers: [{ thread: "main", msg_id: "m_9", at: new Date(2026, 11, 9, 12, 21).toISOString(), tool: "bash", matched: "text" }],
+  };
+  const { shown, sent } = await asked(data, ["msg", "purge", "-1"]);
+  expect(sent).toEqual([["purge", { refs: ["-1"] }]]);
+  expect(shown.map((line) => line.replace(/^─+ (.+?) ─*$/, "$1"))).toEqual([
+    'Purged 2 messages from "main"',
+    'Purged 3 messages from "wakes"',
+    'Purged 1 message from segment 2 of "garden"',
+    "Purged 1 message it posted in other threads",
+    "Also removed 2 wake log lines, 1 model session, 12 captured calls, 1 commit",
+    "Pushed, so left in place · the command under each takes it off the remote",
+    `/workspace/ada/notes refs/remotes/origin/main ${"a".repeat(12)}..${"b".repeat(12)}`,
+    `git -C /workspace/ada/notes push --force-with-lease=refs/heads/main:${"b".repeat(40)} origin ${"a".repeat(40)}:refs/heads/main`,
+    "Later turns that read it",
+    "main 12:21 m_9 bash, quotes purged words",
+  ]);
+});
+
+test("a rollback sends its time as written, a segment purge its index, and either prints raw JSON when asked", async () => {
+  const data: Purged = { threads: [{ thread: "main", deleted: ["u1"], segment: null }], removed: { ...NOTHING_ELSE, messages: 1 }, pushed: [], moved: [], readers: [] };
+  expect((await asked(data, ["msg", "rollback", "2026-12-09 14:30"])).sent).toEqual([["purge", { since: "2026-12-09 14:30" }]]);
+  const segment = await asked(data, ["segments", "purge", "3", "--json"]);
+  expect([segment.sent, JSON.parse(segment.stdout)]).toEqual([[["purge", { segment: 3 }]], data]);
+});

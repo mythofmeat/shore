@@ -5,6 +5,7 @@ import { addUsage } from "./generic_loop.ts";
 import { ToolLoopStop } from "../tool_loop_control.ts";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 
 import {
   query,
@@ -24,6 +25,7 @@ import type { BetaMessage, BetaRawMessageStreamEvent } from "@anthropic-ai/sdk/r
 import type { RawMessageStreamEvent } from "@anthropic-ai/sdk/resources/messages";
 
 import { shoreLog } from "../../log.ts";
+import { noteFootprint, turnOf } from "../../storage/footprints.ts";
 import {
   anthropicContentEvents,
   marksFirstToken,
@@ -514,6 +516,15 @@ interface SdkTurnFacts {
   sawStopReason?: boolean;
   warnedNested?: boolean;
   refusal?: ClaudeAccountRefusal;
+  onSession?: (sessionId: string) => void;
+}
+
+function sessionNoter(req: SidecarRequest, book: string): (sessionId: string) => void {
+  const context = req.context;
+  return (sessionId) => {
+    if (context?.thread === undefined) return;
+    noteFootprint(dirname(book), { character: context.character, thread: context.thread, turn: turnOf(context) }, "session", sessionId);
+  };
 }
 
 function finishReasonOf(seen: SdkTurnFacts, streamed: string): string {
@@ -623,7 +634,10 @@ async function* rawEventsOf(
   for await (const msg of refusedAtEnd(run, seen)) {
     captureAgentEvent(msg, seen.account);
     const sid = (msg as { session_id?: string }).session_id;
-    if (sid !== undefined) seen.sessionId = sid;
+    if (sid !== undefined && sid !== seen.sessionId) {
+      seen.sessionId = sid;
+      seen.onSession?.(sid);
+    }
 
     if (isNestedFrame(msg)) {
       if (seen.warnedNested !== true) {
@@ -897,13 +911,13 @@ export class ClaudeAgentProvider implements SidecarProvider {
     let firstTokenAt = 0;
     const acc = newTurnAccumulator();
     let blocks = new BlockAssembler();
-    const seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [] };
+    const path = this.#bookPath();
+    const seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession: sessionNoter(req, path) };
     const restartRound = (): void => {
       blocks = new BlockAssembler();
       acc.text = "";
     };
 
-    const path = this.#bookPath();
     const key = conversationKey(req);
     const record = readBook(path)[key];
     let plan = planTurn(record, req.messages);
@@ -1358,12 +1372,13 @@ export async function* claudeAgentToolLoopEvents(
   const startedAt = Date.now();
   let firstTokenAt = 0;
   const acc = newTurnAccumulator();
-  let seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [] };
+  const path = (deps.bookPath ?? bookPath)();
+  const onSession = sessionNoter(req, path);
+  let seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession };
   let spent = emptyUsage();
   const usageSoFar = (): Usage => addUsage(spent, seen.usage ?? acc.usage);
   let current = req;
 
-  const path = (deps.bookPath ?? bookPath)();
   const key = conversationKey(req);
   const record = readBook(path)[key];
   let plan = planTurn(record, req.messages);
@@ -1475,7 +1490,7 @@ export async function* claudeAgentToolLoopEvents(
         await round.close(acc);
         acc.usage = emptyUsage();
         current = { ...onAccount(current, next.name), messages: [...current.messages, ...round.handOff()] };
-        seen = { account: next.name, subtype: "success", assistantUuids: [] };
+        seen = { account: next.name, subtype: "success", assistantUuids: [], onSession };
         history = await withNativeHistory(planTurn(record, current.messages), current, path, key, record);
         plan = history;
       } finally {

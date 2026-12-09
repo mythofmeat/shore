@@ -87,6 +87,16 @@ CREATE TABLE IF NOT EXISTS conversations (
   revision INTEGER NOT NULL,
   PRIMARY KEY(character, thread)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS turn_footprints (
+  character TEXT NOT NULL,
+  thread TEXT NOT NULL,
+  turn TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  value TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY(character, thread, turn, kind, value)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS turn_footprints_at ON turn_footprints(character, thread, kind, at);
 CREATE TABLE IF NOT EXISTS conversation_lines (
   character TEXT NOT NULL,
   thread TEXT NOT NULL,
@@ -104,7 +114,7 @@ export function openStorage(data: string): Database {
   const db = new Database(databasePath(data), { create: true });
   try {
     chmodSync(databasePath(data), 0o600);
-    db.run("PRAGMA busy_timeout = 5000; PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
+    db.run("PRAGMA busy_timeout = 5000; PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = FAST;");
     const brandNew = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('migrations', 'state_files')").get() === null;
     db.run(STORAGE_SCHEMA);
     if (brandNew) markEveryMigrationDone(db);

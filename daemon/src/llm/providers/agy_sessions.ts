@@ -24,6 +24,18 @@ export interface AgyStore {
 
 export const AGY_SNAPSHOTS_KEPT = 5;
 
+const FOOTPRINT_SEPARATOR = "\u0001";
+
+export function agyTurnFootprint(key: string, before: number): string {
+  return `${key}${FOOTPRINT_SEPARATOR}${String(before)}`;
+}
+
+export function agyFootprintParts(value: string): { key: string; before: number } | undefined {
+  const cut = value.lastIndexOf(FOOTPRINT_SEPARATOR);
+  const before = Number(value.slice(cut + 1));
+  return cut === -1 || !Number.isInteger(before) ? undefined : { key: value.slice(0, cut), before };
+}
+
 function digest(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 32);
 }

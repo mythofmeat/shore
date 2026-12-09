@@ -1,13 +1,16 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { claudeAccountBusy, claudeAccountInUse, claudeAccountNamed, configureClaudePlanLimits, observeClaudeRateLimit } from "../src/ledger/plan_limits.ts";
 import { claudeAccountsRoot } from "../src/llm/claude_accounts.ts";
 import { readBook } from "../src/llm/providers/agent_sessions.ts";
 import { claudeAgentToolLoopEvents, conversationKey, nativeOutcome } from "../src/llm/providers/claude_agent.ts";
+import { shoreLog } from "../src/log.ts";
+import { footprintsOf } from "../src/storage/footprints.ts";
+import { closeStorageConnections } from "../src/storage/store.ts";
 import { RESUME_PROMPT } from "../src/llm/providers/claude_agent_injections.ts";
 import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
 import { fakeAgent, type FakeScript } from "../src/testing/fake_agent_query.ts";
@@ -1111,5 +1114,20 @@ describe("a tool phase that stops the turn as it adds to it", () => {
     } finally {
       await mock.stop();
     }
+  });
+});
+
+describe("what a turn leaves behind", () => {
+  test("each Claude Code session a turn runs in is noted under the turn, and a call outside any thread notes nothing", async () => {
+    const script: FakeScript = { sessionId: "11111111-0000-4000-8000-000000000000", rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }, { blocks: [{ kind: "text", text: "done" }] }] };
+    const context = { character: "ada", call_type: "message", thinking_enabled: false, attempt: "at_1" };
+    const threaded = await drive(script, phase(), request({ context: { ...context, thread: "main" } }));
+    expect(footprintsOf(dirname(threaded.path), { character: "ada", thread: "main", turns: ["at_1"] }).map((each) => [each.kind, each.value])).toEqual([["session", "11111111-0000-4000-8000-000000000000"]]);
+    const warned = spyOn(shoreLog, "warn");
+    const loose = await drive(script, phase(), request({ context }));
+    const warnings = warned.mock.calls.length;
+    warned.mockRestore();
+    expect([footprintsOf(dirname(loose.path), { character: "ada", thread: "main", turns: ["at_1"] }), warnings]).toEqual([[], 0]);
+    closeStorageConnections();
   });
 });

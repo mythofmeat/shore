@@ -46,6 +46,8 @@ export interface RecordTranscriptParams {
   source: string;
   character: string;
   callType: string;
+  thread?: string | undefined;
+  turn?: string | undefined;
   iteration: number;
   provider?: string | undefined;
   response: GenerateResponse;
@@ -62,6 +64,8 @@ export function recordTranscript(
     source: params.source,
     character: params.character,
     call_type: params.callType,
+    thread: params.thread ?? null,
+    turn: params.turn ?? null,
     iteration: params.iteration,
     model: params.response.model === "" ? null : params.response.model,
     provider: params.provider ?? null,

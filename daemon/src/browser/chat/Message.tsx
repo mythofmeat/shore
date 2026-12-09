@@ -18,6 +18,7 @@ import { shownAttempt } from "./reply_marks.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../engine/interrupted_note.ts";
 import { activityHeadline, blockViews, bodyItems, chatLogMessageId, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
 import { showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
+import { askPurge } from "./purge.tsx";
 
 const OPENER = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]/;
 
@@ -202,6 +203,7 @@ function DeleteConfirm({ message, done }: { message: Message; done: () => void }
   return <div className="confirm-bar" role="group" aria-label="Confirm deletion">
     <span>Delete this message?</span>
     <button type="button" className="button" onClick={done}>Cancel</button>
+    <button type="button" className="button" title="Delete it with everything it left behind" disabled={busy} onClick={() => { done(); askPurge({ kind: message.role === "assistant" ? "reply" : "message", ref: message.msg_id }); }}>Purge…</button>
     <button type="button" ref={confirm} className="button danger" disabled={busy} onClick={() => void remove()}>{busy ? "Deleting…" : "Delete"}</button>
   </div>;
 }
@@ -224,6 +226,7 @@ function WakeDeleteConfirm({ message, done }: { message: Message; done: () => vo
   return <div className="confirm-bar" role="group" aria-label="Confirm deleting the wake">
     <span>Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there. Its lines in the wake log go too.</span>
     <button type="button" className="button" onClick={done}>Cancel</button>
+    <button type="button" className="button" title="Delete it with everything it left behind" disabled={busy} onClick={() => { done(); askPurge({ kind: "wake", ref: message.msg_id }); }}>Purge…</button>
     <button type="button" ref={confirm} className="button danger" disabled={busy} onClick={() => void remove()}>{busy ? "Deleting…" : "Delete wake"}</button>
   </div>;
 }

@@ -89,7 +89,7 @@ test("the thread menu leaves redoing a reply to the reply itself, with a reply t
   const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
   const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
   const view = await chat(await chrome({ thread: "side" }));
-  const offered = ["Thread settings…", "Images…", "Compact context…", "Fork…", "Add to favorites", "Tags…", "Make home", "Archive…"];
+  const offered = ["Thread settings…", "Images…", "Compact context…", "Fork…", "Roll back…", "Add to favorites", "Tags…", "Make home", "Archive…"];
   expect(await labels(view)).toEqual(offered);
   await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
   expect(await labels(view)).toEqual(offered);
@@ -131,13 +131,25 @@ test("the thread menu makes the open thread a favorite or not and opens its tags
 });
 
 test("the thread menu waits for the connection, and the home thread can't be archived", async () => {
-  const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Thread settings…", "Compact context…", "Fork…", "Archive…"].includes(String(label)));
+  const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Thread settings…", "Compact context…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
   const view = await chat(await chrome({ thread: "side" }));
-  expect(pick(await view.menu())).toEqual([["Thread settings…", false, false], ["Compact context…", false, false], ["Fork…", false, false], ["Archive…", false, true]]);
+  expect(pick(await view.menu())).toEqual([["Thread settings…", false, false], ["Compact context…", false, false], ["Fork…", false, false], ["Roll back…", false, true], ["Archive…", false, true]]);
   await view.rerender(await chrome());
   expect(pick(await view.menu()).at(-1)).toEqual(["Archive…", true, true]);
   await view.rerender(await chrome({ thread: "side", status: "reconnecting" }));
-  expect(pick(await view.menu())).toEqual([["Thread settings…", true, false], ["Compact context…", true, false], ["Fork…", true, false], ["Archive…", true, true]]);
+  expect(pick(await view.menu())).toEqual([["Thread settings…", true, false], ["Compact context…", true, false], ["Fork…", true, false], ["Roll back…", true, true], ["Archive…", true, true]]);
+});
+
+test("Roll back… in the thread menu asks for the time to roll back to", async () => {
+  const { PURGE_EVENT } = await import("../../src/browser/chat/purge.tsx");
+  const wanted: unknown[] = [];
+  const heard = (event: Event) => { wanted.push((event as CustomEvent).detail); };
+  addEventListener(PURGE_EVENT, heard);
+  app.restores.push(() => { removeEventListener(PURGE_EVENT, heard); });
+  const view = await chat(await chrome({ thread: "side" }));
+  await click(button(view.host, "Thread options"));
+  await click([...view.host.querySelectorAll<HTMLButtonElement>(".topbar [role=menuitem]")].find((item) => item.textContent === "Roll back…"));
+  expect(wanted).toEqual([{ kind: "rollback" }]);
 });
 
 test("a dialog asked for from elsewhere opens over the chat, closes when the thread or character changes, and a chat that is gone stops listening", async () => {

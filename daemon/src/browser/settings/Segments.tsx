@@ -10,6 +10,7 @@ import { turnCount } from "../chat/transcript.ts";
 import { threadLabel } from "../sidebar/Sidebar.tsx";
 import { formatTime, Loading, NeedsCharacter, useAction } from "./shared.tsx";
 import { Form, useSubmit } from "../chat/dialogs.tsx";
+import { askPurge, PURGED_EVENT } from "../chat/purge.tsx";
 
 function TextEdit({ label, value, save, busy }: { label: string; value: string | null; save: (value: string) => void; busy: boolean }) {
   const [editing, setEditing] = useState(false);
@@ -52,6 +53,11 @@ function useSegments(state: ChromeSnapshot) {
     });
     return () => { alive = false; };
   }, [state.status, state.character, wanted, version]);
+  useEffect(() => {
+    const purged = () => { setVersion({}); };
+    addEventListener(PURGED_EVENT, purged);
+    return () => removeEventListener(PURGED_EVENT, purged);
+  }, []);
   return { loaded, refresh: () => { setVersion({}); } };
 }
 
@@ -95,6 +101,7 @@ function Segment({ listed: { thread, name, segment }, named, open: openInChat, c
       <TextEdit label="Label" value={segment.label} busy={busy} save={(value) => act("label", value)} />
       <button type="button" className="button ghost" disabled={writing.busy} onClick={() => { if (segment.label === null) void writing.run(autoLabel); else setReplacing(true); }}>{writing.busy ? "Labelling…" : "Auto-label"}</button>
       <TextEdit label="Note" value={segment.note} busy={busy} save={(value) => act("note", value)} />
+      <button type="button" className="button ghost" onClick={() => askPurge({ kind: "segment", thread, index: segment.index })}>Purge…</button>
     </div>
     {replacing ? <Form title="Replace this label?" close={() => setReplacing(false)} action="Replace" busy={replace.busy} error={replace.error} submit={() => replace.run(autoLabel)}>
       <p className="form-text">The chat model will read the segment and write a new label in place of “{segment.label}”.</p>

@@ -1474,3 +1474,12 @@ describe("stopping the web listener", () => {
     expect(ended).not.toBe("still open");
   });
 });
+
+test("a running web server forgets a purged character's finished requests, and stops listening for purges when it stops", async () => {
+  const { purgeListeners } = await import("../src/commands/purge_listeners.ts");
+  const before = purgeListeners();
+  const f = await fixture();
+  expect(purgeListeners()).toBe(before + 1);
+  await f.web.stop();
+  expect(purgeListeners()).toBe(before);
+});
