@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 
 import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
-import { useApp } from "./app.ts";
+import { HOLD, useApp } from "./app.ts";
 import { HISTORY, replace } from "./daemon.ts";
 import { acting, click, mount } from "./dom.ts";
 
@@ -417,6 +417,46 @@ test("Back and Forward open the thread the address names, without adding to the 
   expect(await back("/workspace/bea/main"), "another character's thread opens with it, in one step").toEqual([["switch_character", { name: "bea", thread: "main" }]]);
   await view.unmount();
   expect(await back("/workspace/ada/notes"), "a shell that is gone stops following the address").toEqual([]);
+});
+
+test("Back pressed while the thread Forward asked for is still on its way opens the thread before again, and neither thread is added to the history when it comes", async () => {
+  const pushed = spyOn(history, "pushState");
+  app.restores.push(() => { pushed.mockRestore(); });
+  const view = await shell();
+  const held: Record<string, unknown>[] = [];
+  app.answer((request) => {
+    switch (request["name"]) {
+      case "switch_thread": held.push(request); return HOLD;
+      case "presence": return { statuses: [], history: [] };
+      default: return undefined;
+    }
+  });
+  let revision = 100;
+  const arrive = async (thread: string) => {
+    const request = held.shift();
+    await acting(async () => {
+      app.socket().receive({ ...HISTORY, revision: ++revision, selected_thread: thread });
+      app.socket().receive({ type: "command_output", rid: request?.["rid"], name: "switch_thread", data: { character: "ada", thread, changed: true } });
+      app.socket().receive({ type: "request_finished", rid: request?.["rid"], outcome: "completed" });
+      await Bun.sleep(5);
+    });
+  };
+  const go = async (path: string) => {
+    history.replaceState(null, "", path);
+    await acting(() => { dispatchEvent(new PopStateEvent("popstate")); });
+    await settle();
+  };
+  await go("/workspace/ada/side");
+  await view.rerender({ opening: { character: "ada", thread: "side" } });
+  await go(START);
+  expect(held.map((request) => request["args"]), "Back opens story again although side has not come yet").toEqual([{ name: "side", resync: true }, { name: "story", resync: true }]);
+  await arrive("side");
+  await view.rerender({ thread: "side", opening: { character: "ada", thread: "story" } });
+  expect([location.pathname, pushed.mock.calls.length], "side, left before it came, is not added").toEqual([START, 0]);
+  await arrive("story");
+  await view.rerender({ thread: "story", opening: null });
+  expect([location.pathname, pushed.mock.calls.length]).toEqual([START, 0]);
+  expect(app.state().workspace.getSnapshot()).toMatchObject({ thread: "story", opening: null, error: "" });
 });
 
 test("the tab title names the thread and character, or settings, counts the unread replies the daemon counts, and goes back to Shore when the shell closes", async () => {

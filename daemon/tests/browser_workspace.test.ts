@@ -540,6 +540,65 @@ describe("a conversation's history", () => {
     expect(link.calls.filter((call) => call.name.startsWith("switch_")).map((call) => [call.name, call.args])).toEqual([["switch_character", { name: "bo", thread: "rowing" }], ["switch_thread", { name: "shelf", resync: true }]]);
   });
 
+  test("a thread asked for while another is on its way is weighed against the one on its way: the one still shown opens again, the one on its way not twice, and the shown character's thread comes back in one step from a character on its way", async () => {
+    const link = await opened({ switch_character: null, switch_thread: null });
+    link.calls.length = 0;
+    const answer = async (name: string, index: number) => {
+      await settle();
+      const call = link.named(name)[index];
+      call?.reply({ character: (call.args as { name: string }).name, thread: (call.args as { name: string }).name, changed: true });
+      await settle();
+    };
+    const side = link.workspace.openThread("side");
+    await link.workspace.openThreadIn("ada", "side");
+    const back = link.workspace.openThreadIn("ada", "main");
+    expect(link.state().opening).toEqual({ character: "ada", thread: "main" });
+    link.frame(history({ selected_thread: "side" }));
+    expect(link.state().opening, "side came, but main was asked for after it").toEqual({ character: "ada", thread: "main" });
+    await answer("switch_thread", 0);
+    link.frame(history({ selected_thread: "main" }));
+    expect(link.state().opening).toBeNull();
+    await answer("switch_thread", 1);
+    await Promise.all([side, back]);
+    const away = link.workspace.openCharacter("bo");
+    const home = link.workspace.openThreadIn("ada", "main");
+    expect(link.state().opening).toEqual({ character: "ada", thread: "main" });
+    link.frame(history({ selected_character: "bo", selected_thread: "story" }));
+    await answer("switch_character", 0);
+    link.frame(history({ selected_character: "ada", selected_thread: "main" }));
+    expect([link.state().character, link.state().thread, link.state().opening]).toEqual(["ada", "main", null]);
+    await answer("switch_character", 1);
+    await Promise.all([away, home]);
+    expect(link.calls.filter((call) => call.name.startsWith("switch_")).map((call) => [call.name, call.args])).toEqual([
+      ["switch_thread", { name: "side", resync: true }], ["switch_thread", { name: "main", resync: true }],
+      ["switch_character", { name: "bo" }], ["switch_character", { name: "ada", thread: "main" }],
+    ]);
+  });
+
+  test("an opening is reached only by the history of the last thread asked for, not by an earlier one's history for the same thread", async () => {
+    const link = await opened({ switch_thread: null });
+    const replies = async (count: number) => {
+      await settle();
+      const call = link.named("switch_thread")[count];
+      call?.reply({ character: "ada", thread: (call.args as { name: string }).name, changed: true });
+      await settle();
+    };
+    const opens = [link.workspace.openThread("side"), link.workspace.openThreadIn("ada", "main"), link.workspace.openThreadIn("ada", "side")];
+    link.frame(history({ selected_thread: "side" }));
+    expect(link.state().opening, "the first side came, but main and side again are still on their way").toEqual({ character: "ada", thread: "side" });
+    await replies(0);
+    link.frame(history({ selected_thread: "main" }));
+    expect([link.state().thread, link.state().opening]).toEqual(["main", { character: "ada", thread: "side" }]);
+    await replies(1);
+    link.frame(history({ selected_thread: "side" }));
+    expect([link.state().thread, link.state().opening]).toEqual(["side", null]);
+    link.frame(history({ selected_thread: "side", revision: 2 }));
+    expect(link.state().opening, "a later history of the same thread, before the reply, finds nothing being opened").toBeNull();
+    await replies(2);
+    await Promise.all(opens);
+    expect(link.state().opening).toBeNull();
+  });
+
   test("opening a character is reached by its history, whichever thread it lands on", async () => {
     const link = await opened({ switch_character: null });
     const opening = link.workspace.openCharacter("bo");

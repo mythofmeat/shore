@@ -21,10 +21,10 @@ function sayWhatIsMissing(asked: ThreadPlace | undefined, character: string, thr
   toasts.show(asked.character === character ? `${character} has no thread “${asked.thread}”, so this is ${thread ?? "main"}` : `There is no character “${asked.character}”, so this is ${character}`, "error");
 }
 
-export function useThreadUrl(character: string | null, thread: string | null): void {
+export function useThreadUrl(character: string | null, thread: string | null, settled: boolean): void {
   const shown = useRef<string | null>(null);
   useEffect(() => {
-    if (character === null) return;
+    if (character === null || !settled) return;
     noteVisit(character, thread ?? "main");
     const path = threadPath(character, thread);
     const first = shown.current === null;
@@ -34,11 +34,11 @@ export function useThreadUrl(character: string | null, thread: string | null): v
     if (first) sayWhatIsMissing(threadInPath(location.pathname), character, thread);
     if (switched) history.pushState(null, "", path + location.hash);
     else history.replaceState(history.state, "", path + location.hash);
-  }, [character, thread]);
+  }, [character, thread, settled]);
   useEffect(() => {
     const moved = () => {
       const place = threadInPath(location.pathname);
-      if (place !== undefined && threadPath(place.character, place.thread) !== shown.current) perform(() => workspace.openThreadIn(place.character, place.thread));
+      if (place !== undefined) perform(() => workspace.openThreadIn(place.character, place.thread));
     };
     addEventListener("popstate", moved);
     return () => { removeEventListener("popstate", moved); };

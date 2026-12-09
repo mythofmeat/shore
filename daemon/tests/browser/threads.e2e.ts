@@ -38,6 +38,11 @@ test("Back returns to the thread before and Forward comes back, and the tab name
   await expect(page).toHaveURL(/\/workspace\/wren\/notes$/);
   await page.goBack();
   await expect(page.locator(".topbar-thread")).toHaveText("main");
+  await page.goForward();
+  await page.goBack();
+  await expect(page.locator(".topbar-thread"), "Back pressed before the thread Forward asked for has come still ends on the thread before").toBeEnabled();
+  await expect(page.locator(".topbar-thread")).toHaveText("main");
+  await expect(page).toHaveURL(/\/workspace\/wren\/main$/);
   await page.goBack();
   await expect(page, "the address before the first thread was shown is not kept").not.toHaveURL(/\/workspace\/wren/);
   await finish();
