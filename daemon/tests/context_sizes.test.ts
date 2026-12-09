@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
-import { learnedContextSizesPath, readLearnedContextSizes, recordContextSize } from "../src/llm/context_sizes.ts";
+import { catalogFromSections, type ResolvedModel } from "../src/config/models.ts";
+import { learnedContextSizesPath, readLearnedContextSizes, recordContextSize, withLearnedContextSize } from "../src/llm/context_sizes.ts";
 import { shoreLog } from "../src/log.ts";
+import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const freshCache = (): string => testTmp(`context-sizes-${randomUUID()}`);
@@ -91,4 +93,20 @@ test("a context size that can't be written is warned about and not said to be in
     info.mockRestore();
     warned.mockRestore();
   }
+});
+
+function chatModel(key: string, settings: Record<string, unknown> = {}): ResolvedModel {
+  return required(catalogFromSections({ [key]: settings }).chat.get(key));
+}
+
+test("a model given no context size takes the one its provider reported for it, and one given its own size, or with none reported, is left as it is", () => {
+  const cache = freshCache();
+  learned(cache, JSON.stringify({ version: 1, models: { carbon: 1_048_576, sized: 1_048_576 } }));
+  const carbon = chatModel("agy:carbon");
+  expect(carbon.maxContextTokens).toBeUndefined();
+  expect(withLearnedContextSize(cache, carbon)).toEqual({ ...carbon, maxContextTokens: 1_048_576 });
+  const sized = chatModel("agy:sized", { max_context_tokens: 200_000 });
+  const neon = chatModel("agy:neon");
+  const elsewhere = chatModel("relay:carbon");
+  for (const model of [sized, neon, elsewhere]) expect(withLearnedContextSize(cache, model)).toBe(model);
 });

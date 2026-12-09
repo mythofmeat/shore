@@ -32,6 +32,7 @@ import {
   type ModelPreferences,
   type ThreadChoice,
 } from "../src/config/preferences.ts";
+import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { shoreLog } from "../src/log.ts";
 import { required } from "../src/util/required.ts";
@@ -340,6 +341,27 @@ describe("the model a character runs", () => {
     expect([chat(), chat({ effort: "high" }), chat({ model: "relay:m" }), chat({ model: "relay:m", effort: "max" }), active(), active({ effort: "high" }), active({ model: "relay:m", effort: "max" })]).toEqual([
       ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "medium"], ["relay:m", "max"],
       ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "max"],
+    ]);
+  });
+
+  test("given no context size in the config takes the one its provider reported, whether a thread picks it, the character saved it, it is the first model configured, or it is made from its provider's settings", async () => {
+    const view = await configured([
+      "[providers.agy]", '[chat."agy:carbon"]',
+      "[providers.r]", 'sdk = "anthropic"', 'api_key_env = "K"', "discover = true",
+    ]);
+    await mkdir(cachePath(view.dirs.cache, "r"), { recursive: true });
+    recordContextSize(view.dirs.cache, "agy", "carbon", 1_048_576);
+    recordContextSize(view.dirs.cache, "r", "m", 400_000);
+    const sizes = [
+      resolveActiveModelAndOverlay(view, CHARACTER, find, { model: "agy:carbon" }).model,
+      pinnedModel(view, "agy:carbon", find),
+      resolveChatModelForCharacter(view, CHARACTER, find),
+      pinnedModel(view, "r:m", find),
+    ];
+    await prefer(view, "character", '[selected]\nprovider = "agy"\nmodel_id = "carbon"\n');
+    sizes.push(savedModelForCharacter(view, CHARACTER, find));
+    expect(sizes.map((resolved) => [resolved?.qualifiedName, resolved?.maxContextTokens])).toEqual([
+      ["agy:carbon", 1_048_576], ["agy:carbon", 1_048_576], ["agy:carbon", 1_048_576], ["r:m", 400_000], ["agy:carbon", 1_048_576],
     ]);
   });
 

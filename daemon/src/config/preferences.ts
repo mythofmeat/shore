@@ -30,6 +30,7 @@ import {
   validateSetting,
 } from "../llm/settings.ts";
 import { nanogptTransportError } from "../llm/providers/nanogpt_config.ts";
+import { withLearnedContextSize } from "../llm/context_sizes.ts";
 
 const PREFERENCES_DIR = "preferences";
 const PREFERENCES_FILE = "models.toml";
@@ -486,12 +487,13 @@ function resolveProviderModel(
   findEffective: FindEffectiveModel,
 ): ResolvedModel | undefined {
   const staticMatch = findStaticModel(config.models, provider, modelId);
-  if (staticMatch !== undefined) return staticMatch;
+  if (staticMatch !== undefined) return withLearnedContextSize(config.dirs.cache, staticMatch);
 
   try {
     return findEffective(config, config.dirs.cache, `${provider}:${modelId}`, true);
   } catch {
-    return synthesizeSelectedProviderModel(config, provider, modelId);
+    const made = synthesizeSelectedProviderModel(config, provider, modelId);
+    return made === undefined ? undefined : withLearnedContextSize(config.dirs.cache, made);
   }
 }
 
@@ -569,7 +571,8 @@ export function resolveActiveForCharacter(
     }
   }
 
-  return firstChatModel(config.models);
+  const first = firstChatModel(config.models);
+  return first === undefined ? undefined : withLearnedContextSize(config.dirs.cache, first);
 }
 
 export function applySamplerOverlay(
