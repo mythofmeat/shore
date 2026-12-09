@@ -117,6 +117,17 @@ test("a wake's events are forgotten by the wake they were stored with, leaving o
   expect(detailsLeft(data)).toEqual(["User returned — idle counter reset", 'Woken in "ring" by trigger "show"', "Tool: bash → done", "hers"]);
 });
 
+test("a wake that left a single line loses that line alone, not the lines of an older wake in the same thread", async () => {
+  const opened = "2026-11-01T10:05:00.000Z";
+  const { data, characterDir } = await storedLog([
+    [at(0), "tick_fired", 'Woken in "main" by trigger "lamp"'],
+    [at(1), "tool_use", "Tool: read → earlier wake"],
+    [at(5), "tick_fired", 'Woken in "main" by trigger "lamp"', `main ${opened}`],
+  ]);
+  expect(forgetWakeEvents(characterDir, { thread: "main", at: opened })).toBe(1);
+  expect(detailsLeft(data)).toEqual(['Woken in "main" by trigger "lamp"', "Tool: read → earlier wake", "hers"]);
+});
+
 test("a wake whose events were stored before Shore kept their wake loses its firing and what it wrote, up to the next firing, and nothing the runner noted meanwhile", async () => {
   const { data, characterDir } = await storedLog([
     [at(0), "tick_fired", 'Woken in "main" by trigger "lamp"'],
