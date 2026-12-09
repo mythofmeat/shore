@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { archiveKey, MAIN_THREAD } from "../src/config/dirs.ts";
+import { archiveKey, MAIN_THREAD, threadDataDir } from "../src/config/dirs.ts";
 import { forkThread } from "../src/engine/fork.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { openDueSeals, sealThread } from "../src/engine/sealed.ts";
@@ -12,6 +12,7 @@ import type { Message } from "../src/engine/types.ts";
 import { imageBlobDir, useImageCacheFor } from "../src/storage/image_blobs.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { closeStorageConnections, withStorage } from "../src/storage/store.ts";
+import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -21,12 +22,12 @@ const T0 = "2026-10-01T09:00:00.000Z";
 const line = (role: "user" | "assistant", text: string, timestamp = T0): string =>
   JSON.stringify({ msg_id: crypto.randomUUID(), role, timestamp, content_blocks: [{ type: "text", text }], images: [], alternatives: [] } satisfies Partial<Message>);
 
-function place(): { data: string; cache: string } {
+function place(pictures = true): { data: string; cache: string } {
   const root = mkdtempSync(testTmp("shore-archived-names-"));
   const data = join(root, "data");
   const cache = join(root, "cache");
   mkdirSync(data, { recursive: true });
-  useImageCacheFor(data, cache);
+  if (pictures) useImageCacheFor(data, cache);
   return { data, cache };
 }
 
@@ -74,6 +75,8 @@ describe("an archived thread's name", () => {
     const pictures = imageBlobDir(cache, archiveKey("ada", "side"));
     mkdirSync(pictures, { recursive: true });
     writeFileSync(join(pictures, "abc.png"), "png");
+    const digests = () => history(data, (store) => [store.archiveDigest(archiveKey("ada", "side")), store.archiveDigest(archiveKey("ada", "side.2026-10-02"))]);
+    const unmoved = digests();
 
     const after = await createThread(data, "ada", "side", "2026-10-03T00:00:00.000Z");
 
@@ -88,6 +91,8 @@ describe("an archived thread's name", () => {
     expect(history(data, (store) => store.threadForks("ada").map((fork) => [fork.fork_id, fork.child, fork.source]))).toEqual([["fk_1", "side.2026-10-02", MAIN_THREAD], ["fk_2", "kid", "side.2026-10-02"]]);
     expect([rows(data, "reply_attempts"), rows(data, "reply_marks")]).toEqual([["side.2026-10-02"], ["side.2026-10-02"]]);
     expect([readdirSync(imageBlobDir(cache, archiveKey("ada", "side.2026-10-02"))), existsSync(pictures)]).toEqual([["abc.png"], false]);
+    const moved = digests();
+    expect([moved[0] === unmoved[0], moved[1] === unmoved[1]], "both names' archives read as changed").toEqual([false, false]);
   });
 
   test("moved aside a second time the same day gets a number, and a long name is cut so the dated one still fits", async () => {
@@ -166,9 +171,31 @@ describe("moving a thread's storage", () => {
     moveThreadStorage(data, "ada", MAIN_THREAD, "main.2026-10-02");
     const moved = imageBlobDir(cache, archiveKey("ada", "main.2026-10-02"));
     expect([readdirSync(own), readdirSync(moved)]).toEqual([["one.png"], ["one.png"]]);
+    writeFileSync(join(moved, "one.png"), "changed");
     writeFileSync(join(moved, "two.png"), "2");
     moveThreadStorage(data, "ada", "main.2026-10-02", MAIN_THREAD);
-    expect([readdirSync(own).sort(), existsSync(moved)]).toEqual([["one.png", "two.png"], false]);
+    expect([readdirSync(own).sort(), readFileSync(join(own, "one.png"), "utf8"), existsSync(moved)], "a picture already there is kept").toEqual([["one.png", "two.png"], "1", false]);
+  });
+
+  test("works where pictures are kept nowhere, and leaves no database open", async () => {
+    const { data } = place(false);
+    await talkedIn(data, "side", "hello");
+    await archiveThread(data, "ada", "side", { now: () => T0 });
+    moveThreadStorage(data, "ada", "side", "side.old");
+    expect(said(data, "side.old")).toEqual(["hello", "reply to hello"]);
+    closeStorageConnections();
+    expect(handlesUnder(data)).toBe(0);
+  });
+
+  test("a thread that can't be made after the archived one moved aside still leaves the archived one listed where its history is", async () => {
+    const { data } = place();
+    await talkedIn(data, "side", "hello");
+    await archiveThread(data, "ada", "side", { now: () => "2026-10-02T00:00:00.000Z" });
+    expect(await outcomeOf(createThread(data, "ada", "side", T0, { pins: ["../out.md"] }))).toThrow();
+    expect((await index(data)).threads.map((thread) => thread.id), "a refused thread moves nothing").toEqual([MAIN_THREAD, "side"]);
+    writeFileSync(threadDataDir(data, "ada", "side"), "in the way");
+    expect(await outcomeOf(createThread(data, "ada", "side", T0))).toThrow();
+    expect([(await index(data)).threads.map((thread) => thread.id), said(data, "side.2026-10-02")]).toEqual([[MAIN_THREAD, "side.2026-10-02"], ["hello", "reply to hello"]]);
   });
 
   test("refuses to merge two threads' history into one", async () => {

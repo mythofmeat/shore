@@ -125,6 +125,8 @@ describe("the segments page", () => {
     const failing = await mount(<SegmentsPage state={snapshot} />);
     await settle();
     expect(failing.host.querySelector("[role=alert]")?.textContent).toBe("no index");
+    await type(failing.host.querySelector("select[aria-label=Thread]"), "");
+    expect(failing.host.querySelector("[role=alert]")?.textContent, "all threads says why one of them could not be listed").toBe("no index");
     await type(failing.host.querySelector("select[aria-label=Thread]"), "main");
     await settle();
     expect([failing.host.querySelector("[role=alert]"), segmentRows(failing.host).map(([label]) => label)]).toEqual([null, ["Segment 7"]]);

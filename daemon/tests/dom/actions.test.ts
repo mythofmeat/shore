@@ -204,11 +204,13 @@ describe("thread actions", () => {
     const viewing = spyOn(state.workspace, "getSnapshot").mockReturnValue({ ...state.workspace.getSnapshot(), thread: "side.2026-11-27" });
     answer = (request) => request["name"] === "unarchive_thread" ? { ...LISTING, threads: [kept, story] } : catalogue(request);
     await actions.unarchiveThread(aside);
+    expect(opened, "it kept its dated name").toEqual([]);
     answer = (request) => request["name"] === "unarchive_thread" ? { ...LISTING, threads: [side, story] } : catalogue(request);
     await actions.unarchiveThread(aside);
+    expect(opened, "it got its old name back").toEqual(["side"]);
     viewing.mockRestore();
     await actions.unarchiveThread(aside);
-    expect(opened).toEqual(["side"]);
+    expect(opened, "another thread is open").toEqual(["side"]);
   });
 
   test("moving a folder shows the daemon's listing, or relists with the reason", async () => {

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { archiveKey, MAIN_THREAD } from "../config/dirs.ts";
@@ -19,20 +19,8 @@ function copyBlobs(folders: { source: string; target: string }): void {
   mkdirSync(folders.target, { recursive: true });
   for (const name of readdirSync(folders.source)) {
     const there = join(folders.target, name);
-    if (existsSync(there)) continue;
-    try {
-      linkSync(join(folders.source, name), there);
-    } catch {
-      copyFileSync(join(folders.source, name), there);
-    }
+    if (!existsSync(there)) copyFileSync(join(folders.source, name), there);
   }
-}
-
-function removeBlobs(source: string): void {
-  for (const name of readdirSync(source)) rmSync(join(source, name), { force: true });
-  try {
-    rmdirSync(source);
-  } catch {}
 }
 
 export function moveThreadStorage(data: string, character: string, from: string, to: string): void {
@@ -46,9 +34,8 @@ export function moveThreadStorage(data: string, character: string, from: string,
   }
   withStorage(data, (db) => db.transaction(() => {
     for (const table of THREAD_TABLES) {
-      db.query(`DELETE FROM ${table} WHERE character = ?1 AND thread = ?2`).run(character, to);
       db.query(`UPDATE ${table} SET thread = ?3 WHERE character = ?1 AND thread = ?2`).run(character, from, to);
     }
   })());
-  if (folders !== undefined && from !== MAIN_THREAD) removeBlobs(folders.source);
+  if (folders !== undefined && from !== MAIN_THREAD) rmSync(folders.source, { recursive: true });
 }

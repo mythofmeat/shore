@@ -596,8 +596,8 @@ export async function createThread(
   assertThreadId(id);
   const listed = await ensureThreads(data, character, now);
   requireNameFree(listed, character, id);
-  const index = await moveArchivedAside(data, character, listed, id);
   const pins = options.pins === undefined ? [] : threadPins(options.pins);
+  const index = await moveArchivedAside(data, character, listed, id);
   await mkdir(threadDataDir(data, character, id), { recursive: true });
   const record: ThreadRecord = {
     id,
