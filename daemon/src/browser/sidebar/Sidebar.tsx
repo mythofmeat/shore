@@ -32,12 +32,12 @@ function useUnsentDrafts(): ReadonlySet<string> {
   return unsent;
 }
 
-function chipsFor(threads: readonly ThreadView[], unreadOf: (thread: ThreadView) => number): ChipView[] {
+function chipsFor(threads: readonly ThreadView[], unreadOf: (thread: ThreadView) => number): ChipView[] | null {
   const live = threads.filter((thread) => !thread.home && thread.wakes !== true && thread.archived === undefined);
   const unreadIn = (filter: ThreadFilter) => live.some((thread) => matches(thread, filter) && unreadOf(thread) > 0);
   const tags = tagsOf(threads);
   const held = live.some((thread) => thread.on_hold === true);
-  if (tags.length === 0 && !held) return [];
+  if (tags.length === 0 && !held) return null;
   return [
     { filter: null, label: "All", unread: unreadIn(null) },
     ...tags.map((tag) => ({ filter: tag, label: tag, unread: unreadIn(tag) })),
@@ -67,7 +67,7 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
   const archivedOpen = open.has(ARCHIVED_GROUP);
   const archived = archivedOpen ? sections.archived : sections.archived.filter((thread) => thread.id === shownThread);
   return <>
-    {chips.length === 0 ? null : <TagChips chips={chips} chosen={filter} ready={ready} expanded={open.has(CHIPS_GROUP)} choose={(next) => threadFilters.choose(character, next)} toggle={() => openGroups.toggle(character, CHIPS_GROUP)} />}
+    {chips === null ? null : <TagChips chips={chips} chosen={filter} ready={ready} expanded={open.has(CHIPS_GROUP)} choose={(next) => threadFilters.choose(character, next)} toggle={() => openGroups.toggle(character, CHIPS_GROUP)} />}
     <nav className="sidebar-list" aria-label={`${character} threads`}>
       {sections.home.map(row)}
       {sections.favorites.length === 0 ? null : <div className="thread-group" role="group" aria-label="Favorites">{sections.favorites.map(row)}</div>}

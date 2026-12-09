@@ -157,28 +157,66 @@ test("the chips that don't fit wait behind a +N chip that counts them and shows 
   expect(chipsShown([30, 40, 50, 60], 197, 30, 1)).toEqual([0, 1, 2]);
   expect(chipsShown([30, 40, 50, 60], 20, 30, 2), "at least one, and the chosen one").toEqual([0, 2]);
   expect(chipsShown([30, 40, 50, 60], 20, 30, 0)).toEqual([0]);
+  expect(chipsShown([30, 40], 1, 30, 0), "any room at all is measured").toEqual([0]);
+  expect([chipsShown([30, 40], 76, 30, 0), chipsShown([30, 40], 75, 30, 0)], "all fit to the pixel").toEqual([[0, 1], [0]]);
+  expect([chipsShown([30, 40, 50], 112, 30, 0), chipsShown([30, 40, 50], 111, 30, 0)], "the +N chip fits to the pixel").toEqual([[0, 1], [0]]);
+  expect(chipsShown([30, 40, 50, 60], 167, 30, 3), "the chosen one takes the place of the last that fit").toEqual([0, 3]);
 
-  const widths = new Map([["All", 30], ["alpha", 50], ["beta", 50], ["gamma", 50], ["delta", 50], ["On hold", 60], ["+99", 30]]);
+  let room = 242;
   const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
-  const room = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
-  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: HTMLElement) { return widths.get(this.firstChild?.textContent ?? "") ?? widths.get(this.querySelector(".chip-label")?.textContent ?? "") ?? 0; } });
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get(this: HTMLElement) { return this.classList.contains("ruler") ? 200 : 0; } });
+  const roomOf = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  const drawn = (node: HTMLElement) => {
+    const label = node.querySelector(".chip-label")?.textContent ?? node.firstChild?.textContent ?? "";
+    const icons = [...node.querySelectorAll("svg")].reduce((total, svg) => total + Number(svg.getAttribute("width")), 0);
+    return 20 + 8 * label.length + icons + 12 * node.querySelectorAll(".chip-dot").length;
+  };
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: HTMLElement) { return this.hasAttribute("data-chip") || this.hasAttribute("data-more") ? drawn(this) : 0; } });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get(this: HTMLElement) { return this.classList.contains("ruler") ? room : 0; } });
   app.restores.push(() => {
     if (width !== undefined) Object.defineProperty(HTMLElement.prototype, "offsetWidth", width);
-    if (room === undefined) Reflect.deleteProperty(HTMLElement.prototype, "clientWidth"); else Object.defineProperty(HTMLElement.prototype, "clientWidth", room);
+    if (roomOf === undefined) Reflect.deleteProperty(HTMLElement.prototype, "clientWidth"); else Object.defineProperty(HTMLElement.prototype, "clientWidth", roomOf);
   });
+  const observers: { measure: () => void; watched: Element[]; stopped: boolean }[] = [];
+  replace(app.restores, globalThis, "ResizeObserver", class {
+    readonly seen: { measure: () => void; watched: Element[]; stopped: boolean };
+    constructor(measure: () => void) { this.seen = { measure, watched: [], stopped: false }; observers.push(this.seen); }
+    observe(node: Element) { this.seen.watched.push(node); }
+    disconnect() { this.seen.stopped = true; }
+  });
+  const resize = async (next: number) => { room = next; await acting(() => { for (const each of observers) if (!each.stopped) each.measure(); }); };
   const threads = [HOME, ...["alpha", "beta", "gamma", "delta"].map((tag, at) => thread(tag, { tags: [tag], unread: tag === "delta" ? 1 : 0, created_at: `2026-11-0${String(at + 1)}T00:00:00Z` })), thread("paused", { on_hold: true })];
-  const view = await sidebar({ threads });
-  expect(view.chips()).toEqual(["All*", "alpha", "beta", "+3•"]);
+  const view = await sidebar({ threads, thread: "story" });
+  const ruler = view.host.querySelector(".chips.ruler");
+  expect([ruler !== null && observers.filter((each) => !each.stopped).flatMap((each) => each.watched).at(-1) === ruler, view.chips()], "measured with every chip's label, icon and unread dot, and the +N chip's widest").toEqual([true, ["All*", "alpha", "beta", "+3•"]]);
   const more = view.host.querySelector<HTMLButtonElement>(".chips:not(.ruler) button.chip.more");
   expect([more?.getAttribute("aria-expanded"), more?.getAttribute("title"), more?.querySelector(".sr-only:last-child")?.textContent]).toEqual(["false", "delta, gamma, On hold", " more tags"]);
-  await click(more);
-  expect([view.chips(), app.state().openGroups.of("ada").has("chips")]).toEqual([["All*", "alpha", "beta", "delta•", "gamma", "On hold", "Fewer"], true]);
+  await resize(300);
+  expect(view.chips()).toEqual(["All*", "alpha", "beta", "+3•"]);
+  await resize(330);
+  expect(view.chips(), "the unread one in view, the hidden ones read").toEqual(["All*", "alpha", "beta", "delta•", "+2"]);
+  await resize(390);
+  expect([view.chips(), view.host.querySelector(".chips:not(.ruler) button.chip.more .sr-only:last-child")?.textContent]).toEqual([["All*", "alpha", "beta", "delta•", "gamma", "+1"], " more tag"]);
+  await resize(418);
+  expect(view.chips(), "everything fits to the pixel").toEqual(["All*", "alpha", "beta", "delta•", "gamma", "On hold"]);
+  expect(view.chip("On hold")?.querySelector("svg")?.getAttribute("width"), "On hold alone has an icon").toBe("12");
+  expect([...view.host.querySelectorAll(".chips:not(.ruler) button.chip svg")]).toHaveLength(1);
+  await resize(242);
+  await click(view.host.querySelector(".chips:not(.ruler) button.chip.more"));
+  expect([view.chips(), app.state().openGroups.of("ada").has("chips"), view.host.querySelector(".chips:not(.ruler)")?.classList.contains("expanded")]).toEqual([["All*", "alpha", "beta", "delta•", "gamma", "On hold", "Fewer"], true, true]);
   await click(view.chip("gamma"));
+  expect(view.chip("gamma")?.classList.contains("on")).toBe(true);
   await click(view.chip("Fewer"));
-  expect(view.chips(), "the chosen chip stays in view").toEqual(["All•", "alpha", "gamma*", "+3•"]);
-  await view.rerender({ threads: threads.filter((each) => each.id !== "delta" && each.id !== "paused") });
-  expect(view.chips(), "everything fits again").toEqual(["All", "alpha", "beta", "gamma*"]);
+  expect([view.chips(), view.host.querySelector(".chips:not(.ruler)")?.classList.contains("expanded")], "the chosen chip stays in view").toEqual([["All•", "alpha", "gamma*", "+3•"], false]);
+  await click(view.host.querySelector(".chips:not(.ruler) button.chip.more"));
+  await resize(500);
+  expect(view.chips(), "opened, with everything fitting there is nothing to fold").toEqual(["All•", "alpha", "beta", "delta•", "gamma*", "On hold"]);
+  await view.unmount();
+  expect(observers.every((each) => each.stopped), "gone, it stops watching").toBe(true);
+  replace(app.restores, globalThis, "ResizeObserver", undefined);
+  app.state().openGroups.toggle("ada", "chips");
+  room = 242;
+  const plain = await sidebar({ threads, thread: "story" });
+  expect(plain.chips(), "with no way to watch for resizing it measures once").toEqual(["All•", "alpha", "gamma*", "+3•"]);
 });
 
 test("a tag chip's own menu renames it or takes it off every thread, and All and On hold have none", async () => {
@@ -194,12 +232,23 @@ test("a tag chip's own menu renames it or takes it off every thread, and All and
     expect(menu(), plain).toEqual([]);
   }
   await acting(() => { view.chip("work")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-  expect([document.body.querySelector("[role=menu]")?.getAttribute("aria-label"), menu().map((item) => item.textContent)]).toEqual(["Options for the tag work", ["Rename tag…", "Remove from every thread…"]]);
+  expect([document.body.querySelector("[role=menu]")?.getAttribute("aria-label"), menu().map((item) => [item.textContent, item.className])]).toEqual(["Options for the tag work", [["Rename tag…", ""], ["Remove from every thread…", "danger"]]]);
   await click(menu()[0]);
   await acting(() => { view.chip("work")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
   await click(menu()[1]);
   expect(asked).toEqual([{ kind: "rename", tag: "work" }, { kind: "delete", tag: "work" }]);
   expect(view.chips()[0], "the right-click chose nothing").toBe("All*");
+});
+
+test("a chip's dot counts only the threads it would bring into view: not home, the wakes thread or archived threads", async () => {
+  const quiet = [HOME, thread("side", { tags: ["work"] }), thread("wakes", { wakes: true, tags: ["work"], unread: 2 }), thread("gone", { archived: "2026-11-02T00:00:00Z", tags: ["work"], unread: 4 }), thread("paused", { on_hold: true })];
+  const view = await sidebar({ threads: quiet, thread: "side" });
+  await click(view.chip("work"));
+  expect([view.unread("story"), view.chips()], "home's unread show on its own row").toEqual(["5", ["All", "work*", "On hold"]]);
+  await view.rerender({ threads: [...quiet.slice(0, 4), thread("paused", { on_hold: true, unread: 1 })], thread: "side" });
+  expect(view.chips()).toEqual(["All", "work*", "On hold•"]);
+  await view.rerender({ threads: [HOME, thread("side", { tags: ["work"], unread: 1 }), quiet[2] ?? HOME], thread: "story" });
+  expect(view.chips()).toEqual(["All•", "work*"]);
 });
 
 test("the wakes thread sits below the line, ahead of the archived group, whatever its tags and however lately it was active", async () => {
@@ -216,7 +265,7 @@ test("archived threads sit last in a group that starts shut and counts them, shu
   const threads = [HOME, thread("side"), thread("gone", { archived: "2026-11-02T00:00:00Z" }), thread("long-gone", { archived: "2026-11-01T00:00:00Z" })];
   const view = await sidebar({ threads });
   const group = () => view.host.querySelector<HTMLButtonElement>(".sidebar-list button.system");
-  expect([view.layout(), group()?.getAttribute("aria-expanded"), group()?.textContent]).toEqual([["story", "# Earlier", "side", "—", "Archived"], "false", "Archived2(2 threads)"]);
+  expect([view.layout(), group()?.getAttribute("aria-expanded"), group()?.textContent, group()?.querySelector("svg")?.getAttribute("width")]).toEqual([["story", "# Earlier", "side", "—", "Archived"], "false", "Archived2(2 threads)", "14"]);
   await click(group());
   expect([view.layout(), group()?.getAttribute("aria-expanded"), app.state().openGroups.of("ada").has("archived")]).toEqual([["story", "# Earlier", "side", "—", "Archived", "gone", "long-gone"], "true", true]);
   await click(group());

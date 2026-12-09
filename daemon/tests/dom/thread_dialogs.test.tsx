@@ -66,12 +66,15 @@ test("a thread's tags are taken off with their buttons, added by typing one and 
   const pills = () => [...document.body.querySelectorAll("dialog .tag-pill")].map((pill) => pill.textContent);
   const offers = () => [...document.body.querySelectorAll("dialog .tag-offers button")].map((offer) => offer.textContent);
   const input = () => field("Add a tag") as HTMLInputElement | undefined;
-  const enter = async () => { await acting(() => { input()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); };
+  const press = async (key: string) => { const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }); await acting(() => { input()?.dispatchEvent(event); }); return event.defaultPrevented; };
+  const enter = async () => press("Enter");
   expect([view.title(), pills(), offers()], "a tag only an archived thread has isn't offered, and Work is the same tag as work").toEqual(["Tags for “By the lamp”", ["Work"], ["Play"]]);
+  expect([button(document.body, "Remove Work").querySelector("svg")?.getAttribute("width"), document.body.querySelector("dialog .tag-offers button svg")?.getAttribute("width")]).toEqual(["12", "12"]);
   await click(button(document.body, "Remove Work"));
   expect([pills(), document.body.querySelector("dialog .tag-list .muted")?.textContent, offers()]).toEqual([[], "No tags yet.", ["Work", "Play"]]);
   await type(input(), "  play ");
-  await enter();
+  expect([await press("a"), pills()], "only Enter adds what is typed").toEqual([false, []]);
+  expect(await enter(), "Enter adds it instead of saving the dialog").toBe(true);
   await type(input(), "PLAY");
   await enter();
   expect([pills(), input()?.value, offers()], "typed, a tag takes the spelling it already has, and once is enough").toEqual([["Play"], "", ["Work"]]);
@@ -81,12 +84,19 @@ test("a thread's tags are taken off with their buttons, added by typing one and 
   await click(submit());
   await settle();
   expect([commands(since)[0], view.closed()], "a tag still being typed is saved with the rest").toEqual([["thread_tags", { name: "side", tags: ["Play", "Work", "Drafts"] }], 1]);
+  await view.unmount();
+  const again = await threadDialog("tags", "side", await chrome());
+  const sent = app.socket().sent.length;
+  expect(await enter(), "Enter with nothing typed saves").toBe(false);
+  await acting(() => { input()?.closest("form")?.requestSubmit(); });
+  await settle();
+  expect([commands(sent)[0], again.closed()]).toEqual([["thread_tags", { name: "side", tags: ["Work"] }], 1]);
 });
 
 test("a thread on hold shows on hold among its tags, where it can't be taken off", async () => {
   await threadDialog("tags", "lamp", await chrome({ threads: [HOME, { ...LAMP, on_hold: true, tags: [] }] }));
   const pill = document.body.querySelector("dialog .tag-pill.fixed");
-  expect([pill?.textContent, pill?.getAttribute("title"), pill?.querySelector("button"), document.body.querySelector("dialog .tag-list .muted")]).toEqual(["on hold", "It comes off when you resume the thread", null, null]);
+  expect([pill?.textContent, pill?.getAttribute("title"), pill?.querySelector("button"), pill?.querySelector("svg")?.getAttribute("width"), document.body.querySelector("dialog .tag-list .muted")]).toEqual(["on hold", "It comes off when you resume the thread", null, "12", null]);
 });
 
 test("a tag is renamed or taken off every thread from its own dialog, the name waiting to be filled in, and the sidebar takes the list that comes back", async () => {

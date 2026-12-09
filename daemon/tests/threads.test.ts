@@ -871,7 +871,7 @@ describe("thread tags and favorites", () => {
     const data = join(mkdtempSync(testTmp("shore-thread-folders-")), "data");
     const old = {
       version: 1, home: "main", order: ["b", "a"],
-      folders: [{ name: "Stories", threads: ["a", "b"], by_activity: true }, { name: "Kept", threads: ["a", 3] }, { name: "On hold", threads: ["b"] }, { name: 7, threads: ["b"] }, { name: "Odd" }, "junk"],
+      folders: [{ name: "Stories", threads: ["a", "b"], by_activity: true }, { name: "Kept", threads: ["a", 3] }, { name: "On hold", threads: ["b"] }, { name: 7, threads: ["b"] }, { name: "Odd" }, "junk", null],
       threads: [{ id: "main", created_at: now, compaction: true }, { id: "a", created_at: now, compaction: false }, { id: "b", created_at: now, compaction: false }],
     };
     writeDocument(characterThreadsIndex(data, "ada"), JSON.stringify(old));

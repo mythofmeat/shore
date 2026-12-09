@@ -9,8 +9,6 @@ export type ThreadFilter = string | null;
 export interface ThreadGroup { name: string; threads: ThreadView[] }
 export interface ThreadSections { home: ThreadView[]; favorites: ThreadView[]; groups: ThreadGroup[]; wakes: ThreadView[]; archived: ThreadView[] }
 
-const DAY = 24 * 60 * 60 * 1000;
-
 export function readOnlyThread(thread: Pick<ThreadView, "wakes" | "archived"> | undefined): boolean {
   return thread?.wakes === true || thread?.archived !== undefined;
 }
@@ -53,12 +51,11 @@ function newestFirst(a: ThreadView, b: ThreadView): number {
 }
 
 export function tagsOf(threads: readonly ThreadView[]): string[] {
-  const known = new Map<string, { tag: string; uses: number }>();
-  for (const tag of threads.filter((thread) => thread.archived === undefined).flatMap((thread) => thread.tags ?? [])) {
-    const seen = known.get(tag.toLowerCase());
-    known.set(tag.toLowerCase(), { tag: seen?.tag ?? tag, uses: (seen?.uses ?? 0) + 1 });
-  }
-  return [...known.values()].sort((a, b) => b.uses - a.uses || a.tag.localeCompare(b.tag, undefined, { sensitivity: "base" })).map(({ tag }) => tag);
+  const kept = threads.filter((thread) => thread.archived === undefined);
+  const spellings = new Map<string, string>();
+  for (const tag of kept.flatMap((thread) => thread.tags ?? [])) if (!spellings.has(tag.toLowerCase())) spellings.set(tag.toLowerCase(), tag);
+  const uses = (tag: string) => kept.filter((thread) => hasTag(thread, tag)).length;
+  return [...spellings.values()].sort((a, b) => uses(b) - uses(a) || a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
 
 export function hasTag(thread: Pick<ThreadView, "tags">, tag: string): boolean {
@@ -75,18 +72,20 @@ export function shownFilter(threads: readonly ThreadView[], filter: ThreadFilter
   return filter === null ? null : tagsOf(threads).find((tag) => tag.toLowerCase() === filter.toLowerCase()) ?? null;
 }
 
-function dayStart(now: number): number {
+function dayStart(now: number, back: number): number {
   const day = new Date(now);
   day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() - back);
   return day.getTime();
 }
 
 function grouped(threads: readonly ThreadView[], now: number): ThreadGroup[] {
-  const today = dayStart(now);
+  const today = dayStart(now, 0);
+  const week = dayStart(now, 6);
   const groups: ThreadGroup[] = [{ name: "Today", threads: [] }, { name: "This week", threads: [] }, { name: "Earlier", threads: [] }];
   for (const thread of threads) {
     const at = Date.parse(recency(thread));
-    groups[at >= today ? 0 : at >= today - 6 * DAY ? 1 : 2]?.threads.push(thread);
+    groups[at >= today ? 0 : at >= week ? 1 : 2]?.threads.push(thread);
   }
   return groups.filter((group) => group.threads.length > 0);
 }

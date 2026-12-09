@@ -430,9 +430,8 @@ function withForkTurnsOnly(record: ThreadRecord): ThreadRecord {
 }
 
 function folderTag(name: unknown): string | undefined {
-  if (typeof name !== "string") return undefined;
   try {
-    return cleanTag(name);
+    return typeof name === "string" ? cleanTag(name) : undefined;
   } catch {
     return undefined;
   }

@@ -62,6 +62,7 @@ describe("the sidebar's thread order", () => {
   test("the chips list each tag once, by its first spelling, from threads not archived, most used first, and a chosen filter that is gone falls back to All", () => {
     expect(tagsOf(threads)).toEqual(["work", "Fiction"]);
     expect(tagsOf([thread("a", { tags: ["b", "Beta"] }), thread("b", { tags: ["alpha", "a"] }), thread("c", { tags: ["beta"] })]), "a tie goes by name").toEqual(["Beta", "a", "alpha", "b"]);
+    expect(tagsOf([thread("a", { tags: ["b", "B"] }), thread("b", { tags: ["c"] }), thread("c", { tags: ["c"] })]), "a tag counts the threads that have it, once each").toEqual(["c", "b"]);
     expect([hasTag(thread("x", { tags: ["Work"] }), "work"), hasTag(thread("x"), "work")]).toEqual([true, false]);
     const fresh = thread("fresh", { tags: ["work"] });
     const paused = thread("paused", { tags: ["work"], on_hold: true });

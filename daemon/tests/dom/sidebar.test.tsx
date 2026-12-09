@@ -136,6 +136,11 @@ test("the header names the shown character, or the one being opened with a spinn
   expect(await opening.shown()).toEqual([["ada", null, null, false], ["bo", null, "true", false], ["All characters…", null, null, false], ["New character…", null, null, false]]);
   expect(opening.host.querySelector("button.sidebar-search svg")?.outerHTML).toBe(drawn);
   await opening.unmount();
+  const pictured = await sideBar({ characters: [{ name: "ada", avatar: { mime_type: "image/png", data: "QURB" } }, { name: "bo", avatar: { mime_type: "image/png", data: "Qk8=" } }] });
+  expect([pictured.header()?.querySelector("img.avatar")?.getAttribute("src"), pictured.header()?.querySelector(".sidebar-character-chevron svg")?.getAttribute("width")]).toEqual(["data:image/png;base64,QURB", "14"]);
+  await pictured.shown();
+  expect([...document.body.querySelectorAll<HTMLElement>("[role=menu][aria-label='Characters'] > *")].map((item) => item.getAttribute("role") === "separator" ? "—" : `${String(item.querySelector(".menu-label")?.textContent)} ${item.querySelector<HTMLElement>(".avatar")?.style.width ?? ""}`), "each character with its picture, then a line").toEqual(["ada 22px", "bo 22px", "—", "All characters… ", "New character… "]);
+  await pictured.unmount();
   const settled = await sideBar({ opening: { character: "ada", thread: "side" } });
   expect([settled.header()?.querySelector(".sidebar-character-name")?.textContent, settled.header()?.querySelector(".sidebar-replying")], "the open character opening another thread isn't busy").toEqual(["ada", null]);
   await settled.unmount();
@@ -147,6 +152,9 @@ test("the header names the shown character, or the one being opened with a spinn
     return text;
   });
   expect(await empty({ characters: [], character: null })).toEqual(["No characters yet.", "Shore (choose a character)", ["new character"]]);
+  const nobody = await sideBar({ characters: [], character: null });
+  expect([nobody.header()?.querySelector(".character-more-icon svg")?.getAttribute("width"), (await nobody.shown()).map((item) => item[0]), document.body.querySelector("[role=menu] [role=separator]")], "no characters, no line").toEqual(["18", ["All characters…", "New character…"], null]);
+  await nobody.unmount();
   expect(await empty({ characters: [], character: null, status: "reconnecting" })).toEqual([null, "Shore (choose a character)", []]);
   expect((await empty({}))[0]).toBeNull();
 });
@@ -178,6 +186,9 @@ test("another character's unread replies show in the switcher and as a dot on it
   const pinned = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], allThreads });
   expect((await pinned.shown()).map((item) => [item[0], item[1]])).toEqual([["ada", null], ["cy", null], ["All characters…", "4 unread"], ["New character…", null]]);
   await pinned.unmount();
+  const one = await sideBar({ allThreads: [{ character: "bo", threads: [thread("main", { unread: 1 })] }] });
+  expect(dot(one), "one unread message is enough").toBe("(unread messages from other characters)");
+  await one.unmount();
   const quiet = await sideBar({ allThreads: [{ character: "bo", threads: [thread("main")] }] });
   expect(dot(quiet)).toBeNull();
 });
