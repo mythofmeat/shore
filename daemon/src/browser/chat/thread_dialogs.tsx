@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import type { ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { conversation, workspace } from "../app/state.ts";
@@ -7,9 +7,9 @@ import { PinsField, pinnedToast, SavedPins, ThreadPromptDialog, threadPinList } 
 import { WhenLongField } from "../sidebar/dialogs.tsx";
 import { threadLabel } from "../sidebar/Sidebar.tsx";
 import { namedThread } from "../sidebar/thread_names.ts";
-import type { FolderDialogRequest, ThreadDialogRequest } from "../app/intents.ts";
-import { threadSections } from "../sidebar/order.ts";
-import { moveThreadTo } from "./actions.ts";
+import type { TagDialogRequest, ThreadDialogRequest } from "../app/intents.ts";
+import { hasTag, tagsOf } from "../sidebar/order.ts";
+import { Icon } from "../ui/icons.tsx";
 import { Form, useSubmit } from "./dialogs.tsx";
 import { ModelPicker, shortModel } from "./models.tsx";
 
@@ -63,8 +63,8 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
       <button type="button" className="button thread-model" aria-label={`Model: ${model ?? `${character}’s default`}. Change model`} onClick={() => setPicking(true)}><span className="mono">{model === null ? `${character}’s default` : shortModel(model)}</span></button>
     </div>
     {thread.wakes === true ? null : <WhenLongField compaction={compaction} setCompaction={setCompaction} />}
-    <label className="check"><input type="checkbox" checked={locked} onChange={(event) => setLocked(event.target.checked)} />Lock the label, purpose and prompt files</label>
-    <p className="form-hint">Only you can change a locked thread’s label, purpose and prompt files. {character} can still edit the files themselves.</p>
+    <label className="check"><input type="checkbox" checked={locked} onChange={(event) => setLocked(event.target.checked)} />Lock the label, purpose, prompt files and tags</label>
+    <p className="form-hint">Only you can change a locked thread’s label, purpose, prompt files and tags. {character} can still edit the files themselves.</p>
     {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "thread", id: thread.id }} scopes={false} current={model} pick={setModel} /> : null}
     {viewing && prompt.data !== undefined ? <ThreadPromptDialog thread={thread} label={threadLabel(thread)} view={prompt.data} replying={conversation.activeIn({ character: state.character, thread: thread.id })} close={() => setViewing(false)} refresh={async () => {
       await workspace.actions.run("thread_prompt_refresh", { name: thread.id });
@@ -101,43 +101,53 @@ function ArchiveDialog({ state, thread, close }: { state: ChromeSnapshot; thread
   </Form>;
 }
 
-function MoveToFolderDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
+function TagsDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
-  const [choice, setChoice] = useState(thread.folder ?? "");
-  const [name, setName] = useState("");
-  const fresh = choice === NEW_FOLDER;
-  const firstLoose = threadSections(state.threads, state.folders).loose.find((item) => item.id !== thread.id)?.id;
-  return <Form title={`Move “${threadLabel(thread)}”`} close={close} busy={busy} error={error} action="Move" disabled={fresh && name.trim() === ""} submit={() => run(async () => {
-    if (fresh) workspace.applyThreadListing(await workspace.actions.run("thread_folder_create", { name: name.trim() }));
-    const folder = fresh ? name.trim() : choice;
-    await moveThreadTo(thread.id, { folder, ...(folder === "" && firstLoose !== undefined ? { before: firstLoose } : {}) });
+  const [tags, setTags] = useState<readonly string[]>(thread.tags ?? []);
+  const [draft, setDraft] = useState("");
+  const known = tagsOf(state.threads);
+  const spelled = (raw: string) => known.find((tag) => tag.toLowerCase() === raw.toLowerCase()) ?? raw;
+  const withTag = (raw: string) => raw === "" || tags.some((tag) => tag.toLowerCase() === raw.toLowerCase()) ? tags : [...tags, spelled(raw)];
+  const offered = known.filter((tag) => !hasTag({ tags: [...tags] }, tag));
+  const add = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter" || draft.trim() === "") return;
+    event.preventDefault();
+    setTags(withTag(draft.trim()));
+    setDraft("");
+  };
+  return <Form title={`Tags for “${threadLabel(thread)}”`} close={close} busy={busy} error={error} action="Save" submit={() => run(async () => {
+    workspace.applyThreadListing(await workspace.actions.run("thread_tags", { name: thread.id, tags: [...withTag(draft.trim())] }));
     return undefined;
   })}>
-    <label className="field"><span>Folder</span><select className="select" data-autofocus value={choice} onChange={(event) => setChoice(event.target.value)}>
-      <option value="">No folder</option>
-      {state.folders.map((folder) => <option key={folder.name} value={folder.name}>{folder.name}</option>)}
-      <option value={NEW_FOLDER}>New folder…</option>
-    </select></label>
-    {fresh ? <label className="field"><span>New folder name</span><input className="input" value={name} onChange={(event) => setName(event.target.value)} /></label> : null}
+    <p className="form-hint">The thread list can show only the threads with one tag. {state.character ?? "The character"} sees the tags too, and can change them unless the thread is locked.</p>
+    <div className="tag-list" role="list" aria-label="Its tags">
+      {thread.on_hold === true ? <span className="tag-pill fixed" role="listitem" title="It comes off when you resume the thread"><Icon name="pause" size={12} />on hold</span> : null}
+      {tags.map((tag) => <span key={tag} className="tag-pill" role="listitem">{tag}<button type="button" className="tag-remove" aria-label={`Remove ${tag}`} onClick={() => setTags(tags.filter((each) => each !== tag))}><Icon name="close" size={12} /></button></span>)}
+      {tags.length === 0 && thread.on_hold !== true ? <span className="muted">No tags yet.</span> : null}
+    </div>
+    <label className="field"><span>Add a tag</span><input className="input" data-autofocus value={draft} placeholder="Type a tag and press Enter" onChange={(event) => setDraft(event.target.value)} onKeyDown={add} /></label>
+    {offered.length === 0 ? null : <div className="tag-offers" role="group" aria-label="Tags other threads have">
+      {offered.map((tag) => <button key={tag} type="button" className="chip" onClick={() => setTags(withTag(tag))}><Icon name="plus" size={12} />{tag}</button>)}
+    </div>}
   </Form>;
 }
 
-const NEW_FOLDER = "\u0000new";
-
-export function FolderDialogs({ request, close }: { request: FolderDialogRequest; close: () => void }) {
+export function TagDialogs({ request, close }: { request: TagDialogRequest; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
-  const [name, setName] = useState(request.kind === "rename" ? request.folder : "");
-  const apply = async (work: () => ReturnType<typeof workspace.actions.run<"thread_folder_create">>) => { workspace.applyThreadListing(await work()); return undefined; };
+  const [name, setName] = useState(request.tag);
   switch (request.kind) {
-    case "new": return <Form title="New folder" close={close} busy={busy} error={error} action="Create" disabled={name.trim() === ""} submit={() => run(() => apply(() => workspace.actions.run("thread_folder_create", { name: name.trim() })))}>
+    case "rename": return <Form title={`Rename the tag “${request.tag}”`} close={close} busy={busy} error={error} action="Rename" disabled={name.trim() === ""} submit={() => run(async () => {
+      workspace.applyThreadListing(await workspace.actions.run("thread_tag_rename", { name: request.tag, to: name.trim() }));
+      return undefined;
+    })}>
       <label className="field"><span>Name</span><input className="input" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label>
-      <p className="form-hint">Drag threads onto the folder, or use Move to folder… in a thread’s menu.</p>
+      <p className="form-hint">Every thread with the tag gets the new name. Another tag’s name merges the two.</p>
     </Form>;
-    case "rename": return <Form title={`Rename “${request.folder}”`} close={close} busy={busy} error={error} action="Rename" disabled={name.trim() === ""} submit={() => run(() => apply(() => workspace.actions.run("thread_folder_rename", { name: request.folder, to: name.trim() })))}>
-      <label className="field"><span>Name</span><input className="input" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label>
-    </Form>;
-    case "delete": return <Form title={`Delete “${request.folder}”?`} close={close} busy={busy} error={error} action="Delete" danger submit={() => run(() => apply(() => workspace.actions.run("thread_folder_delete", { name: request.folder })))}>
-      <p className="form-text">Its threads go back to the list outside folders. None of them is archived.</p>
+    case "delete": return <Form title={`Remove the tag “${request.tag}”?`} close={close} busy={busy} error={error} action="Remove" danger submit={() => run(async () => {
+      workspace.applyThreadListing(await workspace.actions.run("thread_tag_delete", { name: request.tag }));
+      return undefined;
+    })}>
+      <p className="form-text">It comes off every thread that has it. The threads themselves stay as they are.</p>
     </Form>;
   }
 }
@@ -149,6 +159,6 @@ export function ThreadDialogs({ state, request, close }: { state: ChromeSnapshot
     case "settings": return <ThreadSettingsDialog state={state} thread={thread} close={close} />;
     case "fork": return <ForkDialog thread={thread} taken={state.threads.map((each) => each.id)} close={close} />;
     case "archive": return <ArchiveDialog state={state} thread={thread} close={close} />;
-    case "move": return <MoveToFolderDialog state={state} thread={thread} close={close} />;
+    case "tags": return <TagsDialog state={state} thread={thread} close={close} />;
   }
 }

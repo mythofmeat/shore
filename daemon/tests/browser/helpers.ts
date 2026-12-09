@@ -21,7 +21,8 @@ export async function signIn(page: Page, path = "/workspace"): Promise<void> {
 }
 
 export async function createCharacter(page: Page, name: string): Promise<void> {
-  await page.getByRole("button", { name: "New character", exact: true }).click();
+  await page.locator(".sidebar-character").click();
+  await page.getByRole("menuitem", { name: "New character…" }).click();
   const dialog = page.getByRole("dialog", { name: "New character" });
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();

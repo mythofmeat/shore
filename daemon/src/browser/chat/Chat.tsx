@@ -9,7 +9,7 @@ import { readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { holdThread, makeHome, unarchiveThread } from "./actions.ts";
 import { readOnlyThread } from "../sidebar/order.ts";
 import { ContextChip } from "./context_use.tsx";
-import { laterItem } from "../sidebar/ThreadRow.tsx";
+import { listedItems } from "../sidebar/ThreadRow.tsx";
 import { BudgetChip } from "./budget.tsx";
 import { GalleryDialog } from "./gallery.tsx";
 import { Composer } from "./Composer.tsx";
@@ -51,7 +51,7 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chro
     { label: "Compact context…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
     { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", threadId), disabled: !ready },
     "separator",
-    ...(thread === undefined ? [] : [laterItem(thread, ready)]),
+    ...(thread === undefined ? [] : listedItems(thread, ready)),
     ...(thread === undefined || thread.home || readOnlyThread(thread) ? [] : [{ label: "Make home", icon: "home" as const, onSelect: () => { void makeHome(thread); }, disabled: !ready }]),
     thread?.archived === undefined
       ? { label: "Archive…", icon: "archive", onSelect: () => openThreadDialog("archive", threadId), disabled: !ready || thread?.home === true, danger: true }
@@ -75,7 +75,7 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chro
 function NoCharacter({ state }: { state: ChromeSnapshot }) {
   return <div className="empty">
     <p className="empty-title">{state.characters.length === 0 ? "No characters yet" : "Choose a character"}</p>
-    <p className="empty-text">{state.characters.length === 0 ? "Create a character with the + button in the sidebar." : "Pick a character in the sidebar to open their threads."}</p>
+    <p className="empty-text">{state.characters.length === 0 ? "Make one with New character in the sidebar." : "Pick a character from the menu at the top of the sidebar to open their threads."}</p>
   </div>;
 }
 

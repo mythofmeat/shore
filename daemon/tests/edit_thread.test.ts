@@ -10,7 +10,6 @@ import { emptyCatalog, type ResolvedModel } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import { readThreadsIndex, type ThreadRecord } from "../src/engine/threads.ts";
-import { cleanFolderName, MAX_FOLDER_NAME_LENGTH } from "../src/engine/thread_layout.ts";
 import type { Message } from "../src/engine/types.ts";
 import { editCharacterThread } from "../src/handler/edit_thread.ts";
 import { buildGenerationRequest } from "../src/handler/setup.ts";
@@ -109,6 +108,18 @@ describe("the character editing a thread", () => {
     expect([record?.label, record?.purpose, record?.pins]).toEqual([undefined, undefined, undefined]);
   });
 
+  test("sets and clears a thread's tags, in the spelling another thread already has, and says what they are now", async () => {
+    const { registry, events, edit, stored } = await setup({});
+    await registry.createThread("frank", "story", { label: "Lighthouse", tags: ["Stories"] });
+    await registry.createThread("frank", "other", { label: "Other" });
+    expect(await edit({ name: "other", tags: ["stories", "sea", "SEA"] })).toBe('Changed the thread "other": tags Stories, sea. You\'ll see the change from that thread\'s next turn, the same as when Sam changes it.');
+    expect((await stored("other"))?.tags).toEqual(["Stories", "sea"]);
+    expect(await edit({ name: "other", tags: [] })).toContain(": tags cleared.");
+    expect(await stored("other")).not.toHaveProperty("tags");
+    expect(await outcomeOf(edit({ name: "other", tags: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }))).toThrow("a thread can have at most 8 tags");
+    expect(events).toEqual([{ type: "threads_changed", character: "frank", thread: "other" }, { type: "threads_changed", character: "frank", thread: "other" }]);
+  });
+
   test("a file that can't be loaded changes nothing, the label and purpose included, and the result says which and why", async () => {
     const { registry, events, edit, stored } = await setup({ "stories/lighthouse.md": "Mara keeps the light." });
     await registry.createThread("frank", "story", { label: "Lighthouse", purpose: "A story.", pins: ["stories/lighthouse.md"] });
@@ -154,7 +165,7 @@ describe("the character editing a thread", () => {
 
     expect((await threadLock(user, { name: "story", locked: true })).threads.find((thread) => thread.id === "story")?.locked).toBe(true);
     expect(await outcomeOf(edit({ name: "story", purpose: "Mine now" })))
-      .toThrow('Nothing changed: Sam locked the thread "story", so its label, purpose and prompt files change only when Sam changes them.');
+      .toThrow('Nothing changed: Sam locked the thread "story", so its label, purpose, prompt files and tags change only when Sam changes them.');
     expect((await stored("story"))?.purpose).toBe("A story.");
     expect(await chatLogRows(dirs.data, "frank", "SELECT label, locked FROM threads WHERE id = 'story'")).toEqual([{ label: "Lighthouse", locked: 1 }]);
 
@@ -173,7 +184,7 @@ describe("the character editing a thread", () => {
     await threadLock({ registry, character: "frank", current: "main" }, { name: "story", locked: true });
 
     expect(await outcomeOf(edit({ name: "story", pins: ["stories/missing.md"] })))
-      .toThrow('Nothing changed: Sam locked the thread "story", so its label, purpose and prompt files change only when Sam changes them.');
+      .toThrow('Nothing changed: Sam locked the thread "story", so its label, purpose, prompt files and tags change only when Sam changes them.');
     expect(await outcomeOf(edit({ name: "main", pins: ["stories/missing.md"] })))
       .toThrow(`thread "main" is the home thread for frank, so only the user changes its label and prompt files, and its prompt shows no purpose`);
   });
@@ -182,7 +193,7 @@ describe("the character editing a thread", () => {
 describe("what the threads tool is given", () => {
   test("an edit needs the thread's name and something to change, and pins given as a list of text", () => {
     expect(() => editThreadRequest(new Texts(), { label: "Lighthouse" })).toThrow("the thread to change is required, by its id");
-    expect(() => editThreadRequest(new Texts(), { name: "story" })).toThrow("give at least one of --label, --purpose or --file to change, or --no-label, --no-purpose or --no-files to clear one");
+    expect(() => editThreadRequest(new Texts(), { name: "story" })).toThrow("give at least one of --label, --purpose, --file or --tag to change, or --no-label, --no-purpose, --no-files or --no-tags to clear one");
     for (const pins of ["notes.md", [1]]) {
       expect(() => editThreadRequest(new Texts(), { name: "story", pins })).toThrow("--file takes a workspace path or a !command");
     }
@@ -198,16 +209,20 @@ describe("what the threads tool is given", () => {
     }
   });
 
-  test("a new thread's folder name longer than the limit or with a control character is refused in the character's words for it, and one at the limit is kept", () => {
-    const long = "x".repeat(MAX_FOLDER_NAME_LENGTH + 1);
-    expect(() => startThreadRequest(new Texts(), { name: "story", label: "Lighthouse", folder: long })).toThrow(`a folder name can be at most ${String(MAX_FOLDER_NAME_LENGTH)} characters`);
-    expect(() => startThreadRequest(new Texts(), { name: "story", label: "Lighthouse", folder: "a\u0007b" })).toThrow("a folder name can't contain control characters");
-    const mine = Texts.from({ threads_folder_long: "FOLDER {{max}}", threads_folder_control: "CONTROL" });
-    expect(() => startThreadRequest(mine, { name: "story", label: "Lighthouse", folder: long })).toThrow(new RegExp(`^FOLDER ${String(MAX_FOLDER_NAME_LENGTH)}$`));
-    expect(() => startThreadRequest(mine, { name: "story", label: "Lighthouse", folder: "a\u0007b" })).toThrow(/^CONTROL$/);
-    expect(() => cleanFolderName("  ")).toThrow(/^a folder needs a name$/);
-    expect(startThreadRequest(mine, { name: "story", label: "Lighthouse", folder: " Stories " })).toMatchObject({ folder: "Stories" });
-    expect(startThreadRequest(mine, { name: "story", label: "Lighthouse", folder: long.slice(1) })).toMatchObject({ folder: long.slice(1) });
+  test("a new thread's tags are trimmed, and a list that isn't text or a tag too long, with a control character or named like a filter is refused in the character's words for it", () => {
+    const long = "x".repeat(65);
+    const start = (texts: Texts, tags: unknown) => () => startThreadRequest(texts, { name: "story", label: "Lighthouse", tags });
+    expect(start(new Texts(), [long])).toThrow("a tag can be at most 64 characters");
+    expect(start(new Texts(), ["a\u0007b"])).toThrow("a tag can't contain control characters");
+    expect(start(new Texts(), ["On hold"])).toThrow('"On hold" can\'t be a tag, because the thread list uses that name itself');
+    expect(start(new Texts(), "Stories")).toThrow("tags must be a list of names");
+    const mine = Texts.from({ threads_tag_long: "TAG {{max}}", threads_tag_control: "CONTROL", threads_tag_reserved: "MINE {{tag}}", threads_tags_form: "FORM" });
+    expect(start(mine, [long])).toThrow(/^TAG 64$/);
+    expect(start(mine, ["a\u0007b"])).toThrow(/^CONTROL$/);
+    expect(start(mine, ["All"])).toThrow(/^MINE All$/);
+    expect(start(mine, ["Stories", 3])).toThrow(/^invalid args: FORM$/);
+    expect(startThreadRequest(mine, { name: "story", label: "Lighthouse", tags: [" Stories ", long.slice(1)] })).toMatchObject({ tags: ["Stories", long.slice(1)] });
+    expect(startThreadRequest(mine, { name: "story", label: "Lighthouse", tags: null })).not.toHaveProperty("tags");
   });
 
   test("an edit or a new thread where threads can't be changed says so, and a failure that isn't about the thread is passed on as it is", async () => {

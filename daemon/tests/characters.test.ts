@@ -290,6 +290,6 @@ test("forking a thread makes the new thread known at once and lets the next fork
   } finally {
     compaction?.release();
   }
-  const changed = await registry.changeThreadLayout("ada", (index) => index);
+  const changed = await registry.changeThreads("ada", (index) => index);
   expect(changed.threads.map((thread) => thread.id)).toEqual(registry.threads("ada")?.threads.map((thread) => thread.id) ?? []);
 });

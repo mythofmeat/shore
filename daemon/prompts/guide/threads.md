@@ -26,15 +26,15 @@ A thread is a conversation with a context of its own. What is said in one isn't 
 - A prompt file that starts with `!` is a shell command, such as `!git -C notes log --oneline -10`. It runs in your workspace the way your `bash` commands do, and what it prints is kept in its place, up to {{thread_pin_size}}. One still running after {{check_time_limit}} is stopped, and the prompt says so. A command can be a prompt file only if you have the `bash` tool.
 - Prompt files are shown as they were when you last arrived. A file is read again, and a command run again, after a long pause in that thread or after the thread compacts, so that its prompt doesn't change in the middle of a conversation. A wake there refreshes them, unless {{user}} has just been writing in the thread.
 - `--opening` is your first message there, so {{user}} finds something when they switch to it.
-- `--folder` puts the thread in a folder of {{user}}'s thread list, which is made if there isn't one by that name.
+- `--tag`, once for each, gives the thread tags. {{user}}'s thread list can be narrowed to the threads with one tag, so tag a thread the way its other threads of the same kind are tagged; the `threads` view shows their tags. A tag can be at most {{tag_length}} characters, and a thread can have {{thread_tags}}.
 
-`shore self thread edit NAME` changes a side thread's label, purpose or prompt files, whoever started it. Give only what should change. `--no-label` and `--no-purpose` clear those, `--file` replaces the whole list, and `--no-files` empties it. If any prompt file can't be found or doesn't fit, nothing changes, the label and purpose included. It is refused for your home thread and for a thread {{user}} has locked, which the `threads` view marks in `locked`.
+`shore self thread edit NAME` changes a side thread's label, purpose, prompt files or tags, whoever started it. Give only what should change. `--no-label` and `--no-purpose` clear those, `--file` and `--tag` replace the whole list, and `--no-files` and `--no-tags` empty it. If any prompt file can't be found or doesn't fit, nothing changes, the label and purpose included. It is refused for your home thread and for a thread {{user}} has locked, which the `threads` view marks in `locked`.
 
 A side thread has no time of its own until you give it some: nothing wakes you in it unasked. A trigger with `thread` set to the thread's id gives it regular time, at the hours or the interval you choose, and `shore self wake` takes you there once. The `triggers` topic has an example.
 
 ## Forked threads
 
-{{user}} can fork a thread into a new side thread, which starts with a copy of that thread's conversation, or of its last few turns. The fork keeps the thread's purpose, prompt files, model and compaction setting, and goes in the same folder of {{user}}'s thread list. It doesn't keep the label or a lock. After that the two are separate threads: what is said in one isn't shown in the other.
+{{user}} can fork a thread into a new side thread, which starts with a copy of that thread's conversation, or of its last few turns. The fork keeps the thread's purpose, prompt files, tags, model and compaction setting. It doesn't keep the label or a lock. After that the two are separate threads: what is said in one isn't shown in the other.
 
 ## Sealed threads
 

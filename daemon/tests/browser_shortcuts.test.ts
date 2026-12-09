@@ -87,7 +87,7 @@ describe("the bindings kept for the user", () => {
   test("start as each shortcut's first keys, and nothing kept, or nothing readable, leaves them so", () => {
     expect(ACTIONS.map((action) => [action.id, DEFAULT_BINDINGS[action.id]])).toEqual([
       ["palette", ["Mod+K"]], ["focus", ["Mod+/"]], ["new-thread", ["Mod+Shift+O"]], ["previous-thread", ["Alt+ArrowUp"]], ["next-thread", ["Alt+ArrowDown"]],
-      ["next-unread-thread", ["Alt+Shift+ArrowDown"]], ["later", ["Mod+Shift+L"]], ["sidebar", ["Mod+\\"]], ["settings", ["Mod+,"]], ["help", ["?"]],
+      ["next-unread-thread", ["Alt+Shift+ArrowDown"]], ["sidebar", ["Mod+\\"]], ["settings", ["Mod+,"]], ["help", ["?"]],
       ["edit-last", ["ArrowUp"]], ["previous-response", ["ArrowLeft"]], ["next-response", ["ArrowRight"]], ["stop", ["Escape"]],
     ]);
     for (const stored of [null, "", "not json", "null", "7", "\"text\"", "[[\"Mod+P\"]]", "{\"nothing\": [\"Mod+P\"]}", "{\"palette\": \"Mod+P\"}"]) expect(bindingsFrom(stored, false), String(stored)).toEqual(DEFAULT_BINDINGS);
@@ -159,7 +159,7 @@ describe("keys that work anywhere", () => {
       [key("/", { ctrlKey: true, altKey: true }), undefined],
       [key("O", { ctrlKey: true, shiftKey: true }), "new-thread"],
       [key("o", { ctrlKey: true, shiftKey: true }), "new-thread"],
-      [key("L", { ctrlKey: true, shiftKey: true }), "later"],
+      [key("L", { ctrlKey: true, shiftKey: true }), undefined],
       [key("l", { ctrlKey: true }), undefined],
       [key("l", { shiftKey: true }), undefined],
       [key("l", { ctrlKey: true, shiftKey: true, altKey: true }), undefined],
@@ -187,13 +187,13 @@ describe("keys that work anywhere", () => {
   });
 
   test("while typing, only a chord with Control, Command or Alt in it is a shortcut", () => {
-    const typing = only({ help: ["Shift+H"], later: ["Alt+L"] });
+    const typing = only({ help: ["Shift+H"], settings: ["Alt+L"] });
     expect(globalAction(key("?"), true, DEFAULT_BINDINGS, false), "a question mark while typing is just text").toBeUndefined();
     expect(globalAction(key("H", { shiftKey: true }), true, typing, false)).toBeUndefined();
     expect(globalAction(key("H", { shiftKey: true }), false, typing, false)).toBe("help");
     expect(globalAction(key("k", { ctrlKey: true }), true, DEFAULT_BINDINGS, false)).toBe("palette");
     expect(globalAction(key("k", { metaKey: true }), true, DEFAULT_BINDINGS, true)).toBe("palette");
-    expect(globalAction(key("l", { altKey: true }), true, typing, false)).toBe("later");
+    expect(globalAction(key("l", { altKey: true }), true, typing, false)).toBe("settings");
   });
 
   test("follow the keys the user chose, and leave the message box's keys to it", () => {

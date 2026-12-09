@@ -9,7 +9,6 @@ import { replyOf } from "../engine/marks.ts";
 import { mergeToolLoopMessages, toolLoopGroups } from "../engine/merge.ts";
 import { deriveContentFromBlocks, isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { sealedThreads } from "../engine/sealed_list.ts";
-import { folderOf } from "../engine/thread_layout.ts";
 import { homeThread, isAutonomousNote, isWakeOpener, readThreadsIndex, threadsTheCharacterSees, wakesThread, type ThreadsIndex } from "../engine/threads.ts";
 import { pictureText } from "../engine/embeds.ts";
 import type { ContentBlock, Message } from "../engine/types.ts";
@@ -23,7 +22,7 @@ import { letOthersRun } from "../util/let_others_run.ts";
 import { required } from "../util/required.ts";
 
 export const HISTORY_INDEX_FILE = CHAT_LOGS_FILE;
-const SCHEMA_VERSION = "10";
+const SCHEMA_VERSION = "11";
 const READABLE = 0o644;
 
 const PICTURE_TEXTS = ["picture", "embed_sent", "embed_not_sent"];
@@ -81,7 +80,7 @@ CREATE TABLE thread_list (
   label      TEXT,
   purpose    TEXT,
   pins       TEXT NOT NULL,
-  folder     TEXT,
+  tags       TEXT NOT NULL,
   kind       TEXT,
   locked     INTEGER NOT NULL,
   created_at TEXT,
@@ -174,7 +173,7 @@ CREATE VIEW record AS
   SELECT id, thread, conversation, at, kind, speaker, wake, model, text, tool, input, result, failed, message_id
   FROM entries ORDER BY instant, id;
 CREATE VIEW threads AS
-  SELECT t.id, t.label, t.purpose, t.pins, t.folder, t.kind, t.locked, t.created_at, t.created_by,
+  SELECT t.id, t.label, t.purpose, t.pins, t.tags, t.kind, t.locked, t.created_at, t.created_by,
     (SELECT max(e.at) FROM entries e WHERE e.kind = 'message' AND e.thread = t.id AND e.speaker = 'user') AS last_user_message_at,
     (SELECT max(e.at) FROM entries e WHERE e.kind = 'message' AND e.thread = t.id) AS last_message_at
   FROM thread_list t ORDER BY t.rowid;
@@ -490,7 +489,7 @@ function listThreads(db: Database, index: ThreadsIndex | undefined, sealed: Retu
   const home = index === undefined ? undefined : homeThread(index);
   const seen = index === undefined ? [] : threadsTheCharacterSees(index.threads);
   const rows = index === undefined ? [] : [...seen.filter((record) => record.id === home), ...seen.filter((record) => record.id !== home)].map((record) => [
-    record.id, record.label ?? null, record.purpose ?? null, JSON.stringify(record.pins ?? []), folderOf(index, record.id) ?? null,
+    record.id, record.label ?? null, record.purpose ?? null, JSON.stringify(record.pins ?? []), JSON.stringify(record.tags ?? []),
     record.id === home ? "home" : record.id === wakesThread(index) ? "wakes" : null,
     record.locked === true ? 1 : 0, localTime(record.created_at, zone), record.created_by ?? null,
   ]);

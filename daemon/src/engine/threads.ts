@@ -1,7 +1,7 @@
 import { withConversation } from "./lifecycle.ts";
 import { required } from "../util/required.ts";
 import { conversationLinesAfter, conversationMark, conversationOf, forgetThreadState, readConversation, type ConversationMark } from "../storage/conversations.ts";
-import { deleteDocument, readDocument, writeDocument } from "../storage/documents.ts";
+import { readDocument, writeDocument } from "../storage/documents.ts";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -28,9 +28,15 @@ export const MAX_THREAD_ID_LENGTH = 64;
 
 export const MAX_THREAD_PINS = 20;
 
+export const MAX_TAG_LENGTH = 64;
+
+export const MAX_THREAD_TAGS = 8;
+
+const RESERVED_TAGS: readonly string[] = ["all", "on hold"];
+
 const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-export type ThreadErrorKind = "invalid_id" | "invalid_pins" | "invalid_folder" | "invalid_seal" | "exists" | "not_found" | "is_home" | "is_wakes" | "is_pinned" | "locked" | "on_hold" | "archived" | "not_archived";
+export type ThreadErrorKind = "invalid_id" | "invalid_pins" | "invalid_tag" | "invalid_seal" | "exists" | "not_found" | "is_home" | "is_wakes" | "is_pinned" | "locked" | "on_hold" | "archived" | "not_archived";
 
 export interface ThreadErrorText {
   name: string;
@@ -89,15 +95,11 @@ export interface ThreadRecord {
   compaction: boolean;
   locked?: true;
   on_hold?: true;
+  tags?: string[];
+  favorite?: string;
   archived?: string;
   archived_name?: string;
   forked_from?: ThreadForkOrigin;
-}
-
-export interface ThreadFolder {
-  name: string;
-  threads: string[];
-  by_activity?: true;
 }
 
 export interface ThreadsIndex {
@@ -105,8 +107,6 @@ export interface ThreadsIndex {
   home: string;
   wakes?: string;
   threads: ThreadRecord[];
-  order?: string[];
-  folders?: ThreadFolder[];
 }
 
 const WAKES_THREAD = "wakes";
@@ -183,7 +183,6 @@ export interface ThreadActivity {
   last_active?: string;
   last_user?: string;
   unread: number;
-  later?: string;
 }
 
 function messageTime(raw: unknown): number {
@@ -223,7 +222,6 @@ export function markThreadRead(data: string, character: string, id: string, thro
   if (current === undefined || current < through) writeReadMark(data, character, id, through);
 }
 
-const LATER_FILE = "later";
 const CONTEXT_TOKENS_FILE = "context_tokens";
 
 export function threadContextTokens(data: string, character: string, id: string): number | undefined {
@@ -237,27 +235,6 @@ export function threadContextTokens(data: string, character: string, id: string)
 
 export function noteContextTokens(data: string, character: string, id: string, tokens: number): void {
   writeDocument(threadDocument(data, character, id, CONTEXT_TOKENS_FILE), `${String(tokens)}\n`);
-}
-
-export function threadLaterMark(data: string, character: string, id: string): string | undefined {
-  try {
-    return readDocument(threadDocument(data, character, id, LATER_FILE))?.trim() || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export async function setThreadLater(data: string, character: string, id: string, later: boolean, now: string): Promise<void> {
-  requireThread(await ensureThreads(data, character, now), character, id);
-  const file = threadDocument(data, character, id, LATER_FILE);
-  if (later) writeDocument(file, `${now}\n`);
-  else deleteDocument(file);
-}
-
-export function clearThreadLater(data: string, character: string, id: string): boolean {
-  if (threadLaterMark(data, character, id) === undefined) return false;
-  deleteDocument(threadDocument(data, character, id, LATER_FILE));
-  return true;
 }
 
 export function startReadMarkBefore(data: string, character: string, id: string, first: number): void {
@@ -392,14 +369,12 @@ export function threadActivityNow(data: string, character: string, id: string): 
   const scan = currentScan(data, character, id);
   const last = scan.latestUser === -Infinity ? archivedTimes(data, character, id) : { user: scan.latestUser, latest: Number.NaN };
   const lastActive = scan.latest === -Infinity ? last.latest : scan.latest;
-  const later = threadLaterMark(data, character, id);
   return {
     turns: scan.turns,
     user_turns: scan.userTurns,
     ...(Number.isNaN(lastActive) ? {} : { last_active: new Date(lastActive).toISOString() }),
     ...(Number.isNaN(last.user) ? {} : { last_user: new Date(last.user).toISOString() }),
     unread: unreadReplies(scan, threadReadMark(data, character, id)).length,
-    ...(later === undefined ? {} : { later }),
   };
 }
 
@@ -454,6 +429,38 @@ function withForkTurnsOnly(record: ThreadRecord): ThreadRecord {
   return { ...record, forked_from: { fork_id, source, created_at, turns } };
 }
 
+function folderTag(name: unknown): string | undefined {
+  if (typeof name !== "string") return undefined;
+  try {
+    return cleanTag(name);
+  } catch {
+    return undefined;
+  }
+}
+
+function folderTags(folders: unknown): Map<string, string[]> {
+  const tags = new Map<string, string[]>();
+  for (const folder of Array.isArray(folders) ? folders as unknown[] : []) {
+    const { name, threads } = (typeof folder === "object" && folder !== null ? folder : {}) as Record<string, unknown>;
+    const tag = folderTag(name);
+    if (tag === undefined || !Array.isArray(threads)) continue;
+    for (const id of threads) if (typeof id === "string") tags.set(id, [...(tags.get(id) ?? []), tag]);
+  }
+  return tags;
+}
+
+function withFolderTags(raw: ThreadsIndex): ThreadsIndex {
+  const { order: _order, folders, ...index } = raw as ThreadsIndex & { order?: unknown; folders?: unknown };
+  const tagged = folderTags(folders);
+  return {
+    ...index,
+    threads: index.threads.map((record) => {
+      const tags = tagged.get(record.id);
+      return tags === undefined ? record : { ...record, tags: [...new Set([...(record.tags ?? []), ...tags])] };
+    }),
+  };
+}
+
 export async function readThreadsIndexIn(
   characterDir: string,
 ): Promise<ThreadsIndex | undefined> {
@@ -461,7 +468,9 @@ export async function readThreadsIndexIn(
   try {
     raw = JSON.parse(readDocument(threadsIndexIn(characterDir)) ?? "");
   } catch {}
-  return isThreadsIndex(raw) ? { ...raw, threads: raw.threads.map(withForkTurnsOnly) } : undefined;
+  if (!isThreadsIndex(raw)) return undefined;
+  const index = withFolderTags(raw);
+  return { ...index, threads: index.threads.map(withForkTurnsOnly) };
 }
 
 export async function readThreadsIndex(
@@ -510,6 +519,37 @@ export interface NewThread {
   chat_model?: string;
   compaction?: boolean;
   created_by?: "character";
+  tags?: readonly string[];
+}
+
+export function cleanTag(raw: string): string {
+  const tag = raw.trim();
+  if (tag === "") throw threadRefusal("invalid_tag", "threads_tag_empty");
+  if (tag.length > MAX_TAG_LENGTH) throw threadRefusal("invalid_tag", "threads_tag_long", { max: String(MAX_TAG_LENGTH) });
+  if (/\p{Cc}/u.test(tag)) throw threadRefusal("invalid_tag", "threads_tag_control");
+  if (RESERVED_TAGS.includes(tag.toLowerCase())) throw threadRefusal("invalid_tag", "threads_tag_reserved", { tag });
+  return tag;
+}
+
+export function tagSpellings(index: ThreadsIndex): Map<string, string> {
+  const known = new Map<string, string>();
+  for (const tag of index.threads.flatMap((record) => record.tags ?? [])) if (!known.has(tag.toLowerCase())) known.set(tag.toLowerCase(), tag);
+  return known;
+}
+
+export function threadTags(index: ThreadsIndex, raw: readonly string[]): string[] {
+  const known = tagSpellings(index);
+  const tags: string[] = [];
+  for (const each of raw) {
+    const tag = cleanTag(each);
+    if (!tags.some((other) => other.toLowerCase() === tag.toLowerCase())) tags.push(known.get(tag.toLowerCase()) ?? tag);
+  }
+  if (tags.length > MAX_THREAD_TAGS) throw threadRefusal("invalid_tag", "threads_tags_many", { max: String(MAX_THREAD_TAGS) });
+  return tags;
+}
+
+export function withThreadTags(record: ThreadRecord, tags: readonly string[]): ThreadRecord {
+  return withSetting(record, "tags", tags.length === 0 ? undefined : [...tags]);
 }
 
 const COMMAND_PIN = "!";
@@ -597,6 +637,7 @@ export async function createThread(
   const listed = await ensureThreads(data, character, now);
   requireNameFree(listed, character, id);
   const pins = options.pins === undefined ? [] : threadPins(options.pins);
+  const tags = options.tags === undefined ? [] : threadTags(listed, options.tags);
   const index = await moveArchivedAside(data, character, listed, id);
   await mkdir(threadDataDir(data, character, id), { recursive: true });
   const record: ThreadRecord = {
@@ -608,6 +649,7 @@ export async function createThread(
     ...(options.purpose === undefined ? {} : { purpose: options.purpose }),
     ...(pins.length === 0 ? {} : { pins }),
     ...(options.chat_model === undefined ? {} : { chat_model: options.chat_model }),
+    ...(tags.length === 0 ? {} : { tags }),
   };
   const next: ThreadsIndex = { ...index, threads: [...index.threads, record] };
   await writeThreadsIndex(data, character, next);
@@ -661,7 +703,7 @@ export async function setHomeThread(
   return next;
 }
 
-type ThreadSetting = "label" | "purpose" | "pins" | "chat_model" | "reasoning_effort" | "locked" | "on_hold" | "archived";
+type ThreadSetting = "label" | "purpose" | "pins" | "chat_model" | "reasoning_effort" | "locked" | "on_hold" | "tags" | "favorite" | "archived";
 
 function requireNotArchived(record: ThreadRecord, character: string, doing: string): void {
   if (record.archived !== undefined) throw new ThreadError("archived", `thread ${JSON.stringify(record.id)} for ${character} is archived, so it can't ${doing}; unarchive it first`);
@@ -768,6 +810,34 @@ export async function setThreadOnHold(
   return await setThreadField(data, character, id, "on_hold", onHold ? true : undefined, now);
 }
 
+export async function setThreadTags(
+  data: string,
+  character: string,
+  id: string,
+  tags: readonly string[],
+  now: string,
+): Promise<ThreadsIndex> {
+  const index = await ensureThreads(data, character, now);
+  const next = replaceThread(index, withThreadTags(requireThread(index, character, id), threadTags(index, tags)));
+  await writeThreadsIndex(data, character, next);
+  return next;
+}
+
+export async function setThreadFavorite(
+  data: string,
+  character: string,
+  id: string,
+  favorite: boolean,
+  now: string,
+): Promise<ThreadsIndex> {
+  const index = await ensureThreads(data, character, now);
+  const record = requireThread(index, character, id);
+  if (favorite) requireNotArchived(record, character, "be a favorite");
+  const next = replaceThread(index, withSetting(record, "favorite", favorite ? record.favorite ?? now : undefined));
+  await writeThreadsIndex(data, character, next);
+  return next;
+}
+
 export async function setThreadCompaction(
   data: string,
   character: string,
@@ -789,6 +859,7 @@ export interface ThreadEdit {
   label?: string | null;
   purpose?: string | null;
   pins?: readonly string[];
+  tags?: readonly string[];
 }
 
 export function requireEditableByCharacter(index: ThreadsIndex, character: string, id: string): ThreadRecord {
@@ -796,7 +867,7 @@ export function requireEditableByCharacter(index: ThreadsIndex, character: strin
   if (threadAway(record) !== undefined) throw threadRefusal("not_found", "threads_not_found", { thread: JSON.stringify(id), character });
   if (record.id === homeThread(index)) throw threadRefusal("is_home", "threads_home_edit", { thread: JSON.stringify(id), character });
   if (record.locked === true) {
-    throw new ThreadError("locked", `thread ${JSON.stringify(id)} is locked, so only the user changes its label, purpose and prompt files`);
+    throw new ThreadError("locked", `thread ${JSON.stringify(id)} is locked, so only the user changes its label, purpose, prompt files and tags`);
   }
   return record;
 }
@@ -818,6 +889,7 @@ export async function editThreadAsCharacter(
     if (!runsCommands) refuseCommandPins(pins, record.pins ?? []);
     record = withSetting(record, "pins", pins.length === 0 ? undefined : pins);
   }
+  if (edit.tags !== undefined) record = withThreadTags(record, threadTags(index, edit.tags));
   const next = replaceThread(index, record);
   await writeThreadsIndex(data, character, next);
   return next;
@@ -839,12 +911,6 @@ export async function threadChatChoice(
   const index = await readThreadsIndex(data, character);
   if (index === undefined) return {};
   return threadChoice(threadRecord(index, thread ?? homeThread(index)));
-}
-
-function withoutThread(index: ThreadsIndex, id: string): ThreadsIndex {
-  const folders = index.folders?.map((folder) => ({ ...folder, threads: folder.threads.filter((other) => other !== id) }));
-  const order = index.order?.filter((other) => other !== id);
-  return { ...index, ...(folders === undefined ? {} : { folders }), ...(order === undefined ? {} : { order }) };
 }
 
 export interface ArchiveThreadOptions {
@@ -891,11 +957,11 @@ export async function archiveThread(
     await rm(dir, { recursive: true, force: true });
     forgetThreadState(data, character, id);
     forgetThreadSessions(data, character, id);
-    const { wakes, ...rest } = withoutThread(index, id);
+    const { wakes, ...rest } = index;
     const next: ThreadsIndex = {
       ...rest,
       ...(wakes === id ? {} : { wakes }),
-      threads: index.threads.map((t) => t.id === id ? { ...withSetting(t, "on_hold", undefined), archived: now() } : t),
+      threads: index.threads.map((t) => t.id === id ? { ...withSetting(withSetting(t, "on_hold", undefined), "favorite", undefined), archived: now() } : t),
     };
     await writeThreadsIndex(data, character, next);
     return next;

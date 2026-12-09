@@ -118,6 +118,11 @@
   color: var(--danger);
 }
 
+.menu-list button[aria-current="true"] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
 .menu-list button:disabled {
   color: var(--text-3);
 }

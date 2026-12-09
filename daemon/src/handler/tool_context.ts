@@ -42,7 +42,7 @@ export interface ToolContextDeps extends Partial<ToolConversation> {
   push?: (character: string, message: string) => Promise<PushOutcome>;
   wakeInThread?: (character: string, from: string, request: WakeInThreadRequest) => WakeHandOff;
   callOffWake?: (character: string, from: string, thread: string) => WaitingWake | undefined;
-  startThread?: (character: string, request: StartThreadRequest) => Promise<void>;
+  startThread?: (character: string, request: StartThreadRequest) => Promise<ThreadRecord>;
   sealThread?: (character: string, request: NewSealedThread) => Promise<StartedSealedThread>;
   editThread?: (character: string, request: EditThreadRequest) => Promise<ThreadRecord | undefined>;
 }

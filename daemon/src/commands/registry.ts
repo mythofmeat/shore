@@ -23,7 +23,7 @@ import { internalError, invalidRequest } from "./errors.ts";
 import { characterInfo, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
-import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, threadCompaction, threadFolderCreate, threadFolderDelete, threadFolderMove, threadFolderRename, threadFolderSort, threadHold, threadHome, threadLater, unarchiveThread, threadLabel, threadLock, threadModel, threadEffort, threadMove, threadPins, threadPurpose, threadSort } from "./threads.ts";
+import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, threadCompaction, threadFavorite, threadHold, threadHome, unarchiveThread, threadLabel, threadLock, threadModel, threadEffort, threadPins, threadPurpose, threadTagDelete, threadTagRename, threadTags } from "./threads.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
@@ -159,7 +159,7 @@ const threadPresentation = {
   category: "Threads", scope: "character", prerequisites: ["threads"], effects: ["read"], confirmation: "none",
 } as const;
 const threadName = { label: "Thread", choices: "threads" } as const;
-const folderName = { label: "Folder" } as const;
+const tagName = { label: "Tag" } as const;
 const conversationPresentation = {
   category: "Conversation", scope: "character", prerequisites: [], effects: ["read"], confirmation: "none",
 } as const;
@@ -531,7 +531,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, async (context, args) => refreshThreadPrompt(threadPromptContext(context), args)),
   thread_lock: register("thread_lock", {
     ...threadPresentation, label: "Lock thread", effects: ["history_write"],
-    fields: { name: threadName, locked: { label: "Locked", hint: "Only you change a locked thread's label, purpose and prompt files; the character can't" } },
+    fields: { name: threadName, locked: { label: "Locked", hint: "Only you change a locked thread's label, purpose, prompt files and tags; the character can't" } },
   }, async (context, args) => threadLock(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_hold: register("thread_hold", {
     ...threadPresentation, label: "Put a thread on hold", effects: ["history_write"],
@@ -541,29 +541,20 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Set whether a thread compacts", effects: ["history_write"],
     fields: { name: threadName, compaction: { label: "Compact", hint: "On: older turns are compacted at the compaction limits. Off: only when the thread nearly fills the model's context" } },
   }, async (context, args) => threadCompaction(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_move: register("thread_move", {
-    ...threadPresentation, label: "Move a thread in the list", effects: ["history_write"],
-    fields: { name: threadName, folder: { label: "Folder", hint: "Folder to put it in; empty takes it out of its folder; omit to stay" }, before: { label: "Place above", choices: "threads", hint: "Thread to place it above; omit for the end of the list" } },
-  }, async (context, args) => threadMove(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_sort: register("thread_sort", {
-    ...threadPresentation, label: "Choose how threads are listed", effects: ["history_write"],
-    fields: { by_activity: { label: "By activity", hint: "List threads outside folders by last activity; off keeps the order you put them in" } },
-  }, async (context, args) => threadSort(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_folder_create: register("thread_folder_create", {
-    ...threadPresentation, label: "Make a thread folder", effects: ["history_write"], fields: { name: folderName },
-  }, async (context, args) => threadFolderCreate(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_folder_rename: register("thread_folder_rename", {
-    ...threadPresentation, label: "Rename a thread folder", effects: ["history_write"], fields: { name: folderName, to: { label: "New name" } },
-  }, async (context, args) => threadFolderRename(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_folder_delete: register("thread_folder_delete", {
-    ...threadPresentation, label: "Delete a thread folder", effects: ["history_write"], fields: { name: folderName },
-  }, async (context, args) => threadFolderDelete(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_folder_move: register("thread_folder_move", {
-    ...threadPresentation, label: "Move a thread folder", effects: ["history_write"], fields: { name: folderName, before: { label: "Place above", hint: "Folder to place it above; omit for the end" } },
-  }, async (context, args) => threadFolderMove(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_folder_sort: register("thread_folder_sort", {
-    ...threadPresentation, label: "Choose how a thread folder is listed", effects: ["history_write"], fields: { name: folderName, by_activity: { label: "By activity", hint: "List this folder's threads by last activity; off keeps the order you put them in" } },
-  }, async (context, args) => threadFolderSort(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  thread_tags: register("thread_tags", {
+    ...threadPresentation, label: "Tag a thread", effects: ["history_write"],
+    fields: { name: threadName, tags: { label: "Tags", hint: "The tags it has from now on, for finding it in the thread list; leave empty to clear" } },
+  }, async (context, args) => threadTags(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  thread_favorite: register("thread_favorite", {
+    ...threadPresentation, label: "Make a thread a favorite", effects: ["history_write"],
+    fields: { name: threadName, favorite: { label: "Favorite", hint: "A favorite stays at the top of the thread list, under home, whatever tag it is filtered by" } },
+  }, async (context, args) => threadFavorite(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  thread_tag_rename: register("thread_tag_rename", {
+    ...threadPresentation, label: "Rename a tag", effects: ["history_write"], fields: { name: tagName, to: { label: "New name", hint: "Another tag's name merges the two" } },
+  }, async (context, args) => threadTagRename(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  thread_tag_delete: register("thread_tag_delete", {
+    ...threadPresentation, label: "Take a tag off every thread", effects: ["history_write"], fields: { name: tagName },
+  }, async (context, args) => threadTagDelete(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_model: register("thread_model", {
     ...threadPresentation, label: "Set thread model", effects: ["model_selection"],
     fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" } },
@@ -580,14 +571,6 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     const asked = args.effort?.trim() ?? "";
     const effort = asked === "" ? undefined : threadEffortValue(context.session, own, asked);
     return threadEffort(listing, { name: args.name, ...(effort === undefined ? {} : { effort }) });
-  }),
-  thread_later: register("thread_later", {
-    ...threadPresentation, label: "Mark a thread for later", effects: ["runtime_write"],
-    fields: { name: threadName, later: { label: "Later", hint: "A reminder for you alone: the character never sees it, and writing in the thread clears it" } },
-  }, async (context, args) => {
-    const engine = engineOf(context);
-    await threadLater(threadContext(context.deps, engine, context.session.signal), args);
-    return listThreads(await threadListingContext(context.deps, engine, context.session));
   }),
   mark_thread_read: register("mark_thread_read", {
     ...threadPresentation, label: "Mark thread read", effects: ["runtime_write"],
@@ -624,13 +607,16 @@ export function runRegisteredOperation<N extends OperationName>(
     throw internalError(requirement === "threads" ? "thread commands need a character registry, and this one has none" : `${name} is not available in this build`);
   }
   const result = registration.invoke(context, args);
+  if (TAG_CHANGES.has(name)) return announced(context, {}, result);
   return THREAD_CHANGES.has(name) ? announced(context, args, result) : result;
 }
 
 const THREAD_CHANGES: ReadonlySet<string> = new Set([
-  "create_thread", "unarchive_thread", "fork_thread", "thread_home", "thread_label", "thread_purpose", "thread_pins", "thread_prompt", "thread_prompt_refresh", "thread_lock", "thread_hold", "thread_later", "thread_compaction", "thread_model", "thread_effort",
-  "thread_move", "thread_sort", "thread_folder_create", "thread_folder_rename", "thread_folder_delete", "thread_folder_move", "thread_folder_sort",
+  "create_thread", "unarchive_thread", "fork_thread", "thread_home", "thread_label", "thread_purpose", "thread_pins", "thread_prompt", "thread_prompt_refresh", "thread_lock", "thread_hold", "thread_compaction", "thread_model", "thread_effort",
+  "thread_tags", "thread_favorite",
 ]);
+
+const TAG_CHANGES: ReadonlySet<string> = new Set(["thread_tag_rename", "thread_tag_delete"]);
 
 async function announced<T>(context: CommandOperationContext, args: unknown, result: T | Promise<T>): Promise<T> {
   const settled = await result;

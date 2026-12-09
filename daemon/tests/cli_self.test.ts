@@ -79,10 +79,10 @@ test("shore self send sends what it is given, or what is on standard input, to a
 test("shore self thread start passes on every option it is given, and only those", async () => {
   expect(await asked([
     "thread", "start", "lighthouse", "--label", "-The lighthouse-", "--purpose", "-For the story-", "--file", "a.md", "--file", "b.md",
-    "--opening", "-Where were we?", "--folder", "stories", "--sealed-until", "2099-12-24 08:00",
+    "--opening", "-Where were we?", "--tag", "stories", "--tag", "drafts", "--sealed-until", "2099-12-24 08:00",
   ])).toEqual(["thread", {
     action: "start", name: "lighthouse", label: "-The lighthouse-", purpose: "-For the story-", pins: ["a.md", "b.md"],
-    opening: "-Where were we?", folder: "stories", sealed_until: "2099-12-24 08:00",
+    opening: "-Where were we?", tags: ["stories", "drafts"], sealed_until: "2099-12-24 08:00",
   }]);
   expect(await asked(["thread", "start", "lighthouse", "--file", "a.md"])).toEqual(["thread", { action: "start", name: "lighthouse", pins: ["a.md"] }]);
   expect(await asked(["thread", "start", "lighthouse"])).toEqual(["thread", { action: "start", name: "lighthouse" }]);

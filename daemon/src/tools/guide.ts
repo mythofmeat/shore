@@ -4,6 +4,7 @@ import { CHECK_ERROR_CHARS, CHECK_OUTPUT_CHARS } from "../autonomy/trigger_check
 import { triggerSettings } from "../autonomy/trigger_service.ts";
 import { ConfigDuration } from "../config/duration.ts";
 import type { LoadedConfig } from "../config/loader.ts";
+import { MAX_TAG_LENGTH, MAX_THREAD_TAGS } from "../engine/threads.ts";
 import { renderTemplate } from "../texts/template.ts";
 import { InvalidArgs } from "./errors.ts";
 import { byteSize, MAX_THREAD_PIN_BYTES, MAX_THREAD_PINS_BYTES } from "./thread_file_text.ts";
@@ -42,6 +43,8 @@ export function guideValues(config: LoadedConfig, userName: string): Map<string,
     ["dormant_after_idle", limits.idle_timeout.toString()],
     ["thread_pin_size", byteSize(MAX_THREAD_PIN_BYTES)],
     ["thread_pins_size", byteSize(MAX_THREAD_PINS_BYTES)],
+    ["tag_length", String(MAX_TAG_LENGTH)],
+    ["thread_tags", `up to ${String(MAX_THREAD_TAGS)}`],
     either(notifications.push_topic !== "", "push_on", "push_off"),
     ["push_every", notifications.push_every.toString()],
     ["push_chars", count(PUSH_CHARS)],

@@ -1735,3 +1735,53 @@ button.swipe-count:hover:not(:disabled) {
   align-self: stretch;
   margin: 0;
 }
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line-3);
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.tag-pill.fixed {
+  gap: 5px;
+  padding-right: 10px;
+  color: var(--text-2);
+}
+
+.tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+}
+
+.tag-remove:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tag-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

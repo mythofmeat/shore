@@ -64,7 +64,7 @@ export interface ToolContext {
 
   callOffWake?: (thread: string) => WaitingWake | undefined;
 
-  startThread?: (request: StartThreadRequest) => Promise<void>;
+  startThread?: (request: StartThreadRequest) => Promise<ThreadRecord>;
 
   sealThread?: (request: NewSealedThread) => Promise<StartedSealedThread>;
 

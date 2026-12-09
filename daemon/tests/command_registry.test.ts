@@ -214,14 +214,17 @@ describe("operations on a character's threads", () => {
     await withAda(async ({ runtime, run, events, context }) => {
       await runtime.registry.createThread("ada", "side");
       await run("thread_label", { name: "side", label: "Side" });
-      await run("thread_sort", { by_activity: true }, "main");
-      expect(events.filter((event) => event.type === "threads_changed")).toEqual([
+      await run("thread_tags", { name: "side", tags: ["Stories"] });
+      await run("thread_tag_rename", { name: "Stories", to: "Tales" }, "main");
+      expect(events.filter((event) => event.type === "threads_changed"), "a tag is not a thread").toEqual([
+        { type: "threads_changed", character: "ada", thread: "side" },
         { type: "threads_changed", character: "ada", thread: "side" },
         { type: "threads_changed", character: "ada", thread: "main" },
       ]);
       events.length = 0;
-      await runRegisteredOperation("thread_sort", await context(), { by_activity: false });
+      await runRegisteredOperation("thread_tag_delete", await context(), { name: "Tales" });
       expect(events).toEqual([]);
+      expect(runtime.registry.listThreads("ada").find((thread) => thread.id === "side")).not.toHaveProperty("tags");
     });
   });
 

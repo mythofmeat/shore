@@ -6,13 +6,13 @@ export function IconButton({ icon, label, size = 18, className = "", ...props }:
   return <button type="button" className={`icon-button ${className}`} aria-label={label} title={label} {...props}><Icon name={icon} size={size} /></button>;
 }
 
-export type MenuItem = { label: string; icon?: IconName; onSelect: () => void; danger?: boolean; disabled?: boolean; detail?: string; description?: string } | "separator";
+export type MenuItem = { label: string; icon?: IconName; lead?: ReactNode; onSelect: () => void; danger?: boolean; disabled?: boolean; detail?: string; description?: string; current?: boolean } | "separator";
 
 function MenuButton({ item, choose }: { item: Exclude<MenuItem, "separator">; choose: () => void }) {
   const id = useId();
   const described = item.description === undefined ? {} : { "aria-labelledby": `${id}-label`, "aria-describedby": `${id}-description` };
-  return <button type="button" role="menuitem" className={item.danger === true ? "danger" : ""} disabled={item.disabled} {...described} onClick={choose}>
-    {item.icon === undefined ? null : <Icon name={item.icon} size={16} />}
+  return <button type="button" role="menuitem" className={item.danger === true ? "danger" : ""} disabled={item.disabled} aria-current={item.current === true ? "true" : undefined} {...described} onClick={choose}>
+    {item.lead ?? (item.icon === undefined ? null : <Icon name={item.icon} size={16} />)}
     {item.description === undefined ? <span className="menu-label">{item.label}</span> : <span className="menu-text"><span className="menu-label" id={`${id}-label`}>{item.label}</span><span className="menu-description" id={`${id}-description`}>{item.description}</span></span>}
     {item.detail === undefined ? null : <span className="menu-detail">{item.detail}</span>}
   </button>;

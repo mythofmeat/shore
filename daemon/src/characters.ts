@@ -39,7 +39,8 @@ import {
   setThreadLocked,
   setThreadModel,
   setThreadEffort,
-  setThreadLater,
+  setThreadFavorite,
+  setThreadTags,
   setThreadOnHold,
   unarchiveThread,
   setThreadPurpose,
@@ -504,8 +505,12 @@ export class CharacterRegistry {
     );
   }
 
-  async setThreadLater(name: string, id: string, later: boolean, signal?: AbortSignal): Promise<void> {
-    await this.#withThreadIndex(name, async () => { await setThreadLater(this.#dataDir, name, id, later, new Date().toISOString()); }, signal);
+  async setThreadTags(name: string, id: string, tags: readonly string[], signal?: AbortSignal): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadTags(this.#dataDir, name, id, tags, new Date().toISOString())), signal);
+  }
+
+  async setThreadFavorite(name: string, id: string, favorite: boolean, signal?: AbortSignal): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadFavorite(this.#dataDir, name, id, favorite, new Date().toISOString())), signal);
   }
 
   async setThreadCompaction(
@@ -525,7 +530,7 @@ export class CharacterRegistry {
     );
   }
 
-  async changeThreadLayout(
+  async changeThreads(
     name: string,
     change: (index: ThreadsIndex) => ThreadsIndex,
     signal?: AbortSignal,

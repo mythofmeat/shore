@@ -4,23 +4,23 @@ import { IDBFactory } from "fake-indexeddb";
 import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
-import { acting, button, click, mount } from "./dom.ts";
+import { acting, click, mount } from "./dom.ts";
 import { replace } from "./daemon.ts";
 
 const app = useApp();
 const present = (found: Element | null | undefined): boolean => found !== null && found !== undefined;
+const visible = (node: Element): string => [...node.childNodes].map((part) => part.nodeType === Node.TEXT_NODE ? part.textContent : part instanceof Element && !part.classList.contains("sr-only") ? visible(part) : "").join("");
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: false, home: false, current: false, ...extra });
+const daysAgo = (days: number) => { const at = new Date(); at.setHours(12, 0, 0, 0); at.setDate(at.getDate() - days); return at.toISOString(); };
 const HOME = thread("story", { home: true, current: true, unread: 5 });
-const FOLDERS = ["A", "B", "C", "D"].map((name) => ({ name }));
-let threadsStarted = 0;
 
 function serve(): void {
   app.answer((request) => {
     switch (request["name"]) {
       case "presence": return { statuses: [], history: [] };
-      case "thread_move": case "thread_folder_move": return { character: "ada", threads: [HOME], home: "story", current: "story" };
+      case "thread_favorite": case "thread_tags": return { character: "ada", threads: [HOME], home: "story", current: "story" };
       default: return undefined;
     }
   });
@@ -29,22 +29,30 @@ function serve(): void {
 async function sidebar(over: Partial<ChromeSnapshot> = {}) {
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const { collapsedFolders } = app.state();
-  app.restores.push(() => { for (const name of collapsedFolders.of("ada")) collapsedFolders.toggle("ada", name); });
+  const { openGroups, threadFilters } = app.state();
+  app.restores.push(() => {
+    for (const name of openGroups.of("ada")) openGroups.toggle("ada", name);
+    threadFilters.choose("ada", null);
+  });
   serve();
   const make = async (next: Partial<ChromeSnapshot>): Promise<ChromeSnapshot> => ({ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME], ...over, ...next });
-  const element = async (next: Partial<ChromeSnapshot>) => <Sidebar state={await make(next)} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => { threadsStarted += 1; }} openSwitcher={() => {}} openCharacters={() => {}} />;
+  const element = async (next: Partial<ChromeSnapshot>) => <Sidebar state={await make(next)} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />;
   const view = await mount(await element({}));
   await settle();
-  const rows = () => [...view.host.querySelectorAll(".sidebar-threads > .thread-row, .sidebar-threads .thread-folder > .thread-row")];
+  const list = () => view.host.querySelector(".sidebar-list");
+  const rows = () => [...(list()?.querySelectorAll(".thread-row") ?? [])];
   const named = (name: string) => rows().find((row) => row.querySelector(".sidebar-name")?.textContent === name);
   return {
     ...view,
     rerender: async (next: Partial<ChromeSnapshot>) => { await view.update(await element(next)); await settle(); },
     names: () => rows().map((row) => row.querySelector(".sidebar-name")?.textContent),
+    layout: () => [...(list()?.querySelectorAll(".thread-group-name, .thread-row, hr, button.system, .sidebar-empty") ?? [])].map((part) =>
+      part.tagName === "HR" ? "—" : part.matches(".thread-group-name") ? `# ${part.textContent}` : part.matches(".sidebar-empty") ? `(${part.textContent})` : part.querySelector(".sidebar-name")?.textContent),
     named,
-    badge: (name: string) => named(name)?.querySelector(".sidebar-unread [aria-hidden]")?.textContent ?? null,
-    unread: (name: string) => /^\((\d+) unread/.exec(named(name)?.querySelector(".sidebar-item.unread > .sr-only")?.textContent ?? "")?.[1] ?? null,
+    tags: (name: string) => { const tags = named(name)?.querySelector(".sidebar-tags"); return tags === null || tags === undefined ? null : visible(tags); },
+    unread: (name: string) => /^\((\d+) unread/.exec(named(name)?.querySelector(".sidebar-item.unread > .sr-only:last-child")?.textContent ?? "")?.[1] ?? null,
+    chips: () => [...view.host.querySelectorAll<HTMLButtonElement>(".chips:not(.ruler) button.chip")].map((chip) => `${visible(chip)}${chip.getAttribute("aria-pressed") === "true" ? "*" : ""}${present(chip.querySelector(".chip-dot")) ? "•" : ""}`),
+    chip: (label: string) => [...view.host.querySelectorAll<HTMLButtonElement>(".chips:not(.ruler) button.chip")].find((chip) => visible(chip) === label),
     menu: async (label: string) => {
       await click(view.host.querySelector(`[aria-label='${label}']`));
       return [...document.body.querySelectorAll<HTMLButtonElement>(`[role=menu][aria-label='${label}'] [role=menuitem]`)];
@@ -54,31 +62,25 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}) {
 
 const sent = (since: number, name: string) => app.sent(since).filter((request) => request["name"] === name).map((request) => request["args"]);
 
-async function dragOnto(target: Element | null | undefined, dragged: string) {
-  const { THREAD_DRAG_TYPE } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const over = (type: string) => {
-    const transfer = new DataTransfer();
-    if (dragged !== "") transfer.setData(THREAD_DRAG_TYPE, dragged);
-    const event = new Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperties(event, { dataTransfer: { value: transfer }, clientY: { value: 0 } });
-    target?.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
-  let prevented: boolean[] = [];
-  await acting(() => { prevented = [over("dragover"), over("drop")]; });
-  await acting(() => Bun.sleep(5));
-  return prevented;
-}
-
-test("home comes first, then the loose threads, then each folder's; the open thread counts no unread messages", async () => {
+test("home comes first, then the favorites in the order they were made, then the rest by last message under Today, This week and Earlier; the open thread counts no unread messages", async () => {
   const view = await sidebar({
-    threads: [HOME, thread("side", { unread: 2, last_active: "2026-11-03T00:00:00Z" }), thread("quiet"), thread("draft", { folder: "A", unread: 3 }), thread("old", { folder: "A" })],
-    folders: [{ name: "A" }],
+    threads: [
+      HOME,
+      thread("old", { created_at: daysAgo(30) }),
+      thread("side", { unread: 2, last_active: daysAgo(0) }),
+      thread("pinned", { favorite: "2026-11-05T00:00:00Z", unread: 3 }),
+      thread("first", { favorite: "2026-11-02T00:00:00Z" }),
+      thread("week", { last_active: daysAgo(3) }),
+    ],
   });
-  expect(view.names()).toEqual(["story", "side", "quiet", "A", "draft", "old"]);
-  expect([view.unread("story"), view.unread("side"), view.unread("quiet"), view.unread("draft"), view.unread("old")]).toEqual([null, "2", null, "3", null]);
-  expect(view.host.querySelector(".thread-row:not(.folder-row) .sidebar-unread"), "a thread's own row shows no count: its icon turns orange instead").toBeNull();
+  expect(view.layout()).toEqual(["story", "first", "pinned", "# Today", "side", "# This week", "week", "# Earlier", "old"]);
+  const labelled = [...view.host.querySelectorAll(".sidebar-list [role=group][aria-labelledby]")].map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent);
+  expect([labelled, view.host.querySelector(".sidebar-list [role=group]")?.getAttribute("aria-label")], "each group is named by its heading, and the favorites have a name of their own").toEqual([["Today", "This week", "Earlier"], "Favorites"]);
+  expect([view.unread("story"), view.unread("side"), view.unread("pinned"), view.unread("old")]).toEqual([null, "2", "3", null]);
+  expect(view.host.querySelector(".thread-row .sidebar-unread"), "a thread's own row shows no count: its dot does").toBeNull();
+  expect([view.named("first")?.querySelector(".sidebar-item")?.getAttribute("aria-description"), view.named("story")?.querySelector(".sidebar-item")?.getAttribute("aria-description")]).toEqual(["a favorite", "home"]);
   expect(present(view.named("story")?.querySelector(".sidebar-item.on"))).toBe(true);
+  expect(view.chips(), "with no tags and nothing on hold there are no chips").toEqual([]);
   await view.rerender({ thread: "side" });
   expect([view.unread("story"), view.unread("side")], "once another thread is open, home's own count shows").toEqual(["5", null]);
 });
@@ -96,152 +98,163 @@ test("the open thread shows its unread count while the window is in the backgrou
   expect([view.unread("story"), view.unread("side")]).toEqual([null, "1"]);
 });
 
-test("a shut folder keeps its threads with unread messages and the open thread in view, and counts nothing itself", async () => {
-  const threads = [HOME, thread("draft", { folder: "A", unread: 3 }), thread("old", { folder: "A", unread: 1 }), thread("read", { folder: "A", unread: 0 }), thread("blank", { folder: "A" })];
-  const view = await sidebar({ threads, folders: [{ name: "A" }] });
-  await click(view.named("A")?.querySelector("button.folder"));
-  expect([view.names(), view.unread("draft"), view.unread("old")]).toEqual([["story", "A", "draft", "old"], "3", "1"]);
-  expect([view.named("A")?.querySelector("button.folder")?.textContent, view.badge("A")], "the rows show their counts, so the folder shows none").toEqual(["A", null]);
-  await view.rerender({ thread: "blank" });
-  expect(view.names()).toEqual(["story", "A", "draft", "old", "blank"]);
-  await view.rerender({ thread: "blank", threads: threads.map(({ unread: _unread, ...each }) => each) });
-  expect(view.names(), "once read, they go back in").toEqual(["story", "A", "blank"]);
-});
-
-test("threads on hold wait in an On hold group at the end of their folder, or of the loose threads, that starts shut, counts them, and still shows the open one", async () => {
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const drawn = await mount(<><Icon name="pause" size={14} /><Icon name="dot" size={14} /></>);
-  const [pause, dot] = [...drawn.host.querySelectorAll("svg")].map((svg) => svg.outerHTML);
-  await drawn.unmount();
-  const threads = [HOME, thread("side", { last_active: "2026-11-04T00:00:00Z" }), thread("stalled", { on_hold: true, last_active: "2026-11-05T00:00:00Z" }), thread("paused", { on_hold: true, folder: "A" }), thread("resting", { on_hold: true, folder: "A" }), thread("draft", { folder: "A" })];
-  const view = await sidebar({ threads, folders: [{ name: "A" }], manualOrder: true });
-  const item = (name: string) => view.named(name)?.querySelector(".sidebar-item");
-  const holds = () => [...view.host.querySelectorAll<HTMLButtonElement>("[role=group][aria-label='On hold'] > .folder-row button.folder")];
-  const holdIn = (folder: string) => view.host.querySelector<HTMLButtonElement>(`[role=group][aria-label='${folder}'] > [role=group][aria-label='On hold'] > .folder-row button.folder`);
-  const loose = () => view.host.querySelector<HTMLButtonElement>(".sidebar-threads > [role=group][aria-label='On hold'] > .folder-row button.folder");
-  expect(view.names()).toEqual(["story", "side", "On hold", "A", "draft", "On hold"]);
-  expect(view.host.querySelector("hr"), "threads on hold need no line").toBeNull();
-  expect([holds().length, loose()?.textContent, holdIn("Folder A")?.textContent]).toEqual([2, "On hold1(1 thread)", "On hold2(2 threads)"]);
-  expect([holdIn("Folder A")?.getAttribute("aria-expanded"), holdIn("Folder A")?.querySelector("svg")?.outerHTML]).toEqual(["false", pause]);
-
-  await click(holdIn("Folder A"));
-  expect(view.names(), "opening one group leaves the other shut").toEqual(["story", "side", "On hold", "A", "draft", "On hold", "paused", "resting"]);
-  expect([holdIn("Folder A")?.getAttribute("aria-expanded"), holdIn("Folder A")?.querySelector(".sidebar-time")]).toEqual(["true", null]);
-  expect(["paused", "resting", "draft"].map((name) => item(name)?.classList.contains("held"))).toEqual([true, true, false]);
-  expect([item("paused")?.querySelector(".sidebar-icon")?.innerHTML, item("paused")?.getAttribute("aria-description"), item("draft")?.querySelector(".sidebar-icon")?.innerHTML]).toEqual([pause, "on hold", dot]);
-  const moves = async (name: string) => (await view.menu(`Options for ${name}`)).filter((each) => ["Resume", "Move up", "Move down", "Move to folder…"].includes(each.textContent)).map((each) => [each.textContent, each.disabled]);
-  expect(await moves("paused"), "a thread on hold moves among the others on hold").toEqual([["Resume", false], ["Move up", true], ["Move down", false], ["Move to folder…", false]]);
-  await acting(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-  expect(await moves("draft"), "and the others ignore it").toEqual([["Move up", true], ["Move down", true], ["Move to folder…", false]]);
-  await acting(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-
-  const since = app.socket().sent.length;
-  expect(view.named("paused")?.getAttribute("draggable")).toBe("true");
-  expect(await dragOnto(view.named("paused"), "resting"), "dropped on another on hold, it goes just before it").toEqual([true, true]);
-  expect(await dragOnto(view.named("paused"), "side"), "a thread not on hold just goes into the folder").toEqual([true, true]);
-  expect(await dragOnto(holdIn("Folder A")?.closest(".thread-row"), "stalled"), "so does one dropped on the group").toEqual([true, true]);
-  expect(await dragOnto(holdIn("Folder A")?.closest(".thread-row"), ""), "and nothing else").toEqual([false, false]);
-  expect(sent(since, "thread_move")).toEqual([{ name: "resting", folder: "A", before: "paused" }, { name: "side", folder: "A" }, { name: "stalled", folder: "A" }]);
-
-  await click(view.named("A")?.querySelector("button.folder"));
-  expect(view.names(), "a shut folder hides its group").toEqual(["story", "side", "On hold", "A"]);
-  await view.rerender({ thread: "paused" });
-  expect(view.names(), "the open thread on hold shows under its shut folder").toEqual(["story", "side", "On hold", "A", "paused"]);
-  await click(view.named("A")?.querySelector("button.folder"));
-  await click(holdIn("Folder A"));
-  expect(view.names(), "and under its shut group").toEqual(["story", "side", "On hold", "A", "draft", "On hold", "paused"]);
-  await click(loose());
-  expect(view.names()).toEqual(["story", "side", "On hold", "stalled", "A", "draft", "On hold", "paused"]);
-  expect([view.named("stalled")?.closest("[role=group]")?.getAttribute("aria-label")]).toEqual(["On hold"]);
-});
-
-test("a thread dragged over an On hold group marks it until it leaves or drops, and the group takes nothing else", async () => {
-  const { THREAD_DRAG_TYPE } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const view = await sidebar({ threads: [HOME, thread("side"), thread("paused", { on_hold: true, folder: "A" })], folders: [{ name: "A" }] });
-  const group = () => view.host.querySelector("[role=group][aria-label='Folder A'] > [role=group][aria-label='On hold'] > .folder-row");
-  const marks = () => group()?.className.split(" ").filter((name) => name.startsWith("drop-"));
-  const fire = async (type: string, data: Record<string, string>) => {
-    const transfer = new DataTransfer();
-    for (const [kind, value] of Object.entries(data)) transfer.setData(kind, value);
-    const event = new Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "dataTransfer", { value: transfer });
-    await acting(() => { group()?.dispatchEvent(event); });
-    return { prevented: event.defaultPrevented, effect: transfer.dropEffect, shown: marks() };
-  };
-  const side = { [THREAD_DRAG_TYPE]: "side" };
-  expect(marks()).toEqual([]);
-  const before = (await fire("dragover", { "text/plain": "side" })).effect;
-  expect(await fire("dragover", side)).toEqual({ prevented: true, effect: "move", shown: ["drop-into"] });
-  expect(before, "only a thread is taken").not.toBe("move");
-  expect((await fire("dragleave", {})).shown).toEqual([]);
-  await fire("dragover", side);
-  expect(await fire("drop", side)).toMatchObject({ prevented: true, shown: [] });
-});
-
-test("the wakes thread sits below the line, ahead of the archived group, wherever it was filed and however lately it was active, and stays put", async () => {
-  const threads = [HOME, thread("side"), thread("wakes", { wakes: true, folder: "A", last_active: "2026-11-09T00:00:00Z" }), thread("draft", { folder: "A" })];
-  const view = await sidebar({ threads, folders: [{ name: "A" }] });
-  const tail = (count: number) => [...view.host.querySelectorAll(".sidebar-threads > *")].slice(-count).map((each) => each.tagName === "HR" ? "line" : each.getAttribute("aria-label") ?? each.querySelector(".sidebar-name")?.textContent);
-  expect(view.names()).toEqual(["story", "side", "A", "draft", "wakes"]);
-  expect(tail(3)).toEqual(["Folder A", "line", "wakes"]);
-  await click(view.named("A")?.querySelector("button.folder"));
-  expect(view.names(), "shutting the folder it was filed in doesn't hide it").toEqual(["story", "side", "A", "wakes"]);
-  await view.rerender({ threads: [...threads, thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
-  expect(tail(3)).toEqual(["line", "wakes", "Archived"]);
-  expect(view.named("wakes")?.getAttribute("draggable")).toBe("false");
-  const offered = (await view.menu("Options for wakes")).map((each) => each.textContent);
-  expect(offered).toEqual(["Thread settings…", "Fork…", "Mark as read", "Mark for later", "Archive…"]);
-});
-
-test("archived threads sit last in a group with the archive icon that starts shut and counts them, shut still shows the open one, and opened lists them latest first", async () => {
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const drawn = async (name: "archive") => {
-    const icon = await mount(<Icon name={name} size={14} />);
-    const html = icon.host.innerHTML;
-    await icon.unmount();
-    return html;
-  };
-  const threads = [HOME, thread("side"), thread("paused", { on_hold: true }), thread("gone", { archived: "2026-11-02T00:00:00Z" }), thread("long-gone", { archived: "2026-11-01T00:00:00Z" })];
+test("the chips narrow the list to a tag, held threads included, or to the threads on hold, keep the choice for the character, and the chosen chip again goes back to All", async () => {
+  const threads = [
+    HOME,
+    thread("star", { favorite: "2026-11-02T00:00:00Z", tags: ["Fiction"] }),
+    thread("draft", { tags: ["fiction", "work"], last_active: daysAgo(0) }),
+    thread("report", { tags: ["work"], unread: 1, last_active: daysAgo(1) }),
+    thread("paused", { tags: ["Fiction"], on_hold: true, created_at: daysAgo(20) }),
+    thread("loose", { created_at: daysAgo(20) }),
+    thread("wakes", { wakes: true }),
+    thread("gone", { archived: "2026-11-02T00:00:00Z", tags: ["old"] }),
+  ];
   const view = await sidebar({ threads });
-  const group = () => view.named("Archived")?.querySelector<HTMLButtonElement>("button.folder");
-  const shown = () => [group()?.getAttribute("aria-expanded"), group()?.querySelector("svg")?.outerHTML, view.named("Archived")?.querySelector(".sidebar-time")?.textContent ?? null];
-  expect(view.names()).toEqual(["story", "side", "On hold", "Archived"]);
-  expect([...view.host.querySelectorAll(".sidebar-threads > *")].at(-1)?.getAttribute("aria-label")).toBe("Archived");
-  expect(shown()).toEqual(["false", await drawn("archive"), "2"]);
-  expect(group()?.textContent).toBe("Archived2(2 threads)");
+  expect(view.chips(), "most used first, an archived thread's tags left out, and On hold last").toEqual(["All*", "Fiction", "work•", "On hold"]);
+  expect([view.layout(), view.tags("draft"), view.tags("star")]).toEqual([["story", "star", "# Today", "draft", "# This week", "report", "# Earlier", "loose", "—", "wakes", "Archived"], "fiction · work", "Fiction"]);
+  await click(view.chip("Fiction"));
+  expect([view.chips(), view.layout()]).toEqual([["All•", "Fiction*", "work•", "On hold"], ["story", "star", "# Today", "draft", "# Earlier", "paused", "—", "wakes", "Archived"]]);
+  expect([view.tags("draft"), view.tags("star"), view.named("paused")?.querySelector(".sidebar-item")?.classList.contains("held")], "the chosen tag isn't repeated on its rows").toEqual(["work", null, true]);
+  expect(app.state().threadFilters.of("ada")).toBe("Fiction");
+  await view.rerender({ threads: [...threads] });
+  expect(view.chips()[1], "the choice is kept").toBe("Fiction*");
+  await click(view.chip("On hold"));
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "paused", "—", "wakes", "Archived"]);
+  await click(view.chip("On hold"));
+  expect([view.chips()[0], app.state().threadFilters.of("ada")]).toEqual(["All*", null]);
+  await click(view.chip("work"));
+  await view.rerender({ threads: threads.map(({ tags: _tags, ...each }) => each) });
+  expect([view.chips(), view.layout().slice(0, 4)], "a chosen tag that is gone falls back to All").toEqual([["All*", "On hold"], ["story", "star", "# Today", "draft"]]);
+});
+
+test("the open thread stays in view whatever is chosen, and a choice with nothing in it says so unless a favorite has it", async () => {
+  const { threadFilters } = app.state();
+  const { ON_HOLD } = await import("../../src/browser/sidebar/order.ts");
+  const threads = [HOME, thread("side", { tags: ["work"] }), thread("star", { favorite: "2026-11-02T00:00:00Z", tags: ["notes"] }), thread("paused", { on_hold: true }), thread("wakes", { wakes: true, tags: ["solo"] })];
+  const view = await sidebar({ threads, thread: "paused" });
+  expect(view.layout(), "the open thread on hold shows under All").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "wakes"]);
+  await acting(() => { threadFilters.choose("ada", "work"); });
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "paused", "—", "wakes"]);
+  await view.rerender({ threads, thread: "story" });
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "—", "wakes"]);
+  await acting(() => { threadFilters.choose("ada", "notes"); });
+  expect(view.layout(), "the favorite has it, so nothing is missing").toEqual(["story", "star", "—", "wakes"]);
+  await acting(() => { threadFilters.choose("ada", "solo"); });
+  expect(view.layout(), "a tag only the wakes thread has").toEqual(["story", "star", "(No threads tagged solo.)", "—", "wakes"]);
+  await acting(() => { threadFilters.choose("ada", ON_HOLD); });
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "paused", "—", "wakes"]);
+  await view.rerender({ threads: [HOME, thread("wakes", { wakes: true, tags: ["solo"] })], thread: "story" });
+  expect([view.chips(), view.layout()], "nothing on hold any more, so All").toEqual([["All*", "solo"], ["story", "(No other threads yet.)", "—", "wakes"]]);
+});
+
+test("the chips that don't fit wait behind a +N chip that counts them and shows their unread, which opens them all until Fewer, and the chosen chip always stays in view", async () => {
+  const { chipsShown } = await import("../../src/browser/sidebar/TagChips.tsx");
+  expect(chipsShown([30, 40, 50, 60], 0, 30, 0), "unmeasured, every chip shows").toEqual([0, 1, 2, 3]);
+  expect(chipsShown([30, 40, 50, 60], 198, 30, 0), "all fit").toEqual([0, 1, 2, 3]);
+  expect(chipsShown([30, 40, 50, 60], 197, 30, 0), "room for the +N chip after the ones that fit").toEqual([0, 1, 2]);
+  expect(chipsShown([30, 40, 50, 60], 167, 30, 0)).toEqual([0, 1]);
+  expect(chipsShown([30, 40, 50, 60], 197, 30, 3), "the chosen one takes the last place").toEqual([0, 1, 3]);
+  expect(chipsShown([30, 40, 50, 60], 197, 30, 1)).toEqual([0, 1, 2]);
+  expect(chipsShown([30, 40, 50, 60], 20, 30, 2), "at least one, and the chosen one").toEqual([0, 2]);
+  expect(chipsShown([30, 40, 50, 60], 20, 30, 0)).toEqual([0]);
+
+  const widths = new Map([["All", 30], ["alpha", 50], ["beta", 50], ["gamma", 50], ["delta", 50], ["On hold", 60], ["+99", 30]]);
+  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+  const room = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: HTMLElement) { return widths.get(this.firstChild?.textContent ?? "") ?? widths.get(this.querySelector(".chip-label")?.textContent ?? "") ?? 0; } });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get(this: HTMLElement) { return this.classList.contains("ruler") ? 200 : 0; } });
+  app.restores.push(() => {
+    if (width !== undefined) Object.defineProperty(HTMLElement.prototype, "offsetWidth", width);
+    if (room === undefined) Reflect.deleteProperty(HTMLElement.prototype, "clientWidth"); else Object.defineProperty(HTMLElement.prototype, "clientWidth", room);
+  });
+  const threads = [HOME, ...["alpha", "beta", "gamma", "delta"].map((tag, at) => thread(tag, { tags: [tag], unread: tag === "delta" ? 1 : 0, created_at: `2026-11-0${String(at + 1)}T00:00:00Z` })), thread("paused", { on_hold: true })];
+  const view = await sidebar({ threads });
+  expect(view.chips()).toEqual(["All*", "alpha", "beta", "+3•"]);
+  const more = view.host.querySelector<HTMLButtonElement>(".chips:not(.ruler) button.chip.more");
+  expect([more?.getAttribute("aria-expanded"), more?.getAttribute("title"), more?.querySelector(".sr-only:last-child")?.textContent]).toEqual(["false", "delta, gamma, On hold", " more tags"]);
+  await click(more);
+  expect([view.chips(), app.state().openGroups.of("ada").has("chips")]).toEqual([["All*", "alpha", "beta", "delta•", "gamma", "On hold", "Fewer"], true]);
+  await click(view.chip("gamma"));
+  await click(view.chip("Fewer"));
+  expect(view.chips(), "the chosen chip stays in view").toEqual(["All•", "alpha", "gamma*", "+3•"]);
+  await view.rerender({ threads: threads.filter((each) => each.id !== "delta" && each.id !== "paused") });
+  expect(view.chips(), "everything fits again").toEqual(["All", "alpha", "beta", "gamma*"]);
+});
+
+test("a tag chip's own menu renames it or takes it off every thread, and All and On hold have none", async () => {
+  const { TAG_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
+  const asked: unknown[] = [];
+  const listen = (event: Event) => { asked.push((event as CustomEvent).detail); };
+  addEventListener(TAG_DIALOG_EVENT, listen);
+  app.restores.push(() => { removeEventListener(TAG_DIALOG_EVENT, listen); });
+  const view = await sidebar({ threads: [HOME, thread("side", { tags: ["work"] }), thread("paused", { on_hold: true })] });
+  const menu = () => [...document.body.querySelectorAll<HTMLButtonElement>("[role=menu] [role=menuitem]")];
+  for (const plain of ["All", "On hold"]) {
+    await acting(() => { view.chip(plain)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    expect(menu(), plain).toEqual([]);
+  }
+  await acting(() => { view.chip("work")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  expect([document.body.querySelector("[role=menu]")?.getAttribute("aria-label"), menu().map((item) => item.textContent)]).toEqual(["Options for the tag work", ["Rename tag…", "Remove from every thread…"]]);
+  await click(menu()[0]);
+  await acting(() => { view.chip("work")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  await click(menu()[1]);
+  expect(asked).toEqual([{ kind: "rename", tag: "work" }, { kind: "delete", tag: "work" }]);
+  expect(view.chips()[0], "the right-click chose nothing").toBe("All*");
+});
+
+test("the wakes thread sits below the line, ahead of the archived group, whatever its tags and however lately it was active", async () => {
+  const threads = [HOME, thread("side"), thread("wakes", { wakes: true, tags: ["work"], favorite: "2026-11-02T00:00:00Z", last_active: daysAgo(0) })];
+  const view = await sidebar({ threads });
+  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "wakes"]);
+  await view.rerender({ threads: [...threads, thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
+  expect(view.layout().slice(-3)).toEqual(["—", "wakes", "Archived"]);
+  const offered = (await view.menu("Options for wakes")).map((each) => each.textContent);
+  expect(offered, "it can't be a favorite, tagged or put on hold").toEqual(["Thread settings…", "Fork…", "Mark as read", "Archive…"]);
+});
+
+test("archived threads sit last in a group that starts shut and counts them, shut still shows the open one, and opened lists them latest first", async () => {
+  const threads = [HOME, thread("side"), thread("gone", { archived: "2026-11-02T00:00:00Z" }), thread("long-gone", { archived: "2026-11-01T00:00:00Z" })];
+  const view = await sidebar({ threads });
+  const group = () => view.host.querySelector<HTMLButtonElement>(".sidebar-list button.system");
+  expect([view.layout(), group()?.getAttribute("aria-expanded"), group()?.textContent]).toEqual([["story", "# Earlier", "side", "—", "Archived"], "false", "Archived2(2 threads)"]);
   await click(group());
-  expect([view.names(), ...shown()]).toEqual([["story", "side", "On hold", "Archived", "gone", "long-gone"], "true", await drawn("archive"), null]);
+  expect([view.layout(), group()?.getAttribute("aria-expanded"), app.state().openGroups.of("ada").has("archived")]).toEqual([["story", "# Earlier", "side", "—", "Archived", "gone", "long-gone"], "true", true]);
   await click(group());
   await view.rerender({ thread: "long-gone" });
-  expect(view.names()).toEqual(["story", "side", "On hold", "Archived", "long-gone"]);
+  expect(view.layout().slice(-2)).toEqual(["Archived", "long-gone"]);
   await view.rerender({ thread: "long-gone", threads: threads.filter((each) => each.id !== "gone") });
   expect(group()?.textContent).toBe("Archived1(1 thread)");
-  await view.rerender({ thread: "long-gone" });
-  expect([view.named("long-gone")?.getAttribute("draggable"), view.named("side")?.getAttribute("draggable")], "an archived thread can't be dragged").toEqual(["false", "true"]);
   const offered = (await view.menu("Options for long-gone")).map((item) => item.textContent);
   expect(offered).toEqual(["Unarchive"]);
   const since = app.socket().sent.length;
   await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=menu] [role=menuitem]")].find((item) => item.textContent === "Unarchive"));
   await settle();
   expect(sent(since, "unarchive_thread")).toEqual([{ name: "long-gone" }]);
-  await view.rerender({ threads: [HOME, thread("side"), thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
-  expect([...view.host.querySelectorAll(".sidebar-threads > *")].slice(-2).map((each) => each.tagName === "HR" ? "line" : each.getAttribute("aria-label")), "archived threads alone get the line too").toEqual(["line", "Archived"]);
   await view.rerender({ threads: [HOME, thread("side")] });
-  expect([view.named("Archived"), view.host.querySelector("hr")], "no archived threads and no wakes thread, no group and no line").toEqual([undefined, null]);
+  expect([group(), view.host.querySelector("hr")], "no archived threads and no wakes thread, no group and no line").toEqual([null, null]);
 });
 
-test("threads marked for later or with unread messages stay in view under a shut folder or a shut On hold group, which counts neither", async () => {
-  const marked = "2026-11-27T10:00:00Z";
-  const threads = [HOME, thread("side", { folder: "A", later: marked }), thread("near", { folder: "A", unread: 1 }), thread("far", { folder: "A" }),
-    thread("paused", { folder: "A", on_hold: true, later: marked }), thread("resting", { folder: "A", on_hold: true, unread: 4 }), thread("asleep", { folder: "A", on_hold: true })];
-  const view = await sidebar({ threads, folders: [{ name: "A" }] });
-  const hold = () => view.host.querySelector("[role=group][aria-label='Folder A'] > [role=group][aria-label='On hold'] > .folder-row button.folder");
-  expect([view.names(), hold()?.textContent], "a shut On hold group keeps them in view").toEqual([["story", "A", "side", "near", "far", "On hold", "paused", "resting"], "On hold3(3 threads)"]);
-  await click(view.named("A")?.querySelector("button.folder"));
-  expect([view.names(), view.named("A")?.querySelector("button.folder")?.textContent], "so does a shut folder, on hold or not").toEqual([["story", "A", "side", "near", "paused", "resting"], "A"]);
-  expect([view.named("paused")?.querySelector(".sidebar-later .sr-only")?.textContent, view.unread("near"), view.unread("resting")], "the rows show their own marks and counts").toEqual(["(marked for later)", "1", "4"]);
-  await view.rerender({ threads: threads.map(({ later: _later, unread: _unread, ...each }) => each) });
-  expect(view.names(), "cleared, they go back in").toEqual(["story", "A"]);
+test("a thread's menu makes it a favorite or not and opens its tags, and a thread on hold offers to resume", async () => {
+  const { THREAD_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
+  const asked: unknown[] = [];
+  const listen = (event: Event) => { asked.push((event as CustomEvent).detail); };
+  addEventListener(THREAD_DIALOG_EVENT, listen);
+  app.restores.push(() => { removeEventListener(THREAD_DIALOG_EVENT, listen); });
+  const view = await sidebar({ threads: [HOME, thread("side"), thread("star", { favorite: "2026-11-02T00:00:00Z" }), thread("paused", { on_hold: true })] });
+  const labels = async (name: string) => (await view.menu(`Options for ${name}`)).map((item) => item.textContent);
+  expect(await labels("side")).toEqual(["Thread settings…", "Fork…", "Mark as read", "Add to favorites", "Tags…", "Put on hold", "Make home", "Archive…"]);
+  const since = app.socket().sent.length;
+  await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=menu] [role=menuitem]")].find((item) => item.textContent === "Add to favorites"));
+  await settle();
+  expect(await labels("star")).toContain("Remove from favorites");
+  await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=menu] [role=menuitem]")].find((item) => item.textContent === "Remove from favorites"));
+  await settle();
+  expect(sent(since, "thread_favorite")).toEqual([{ name: "side", favorite: true }, { name: "star", favorite: false }]);
+  await view.rerender({ thread: "paused" });
+  expect(await labels("paused")).toEqual(["Thread settings…", "Fork…", "Mark as read", "Add to favorites", "Tags…", "Resume", "Make home", "Archive…"]);
+  await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=menu] [role=menuitem]")].find((item) => item.textContent === "Tags…"));
+  expect(asked).toEqual([{ kind: "tags", thread: "paused" }]);
+  expect(await labels("story"), "home is always at the top and in every view").toEqual(["Thread settings…", "Fork…", "Mark as read", "Archive…"]);
 });
 
 test("the thread opening is marked busy, unless it is already the one shown", async () => {
@@ -252,100 +265,7 @@ test("the thread opening is marked busy, unless it is already the one shown", as
   expect(view.named("side")?.querySelector(".sidebar-item")?.getAttribute("aria-busy")).toBe("false");
 });
 
-test("threads sorted by activity don't offer to move up or down by hand, while a manual order does", async () => {
-  const threads = [HOME, thread("side", { position: 1 }), thread("quiet", { position: 2 })];
-  const sorted = await sidebar({ threads });
-  const move = async (view: Awaited<ReturnType<typeof sidebar>>) => (await view.menu("Options for side")).filter((item) => item.textContent.startsWith("Move ") && !item.textContent.includes("folder")).map((item) => [item.textContent, item.disabled]);
-  expect(await move(sorted)).toEqual([]);
-  await sorted.unmount();
-  const manual = await sidebar({ threads, manualOrder: true });
-  expect(await move(manual)).toEqual([["Move up", true], ["Move down", false]]);
-});
-
-test("each folder can move above the one before it or below the one after it", async () => {
-  const view = await sidebar({ folders: FOLDERS });
-  const items = async (name: string) => {
-    const shown = (await view.menu(`Options for folder ${name}`)).filter((item) => item.textContent.startsWith("Move folder"));
-    return { disabled: shown.map((item) => item.disabled), pick: async (label: string) => { await click(shown.find((item) => item.textContent === label)); await acting(() => Bun.sleep(5)); } };
-  };
-  const since = app.socket().sent.length;
-  const first = await items("A");
-  expect(first.disabled).toEqual([true, false]);
-  await first.pick("Move folder down");
-  const second = await items("B");
-  expect(second.disabled).toEqual([false, false]);
-  await second.pick("Move folder up");
-  expect((await items("C")).disabled, "the next-to-last can still move down").toEqual([false, false]);
-  expect((await items("D")).disabled).toEqual([false, true]);
-  expect(sent(since, "thread_folder_move")).toEqual([{ name: "A", before: "C" }, { name: "B", before: "A" }]);
-});
-
-test("a thread dropped on the list leaves its folder, dropped on a row lands beside it, and dropped on a folder goes into it", async () => {
-  const threads = [HOME, thread("side", { position: 1 }), thread("quiet", { position: 2 }), thread("draft", { folder: "A" })];
-  const view = await sidebar({ threads, folders: [{ name: "A" }], manualOrder: true });
-  const since = app.socket().sent.length;
-  expect(await dragOnto(view.host.querySelector(".sidebar-threads"), "draft")).toEqual([true, true]);
-  expect(await dragOnto(view.host.querySelector(".sidebar-threads"), ""), "nothing was dragged").toEqual([false, false]);
-  await dragOnto(view.named("side"), "draft");
-  await dragOnto(view.named("A"), "quiet");
-  await dragOnto(view.named("draft"), "side");
-  expect(sent(since, "thread_move")).toEqual([{ name: "draft", folder: "" }, { name: "draft", folder: "", before: "side" }, { name: "quiet", folder: "A" }, { name: "side", folder: "A", before: "draft" }]);
-});
-
-test("a folder dragged onto another lands before or after it by where it is dropped, a thread still goes into it, and nothing moves when dropped on itself or a thread", async () => {
-  const { FOLDER_DRAG_TYPE, THREAD_DRAG_TYPE } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const view = await sidebar({ folders: FOLDERS, threads: [HOME, thread("side")] });
-  const fire = async (target: Element | null | undefined, type: string, data: Record<string, string>, clientY = 0) => {
-    const transfer = new DataTransfer();
-    for (const [kind, value] of Object.entries(data)) transfer.setData(kind, value);
-    const event = new Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperties(event, { dataTransfer: { value: transfer }, clientY: { value: clientY } });
-    await acting(() => { target?.dispatchEvent(event); });
-    await acting(() => Bun.sleep(5));
-    return { prevented: event.defaultPrevented, dragged: transfer.getData(FOLDER_DRAG_TYPE), shown: view.named("C")?.className.split(" ").filter((name) => name.startsWith("drop-")) };
-  };
-  const folder = (name: string) => ({ [FOLDER_DRAG_TYPE]: name });
-  expect([view.named("A")?.getAttribute("draggable"), (await fire(view.named("A"), "dragstart", {})).dragged]).toEqual(["true", "A"]);
-  expect(await fire(view.named("C"), "dragover", folder("A"), 0)).toMatchObject({ prevented: true, shown: ["drop-before"] });
-  expect(await fire(view.named("C"), "dragover", folder("A"), 10)).toMatchObject({ prevented: true, shown: ["drop-after"] });
-  expect((await fire(view.named("C"), "dragleave", {})).shown).toEqual([]);
-  expect(await fire(view.named("C"), "dragover", { [THREAD_DRAG_TYPE]: "side" })).toMatchObject({ prevented: true, shown: ["drop-into"] });
-  expect(await fire(view.named("C"), "dragover", { "text/plain": "C" })).toMatchObject({ prevented: false, shown: ["drop-into"] });
-  expect((await fire(view.named("side"), "dragover", folder("A"))).prevented, "a thread row takes no folder").toBe(false);
-  const since = app.socket().sent.length;
-  expect(await fire(view.named("C"), "drop", folder("A"), 0)).toMatchObject({ prevented: true, shown: [] });
-  await fire(view.named("C"), "drop", folder("A"), 10);
-  await fire(view.named("C"), "drop", folder("D"), 10);
-  expect((await fire(view.named("C"), "drop", folder("C"), 10)).prevented, "a folder dropped on itself is taken but stays").toBe(true);
-  expect((await fire(view.named("C"), "drop", {})).prevented).toBe(false);
-  await fire(view.named("C"), "drop", { [THREAD_DRAG_TYPE]: "side" });
-  expect(sent(since, "thread_folder_move")).toEqual([{ name: "A", before: "C" }, { name: "A", before: "D" }, { name: "D" }]);
-  expect(sent(since, "thread_move")).toEqual([{ name: "side", folder: "C" }]);
-  await view.rerender({ status: "connecting" });
-  expect(view.named("A")?.getAttribute("draggable"), "nothing can be dragged until the daemon is ready").toBe("false");
-});
-
-test("a new thread is started from the + on the open character's row once the daemon is ready, and nowhere in the list of threads", async () => {
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const plus = await mount(<Icon name="plus" size={16} />);
-  const drawn = plus.host.innerHTML;
-  await plus.unmount();
-  const ready = await sidebar({ characters: [{ name: "ada" }, { name: "bea" }] });
-  const rows = [...ready.host.querySelectorAll(".character-row")];
-  const offered = rows.map((row) => [row.querySelector(".sidebar-name")?.textContent, [...row.querySelectorAll("button")].some((each) => each.getAttribute("aria-label") === "New thread")]);
-  expect(offered, "only the open character has one").toEqual([["ada", true], ["bea", false]]);
-  expect(() => button(ready.host.querySelector(".sidebar-threads") ?? ready.host, "New thread")).toThrow("no button named New thread");
-  const start = button(ready.host, "New thread");
-  expect([start.disabled, start.querySelector("svg")?.outerHTML]).toEqual([false, drawn]);
-  const before = threadsStarted;
-  await click(start);
-  expect(threadsStarted - before).toBe(1);
-  await ready.unmount();
-  const waiting = await sidebar({ status: "reconnecting" });
-  expect(button(waiting.host, "New thread").disabled).toBe(true);
-});
-
-test("a thread with a reply on the way shows it, unless it is the open thread, and a shut folder shows one only for a thread it hides", async () => {
+test("a thread with a reply on the way shows it, unless it is the open thread", async () => {
   const { conversation } = app.state();
   const quiet = await sidebar({ threads: [HOME, thread("side")] });
   expect(quiet.host.querySelectorAll(".sidebar-replying")).toHaveLength(0);
@@ -355,12 +275,6 @@ test("a thread with a reply on the way shows it, unless it is the open thread, a
   expect(present(view.named("story")?.querySelector(".sidebar-replying")), "the reply is in the open thread").toBe(false);
   await view.rerender({ thread: "side" });
   expect([view.named("story")?.querySelector(".sidebar-replying .sr-only")?.textContent, present(view.named("side")?.querySelector(".sidebar-replying"))]).toEqual(["(replying)", false]);
-  const spinning = () => view.names().filter((name) => present(view.named(name ?? "")?.querySelector(".sidebar-replying")));
-  await view.rerender({ thread: "side", threads: [thread("story", { folder: "A", later: "2026-11-27T10:00:00Z" }), thread("side")], folders: [{ name: "A" }] });
-  await click(view.named("A")?.querySelector("button.folder"));
-  expect([view.names(), spinning()], "the marked thread in view shows its own").toEqual([["side", "A", "story"], ["story"]]);
-  await view.rerender({ thread: "side", threads: [thread("story", { folder: "A" }), thread("side")], folders: [{ name: "A" }] });
-  expect([view.names(), spinning()]).toEqual([["side", "A"], ["A"]]);
 });
 
 test("a thread with an unsent message in this tab shows it, unless it is the open thread, and the mark follows the draft", async () => {
@@ -386,19 +300,4 @@ test("a thread with an unsent message in this tab shows it, unless it is the ope
   await acting(() => browserDraft(JSON.stringify(["ada", "other"])).save({ text: "x", images: [] }));
   await settle();
   expect(marked(), "another tab's drafts aren't shown").toEqual([]);
-});
-
-test("threads in a manual order move above the one before them or below the one after them, and the last can't move down", async () => {
-  const view = await sidebar({ threads: [HOME, thread("first", { position: 1 }), thread("middle", { position: 2 }), thread("last", { position: 3 })], manualOrder: true });
-  const since = app.socket().sent.length;
-  const offered: unknown[] = [];
-  for (const [name, label] of [["first", "Move down"], ["middle", "Move up"], ["middle", "Move down"], ["last", "Move up"]] as const) {
-    const moves = (await view.menu(`Options for ${name}`)).filter((item) => item.textContent === "Move up" || item.textContent === "Move down");
-    offered.push([name, moves.map((item) => item.disabled)]);
-    await click(moves.find((item) => item.textContent === label));
-    await settle();
-  }
-  const last = (await view.menu("Options for last")).filter((item) => item.textContent === "Move up" || item.textContent === "Move down");
-  expect([...offered, ["last", last.map((item) => item.disabled)]]).toEqual([["first", [true, false]], ["middle", [false, false]], ["middle", [false, false]], ["last", [false, true]], ["last", [false, true]]]);
-  expect(sent(since, "thread_move")).toEqual([{ name: "first", before: "last" }, { name: "middle", before: "first" }, { name: "middle" }, { name: "last", before: "middle" }]);
 });

@@ -254,15 +254,16 @@ describe("one lookup per completion", () => {
   test("models are offered favourites first, described by their provider, and folders and workspace files by name", async () => {
     const summary = (name: string, favorite: boolean): Record<string, unknown> => ({ name, qualified_name: `x:${name}`, sdk: "x", model_id: name, source: "static", hidden: false, favorite });
     const models = { models: { anthropic: [summary("sonnet", false), summary("opus", true)], openrouter: [summary("qwen", false), summary("kimi", true)] }, active: null, roles: [], include_hidden: false, favorites_only: false, favorite_count: 2, hidden_count: 0 };
-    const threads = { character: "ada", home: "main", current: "main", threads: [], folders: [{ name: "fiction" }, { name: "notes", by_activity: true }] };
+    const tagged = (id: string, tags?: string[]) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: false, home: false, current: false, ...(tags === undefined ? {} : { tags }) });
+    const threads = { character: "ada", home: "main", current: "main", threads: [tagged("a", ["notes", "fiction"]), tagged("b", ["fiction"]), tagged("c")] };
     const { fetcher, asked } = conversing({ list_models: models, workspace_files: { files: ["notes/plan.md", "SOUL.md"] }, list_threads: threads });
     const lookup = daemonLookup(captured(home()), fetcher);
     expect(await lookup("models", { given: new Map() })).toEqual([{ value: "opus", help: "anthropic" }, { value: "kimi", help: "openrouter" }, { value: "sonnet", help: "anthropic" }, { value: "qwen", help: "openrouter" }]);
     expect(await lookup("workspace-files", { given: new Map() })).toEqual([{ value: "notes/plan.md" }, { value: "SOUL.md" }]);
-    expect(await lookup("folders", { given: new Map() })).toEqual([{ value: "fiction" }, { value: "notes" }]);
+    expect(await lookup("tags", { given: new Map() })).toEqual([{ value: "fiction" }, { value: "notes" }]);
     expect(asked).toEqual(["/api/hello", "/api/op/list_models", "/api/op/workspace_files", "/api/op/list_threads"]);
-    const unfoldered = conversing({ list_threads: { ...threads, folders: undefined } });
-    expect(await daemonLookup(captured(home()), unfoldered.fetcher)("folders", { given: new Map() })).toEqual([]);
+    const untagged = conversing({ list_threads: { ...threads, threads: [tagged("c")] } });
+    expect(await daemonLookup(captured(home()), untagged.fetcher)("tags", { given: new Map() })).toEqual([]);
   });
 
   test("a repeated option goes on offering its values", async () => {

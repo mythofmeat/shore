@@ -22,13 +22,14 @@ function filled(value: string | null | undefined): string {
 
 export function threadFacts(thread: ThreadView): string {
   const pins = thread.pins?.length ?? 0;
-  const folder = filled(thread.folder);
+  const tags = thread.tags ?? [];
   const model = filled(thread.chat_model);
   const source = filled(thread.forked_from?.source);
   const unread = thread.unread ?? 0;
   return [
     thread.home ? ["home"] : [],
-    folder === "" ? [] : [`in ${folder}`],
+    thread.favorite === undefined ? [] : ["favorite"],
+    tags.length === 0 ? [] : [`tagged ${tags.join(", ")}`],
     unread > 0 ? [`${String(unread)} new`] : [],
     thread.turns === undefined || thread.turns === null ? [] : [threadTurns(thread.turns, typeof thread.last_active === "string")],
     thread.warm === true ? ["cache warm"] : [],
@@ -64,12 +65,7 @@ export function threadList(screen: Screen, data: ThreadListing | ThreadForkResul
   const rows = new Rows();
   for (const thread of threads) rows.add(thread.id, threadFacts(thread), { mark: thread.current ? "active" : "none", note: threadNote(thread), tone: thread.current ? "active" : "plain" });
   const fork = forkNote(data);
-  const emptyFolders = (data.folders ?? []).map((folder) => folder.name).filter((name) => !threads.some((thread) => thread.folder === name));
-  const notes = [
-    ...(fork === undefined ? [] : [fork]),
-    ...(emptyFolders.length === 0 ? [] : [`empty folders: ${emptyFolders.join(", ")}`]),
-  ];
-  return `${heading}${rows.drawn(screen)}${notes.length === 0 ? "" : `\n${notes.map((line) => note(screen, line)).join("")}`}`;
+  return `${heading}${rows.drawn(screen)}${fork === undefined ? "" : `\n${note(screen, fork)}`}`;
 }
 
 function size(bytes: number): string {
@@ -205,6 +201,10 @@ function threadChanges(invocation: Invocation): Change[] {
   if (locked !== undefined) changes.push(change("thread_lock", { name, locked }));
   const held = switched(invocation, "hold");
   if (held !== undefined) changes.push(change("thread_hold", { name, on_hold: held }));
+  const tags = list(invocation, "tag");
+  if (tags.length > 0 || flag(invocation, "no-tags")) changes.push(change("thread_tags", { name, tags: [...tags] }));
+  const favorite = switched(invocation, "favorite");
+  if (favorite !== undefined) changes.push(change("thread_favorite", { name, favorite }));
   if (flag(invocation, "home")) changes.push(change("thread_home", { name }));
   if (flag(invocation, "archive")) changes.push(change("archive_thread", { name }));
   return changes;
@@ -223,21 +223,14 @@ async function setThread(invocation: Invocation): Promise<void> {
   if (flag(invocation, "archive")) forgetArchived(terminal, character, named(invocation));
 }
 
-function moved(invocation: Invocation): OperationInput<"thread_move"> {
-  const folder = flag(invocation, "no-folder") ? "" : (text(invocation, "folder") ?? null);
-  return { name: named(invocation), folder, before: text(invocation, "before") ?? null };
-}
-
 function forked(invocation: Invocation): OperationInput<"fork_thread"> {
   const count = text(invocation, "turns");
   return { name: named(invocation), from: text(invocation, "from") ?? null, turns: count === undefined ? null : Number(count) };
 }
 
 const THREAD: ArgSpec = { name: "NAME", help: "The thread's id, as `shore thread` lists it", completes: "threads" };
-const FOLDER: ArgSpec = { name: "NAME", help: "The folder's name", completes: "folders" };
+const TAG: ArgSpec = { name: "TAG", help: "The tag, in any case", completes: "tags" };
 const NEW_NAME = "The new thread's id: letters, digits, dots, dashes or underscores";
-const SORT: ArgSpec = { name: "MODE", help: "activity puts the latest activity first; manual keeps the order you put them in", choices: ["activity", "manual"] };
-const byName = (invocation: Invocation): { name: string } => ({ name: named(invocation) });
 
 const LABEL: OptionSpec = { long: "label", value: "LABEL", help: "The name the thread list shows" };
 const PURPOSE: OptionSpec = { long: "purpose", value: "PURPOSE", help: "What the thread is for, in a line or two; the character sees it in the thread's prompt" };
@@ -245,21 +238,13 @@ const FILE: OptionSpec = { long: "file", value: "FILE", repeats: true, help: "A 
 const MODEL: OptionSpec = { long: "model", value: "MODEL", help: "A chat model for this thread alone", completes: "models" };
 const COMPACTION = "Compact at the [compaction] limits, as the home thread does, not only when the context fills up";
 
-const FOLDERS: CommandSpec = {
-  name: "folder",
-  about: "Make, rename, delete, move or sort folders of threads",
+const TAGS: CommandSpec = {
+  name: "tag",
+  about: "Rename a tag, or take it off every thread",
+  more: "To tag a thread, use `shore thread set NAME --tag TAG`.",
   commands: [
-    { name: "new", about: "Make a folder", more: "It starts empty, at the end of the list.", args: [{ name: "NAME", help: "The folder's name" }], run: changing("thread_folder_create", byName) },
-    { name: "rename", about: "Rename a folder", args: [FOLDER, { name: "TO", help: "The new name" }], run: changing("thread_folder_rename", (invocation) => ({ name: named(invocation), to: text(invocation, "to") ?? "" })) },
-    { name: "delete", about: "Delete a folder", more: "Its threads go back to the list outside folders; none is archived.", args: [FOLDER], run: changing("thread_folder_delete", byName) },
-    {
-      name: "move",
-      about: "Move a folder among the folders",
-      args: [FOLDER],
-      options: [{ long: "before", value: "FOLDER", help: "The folder to put it above; without it, it goes last", completes: "folders" }],
-      run: changing("thread_folder_move", (invocation) => ({ name: named(invocation), before: text(invocation, "before") ?? null })),
-    },
-    { name: "sort", about: "Choose how a folder lists its threads", args: [FOLDER, SORT], run: changing("thread_folder_sort", (invocation) => ({ name: named(invocation), by_activity: text(invocation, "mode") === "activity" })) },
+    { name: "rename", about: "Rename a tag on every thread that has it", more: "Renaming it to another tag's name merges the two.", args: [TAG, { name: "TO", help: "The new name" }], run: changing("thread_tag_rename", (invocation) => ({ name: text(invocation, "tag") ?? "", to: text(invocation, "to") ?? "" })) },
+    { name: "delete", about: "Take a tag off every thread", more: "The threads stay as they are otherwise.", args: [TAG], run: changing("thread_tag_delete", (invocation) => ({ name: text(invocation, "tag") ?? "" })) },
   ],
 };
 
@@ -279,17 +264,19 @@ export const THREADS: CommandSpec = {
     },
     {
       name: "set",
-      about: "Change a thread's label, purpose, prompt files, model, or whether it is locked, on hold or archived",
+      about: "Change a thread's label, purpose, prompt files, tags, model, or whether it is a favorite, locked, on hold or archived",
       more: "Prompt files are workspace files, and the output of commands, kept in the thread's prompt. Give as many changes as you like.",
-      examples: ["shore thread set side --label 'Side quests' --hold", "shore thread set main --file notes.md --file '!git log --oneline -5'", "shore thread set old --archive"],
+      examples: ["shore thread set side --label 'Side quests' --hold", "shore thread set garden --tag outdoors --tag plans --favorite", "shore thread set main --file notes.md --file '!git log --oneline -5'", "shore thread set old --archive"],
       args: [THREAD],
       options: [
         ...clearable(LABEL, "Clear the label"),
         ...clearable(PURPOSE, "Clear the purpose"),
         ...clearable({ ...FILE, help: "A prompt file to replace the ones it has: a workspace path, a [[link]], or a command starting with !; repeat for more" }, "Clear the prompt files", "no-files"),
+        ...clearable({ long: "tag", value: "TAG", repeats: true, help: "A tag to replace the ones it has, for narrowing the thread list in the browser; repeat for more", completes: "tags" }, "Clear the tags", "no-tags"),
+        ...toggle("favorite", "Keep it at the top of the thread list, under home, whatever tag the list is narrowed to", "Stop keeping it there"),
         ...clearable(MODEL, "Go back to the character's chat model"),
         ...toggle("compaction", COMPACTION, "Compact only when the context nearly fills up"),
-        ...toggle("lock", "Stop the character changing the label, purpose and prompt files; it can still edit the files themselves", "Let the character change them again"),
+        ...toggle("lock", "Stop the character changing the label, purpose, prompt files and tags; it can still edit the files themselves", "Let the character change them again"),
         ...toggle("hold", "Put it on hold: the character no longer sees it, and no wake runs in it, until you write in it", "Take it off hold"),
         { long: "home", help: "Make it the home thread, where a wake runs unless its trigger names another" },
         ...toggle("archive", "Archive it: it stays listed and searchable, but can't be written in", "Bring it back from the archive"),
@@ -304,20 +291,7 @@ export const THREADS: CommandSpec = {
       options: [{ long: "refresh", help: "Read the prompt files and run their commands again first; the next message then misses the prompt cache" }],
       run: prompt,
     },
-    {
-      name: "move",
-      about: "Move a thread in the list, or into or out of a folder",
-      more: "The home thread stays at the top.",
-      args: [THREAD],
-      options: [
-        { long: "folder", value: "FOLDER", help: "The folder to put it in", conflicts: ["no-folder"], completes: "folders" },
-        { long: "no-folder", help: "Take it out of its folder" },
-        { long: "before", value: "THREAD", help: "The thread to put it above; without it, it goes last", completes: "threads" },
-      ],
-      run: changing("thread_move", moved),
-    },
-    { name: "sort", about: "Choose how the threads outside folders are listed", args: [SORT], run: changing("thread_sort", (invocation) => ({ by_activity: text(invocation, "mode") === "activity" })) },
-    FOLDERS,
+    TAGS,
     {
       name: "fork",
       about: "Start a new thread with a copy of another one's conversation",

@@ -1,18 +1,15 @@
-import type { ThreadFolderView, ThreadView } from "../../protocol/operations.ts";
+import type { ThreadView } from "../../protocol/operations.ts";
 
-export interface FolderSection { name: string; byActivity: boolean; threads: ThreadView[] }
-export interface ThreadSections { pinned: ThreadView[]; loose: ThreadView[]; folders: FolderSection[]; wakes: ThreadView[]; archived: ThreadView[] }
+export const ON_HOLD = "\u0000on hold";
+export const ARCHIVED_GROUP = "archived";
+export const CHIPS_GROUP = "chips";
 
-export const ARCHIVED_GROUP = "\u0000archived";
-export const HELD_GROUP = "\u0000held";
+export type ThreadFilter = string | null;
 
-export function heldGroup(folder: string | undefined): string {
-  return folder === undefined ? HELD_GROUP : `${HELD_GROUP}\u0000${folder}`;
-}
+export interface ThreadGroup { name: string; threads: ThreadView[] }
+export interface ThreadSections { home: ThreadView[]; favorites: ThreadView[]; groups: ThreadGroup[]; wakes: ThreadView[]; archived: ThreadView[] }
 
-export function heldApart(threads: readonly ThreadView[]): { active: ThreadView[]; held: ThreadView[] } {
-  return { active: threads.filter((thread) => thread.on_hold !== true), held: threads.filter((thread) => thread.on_hold === true) };
-}
+const DAY = 24 * 60 * 60 * 1000;
 
 export function readOnlyThread(thread: Pick<ThreadView, "wakes" | "archived"> | undefined): boolean {
   return thread?.wakes === true || thread?.archived !== undefined;
@@ -30,14 +27,6 @@ export function totalUnread(threads: readonly ThreadView[]): number {
   return threads.reduce((total, thread) => total + (thread.unread ?? 0), 0);
 }
 
-export function staysInView(thread: ThreadView, open: string | null): boolean {
-  return thread.id === open || thread.later !== undefined || (thread.unread ?? 0) > 0;
-}
-
-export function laterIn(threads: readonly ThreadView[]): number {
-  return threads.filter((thread) => thread.later !== undefined).length;
-}
-
 export interface CharacterThreadsView { character: string; threads: readonly ThreadView[] }
 
 export function threadsByCharacter(state: { characters: readonly { name: string }[]; character: string | null; threads: readonly ThreadView[]; allThreads: readonly CharacterThreadsView[] }): CharacterThreadsView[] {
@@ -51,73 +40,89 @@ export function unreadEverywhere(state: Parameters<typeof threadsByCharacter>[0]
   return threadsByCharacter(state).reduce((total, { character, threads }) => total + (character === state.character ? unreadIn(threads, state.thread, focused) : totalUnread(threads)), 0);
 }
 
-function pinned(thread: ThreadView): boolean {
-  return thread.home;
-}
-
-function keepsWakes(thread: ThreadView): boolean {
-  return thread.wakes === true && !thread.home;
+function listed(thread: ThreadView): boolean {
+  return !thread.home && thread.wakes !== true && thread.archived === undefined;
 }
 
 function recency(thread: ThreadView): string {
   return thread.last_active ?? thread.created_at;
 }
 
-function sectionOrder(a: ThreadView, b: ThreadView): number {
-  if (a.position !== undefined && b.position !== undefined) return a.position - b.position;
-  if (a.position !== undefined || b.position !== undefined) return Number(a.position !== undefined) - Number(b.position !== undefined);
+function newestFirst(a: ThreadView, b: ThreadView): number {
   return recency(b).localeCompare(recency(a));
 }
 
-export function threadSections(threads: readonly ThreadView[], folders: readonly ThreadFolderView[] = []): ThreadSections {
-  const named = new Set(folders.map((folder) => folder.name));
-  const archived = threads.filter((thread) => thread.archived !== undefined);
-  const free = threads.filter((thread) => !pinned(thread) && !keepsWakes(thread) && thread.archived === undefined);
+export function tagsOf(threads: readonly ThreadView[]): string[] {
+  const known = new Map<string, { tag: string; uses: number }>();
+  for (const tag of threads.filter((thread) => thread.archived === undefined).flatMap((thread) => thread.tags ?? [])) {
+    const seen = known.get(tag.toLowerCase());
+    known.set(tag.toLowerCase(), { tag: seen?.tag ?? tag, uses: (seen?.uses ?? 0) + 1 });
+  }
+  return [...known.values()].sort((a, b) => b.uses - a.uses || a.tag.localeCompare(b.tag, undefined, { sensitivity: "base" })).map(({ tag }) => tag);
+}
+
+export function hasTag(thread: Pick<ThreadView, "tags">, tag: string): boolean {
+  return thread.tags?.some((each) => each.toLowerCase() === tag.toLowerCase()) === true;
+}
+
+export function matches(thread: ThreadView, filter: ThreadFilter): boolean {
+  if (filter === ON_HOLD) return thread.on_hold === true;
+  return filter === null ? thread.on_hold !== true : hasTag(thread, filter);
+}
+
+export function shownFilter(threads: readonly ThreadView[], filter: ThreadFilter): ThreadFilter {
+  if (filter === ON_HOLD) return threads.some((thread) => listed(thread) && thread.on_hold === true) ? ON_HOLD : null;
+  return filter === null ? null : tagsOf(threads).find((tag) => tag.toLowerCase() === filter.toLowerCase()) ?? null;
+}
+
+function dayStart(now: number): number {
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  return day.getTime();
+}
+
+function grouped(threads: readonly ThreadView[], now: number): ThreadGroup[] {
+  const today = dayStart(now);
+  const groups: ThreadGroup[] = [{ name: "Today", threads: [] }, { name: "This week", threads: [] }, { name: "Earlier", threads: [] }];
+  for (const thread of threads) {
+    const at = Date.parse(recency(thread));
+    groups[at >= today ? 0 : at >= today - 6 * DAY ? 1 : 2]?.threads.push(thread);
+  }
+  return groups.filter((group) => group.threads.length > 0);
+}
+
+function favoritesOf(threads: readonly ThreadView[]): ThreadView[] {
+  return threads.filter((thread) => listed(thread) && thread.favorite !== undefined).sort((a, b) => (a.favorite ?? "").localeCompare(b.favorite ?? ""));
+}
+
+function othersOf(threads: readonly ThreadView[], keep: (thread: ThreadView) => boolean): ThreadView[] {
+  return threads.filter((thread) => listed(thread) && thread.favorite === undefined && keep(thread)).sort(newestFirst);
+}
+
+function wakesOf(threads: readonly ThreadView[]): ThreadView[] {
+  return threads.filter((thread) => thread.wakes === true && !thread.home && thread.archived === undefined);
+}
+
+function archivedOf(threads: readonly ThreadView[]): ThreadView[] {
+  return threads.filter((thread) => thread.archived !== undefined).sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? ""));
+}
+
+export function threadSections(threads: readonly ThreadView[], filter: ThreadFilter, open: string | null, now: number): ThreadSections {
   return {
-    pinned: threads.filter(pinned),
-    loose: free.filter((thread) => thread.folder === undefined || !named.has(thread.folder)).sort(sectionOrder),
-    folders: folders.map((folder) => ({ name: folder.name, byActivity: folder.by_activity === true, threads: free.filter((thread) => thread.folder === folder.name).sort(sectionOrder) })),
-    wakes: threads.filter((thread) => keepsWakes(thread) && thread.archived === undefined),
-    archived: archived.sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? "")),
+    home: threads.filter((thread) => thread.home),
+    favorites: favoritesOf(threads),
+    groups: grouped(othersOf(threads, (thread) => thread.id === open || matches(thread, filter)), now),
+    wakes: wakesOf(threads),
+    archived: archivedOf(threads),
   };
 }
 
-function heldLast(threads: readonly ThreadView[]): ThreadView[] {
-  const { active, held } = heldApart(threads);
-  return [...active, ...held];
+export function threadsOnScreen(threads: readonly ThreadView[], filter: ThreadFilter, archivedOpen: boolean, open: string | null, now: number): ThreadView[] {
+  const sections = threadSections(threads, filter, open, now);
+  const archived = archivedOpen ? sections.archived : sections.archived.filter((thread) => thread.id === open);
+  return [...sections.home, ...sections.favorites, ...sections.groups.flatMap((group) => group.threads), ...sections.wakes, ...archived];
 }
 
-export function sortThreads(threads: readonly ThreadView[], folders: readonly ThreadFolderView[] = []): ThreadView[] {
-  const sections = threadSections(threads, folders);
-  return [...sections.pinned, ...heldLast(sections.loose), ...sections.folders.flatMap((folder) => heldLast(folder.threads)), ...sections.wakes, ...sections.archived];
-}
-
-export function threadsOnScreen(threads: readonly ThreadView[], folders: readonly ThreadFolderView[], collapsed: ReadonlySet<string>, current: string | null): ThreadView[] {
-  const sections = threadSections(threads, folders);
-  const kept = (group: readonly ThreadView[]) => group.filter((thread) => staysInView(thread, current));
-  const section = (group: readonly ThreadView[], folder?: string) => {
-    const { active, held } = heldApart(group);
-    return [...active, ...(collapsed.has(heldGroup(folder)) ? held : kept(held))];
-  };
-  const folderThreads = (folder: FolderSection) => collapsed.has(folder.name) ? heldLast(kept(folder.threads)) : section(folder.threads, folder.name);
-  const archived = collapsed.has(ARCHIVED_GROUP) ? sections.archived : sections.archived.filter((thread) => thread.id === current);
-  return [...sections.pinned, ...section(sections.loose), ...sections.folders.flatMap(folderThreads), ...sections.wakes, ...archived];
-}
-
-export function moveInThreads(threads: readonly ThreadView[], folders: readonly ThreadFolderView[], id: string, move: { folder?: string; before?: string }): ThreadView[] {
-  const moving = threads.find((thread) => thread.id === id);
-  if (moving === undefined) return [...threads];
-  const target = move.folder === undefined ? moving.folder : move.folder === "" ? undefined : move.folder;
-  const sections = threadSections(threads, folders);
-  const section = target === undefined ? sections.loose : sections.folders.find((folder) => folder.name === target)?.threads ?? [];
-  const others = section.filter((thread) => thread.id !== id);
-  const at = move.before === undefined ? others.length : others.findIndex((thread) => thread.id === move.before);
-  const placed = at < 0 ? [...others, moving] : [...others.slice(0, at), moving, ...others.slice(at)];
-  const positions = new Map(placed.map((thread, position) => [thread.id, position]));
-  return threads.map((thread) => {
-    const position = positions.get(thread.id);
-    if (thread.id !== id && position === undefined) return thread;
-    const { folder: _folder, ...rest } = thread;
-    return { ...rest, ...(target === undefined ? {} : { folder: target }), ...(position === undefined ? {} : { position }) };
-  });
+export function sortThreads(threads: readonly ThreadView[]): ThreadView[] {
+  return [...threads.filter((thread) => thread.home), ...favoritesOf(threads), ...othersOf(threads, () => true), ...wakesOf(threads), ...archivedOf(threads)];
 }

@@ -1,6 +1,6 @@
 import { readStored } from "../stored.ts";
 
-export type ShortcutId = "palette" | "focus" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "later" | "sidebar" | "settings" | "help"
+export type ShortcutId = "palette" | "focus" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "sidebar" | "settings" | "help"
   | "edit-last" | "previous-response" | "next-response" | "stop";
 export type ShortcutPlace = "Anywhere" | "Message box" | "Thread";
 export interface ShortcutAction { id: ShortcutId; description: string; where: "Anywhere" | "Message box"; keys: readonly string[] }
@@ -16,7 +16,6 @@ export const ACTIONS: readonly ShortcutAction[] = [
   { id: "previous-thread", description: "Previous thread", where: "Anywhere", keys: ["Alt+ArrowUp"] },
   { id: "next-thread", description: "Next thread", where: "Anywhere", keys: ["Alt+ArrowDown"] },
   { id: "next-unread-thread", description: "Next thread with unread messages", where: "Anywhere", keys: ["Alt+Shift+ArrowDown"] },
-  { id: "later", description: "Mark the open thread for later, or clear its mark", where: "Anywhere", keys: ["Mod+Shift+L"] },
   { id: "sidebar", description: "Show or hide the sidebar", where: "Anywhere", keys: ["Mod+\\"] },
   { id: "settings", description: "Open settings", where: "Anywhere", keys: ["Mod+,"] },
   { id: "help", description: "Show keyboard shortcuts", where: "Anywhere", keys: ["?"] },
@@ -120,7 +119,7 @@ export function assign(bindings: Bindings, id: ShortcutId, keys: readonly string
   return { bindings: byAction((action) => action.id === id ? [...keys] : bindings[action.id].filter((chord) => !keys.includes(chord))), from };
 }
 
-export type GlobalAction = Extract<ShortcutId, "palette" | "focus" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "later" | "sidebar" | "settings" | "help">;
+export type GlobalAction = Extract<ShortcutId, "palette" | "focus" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "sidebar" | "settings" | "help">;
 export type BoxAction = Extract<ShortcutId, "edit-last" | "previous-response" | "next-response" | "stop">;
 
 function bound(event: KeyInput, bindings: Bindings, where: ShortcutAction["where"], mac: boolean): ShortcutId | undefined {

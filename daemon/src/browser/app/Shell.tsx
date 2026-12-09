@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Sidebar, threadLabel } from "../sidebar/Sidebar.tsx";
-import { sortThreads, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
+import { ARCHIVED_GROUP, shownFilter, sortThreads, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
 import { Chat } from "../chat/Chat.tsx";
 import { Settings } from "../settings/Settings.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog, NewThreadDialog } from "../sidebar/dialogs.tsx";
 import { Toasts, toasts } from "../ui/toast.tsx";
 import { useEscape, useMediaQuery, useStoredFlag, useWindowFocused } from "../ui/hooks.ts";
-import { FolderDialogs, ThreadDialogs } from "../chat/thread_dialogs.tsx";
-import { FOLDER_DIALOG_EVENT, THREAD_DIALOG_EVENT, type FolderDialogRequest, type ThreadDialogRequest } from "./intents.ts";
+import { TagDialogs, ThreadDialogs } from "../chat/thread_dialogs.tsx";
+import { TAG_DIALOG_EVENT, THREAD_DIALOG_EVENT, type TagDialogRequest, type ThreadDialogRequest } from "./intents.ts";
 import { Palette } from "./Palette.tsx";
 import { navigate, openSettings, useRoute } from "./route.ts";
 import { adjacent, currentBindings, globalAction, nextUnread } from "./shortcuts.ts";
 import { useThreadUrl } from "./thread_url.ts";
-import { laterThread } from "../chat/actions.ts";
-import { perform, useCollapsedFolders, workspace } from "./state.ts";
+import { perform, threadFilters, useOpenGroups, workspace } from "./state.ts";
 
 export function Shell({ state }: { state: ChromeSnapshot }) {
   const route = useRoute();
@@ -24,15 +23,15 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const [drawer, setDrawer] = useState(false);
   const [dialog, setDialog] = useState<"character" | "characters" | "thread" | "palette" | null>(null);
   const [threadDialog, setThreadDialog] = useState<ThreadDialogRequest | null>(null);
-  const [folderDialog, setFolderDialog] = useState<FolderDialogRequest | null>(null);
-  const collapsed = useCollapsedFolders(state.character);
+  const [tagDialog, setTagDialog] = useState<TagDialogRequest | null>(null);
+  const groups = useOpenGroups(state.character);
   const unread = unreadEverywhere(state, useWindowFocused());
   useEffect(() => {
     const open = (event: Event) => { setThreadDialog((event as CustomEvent<ThreadDialogRequest>).detail); };
-    const openFolder = (event: Event) => { setFolderDialog((event as CustomEvent<FolderDialogRequest>).detail); };
+    const openTag = (event: Event) => { setTagDialog((event as CustomEvent<TagDialogRequest>).detail); };
     addEventListener(THREAD_DIALOG_EVENT, open);
-    addEventListener(FOLDER_DIALOG_EVENT, openFolder);
-    return () => { removeEventListener(THREAD_DIALOG_EVENT, open); removeEventListener(FOLDER_DIALOG_EVENT, openFolder); };
+    addEventListener(TAG_DIALOG_EVENT, openTag);
+    return () => { removeEventListener(THREAD_DIALOG_EVENT, open); removeEventListener(TAG_DIALOG_EVENT, openTag); };
   }, []);
   const open = mobile ? drawer : expanded;
   const closeDrawer = useCallback(() => setDrawer(false), []);
@@ -69,18 +68,14 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
         case "help": navigate({ view: "settings", page: "keyboard" }); break;
         case "previous-thread": case "next-thread": {
           const from = state.opening?.thread ?? state.thread;
-          const ids = threadsOnScreen(state.threads, state.folders, collapsed, from).map((thread) => thread.id);
+          const filter = shownFilter(state.threads, threadFilters.of(state.character));
+          const ids = threadsOnScreen(state.threads, filter, groups.has(ARCHIVED_GROUP), from, Date.now()).map((thread) => thread.id);
           const next = adjacent(ids, from ?? undefined, action === "next-thread" ? 1 : -1);
           if (next !== undefined && next !== from && state.status === "ready") perform(() => workspace.openThread(next));
           break;
         }
-        case "later": {
-          const shown = state.threads.find((thread) => thread.id === state.thread);
-          if (shown !== undefined && state.status === "ready") void laterThread(shown, shown.later === undefined);
-          break;
-        }
         case "next-unread-thread": {
-          const next = nextUnread(sortThreads(state.threads, state.folders), state.opening?.thread ?? state.thread);
+          const next = nextUnread(sortThreads(state.threads), state.opening?.thread ?? state.thread);
           if (next === undefined) toasts.show("No unread messages in other threads");
           else if (state.status === "ready") perform(() => workspace.openThread(next));
           break;
@@ -101,7 +96,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     {dialog === "thread" && state.character !== null ? <NewThreadDialog character={state.character} taken={state.threads.map((thread) => thread.id)} close={() => setDialog(null)} /> : null}
     {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} newThread={() => setDialog("thread")} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
-    {folderDialog === null ? null : <FolderDialogs request={folderDialog} close={() => setFolderDialog(null)} />}
+    {tagDialog === null ? null : <TagDialogs request={tagDialog} close={() => setTagDialog(null)} />}
     <Toasts />
   </div>;
 }

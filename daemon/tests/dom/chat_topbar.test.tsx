@@ -89,7 +89,7 @@ test("the thread menu leaves redoing a reply to the reply itself, with a reply t
   const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
   const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
   const view = await chat(await chrome({ thread: "side" }));
-  const offered = ["Thread settings…", "Images…", "Compact context…", "Fork…", "Mark for later", "Make home", "Archive…"];
+  const offered = ["Thread settings…", "Images…", "Compact context…", "Fork…", "Add to favorites", "Tags…", "Make home", "Archive…"];
   expect(await labels(view)).toEqual(offered);
   await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
   expect(await labels(view)).toEqual(offered);
@@ -118,14 +118,16 @@ test("an archived thread opens to read, with a notice that unarchives it, a note
   expect([notice(), view.host.querySelector(".composer-note")]).toEqual([null, null]);
 });
 
-test("the thread menu marks the open thread for later or clears its mark, and offers neither for a thread not in the list", async () => {
-  const later = (shown: unknown[][]) => shown.filter(([label]) => String(label).includes("later")).map(([label, disabled]) => [label, disabled]);
+test("the thread menu makes the open thread a favorite or not and opens its tags, and offers neither for home or a thread not in the list", async () => {
+  const listed = (shown: unknown[][]) => shown.filter(([label]) => /favorites|Tags/.test(String(label))).map(([label, disabled]) => [label, disabled]);
   const view = await chat(await chrome({ thread: "side" }));
-  expect(later(await view.menu())).toEqual([["Mark for later", false]]);
-  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, later: "2026-11-27T10:00:00Z" }], status: "reconnecting" }));
-  expect(later(await view.menu())).toEqual([["Clear later mark", true]]);
+  expect(listed(await view.menu())).toEqual([["Add to favorites", false], ["Tags…", false]]);
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, favorite: "2026-11-27T10:00:00Z" }], status: "reconnecting" }));
+  expect(listed(await view.menu())).toEqual([["Remove from favorites", true], ["Tags…", true]]);
   await view.rerender(await chrome({ thread: "gone" }));
-  expect(later(await view.menu())).toEqual([]);
+  expect(listed(await view.menu())).toEqual([]);
+  await view.rerender(await chrome());
+  expect(listed(await view.menu())).toEqual([]);
 });
 
 test("the thread menu waits for the connection, and the home thread can't be archived", async () => {
@@ -221,6 +223,6 @@ test("with no character open the chat asks for one to be chosen, or to be made w
     await view.unmount();
     return shown;
   };
-  expect(await empty([])).toEqual(["Shore", "No characters yet", "Create a character with the + button in the sidebar."]);
-  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", "Pick a character in the sidebar to open their threads."]);
+  expect(await empty([])).toEqual(["Shore", "No characters yet", "Make one with New character in the sidebar."]);
+  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", "Pick a character from the menu at the top of the sidebar to open their threads."]);
 });
