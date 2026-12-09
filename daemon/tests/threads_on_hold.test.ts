@@ -152,7 +152,7 @@ test("the open thread's context use says how far it is from its next compaction 
   });
 });
 
-test("an archived thread is kept to read: the character can't see or reach it, its name stays taken, the user can't write, move, hold or make it home, no wake runs there, and unarchiving brings it back for every client", async () => {
+test("an archived thread is kept to read: the character can't see or reach it, the user can't write, move, hold or make it home, no wake runs there, and unarchiving brings it back for every client", async () => {
   await withCharacter(async ({ runtime, script, data, say, thread, command, events }) => {
     await runtime.registry.createThread("ada", "garden", { label: "Beans", purpose: "Watering" });
     await say("the beans are up", "garden");
@@ -169,14 +169,12 @@ test("an archived thread is kept to read: the character can't see or reach it, i
     expect(await answer("send_message", { text: "More beans.", thread: "garden" })).toEqual({ text: 'io: you have no thread "garden" to send it in; the `threads` view in your chat logs lists the ones you have', failed: true });
     expect(await answer("wake_in_thread", { thread: "garden", reason: "Water them." })).toEqual({ text: 'io: you have no thread "garden" to be woken in; the `threads` view in your chat logs lists the ones you have', failed: true });
     expect(await answer("threads", { action: "edit", name: "garden", label: "Peas" })).toEqual({ text: 'io: no thread "garden" for ada', failed: true });
-    expect(await answer("threads", { action: "start", name: "garden", label: "Peas" })).toEqual({ text: 'io: Not started: peggy has an archived thread named "garden", so that name is taken. Choose another.', failed: true });
 
     expect(String(await rejectionOf(say("let me in", "garden")))).toBe('ArchivedThreadError: "garden" is archived, so you can read it but not write there. Unarchive it to write to ada there again.');
     expect(await command("thread_home", { name: "garden" })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be home; unarchive it first' });
     expect(await command("thread_hold", { name: "garden", on_hold: true })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be put on hold; unarchive it first' });
     expect(await command("thread_move", { name: "garden", folder: "" })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it stays in the archived threads; unarchive it first' });
     expect(await command("archive_thread", { name: "garden" })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be archived again; unarchive it first' });
-    expect(await command("create_thread", { name: "garden" })).toMatchObject({ type: "error", message: 'thread "garden" already exists for ada, archived' });
 
     runtime.autonomy.wakeFor("ada", { name: "water", reason: "r", at: T0 + 30 * MINUTE, thread: "garden" });
     at(30);
@@ -193,6 +191,20 @@ test("an archived thread is kept to read: the character can't see or reach it, i
     expect(await listed()).toEqual(["main null", "garden Beans"]);
     await say("back to the beans", "garden");
     expect((await thread("garden")).map((message) => message.content)).toEqual(["back to the beans", "reply to: back to the beans"]);
+  }, handOff());
+});
+
+test("the character can start a thread with an archived thread's name, and the archived one stays listed for the user under its archive date, with its old label", async () => {
+  await withCharacter(async ({ runtime, script, say, thread, command }) => {
+    await runtime.registry.createThread("ada", "garden");
+    await say("the beans are up", "garden");
+    const archived = listedThread(await command("archive_thread", { name: "garden" }), "garden") as { archived: string };
+    script.replyTool = shellCall("threads", { action: "start", name: "garden", label: "Peas" });
+    await say("go on");
+    expect(lastToolResult(await thread("main"))?.failed).toBe(false);
+    const listed = (await command("list_threads", {}) as unknown as { data: ThreadListing }).data.threads;
+    const aside = `garden.${archived.archived.slice(0, 10)}`;
+    expect(listed.filter((each) => each.id.startsWith("garden")).map(({ id, label, archived: when }) => [id, label, when === undefined])).toEqual([["garden", "Peas", true], [aside, "garden", false]]);
   }, handOff());
 });
 

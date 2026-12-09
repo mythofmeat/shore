@@ -39,7 +39,8 @@ export async function openDueSeals(data: string, character: string, now: number)
   if (opened.length === 0) return { opened, index: undefined };
   for (const each of opened) {
     const listed = await readThreadsIndex(data, character);
-    if (listed !== undefined && threadRecord(listed, each.id) !== undefined) continue;
+    const taken = listed === undefined ? undefined : threadRecord(listed, each.id);
+    if (taken !== undefined && taken.archived === undefined) continue;
     await createThread(data, character, each.id, each.created_at, { label: each.label, compaction: true, created_by: "character" });
   }
   keepSealedThreads(characterDir, sealed.filter((each) => !opened.includes(each)));

@@ -82,6 +82,7 @@ export const ThreadView = Type.Object({
   on_hold: Omittable(Type.Boolean()),
   later: Omittable(Type.String()),
   archived: Omittable(Type.String()),
+  archived_name: Omittable(Type.String()),
   folder: Omittable(Type.String()),
   position: Omittable(U64()),
   home: Type.Boolean(),

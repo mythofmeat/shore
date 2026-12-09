@@ -194,6 +194,25 @@ describe("thread actions", () => {
     expect(toasts()).toEqual([["unarchive failed", "error"]]);
   });
 
+  test("unarchiving the open thread follows it when it gets its old name back, and leaves it be when it keeps its dated name or isn't open", async () => {
+    const { actions, state } = await load();
+    const opened: string[] = [];
+    const open = spyOn(state.workspace, "openThread").mockImplementation(async (name) => { await Promise.resolve(); opened.push(name); });
+    restores.push(() => { open.mockRestore(); });
+    const aside = { ...side, id: "side.2026-11-27", label: "side", archived: "2026-11-27T10:00:00Z", archived_name: "side" };
+    const kept = { ...side, id: "side.2026-11-27", label: "side" };
+    const viewing = spyOn(state.workspace, "getSnapshot").mockReturnValue({ ...state.workspace.getSnapshot(), thread: "side.2026-11-27" });
+    answer = (request) => request["name"] === "unarchive_thread" ? { ...LISTING, threads: [kept, story] } : catalogue(request);
+    await actions.unarchiveThread(aside);
+    expect(opened, "it kept its dated name").toEqual([]);
+    answer = (request) => request["name"] === "unarchive_thread" ? { ...LISTING, threads: [side, story] } : catalogue(request);
+    await actions.unarchiveThread(aside);
+    expect(opened, "it got its old name back").toEqual(["side"]);
+    viewing.mockRestore();
+    await actions.unarchiveThread(aside);
+    expect(opened, "another thread is open").toEqual(["side"]);
+  });
+
   test("moving a folder shows the daemon's listing, or relists with the reason", async () => {
     const { actions, state, toasts } = await load();
     const moved = { ...LISTING, threads, folders: [{ name: "play" }, { name: "work" }] };

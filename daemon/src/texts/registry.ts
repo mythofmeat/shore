@@ -150,7 +150,6 @@ import t__tools__threads__threads__answers__sealed_takes from "../../prompts/too
 import t__tools__threads__threads__answers__name_form from "../../prompts/tools/threads/threads/answers/name_form.md" with { type: "text" };
 import t__tools__threads__threads__answers__label_required from "../../prompts/tools/threads/threads/answers/label_required.md" with { type: "text" };
 import t__tools__threads__threads__answers__pins_form from "../../prompts/tools/threads/threads/answers/pins_form.md" with { type: "text" };
-import t__tools__threads__threads__answers__name_archived from "../../prompts/tools/threads/threads/answers/name_archived.md" with { type: "text" };
 import t__tools__threads__threads__answers__name_on_hold from "../../prompts/tools/threads/threads/answers/name_on_hold.md" with { type: "text" };
 import t__tools__threads__threads__answers__start_unavailable from "../../prompts/tools/threads/threads/answers/start_unavailable.md" with { type: "text" };
 import t__tools__threads__threads__answers__started from "../../prompts/tools/threads/threads/answers/started.md" with { type: "text" };
@@ -701,7 +700,6 @@ export const THREADS_TOOL_TEXTS: readonly TextSpec[] = [
   must("threads_name_form", t__tools__threads__threads__answers__name_form, "shore self thread's error for a new thread's name that can't be a thread's id.", { max: "how long a name can be" }),
   must("threads_label_required", t__tools__threads__threads__answers__label_required, "shore self thread's error for a new thread with no label."),
   must("threads_pins_form", t__tools__threads__threads__answers__pins_form, "shore self thread's error for prompt files that aren't a list of words."),
-  must("threads_name_archived", t__tools__threads__threads__answers__name_archived, "shore self thread's error for a new thread named like an archived one.", { user: "the user's name", name: "the name, in quotes" }),
   must("threads_name_on_hold", t__tools__threads__threads__answers__name_on_hold, "shore self thread's error for a new thread named like one on hold.", { user: "the user's name", name: "the name, in quotes" }),
   must("threads_start_unavailable", t__tools__threads__threads__answers__start_unavailable, "shore self thread's error for start where no thread can be started."),
   text("threads_started", t__tools__threads__threads__answers__started, "What threads answers once it starts a thread.", { name: "its id", label: "its label", opening: "set when it was given an opening message", folder: "the folder it is in, when it is in one", user: "the user's name" }),

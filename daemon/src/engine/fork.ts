@@ -24,6 +24,7 @@ import {
   ThreadError,
   assertThreadId,
   homeThread,
+  moveArchivedAside,
   readThreadsIndex,
   threadRecord,
   writeThreadsIndex,
@@ -142,15 +143,16 @@ async function forkThreadLocked(
     throw new ThreadError("invalid_id", "--turns must be a positive whole number of turns");
   }
 
-  const index = await readThreadsIndex(data, character);
-  if (index === undefined) {
+  const listed = await readThreadsIndex(data, character);
+  if (listed === undefined) {
     throw new ThreadError("not_found", `no threads for ${character}`);
   }
-  const sourceRecord = threadRecord(index, source);
+  const sourceRecord = threadRecord(listed, source);
   if (sourceRecord === undefined) {
     throw new ThreadError("not_found", `no thread ${JSON.stringify(source)} for ${character}`);
   }
-  if (threadRecord(index, child) !== undefined || sealedIn(characterDataDir(data, character), child) !== undefined) {
+  const taken = threadRecord(listed, child);
+  if ((taken !== undefined && (taken.archived === undefined || child === source)) || sealedIn(characterDataDir(data, character), child) !== undefined) {
     throw new ThreadError("exists", `thread ${JSON.stringify(child)} already exists for ${character}`);
   }
   const childDir = threadDataDir(data, character, child);
@@ -161,6 +163,7 @@ async function forkThreadLocked(
     );
   }
 
+  const index = await moveArchivedAside(data, character, listed, child);
   const dbPath = join(data, HISTORY_DB_FILE);
   const archiveKeys = index.threads.map((record) => archiveKey(character, record.id));
   if (pendingCompactionFor(dbPath, archiveKeys)) {
@@ -211,9 +214,9 @@ async function forkThreadLocked(
       turns: marker.turn_count,
     },
   };
-  const listed: ThreadsIndex = { ...index, threads: [...index.threads, record] };
+  const added: ThreadsIndex = { ...index, threads: [...index.threads, record] };
   const folder = fromHome ? undefined : folderOf(index, source);
-  const published = folder === undefined ? listed : placeInFolder(listed, character, child, folder);
+  const published = folder === undefined ? added : placeInFolder(added, character, child, folder);
   await writeThreadsIndex(data, character, published);
   if (options.failAfter === "publish") throw new Error("injected fork failure after publish");
 

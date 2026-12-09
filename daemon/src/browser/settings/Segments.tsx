@@ -30,24 +30,29 @@ function newestFirst(a: Listed, b: Listed): number {
   return ended(b).localeCompare(ended(a)) || b.segment.index - a.segment.index;
 }
 
-function useSegments(state: ChromeSnapshot, threads: readonly Pick<ThreadView, "id" | "label">[]) {
-  const [listed, setListed] = useState<Listed[]>();
-  const [error, setError] = useState("");
+interface Loaded { listed: Listed[]; failed: Map<string, string> }
+
+function useSegments(state: ChromeSnapshot) {
+  const [loaded, setLoaded] = useState<Loaded>();
   const [version, setVersion] = useState({});
-  const wanted = JSON.stringify(threads.map((thread) => [thread.id, threadLabel(thread)]));
+  const wanted = JSON.stringify(state.threads.map((thread) => [thread.id, threadLabel(thread)]));
   useEffect(() => {
     if (state.character === null || state.status !== "ready") return;
     let alive = true;
-    void Promise.all((JSON.parse(wanted) as [string, string][]).map(async ([thread, name]) => {
-      const result = await workspace.actions.run("segments", { thread });
-      return "segments" in result ? result.segments.map((segment) => ({ thread, name, segment })) : [];
-    })).then(
-      (lists) => () => { setListed(lists.flat().sort(newestFirst)); setError(""); },
-      (failure: unknown) => () => { setError(errorText(failure)); },
-    ).then((settle) => { if (alive) settle(); });
+    const threads = JSON.parse(wanted) as [string, string][];
+    void Promise.all(threads.map(async ([thread, name]): Promise<{ listed: Listed[]; failed?: [string, string] }> => {
+      try {
+        const result = await workspace.actions.run("segments", { thread });
+        return { listed: "segments" in result ? result.segments.map((segment) => ({ thread, name, segment })) : [] };
+      } catch (failure) {
+        return { listed: [], failed: [thread, errorText(failure)] };
+      }
+    })).then((outcomes) => {
+      if (alive) setLoaded({ listed: outcomes.flatMap((outcome) => outcome.listed).sort(newestFirst), failed: new Map(outcomes.flatMap((outcome) => outcome.failed === undefined ? [] : [outcome.failed])) });
+    });
     return () => { alive = false; };
   }, [state.status, state.character, wanted, version]);
-  return { listed, error, refresh: () => { setVersion({}); } };
+  return { loaded, refresh: () => { setVersion({}); } };
 }
 
 function Segment({ listed: { thread, name, segment }, named, open: openInChat, changed }: { listed: Listed; named: boolean; open: () => Promise<void>; changed: () => void }) {
@@ -105,22 +110,30 @@ export function SegmentsPage({ state }: { state: ChromeSnapshot }) {
   const [picked, setPicked] = useState<string>();
   const current = state.thread ?? "main";
   const shown = picked ?? current;
-  const { listed, error, refresh } = useSegments(state, shown === ALL_THREADS ? state.threads : [state.threads.find((thread) => thread.id === shown) ?? { id: shown }]);
+  const { loaded, refresh } = useSegments(state);
   if (state.character === null) return <NeedsCharacter />;
+  const listed = loaded?.listed;
+  const error = loaded === undefined ? "" : shown === ALL_THREADS ? [...loaded.failed.values()][0] ?? "" : loaded.failed.get(shown) ?? "";
+  const compacted = new Set(listed?.map((item) => item.thread));
+  const offered = state.threads.filter((thread) => thread.id === current || compacted.has(thread.id));
+  const archived = offered.filter((thread) => thread.archived !== undefined);
+  const option = (thread: ThreadView) => <option key={thread.id} value={thread.id}>{threadLabel(thread)}</option>;
+  const visible = shown === ALL_THREADS ? listed : listed?.filter((item) => item.thread === shown);
   const openIn = (thread: string, index: number) => async () => {
     if (thread !== current) await workspace.openThread(thread);
     await workspace.openSegment(index);
   };
   const picker = <select className="select" aria-label="Thread" value={shown} onChange={(event) => setPicked(event.target.value)}>
     <option value={ALL_THREADS}>All threads</option>
-    {state.threads.map((thread) => <option key={thread.id} value={thread.id}>{threadLabel(thread)}</option>)}
+    {offered.filter((thread) => thread.archived === undefined).map(option)}
+    {archived.length === 0 ? null : <optgroup label="Archived">{archived.map(option)}</optgroup>}
   </select>;
   return <>
     <p className="settings-description">When a thread is compacted, its older turns become a segment. The character can search segments for past conversations, unless you exclude one from search.</p>
     <SettingsSection title={`Segments in ${state.character}`} actions={picker}>
-      <Loading error={error} ready={listed !== undefined}>
-        {listed?.length === 0 ? <p className="settings-empty">No segments yet. They appear when a thread is compacted.</p> : null}
-        <div className="segment-list">{listed?.map((item) => <Segment key={`${item.thread}/${String(item.segment.index)}`} listed={item} named={shown === ALL_THREADS} open={openIn(item.thread, item.segment.index)} changed={refresh} />)}</div>
+      <Loading error={error} ready={visible !== undefined}>
+        {visible?.length === 0 ? <p className="settings-empty">No segments yet. They appear when a thread is compacted.</p> : null}
+        <div className="segment-list">{visible?.map((item) => <Segment key={`${item.thread}/${String(item.segment.index)}`} listed={item} named={shown === ALL_THREADS} open={openIn(item.thread, item.segment.index)} changed={refresh} />)}</div>
       </Loading>
     </SettingsSection>
   </>;
