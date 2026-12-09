@@ -106,6 +106,28 @@ describe("the segments page", () => {
     expect(segmentRows(view.host).map(([, about]) => about?.startsWith("12 turns"))).toEqual([true, true]);
   });
 
+  test("Purge… asks to purge that segment in its own thread, and the list is fetched again once anything is purged, while the page is open", async () => {
+    const SegmentsPage = await page();
+    const { PURGE_EVENT, PURGED_EVENT } = await import("../../src/browser/chat/purge.tsx");
+    const wanted: unknown[] = [];
+    const heard = (event: Event) => { wanted.push((event as CustomEvent).detail); };
+    addEventListener(PURGE_EVENT, heard);
+    app.restores.push(() => { removeEventListener(PURGE_EVENT, heard); });
+    app.answer((request) => request["name"] === "segments" ? listing("story", [summary(3)]) : undefined);
+    const before = app.socket().sent.length;
+    const view = await mount(<SegmentsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: [thread("story")] }} />);
+    await settle();
+    await click(button(view.host, "Purge…"));
+    expect(wanted).toEqual([{ kind: "segment", thread: "story", index: 3 }]);
+    await acting(() => { dispatchEvent(new Event(PURGED_EVENT)); });
+    await settle();
+    expect(askedFor(before)).toEqual([{ thread: "story" }, { thread: "story" }]);
+    const removed = spyOn(globalThis, "removeEventListener");
+    app.restores.push(() => { removed.mockRestore(); });
+    await view.unmount();
+    expect(removed.mock.calls.filter(([name]) => name === PURGED_EVENT)).toHaveLength(1);
+  });
+
   test("says when there are no segments yet, or why a thread's could not be listed until another thread is shown, and ignores answers asked for a list of threads since changed", async () => {
     const SegmentsPage = await page();
     const snapshot = { ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: THREADS };

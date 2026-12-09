@@ -321,7 +321,7 @@ describe("the editor", () => {
 
 describe("commands that read the chosen thread", () => {
   test("refuse a --thread the daemon doesn't have, before asking anything", async () => {
-    for (const argv of [["msg", "send", "hi"], ["msg", "regen"], ["msg", "like"], ["msg", "dislike"], ["msg", "unmark"], ["msg", "marks"], ["msg", "alt"], ["msg", "edit", "-1", "x"], ["msg", "delete", "-1"], ["log"]]) {
+    for (const argv of [["msg", "send", "hi"], ["msg", "regen"], ["msg", "like"], ["msg", "dislike"], ["msg", "unmark"], ["msg", "marks"], ["msg", "alt"], ["msg", "edit", "-1", "x"], ["msg", "delete", "-1"], ["msg", "purge", "-1"], ["segments", "purge", "1"], ["log"]]) {
       const daemon = answering(() => ({}));
       const ran = await daemon.run(["--thread", "nowhere", ...argv]);
       expect([argv, ran.code, ran.stderr.split("\n")[0]]).toEqual([argv, 1, "error: no thread named \"nowhere\" for ada"]);

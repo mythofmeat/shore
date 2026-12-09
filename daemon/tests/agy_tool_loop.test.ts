@@ -13,11 +13,13 @@ import { AGY_CALL_ABANDONED, AGY_CALL_REFUSED, AGY_READS_ONLY_ITS_OWN, agyMediaR
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { AgyStalled } from "../src/llm/providers/agy_stall.ts";
 import { agyOpening } from "../src/llm/providers/agy_prompt.ts";
-import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
+import { agyAgentHash, agyChain, agyFootprintParts, agyMessageHash, readAgyBook, type AgyBook } from "../src/llm/providers/agy_sessions.ts";
 import { TOOL_BUDGET_SPENT } from "../src/llm/providers/claude_agent.ts";
 import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
 import type { GenerateResponse, SidecarRequest, StreamEvent, ToolDefinition, ToolLoopOptions, WireMessage } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
+import { footprintsOf } from "../src/storage/footprints.ts";
+import { closeStorageConnections } from "../src/storage/store.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript, type FakeAcpStep, type FakeAcpTool } from "../src/testing/fake_acp_agent.ts";
 import { imageBytesCeiling, resultCharsFor, resultMeasure } from "../src/tools/dispatch.ts";
 import type { NativeStart, NativeTools, ToolPhase } from "../src/tools/execute.ts";
@@ -1385,4 +1387,13 @@ test("a turn in which read_file showed the model media keeps the thread's agy se
   expect((await events(w.provider, next, natively().phase)).at(-1)).toMatchObject({ type: "done", content: "Still a cat." });
   expect(w.fake.sessions.map((session) => session.sessionId)).toEqual(["fake-session-1"]);
   expect([w.fake.forks, closes(w.fake), w.book()[KEY]?.sessionId]).toEqual([[{ sessionId: "fake-fork-1", from: "fake-session-1", agent: w.fake.sessions[0]?.agent }], ["fake-fork-1"], "fake-session-1"]);
+});
+
+test("a turn with tools notes its thread's session and how many messages came before it", async () => {
+  const data = testTmp(`agy-tool-footprints-${crypto.randomUUID()}`);
+  const ledger = join(data, "ledger.jsonl");
+  const w = world({ turns: [{ steps: [{ text: "Hello." }], stopReason: "end_turn" }] });
+  await events(w.provider, request([user("hi"), { role: "assistant", content: [{ type: "text", text: "yes?" }] }, user("look")], { context: { ...SIDE, ledger, attempt: "at_5" } }), watched().phase);
+  expect(footprintsOf(data, { character: "ada", thread: "side", turns: ["at_5"] }).map((each) => [each.kind, agyFootprintParts(each.value)])).toEqual([["agy", { key: sessionKey("ada", ledger, "side"), before: 2 }]]);
+  closeStorageConnections();
 });

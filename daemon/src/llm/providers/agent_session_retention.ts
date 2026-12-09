@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
-import { existsSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { shoreLog } from "../../log.ts";
 import { openStorage, unpack } from "../../storage/store.ts";
+import { removeClaudeCodeFiles } from "../../storage/claude_code_files.ts";
 import { letOthersRun } from "../../util/let_others_run.ts";
 import type { SessionBook, SessionRecord } from "./agent_sessions.ts";
 
@@ -39,17 +39,6 @@ export function reconcileSessions(db: Database, before: SessionBook, after: Sess
   }
 }
 
-function removeLocalSession(sessionId: string, configDir: string): void {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) return;
-  const projects = join(configDir, "projects");
-  if (!existsSync(projects)) return;
-  for (const dir of readdirSync(projects, { withFileTypes: true })) {
-    if (!dir.isDirectory()) continue;
-    rmSync(join(projects, dir.name, `${sessionId}.jsonl`), { force: true });
-    rmSync(join(projects, dir.name, sessionId), { recursive: true, force: true });
-  }
-}
-
 function sessionsInUse(db: Database): Map<string, string> {
   return sessionReferences(storedBook(db));
 }
@@ -72,7 +61,7 @@ export async function pruneSdkSessions(data: string, nowMs: number, configDirs: 
       active = sessionsInUse(db);
       if (active.has(row.session_id) || row.retired_at >= cutoffMs) continue;
       try {
-        for (const configDir of configDirs) removeLocalSession(row.session_id, configDir);
+        removeClaudeCodeFiles(row.session_id, configDirs);
         db.transaction(() => {
           db.query("DELETE FROM agent_transcripts WHERE session_id = ?1").run(row.session_id);
           db.query("DELETE FROM agent_retired_sessions WHERE session_id = ?1").run(row.session_id);

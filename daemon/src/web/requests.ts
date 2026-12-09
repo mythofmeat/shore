@@ -63,6 +63,12 @@ export class RequestHistory {
     return { requests: [...this.#records.values()].filter((row) => row.owner === session.id).map((row) => structuredClone(row.info)).sort((a, b) => b.started_at - a.started_at), max_records: REQUEST_HISTORY_LIMITS.perSession, max_result_bytes: REQUEST_HISTORY_LIMITS.resultBytes };
   }
 
+  forgetCharacter(character: string): void {
+    for (const [id, record] of this.#records) {
+      if (record.info.character === character && record.info.phase !== "running" && record.info.phase !== "uncertain") this.#remove(id);
+    }
+  }
+
   acknowledge(session: WebSession, id: string): void {
     this.#authorize(session);
     this.#prune();

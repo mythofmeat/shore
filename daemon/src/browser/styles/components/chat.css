@@ -1785,3 +1785,57 @@ button.swipe-count:hover:not(:disabled) {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+.purge-result {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.purge-result section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.purge-heading {
+  margin: 0;
+  color: var(--text-body);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.purge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.purge-commit {
+  overflow-wrap: anywhere;
+}
+
+.purge-undo {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  font-size: var(--text-sm);
+  user-select: all;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

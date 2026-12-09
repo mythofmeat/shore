@@ -186,6 +186,8 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
           source,
           character,
           callType: round.callType,
+          thread: round.thread,
+          turn: round.turn,
           iteration: round.iteration,
           response: round.response,
           tools: round.captured,

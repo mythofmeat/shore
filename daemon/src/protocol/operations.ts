@@ -14,7 +14,7 @@ import { ConfigSchemaResult, ConfigArgs, ConfigReloadArgs, ConfigResult, ConfigC
 import { ToolAccessResult } from "./operations/tool_access.ts";
 import { TextListing } from "./operations/texts.ts";
 import { ProviderArgs, ProviderModelsArgs, ProviderStatus, ProviderListing, ProviderPresetListing, AddProviderArgs, UpdateProviderArgs, ProviderChanged, ProviderRemoved, AddCredentialArgs, UpdateCredentialArgs, CredentialArgs, OrderCredentialsArgs, SelectCredentialArgs, SetCredentialLimitArgs, StartSignInArgs, SignInStarted, FinishSignInArgs, SignInCancelled, CredentialTested, ProviderModelListing, ProviderRefreshed, ProvidersRefreshed } from "./operations/providers.ts";
-import { ConversationLogArgs, HistoryPageArgs, GetMessageArgs, EditMessageArgs, DeleteMessagesArgs, DeleteWakeArgs, ListAlternativesArgs, SelectAlternativeArgs, InjectSystemArgs, ConversationPage, MessageEdited, MessagesDeleted, WakeDeleted, AlternativeListing, AlternativeSelected, MarkArgs, UnmarkArgs, ListMarksArgs, MarkListing, MarkChanged, MarkReportArgs, MarkReport, SystemInjected } from "./operations/messages.ts";
+import { ConversationLogArgs, HistoryPageArgs, GetMessageArgs, EditMessageArgs, DeleteMessagesArgs, DeleteWakeArgs, PurgeArgs, Purged, ListAlternativesArgs, SelectAlternativeArgs, InjectSystemArgs, ConversationPage, MessageEdited, MessagesDeleted, WakeDeleted, AlternativeListing, AlternativeSelected, MarkArgs, UnmarkArgs, ListMarksArgs, MarkListing, MarkChanged, MarkReportArgs, MarkReport, SystemInjected } from "./operations/messages.ts";
 import { EmptyOperationArgs, NamedOperationArgs, CharacterInfoArgs, CreateThreadArgs, SwitchCharacterArgs, SwitchThreadArgs, ThreadLabelArgs, ThreadPurposeArgs, WorkspaceFileListing, ThreadPromptView, AllThreads, ThreadContextUse, ThreadPinsArgs, ThreadLockArgs, ThreadHoldArgs, ThreadTagsArgs, ThreadFavoriteArgs, ThreadTagRenameArgs, ThreadCompactionArgs, ThreadModelArgs, ThreadEffortArgs, MarkThreadReadArgs, ForkThreadArgs, CharacterListing, CharacterCreated, CharacterDetails, CharacterSelection, ThreadSelection, ThreadUnread, ThreadListing, ThreadForkResult } from "./operations/threads.ts";
 
 export * from "./operations/catalogue.ts";
@@ -95,6 +95,7 @@ export const operationContracts = {
   edit: { input: EditMessageArgs, output: MessageEdited },
   delete: { input: DeleteMessagesArgs, output: MessagesDeleted },
   delete_wake: { input: DeleteWakeArgs, output: WakeDeleted },
+  purge: { input: PurgeArgs, output: Purged },
   list_alternatives: { input: ListAlternativesArgs, output: AlternativeListing },
   alt: { input: SelectAlternativeArgs, output: AlternativeSelected },
   mark: { input: MarkArgs, output: MarkChanged },

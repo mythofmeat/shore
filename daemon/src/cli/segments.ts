@@ -2,6 +2,7 @@ import type { OperationInput } from "../operations/types.ts";
 import type { CompactionReport, FoundMessage, MessageCopy, SegmentsResult, SegmentSummary } from "../protocol/operations.ts";
 import { required } from "../util/required.ts";
 import { charCount, screenOf, type Screen } from "./drawing.ts";
+import { purgeSegment } from "./purge.ts";
 import { connect } from "./session.ts";
 import { clearable, cleared, flag, list, optional, switched, text, toggle, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation } from "./spec.ts";
 import { printJson } from "./terminal.ts";
@@ -162,6 +163,14 @@ export const SEGMENTS: CommandSpec = {
         ...toggle("exclude", "Hide the segment from the character's searches", "Let the character's searches find it again"),
       ],
       run: setSegment,
+    },
+    {
+      name: "purge",
+      about: "Purge every message in a segment and everything they left behind",
+      more: "Works as `shore msg purge` does. The segment stays in the list, empty and hidden from the character's searches.",
+      readsThread: true,
+      args: [INDEX],
+      run: purgeSegment,
     },
   ],
 };

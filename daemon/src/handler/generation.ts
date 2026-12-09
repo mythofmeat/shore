@@ -1,3 +1,5 @@
+import { noteTurnCommits } from "../tools/turn_commits.ts";
+import { turnOf } from "../storage/footprints.ts";
 import { withLogFields } from "../log.ts";
 import { withConversation } from "../engine/lifecycle.ts";
 import { markReplyRunning } from "../engine/interrupted_reply.ts";
@@ -311,7 +313,9 @@ async function runGenerationCore(
   await undoTurns(workspaceTurns, engine.thread, [...replaced].reverse());
   const known = new Set(replyVersions(engine.messages()));
   const recorder = new WorkspaceRecorder(workspaceTurns);
+  const turnStarted = Date.now();
   const settleWorkspace = async (): Promise<void> => {
+    if (recorder.used) await noteTurnCommits(workspaceTurns, deps.dataDir, { character: charName, thread: engine.thread, turn: plan.attempt }, turnStarted);
     const messages = engine.messages();
     const newest = replyVersions(messages).filter((version) => !known.has(version)).at(-1);
     if (newest !== undefined) {
@@ -585,6 +589,7 @@ async function threadArrival(
 
 export interface ToolTurn {
   thread?: string;
+  turn?: string | undefined;
   send: (message: ServerMessage) => void;
   rid?: string;
   now: () => string;
@@ -621,6 +626,7 @@ async function streamTurn(
         charName,
         { ...deps.tools?.(charName, {
           ...(request.context?.thread === undefined ? {} : { thread: request.context.thread }),
+          turn: turnOf(request.context),
           send: params.send,
           ...(params.rid === undefined ? {} : { rid: params.rid }),
           now: params.now,

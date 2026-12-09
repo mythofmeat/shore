@@ -345,3 +345,18 @@ test("a history restored over a sign-in's limit is brought back to it by the nex
   const kept = rids(requests, session);
   expect([kept.length, ...["r0", "r1", "r2", "r3", "r4", "r5"].map((rid) => kept.includes(rid))]).toEqual([32, true, true, false, false, false, true]);
 });
+
+test("a purge forgets the character's finished requests, here and in recovery, and keeps those still running and other characters'", async () => {
+  const recovery = await recovered();
+  const { requests, signIn } = history(recovery);
+  const session = signIn();
+  for (const [rid, character] of [["done", "ada"], ["failed", "ada"], ["running", "ada"], ["theirs", "bo"]] as const) {
+    requests.begin(session, { ...tab(), selectedCharacter: character }, command(rid, "inject_system"));
+  }
+  requests.settle(1, finished("done"));
+  requests.settle(1, finished("failed", "failed", { code: "internal_error", message: "no" }));
+  requests.settle(1, finished("theirs"));
+  requests.forgetCharacter("ada");
+  expect(rids(requests, session).toSorted()).toEqual(["running", "theirs"]);
+  expect(recovery.requests().map((kept) => kept.info.rid).toSorted()).toEqual(["running", "theirs"]);
+});

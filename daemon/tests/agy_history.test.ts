@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { shoreLog } from "../src/log.ts";
 import { AbortError } from "../src/llm/abort.ts";
@@ -9,8 +10,10 @@ import { AgyProvider } from "../src/llm/providers/agy.ts";
 import { AgyConnection, AgyUnavailable } from "../src/llm/providers/agy_connection.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { ADDED_MESSAGES_CLOSE, ADDED_MESSAGES_OPEN, EARLIER_MESSAGES_CLOSE, EARLIER_MESSAGES_OPEN, agyOpening } from "../src/llm/providers/agy_prompt.ts";
-import { agyAgentHash, agyChain, agyMessageHash, readAgyBook, readAgyStore, writeAgyStore, type AgyBook, type AgyThread } from "../src/llm/providers/agy_sessions.ts";
+import { agyAgentHash, agyChain, agyFootprintParts, agyMessageHash, readAgyBook, readAgyStore, writeAgyStore, type AgyBook, type AgyThread } from "../src/llm/providers/agy_sessions.ts";
 import type { SidecarRequest, WireMessage } from "../src/llm/types.ts";
+import { footprintsOf } from "../src/storage/footprints.ts";
+import { closeStorageConnections } from "../src/storage/store.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
 import { agyOnPath, noAgyRuns, noAgyServe } from "./support/agy.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -463,4 +466,18 @@ test("a regenerated reply that fails leaves the thread with no session of its ow
   expect(copies(w).map((copy) => copy.sessionId)).toEqual(["fake-fork-1", "fake-session-1"]);
   expect(await reply(w.provider, request(NEXT))).toBe("ok");
   expect(did(w.fake).slice(-2)).toEqual([["fork", "fake-fork-1"], ["prompt", "fake-fork-3", said("next")]]);
+});
+
+test("each turn notes its thread's session and how many messages came before it, so a purge knows which sessions and kept copies hold the turn", async () => {
+  const data = testTmp(`agy-history-footprints-${String(folders)}`);
+  mkdirSync(data, { recursive: true });
+  const w = world();
+  const ledger = { ...SIDE, ledger: join(data, "ledger.jsonl") };
+  await reply(w.provider, request(FIRST, { context: { ...ledger, attempt: "at_1" } }));
+  await reply(w.provider, request(NEXT, { context: { ...ledger, attempt: "at_2" } }));
+  await reply(w.provider, request([...NEXT, assistant("ok"), user("more")], { context: { ...SIDE, attempt: "at_3" } }));
+  const noted = footprintsOf(data, { character: "ada", thread: "side", turns: ["at_1", "at_2", "at_3"] }).toSorted((a, b) => a.turn.localeCompare(b.turn)).map((each) => [each.turn, each.kind, agyFootprintParts(each.value)]);
+  const key = sessionKey("ada", ledger.ledger, "side");
+  expect(noted).toEqual([["at_1", "agy", { key, before: 0 }], ["at_2", "agy", { key, before: 2 }]]);
+  closeStorageConnections();
 });

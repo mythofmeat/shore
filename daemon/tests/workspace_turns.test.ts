@@ -196,6 +196,35 @@ describe("workspace turns", () => {
     expect(await recordedTurns(turns, "main", ["mv_1", "mv_2", "mv_3"])).toEqual(["mv_1", "mv_3"]);
   });
 
+  test("prune can wipe what a dropped reply's records held at once, and otherwise leaves it to git's own time", async () => {
+    const stored = (turns: WorkspaceTurns, text: string): boolean => {
+      const sha = execFileSync("git", ["hash-object", "--stdin"], { input: text, encoding: "utf8" }).trim();
+      try {
+        execFileSync("git", ["-C", turns.repo, "cat-file", "-e", sha], { stdio: "ignore" });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const lazy = setup();
+    await turn(lazy, "mv_1", () => write(lazy, "1.md", "lazy secret\n"));
+    await pruneTurns(lazy, "main", []);
+    expect([await recordedTurns(lazy, "main", ["mv_1"]), stored(lazy, "lazy secret\n")]).toEqual([[], true]);
+    const eager = setup();
+    await turn(eager, "mv_1", () => write(eager, "1.md", "eager secret\n"));
+    rmSync(file(eager, "1.md"));
+    await turn(eager, "mv_2", () => write(eager, "2.md", "kept\n"));
+    await pruneTurns(eager, "main", [reply("mv_2")], { now: true });
+    expect([await recordedTurns(eager, "main", ["mv_1", "mv_2"]), stored(eager, "eager secret\n"), stored(eager, "kept\n")]).toEqual([["mv_2"], false, true]);
+  });
+
+  test("a recorder knows whether the turn ran anything in the workspace", async () => {
+    const recorder = new WorkspaceRecorder(setup());
+    expect(recorder.used).toBe(false);
+    await recorder.track(async () => {});
+    expect(recorder.used).toBe(true);
+  });
+
   test("the character's own git repo is left alone", async () => {
     const turns = setup();
     await ensureWorkspaceGitRepo(turns.workspace);

@@ -3,6 +3,7 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { Sidebar, threadLabel } from "../sidebar/Sidebar.tsx";
 import { ARCHIVED_GROUP, shownFilter, sortThreads, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
 import { Chat } from "../chat/Chat.tsx";
+import { PurgeDialogs } from "../chat/purge.tsx";
 import { Settings } from "../settings/Settings.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog, NewThreadDialog } from "../sidebar/dialogs.tsx";
@@ -97,6 +98,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} newThread={() => setDialog("thread")} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     {tagDialog === null ? null : <TagDialogs request={tagDialog} close={() => setTagDialog(null)} />}
+    <PurgeDialogs />
     <Toasts />
   </div>;
 }

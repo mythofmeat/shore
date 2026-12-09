@@ -14,7 +14,7 @@ import { openStorage, pack, unpack, STORAGE_SCHEMA } from "./store.ts";
 import { refileHeartbeatEvents, renameHeartbeatCallTypes } from "./wake_names_migration.ts";
 import { moveThreadFilesToPins } from "./thread_pins_migration.ts";
 
-const CHARACTER_TABLES = ["agent_sessions", "agent_retired_sessions", "agent_transcripts", "prompt_snapshots", "deferred_edits", "conversations", "conversation_lines"];
+const CHARACTER_TABLES = ["agent_sessions", "agent_retired_sessions", "agent_transcripts", "prompt_snapshots", "deferred_edits", "conversations", "conversation_lines", "turn_footprints"];
 const SCOPED_TABLES = ["call_attempts", "calls", "events", ...CHARACTER_TABLES];
 
 export function exportUnifiedDatabase(path: string, character: string, output: string, maxBytes?: number): void {

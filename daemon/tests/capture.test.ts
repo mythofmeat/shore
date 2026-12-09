@@ -26,7 +26,7 @@ function request(): SidecarRequest {
     messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
     max_tokens: 64,
     reasoning_replay: "all",
-    context: { character: "ada", call_type: "message", rid: "r-1", thinking_enabled: false },
+    context: { character: "ada", call_type: "message", rid: "r-1", thinking_enabled: false, thread: "story", attempt: "at_9" },
   };
 }
 
@@ -80,6 +80,8 @@ describe("a streamed call is recorded when it ends", () => {
       provider: "work",
       sdk: "anthropic",
       rid: "r-1",
+      thread: "story",
+      turn: "at_9",
       request_body: null,
       finish_reason: "end_turn",
       usage: { input_tokens: 20, output_tokens: 7, cache_read_tokens: 5, cache_write_tokens: 6 },
@@ -96,7 +98,7 @@ describe("a streamed call is recorded when it ends", () => {
       yield done;
     }));
     const [record] = store.records;
-    expect([record?.provider, record?.call_type, record?.character, record?.rid]).toEqual(["anthropic", null, null, null]);
+    expect([record?.provider, record?.call_type, record?.character, record?.rid, record?.thread, record?.turn]).toEqual(["anthropic", null, null, null, null, null]);
   });
 
   test("a call that ends on a completed step keeps that step's usage and finish reason", async () => {

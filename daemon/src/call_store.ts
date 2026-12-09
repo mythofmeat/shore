@@ -34,7 +34,9 @@ CREATE TABLE IF NOT EXISTS capture_calls (
     duration_ms        INTEGER,
     error             TEXT,
     request_payload_id INTEGER,
-    response_payload_id INTEGER
+    response_payload_id INTEGER,
+    thread            TEXT,
+    turn              TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_capture_calls_ts ON capture_calls (ts_unix);
 CREATE INDEX IF NOT EXISTS idx_capture_calls_type ON capture_calls (call_type, ts_unix);
@@ -54,7 +56,9 @@ CREATE TABLE IF NOT EXISTS capture_transcripts (
     output_tokens      INTEGER,
     cache_read_tokens  INTEGER,
     cache_write_tokens INTEGER,
-    entry_zstd         BLOB NOT NULL
+    entry_zstd         BLOB NOT NULL,
+    thread             TEXT,
+    turn               TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_capture_transcripts_ts ON capture_transcripts (ts_unix);
 
@@ -120,6 +124,8 @@ export interface CallRecord {
   provider?: string | null;
   sdk?: string | null;
   rid?: string | null;
+  thread?: string | null;
+  turn?: string | null;
   finish_reason?: string | null;
   usage: Usage;
   duration_ms?: number | null;
@@ -133,6 +139,8 @@ export interface TranscriptRecord {
   source: string;
   character?: string | null;
   call_type?: string | null;
+  thread?: string | null;
+  turn?: string | null;
   iteration: number;
   model?: string | null;
   provider?: string | null;
@@ -213,6 +221,13 @@ export interface PayloadDiff {
 
 export type CallDiff = import("./protocol/operations.ts").CallDiff;
 
+export interface CapturePurge {
+  character: string;
+  thread: string;
+  turns: readonly string[];
+  since: Date;
+}
+
 export interface CallFilter {
   call_type?: string | null;
   character?: string | null;
@@ -226,10 +241,16 @@ export class CallStore {
     this.#db = db;
     db.run(`PRAGMA auto_vacuum = INCREMENTAL;
              PRAGMA journal_mode = WAL;
-             PRAGMA busy_timeout = 5000;`);
+             PRAGMA busy_timeout = 5000;
+             PRAGMA secure_delete = FAST;`);
     db.run(SCHEMA);
     if ((db.query("PRAGMA table_info(capture_payloads)").all() as { name: string }[]).some((column) => column.name === "stored")) {
       db.run("ALTER TABLE capture_payloads DROP COLUMN stored");
+    }
+    for (const table of ["capture_calls", "capture_transcripts"]) {
+      const columns = new Set((db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((column) => column.name));
+      for (const column of ["thread", "turn"]) if (!columns.has(column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+      db.run(`CREATE INDEX IF NOT EXISTS idx_${table}_thread ON ${table} (character, thread, ts_unix)`);
     }
     db.run(
       `CREATE INDEX IF NOT EXISTS idx_capture_transcripts_source
@@ -395,8 +416,8 @@ export class CallStore {
         `INSERT INTO capture_calls (
             call_id, ts, ts_unix, call_type, character, model, provider, sdk,
             rid, finish_reason, input_tokens, output_tokens, cache_read_tokens,
-            cache_write_tokens, duration_ms, error, request_payload_id, response_payload_id
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)`,
+            cache_write_tokens, duration_ms, error, request_payload_id, response_payload_id, thread, turn
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)`,
       )
       .run(
         call.call_id,
@@ -417,6 +438,8 @@ export class CallStore {
         opt(call.error),
         requestPayload,
         responsePayload,
+        opt(call.thread),
+        opt(call.turn),
       );
     return this.#lastInsertRowid();
   }
@@ -427,8 +450,8 @@ export class CallStore {
         `INSERT INTO capture_transcripts (
             ts, ts_unix, source, character, call_type, iteration, model, provider,
             finish_reason, input_tokens, output_tokens, cache_read_tokens,
-            cache_write_tokens, entry_zstd
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
+            cache_write_tokens, entry_zstd, thread, turn
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
       )
       .run(
         rfc3339(entry.ts),
@@ -445,6 +468,8 @@ export class CallStore {
         entry.usage.cache_read_tokens,
         entry.usage.cache_write_tokens,
         zstdCompress(entry.entry_json),
+        opt(entry.thread),
+        opt(entry.turn),
       );
     return this.#lastInsertRowid();
   }
@@ -624,6 +649,18 @@ export class CallStore {
       this.#changes("DELETE FROM capture_transcripts WHERE character = ?1", character) +
       this.#changes("DELETE FROM capture_http_calls WHERE character = ?1", character);
     this.#collectGarbage();
+    return removed;
+  }
+
+  purgeTurns(scope: CapturePurge): number {
+    const matched = `character = ?1 AND ((thread = ?2 AND (turn IN (SELECT value FROM json_each(?3)) OR ts_unix >= ?4)) OR (thread IS NULL AND ts_unix >= ?4))`;
+    const values = [scope.character, scope.thread, JSON.stringify(scope.turns), unixSeconds(scope.since)] as const;
+    const removed = this.#db.transaction(() =>
+      this.#changes(`DELETE FROM capture_http_calls WHERE call_id IN (SELECT call_id FROM capture_calls WHERE ${matched})`, ...values) +
+      this.#changes(`DELETE FROM capture_calls WHERE ${matched}`, ...values) +
+      this.#changes(`DELETE FROM capture_transcripts WHERE ${matched}`, ...values))();
+    this.#collectGarbage();
+    this.#db.run("PRAGMA wal_checkpoint(TRUNCATE)");
     return removed;
   }
 

@@ -1,5 +1,7 @@
 import { resolveShoreDirs } from "../../config/dirs.ts";
 import { shoreLog } from "../../log.ts";
+import { noteFootprint, turnOf } from "../../storage/footprints.ts";
+import { dirname } from "node:path";
 import { AbortError } from "../abort.ts";
 import { AcpError } from "../acp/client.ts";
 import { recordContextSize } from "../context_sizes.ts";
@@ -18,7 +20,7 @@ import { agyBrain } from "./agy_profile.ts";
 import { AGY_IMAGE_CEILING_BYTES, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyPromptWith } from "./agy_mcp.ts";
 import { AGY_STALL_MS, AgyStalled, AgyStallWatch } from "./agy_stall.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
-import { agyAgentHash, agyChain, agyMessageHash, continuesThread, keptSnapshots, readAgyStore, samePoint, snapshotFor, writeAgyStore, type AgyStore, type AgyThread } from "./agy_sessions.ts";
+import { agyAgentHash, agyChain, agyMessageHash, agyTurnFootprint, continuesThread, keptSnapshots, readAgyStore, samePoint, snapshotFor, writeAgyStore, type AgyStore, type AgyThread } from "./agy_sessions.ts";
 import { AGY_CALL_ABANDONED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AGY_TURN_MEDIA_BYTES, AgyCall, agyAsk, agyMediaRefusal, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
 import type { SignInFlow } from "../claude_sign_in.ts";
@@ -113,6 +115,12 @@ interface Round {
   result?: ContentBlock;
 }
 
+function noteAgyTurn(req: SidecarRequest, turn: Pick<Turn, "key" | "hashes">): void {
+  const context = req.context;
+  if (context?.thread === undefined || context.ledger === undefined) return;
+  noteFootprint(dirname(context.ledger), { character: context.character, thread: context.thread, turn: turnOf(context) }, "agy", agyTurnFootprint(turn.key, turn.hashes.length - 1));
+}
+
 interface Turn {
   key: string;
   ours: boolean;
@@ -182,6 +190,7 @@ export class AgyProvider implements SidecarProvider {
     if (turn.ours) this.#busy.add(key);
     try {
       const { opened, prompt } = await this.#open(turn, spec, req.messages);
+      noteAgyTurn(req, turn);
       const { client, session } = opened;
       await this.#connection.configure(opened, "model", req.model);
       await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
@@ -285,6 +294,7 @@ export class AgyProvider implements SidecarProvider {
       turn.hashes = req.messages.map(agyMessageHash);
       if (!stopped) {
         const { opened, prompt: first } = await this.#open(turn, spec, req.messages);
+        noteAgyTurn(req, turn);
         this.#connection.tools.open(opened.session.sessionId, served);
         await this.#connection.configure(opened, "model", req.model);
         await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
