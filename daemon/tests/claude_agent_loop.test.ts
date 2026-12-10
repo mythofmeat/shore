@@ -956,6 +956,25 @@ describe("an account that refuses partway through a tool turn", () => {
     expect([held("first@example.com"), held("second@example.com")]).toEqual([false, false]);
   });
 
+  test("a tool turn hands on the window Claude Code reported, on the account it began on, the one that refused and the one it moved to", async () => {
+    await twoAccounts();
+    const sizes: unknown[][] = [];
+    const usage = (contextWindow: number) => ({ "claude-opus-5": { inputTokens: 1, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0, contextWindow, maxOutputTokens: 1 } });
+    const turn = async (scripts: FakeScript[]): Promise<void> => {
+      const agent = fakeAgent(scripts);
+      const path = join(await mkdtemp(join(tmpdir(), "shore-agent-loop-")), "sessions.json");
+      const stream = claudeAgentToolLoopEvents(request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }), phase(), undefined, {
+        runQuery: agent.query, bookPath: () => path, contextSize: (...reported) => { sizes.push(reported); },
+      });
+      const events: StreamEvent[] = [];
+      for await (const event of stream) events.push(event);
+      expect(done(events).content).toBe("Done.");
+    };
+    await turn([{ rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }, { blocks: [{ kind: "text", text: "Done." }] }], modelUsage: usage(1_000_000) }]);
+    await turn([{ rounds: [REFUSED], modelUsage: usage(300_000) }, { rounds: [{ blocks: [{ kind: "text", text: "Done." }] }], modelUsage: usage(500_000) }]);
+    expect(sizes).toStrictEqual([["claude_agent", "claude-opus-5", 1_000_000], ["claude_agent", "claude-opus-5", 300_000], ["claude_agent", "claude-opus-5", 500_000]]);
+  });
+
   test.each([
     ["more calls", [{ blocks: [], toolCalls: [{ name: "search_web" }] }, { blocks: [{ kind: "text" as const, text: "Done." }] }], [undefined, "seeded", undefined, "msg_0_asst_0", undefined], ["msg_1_asst_0"]],
     ["just an answer", [{ blocks: [{ kind: "text" as const, text: "Done." }] }], [undefined, "seeded", undefined], ["msg_0_asst_0"]],

@@ -1,5 +1,6 @@
 import { limitRequestImages } from "../prepare_images.ts";
 import { recordProviderEvent } from "../provider_events.ts";
+import { recordContextSize } from "../context_sizes.ts";
 import { retryToolStream } from "../tool_loop.ts";
 import { addUsage } from "./generic_loop.ts";
 import { ToolLoopStop } from "../tool_loop_control.ts";
@@ -15,6 +16,7 @@ import {
   type HookInput,
   type Options,
   type SyncHookJSONOutput,
+  type ModelUsage,
   type SDKAssistantMessageError,
   type SDKMessage,
   type SDKUserMessage,
@@ -33,7 +35,7 @@ import {
   type TurnAccumulator,
 } from "./anthropic.ts";
 
-import { MAIN_THREAD } from "../../config/dirs.ts";
+import { MAIN_THREAD, resolveShoreDirs } from "../../config/dirs.ts";
 import {
   SESSION_BOOK_VERSION,
   SESSION_KEY_SEPARATOR,
@@ -517,6 +519,25 @@ interface SdkTurnFacts {
   warnedNested?: boolean;
   refusal?: ClaudeAccountRefusal;
   onSession?: (sessionId: string) => void;
+  onContextWindow?: (size: number | undefined) => void;
+}
+
+export type ClaudeAgentContextSize = (providerKey: string, model: string, size: number | undefined) => void;
+
+function contextWindowNoter(req: SidecarRequest, record: ClaudeAgentContextSize | undefined): (size: number | undefined) => void {
+  const note = record ?? ((providerKey: string, model: string, size: number | undefined) => {
+    recordContextSize(resolveShoreDirs().cache, providerKey, model, size);
+  });
+  return (size) => { note(req.provider_key ?? req.sdk, req.model, size); };
+}
+
+export function reportedContextWindow(modelUsage: Record<string, ModelUsage> | undefined): number | undefined {
+  let best: { tokens: number; window: number } | undefined;
+  for (const usage of Object.values(modelUsage ?? {})) {
+    const tokens = usage.inputTokens + usage.cacheReadInputTokens + usage.cacheCreationInputTokens + usage.outputTokens;
+    if (best === undefined || tokens > best.tokens) best = { tokens, window: usage.contextWindow };
+  }
+  return best?.window;
 }
 
 function sessionNoter(req: SidecarRequest, book: string): (sessionId: string) => void {
@@ -700,6 +721,7 @@ async function* rawEventsOf(
     if (msg.type === "result") {
       seen.subtype = msg.subtype;
       seen.usage = usageFrom(msg.usage);
+      seen.onContextWindow?.(reportedContextWindow(msg.modelUsage));
       if (msg.stop_reason !== null) seen.stopReason = msg.stop_reason;
     }
   }
@@ -876,12 +898,14 @@ export interface ClaudeAgentDeps {
   bookPath?: () => string;
   planQuery?: ClaudePlanUsageQuery;
   signInQuery?: ClaudeSignInQuery;
+  contextSize?: ClaudeAgentContextSize;
 }
 
 export class ClaudeAgentProvider implements SidecarProvider {
   readonly #runQuery: AgentQuery;
   readonly #bookPath: () => string;
   readonly #planQuery: ClaudePlanUsageQuery | undefined;
+  readonly #contextSize: ClaudeAgentContextSize | undefined;
   readonly #signInQuery: ClaudeSignInQuery | undefined;
 
   constructor(deps: ClaudeAgentDeps = {}) {
@@ -889,6 +913,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
     this.#bookPath = deps.bookPath ?? bookPath;
     this.#planQuery = deps.planQuery;
     this.#signInQuery = deps.signInQuery;
+    this.#contextSize = deps.contextSize;
   }
 
   planLimits(account: ClaudeAccount): Promise<ClaudePlanCheck> {
@@ -912,7 +937,10 @@ export class ClaudeAgentProvider implements SidecarProvider {
     const acc = newTurnAccumulator();
     let blocks = new BlockAssembler();
     const path = this.#bookPath();
-    const seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession: sessionNoter(req, path) };
+    const seen: SdkTurnFacts = {
+      account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession: sessionNoter(req, path),
+      onContextWindow: contextWindowNoter(req, this.#contextSize),
+    };
     const restartRound = (): void => {
       blocks = new BlockAssembler();
       acc.text = "";
@@ -1374,7 +1402,8 @@ export async function* claudeAgentToolLoopEvents(
   const acc = newTurnAccumulator();
   const path = (deps.bookPath ?? bookPath)();
   const onSession = sessionNoter(req, path);
-  let seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession };
+  const onContextWindow = contextWindowNoter(req, deps.contextSize);
+  let seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession, onContextWindow };
   let spent = emptyUsage();
   const usageSoFar = (): Usage => addUsage(spent, seen.usage ?? acc.usage);
   let current = req;
@@ -1490,7 +1519,7 @@ export async function* claudeAgentToolLoopEvents(
         await round.close(acc);
         acc.usage = emptyUsage();
         current = { ...onAccount(current, next.name), messages: [...current.messages, ...round.handOff()] };
-        seen = { account: next.name, subtype: "success", assistantUuids: [], onSession };
+        seen = { account: next.name, subtype: "success", assistantUuids: [], onSession, onContextWindow };
         history = await withNativeHistory(planTurn(record, current.messages), current, path, key, record);
         plan = history;
       } finally {

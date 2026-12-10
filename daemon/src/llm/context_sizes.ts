@@ -35,9 +35,11 @@ export function readLearnedContextSizes(cacheDir: string, providerKey: string): 
 }
 
 export function withLearnedContextSize(cacheDir: string, model: ResolvedModel): ResolvedModel {
-  if (model.maxContextTokens !== undefined) return model;
+  if (model.maxContextTokens !== undefined && model.contextWindowGuessed !== true) return model;
   const learned = readLearnedContextSizes(cacheDir, model.providerKey)[model.modelId];
-  return learned === undefined ? model : { ...model, maxContextTokens: learned };
+  if (learned === undefined) return model;
+  const { contextWindowGuessed: _guess, ...rest } = model;
+  return { ...rest, maxContextTokens: learned };
 }
 
 export function recordContextSize(cacheDir: string, providerKey: string, modelId: string, size: unknown): void {

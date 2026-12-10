@@ -256,9 +256,9 @@ function buildResolvedFromProvider(
     defaultSdk(providerKey);
 
   const baseUrl = entry.baseUrl ?? disc?.base_url ?? providerDefaults.baseUrl;
-  const maxContextTokens = asU32(disc?.context_length) ??
-    knownContextWindow(sdk, upstreamModelId(modelId, disc)) ??
-    providerDefaults.maxContextTokens;
+  const reported = asU32(disc?.context_length);
+  const known = reported === undefined ? knownContextWindow(sdk, modelId, upstreamModelId(modelId, disc)) : undefined;
+  const maxContextTokens = reported ?? known ?? providerDefaults.maxContextTokens;
   const maxOutputTokens = asU32(disc?.max_output_tokens) ?? providerDefaults.maxOutputTokens;
 
   const fields: ModelConfigFields = { sdk };
@@ -273,7 +273,7 @@ function buildResolvedFromProvider(
 
   const sdkFallback = fields.sdk ?? sdk;
 
-  return resolvedModelFromParts(
+  const resolved = resolvedModelFromParts(
     modelId,
     `${providerKey}:${modelId}`,
     "chat",
@@ -285,6 +285,8 @@ function buildResolvedFromProvider(
     disc?.supports_images,
     discoveredMediaInputs(disc?.raw_provider_metadata),
   );
+  const guessed = known !== undefined && entry.defaults.maxContextTokens === undefined;
+  return guessed ? { ...resolved, contextWindowGuessed: true } : resolved;
 }
 
 function upstreamModelId(modelId: string, disc: DiscoveredModel | undefined): string {

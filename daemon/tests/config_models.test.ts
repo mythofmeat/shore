@@ -156,4 +156,28 @@ describe("what a provider's models start from", () => {
     ];
     expect(cases.map(([sdk, id]) => knownContextWindow(sdk, id) ?? null)).toEqual([1_000_000, 200_000, 1_000_000, null, null, null]);
   });
+
+  test("every Fable, Mythos, Opus and Sonnet from 5 on, Opus and Sonnet from 4.6 and Haiku from 5.5 take a million tokens, dated or not, and older Claude models 200,000", () => {
+    const million = [
+      "claude-fable-5", "claude-fable-5-2", "claude-mythos-5-1", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5-5",
+      "claude-opus-4-6", "claude-opus-4-9", "claude-sonnet-4-6", "claude-sonnet-4-9", "claude-haiku-5-5", "claude-haiku-5-9",
+      "claude-fable-5-2-20261201", "claude-opus-4-7-20260101",
+    ];
+    const smaller = ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5", "claude-haiku-5-4", "claude-haiku-5", "claude-fable-4", "claude-opus-6", "claude-fable-5-2-2026"];
+    expect(million.map((id) => knownContextWindow("claude_agent", id))).toEqual(million.map(() => 1_000_000));
+    expect(smaller.map((id) => knownContextWindow("claude_agent", id))).toEqual(smaller.map(() => 200_000));
+  });
+
+  test("of the names a model goes by, any one that ends in [1m] or names a model taking a million tokens is enough, and any Claude name gives at least 200,000", () => {
+    const cases: string[][] = [
+      ["claude-nova-1[1m]", "claude-nova-1"],
+      ["alias", "claude-fable-5-2"],
+      ["claude-fable-5-2", "alias"],
+      ["alias", "claude-nova-1"],
+      ["claude-nova-1", "alias"],
+      ["alias", "other"],
+      [],
+    ];
+    expect(cases.map((ids) => knownContextWindow("claude_agent", ...ids) ?? null)).toEqual([1_000_000, 1_000_000, 1_000_000, 200_000, 200_000, null, null]);
+  });
 });
