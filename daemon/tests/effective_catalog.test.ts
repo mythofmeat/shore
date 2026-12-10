@@ -263,3 +263,34 @@ test("a model with no context size from its settings, its provider or what was f
     ["openrouter:open-a", "discovered", 200_000],
   ]);
 });
+
+test("a Claude model's window guessed from its names, the [1m] it is offered under included, gives way to the one Claude Code reported, and one from the config or from what was found does not, the provider's config before all", async () => {
+  const CLAUDE = [
+    "claude-nova-1[1m]", "claude-nova-2", "claude-sized", "claude-sonnet-4-5", "claude-haiku-4-5",
+  ];
+  const discovered = {
+    claude_agent: [
+      { model_id: "claude-nova-1[1m]", raw_provider_metadata: { resolvedModel: "claude-nova-1" } },
+      { model_id: "claude-nova-2", raw_provider_metadata: { resolvedModel: "claude-nova-2" } },
+      { model_id: "claude-sized", context_length: 400_000 },
+    ],
+  };
+  const statics = ['[chat."claude_agent:claude-sonnet-4-5"]', "temperature = 0.5", '[chat."claude_agent:claude-haiku-4-5"]', "max_context_tokens = 150000"];
+  const own = await catalog(["[providers.claude_agent]", "discover = true", ...statics], discovered);
+  const provider = await catalog(["[providers.claude_agent]", "discover = true", "max_context_tokens = 300000", ...statics], discovered);
+  const windows = (found: Awaited<ReturnType<typeof catalog>>) => CLAUDE.map((id) => {
+    const model = found.model(`claude_agent:${id}`);
+    return [model.maxContextTokens, model.contextWindowGuessed];
+  });
+  expect(windows(own)).toStrictEqual([[1_000_000, true], [200_000, true], [400_000, undefined], [200_000, true], [150_000, undefined]]);
+  expect(windows(provider)).toStrictEqual([[300_000, undefined], [300_000, undefined], [300_000, undefined], [300_000, undefined], [150_000, undefined]]);
+  const said = spyOn(shoreLog, "info").mockImplementation(() => {});
+  try {
+    for (const found of [own, provider]) for (const id of CLAUDE) recordContextSize(found.cache, "claude_agent", id, 800_000);
+  } finally {
+    said.mockRestore();
+  }
+  expect(windows(own)).toStrictEqual([[800_000, undefined], [800_000, undefined], [400_000, undefined], [800_000, undefined], [150_000, undefined]]);
+  expect(windows(provider)).toStrictEqual([[300_000, undefined], [300_000, undefined], [300_000, undefined], [300_000, undefined], [150_000, undefined]]);
+  expect("contextWindowGuessed" in own.model("claude_agent:claude-nova-2")).toBe(false);
+});

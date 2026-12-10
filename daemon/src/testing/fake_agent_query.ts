@@ -53,6 +53,7 @@ export interface FakeScript {
   subtype?: string;
   resultStopReason?: string | null;
   resultUsage?: FakeUsage;
+  modelUsage?: Record<string, unknown>;
   compactMidTurn?: boolean;
   throwOn?: unknown;
   frames?: unknown[];
@@ -518,7 +519,7 @@ export function fakeAgent(scripts: FakeScript | readonly FakeScript[]): FakeAgen
       result: "",
       stop_reason: script.resultStopReason === undefined ? null : script.resultStopReason,
       usage: script.resultUsage ?? usageBlock({}),
-      modelUsage: {},
+      modelUsage: script.modelUsage ?? {},
       total_cost_usd: 0,
       permission_denials: [],
       duration_ms: 1,

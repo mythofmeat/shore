@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ModelUsage } from "@anthropic-ai/claude-agent-sdk";
 
 import { claudeAccountBusy, claudeAccountInUse, claudeLoginOverview, configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import type { ClaudePlanUsageQuery } from "../src/llm/claude_plan_limits.ts";
 import type { ClaudeSignInQuery } from "../src/llm/claude_sign_in.ts";
 import { providerEventIteration } from "../src/llm/provider_events.ts";
-import { ClaudeAgentProvider, claudeAgentEnvironment } from "../src/llm/providers/claude_agent.ts";
+import { ClaudeAgentProvider, claudeAgentEnvironment, reportedContextWindow, type ClaudeAgentContextSize } from "../src/llm/providers/claude_agent.ts";
+import { readLearnedContextSizes } from "../src/llm/context_sizes.ts";
+import { resolveShoreDirs } from "../src/config/dirs.ts";
 import { fakeAgent, type FakeScript } from "../src/testing/fake_agent_query.ts";
 import type { SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
@@ -629,5 +633,50 @@ describe("what a provider can do beyond replying", () => {
     expect([flow.url, flow.state]).toEqual(["https://claude.ai/oauth/authorize?state=st-1", "st-1"]);
     flow.close();
     expect(asked.map((env) => env.CLAUDE_CONFIG_DIR)).toEqual(["/claude/ada"]);
+  });
+});
+
+function used(contextWindow: number, tokens: Partial<Pick<ModelUsage, "inputTokens" | "outputTokens" | "cacheReadInputTokens" | "cacheCreationInputTokens">> = {}): ModelUsage {
+  return {
+    inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0,
+    webSearchRequests: 0, costUSD: 0, contextWindow, maxOutputTokens: 128_000, ...tokens,
+  };
+}
+
+describe("the context window Claude Code reports", () => {
+  test("is the one of the model that used the most tokens, counting every kind, the first of a tie, and none when no model was used", () => {
+    const fields = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"] as const;
+    expect(fields.map((field) => reportedContextWindow({ small: used(200_000), main: used(1_000_000, { [field]: 10 }) }))).toEqual([1_000_000, 1_000_000, 1_000_000, 1_000_000]);
+    expect(reportedContextWindow({ main: used(1_000_000, { inputTokens: 5, outputTokens: 5 }), small: used(200_000, { cacheReadInputTokens: 9 }) })).toBe(1_000_000);
+    expect(reportedContextWindow({ first: used(1_000_000, { inputTokens: 4 }), second: used(200_000, { outputTokens: 4 }) })).toBe(1_000_000);
+    expect([reportedContextWindow({}), reportedContextWindow(undefined)]).toEqual([undefined, undefined]);
+  });
+
+  test("is handed on after a turn under the model's name and its provider's name in Shore, and not when Claude Code reported none or a window of 0", async () => {
+    const sizes: unknown[][] = [];
+    const contextSize: ClaudeAgentContextSize = (...reported) => {
+      sizes.push(reported);
+    };
+    const path = join(await bookDir(), "sessions.json");
+    const turn = (modelUsage: Record<string, ModelUsage>): FakeScript => ({ rounds: [{ blocks: [{ kind: "text", text: "hi" }] }], modelUsage });
+    const agent = fakeAgent([
+      turn({ "claude-haiku-4-5": used(200_000, { inputTokens: 3 }), "claude-fable-5-2": used(1_000_000, { inputTokens: 90 }) }),
+      turn({ "claude-opus-5": used(500_000, { outputTokens: 1 }) }),
+      turn({}),
+      turn({ "claude-opus-5": used(0, { outputTokens: 1 }) }),
+    ]);
+    const provider = new ClaudeAgentProvider({ runQuery: agent.query, bookPath: () => path, contextSize });
+    const events: StreamEvent[] = [];
+    for (const req of [request({ model: "claude-fable-5-2[1m]" }), request({ provider_key: "work" }), request(), request()]) {
+      for await (const event of provider.stream(req)) events.push(event);
+    }
+    expect(events.filter((event) => event.type === "done")).toHaveLength(4);
+    expect(sizes).toStrictEqual([["claude_agent", "claude-fable-5-2[1m]", 1_000_000], ["work", "claude-opus-5", 500_000]]);
+  });
+
+  test("left to itself, a provider keeps the reported window where Shore reads it for the turns after", async () => {
+    const key = `claude-sizes-${randomUUID()}`;
+    await collect({ rounds: [{ blocks: [{ kind: "text", text: "hi" }] }], modelUsage: { "claude-opus-5": used(1_000_000, { inputTokens: 1 }) } }, request({ provider_key: key }));
+    expect(readLearnedContextSizes(resolveShoreDirs().cache, key)).toStrictEqual({ "claude-opus-5": 1_000_000 });
   });
 });

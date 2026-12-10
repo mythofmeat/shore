@@ -110,3 +110,16 @@ test("a model given no context size takes the one its provider reported for it, 
   const elsewhere = chatModel("relay:carbon");
   for (const model of [sized, neon, elsewhere]) expect(withLearnedContextSize(cache, model)).toBe(model);
 });
+
+test("a size Shore only guessed from a Claude model's name gives way to the one reported for it, and is no longer marked a guess", () => {
+  const cache = freshCache();
+  const path = learnedContextSizesPath(cache, "claude_agent");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({ version: 1, models: { "claude-nova-1": 1_000_000 } }));
+  const guessed = chatModel("claude_agent:claude-nova-1");
+  expect([guessed.maxContextTokens, guessed.contextWindowGuessed]).toStrictEqual([200_000, true]);
+  const { contextWindowGuessed: _guess, ...rest } = guessed;
+  expect(withLearnedContextSize(cache, guessed)).toStrictEqual({ ...rest, maxContextTokens: 1_000_000 });
+  const unreported = chatModel("claude_agent:claude-nova-2");
+  expect(withLearnedContextSize(cache, unreported)).toBe(unreported);
+});
