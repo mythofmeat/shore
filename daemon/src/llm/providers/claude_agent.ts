@@ -519,13 +519,13 @@ interface SdkTurnFacts {
   warnedNested?: boolean;
   refusal?: ClaudeAccountRefusal;
   onSession?: (sessionId: string) => void;
-  onContextWindow?: (size: number) => void;
+  onContextWindow?: (size: number | undefined) => void;
 }
 
-export type ClaudeAgentContextSize = (providerKey: string, model: string, size: number) => void;
+export type ClaudeAgentContextSize = (providerKey: string, model: string, size: number | undefined) => void;
 
-function contextWindowNoter(req: SidecarRequest, record: ClaudeAgentContextSize | undefined): (size: number) => void {
-  const note = record ?? ((providerKey: string, model: string, size: number) => {
+function contextWindowNoter(req: SidecarRequest, record: ClaudeAgentContextSize | undefined): (size: number | undefined) => void {
+  const note = record ?? ((providerKey: string, model: string, size: number | undefined) => {
     recordContextSize(resolveShoreDirs().cache, providerKey, model, size);
   });
   return (size) => { note(req.provider_key ?? req.sdk, req.model, size); };
@@ -721,8 +721,7 @@ async function* rawEventsOf(
     if (msg.type === "result") {
       seen.subtype = msg.subtype;
       seen.usage = usageFrom(msg.usage);
-      const window = reportedContextWindow(msg.modelUsage);
-      if (window !== undefined && window > 0) seen.onContextWindow?.(window);
+      seen.onContextWindow?.(reportedContextWindow(msg.modelUsage));
       if (msg.stop_reason !== null) seen.stopReason = msg.stop_reason;
     }
   }

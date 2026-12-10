@@ -652,7 +652,7 @@ describe("the context window Claude Code reports", () => {
     expect([reportedContextWindow({}), reportedContextWindow(undefined)]).toEqual([undefined, undefined]);
   });
 
-  test("is handed on after a turn under the model's name and its provider's name in Shore, and not when Claude Code reported none or a window of 0", async () => {
+  test("is handed on after a turn under the model's name and its provider's name in Shore, as reported, none and 0 included, and only a real size is kept", async () => {
     const sizes: unknown[][] = [];
     const contextSize: ClaudeAgentContextSize = (...reported) => {
       sizes.push(reported);
@@ -671,12 +671,19 @@ describe("the context window Claude Code reports", () => {
       for await (const event of provider.stream(req)) events.push(event);
     }
     expect(events.filter((event) => event.type === "done")).toHaveLength(4);
-    expect(sizes).toStrictEqual([["claude_agent", "claude-fable-5-2[1m]", 1_000_000], ["work", "claude-opus-5", 500_000]]);
+    expect(sizes).toStrictEqual([
+      ["claude_agent", "claude-fable-5-2[1m]", 1_000_000], ["work", "claude-opus-5", 500_000], ["claude_agent", "claude-opus-5", undefined], ["claude_agent", "claude-opus-5", 0],
+    ]);
   });
 
-  test("left to itself, a provider keeps the reported window where Shore reads it for the turns after", async () => {
+  test("left to itself, a provider keeps the reported window where Shore reads it for the turns after, and a window of 0 or none leaves it as it was", async () => {
     const key = `claude-sizes-${randomUUID()}`;
-    await collect({ rounds: [{ blocks: [{ kind: "text", text: "hi" }] }], modelUsage: { "claude-opus-5": used(1_000_000, { inputTokens: 1 }) } }, request({ provider_key: key }));
+    const turn = async (modelUsage: Record<string, ModelUsage>): Promise<void> => {
+      await collect({ rounds: [{ blocks: [{ kind: "text", text: "hi" }] }], modelUsage }, request({ provider_key: key }));
+    };
+    await turn({ "claude-opus-5": used(1_000_000, { inputTokens: 1 }) });
+    await turn({ "claude-opus-5": used(0, { inputTokens: 1 }) });
+    await turn({});
     expect(readLearnedContextSizes(resolveShoreDirs().cache, key)).toStrictEqual({ "claude-opus-5": 1_000_000 });
   });
 });
