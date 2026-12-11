@@ -1,4 +1,7 @@
+import type { Words } from "../autonomy/asked_list.ts";
 import type { TriggerFiring } from "../autonomy/runner.ts";
+import { list } from "../autonomy/schedule_status.ts";
+import { spanPhrase } from "../autonomy/wake_shape.ts";
 import type { TriggersView, TriggerView } from "../autonomy/trigger_loop.ts";
 import type { TriggerWhen } from "../autonomy/triggers.ts";
 import { ConfigDuration } from "../config/duration.ts";
@@ -104,9 +107,24 @@ export function describeAsked(texts: Texts, firing: TriggerFiring, timeZone: str
   };
 }
 
+// How the status lines name the user and write a time and a length, for the character.
+export function wordsFor(texts: Texts, userName: string, timeZone: string): Words {
+  return { user: userName, clock: (instant) => formatWallClock(texts, instant, timeZone), length: (ms) => spanPhrase(texts, ms) };
+}
+
 export async function handleListTriggers(texts: Texts, pending: Promise<TriggersView> | undefined, userName: string, timeZone: string = hostZone()): Promise<string> {
   const view = await pending;
   if (view === undefined) throw new ToolIoError(texts.always("triggers_unavailable"));
+  if (view.listed !== undefined) {
+    const { listing, around } = view.listed;
+    const nothing = listing.schedules.length === 0 && listing.problems.length === 0;
+    return joined([
+      nothing && view.asked.length > 0 ? texts.render("triggers_none") : list(listing, around, wordsFor(texts, userName, timeZone)),
+      view.asked.length === 0 ? undefined : texts.render("triggers_asked", {
+        asked: joined(view.asked.map((firing) => texts.render("triggers_asked_entry", describeAsked(texts, firing, timeZone))), "\n"),
+      }),
+    ], "\n\n");
+  }
   const voice = characterVoice(texts, userName);
   return joined([
     texts.render("triggers_heading", { file: "the markdown files with a `scheduled` section", off: view.enabled ? undefined : "yes", user: userName }),

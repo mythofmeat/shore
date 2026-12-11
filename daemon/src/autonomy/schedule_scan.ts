@@ -92,3 +92,43 @@ export async function scan(workspace: CharacterWorkspace, folders: readonly stri
   });
   return { ...settle(reads, holders), folders: bad, looked: paths.length };
 }
+
+export interface Pause {
+  name: string;
+  file: string;
+  until?: number;
+}
+
+// The user's pause holds for the schedule's name and for its file, so renaming one of the two
+// doesn't lift it. It ends when the user resumes it or its time comes, and at no other time.
+export function paused(each: Pick<Schedule, "name" | "file">, pauses: readonly Pause[], now: number): Pause | undefined {
+  return pauses.find((pause) => (pause.until === undefined || pause.until > now) && (key(pause.name) === key(each.name) || pause.file === each.file));
+}
+
+// After a look: drop the pauses whose time has come, and let each follow a schedule that moved or took a new name.
+export function keptPauses(schedules: readonly Pick<Schedule, "name" | "file">[], pauses: readonly Pause[], now: number): Pause[] {
+  return pauses.filter((pause) => pause.until === undefined || pause.until > now).map((pause) => {
+    const follows = schedules.find((each) => key(each.name) === key(pause.name)) ?? schedules.find((each) => each.file === pause.file);
+    return follows === undefined ? pause : { ...pause, name: follows.name, file: follows.file };
+  });
+}
+
+/** Everything a schedule's file says apart from its name and its place: how a file that was renamed is known again. */
+export function markOf(each: Schedule): string {
+  return JSON.stringify([each.when, each.wakes, each.check ?? null, each.thread ?? null, each.limitMs ?? null, each.cooldownMs ?? null, each.between ?? null, each.text]);
+}
+
+// A file's name is its schedule's name unless the file gives one, so renaming the file changes the name and the place at once.
+// Neither the record kept by name nor a pause kept by name and by file would follow it. One name gone and one new in the same
+// look, alike in all but name and place, is that schedule under its new name. Two alike can't be told apart, and then nothing follows.
+export function renamed(before: Readonly<Record<string, string>>, schedules: readonly Schedule[], holders: Readonly<Record<string, string>>): Map<string, Schedule> {
+  const gone = Object.entries(before).filter(([name]) => !(name in holders));
+  const fresh = schedules.filter((each) => !(key(each.name) in before));
+  const moves = new Map<string, Schedule>();
+  for (const [was, mark] of gone) {
+    const alike = fresh.filter((each) => markOf(each) === mark);
+    const is = alike[0];
+    if (is !== undefined && alike.length === 1 && gone.filter(([, other]) => other === mark).length === 1) moves.set(was, is);
+  }
+  return moves;
+}

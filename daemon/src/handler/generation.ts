@@ -1,3 +1,6 @@
+import type { Words } from "../autonomy/asked_list.ts";
+import { hostZone } from "../ledger/zoned.ts";
+import { wordsFor } from "../tools/list_triggers.ts";
 import { noteTurnCommits } from "../tools/turn_commits.ts";
 import { turnOf } from "../storage/footprints.ts";
 import { withLogFields } from "../log.ts";
@@ -146,6 +149,8 @@ export interface GenerationDeps {
   providers: Partial<Record<SidecarRequest["sdk"], SidecarProvider>>;
   autonomy: TurnAutonomy & PersistContext["autonomy"];
   runningWake?: (character: string) => RunningWake | undefined;
+  /** What to tell the character about its schedules at the top of the user's message. Asking marks each line as told. */
+  scheduleNews?: (character: string, words: Words) => Promise<string[]>;
   userActiveIn?: (character: string, thread: string) => void;
   notifier: PersistContext["notifier"];
   diagnostics: GenerationDiagnostics;
@@ -337,10 +342,12 @@ async function runGenerationCore(
     if (!regen && bodyHasContent(body)) noteSeen(deps.dataDir, Date.parse(now()));
     const running = wakeNotTold(deps.runningWake?.(charName), engine.thread, engine.messages());
     const status = unshownPresence(presence(deps.dataDir), engine.messages());
+    const news = regen || !bodyHasContent(body) ? [] : await deps.scheduleNews?.(charName, wordsFor(Texts.of(config), resolveDisplayName(config.app.chat), hostZone())) ?? [];
     await ensureAndBackfillAutonomy(turnCtx, engine, charName, config);
     const regenAlt = await appendUserTurn(turnCtx, engine, config.dirs.cache, charName, body, regen, Texts.of(config), params.rid, imageSettingsFor(config.app.images, "upload"), {
       ...arrival.annotations,
       ...(running === undefined ? {} : { wake_running: running }),
+      ...(news.length === 0 ? {} : { schedules_told: news }),
       ...(status === undefined ? {} : { presence: status }),
     });
     if (arrival.cold) {

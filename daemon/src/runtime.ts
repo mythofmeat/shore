@@ -31,6 +31,8 @@ import { mcpBearerToken, type McpServerConfig } from "./config/app.ts";
 import type { LoadedConfig } from "./config/loader.ts";
 import type { HistoryListener } from "./engine/conversation.ts";
 import type { Message } from "./engine/types.ts";
+import { threadAway, threadChoiceOf } from "./engine/threads.ts";
+import { wakeBudgetBlock } from "./autonomy/wake_budget.ts";
 import type { ServerMessage } from "./protocol/server.ts";
 import type { ToolTurn } from "./handler/generation.ts";
 import { startSealedThread } from "./handler/sealed_thread.ts";
@@ -278,7 +280,23 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   );
   autonomy.attachKeepalive(keepalive);
   autonomy.pauseWhile(() => halt.halted);
-  const triggers = new TriggerService({ autonomy, config: (character) => registry.effectiveConfig(character), halt });
+  const triggers = new TriggerService({
+    autonomy,
+    config: (character) => registry.effectiveConfig(character),
+    halt,
+    threads: (character) => ({
+      home: registry.homeThread(character),
+      state: (id) => {
+        const record = registry.listThreads(character).find((each) => each.id === id);
+        return record === undefined ? "missing" : threadAway(record) ?? "open";
+      },
+    }),
+    budget: (character, thread) => {
+      const blocked = wakeBudgetBlock(registry.effectiveConfig(character), character, thread, threadChoiceOf(registry.listThreads(character), thread), options.env, Date.now());
+      const until = blocked?.reset_at === undefined ? Number.NaN : Date.parse(blocked.reset_at);
+      return blocked === undefined ? undefined : { name: blocked.budget_name, ...(Number.isNaN(until) ? {} : { until }) };
+    },
+  });
 
   return {
     config,

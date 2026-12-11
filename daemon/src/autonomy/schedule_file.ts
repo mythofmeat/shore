@@ -186,7 +186,7 @@ export function inWords(each: Schedule, home: string): string {
     each.check === undefined ? undefined : each.wakes ? `if \`${each.check}\` prints` : `runs \`${each.check}\``,
     each.between === undefined ? undefined : `between ${clock(each.between.startMinute)} and ${clock(each.between.endMinute)}`,
     each.limitMs === undefined ? undefined : `up to ${span(each.limitMs)}`,
-    each.cooldownMs === undefined ? undefined : `at least ${span(each.cooldownMs)} apart`,
+    each.cooldownMs === undefined ? undefined : each.cooldownMs === 0 ? "with no cooldown" : `at least ${span(each.cooldownMs)} apart`,
     each.wakes ? `posts in "${each.thread ?? home}"` : "never wakes you",
   ].filter((part) => part !== undefined).join(", ");
 }

@@ -9,7 +9,8 @@ import { characterWorkspace } from "../tools/character_workspace.ts";
 import { localWallClock } from "./activity.ts";
 import { lastSeen, presence, statusNames, type Status } from "./presence.ts";
 import type { AutonomyService } from "./service.ts";
-import { scan } from "./schedule_scan.ts";
+import type { Words } from "./asked_list.ts";
+import { scan, type Pause } from "./schedule_scan.ts";
 import { runCheck } from "./trigger_check.ts";
 import { CharacterTriggers, type TriggerSettings, type TriggersView } from "./trigger_loop.ts";
 import type { Halt } from "../halt.ts";
@@ -17,9 +18,19 @@ import type { Halt } from "../halt.ts";
 const TRIGGER_TICK_MS = 30_000;
 
 export interface TriggerServiceDeps {
-  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes">;
+  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes" | "wakeAhead">;
   config(character: string): LoadedConfig;
   halt?: Pick<Halt, "halted" | "signal">;
+  /** The character's home thread, and whether a thread is one a wake could post in. */
+  threads?(character: string): { home: string; state(id: string): "open" | "on hold" | "archived" | "missing" };
+  /** The usage budget that would stop a wake in this thread before its first call. */
+  budget?(character: string, thread: string): { name: string; until?: number | undefined } | undefined;
+}
+
+// How the folders Shore looks in are named in the list: the workspace, then each folder the user added.
+export function foldersInWords(folders: readonly string[]): string {
+  const all = ["your workspace", ...folders];
+  return all.length === 1 ? "your workspace" : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1] ?? ""}`;
 }
 
 export interface CheckFacts {
@@ -82,7 +93,7 @@ export class TriggerService {
   constructor(deps: TriggerServiceDeps) {
     this.#deps = deps;
     deps.autonomy.onEvents((character) => ({
-      wakeDone: () => undefined,
+      wakeDone: (names, failed) => { void this.#for(character).wakeEnded(names, failed); },
       triggerTimes: async () => await this.#for(character).times(),
     }));
     deps.autonomy.showTriggersFrom(async (character) => await this.view(character));
@@ -95,6 +106,20 @@ export class TriggerService {
 
   async view(character: string): Promise<TriggersView> {
     return { ...await this.#for(character).view(), asked: this.#deps.autonomy.askedWakes(character) };
+  }
+
+  // The user's pause of one schedule. With a time it lifts by itself then; without one it holds until they resume it.
+  async pause(character: string, name: string, until?: number): Promise<Pause | undefined> {
+    return await this.#for(character).pause(name, until);
+  }
+
+  async resume(character: string, name: string): Promise<boolean> {
+    return await this.#for(character).resume(name);
+  }
+
+  // The lines for the top of the user's next message to this character. Each is given once.
+  async news(character: string, words: Words): Promise<string[]> {
+    return await this.#for(character).news(words);
   }
 
   stop(): void {
@@ -143,6 +168,19 @@ export class TriggerService {
         }));
       },
       wake: (firing) => { autonomy.wakeFor(character, firing); },
+      around: () => {
+        const threads = this.#deps.threads?.(character);
+        const home = threads?.home ?? "main";
+        const ahead = autonomy.wakeAhead(character);
+        return {
+          home,
+          stopped: this.#halted(),
+          ...(ahead === undefined ? {} : { running: { since: ahead.since, ...(ahead.firing?.file === undefined ? {} : { schedule: ahead.firing.name }) } }),
+          thread: (id) => threads?.state(id) ?? "open",
+          budget: (schedule) => this.#deps.budget?.(character, schedule.thread ?? home),
+        };
+      },
+      folders: () => foldersInWords(config().app.triggers.folders),
     });
     this.#triggers.set(character, made);
     return made;

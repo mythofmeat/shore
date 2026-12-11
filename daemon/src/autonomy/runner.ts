@@ -112,8 +112,16 @@ interface LiveWake extends RunningWake {
   userTold: boolean;
 }
 
+const CALL_FAILED = /^Model call failed on round \d+ — /u;
+
+// Why a wake's model call failed, from the line the wake wrote in its log. A wake that was skipped or stopped did not fail.
+export function modelCallFailure(result: Pick<AutonomyActionResult, "events"> | undefined): string | undefined {
+  const line = result?.events.find((event) => event.kind === "call_failed" && CALL_FAILED.test(event.detail));
+  return line?.detail.replace(CALL_FAILED, "");
+}
+
 export interface AutonomyEvents {
-  wakeDone(triggers: readonly string[]): void;
+  wakeDone(triggers: readonly string[], failed?: string): void;
   triggerTimes?(): Promise<ReadonlyMap<string, string> | undefined>;
 }
 
@@ -208,6 +216,14 @@ export class CharacterAutonomy {
 
   get askedWakes(): readonly TriggerFiring[] {
     return this.#asked.list();
+  }
+
+  // The wake that is running, or the one that will start at the next look: what a schedule coming due waits behind.
+  get wakeAhead(): { since: number; firing: TriggerFiring | undefined } | undefined {
+    if (this.#wakeRunning !== undefined) return { since: this.#wakeRunning.startedAt, firing: this.#wakeRunning.firings?.[0] };
+    const now = this.#now();
+    const waiting = this.#fired.find((firing) => firing.startsAt === undefined || firing.startsAt <= now);
+    return waiting === undefined ? undefined : { since: waiting.at, firing: waiting };
   }
 
   get wakesMayRun(): boolean {
@@ -490,7 +506,7 @@ export class CharacterAutonomy {
         }
       } else {
         for (const firing of unheard) this.#queue(firing);
-        this.#events?.wakeDone(running.firings.filter((firing) => !unheard.includes(firing)).map((firing) => firing.name));
+        this.#events?.wakeDone(running.firings.filter((firing) => !unheard.includes(firing)).map((firing) => firing.name), modelCallFailure(result));
       }
     }
   }

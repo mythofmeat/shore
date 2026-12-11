@@ -153,7 +153,7 @@ export class AutonomyService {
       restored,
       idle,
       events: {
-        wakeDone: (triggers) => { this.#listener?.(character).wakeDone(triggers); },
+        wakeDone: (triggers, failed) => { this.#listener?.(character).wakeDone(triggers, failed); },
         triggerTimes: async () => await this.#listener?.(character).triggerTimes?.(),
       },
       now: this.#now,
@@ -248,6 +248,10 @@ export class AutonomyService {
 
   runningWake(character: string): RunningWake | undefined {
     return this.#entries.get(character)?.runner.runningWake;
+  }
+
+  wakeAhead(character: string): { since: number; firing: TriggerFiring | undefined } | undefined {
+    return this.#entries.get(character)?.runner.wakeAhead;
   }
 
   async #tickDue(): Promise<string[]> {
