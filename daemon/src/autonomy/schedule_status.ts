@@ -1,6 +1,6 @@
 // What one schedule is doing right now, and what the character is told about it. The clock that starts wakes, `shore self schedules`
 // and the Wakes page all ask `standing`, so a status can't say one thing while Shore does another. Step 4 of the plan.
-import { listed, type AskedWake, type Words } from "./asked_list.ts";
+import { addressed, listed, type AskedWake, type Words } from "./asked_list.ts";
 import { inWords, type Schedule } from "./schedule_file.ts";
 import { folderInWords, paused, type Pause, type Problem } from "./schedule_scan.ts";
 
@@ -75,39 +75,43 @@ export function startsNow(each: Standing, now: number): boolean {
 }
 
 /** A thread can't be deleted, so one that isn't there is one the schedule's `thread` names and the character never had. */
-function away(thread: string, state: string, whose: "its" | "their"): string {
-  return state === "missing" ? `you have no thread "${thread}"` : `${whose} thread "${thread}" is ${state}`;
+export function away(thread: string, state: string, whose: "its" | "their", youHave = "you have"): string {
+  return state === "missing" ? `${youHave} no thread "${thread}"` : `${whose} thread "${thread}" is ${state}`;
 }
 
 /** Why a schedule Shore can't read waits: in its status, in a refused `--run`, and in what she is told of a wake of it that couldn't start. */
-export function unreadInWords(unread: { why: string; folder?: string | undefined }): string {
-  return unread.folder === undefined ? `Shore can't read its file (${unread.why})` : `Shore can't look in ${folderInWords(unread.folder)} (${unread.why})`;
+export function unreadInWords(unread: { why: string; folder?: string | undefined }, your = "your"): string {
+  return unread.folder === undefined ? `Shore can't read its file (${unread.why})` : `Shore can't look in ${folderInWords(unread.folder, your)} (${unread.why})`;
 }
 
-/** The second line of a schedule in `shore self schedules`: when it is next due, or the one reason it isn't running. */
-export function statusLine(schedule: Schedule, kept: Kept, each: Standing, words: Words): string {
+/**
+ * The second line of a schedule in `shore self schedules` and on the Wakes page: when it is next due, or the one reason it isn't running.
+ * It is one sentence for both readers. `words` says who reads it: the character, or the user, who is told of her by name.
+ */
+export function statusLine(schedule: Schedule, kept: Kept, each: Standing, words: Pick<Words, "user" | "her" | "clock">): string {
+  const her = addressed(words);
   switch (each.is) {
     case "stopped": return "waiting: Shore is stopped";
     case "running": return `running since ${words.clock(each.since)}`;
-    case "off": return `switched off by ${words.user}, with all your wakes`;
+    case "off": return `switched off by ${words.user}, with all ${her.your} wakes`;
     case "paused": return each.until === undefined ? `paused by ${words.user}` : `paused by ${words.user} until ${words.clock(each.until)}`;
-    case "dormant": return "passing over its times while you are dormant";
-    case "thread": return `waiting: ${away(each.thread, each.state, "its")}`;
+    case "dormant": return `passing over its times while ${her.youAre} dormant`;
+    case "thread": return `waiting: ${away(each.thread, each.state, "its", her.youHave)}`;
     case "budget": return each.until === undefined ? `waiting: the budget "${each.name}" is used up` : `waiting: the budget "${each.name}" is used up until ${words.clock(each.until)}`;
-    case "unread": return `waiting: ${unreadInWords(each)}`;
+    case "unread": return `waiting: ${unreadInWords(each, her.your)}`;
     case "behind": return "waiting: another wake is running";
     case "next": {
       if (kept.checkFailing !== undefined) return `not running since ${words.clock(kept.checkFailing.since)}: its check ${kept.checkFailing.how}`;
       const held = each.held === "hours" ? ", when its hours open" : each.held === "cooldown" ? ", when its cooldown is over" : "";
       const last = kept.wakeFailed !== undefined ? `; its last wake failed ${words.clock(kept.wakeFailed.at)}: ${kept.wakeFailed.error}`
         : !schedule.wakes ? (kept.lastRanAt === undefined ? "" : `, last ran ${words.clock(kept.lastRanAt)}`)
-        : kept.lastWokeAt === undefined ? ", hasn't woken you yet" : `, last woke you ${words.clock(kept.lastWokeAt)}`;
+        : kept.lastWokeAt === undefined ? `, hasn't woken ${her.you} yet` : `, last woke ${her.you} ${words.clock(kept.lastWokeAt)}`;
       return `${nextTime(schedule, each.at, words)}${held}${last}`;
     }
   }
 }
 
-function nextTime(schedule: Schedule, at: number, words: Words): string {
+function nextTime(schedule: Schedule, at: number, words: Pick<Words, "clock">): string {
   return `next ${!schedule.wakes ? "run" : schedule.check === undefined ? "wake" : "check"} ${words.clock(at)}`;
 }
 
@@ -150,7 +154,9 @@ function quoted(names: readonly string[]): string {
 /** Things that happened which the character is told once and that are no standing of a schedule. */
 export type News =
   | { about: "read"; name: string; fresh: boolean }
-  | { about: "stopped"; schedule?: string | undefined; at: number; ranMs: number }
+  /** The user stopped a running wake from the Wakes page: the wake of a schedule, one she asked for by its number, or any other, named by its thread. */
+  | { about: "stopped"; thread: string; schedule?: string | undefined; asked?: number | undefined; at: number; ranMs: number }
+  /** The user called off a wake she had asked for, from the Wakes page. */
   | { about: "called off"; wake: AskedWake }
   /** A wake she asked for that didn't start at its time: she had asked from a wake and was dormant, or its thread was away. */
   | { about: "dropped"; wake: AskedWake; why: "dormant" | "on hold" | "archived" }
@@ -250,8 +256,11 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
     say(`d:${each.file}`, each.problem, `${each.problem}${waiting}`);
   }
   for (const each of news) {
-    if (each.about === "stopped") lines.push(`[${words.user} stopped ${each.schedule === undefined ? "a wake you asked for" : `the wake of "${each.schedule}"`} at ${words.clock(each.at)}, after ${words.length(each.ranMs)}. What it had sent was delivered.]`);
-    else if (each.about === "called off") lines.push(`[${words.user} called off wake ${each.wake.number}${each.wake.at === undefined ? "" : `, which was to start ${words.clock(each.wake.at)}`}: ${each.wake.text}]`);
+    if (each.about === "stopped") {
+      const which = each.asked !== undefined ? `wake ${each.asked}, which you asked for,` : each.schedule !== undefined ? `the wake of "${each.schedule}"` : `your wake in "${each.thread}"`;
+      lines.push(`[${words.user} stopped ${which} at ${words.clock(each.at)}, after ${words.length(each.ranMs)}. What it had sent was delivered, and it isn't picked up again.]`);
+    }
+    else if (each.about === "called off") lines.push(`[${words.user} called off wake ${each.wake.number}${each.wake.at === undefined ? "" : `, which was to start ${words.clock(each.wake.at)}`}. It was: ${askedFor(each.wake)}]`);
     else if (each.about === "dropped") {
       const why = each.why === "dormant" ? "you asked for it from a wake, and you were dormant" : `its thread "${each.wake.thread}" was ${each.why}`;
       lines.push(`[Wake ${each.wake.number} was dropped: ${why} at its time, ${words.clock(each.wake.at ?? each.wake.askedAt)}. It was: ${askedFor(each.wake)}]`);

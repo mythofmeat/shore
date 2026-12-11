@@ -54,13 +54,15 @@ export interface BackgroundLoopDeps {
   callTypes: readonly [string, string];
   name: string;
   interrupted?: () => boolean;
+  /** The user's stop: the call in flight is cut off, and no round starts after it. */
+  stop?: AbortSignal | undefined;
 }
 
 export interface BackgroundLoopResult {
   failedRound?: number | undefined;
   failure?: unknown;
   timedOut?: boolean;
-  stoppedAt?: "time" | "rounds" | "interrupted";
+  stoppedAt?: "time" | "rounds" | "interrupted" | "user";
   rounds: number;
   usage?: Usage;
 }
@@ -125,6 +127,10 @@ export async function runBackgroundLoop(
     messages: [],
     parallel: false,
     beforeTurn: async (call) => {
+      if (deps.stop?.aborted === true) {
+        result.stoppedAt = "user";
+        throw new ToolLoopStop();
+      }
       if (deps.interrupted?.() === true) {
         result.stoppedAt = "interrupted";
         throw new ToolLoopStop();
@@ -182,7 +188,7 @@ export async function runBackgroundLoop(
   const run = async () => await deps.generate({
     ...request,
     ...(deps.maxToolRounds === undefined ? {} : { max_tool_rounds: deps.maxToolRounds + deps.wrapUpGrace }),
-  }, phase, abort.signal);
+  }, phase, deps.stop === undefined ? abort.signal : AbortSignal.any([abort.signal, deps.stop]));
   try {
     const response = await run();
     if (response.finish_reason.startsWith("error")) {
@@ -192,6 +198,7 @@ export async function runBackgroundLoop(
   } catch (failure) {
     result.failedRound = iteration;
     result.failure = failure;
+    if (deps.stop?.aborted === true) result.stoppedAt = "user";
   } finally {
     clearTimeout(timer);
   }

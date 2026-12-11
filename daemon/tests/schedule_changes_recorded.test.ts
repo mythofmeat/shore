@@ -107,7 +107,7 @@ test("an entry says what of hers was running: a reply and its thread, a schedule
       'changed lamp.md | during a reply in "garden"',
       'changed lamp.md | during a wake of "lamp"',
       'asked for wake 1 | during a reply in "main"',
-      "changed lamp.md | during wake 1, which she asked for",
+      "changed lamp.md | during wake 1, which was asked for",
       "changed lamp.md",
     ]);
   }, named);
@@ -137,7 +137,7 @@ test("what had changed before a reply or a wake began is not put down to it, and
       'changed lamp.md | during a reply in "main"',
       'asked for wake 1 | during a reply in "main"',
       "changed lamp.md",
-      "changed lamp.md | during wake 1, which she asked for",
+      "changed lamp.md | during wake 1, which was asked for",
     ]);
     // Each entry holds the file as it was read at that look.
     const entries = await runtime.triggers.record("ada").entries();
@@ -263,7 +263,7 @@ test("while your switch is off nothing is looked at, and what changed meanwhile 
     app.triggers.enabled = true;
     await reload();
     await say("welcome back");
-    expect((await recorded(runtime)).slice(2)).toEqual(["changed mail.md | found after her wakes had been off"]);
+    expect((await recorded(runtime)).slice(2)).toEqual(["changed mail.md | found after wakes had been off"]);
     // That is said of the first look only. What she changes after it is put down to what is running again.
     script.replyTool = bash("sed -i 's/09:00/09:30/' mail.md");
     await say("half an hour later, please");
@@ -277,7 +277,7 @@ test("while your switch is off nothing is looked at, and what changed meanwhile 
     app.triggers.enabled = true;
     await reload();
     await runtime.triggers.tick();
-    expect((await recorded(runtime)).slice(4)).toEqual(["changed mail.md | found after her wakes had been off"]);
+    expect((await recorded(runtime)).slice(4)).toEqual(["changed mail.md | found after wakes had been off"]);
 
     // The list still looks while the switch is off. What that look finds is not put down to what is running either.
     app.triggers.enabled = false;
@@ -286,7 +286,7 @@ test("while your switch is off nothing is looked at, and what changed meanwhile 
     await say("and an hour later");
     expect(await recorded(runtime)).toHaveLength(5);
     await runtime.triggers.view("ada");
-    expect((await recorded(runtime)).slice(5)).toEqual(["changed mail.md | found while her wakes were off"]);
+    expect((await recorded(runtime)).slice(5)).toEqual(["changed mail.md | found while wakes were off"]);
   }, (app) => {
     named(app);
     settings = app;

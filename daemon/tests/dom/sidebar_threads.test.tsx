@@ -90,7 +90,7 @@ test("home comes first, then the favorites in the order they were made, then the
       thread("week", { last_active: daysAgo(3) }),
     ],
   });
-  expect(view.layout()).toEqual(["story", "first", "pinned", "# Today", "side", "# This week", "week", "# Earlier", "old"]);
+  expect(view.layout()).toEqual(["story", "first", "pinned", "# Today", "side", "# This week", "week", "# Earlier", "old", "—", "Wakes"]);
   const labelled = [...view.host.querySelectorAll(".sidebar-list [role=group][aria-labelledby]")].map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent);
   expect([labelled, view.host.querySelector(".sidebar-list [role=group]")?.getAttribute("aria-label")], "each group is named by its heading, and the favorites have a name of their own").toEqual([["Today", "This week", "Earlier"], "Favorites"]);
   expect([view.unread("story"), view.unread("side"), view.unread("pinned"), view.unread("old")]).toEqual([null, "2", "3", null]);
@@ -135,22 +135,22 @@ test("with nothing chosen every thread shows, on hold too; the filter shows only
   const view = await sidebar({ threads });
   const { threadFilters } = app.state();
   expect([view.layout(), view.tags("draft"), view.tags("star"), view.pills(), view.panel(), view.filter()?.classList.contains("on")]).toEqual([
-    ["story", "star", "# Today", "draft", "# This week", "report", "# Earlier", "paused", "loose", "—", "wakes", "Archived"], "fiction · work", "Fiction", [], null, false,
+    ["story", "star", "# Today", "draft", "# This week", "report", "# Earlier", "paused", "loose", "—", "Wakes", "Archived"], "fiction · work", "Fiction", [], null, false,
   ]);
   expect(view.named("paused")?.querySelector(".sidebar-item")?.classList.contains("held"), "a thread on hold is drawn dimmer").toBe(true);
   await click(view.filter());
   expect(view.options(), "most used first, an archived thread's tags left out, and On hold last, each with the threads it has").toEqual(["Fiction 3", "work• 2", "On hold 1"]);
   expect([...view.host.querySelectorAll(".filter-show")].map((each) => [each.querySelector(":scope > svg")?.getAttribute("width") ?? null, each.querySelector(".sr-only:last-child")?.textContent]), "On hold alone has an icon").toEqual([[null, "(3 threads)"], [null, "(2 threads)"], ["13", "(1 thread)"]]);
   await toggle(view, "Fiction", "show");
-  expect([view.layout(), view.pills(), view.options()[0], view.filter()?.classList.contains("on")]).toEqual([["story", "star", "# Today", "draft", "# Earlier", "paused", "—", "wakes", "Archived"], ["+Fiction"], "+Fiction 3", true]);
+  expect([view.layout(), view.pills(), view.options()[0], view.filter()?.classList.contains("on")]).toEqual([["story", "star", "# Today", "draft", "# Earlier", "paused", "—", "Wakes", "Archived"], ["+Fiction"], "+Fiction 3", true]);
   expect([view.tags("draft"), view.tags("star")], "a tag shown alone isn't repeated on its rows").toEqual(["work", null]);
   await toggle(view, "work", "show");
   expect([view.layout().slice(1, 7), view.tags("draft"), threadFilters.of("ada")], "either tag").toEqual([["star", "# Today", "draft", "# This week", "report", "# Earlier"], "fiction · work", { show: ["Fiction", "work"], hide: [] }]);
   await toggle(view, "On hold", "hide");
-  expect([view.layout(), view.pills()]).toEqual([["story", "star", "# Today", "draft", "# This week", "report", "—", "wakes", "Archived"], ["+Fiction", "+work", "-On hold"]]);
+  expect([view.layout(), view.pills()]).toEqual([["story", "star", "# Today", "draft", "# This week", "report", "—", "Wakes", "Archived"], ["+Fiction", "+work", "-On hold"]]);
   await toggle(view, "Fiction", "hide");
   expect([view.layout(), view.pills(), view.options()], "struck out, it is no longer ticked, and a favorite with it goes too").toEqual([
-    ["story", "# This week", "report", "—", "wakes", "Archived"], ["+work", "-Fiction", "-On hold"], ["-Fiction 3", "+work• 2", "-On hold 1"],
+    ["story", "# This week", "report", "—", "Wakes", "Archived"], ["+work", "-Fiction", "-On hold"], ["-Fiction 3", "+work• 2", "-On hold 1"],
   ]);
   await view.rerender({ threads: [...threads] });
   expect(view.pills(), "the choice is kept").toEqual(["+work", "-Fiction", "-On hold"]);
@@ -160,7 +160,7 @@ test("with nothing chosen every thread shows, on hold too; the filter shows only
   await toggle(view, "On hold", "hide");
   expect([view.pills(), view.host.querySelector(".filter-pills"), threadFilters.of("ada")], "undone, there is nothing to show").toEqual([[], null, { show: [], hide: [] }]);
   await toggle(view, "On hold", "show");
-  expect(view.layout()).toEqual(["story", "star", "# Earlier", "paused", "—", "wakes", "Archived"]);
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "paused", "—", "Wakes", "Archived"]);
   await toggle(view, "work", "hide");
   await click(view.host.querySelector(".filter-pills-clear"));
   expect([view.pills(), view.layout().length, threadFilters.of("ada")]).toEqual([[], 12, { show: [], hide: [] }]);
@@ -182,22 +182,22 @@ test("the open thread stays in view whatever is chosen, and a choice with nothin
   const view = await sidebar({ threads, thread: "paused" });
   const choose = async (show: string[], hide: string[] = []) => { await acting(() => { threadFilters.choose("ada", { show, hide }); }); };
   await choose([], [ON_HOLD]);
-  expect(view.layout(), "the open thread on hold stays").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "wakes"]);
+  expect(view.layout(), "the open thread on hold stays").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "Wakes"]);
   await choose(["work"]);
-  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "paused", "—", "wakes"]);
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "paused", "—", "Wakes"]);
   await view.rerender({ threads, thread: "story" });
-  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "—", "wakes"]);
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "—", "Wakes"]);
   await choose(["notes"]);
-  expect(view.layout(), "the favorite has it, so nothing is missing").toEqual(["story", "star", "—", "wakes"]);
+  expect(view.layout(), "the favorite has it, so nothing is missing").toEqual(["story", "star", "—", "Wakes"]);
   await choose(["solo"]);
-  expect(view.layout(), "a tag only the wakes thread has").toEqual(["story", "star", "(No threads match these filters.)", "—", "wakes"]);
+  expect(view.layout(), "a tag only the wakes thread has").toEqual(["story", "star", "(No threads match these filters.)", "—", "Wakes"]);
   await choose([], ["notes"]);
-  expect(view.layout(), "struck out, the favorite goes").toEqual(["story", "# Earlier", "side", "paused", "—", "wakes"]);
+  expect(view.layout(), "struck out, the favorite goes").toEqual(["story", "# Earlier", "side", "paused", "—", "Wakes"]);
   await view.rerender({ threads, thread: "star" });
-  expect(view.layout(), "unless it is open").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "wakes"]);
+  expect(view.layout(), "unless it is open").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "Wakes"]);
   await choose([ON_HOLD]);
   await view.rerender({ threads: [HOME, thread("wakes", { wakes: true, tags: ["solo"] })], thread: "story" });
-  expect([view.pills(), view.layout()], "nothing on hold any more, so nothing chosen").toEqual([[], ["story", "(No other threads yet.)", "—", "wakes"]]);
+  expect([view.pills(), view.layout()], "nothing on hold any more, so nothing chosen").toEqual([[], ["story", "(No other threads yet.)", "—", "Wakes"]]);
 });
 
 test("the filter opens a panel by its button, moves through it with the arrows, and shuts on Escape, a click outside or the button again", async () => {
@@ -309,23 +309,24 @@ test("a tag's dot counts only the threads it would bring into view, and the filt
   expect(dot(), "a thread with no tags is kept out too; a favorite is not").toEqual([true, "(unread in threads the filter hides)"]);
 });
 
-test("the wakes thread sits below the line, ahead of the archived group, whatever its tags and however lately it was active", async () => {
+test("Wakes sits below the line, ahead of the archived group, where the wakes thread's row was, and the wakes thread has no row of its own", async () => {
   const threads = [HOME, thread("side"), thread("wakes", { wakes: true, tags: ["work"], favorite: "2026-11-02T00:00:00Z", last_active: daysAgo(0) })];
   const view = await sidebar({ threads });
-  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "wakes"]);
+  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "Wakes"]);
+  expect(view.named("wakes")).toBeUndefined();
   await view.rerender({ threads: [...threads, thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
-  expect(view.layout().slice(-3)).toEqual(["—", "wakes", "Archived"]);
-  const offered = (await view.menu("Options for wakes")).map((each) => each.textContent);
-  expect(offered, "it can't be a favorite, tagged or put on hold").toEqual(["Thread settings…", "Fork…", "Mark as read", "Archive…"]);
+  expect(view.layout().slice(-3)).toEqual(["—", "Wakes", "Archived"]);
+  await view.rerender({ threads: [HOME] });
+  expect(view.layout(), "the row is there before any wake has run").toEqual(["story", "(No other threads yet.)", "—", "Wakes"]);
 });
 
 test("archived threads sit last in a group that starts shut and counts them, shut still shows the open one, and opened lists them latest first", async () => {
   const threads = [HOME, thread("side"), thread("gone", { archived: "2026-11-02T00:00:00Z" }), thread("long-gone", { archived: "2026-11-01T00:00:00Z" })];
   const view = await sidebar({ threads });
   const group = () => view.host.querySelector<HTMLButtonElement>(".sidebar-list button.system");
-  expect([view.layout(), group()?.getAttribute("aria-expanded"), group()?.textContent, group()?.querySelector("svg")?.getAttribute("width")]).toEqual([["story", "# Earlier", "side", "—", "Archived"], "false", "Archived2(2 threads)", "14"]);
+  expect([view.layout(), group()?.getAttribute("aria-expanded"), group()?.textContent, group()?.querySelector("svg")?.getAttribute("width")]).toEqual([["story", "# Earlier", "side", "—", "Wakes", "Archived"], "false", "Archived2(2 threads)", "14"]);
   await click(group());
-  expect([view.layout(), group()?.getAttribute("aria-expanded"), app.state().openGroups.of("ada").has("archived")]).toEqual([["story", "# Earlier", "side", "—", "Archived", "gone", "long-gone"], "true", true]);
+  expect([view.layout(), group()?.getAttribute("aria-expanded"), app.state().openGroups.of("ada").has("archived")]).toEqual([["story", "# Earlier", "side", "—", "Wakes", "Archived", "gone", "long-gone"], "true", true]);
   await click(group());
   await view.rerender({ thread: "long-gone" });
   expect(view.layout().slice(-2)).toEqual(["Archived", "long-gone"]);
@@ -338,7 +339,7 @@ test("archived threads sit last in a group that starts shut and counts them, shu
   await settle();
   expect(sent(since, "unarchive_thread")).toEqual([{ name: "long-gone" }]);
   await view.rerender({ threads: [HOME, thread("side")] });
-  expect([group(), view.host.querySelector("hr")], "no archived threads and no wakes thread, no group and no line").toEqual([null, null]);
+  expect([group(), view.layout().slice(-2)], "no archived threads, no group, and the line stays for Wakes").toEqual([null, ["—", "Wakes"]]);
 });
 
 test("a thread's menu makes it a favorite or not and opens its tags, and a thread on hold offers to resume", async () => {

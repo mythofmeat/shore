@@ -631,6 +631,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
     ...(a.reads === undefined ? {} : { reads: a.reads }),
     halt: runtime.halt,
     autonomy: runtime.autonomy,
+    triggers: runtime.triggers,
     diagnostics: a.diagnostics,
     callStore: runtime.callStore,
     ledgerPath,

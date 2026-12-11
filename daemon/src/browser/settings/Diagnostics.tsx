@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { ActivityStatusReport, CallLogResult, ErrorLogResult, HistoryIndexResult, StatusReport } from "../../protocol/operations.ts";
 import type { WebRequestList } from "../../protocol/web.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
+import { navigate } from "../app/route.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { listRequests, requestHistory } from "../request_history.ts";
 import { SettingsSection } from "./layout.tsx";
@@ -102,30 +103,6 @@ function Now({ report }: { report: StatusReport }) {
   </SettingsSection>;
 }
 
-function Wakes({ report }: { report: StatusReport }) {
-  const triggers = report.triggers;
-  const events = report.autonomy?.recent_events.slice(-5).reverse() ?? [];
-  if (triggers === undefined) return null;
-  const next = triggers.next_wake;
-  return <SettingsSection title="Next wake">
-    <div className="rows padded diagnosis">
-      {!triggers.enabled ? <p>Wakes are off for {report.character}.</p> : next === undefined ? <p>No wake is due.</p> : <p>{next.trigger === "" ? "A wake it asked for" : `The trigger “${next.trigger}”`}{next.thread === undefined ? "" : ` in “${next.thread}”`}, at {formatTime(next.at)}.</p>}
-      {triggers.not_running.map((line) => <p key={line} className="status-text bad">{line}</p>)}
-    </div>
-    {triggers.triggers.length + triggers.asked.length === 0 ? null : <div className="table-wrap"><table className="data-table">
-      <thead><tr><th>Wake</th><th>What it does</th><th>Now</th></tr></thead>
-      <tbody>
-        {triggers.triggers.map((item) => <tr key={`t:${item.name}`}><td className="mono">{item.name}</td><td>{item.does}</td><td>{item.status}</td></tr>)}
-        {triggers.asked.map((item, index) => <tr key={`a:${String(index)}`}><td>Asked for in “{item.thread}”</td><td>{item.does}</td><td>{item.status}</td></tr>)}
-      </tbody>
-    </table></div>}
-    {events.length === 0 ? null : <div className="table-wrap"><table className="data-table">
-      <thead><tr><th>When</th><th>Last wakes</th><th>Detail</th></tr></thead>
-      <tbody>{events.map((event, index) => <tr key={index} className={event.kind === "call_failed" || event.kind === "timeout" ? "bad-row" : ""}><td>{formatTime(event.timestamp)}</td><td>{event.kind.replaceAll("_", " ")}</td><td>{event.detail}</td></tr>)}</tbody>
-    </table></div>}
-  </SettingsSection>;
-}
-
 const ENDINGS: Readonly<Record<string, string>> = { end_turn: "Finished", stop: "Finished", max_tokens: "Stopped at the length limit", length: "Stopped at the length limit", tool_use: "Asked for a tool", tool_calls: "Asked for a tool" };
 
 function Calls({ calls, errors }: { calls: CallLogResult | undefined; errors: ErrorLogResult | undefined }) {
@@ -172,11 +149,11 @@ export function DiagnosticsPage({ state }: { state: ChromeSnapshot }) {
   if (state.character === null) return <><NeedsCharacter /><RequestHistory state={state} /></>;
   const refresh = () => { status.refresh(); calls.refresh(); errors.refresh(); };
   return <>
-    <div className="settings-section-head"><p className="settings-description">What {state.character} is doing, when it next wakes, and how its recent calls to the model went.</p>
+    <div className="settings-section-head"><p className="settings-description">What {state.character} is doing, and how its recent calls to the model went.</p>
       <button type="button" className="button" onClick={refresh}>Refresh</button></div>
+    <p className="settings-description wakes-pointer">Its schedules, and what each wake did, are on <button type="button" className="link-button" onClick={() => navigate({ view: "wakes" })}>the Wakes page</button>.</p>
     <Loading error={status.error} ready={status.data !== undefined}>{status.data === undefined ? null : <>
       <Now report={status.data} />
-      <Wakes report={status.data} />
     </>}</Loading>
     <Loading error={calls.error} ready={calls.data !== undefined}><Calls calls={calls.data} errors={errors.data} /></Loading>
     {status.data === undefined ? null : <Connections report={status.data} />}

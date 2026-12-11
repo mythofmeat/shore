@@ -203,7 +203,7 @@ export class ChangeRecord {
       const known = this.#known ?? new Map<string, string>();
       const now = withUnread(known);
       const changed = differing(known, now);
-      const found = this.#found ?? (changed.some((each) => more.unseen?.(each.path) === true) ? "after Shore could not read some of her files" : undefined);
+      const found = this.#found ?? (changed.some((each) => more.unseen?.(each.path) === true) ? "after Shore could not read some of the schedule files" : undefined);
       this.#found = undefined;
       if (changed.length === 0) {
         this.#known = now;

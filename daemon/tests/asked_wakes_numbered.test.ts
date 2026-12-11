@@ -292,8 +292,7 @@ test("--run wakes her once for a schedule whether or not its check prints, with 
     await put(workspace, "sweep.md", ["every: 1h", "check: echo ran >> sweep.log", "wake: false"], "");
     await say("hello");
     expect(await asking(h)("--run", "sweep")).toEqual({ text: 'io: your schedule "sweep" never wakes you, so there is no wake of it to run', failed: true });
-    const before = await stands(runtime, "mail");
-    expect(before).toStartWith("next check Saturday 2026-10-31 · 8:00 AM");
+    expect(await stands(runtime, "mail")).toBe("next check Saturday 2026-10-31 · 8:00 AM, hasn't woken you yet");
     expect(await asking(h)("--run", "mail")).toEqual({ text: 'Wake 1 starts once this turn is over, for your schedule "mail", whether or not its check prints, and may run for 20 minutes. What it sends is posted in "main".', failed: false });
     expect((await listed(runtime)).at(-1)).toBe('Wakes you asked for that haven\'t started:\n1. once this turn is over, posts in "main": your schedule "mail", once');
     expect(await ran(workspace, "mail.log")).toBe(0);
@@ -306,7 +305,8 @@ test("--run wakes her once for a schedule whether or not its check prints, with 
     const opening = textOf(script.wakes[0] as SidecarRequest);
     expect(opening).toContain('[You asked for this wake of your schedule "mail" from "main" at Friday 2026-10-30 · 12:00 PM]\n\n[This is its file, `mail.md`:]\n\nRead the mail and answer what is urgent.');
     expect(opening).toContain("A wake here can run for up to 20 minutes.");
-    expect(await stands(runtime, "mail")).toBe(before);
+    // Its next time is where it was, and it is said to have woken her.
+    expect(await stands(runtime, "mail")).toBe("next check Saturday 2026-10-31 · 8:00 AM, last woke you Friday 2026-10-30 · 12:00 PM");
     expect(waiting(runtime)).toEqual([]);
   }, named);
 });

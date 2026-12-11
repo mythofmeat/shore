@@ -32,11 +32,31 @@ export interface Ask {
 }
 
 export interface Words {
+  /** How the user is named: by name to the character, and "you" on the Wakes page, which the user reads. */
   user: string;
+  /** The character's name, when the line is for the user to read. Without it the line is written to her. */
+  her?: string | undefined;
   /** A time as Shore writes it for the character, like "Friday 2026-12-11 · 6:00 PM". */
   clock(instant: number): string;
   /** A length of time in words, like "30 minutes". */
   length(ms: number): string;
+}
+
+/** The character as a line names her. */
+export interface Addressed {
+  you: string;
+  your: string;
+  youAre: string;
+  youHave: string;
+  youDont: string;
+}
+
+/** The character in a line: "you" when it is written to her, and her name when the user reads it. */
+export function addressed(words: Pick<Words, "her">): Addressed {
+  const name = words.her;
+  return name === undefined
+    ? { you: "you", your: "your", youAre: "you are", youHave: "you have", youDont: "you don't" }
+    : { you: name, your: `${name}'s`, youAre: `${name} is`, youHave: `${name} has`, youDont: `${name} doesn't` };
 }
 
 export type Asked = { refused: string } | { wake: AskedWake; waiting: AskedWake[]; answer: string };

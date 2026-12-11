@@ -10,6 +10,7 @@ import type { ConversationEngine } from "../engine/conversation.ts";
 import type { CallStore } from "../call_store.ts";
 import type { Diagnostics } from "../diagnostics.ts";
 import type { AutonomyService } from "../autonomy/service.ts";
+import type { TriggerService } from "../autonomy/trigger_service.ts";
 import { CommandError, internalError, invalidRequest } from "./errors.ts";
 import {
   type ConfigRuntime,
@@ -49,6 +50,8 @@ export interface CommandDeps {
   presenceChanged?: () => Promise<void>;
   halt?: Pick<Halt, "halted" | "set" | "state">;
   autonomy: AutonomyService;
+  /** The character's schedules, which the Wakes page shows and acts on. */
+  triggers?: Pick<TriggerService, "page" | "changes" | "pause" | "resume" | "runOnce" | "callOff" | "stopWake">;
   diagnostics: Diagnostics;
   callStore: CallStore | undefined;
   ledgerPath: string | undefined;

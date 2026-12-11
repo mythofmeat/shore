@@ -15,6 +15,7 @@ import autonomy__last_wake_failed from "../../prompts/autonomy/last_wake_failed.
 import autonomy__last_wake_interrupted from "../../prompts/autonomy/last_wake_interrupted.md" with { type: "text" };
 import autonomy__last_wake_rounds from "../../prompts/autonomy/last_wake_rounds.md" with { type: "text" };
 import autonomy__last_wake_time from "../../prompts/autonomy/last_wake_time.md" with { type: "text" };
+import autonomy__last_wake_user from "../../prompts/autonomy/last_wake_user.md" with { type: "text" };
 import autonomy__last_wrote_here from "../../prompts/autonomy/last_wrote_here.md" with { type: "text" };
 import autonomy__last_wrote_home from "../../prompts/autonomy/last_wrote_home.md" with { type: "text" };
 import autonomy__last_wrote_side from "../../prompts/autonomy/last_wrote_side.md" with { type: "text" };
@@ -25,6 +26,7 @@ import autonomy__stopped_failed from "../../prompts/autonomy/stopped_failed.md" 
 import autonomy__stopped_interrupted from "../../prompts/autonomy/stopped_interrupted.md" with { type: "text" };
 import autonomy__stopped_rounds from "../../prompts/autonomy/stopped_rounds.md" with { type: "text" };
 import autonomy__stopped_time from "../../prompts/autonomy/stopped_time.md" with { type: "text" };
+import autonomy__stopped_user from "../../prompts/autonomy/stopped_user.md" with { type: "text" };
 import autonomy__tool_cut_off from "../../prompts/autonomy/tool_cut_off.md" with { type: "text" };
 import autonomy__said_meanwhile from "../../prompts/autonomy/said_meanwhile.md" with { type: "text" };
 import autonomy__fired_schedule from "../../prompts/autonomy/fired_schedule.md" with { type: "text" };
@@ -525,6 +527,7 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
   text("last_wake_time", autonomy__last_wake_time, "In a wake's opening, when the last wake in its thread reached its time limit.", { limit: `its time limit, ${EXACT}`, ...LAST_WAKE }),
   text("last_wake_rounds", autonomy__last_wake_rounds, "The same, when it used up its rounds of tool use.", LAST_WAKE),
   text("last_wake_interrupted", autonomy__last_wake_interrupted, "The same, when the user's message stopped it.", LAST_WAKE),
+  text("last_wake_user", autonomy__last_wake_user, "The same, when the user stopped it from the Wakes page.", LAST_WAKE),
   text("last_wake_failed", autonomy__last_wake_failed, "The same, when it failed.", { error: "the error", ...LAST_WAKE }),
   text("last_wrote_here", autonomy__last_wrote_here, "In a wake's opening, when the user last wrote in the wake's thread.", LAST_WROTE),
   text("last_wrote_home", autonomy__last_wrote_home, "The same, when they last wrote in the home thread.", LAST_WROTE),
@@ -538,7 +541,7 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
   text("fired_seal", autonomy__fired_seal, "The same, for a wake when a seal comes off.", { at: "when", reason: "what the character said the thread was for" }),
   text("sealed_wake", autonomy__sealed_wake, "In the opening of a wake in a sealed thread.", { opens: "when the seal comes off", user: "the user's name", label: "the thread's label", folder: "the folder for what it makes there" }),
   text("wake", autonomy__wake, "The end of a wake's opening.", WAKE_VALUES),
-  text("fired_schedule", autonomy__fired_schedule, "In a wake's opening, and above a message the wake sent, for the schedule that set it off.", { schedule: "the schedule's name", at: "when it came due", printed: "what its check printed, if it has one", asked_from: "the thread she asked from, for a wake she asked for with --run" }),
+  text("fired_schedule", autonomy__fired_schedule, "In a wake's opening, and above a message the wake sent, for the schedule that set it off.", { schedule: "the schedule's name", at: "when it came due", printed: "what its check printed, if it has one", asked_from: "the thread it was asked from, for a wake asked for with --run", by_hand: "set when the user started it from the Wakes page" }),
   text("schedule_text", autonomy__schedule_text, "In a wake's opening, under fired_schedule: the text of the schedule's file.", { file: "the file, from the folder Shore found it in", text: "the file's text" }),
   text("said_meanwhile", autonomy__said_meanwhile, "At a wake's next step, before what has been said in its thread since it was last shown it.", { thread: "the wake's thread", user: "the user's name" }),
   text("user_wrote", autonomy__user_wrote, "At a wake's next step, when the user has written in another thread.", { user: "the user's name", at: "when" }),
@@ -550,6 +553,7 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
   }),
   text("stopped_interrupted", autonomy__stopped_interrupted, "Left in a thread when the user's message stopped a wake there.", { user: "the user's name", quiet: `how long they have to be quiet before it is picked up again, ${EXACT}`, triggers: "set when triggers alone set the wake off, so changing them in TRIGGERS.toml can call the pick-up off" }),
   text("stopped_time", autonomy__stopped_time, "Left in a thread when a wake reached its time limit.", { limit: `its time limit, ${EXACT}` }),
+  text("stopped_user", autonomy__stopped_user, "Left in a thread when the user stopped a wake there from the Wakes page.", { user: "the user's name" }),
   text("stopped_rounds", autonomy__stopped_rounds, "Left in a thread when a wake used up its rounds of tool use."),
   text("stopped_failed", autonomy__stopped_failed, "Left in a thread when a wake failed.", { error: "the error" }),
   must("tool_cut_off", autonomy__tool_cut_off, "The result of a tool call a wake made that was cut off when the wake ended."),

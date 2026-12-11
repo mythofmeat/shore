@@ -7,8 +7,8 @@ import type { News } from "./schedule_status.ts";
 
 export const ASKED_STATE = "asked_wakes.json";
 
-/** What the character is told once about a wake she asked for that didn't start, or that failed. */
-export type AskedNews = Extract<News, { about: "dropped" | "failed" }>;
+/** What the character is told once about a wake: one she asked for that didn't start or that failed, one the user called off, and one the user stopped. */
+export type AskedNews = Exclude<News, { about: "read" }>;
 
 function waiting(raw: unknown): AskedWake | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
@@ -28,9 +28,14 @@ function before(raw: unknown, limitMs: number): Parameters<typeof numbered>[0][n
 
 function told(raw: unknown): AskedNews | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { about, wake: kept, why, at, error } = raw as Record<string, unknown>;
+  const { about, wake: kept, why, at, error, schedule, ranMs, thread, asked } = raw as Record<string, unknown>;
+  if (about === "stopped") {
+    if (typeof at !== "number" || typeof ranMs !== "number" || typeof thread !== "string") return undefined;
+    return { about, thread, at, ranMs, ...(typeof schedule === "string" ? { schedule } : {}), ...(typeof asked === "number" ? { asked } : {}) };
+  }
   const wake = waiting(kept);
   if (wake === undefined) return undefined;
+  if (about === "called off") return { about, wake };
   if (about === "dropped" && (why === "dormant" || why === "on hold" || why === "archived")) return { about, wake, why };
   if (about === "failed" && typeof at === "number" && typeof error === "string") return { about, wake, at, error };
   return undefined;

@@ -4,7 +4,8 @@ import { join, relative, resolve, sep } from "node:path";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { GIT_SAFETY_FLAGS } from "../tools/workspace.ts";
 import type { FileRead as FileContent } from "../tools/workspace_ops.ts";
-import { nameFromPath, readScheduleFile, type FileRead, type Schedule } from "./schedule_file.ts";
+import { addressed, type Addressed } from "./asked_list.ts";
+import { nameFromPath, readScheduleFile, type FileRead, type Schedule, type Speaks } from "./schedule_file.ts";
 
 const GIT = [...GIT_SAFETY_FLAGS, "-c", "safe.directory=*", "-c", "core.quotePath=false"];
 const MARK = /^scheduled:/m;
@@ -58,6 +59,19 @@ export interface Problem {
   problem: string;
   /** Set for a folder Shore can't look in: `file` is the folder, and `problem` is a sentence that names it. */
   folder?: true;
+  /** What the sentence is made of, when it speaks of her. The Wakes page writes it again from this, of her by name. */
+  made?: Speaks;
+}
+
+const TO_HER: Addressed = addressed({});
+
+/** A problem's sentence, to her or of her. */
+export function problemInWords(made: Speaks, her: Addressed = TO_HER): string {
+  switch (made.of) {
+    case "shut": return `Shore can't look in ${folderInWords(made.folder, her.your)}: ${made.why}.`;
+    case "unread": return made.folder === undefined ? `Shore can't read it (${made.why}).` : `Shore can't look in ${folderInWords(made.folder, her.your)} (${made.why}).`;
+    case "no bash": return `Its \`check\` can't run, because ${her.youDont} have the bash tool.`;
+  }
 }
 
 /** A folder Shore couldn't look in, and why. `slow` when the look ran out of time. */
@@ -67,12 +81,17 @@ export interface Shut {
   slow: boolean;
 }
 
-/** A folder as it is named to her: her workspace is shown as no path at all. */
-export const folderInWords = (folder: string): string => folder === "" ? "your workspace" : folder;
+/** A folder as it is named to her, or of her to the user: her workspace is shown as no path at all. */
+export const folderInWords = (folder: string, your = "your"): string => folder === "" ? `${your} workspace` : folder;
 
 /** What is said of a folder Shore can't look in, in the list and to her. */
 export function shutInWords(each: Pick<Shut, "folder" | "why">): string {
-  return `Shore can't look in ${folderInWords(each.folder)}: ${each.why}.`;
+  return problemInWords({ of: "shut", folder: each.folder, why: each.why });
+}
+
+function unreadProblem(each: Pick<Unread, "why" | "folder">): Pick<Problem, "problem" | "made"> {
+  const made: Speaks = { of: "unread", why: each.why, ...(each.folder === undefined ? {} : { folder: each.folder }) };
+  return { problem: problemInWords(made), made };
 }
 
 /** A file that had a name at the last look and that Shore can't read now. What it held stands as it was last read. */
@@ -114,7 +133,7 @@ export function settle(reads: readonly FileRead[], holders: Readonly<Record<stri
     if (holder === undefined) continue;
     settled.holders[name] = holder.file;
     for (const claim of claiming) {
-      if (claim.read.kind === "problem") settled.problems.push({ file: claim.file, name: claim.name, problem: claim.read.problem });
+      if (claim.read.kind === "problem") settled.problems.push({ file: claim.file, name: claim.name, problem: claim.read.problem, ...(claim.read.made === undefined ? {} : { made: claim.read.made }) });
       else if (claim.read.kind === "schedule" && claim === holder) settled.schedules.push(claim.read.schedule);
       else settled.problems.push({ file: claim.file, name: claim.name, problem: `\`${claim.name}\` is already the name of \`${holder.file}\`, which keeps it. Give this one another \`name\`.` });
     }
@@ -234,7 +253,7 @@ export async function scan(workspace: CharacterWorkspace, folders: readonly stri
     const kept = known.last[each.name];
     reads.push(kept !== undefined
       ? { kind: "schedule", schedule: kept }
-      : { kind: "problem", file: each.file, name: each.name, problem: each.folder === undefined ? `Shore can't read it (${each.why}).` : `Shore can't look in ${folderInWords(each.folder)} (${each.why}).` });
+      : { kind: "problem", file: each.file, name: each.name, ...unreadProblem(each) });
   }
   return { ...settle(reads, known.holders), folders: bad, looked: read.size, files, unread };
 }

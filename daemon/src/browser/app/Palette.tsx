@@ -49,8 +49,10 @@ export function Palette({ state, close, newThread, newCharacter, openCharacters,
       })),
       { id: "effort", label: "Change reasoning effort", icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(openEffortMenu); }) },
     ];
+    const wakes = state.character === null ? [] : [{ id: "wakes", label: "Open Wakes", detail: `${state.character} · schedules and what each wake did`, icon: "clock" as const, group: "Threads", run: run(() => navigate({ view: "wakes" })) }];
     return [
       ...threads,
+      ...wakes,
       ...conversation,
       ...state.characters.map((character) => ({ id: `character:${character.name}`, label: `Go to ${character.name}`, icon: "person" as const, group: "Characters", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openCharacter(character.name)); }) })),
       { id: "all-characters", label: "All characters", detail: "Characters · pin and search", icon: "people", group: "Characters", run: run(openCharacters) },

@@ -30,9 +30,15 @@ export interface Schedule {
   between: { startMinute: number; endMinute: number } | undefined;
 }
 
+/** The facts of a problem whose sentence speaks of the character: a folder Shore can't look in, a file it can't read, a check she has no tool to run. */
+export type Speaks =
+  | { of: "shut"; folder: string; why: string }
+  | { of: "unread"; why: string; folder?: string | undefined }
+  | { of: "no bash" };
+
 export type FileRead =
   | { kind: "none" }
-  | { kind: "problem"; file: string; name: string; problem: string }
+  | { kind: "problem"; file: string; name: string; problem: string; made?: Speaks }
   | { kind: "schedule"; schedule: Schedule };
 
 interface Frontmatter {
@@ -180,13 +186,14 @@ function days(weekdays: readonly number[]): string {
 
 // What Shore made of a schedule, in one line. `shore self schedules`, the Wakes page and the
 // line she is told once all use it, so she sees a cut check or a wrong thread the same way everywhere.
-export function inWords(each: Schedule, home: string): string {
+// `you` is the character as the reader is told of her: "you" to her, and her name to the user.
+export function inWords(each: Schedule, home: string, you = "you"): string {
   return [
     each.when.kind === "every" ? `every ${span(each.when.everyMs)}` : `${days(each.when.weekdays)} at ${clock(each.when.minute)}`,
     each.check === undefined ? undefined : each.wakes ? `if \`${each.check}\` prints` : `runs \`${each.check}\``,
     each.between === undefined ? undefined : `between ${clock(each.between.startMinute)} and ${clock(each.between.endMinute)}`,
     each.limitMs === undefined ? undefined : `up to ${span(each.limitMs)}`,
     each.cooldownMs === undefined ? undefined : each.cooldownMs === 0 ? "with no cooldown" : `at least ${span(each.cooldownMs)} apart`,
-    each.wakes ? `posts in "${each.thread ?? home}"` : "never wakes you",
+    each.wakes ? `posts in "${each.thread ?? home}"` : `never wakes ${you}`,
   ].filter((part) => part !== undefined).join(", ");
 }

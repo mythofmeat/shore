@@ -57,7 +57,7 @@ test("an edit that was read and then taken back is in the record, with what was 
   clock.now = T0 + 2 * MINUTE;
   await record.seen([file("mail.md", EARLY)], { replies: [], wake: 'a wake of "mail"' });
   clock.now = T0 + 3 * MINUTE;
-  await record.seen([file("mail.md", MAIL)], { replies: ["main", "garden"], wake: "wake 2, which she asked for" });
+  await record.seen([file("mail.md", MAIL)], { replies: ["main", "garden"], wake: "wake 2, which was asked for" });
   await record.seen([file("mail.md", MAIL)], REPLY);
   clock.now = T0 + 4 * MINUTE;
   await record.seen([], NOBODY);
@@ -66,7 +66,7 @@ test("an edit that was read and then taken back is in the record, with what was 
     "Shore began this record",
     'added mail.md | during a reply in "main"',
     'changed mail.md | during a wake of "mail"',
-    'changed mail.md | during a reply in "main" | during a reply in "garden" | during wake 2, which she asked for',
+    'changed mail.md | during a reply in "main" | during a reply in "garden" | during wake 2, which was asked for',
     "removed mail.md",
   ]);
   const entries = await record.entries();
@@ -412,7 +412,7 @@ test("a file Shore couldn't read stays in the record as it was, beside a change 
   await record.seen([file("mail.md", EARLY), file("lamp.md", EARLY), file("/srv/notes/boat.md", MAIL)], REPLY, { unseen: (name) => name === "mail.md" });
   clock.now = T0 + 3 * MINUTE;
   await record.seen([file("mail.md", EARLY), file("lamp.md", MAIL), file("/srv/notes/boat.md", MAIL)], REPLY, { unseen: (name) => name === "mail.md" });
-  expect((await lines(record)).slice(3)).toEqual(["changed mail.md | found after Shore could not read some of her files", 'changed lamp.md | during a reply in "main"']);
+  expect((await lines(record)).slice(3)).toEqual(["changed mail.md | found after Shore could not read some of the schedule files", 'changed lamp.md | during a reply in "main"']);
 
   // Given as read and as unread at once, what was read counts.
   clock.now = T0 + 4 * MINUTE;

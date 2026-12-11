@@ -6,7 +6,7 @@ import type { AskedWake, Words } from "./asked_list.ts";
 import type { AskedNews } from "./asked_wakes.ts";
 import type { TriggerFiring } from "./runner.ts";
 import { inWords, type Schedule } from "./schedule_file.ts";
-import { keptPauses, markOf, renamed, shutInWords, type Known, type Pause, type Problem, type Scan, type Unread } from "./schedule_scan.ts";
+import { keptPauses, markOf, problemInWords, renamed, shutInWords, type Known, type Pause, type Problem, type Scan, type Unread } from "./schedule_scan.ts";
 import { standing, tell, unreadInWords, type Around, type Kept, type Listing, type News } from "./schedule_status.ts";
 import type { CheckOutcome } from "./trigger_check.ts";
 import { coolingDown, inItsHours, nextFiring, scheduledAt, type ParsedTriggers, type Trigger } from "./triggers.ts";
@@ -17,6 +17,8 @@ export interface TriggerRecord {
   since: number;
   fired: number;
   lastFiredAt?: number;
+  /** When a wake of it last started, whoever started it: its own time, her `--run`, or the user's Run once now. Its own times go by `lastFiredAt` alone. */
+  wokeAt?: number;
   checkedAt?: number;
   problem?: string;
   failingSince?: number;
@@ -76,6 +78,12 @@ export interface TriggerView {
   nextAt: number | undefined;
 }
 
+/** Why no wake of a schedule can start: as she is told, and the facts of it, from which the Wakes page says it of her by name. */
+export interface CantFire {
+  cant: string;
+  unread: { why: string; folder?: string };
+}
+
 export interface TriggersView {
   enabled: boolean;
   triggers: TriggerView[];
@@ -86,15 +94,21 @@ export interface TriggersView {
 
 const key = (name: string): string => name.toLowerCase();
 
+function lastWoke(known: TriggerRecord): number | undefined {
+  if (known.lastFiredAt === undefined || known.wokeAt === undefined) return known.lastFiredAt ?? known.wokeAt;
+  return Math.max(known.lastFiredAt, known.wokeAt);
+}
+
 function record(raw: unknown): TriggerRecord | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { since, fired, lastFiredAt, checkedAt, problem, failingSince, wakeFailed, statusesSeen } = raw as Record<string, unknown>;
+  const { since, fired, lastFiredAt, wokeAt, checkedAt, problem, failingSince, wakeFailed, statusesSeen } = raw as Record<string, unknown>;
   if (typeof since !== "number" || typeof fired !== "number") return undefined;
   const failed = failure(wakeFailed);
   return {
     since,
     fired,
     ...(typeof lastFiredAt === "number" ? { lastFiredAt } : {}),
+    ...(typeof wokeAt === "number" ? { wokeAt } : {}),
     ...(typeof checkedAt === "number" ? { checkedAt } : {}),
     ...(typeof problem === "string" ? { problem } : {}),
     ...(typeof failingSince === "number" ? { failingSince } : {}),
@@ -148,14 +162,14 @@ export function schedulesOf(found: Scan, settings: Pick<TriggerSettings, "checks
   const parsed: Looked = {
     triggers: [],
     problems: [...found.folders.map(shutInWords), ...found.problems.map((each) => `\`${each.file}\`: ${each.problem}`)],
-    unusable: [...found.folders.map((each) => ({ file: each.folder, name: "", folder: true as const, problem: shutInWords(each) })), ...found.problems],
+    unusable: [...found.folders.map((each) => ({ file: each.folder, name: "", folder: true as const, problem: shutInWords(each), made: { of: "shut" as const, folder: each.folder, why: each.why } })), ...found.problems],
     unread: new Map(found.unread.map((each) => [each.name, each])),
   };
   for (const each of found.schedules) {
     if (each.check !== undefined && !settings.checks) {
-      const problem = "Its `check` can't run, because you don't have the bash tool.";
+      const problem = problemInWords({ of: "no bash" });
       parsed.problems.push(`\`${each.file}\`: ${problem}`);
-      parsed.unusable.push({ file: each.file, name: each.name, problem });
+      parsed.unusable.push({ file: each.file, name: each.name, problem, made: { of: "no bash" } });
       continue;
     }
     parsed.triggers.push({
@@ -277,6 +291,9 @@ export class CharacterTriggers {
     const settings = this.#deps.settings();
     const state = this.#state();
     const loaded = await this.#load(settings, state);
+    // A schedule the list shows for the first time gets its record here, so the time shown is the time the clock keeps,
+    // and a wake of it that is started from the list straight away is remembered.
+    if (loaded && settings.enabled) await this.#firstShown(state);
     const now = this.#deps.now();
     return {
       enabled: settings.enabled,
@@ -295,6 +312,17 @@ export class CharacterTriggers {
         };
       }),
     };
+  }
+
+  async #firstShown(shown: TriggerState): Promise<void> {
+    const fresh = this.#parsed.triggers.filter((trigger) => shown.records[key(trigger.name)] === undefined);
+    if (fresh.length === 0) return;
+    await this.#inTurn(async () => {
+      const state = this.#state();
+      const now = this.#deps.now();
+      for (const trigger of fresh) shown.records[key(trigger.name)] = state.records[key(trigger.name)] ??= { since: now, fired: 0 };
+      this.#save(state);
+    });
   }
 
   async times(): Promise<ReadonlyMap<string, string> | undefined> {
@@ -332,14 +360,16 @@ export class CharacterTriggers {
   }
 
   // A wake is over. One that failed is kept with its schedule until a later wake of it works; failures one after another count from the first.
-  async wakeEnded(names: readonly string[], failed: string | undefined): Promise<void> {
+  // When it started is kept too, so a schedule run by hand or asked for is not said to have never woken her.
+  async wakeEnded(names: readonly string[], failed: string | undefined, startedAt?: number): Promise<void> {
     await this.#inTurn(async () => {
       const state = this.#state();
       const now = this.#deps.now();
       for (const name of names) {
         const known = state.records[key(name)];
         if (known === undefined) continue;
-        const { wakeFailed: before, ...sound } = known;
+        const { wakeFailed: before, ...rest } = known;
+        const sound = startedAt === undefined ? rest : { ...rest, wokeAt: startedAt };
         state.records[key(name)] = failed === undefined ? sound : { ...sound, wakeFailed: { since: before?.since ?? now, at: now, error: failed } };
       }
       this.#save(state);
@@ -360,8 +390,8 @@ export class CharacterTriggers {
   // `shore self wake --run`: what sets off one wake of a schedule now. Its check is run for what it prints, and the wake starts
   // either way. Nothing of the schedule's own record changes: its times, its cooldown and its count stay as they were.
   // One whose file Shore can't read waits, and isn't started by hand from what was last read either: `cant` says why.
-  async firingOf(name: string): Promise<TriggerFiring | { cant: string } | undefined> {
-    let firing: TriggerFiring | { cant: string } | undefined;
+  async firingOf(name: string): Promise<TriggerFiring | CantFire | undefined> {
+    let firing: TriggerFiring | CantFire | undefined;
     await this.#oneAtATime(async () => {
       const settings = this.#deps.settings();
       let trigger: Trigger | undefined;
@@ -375,7 +405,7 @@ export class CharacterTriggers {
       if (trigger === undefined || !trigger.wakes) return;
       const unread = this.#parsed.unread.get(key(trigger.name));
       if (unread !== undefined) {
-        firing = { cant: unreadInWords(unread) };
+        firing = { cant: unreadInWords(unread), unread: { why: unread.why, ...(unread.folder === undefined ? {} : { folder: unread.folder }) } };
         return;
       }
       const outcome = trigger.check === undefined ? undefined : await this.#deps.runCheck(trigger, settings.checkLimitMs, statusesSeen);
@@ -445,7 +475,7 @@ export class CharacterTriggers {
       nextAt,
       ...(unread === undefined ? {} : { unread: { why: unread.why, ...(unread.folder === undefined ? {} : { folder: unread.folder }) } }),
       ...(nextAt > cooled ? { held: "hours" as const } : cooled > due ? { held: "cooldown" as const } : {}),
-      ...(trigger.wakes && known.lastFiredAt !== undefined ? { lastWokeAt: known.lastFiredAt } : {}),
+      ...(trigger.wakes && lastWoke(known) !== undefined ? { lastWokeAt: lastWoke(known) } : {}),
       ...(known.checkedAt === undefined ? {} : { lastRanAt: known.checkedAt }),
       ...(known.problem === undefined ? {} : { checkFailing: { since: known.failingSince ?? known.checkedAt ?? now, how: known.problem.replace(/^it /u, "") } }),
       ...(known.wakeFailed === undefined ? {} : { wakeFailed: known.wakeFailed }),
@@ -516,7 +546,7 @@ export class CharacterTriggers {
     const look = this.#looking.then(async () => {
       const found = await this.#deps.scan({ holders: state.holders, last: state.last, ...(patient || this.#slow.size === 0 ? {} : { skip: this.#slow }) });
       // What is found after the user's switch was off can't be put down to whatever is running now.
-      const why = !settings.enabled ? "while her wakes were off" : this.#unseen ? "after her wakes had been off" : undefined;
+      const why = !settings.enabled ? "while wakes were off" : this.#unseen ? "after wakes had been off" : undefined;
       this.#unseen = !settings.enabled;
       const before = this.#unreadBefore;
       this.#unreadBefore = { files: new Set(found.unread.map((each) => each.file)), folders: found.folders.map((each) => each.folder) };

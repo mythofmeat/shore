@@ -296,7 +296,7 @@ test("a file that changed while Shore couldn't read it is entered in the record 
     await chmod(join(workspace, "mail.md"), 0o644);
     await put(workspace, "mail.md", chore("other.log"));
     await say("changed?");
-    expect((await recorded(runtime)).slice(before)).toEqual(["changed mail.md | found after Shore could not read some of her files"]);
+    expect((await recorded(runtime)).slice(before)).toEqual(["changed mail.md | found after Shore could not read some of the schedule files"]);
   }, named);
 });
 
@@ -656,7 +656,7 @@ test("a file that is new in a folder Shore couldn't look in at the look before i
     }
     await put(outside, "nets.md", chore("nets.log"));
     await say("anything new?");
-    expect((await recorded(runtime)).slice(before)).toEqual([`added ${join("/", outside, "nets.md")} | found after Shore could not read some of her files`]);
+    expect((await recorded(runtime)).slice(before)).toEqual([`added ${join("/", outside, "nets.md")} | found after Shore could not read some of the schedule files`]);
     await put(outside, "oars.md", chore("oars.log"));
     await say("and now?");
     expect((await recorded(runtime)).slice(before + 1)).toEqual([`added ${join("/", outside, "oars.md")}`]);

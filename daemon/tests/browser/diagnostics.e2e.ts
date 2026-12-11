@@ -1,18 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { createCharacter, signIn, watchPage } from "./helpers.ts";
-
-const TRIGGERS = `[evening]
-at = "18:00"
-reason = "Ask how the day went."
-
-[mail]
-every = "30m"
-check = "true"
-wake = false
-`;
 
 interface Box { x: number; y: number; width: number; height: number }
 
@@ -33,20 +21,13 @@ async function resize(page: Page, size: { width: number; height: number }): Prom
   await expect(page.locator(".settings-nav-mobile")).toHaveCount(size.width > 700 ? 0 : 1);
 }
 
-test("at phone width the diagnostics page keeps its details and the next wake on the screen, and a desktop puts each detail beside its label", async ({ page }) => {
+test("at phone width the diagnostics page keeps its details on the screen, and a desktop puts each detail beside its label", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "ada");
   await page.evaluate("location.hash = '#settings/diagnostics'");
   const details = page.locator(".settings-section").filter({ has: page.getByRole("heading", { name: "Details", exact: true }) });
-  const configDir = await row(details, "Configuration folder").locator(":scope > dd").textContent();
-  if (configDir === null) throw new Error("the details show no configuration folder");
-  const workspace = join(configDir, "characters/ada/workspace");
-  await mkdir(workspace, { recursive: true });
-  await writeFile(join(workspace, "TRIGGERS.toml"), TRIGGERS);
-  await page.getByRole("button", { name: "Refresh", exact: true }).first().click();
-  const nextWake = page.locator(".settings-section").filter({ has: page.getByRole("heading", { name: "Next wake", exact: true }) });
-  await expect(nextWake.locator("table").first()).toContainText('every day at 18:00, wakes ada, "Ask how the day went."');
+  await expect(row(details, "Configuration folder").locator(":scope > dd")).not.toBeEmpty();
 
   await resize(page, { width: 390, height: 844 });
   expect(await page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")).toBe(0);

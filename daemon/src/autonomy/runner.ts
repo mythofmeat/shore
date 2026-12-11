@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 
 import { ActivityTracker, weekdayOf, type ActivityStats } from "./activity.ts";
 import { Dormancy, type DormancyConfig } from "./dormancy.ts";
-import { wakeEventKey, WakeLog, type LoggedWake, type WakeEventKind } from "./wake_log.ts";
+import { BUDGET_PAUSED, CALL_FAILED, wakeEventKey, WakeLog, type LoggedWake, type WakeEventKind, type WakeSetOff } from "./wake_log.ts";
 import { tickDecision, type CompactionReason, type TickInputs } from "./tick.ts";
 import { saveState, toRfc3339, type AutonomyStateFile, type PersistedKeepalive } from "./state_file.ts";
 import { ask, callOff, due, type Ask, type Asked, type AskedWake, type CalledOff, type Words } from "./asked_list.ts";
@@ -74,6 +74,24 @@ export function firedBy(firings: readonly TriggerFiring[]): string {
   ].join(" and ");
 }
 
+// What set a wake off, as its log keeps it: the schedules by name, the number of a wake she asked for and where she asked,
+// and whether the user started it by hand.
+/** Whether nothing but the user's own "Run once now" set a wake off. */
+export function startedByUser(firings: readonly TriggerFiring[]): boolean {
+  return firings.length > 0 && firings.every((firing) => firing.byHand === true && firing.file !== undefined);
+}
+
+export function setOffBy(thread: string, firings: readonly TriggerFiring[]): WakeSetOff {
+  const asked = firings.find((firing) => firing.asked !== undefined);
+  return {
+    thread,
+    schedules: firings.filter((firing) => firing.file !== undefined).map((firing) => firing.name),
+    ...(asked?.asked === undefined ? {} : { asked: asked.asked }),
+    ...(asked?.from === undefined ? {} : { asked_from: asked.from }),
+    ...(firings.some((firing) => firing.byHand === true) ? { by_hand: true } : {}),
+  };
+}
+
 // A wake the character asked for, as what sets a wake off.
 export function askedFiring(wake: AskedWake): TriggerFiring {
   return { name: "", asked: wake.number, from: wake.from, reason: wake.text, at: wake.askedAt, thread: wake.thread, limitMs: wake.limitMs, ...(wake.at === undefined ? {} : { startsAt: wake.at }) };
@@ -96,6 +114,8 @@ export interface RunningWake {
   readonly startedAt: number;
   readonly thread: string;
   readonly firings?: readonly TriggerFiring[] | undefined;
+  /** The user has stopped it, and it is on its way out. */
+  readonly stopping?: boolean | undefined;
 }
 
 export interface WakeRun {
@@ -103,10 +123,14 @@ export interface WakeRun {
   readonly fired: readonly TriggerFiring[];
   readonly limitMs: number;
   readonly interrupted: () => boolean;
+  /** Aborted when the user stops the wake. */
+  readonly stop?: AbortSignal | undefined;
 }
 
 export interface WakeResult extends AutonomyActionResult {
   interrupted?: true;
+  /** The user stopped it. What it had sent was delivered, and it is not picked up again. */
+  stopped?: true;
   wake?: LoggedWake | undefined;
 }
 
@@ -114,9 +138,9 @@ interface LiveWake extends RunningWake {
   readonly news: WakeNews[];
   readonly firings: TriggerFiring[];
   userTold: boolean;
+  stopping?: boolean;
 }
 
-const CALL_FAILED = /^Model call failed on round \d+ — /u;
 
 // Why a wake's model call failed, from the line the wake wrote in its log. A wake that was skipped or stopped did not fail.
 export function modelCallFailure(result: Pick<AutonomyActionResult, "events"> | undefined): string | undefined {
@@ -124,7 +148,6 @@ export function modelCallFailure(result: Pick<AutonomyActionResult, "events"> | 
   return line?.detail.replace(CALL_FAILED, "");
 }
 
-const BUDGET_PAUSED = /^Wake paused (?:before|on) round \d+ — /u;
 const SKIPPED = /^Wake skipped: /u;
 
 // Why a wake the character asked for ended without doing its work: its model call failed, a usage budget refused it, or it
@@ -138,7 +161,7 @@ export function askedWakeFailure(result: Pick<AutonomyActionResult, "events"> | 
 }
 
 export interface AutonomyEvents {
-  wakeDone(triggers: readonly string[], failed?: string): void;
+  wakeDone(triggers: readonly string[], failed?: string, startedAt?: number): void;
   triggerTimes?(): Promise<ReadonlyMap<string, string> | undefined>;
   /** What sets off one wake of a schedule right now, with what its check prints, for `shore self wake --run`. Nothing when she has no such schedule. */
   scheduleFiring?(name: string): Promise<TriggerFiring | { cant: string } | undefined>;
@@ -148,7 +171,7 @@ export interface AutonomyEvents {
   wakeEnding?(): Promise<void>;
   /** A wake was asked for, or one that was waiting was called off. */
   asked?(wake: AskedWake): void;
-  calledOff?(wake: AskedWake): void;
+  calledOff?(wake: AskedWake, by: "her" | "the user"): void;
 }
 
 export interface AutonomyExecutor {
@@ -186,6 +209,7 @@ export class CharacterAutonomy {
   readonly #now: () => number;
   #state: RunnerState;
   #wakeRunning: LiveWake | undefined;
+  #stop: AbortController | undefined;
   readonly #fired: TriggerFiring[] = [];
   readonly #asked: AskedWakes;
   #userLastIn: string | undefined;
@@ -322,9 +346,30 @@ export class CharacterAutonomy {
     if (!("refused" in made)) {
       this.#asked.set(made.waiting);
       this.note("wake", `Wake ${String(number)} called off from "${from}": ${made.wake.text}`, this.#now());
-      this.#events?.calledOff?.(made.wake);
+      this.#events?.calledOff?.(made.wake, "her");
     }
     return made;
+  }
+
+  // The user's call-off, from the Wakes page. She is told of it once, at the top of the user's next message.
+  callOffForUser(number: number): AskedWake | undefined {
+    const wake = this.#asked.list().find((each) => each.number === number);
+    if (wake === undefined) return undefined;
+    this.#asked.set(this.#asked.list().filter((each) => each !== wake));
+    this.#asked.tell({ about: "called off", wake });
+    this.note("wake", `Wake ${String(number)} called off by the user`, this.#now());
+    this.#events?.calledOff?.(wake, "the user");
+    return wake;
+  }
+
+  // The user's stop of the wake that is running, from the Wakes page: its call to the model is cut off and no round starts after it.
+  // What it had sent is delivered, it is not picked up again, and she is told once. Says whether a wake was running.
+  stopWake(): boolean {
+    const running = this.#wakeRunning;
+    if (running === undefined || this.#stop === undefined) return false;
+    running.stopping = true;
+    this.#stop.abort(new Error("stopped by the user"));
+    return true;
   }
 
   #threadOf(firing: TriggerFiring): string {
@@ -471,7 +516,7 @@ export class CharacterAutonomy {
         if (kept.length === 0) continue;
         const limitMs = Math.max(...kept.map((firing) => firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS));
         await this.#wake({ startedAt: started, thread, news: [], firings: [...kept], userTold: false }, `Woken in "${thread}" by ${firedBy(kept)}`, async (hooks) =>
-          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, interrupted: () => false }, hooks)));
+          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, interrupted: () => false, stop: this.#stop?.signal }, hooks)));
       }
 
       await this.#startAsked(foreground);
@@ -501,8 +546,9 @@ export class CharacterAutonomy {
     return ready.filter((firing) => this.#mayRun(firing, resting));
   }
 
+  // A schedule the user runs once from the Wakes page runs while she is dormant too: the user is there, asking for it.
   #mayRun(firing: TriggerFiring, resting: boolean): boolean {
-    return this.wakesMayRun && (firing.seal === true || !resting);
+    return this.wakesMayRun && (firing.seal === true || (firing.byHand === true && firing.file !== undefined) || !resting);
   }
 
   // The wakes she asked for whose time has come, one wake each, the earliest first. While the user's switch is off they wait.
@@ -530,7 +576,7 @@ export class CharacterAutonomy {
       const thread = this.#threadOf(firing);
       const limitMs = firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS;
       const result = await this.#wake({ startedAt: now, thread, news: [], firings: [firing], userTold: false }, `Woken in "${thread}" by ${firedBy([firing])}`, async (hooks) =>
-        await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: [firing], limitMs, interrupted: () => false }, hooks)));
+        await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: [firing], limitMs, interrupted: () => false, stop: this.#stop?.signal }, hooks)));
       // A schedule's own record tells a model failure of its wake. Everything else about an asked wake is told from here.
       const failed = wake.schedule !== undefined && modelCallFailure(result) !== undefined ? undefined : askedWakeFailure(result);
       if (failed !== undefined) this.#asked.tell({ about: "failed", wake, at: this.#now(), error: failed });
@@ -550,10 +596,12 @@ export class CharacterAutonomy {
 
   async #wake(running: LiveWake, woken: string, run: (hooks: WakeHooks) => Promise<WakeResult>): Promise<WakeResult | undefined> {
     this.#wakeRunning = running;
-    this.#dormancy.wakeStarted();
+    this.#stop = new AbortController();
+    // A schedule the user ran once from the Wakes page is no wake without the user: they are there, and asked for it.
+    if (!startedByUser(running.firings)) this.#dormancy.wakeStarted();
     this.#state.dirty = true;
     await this.persist();
-    const fired = this.#log.push("tick_fired", woken, toRfc3339(running.startedAt));
+    const fired = this.#log.push("tick_fired", woken, toRfc3339(running.startedAt), undefined, setOffBy(running.thread, running.firings));
     let result: WakeResult | undefined;
     const shown: TriggerFiring[] = [];
     await this.#events?.wakeStarting?.().catch(() => undefined);
@@ -575,7 +623,12 @@ export class CharacterAutonomy {
     } finally {
       await this.#events?.wakeEnding?.().catch(() => undefined);
       this.#wakeRunning = undefined;
+      this.#stop = undefined;
       const stoppedAt = this.#now();
+      if (result?.stopped === true) {
+        const set = setOffBy(running.thread, running.firings);
+        this.#asked.tell({ about: "stopped", thread: running.thread, at: stoppedAt, ranMs: stoppedAt - running.startedAt, ...(set.schedules[0] === undefined ? {} : { schedule: set.schedules[0] }), ...(set.asked === undefined ? {} : { asked: set.asked }) });
+      }
       const unheard = [...shown, ...firingsIn(running.news)];
       if (result?.interrupted === true) {
         const times = await this.#triggerTimes();
@@ -585,7 +638,7 @@ export class CharacterAutonomy {
         }
       } else {
         for (const firing of unheard) this.#queue(firing);
-        this.#events?.wakeDone(running.firings.filter((firing) => !unheard.includes(firing)).map((firing) => firing.name), modelCallFailure(result));
+        this.#events?.wakeDone(running.firings.filter((firing) => !unheard.includes(firing)).map((firing) => firing.name), modelCallFailure(result), running.startedAt);
       }
     }
   }

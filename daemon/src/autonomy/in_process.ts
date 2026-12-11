@@ -80,6 +80,7 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
       return await runWake(character, config, { thread: wake.thread, fired: wake.fired, limitMs: wake.limitMs }, {
         rebuild: this.#deps.rebuild,
         interrupted: wake.interrupted,
+        stop: wake.stop,
         compaction: this.#threadCompaction(),
         ...(this.#deps.env === undefined ? {} : { env: this.#deps.env }),
         news: (wrappingUp) => hooks.news(wrappingUp),

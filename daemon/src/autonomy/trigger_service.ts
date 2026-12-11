@@ -9,7 +9,10 @@ import { characterWorkspace } from "../tools/character_workspace.ts";
 import { localWallClock } from "./activity.ts";
 import { lastSeen, presence, statusNames, type Status } from "./presence.ts";
 import type { AutonomyService } from "./service.ts";
-import type { Words } from "./asked_list.ts";
+import { addressed, type Words } from "./asked_list.ts";
+import type { ScheduleChangesResult, WakesView } from "../protocol/operations.ts";
+import { unreadInWords } from "./schedule_status.ts";
+import { cantRun, changesShown, wakesPage } from "./wakes_page.ts";
 import { ChangeRecord, type Running } from "./change_record.ts";
 import { scan, type Pause } from "./schedule_scan.ts";
 import { runCheck } from "./trigger_check.ts";
@@ -18,8 +21,11 @@ import type { Halt } from "../halt.ts";
 
 const TRIGGER_TICK_MS = 30_000;
 
+/** How many of the wakes that ran the Wakes page is given. */
+export const WAKES_SHOWN = 40;
+
 export interface TriggerServiceDeps {
-  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes" | "takeAskedNews" | "wakeAhead" | "running">;
+  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes" | "takeAskedNews" | "wakeAhead" | "running" | "runningWake" | "pastWakes" | "callOffForUser" | "stopWake">;
   config(character: string): LoadedConfig;
   halt?: Pick<Halt, "halted" | "signal">;
   /** The character's home thread, and whether a thread is one a wake could post in. */
@@ -29,9 +35,9 @@ export interface TriggerServiceDeps {
 }
 
 // How the folders Shore looks in are named in the list: the workspace, then each folder the user added.
-export function foldersInWords(folders: readonly string[]): string {
-  const all = ["your workspace", ...folders];
-  return all.length === 1 ? "your workspace" : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1] ?? ""}`;
+export function foldersInWords(folders: readonly string[], your = "your"): string {
+  const all = [`${your} workspace`, ...folders];
+  return all.length === 1 ? (all[0] ?? "") : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1] ?? ""}`;
 }
 
 export interface CheckFacts {
@@ -97,7 +103,7 @@ export class TriggerService {
   constructor(deps: TriggerServiceDeps) {
     this.#deps = deps;
     deps.autonomy.onEvents((character) => ({
-      wakeDone: (names, failed) => { void this.#for(character).wakeEnded(names, failed); },
+      wakeDone: (names, failed, startedAt) => { void this.#for(character).wakeEnded(names, failed, startedAt); },
       triggerTimes: async () => await this.#for(character).times(),
       scheduleFiring: async (name) => await this.#for(character).firingOf(name),
       // What changed before a wake did anything is not put down to it: Shore looks first, and that look doesn't name the wake.
@@ -115,7 +121,7 @@ export class TriggerService {
         const about = this.#sealed(character, wake.thread) ? {} : { thread: wake.thread, due: wake.at, schedule: wake.schedule };
         void this.record(character).note({ what: "asked", number: wake.number, ...about }, this.#running(character));
       },
-      calledOff: (wake) => { void this.record(character).note({ what: "called off", number: wake.number, by: "her" }, this.#running(character)); },
+      calledOff: (wake, by) => { void this.record(character).note({ what: "called off", number: wake.number, by }, this.#running(character)); },
     }));
     deps.autonomy.showTriggersFrom(async (character) => await this.view(character));
   }
@@ -140,6 +146,57 @@ export class TriggerService {
     const lifted = await this.#for(character).resume(name);
     if (lifted) await this.record(character).note({ what: "resumed", schedule: name }, this.#running(character));
     return lifted;
+  }
+
+  // What the Wakes page shows of this character. Nothing when Shore could not look for her schedules at all.
+  async page(character: string): Promise<WakesView | undefined> {
+    const { listed } = await this.view(character);
+    if (listed === undefined) return undefined;
+    const status = this.#deps.autonomy.status(character);
+    return wakesPage({
+      character,
+      listing: listed.listing,
+      around: listed.around,
+      folders: foldersInWords(this.#deps.config(character).app.triggers.folders, `${character}'s`),
+      running: this.#deps.autonomy.runningWake(character),
+      recent: this.#deps.autonomy.pastWakes(character, WAKES_SHOWN),
+      wakesLeft: status === undefined ? 0 : Math.max(status.max_idle_wakes - status.wakes_without_user, 0),
+      record: await this.record(character).state(),
+      sealed: (thread) => this.#sealed(character, thread),
+    });
+  }
+
+  // The record of changes as its tab on the Wakes page shows it. `seen` is the newest entry this browser was shown before.
+  async changes(character: string, count: number, seen: string | undefined): Promise<ScheduleChangesResult> {
+    const record = this.record(character);
+    const entries = await record.entries(count);
+    return changesShown(entries, await record.state(), seen !== undefined && !await record.has(seen));
+  }
+
+  // The user's Run once now: one wake of the schedule whether or not its check prints, as `--run` gives her. It starts
+  // while she is dormant and while the schedule is paused, since the user is there asking for it.
+  async runOnce(character: string, name: string): Promise<{ started: "handed" | "queued" } | { refused: string }> {
+    const her = addressed({ her: character });
+    const gone = { refused: `${her.youHave} no schedule "${name}".` };
+    const { listed } = await this.view(character);
+    const found = listed?.listing.schedules.find(({ schedule }) => schedule.name.toLowerCase() === name.toLowerCase());
+    if (listed === undefined || found === undefined) return gone;
+    const refused = cantRun(found.schedule, found.kept, listed.around, her);
+    if (refused !== undefined) return { refused };
+    const firing = await this.#for(character).firingOf(found.schedule.name);
+    if (firing === undefined) return gone;
+    if ("cant" in firing) return { refused: `${unreadInWords(firing.unread, her.your)}.` };
+    const started = this.#deps.autonomy.wakeFor(character, { ...firing, byHand: true });
+    return started === undefined ? { refused: `Its thread "${firing.thread ?? listed.around.home}" is away.` } : { started };
+  }
+
+  // The user's call-off of a wake she asked for, and their stop of the wake that is running. Each says whether there was one.
+  callOff(character: string, number: number): boolean {
+    return this.#deps.autonomy.callOffForUser(character, number);
+  }
+
+  stopWake(character: string): boolean {
+    return this.#deps.autonomy.stopWake(character);
   }
 
   // The end of a reply: one more look at her files, so that what the reply changed is recorded while it still counts as running.

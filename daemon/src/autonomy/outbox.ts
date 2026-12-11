@@ -97,8 +97,11 @@ export async function reachableThreads(dataDir: string, character: string): Prom
   };
 }
 
+const PREVIEW_CHARS = 80;
+
 function shortPreview(text: string): string {
-  return Array.from(text).slice(0, 80).join("");
+  const letters = Array.from(text);
+  return letters.length > PREVIEW_CHARS ? `${letters.slice(0, PREVIEW_CHARS).join("")}…` : text;
 }
 
 export interface PostTo {

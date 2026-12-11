@@ -3,7 +3,7 @@ import { shoreLog } from "../log.ts";
 
 import type { ActivityStats } from "./activity.ts";
 import { Dormancy, type DormancyConfig } from "./dormancy.ts";
-import { WakeLog, type WakeEvent } from "./wake_log.ts";
+import { WakeLog, type PastWake, type WakeEvent } from "./wake_log.ts";
 import {
   type KeepaliveHalt,
   type KeepaliveService,
@@ -154,13 +154,13 @@ export class AutonomyService {
       restored,
       idle,
       events: {
-        wakeDone: (triggers, failed) => { this.#listener?.(character).wakeDone(triggers, failed); },
+        wakeDone: (triggers, failed, startedAt) => { this.#listener?.(character).wakeDone(triggers, failed, startedAt); },
         triggerTimes: async () => await this.#listener?.(character).triggerTimes?.(),
         scheduleFiring: async (name) => await this.#listener?.(character).scheduleFiring?.(name),
         wakeStarting: async () => { await this.#listener?.(character).wakeStarting?.(); },
         wakeEnding: async () => { await this.#listener?.(character).wakeEnding?.(); },
         asked: (wake) => { this.#listener?.(character).asked?.(wake); },
-        calledOff: (wake) => { this.#listener?.(character).calledOff?.(wake); },
+        calledOff: (wake, by) => { this.#listener?.(character).calledOff?.(wake, by); },
       },
       now: this.#now,
     });
@@ -251,6 +251,20 @@ export class AutonomyService {
 
   callOffWake(character: string, number: number, from: string, words: Words): CalledOff {
     return required(this.#entries.get(character)).runner.callOff(number, from, words);
+  }
+
+  // The user's own call-off and stop, from the Wakes page. Each says whether there was such a wake.
+  callOffForUser(character: string, number: number): boolean {
+    return this.#entries.get(character)?.runner.callOffForUser(number) !== undefined;
+  }
+
+  stopWake(character: string): boolean {
+    return this.#entries.get(character)?.runner.stopWake() ?? false;
+  }
+
+  // The wakes that ran, newest first, as the Wakes page lists them.
+  pastWakes(character: string, limit: number): PastWake[] {
+    return this.#entries.get(character)?.runner.log.wakes(limit) ?? [];
   }
 
   userActiveIn(character: string, thread: string): void {
@@ -404,7 +418,7 @@ export function startAutonomyTimer(
 export function wakeInWords(wake: RunningWake): string {
   const firings = wake.firings ?? [];
   const asked = firings.find((firing) => firing.asked !== undefined);
-  if (asked !== undefined) return `wake ${String(asked.asked)}, which she asked for${asked.name === "" ? "" : `, of "${asked.name}"`}`;
+  if (asked !== undefined) return `wake ${String(asked.asked)}, which was asked for${asked.name === "" ? "" : `, of "${asked.name}"`}`;
   const names = firings.filter((firing) => firing.name !== "").map((firing) => `"${firing.name}"`);
   return names.length === 0 ? "a wake" : `a wake of ${names.join(" and ")}`;
 }

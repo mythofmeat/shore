@@ -28,6 +28,7 @@ import { archiveWithSignal, threadContext, threadListingContext } from "./thread
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
 import { deleteWake, type WakeDeleteContext } from "./delete_wake.ts";
+import { scheduleChanges, schedulePause, scheduleResume, scheduleRun, wakeCallOff, wakeStop, wakesView, type WakesContext } from "./wakes.ts";
 import { purge, type PurgeContext } from "./purge.ts";
 import { refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../memory/history_index.ts";
 import { claudeConfigDirs } from "../ledger/plan_limits.ts";
@@ -149,6 +150,10 @@ function adminContext({ session, deps }: CommandOperationContext): ProviderAdmin
   };
 }
 
+function wakesContext(context: CommandOperationContext): WakesContext {
+  return { character: engineOf(context).characterName, triggers: required(context.deps.triggers), now: context.deps.now ?? Date.now };
+}
+
 function register<N extends OperationName>(
   name: N,
   presentation: OperationPresentation<N>,
@@ -164,6 +169,8 @@ const diagnosticPresentation = { category: "Diagnostics", scope: "character", pr
 const diagnosticCount = { label: "Recent entries", hint: "Zero returns an empty list; omit for the command's default" } as const;
 const storedDiagnosticCount = { ...diagnosticCount, hint: "Zero returns all stored entries; omit for the command's default" } as const;
 const wakePresentation = { ...diagnosticPresentation, prerequisites: ["autonomy"], effects: ["runtime_write"] } as const;
+const schedulePresentation = { category: "Wakes", scope: "character", prerequisites: ["autonomy", "schedules"], effects: ["runtime_write"], confirmation: "none" } as const;
+const scheduleName = { label: "Schedule", hint: "Its name, as the Wakes page lists it" } as const;
 const modelPresentation = { category: "Models", scope: "optional_character", prerequisites: [], effects: ["read"], confirmation: "none" } as const;
 const modelTargetFields = {
   name: { label: "Model", choices: "models", hint: "Omit for the active model; do not combine with role selectors" },
@@ -289,6 +296,21 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   } }, (context, args) => callLog({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
   transcript: register("transcript", { ...diagnosticPresentation, label: "Read transcripts", fields: { source: { label: "Transcript source", hint: "wake" }, count: storedDiagnosticCount } },
     (context, args) => transcript({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
+  wakes: register("wakes", { ...schedulePresentation, label: "Schedules and wakes", effects: ["read"], fields: {} },
+    async (context) => await wakesView(wakesContext(context))),
+  schedule_pause: register("schedule_pause", { ...schedulePresentation, label: "Pause a schedule", fields: { name: scheduleName, until: { label: "Until", hint: "A time, like 2026-12-13T08:00:00Z; omit to pause until it is resumed" } } },
+    async (context, args) => await schedulePause(wakesContext(context), args)),
+  schedule_resume: register("schedule_resume", { ...schedulePresentation, label: "Resume a schedule", fields: { name: scheduleName } },
+    async (context, args) => await scheduleResume(wakesContext(context), args)),
+  schedule_run: register("schedule_run", { ...schedulePresentation, label: "Run a schedule once now", effects: ["runtime_write", "provider_call"], fields: { name: scheduleName } },
+    async (context, args) => await scheduleRun(wakesContext(context), args)),
+  schedule_changes: register("schedule_changes", { ...schedulePresentation, label: "Changes to schedules", effects: ["read"], fields: {
+    count: { label: "Newest entries", hint: "Omit for 50" }, seen: { label: "Entry seen before", hint: "The id of an entry shown earlier; the answer says whether it is still in the record" },
+  } }, async (context, args) => await scheduleChanges(wakesContext(context), args)),
+  wake_call_off: register("wake_call_off", { ...schedulePresentation, label: "Call off an asked wake", fields: { number: { label: "Wake number" } } },
+    (context, args) => wakeCallOff(wakesContext(context), args)),
+  wake_stop: register("wake_stop", { ...schedulePresentation, label: "Stop the running wake", fields: {} },
+    (context) => wakeStop(wakesContext(context))),
   wake_now: register("wake_now", { ...wakePresentation, label: "Start a wake now", effects: ["runtime_write", "provider_call"], fields: {} },
     (context) => wakeNow(statusContext(engineOf(context), context.session, context.deps))),
   presence: register("presence", { category: "Application", scope: "optional_character", prerequisites: [], effects: ["runtime_write"], confirmation: "none", label: "Your status", fields: {
@@ -622,6 +644,7 @@ const prerequisiteAvailable: Record<OperationPrerequisite, (context: CommandOper
   compaction: (context) => context.deps.compaction !== undefined,
   threads: (context) => context.deps.threads !== undefined,
   autonomy: (context) => context.engine !== undefined && context.deps.autonomy.status(context.engine.characterName) !== undefined,
+  schedules: (context) => context.deps.triggers !== undefined,
   keepalive: (context) => context.deps.keepalive !== undefined,
   session_activation: (context) => context.deps.activate !== undefined,
 };
