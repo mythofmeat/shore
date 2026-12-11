@@ -49,13 +49,13 @@ breaks=[
  ('asking by name that runs out of time is told as any failure', N, 'asked.map(() => ({ error: { message: late(error) ? tooLong : whyNot(error) } })));', 'asked.map(() => ({ error: { message: whyNot(error) } })));'),
  ('asking by name that fails drops the files', N, '.catch((error: unknown): FileContent[] => asked.map(() => ({ error: { message: late(error) ? tooLong : whyNot(error) } })));', '.catch((): FileContent[] => []);\n    void late; void tooLong;'),
  # what stands in its place
- ('what can\'t be read doesn\'t stand as a schedule', N, 'reads.push(kept !== undefined && kept.file === each.file\n      ? { kind: "schedule", schedule: kept }', 'reads.push(false\n      ? { kind: "schedule", schedule: kept as Schedule }'),
- ('a mistaken file Shore can\'t read gives its name up', N, ''': { kind: "problem", file: each.file, name: each.name, problem:''', ''': { kind: "none" } as never ?? { kind: "problem", file: each.file, name: each.name, problem:'''),
- ('a mistaken file Shore can\'t read is not said to be unreadable', N, 'problem: each.folder === undefined ? `Shore can\'t read it (${each.why}).` :', 'problem: each.folder === undefined ? "" :'),
+ ("what can't be read doesn't stand as a schedule", N, 'reads.push(kept !== undefined\n      ? { kind: "schedule", schedule: kept }', 'reads.push(false && kept !== undefined\n      ? { kind: "schedule", schedule: kept }'),
+ ("a mistaken file Shore can't read gives its name up", N, ': { kind: "problem", file: each.file, name: each.name, ...unreadProblem(each) });', ': { kind: "none" } as never ?? { kind: "problem", file: each.file, name: each.name, ...unreadProblem(each) });'),
+ ("a mistaken file Shore can't read is not said to be unreadable", N, 'case "unread": return made.folder === undefined ? `Shore can\'t read it (${made.why}).` :', 'case "unread": return made.folder === undefined ? "" :'),
  ('what couldn\'t be read is not handed on', N, 'return { ...settle(reads, known.holders), folders: bad, looked: read.size, files, unread };', 'return { ...settle(reads, known.holders), folders: bad, looked: read.size, files, unread: [] };'),
  ('a look counts no files', N, 'folders: bad, looked: read.size, files, unread };', 'folders: bad, looked: 0, files, unread };'),
- ('the workspace is named by its path', N, 'export const folderInWords = (folder: string): string => folder === "" ? "your workspace" : folder;', 'export const folderInWords = (folder: string): string => folder;'),
- ('a folder\'s line gives no reason', N, 'return `Shore can\'t look in ${folderInWords(each.folder)}: ${each.why}.`;', 'return `Shore can\'t look in ${folderInWords(each.folder)}.`;'),
+ ('the workspace is named by its path', N, 'export const folderInWords = (folder: string, your = "your"): string => folder === "" ? `${your} workspace` : folder;', 'export const folderInWords = (folder: string, your = "your"): string => folder;'),
+ ("a folder's line gives no reason", N, 'case "shut": return `Shore can\'t look in ${folderInWords(made.folder, her.your)}: ${made.why}.`;', 'case "shut": return `Shore can\'t look in ${folderInWords(made.folder, her.your)}.`;'),
  # the clock
  ('a schedule Shore can\'t read runs', L, 'if (each.is === "behind" || each.is === "running" || each.is === "stopped" || each.is === "unread") continue;', 'if (each.is === "behind" || each.is === "running" || each.is === "stopped") continue;'),
  ('the time of a schedule Shore can\'t read is passed over', U, '  if (kept.unread !== undefined) return { is: "unread", why: kept.unread.why, folder: kept.unread.folder };\n', '  if (kept.unread !== undefined) return { is: "paused" };\n'),
@@ -64,7 +64,7 @@ breaks=[
  ('a schedule as last read is not written down', L, '    state.last = Object.fromEntries(found.schedules.map((each) => [key(each.name), each]));\n', ''),
  ('what was written down is not read back', L, 'last: Object.fromEntries(last) };', 'last: {} };'),
  ('what was written down is read back without its check', L, '    check: typeof check === "string" ? check : undefined,', '    check: undefined,'),
- ('a folder problem is listed like a file', L, 'unusable: [...found.folders.map((each) => ({ file: each.folder, name: "", folder: true as const, problem: shutInWords(each) })), ...found.problems],', 'unusable: [...found.folders.map((each) => ({ file: each.folder, name: "", problem: shutInWords(each) })), ...found.problems],'),
+ ('a folder problem is listed like a file', L, '({ file: each.folder, name: "", folder: true as const, problem: shutInWords(each),', '({ file: each.folder, name: "", problem: shutInWords(each),'),
  ('a folder Shore can\'t look in is not among the problems', L, 'problems: [...found.folders.map(shutInWords), ...found.problems.map(', 'problems: [...found.problems.map('),
  ('the end of a reply looks in a slow folder again', L, '    await this.#looked(settings, this.#state(), false).catch(', '    await this.#looked(settings, this.#state(), true).catch('),
  ('a message looks in a slow folder again', L, 'if (!await this.#load(settings, state, false)) return;', 'if (!await this.#load(settings, state, true)) return;'),
@@ -88,11 +88,11 @@ breaks=[
  ('a file in a folder Shore couldn\'t look in is not counted as unseen', L, 'before.files.has(file) || before.folders.some((folder) => isIn(folder, file));', 'before.files.has(file);'),
  ('the record drops a file that couldn\'t be read', C, 'if (at !== undefined && blob !== undefined && !now.has(at)) now.set(at, blob);', ''),
  ('the record writes a file that couldn\'t be read as empty', C, ': [`M 100644 ${each.blob} ${quoted(path)}\\n`])]),', ': [`M 100644 inline ${quoted(path)}\\n`, data("")])]),'),
- ('the record names what is running for a file Shore couldn\'t read', C, '?? (changed.some((each) => more.unseen?.(each.path) === true) ? "after Shore could not read some of her files" : undefined);', '?? undefined;'),
+ ("the record names what is running for a file Shore couldn't read", C, '?? (changed.some((each) => more.unseen?.(each.path) === true) ? "after Shore could not read some of the schedule files" : undefined);', '?? undefined;'),
  ('the service passes on nothing of what couldn\'t be read', S, '{ found, unread, unseen }', '{ found }'),
  # status and telling
- ('a waiting schedule doesn\'t say its file can\'t be read', U, 'case "unread": return each.folder === undefined ? `waiting: Shore can\'t read its file (${each.why})` : `waiting: Shore can\'t look in ${folderInWords(each.folder)} (${each.why})`;', 'case "unread": return `waiting: Shore can\'t look in ${folderInWords(each.folder ?? "")} (${each.why})`;'),
- ('a waiting schedule doesn\'t say its folder can\'t be looked in', U, 'case "unread": return each.folder === undefined ? `waiting: Shore can\'t read its file (${each.why})` : `waiting: Shore can\'t look in ${folderInWords(each.folder)} (${each.why})`;', 'case "unread": return `waiting: Shore can\'t read its file (${each.why})`;'),
+ ("a waiting schedule doesn't say its file can't be read", U, "return unread.folder === undefined ? `Shore can't read its file (${unread.why})` : `Shore can't look in ${folderInWords(unread.folder, your)} (${unread.why})`;", 'return `Shore can\'t look in ${folderInWords(unread.folder ?? "", your)} (${unread.why})`;'),
+ ("a waiting schedule doesn't say its folder can't be looked in", U, "return unread.folder === undefined ? `Shore can't read its file (${unread.why})` : `Shore can't look in ${folderInWords(unread.folder, your)} (${unread.why})`;", "return `Shore can't read its file (${unread.why})`;"),
  ('a pause no longer comes before a file Shore can\'t read', U, '''  if (kept.unread !== undefined) return { is: "unread", why: kept.unread.why, folder: kept.unread.folder };
   if (schedule.wakes && kept.nextAt''', '''  if (schedule.wakes && kept.nextAt'''),
  ('a folder problem is listed with a file name before it', U, 'each.folder === true ? `- ${each.problem}` : `- ${each.file}: ${each.problem}`', '`- ${each.file}: ${each.problem}`'),
@@ -112,11 +112,11 @@ breaks=[
  ('the folder\'s line is told every time', U, 'say(`d:${each.file}`, each.problem, `${each.problem}${waiting}`);', 'lines.push(`[${each.problem}${waiting}]`);'),
  # added after the first run
  ('a schedule Shore can\'t read can be run by hand', L, """      if (unread !== undefined) {
-        firing = { cant: unreadInWords(unread) };
+        firing = { cant: unreadInWords(unread), unread: { why: unread.why, ...(unread.folder === undefined ? {} : { folder: unread.folder }) } };
         return;
       }
 """, ''),
- ('a run by hand that can\'t start gives no reason', L, 'firing = { cant: unreadInWords(unread) };', ''),
+ ("a run by hand that can't start gives no reason", L, 'firing = { cant: unreadInWords(unread), unread: { why: unread.why, ...(unread.folder === undefined ? {} : { folder: unread.folder }) } };', ''),
  ('a wake that couldn\'t start for an unread file is told as a schedule she no longer has', 'src/autonomy/runner.ts', ': firing.cant });', ': `you have no schedule "${wake.schedule ?? ""}" any more` });'),
  ('asking for a run by hand of an unread schedule is accepted', 'src/tools/wake_in_thread.ts', """  if (found.waiting !== undefined) throw new ToolIoError(`your schedule "${found.name}" can't be run while it is waiting: ${found.waiting}`);
 """, ''),
@@ -141,7 +141,7 @@ for each in breaks:
         out=r.stdout+r.stderr
         m=re.search(r'(\d+) fail',out)
         fails=int(m.group(1)) if m else -1
-        broke = 'error:' in out and fails<=0
+        broke = fails<=0 and r.returncode!=0
     except subprocess.TimeoutExpired:
         broke=True
     finally:

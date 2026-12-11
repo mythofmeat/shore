@@ -1,0 +1,95 @@
+noticed (1 fail): a refusal by its code is not called permission denied
+noticed (1 fail): a refusal named only in the message is not called permission denied
+noticed (1 fail): the system's words come with the call and the path
+noticed (1 fail): a reason of several lines is given whole
+noticed (5 fail): a file that is gone counts as one Shore can't read
+noticed (1 fail): gone is known only by its code
+noticed (2 fail): a folder that isn't there is looked in all the same
+noticed (1 fail): a repository git can't list is taken to have no schedules
+noticed (1 fail): git finding nothing counts as git failing
+noticed (1 fail): why git failed is its first line, not its last
+noticed (1 fail): a walk that couldn't reach everything is believed
+noticed (1 fail): every walk is taken to have missed something
+noticed (1 fail): a folder named twice is looked in twice
+noticed (1 fail): a file two folders list is read as two
+noticed (1 fail): a folder to leave out is looked in
+noticed (1 fail): a folder left out is not said to have been slow
+noticed (1 fail): a folder left out loses its reason
+noticed (3 fail): a look has no time limit
+noticed (3 fail): a folder that ran out of time is not marked slow
+noticed (2 fail): running out of time is told as any failure
+noticed (8 fail): a folder Shore can't look in is not reported
+noticed (1 fail): a read with no answer counts as gone
+noticed (7 fail): a known file that can't be read is dropped
+noticed (1 fail): a known file that is gone is kept
+noticed (5 fail): a known file in a folder Shore can't look in is dropped
+noticed (3 fail): a known file in a folder off the list is kept
+noticed (4 fail): such a file does not say which folder
+noticed (4 fail): such a file loses the folder's reason
+noticed (4 fail): a known file that isn't listed is not asked after
+noticed (2 fail): a file a whole listing left out stays a schedule
+noticed (1 fail): a file a partial walk left out is dropped though it can be read
+noticed (3 fail): asked after by name, one that can't be read is dropped
+noticed (4 fail): asked after by name, one that is gone is kept
+noticed (1 fail): asked after by name with no answer, it is dropped
+noticed (1 fail): asking by name has no time limit
+noticed (1 fail): asking by name that runs out of time is told as any failure
+noticed (1 fail): asking by name that fails drops the files
+noticed (11 fail): what can't be read doesn't stand as a schedule
+noticed (1 fail): a mistaken file Shore can't read gives its name up
+noticed (1 fail): a mistaken file Shore can't read is not said to be unreadable
+noticed (13 fail): what couldn't be read is not handed on
+noticed (1 fail): a look counts no files
+noticed (1 fail): the workspace is named by its path
+noticed (6 fail): a folder's line gives no reason
+noticed (5 fail): a schedule Shore can't read runs
+noticed (8 fail): the time of a schedule Shore can't read is passed over
+noticed (13 fail): the clock is not told what couldn't be read
+noticed (5 fail): a status doesn't say which folder
+noticed (10 fail): a schedule as last read is not written down
+noticed (10 fail): what was written down is not read back
+noticed (8 fail): what was written down is read back without its check
+noticed (5 fail): a folder problem is listed like a file
+noticed (1 fail): a folder Shore can't look in is not among the problems
+noticed (1 fail): the end of a reply looks in a slow folder again
+noticed (1 fail): a message looks in a slow folder again
+noticed (1 fail): the clock leaves a slow folder out too
+noticed (1 fail): the slow folders are forgotten at once
+noticed (2 fail): every folder Shore can't look in counts as slow
+noticed (2 fail): a look that fails outright stops the clock
+noticed (4 fail): the record is not told which files couldn't be read
+noticed (2 fail): a change in a file Shore couldn't read is put down to what is running
+noticed (8 fail): every change is put down to nobody
+noticed (2 fail): what couldn't be read is forgotten before the next look
+noticed (1 fail): a file in a folder Shore couldn't look in is not counted as unseen
+CANNOT APPLY the record drops a file that couldn't be read 0
+noticed (1 fail): the record writes a file that couldn't be read as empty
+noticed (3 fail): the record names what is running for a file Shore couldn't read
+noticed (4 fail): the service passes on nothing of what couldn't be read
+noticed (6 fail): a waiting schedule doesn't say its file can't be read
+noticed (3 fail): a waiting schedule doesn't say its folder can't be looked in
+noticed (8 fail): a pause no longer comes before a file Shore can't read
+noticed (2 fail): a folder problem is listed with a file name before it
+noticed (6 fail): she is not told of a file Shore can't read
+noticed (5 fail): she is told of each file in a folder Shore can't look in
+noticed (1 fail): she is told twice of a schedule just read that can't be read now
+noticed (1 fail): what she was told of a waiting schedule is forgotten
+noticed (1 fail): a pause told before is kept as told after it is lifted
+noticed (5 fail): she is told of a folder as of a file with a mistake
+noticed (5 fail): the folder's line names no schedule
+noticed (1 fail): the folder's line names every schedule
+noticed (3 fail): one schedule in a folder is told as several
+noticed (1 fail): many schedules in a folder are all named
+noticed (2 fail): a few schedules in a folder are counted, not named
+noticed (2 fail): the folder's line is told every time
+noticed (1 fail): a schedule Shore can't read can be run by hand
+noticed (1 fail): a run by hand that can't start gives no reason
+noticed (1 fail): a wake that couldn't start for an unread file is told as a schedule she no longer has
+noticed (1 fail): asking for a run by hand of an unread schedule is accepted
+noticed (1 fail): the lookup for a run by hand never says a schedule is waiting
+noticed (1 fail): the record takes what couldn't be read over what was read
+noticed (5 fail): the record forgets a file it couldn't read
+noticed (3 fail): why an unread schedule waits names its file when a folder is the reason
+91 of 91 noticed, 1 could not be applied
+missed: []
+unapplied: ["the record drops a file that couldn't be read"]
