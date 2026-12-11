@@ -6,7 +6,7 @@ export const COMMAND_GROUPS: readonly (readonly [string, readonly string[]])[] =
   ["Conversation", ["msg", "log", "compact", "segments"]],
   ["Setup", ["character", "thread", "model", "provider", "config", "presence", "completions"]],
   ["Inspection", ["status", "usage", "marks", "trace", "debug"]],
-  ["Control", ["stop", "resume", "wake", "dormant", "start-triggers"]],
+  ["Control", ["stop", "resume", "wake", "dormant", "start-wakes"]],
   ["Daemon", ["daemon", "sign-in", "devices", "export", "import"]],
 ];
 

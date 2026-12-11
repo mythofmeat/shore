@@ -9,7 +9,7 @@ import { deleteDocument, readDocument, writeDocument } from "./storage/documents
 export const HALT_STATE = "halt.json";
 
 export const HALTED_MESSAGE =
-  "Shore is stopped, so it calls no model and starts no wake or trigger check. Run `shore resume`, or press Resume in the web UI, to start it again.";
+  "Shore is stopped, so it calls no model and starts no wake or schedule check. Run `shore resume`, or press Resume in the web UI, to start it again.";
 
 export class HaltedError extends AbortError {
   constructor() {
@@ -48,7 +48,7 @@ export class Halt {
 
   static load(dataDir: string): Halt {
     const since = storedSince(dataDir);
-    if (since !== undefined) shoreLog.warn(`shore: STOPPED since ${since}; no model calls, wakes or trigger checks until it is resumed`);
+    if (since !== undefined) shoreLog.warn(`shore: STOPPED since ${since}; no model calls, wakes or schedule checks until it is resumed`);
     return new Halt(dataDir, since);
   }
 
@@ -80,12 +80,12 @@ export class Halt {
       this.#since = since;
       this.#persist(() => { if (this.#dataDir !== undefined) writeDocument(join(this.#dataDir, HALT_STATE), JSON.stringify({ since })); });
       this.#controller.abort(new HaltedError());
-      shoreLog.warn("shore: STOPPED; every model call in flight was cut off, and none, nor any wake or trigger check, starts until Shore is resumed");
+      shoreLog.warn("shore: STOPPED; every model call in flight was cut off, and none, nor any wake or schedule check, starts until Shore is resumed");
     } else {
       this.#persist(() => { if (this.#dataDir !== undefined) deleteDocument(join(this.#dataDir, HALT_STATE)); });
       this.#since = undefined;
       this.#controller = new AbortController();
-      shoreLog.info("shore: resumed; model calls, wakes and trigger checks may start again");
+      shoreLog.info("shore: resumed; model calls, wakes and schedule checks may start again");
     }
     const state = this.state();
     for (const listener of this.#listeners) {

@@ -227,7 +227,7 @@ function chatRole(ctx: ModelsContext): ModelRole {
   return { role: "chat", model: null, source: null };
 }
 
-const BACKGROUND_MODEL_KEYS: Readonly<Record<BackgroundTask, string>> = { wake: "triggers.model" };
+const BACKGROUND_MODEL_KEYS: Readonly<Record<BackgroundTask, string>> = { wake: "wakes.model" };
 
 function backgroundRole(ctx: ModelsContext, task: BackgroundTask, home?: ModelRole): ModelRole {
   const perTask = resolveBackgroundModelName(ctx.config.app, task);

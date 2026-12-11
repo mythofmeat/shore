@@ -17,9 +17,9 @@ export function cutLastWords(text: string): string {
   return chars.length > LAST_WORDS_CHARS ? `${chars.slice(0, LAST_WORDS_CHARS).join("")}… [cut]` : text;
 }
 
-export type WakeEnding = { why: "time" | "rounds" | "interrupted" } | { why: "failed"; error: string };
+export type WakeEnding = { why: "time" | "rounds" } | { why: "failed"; error: string };
 
-export type WakeStop = WakeEnding & {
+export type WakeStop = (WakeEnding | { why: "interrupted" }) & {
   at: number;
   limitMs: number;
   rounds: number;

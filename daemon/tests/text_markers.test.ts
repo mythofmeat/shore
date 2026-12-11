@@ -63,7 +63,7 @@ test("with every text Shore writes pointed at a marker, a reply carrying every k
       for (const spec of MARKED) await writeFile(join(config, "texts", `${spec.name}.md`), `${marker(spec)}\n`);
       await writeFile(join(workspace, "notes.md"), "The fox is called Rue.");
       await writeFile(join(workspace, "lamp.png"), await sizedImage(8, 8));
-      await writeFile(join(workspace, "TRIGGERS.toml"), SHOW);
+      await writeFile(join(workspace, "show.md"), SHOW);
       await runtime.registry.createThread("ada", "ring", { label: "The ring", purpose: "A story in parts", pins: ["notes.md"] });
       const engine = await runtime.registry.getOrCreate("ada", "main");
       const message = (id: string, role: Message["role"], text: string, minutes: number, extra: Partial<Message> = {}): Message => ({
@@ -85,31 +85,32 @@ test("with every text Shore writes pointed at a marker, a reply carrying every k
       await say("go on");
       script.again = 1;
       script.aside = "Let me look.";
-      script.sends = undefined;
+      script.sends = "Part one.";
       changePresence(data, { on: ["reading"] }, T0 + 130 * MINUTE);
       const held = hold();
       script.beatHeld = held;
       const waking = fires(runtime, 135);
       await held.started.promise;
       at(136);
-      const asking = say("wait, what is the fox called?", "ring");
+      await say("wait, what is the fox called?", "ring");
       held.release.resolve();
       await waking;
-      await asking;
       at(150);
-      await runtime.autonomy.runDue();
+      await say("and then?", "ring");
+      await fires(runtime, 200);
       await runtime.historyIndex.bringUpToDate("ada", 60_000);
 
       const theirs = [
-        "here is the lamp", "thank you", "one from before", "tell me a story in parts", "go on", "wait, what is the fox called?",
+        "here is the lamp", "thank you", "one from before", "tell me a story in parts", "go on", "wait, what is the fox called?", "and then?",
         "I was waiting for you.", "It glows: ![[nowhere.png]]", "I lit it while you were away.", "You're welcome.", "I remember.",
         "reply to: tell me a story in parts", "reply to: go on", "reply to: wait, what is the fox called?", "reply to: thank you", "reply to: one from before",
-        "Let me look.", "Done.", "1\tAda", SOUL_READ, "Ada",
+        "Let me look.", "Part one.", "Done.", "1\tAda", SOUL_READ, "Ada",
       ].sort((a, b) => b.length - a.length);
       const requests = [...script.replies, ...script.wakes];
-      expect(script.wakes.length).toBeGreaterThanOrEqual(2);
+      expect(script.wakes.length).toBeGreaterThanOrEqual(3);
       expect(requests.flatMap((request) => requestTexts(request).filter((text) => leftOver(text, theirs) !== ""))).toEqual([]);
-      expect((await thread("ring")).flatMap((each) => each.role === "system" ? [leftOver(each.shown_later ?? each.content, [])] : [])).toEqual(["", "", ""]);
+      expect((await thread("wakes")).flatMap((each) => each.role === "user" && each.origin === "autonomous" ? [leftOver(each.content, [])] : [])).toEqual(["", ""]);
+      expect((await thread("ring")).flatMap((each) => each.wake === undefined ? [] : [leftOver(each.wake.set_off ?? "", []), each.content])).toEqual(["", "Part one.", "", "Part one."]);
     }, (app) => {
       withTriggers(app);
       app.tools.enabled = enabled;
@@ -125,10 +126,11 @@ test("with every text Shore writes pointed at a marker, a reply carrying every k
 
   const toolTexts = ALL_TOOLS.flatMap((tool) => [toolText(tool.name), ...Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties).map((parameter) => parameterText(tool.name, parameter))]);
   expect([...given.keys()].filter((name) => !toolTexts.includes(name)).sort()).toEqual([
-    "digest_first", "digest_user", "digest_you", "embed_not_sent", "exact_length", "fired_trigger", "last_wake_interrupted", "last_wrote_here", "last_wrote_home", "length",
-    "opened_by_you", "picture", "picture_gone", "picture_send_problem", "pictures_not_sent", "pinned_file", "read_end", "read_line_cut", "read_lines", "sent_picture", "shell", "status", "status_cleared", "status_item",
-    "stopped_interrupted", "thread", "thread_pins", "time", "time_later", "wake", "wake_opener", "wake_opener_kept", "wake_running", "wake_running_own_time",
-    "wake_status", "wake_turn", "weekday", "working_kept", "working_kept_unfinished",
+    "digest_first", "digest_since", "digest_user", "digest_you", "digest_you_wake", "embed_not_sent", "exact_length", "fired_schedule", "last_wrote_here", "last_wrote_home", "length",
+    "opened_by_you", "output_bash", "output_cut", "picture", "picture_gone", "picture_send_problem", "pictures_not_sent", "pinned_file", "read_end", "read_line_cut", "read_lines",
+    "said_meanwhile", "schedule_text", "send_queued", "sent_picture", "shell", "status", "status_cleared", "status_item",
+    "thread", "thread_pins", "time", "time_later", "wake", "wake_opener", "wake_opener_kept", "wake_running", "wake_running_here", "wake_running_own_time",
+    "wake_status", "wake_turn", "weekday",
   ].sort());
   expect(toolTexts.filter((name) => !given.has(name))).toEqual([]);
   const mismatched = [...given].flatMap(([name, calls]) => {

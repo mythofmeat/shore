@@ -271,7 +271,7 @@ describe("character archives", () => {
     await mkdir(join(source.config, "prompts")); await writeFile(join(source.config, "prompts", "style.md"), "be brief\n");
     await writeFile(join(source.config, "config.toml"), "[chat]\nmodel = \"openai:from-backup\"\n");
     await mkdir(join(source.config, "conf.d"));
-    await writeFile(join(source.config, "conf.d", "10-own-time.toml"), "[triggers]\nenabled = true\nmax_idle_wakes = 9\n");
+    await writeFile(join(source.config, "conf.d", "10-own-time.toml"), "[wakes]\nenabled = true\nmax_idle_wakes = 9\n");
     await writeFile(join(source.config, "conf.d", "notes.txt"), "wakes on for the winter\n");
     await mkdir(join(source.data, "preferences")); await writeFile(join(source.data, "preferences", "models.toml"), "favorites = []\n");
     const sending = spooling(source, new Set(["ada", "bea"]), "laptop");
@@ -284,7 +284,7 @@ describe("character archives", () => {
     expect(await importArchive(receiving, { transfer: await uploaded(receiving, await download(sending, backup.transfer)) })).toEqual({
       characters: ["ada"], skipped: ["bea"], restored: ["config/conf.d/10-own-time.toml", "config/conf.d/notes.txt", "config/prompts/style.md", "data/preferences/models.toml"], kept: ["config/config.toml"],
     });
-    expect(await readFile(join(target.config, "conf.d", "10-own-time.toml"), "utf8")).toBe("[triggers]\nenabled = true\nmax_idle_wakes = 9\n");
+    expect(await readFile(join(target.config, "conf.d", "10-own-time.toml"), "utf8")).toBe("[wakes]\nenabled = true\nmax_idle_wakes = 9\n");
     expect(await readFile(join(target.config, "conf.d", "notes.txt"), "utf8")).toBe("wakes on for the winter\n");
     expect(await readFile(join(target.config, "config.toml"), "utf8")).toContain("openai:kept");
     expect(await readFile(join(target.config, "prompts", "style.md"), "utf8")).toBe("be brief\n");
@@ -411,7 +411,7 @@ describe("character archives", () => {
     await exportCharacter(context(source, new Set(["ada"])), { character: "ada", output: inner });
     await writeFile(join(stage, "characters", "ada.shore.tar.gz"), Bun.gzipSync(await readFile(inner)));
     await writeFile(join(stage, "manifest.json"), JSON.stringify({ format: "shore-backup", version: 1, created_at: "2026-10-20T00:00:00Z", characters: ["ada"] }));
-    await writeFile(join(stage, "config", "config.toml"), "[triggers]\nenabled = true\n");
+    await writeFile(join(stage, "config", "config.toml"), "[wakes]\nenabled = true\n");
     await writeFile(join(stage, "data", "preferences", "models.toml"), "favorites = []\n");
     const backup = join(source.runtime, "shore-backup.tar.gz");
     await create({ cwd: stage, file: backup, gzip: true, portable: true }, ["manifest.json", "config", "data", "characters"]);
@@ -419,7 +419,7 @@ describe("character archives", () => {
     const receiving = spooling(target, new Set(), "desktop");
     expect(await importArchive(receiving, { transfer: await uploaded(receiving, await readFile(backup)) }))
       .toEqual({ characters: ["ada"], skipped: [], restored: ["config/config.toml", "data/preferences/models.toml"], kept: [] });
-    expect(await readFile(join(target.config, "config.toml"), "utf8")).toBe("[triggers]\nenabled = true\n");
+    expect(await readFile(join(target.config, "config.toml"), "utf8")).toBe("[wakes]\nenabled = true\n");
     expect(await readFile(join(target.data, "preferences", "models.toml"), "utf8")).toBe("favorites = []\n");
     const history = HistoryStore.open(join(target.data, "shore.db"));
     try { expect(history.readSegment("ada", 0)[0]?.content).toBe("ada from a gzipped backup"); }

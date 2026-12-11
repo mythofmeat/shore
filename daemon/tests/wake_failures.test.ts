@@ -13,18 +13,18 @@ import * as execute from "../src/tools/execute.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { required } from "../src/util/required.ts";
-import { MINUTE, T0, at, byHand, compactByHand, handOff, hold, lastToolResult, stored, turnsOf, wakeSeenLater, withCharacter } from "./support/wakes.ts";
+import { MINUTE, T0, at, byHand, compactByHand, handOff, hold, lastToolResult, stored, turnsOf, withCharacter } from "./support/wakes.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
 
-test("the ledger records which triggers set off each of a wake's calls, a wake started by hand has none, and usage can be grouped by trigger", async () => {
+test("the ledger records which schedules set off each of a wake's calls, a wake started by hand has none, and usage can be grouped by schedule", async () => {
   await withCharacter(async ({ runtime, data, say, wakeNow, command }) => {
     await say("hello");
     at(20);
-    runtime.autonomy.wakeFor("ada", { name: "tide-table", reason: "the tide is out", at: T0 + 19 * MINUTE });
-    runtime.autonomy.wakeFor("ada", { name: "lamp", reason: "the lamp is low", at: T0 + 20 * MINUTE });
-    runtime.autonomy.wakeFor("ada", { name: "lamp", reason: "the lamp is lower", at: T0 + 20 * MINUTE });
+    runtime.autonomy.wakeFor("ada", { name: "tide-table", reason: "the tide is out", at: T0 + 19 * MINUTE, file: "tide-table.md" });
+    runtime.autonomy.wakeFor("ada", { name: "lamp", reason: "the lamp is low", at: T0 + 20 * MINUTE, file: "lamp.md" });
+    runtime.autonomy.wakeFor("ada", { name: "lamp", reason: "the lamp is lower", at: T0 + 20 * MINUTE, file: "lamp.md" });
     await runtime.autonomy.runDue();
     at(200);
     await wakeNow();
@@ -125,7 +125,7 @@ test("a wake's message with a picture Shore can't find is refused as it is sent,
   });
 });
 
-test("a wake whose tool call breaks off leaves its thread with an answer to that call, and the log says what went wrong", async () => {
+test("a wake whose tool call breaks off leaves its working with an answer to that call and a line saying it failed, its thread as it was, and the log says what went wrong", async () => {
   await withCharacter(async ({ runtime, script, say, thread, wakeNow }) => {
     await say("hello");
     script.sends = undefined;
@@ -138,20 +138,14 @@ test("a wake whose tool call breaks off leaves its thread with an answer to that
     }
     expect(script.wakes).toHaveLength(1);
     const shape = (messages: readonly Message[]): unknown[] => messages.map((message) => [message.role, message.content_blocks.map((block) => block.type === "tool_result" ? [block.type, block.is_error, block.content] : block.type)]);
-    expect(shape((await thread("main")).slice(2))).toEqual([
-      ["user", ["text"]],
-      ["system", ["text"]],
-      ["system", ["text"]],
-    ]);
-    expect((await thread("main")).at(-2)?.shown_later).toBe('[Your working in this wake is in your thread "wakes", not here: 1 tool call, ending with `read`. It ended before you had finished.]');
-    expect((await thread("main")).at(-1)?.content).toBe('[This wake failed here, before it had finished, with this error: "the tool runner broke".]');
+    expect(stored(await thread("main"))).toEqual([["user", "", "hello"], ["assistant", "", "reply to: hello"]]);
     expect(shape(await thread("wakes"))).toEqual([
       ["user", ["text"]],
       ["assistant", ["tool_use"]],
       ["user", [["tool_result", true, "The wake ended before this tool returned a result."]]],
       ["system", ["text"]],
     ]);
-    expect((await thread("main")).filter((message) => message.role === "assistant" && message.origin === "autonomous")).toEqual([]);
+    expect((await thread("wakes")).at(-1)).toMatchObject({ origin: "autonomous", content: '[This wake failed here, before it had finished, with this error: "the tool runner broke".]' });
     expect(runtime.autonomy.log("ada", 100).map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
       ["tick_fired", 'Woken in "main" by a start by hand'],
       ["call_failed", "Model call failed on round 0 — the tool runner broke"],
@@ -159,7 +153,7 @@ test("a wake whose tool call breaks off leaves its thread with an answer to that
   });
 });
 
-test("a wake whose thread the user edits while it runs writes nothing more there", async () => {
+test("a wake whose thread the user edits while it runs goes on, and what it sent is posted there after the edit", async () => {
   await withCharacter(async ({ runtime, script, say, thread, command }) => {
     await runtime.registry.createThread("ada", "ring");
     await say("hello");
@@ -169,22 +163,23 @@ test("a wake whose thread the user edits while it runs writes nothing more there
     const held = hold();
     script.beatHeld = held;
     script.sends = "Part one."; script.closing = "Told part one.";
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 20 * MINUTE, thread: "ring" });
+    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 20 * MINUTE, file: "show.md", thread: "ring" });
     at(20);
     const waking = runtime.autonomy.runDue();
     await held.started.promise;
-    const deleting = command("delete", { refs: asked?.msg_id }, "ring");
+    expect(await command("delete", { refs: asked?.msg_id }, "ring")).toMatchObject({ type: "command_output" });
+    expect(stored(await thread("ring"))).toEqual([["assistant", "", "reply to: tell me a story in parts"]]);
     held.release.resolve();
     await waking;
-    await deleting;
+    expect(script.wakes).toHaveLength(2);
     expect(stored(await thread("ring"))).toEqual([
       ["assistant", "", "reply to: tell me a story in parts"],
-      ["user", "autonomous", wakeSeenLater('[Your trigger "show" fired at Friday 2026-10-30 · 12:20 PM: r]')],
+      ["assistant", "autonomous", "Part one."],
     ]);
-    expect(stored(await thread("wakes")).map(([role]) => role)).toEqual(["user"]);
-    expect(runtime.autonomy.log("ada", 100).map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
+    expect(stored(await thread("wakes")).map(([role]) => role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind !== "tool_use").map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
       ["tick_fired", 'Woken in "ring" by trigger "show"'],
-      ["call_failed", 'Wake in "ring" stopped: the thread was changed while it ran'],
+      ["message_sent", "Autonomous message sent: Part one."],
     ]);
   });
 });
@@ -218,7 +213,7 @@ test("the wakes thread is for reading: nothing is sent or regenerated there, it 
     expect(await chatLogRows(data, "ada", "SELECT id, label, kind FROM threads")).toEqual([{ id: "main", label: null, kind: "home" }, { id: "wakes", label: "Wakes", kind: "wakes" }]);
 
     script.wakes.length = 0;
-    runtime.autonomy.wakeFor("ada", { name: "look", reason: "r", at: T0 + 30 * MINUTE, thread: "wakes" });
+    runtime.autonomy.wakeFor("ada", { name: "look", reason: "r", at: T0 + 30 * MINUTE, file: "look.md", thread: "wakes" });
     at(30);
     await runtime.autonomy.runDue();
     expect(script.wakes).toEqual([]);
@@ -234,8 +229,8 @@ test("the wakes thread is for reading: nothing is sent or regenerated there, it 
   }, handOff());
 });
 
-test("a character's own thread called wakes is left alone, and Shore keeps the working in one named after it", async () => {
-  await withCharacter(async ({ runtime, say, wakeNow, thread }) => {
+test("a character's own thread called wakes is left alone, and Shore keeps the working in one named after it, which the wake is told", async () => {
+  await withCharacter(async ({ runtime, script, say, wakeNow, thread }) => {
     await runtime.registry.createThread("ada", "wakes", { label: "Mine" });
     await say("hello");
     at(10);
@@ -244,14 +239,14 @@ test("a character's own thread called wakes is left alone, and Shore keeps the w
     expect(runtime.registry.wakesThread("ada")).toBe("wakes-2");
     expect(await thread("wakes")).toEqual([]);
     expect((await thread("wakes-2")).map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant"]);
-    expect((await thread("main")).at(-2)?.content).toBe('This wake\'s working is in "Wakes": 2 tool calls.');
-    expect((await thread("main")).at(-2)?.shown_later).toStartWith('[Your working in this wake is in your thread "wakes-2", not here:');
+    expect(stored(await thread("main"))).toEqual([["user", "", "hello"], ["assistant", "", "reply to: hello"], ["assistant", "autonomous", "I found the keeper's log."]]);
+    expect(turnsOf(script.wakes[0]).at(-1)?.[1]).toContain('Everything you do in it is kept as your working in "wakes-2", the thread Shore keeps for it, where User can read it.');
     await say("hi", "wakes");
     expect((await thread("wakes")).map((message) => message.content)).toEqual(["hi", "reply to: hi"]);
   });
 });
 
-test("a wake whose first call fails leaves how it opened and a line saying it failed with what error, in its thread and its working thread, and the next wake there is told", async () => {
+test("a wake whose first call fails leaves its thread as it was, its working says how it opened and that it failed with what error, and the next wake there is told", async () => {
   await withCharacter(async ({ runtime, script, say, wakeNow, thread }) => {
     await say("hello");
     script.fails = new Error("overloaded");
@@ -263,7 +258,7 @@ test("a wake whose first call fails leaves how it opened and a line saying it fa
       quiet.mockRestore();
     }
     const failed = '[This wake failed here, before it had finished, with this error: "overloaded".]';
-    expect(stored((await thread("main")).slice(2))).toEqual([["user", "autonomous", wakeSeenLater(byHand("12:10 PM"))], ["system", "autonomous", failed]]);
+    expect(stored(await thread("main"))).toEqual([["user", "", "hello"], ["assistant", "", "reply to: hello"]]);
     expect(stored(await thread("wakes")).map(([role, origin, content]) => [role, origin, role === "system" ? content : ""])).toEqual([["user", "autonomous", ""], ["system", "autonomous", failed]]);
     expect(runtime.autonomy.log("ada", 100).map((event) => event.kind).slice(-2)).toEqual(["tick_fired", "call_failed"]);
 
@@ -293,11 +288,14 @@ test("a wake whose working can't be kept still runs to its end and posts what it
       warned.mockRestore();
     }
     expect(kept.messages()).toHaveLength(before);
-    expect(stored((await thread("main")).slice(-3))).toEqual([
-      ["user", "autonomous", wakeSeenLater(byHand("12:20 PM"))],
-      ["system", "autonomous", 'This wake\'s working is in "Wakes": 2 tool calls.'],
+    const home = await thread("main");
+    expect(stored(home)).toEqual([
+      ["user", "", "hello"],
+      ["assistant", "", "reply to: hello"],
+      ["assistant", "autonomous", "I found the keeper's log."],
       ["assistant", "autonomous", "I found the keeper's log."],
     ]);
+    expect(home.at(-1)?.wake).toEqual({ at: new Date(T0 + 20 * MINUTE).toISOString(), thread: "main", set_off: byHand("12:20 PM") });
     expect(warnings).toEqual(Array.from({ length: 4 }, () => 'shore: could not keep a wake\'s working in "wakes": Error: the disk is full'));
   });
 });

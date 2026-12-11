@@ -3,10 +3,11 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { TriggerFiring } from "../src/autonomy/runner.ts";
+import { readScheduleFile, type FileRead, type Schedule } from "../src/autonomy/schedule_file.ts";
+import { settle } from "../src/autonomy/schedule_scan.ts";
 import { runCheck, type CheckOutcome } from "../src/autonomy/trigger_check.ts";
 import { CharacterTriggers } from "../src/autonomy/trigger_loop.ts";
 import { checkFacts } from "../src/autonomy/trigger_service.ts";
-import { parseTriggers } from "../src/autonomy/triggers.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { buildToolContext } from "../src/handler/tool_context.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -15,14 +16,16 @@ import { selfCommand } from "./support/self.ts";
 import { SELF } from "../src/cli/self.ts";
 import { ALL_TOOLS, renderToolDefs } from "../src/tools/registry.ts";
 import { rejectionOf } from "./support/outcome.ts";
+import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
 
+const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
-const TOPICS = ["triggers", "wakes", "threads", "messages"];
+const TOPICS = ["schedules", "wakes", "threads", "messages"];
 const EVERY_TOOL = ALL_TOOLS.map((tool) => tool.name);
-const TRIGGERS_ON = "[triggers]\nenabled = true\n";
+const WAKES_ON = "[wakes]\nenabled = true\n";
 
 type Guide = (topic?: string) => Promise<string>;
 
@@ -52,22 +55,36 @@ function fenced(page: string, language: string): string[] {
   return [...page.matchAll(new RegExp(`\`\`\`${language}\\n([\\s\\S]*?)\`\`\``, "g"))].map((match) => match[1] ?? "");
 }
 
+function scheduleOf(read: FileRead): Schedule | undefined {
+  return read.kind === "schedule" ? read.schedule : undefined;
+}
+
+const EXAMPLE_FILES = ["mail.md", "lighthouse/README.md", "gone-to-bed.md"];
+
+async function examples(): Promise<FileRead[]> {
+  const page = await (await guideWith())("schedules");
+  return fenced(page, "markdown").map((block, index) => readScheduleFile(new Texts(), EXAMPLE_FILES[index] ?? "extra.md", block));
+}
+
 test("with no topic the guide lists its topics with a line on each, and every topic it lists can be read", async () => {
   const guide = await guideWith();
   const list = await guide();
-  expect(list).toStartWith("Shore's guide to your triggers and wakes, and how you reach eve.");
+  expect(list).toStartWith("Shore's guide to your schedules and wakes, and how you reach eve.");
   expect([...list.matchAll(/^- `([a-z]+)`: \S/gm)].map((match) => match[1])).toEqual(TOPICS);
   expect(await guide("")).toBe(list);
 
   const headings = await Promise.all(TOPICS.map(async (topic) => (await guide(topic)).split("\n")[0]));
-  expect(headings).toEqual(["# Triggers and checks", "# Wakes", "# Threads", "# Messages, pushes and eve's status"]);
+  expect(headings).toEqual(["# Schedules and checks", "# Wakes", "# Threads", "# Messages, pushes and eve's status"]);
   expect(await guide("  wakes ")).toBe(await guide("wakes"));
 });
 
 test("a topic the guide doesn't have is refused with the ones it does, and so is the command where no guide can be made", async () => {
   const guide = await guideWith();
   expect(await rejectionOf(guide("dreams"))).toMatchObject({
-    message: 'invalid args: there is no topic "dreams"; the topics are triggers, wakes, threads, messages',
+    message: 'invalid args: there is no topic "dreams"; the topics are schedules, wakes, threads, messages',
+  });
+  expect(await rejectionOf(guide("triggers"))).toMatchObject({
+    message: 'invalid args: there is no topic "triggers"; the topics are schedules, wakes, threads, messages',
   });
 
   const bare: ToolContext = {
@@ -87,10 +104,11 @@ test("shore self guide takes the topics the guide has, and bash's description na
   expect(bash).toContain("`$SHORE_CHAT_LOGS`");
   expect(renderToolDefs(new Texts(), { enabled: ["read"] }, "Ada", "eve")[0]?.description).not.toContain("shore self");
 });
-test("no page leaves a value unfilled, whatever the settings and whichever tools are on", async () => {
+
+test("no page leaves a value unfilled or speaks of triggers, whatever the settings and whichever tools are on", async () => {
   const worlds = [
     await guideWith(),
-    await guideWith(`[triggers]\nenabled = true\noff = ["mail"]\n\n[notifications]\npush_topic = "eve-phone"\n`),
+    await guideWith(`[wakes]\nenabled = true\noff = ["mail"]\nfolders = ["/srv/notes"]\n\n[notifications]\npush_topic = "eve-phone"\n`),
     await guideWith("", ["guide"]),
   ];
   for (const guide of worlds) {
@@ -98,37 +116,50 @@ test("no page leaves a value unfilled, whatever the settings and whichever tools
       expect(page).not.toContain("{{");
       expect(page).not.toContain("}}");
       expect(page).not.toContain("undefined");
-      expect(page).not.toMatch(/heartbeat|set_next_wake/i);
+      expect(page).not.toMatch(/heartbeat|set_next_wake|trigger/i);
+      expect(page).not.toMatch(/user_quiet|status_changed|follows/);
     }
   }
 });
 
-test("every example trigger in the guide is one the trigger parser accepts", async () => {
-  const pages = await everyPage(await guideWith());
-  const examples = pages.flatMap((page) => fenced(page, "toml"));
-  const parsed = examples.map((example) => parseTriggers(new Texts(), example, HOUR));
-  expect(parsed.flatMap((each) => each.problems)).toEqual([]);
-  expect(parsed.map((each) => each.triggers.map((trigger) => trigger.name))).toEqual([["mail", "lighthouse", "free-time", "parcel"], ["gone-to-bed"]]);
+test("every example in the guide is a schedule file Shore reads as it says, a project's README.md named for its folder", async () => {
+  const read = await examples();
+  expect(read.map((each) => each.kind)).toEqual(["schedule", "schedule", "schedule"]);
+  const [mail, lighthouse, bed] = read.map(scheduleOf);
+  expect(mail).toMatchObject({
+    name: "mail", when: { kind: "every", everyMs: 30 * MINUTE }, wakes: true, check: "./new-mail.sh", between: { startMinute: 8 * 60, endMinute: 23 * 60 },
+    text: "New mail came in. Read it, and tell eve about anything that can't wait.",
+  });
+  expect(lighthouse).toMatchObject({ name: "lighthouse", when: { kind: "at", weekdays: [1, 5], minute: 4 * 60 }, thread: "lighthouse", limitMs: HOUR, check: undefined });
+  expect(lighthouse?.text).toStartWith("# The lighthouse story\n\n");
+  expect(bed).toMatchObject({ name: "gone-to-bed", when: { kind: "every", everyMs: 5 * MINUTE }, text: "eve has gone to bed." });
+  expect(bed?.check).toStartWith("if printf ");
+
+  const page = await (await guideWith())("schedules");
+  expect(page).toContain("A project's `README.md` can carry its own schedule, with the thread it is for:");
+  expect(page).toContain("- `name: mail` names it. Without it, the name is the file's name without `.md`, or the folder's name for a `README.md`.");
 });
 
-test("the guide's example file does what the guide says of it: a check that wakes only when it prints, a thread's own hour on two nights a week, free time once the user has been away, and one thing once", async () => {
-  const page = await (await guideWith())("triggers");
-  expect(page).toContain("`mail` watches for something and wakes you only when its check prints. `lighthouse` gives one thread an hour of its own on two nights a week. `free-time` wakes you with nothing planned each time eve has been quiet for three hours. `parcel` fires once.");
-
+test("the guide's example files do what the guide says of them: a check that wakes only when it prints and only in its hours, and a thread's own hour on two mornings a week", async () => {
+  const texts = new Texts();
+  const read = await examples();
   const woke: TriggerFiring[] = [];
+  const checked: [name: string, hour: number][] = [];
   const of = (name: string): TriggerFiring[] => woke.filter((firing) => firing.name === name);
-  const world: { now: number; lastUserAt: number; mail: CheckOutcome } = { now: T0, lastUserAt: T0, mail: { kind: "quiet" } };
+  const world: { now: number; mail: CheckOutcome } = { now: T0, mail: { kind: "quiet" } };
   const triggers = new CharacterTriggers({
     characterDir: join(await mkdtemp(testTmp("shore-guide-loop-")), "ada"),
     timeZone: "UTC",
     now: () => world.now,
     settings: () => ({ enabled: true, checks: true, wakeCooldownMs: HOUR, checkLimitMs: 60_000, maxWakeLimitMs: 2 * HOUR, off: [] }),
+    texts: () => texts,
     dormant: () => false,
-    lastUserAt: () => world.lastUserAt,
     statuses: () => [],
-    readFile: async () => fenced(page, "toml")[0],
-    texts: () => new Texts(),
-    runCheck: async () => world.mail,
+    scan: async (holders) => ({ ...settle(texts, read.slice(0, 2), holders), folders: [], looked: 2 }),
+    runCheck: async (trigger) => {
+      checked.push([trigger.name, (world.now - T0) / HOUR]);
+      return world.mail;
+    },
     wake: (firing) => { woke.push(firing); },
   });
   const at = async (hours: number): Promise<void> => {
@@ -137,21 +168,17 @@ test("the guide's example file does what the guide says of it: a check that wake
   };
 
   await at(0);
-  await at(2.9);
-  expect(woke).toEqual([]);
-  await at(3);
-  expect(woke).toEqual([{ name: "free-time", reason: "Time of your own. Nothing is planned for it.", at: T0 + 3 * HOUR }]);
-  expect(woke[0]?.thread).toBeUndefined();
-  await at(40);
-  expect(of("free-time")).toHaveLength(1);
-  world.lastUserAt = T0 + 41 * HOUR;
-  await at(44);
-  expect(of("free-time")).toHaveLength(2);
+  await at(0.5);
+  await at(11);
+  await at(11.5);
+  expect(checked).toEqual([["mail", 0.5]]);
+  await at(20);
+  expect(checked).toEqual([["mail", 0.5], ["mail", 20]]);
 
   await at(63.9);
   expect(of("lighthouse")).toEqual([]);
   await at(64);
-  expect(of("lighthouse")).toEqual([{ name: "lighthouse", reason: "Your night on the lighthouse. Pick up where this thread left off.", at: T0 + 64 * HOUR, thread: "lighthouse", limitMs: HOUR }]);
+  expect(of("lighthouse")).toEqual([{ name: "lighthouse", reason: required(scheduleOf(read[1] as FileRead)).text, at: T0 + 64 * HOUR, file: "lighthouse/README.md", thread: "lighthouse", limitMs: HOUR }]);
   await at(88);
   await at(112);
   expect(of("lighthouse")).toHaveLength(1);
@@ -161,59 +188,44 @@ test("the guide's example file does what the guide says of it: a check that wake
   expect(of("mail")).toEqual([]);
   world.mail = { kind: "fired", output: "2 new messages" };
   await at(165);
-  expect(of("mail")).toEqual([{ name: "mail", reason: "2 new messages", at: T0 + 165 * HOUR }]);
-
-  expect(of("parcel")).toEqual([]);
-  await at(510);
-  await at(511);
-  await at(600);
-  expect(of("parcel")).toEqual([{ name: "parcel", reason: "The parcel was due today. See whether it came.", at: T0 + 510 * HOUR }]);
+  expect(of("mail")).toEqual([{ name: "mail", reason: "New mail came in. Read it, and tell eve about anything that can't wait.", at: T0 + 165 * HOUR, file: "mail.md", printed: "2 new messages" }]);
 });
 
 function aroundSetting(line: string): string {
-  const key = line.split(" = ")[0] ?? "";
-  const others = '\n[another-trigger]\nevery = "1h"\nreason = "r"\n';
-  if (key === "when") return `[t]\n${line}\nreason = "r"\n${line.includes("user_quiet") ? 'after = "8h"\n' : ""}`;
-  if (key === "wake") return `[t]\nevery = "1h"\ncheck = "tide.sh"\n${line}\n`;
-  if (["every", "at", "on", "follows"].includes(key)) return `[t]\n${line}\nreason = "r"\n${others}`;
-  if (key === "after") return `[t]\nwhen = "user_quiet"\n${line}\nreason = "r"\n`;
-  if (key === "reason" || key === "check") return `[t]\nevery = "1h"\n${line}\n`;
-  if (key === "limit") return `[t]\nevery = "1h"\nreason = "r"\nthread = "a-thread"\n${line}\n`;
-  return `[t]\nevery = "1h"\nreason = "r"\n${line}\n`;
+  const key = line.split(": ")[0] ?? "";
+  const settings = key === "every" || key === "at" ? [line] : key === "wake" ? ["every: 1h", "check: tide.sh", line] : ["every: 1h", line];
+  return ["---", "scheduled:", ...settings.map((each) => `  ${each}`), "---", key === "wake" ? "" : "r", ""].join("\n");
 }
 
-test("every setting the guide writes out in passing is one the trigger parser accepts", async () => {
+test("every setting the guide writes out in passing is one Shore reads in a schedule file", async () => {
   const pages = await everyPage(await guideWith());
-  const settings = [...new Set(pages.flatMap((page) => [...page.matchAll(/`([a-z]+ = [^`]+)`/g)].map((match) => match[1] ?? "")))];
-  expect(settings).toContain('at = "Mon,Thu 09:30"');
-  expect(settings).toContain('on = "2026-11-12 00:00"');
-  expect(settings).toContain('when = "user_quiet"');
-  expect(settings).toContain('follows = "another-trigger"');
-  expect(settings).toContain('between = "10:00-03:00"');
-  expect(settings).toContain("wake = false");
-  expect(settings.length).toBeGreaterThan(15);
+  const settings = [...new Set(pages.flatMap((page) => [...page.matchAll(/`([a-z]+: [^`]+)`/g)].map((match) => match[1] ?? "")))];
+  for (const setting of ["every: 1h", "at: 20:00", "at: Sat 20:00", "at: Mon,Thu 09:30", "check: command", "thread: lighthouse", "limit: 2h", "cooldown: 6h", "between: 10:00-03:00", "wake: false", "name: mail", "thread: a-thread"]) {
+    expect(settings).toContain(setting);
+  }
   const refused = settings.flatMap((line) => {
-    const read = parseTriggers(new Texts(), aroundSetting(line), HOUR);
-    return read.problems.length === 0 && read.triggers.some((trigger) => trigger.name === "t") ? [] : [`${line}: ${read.problems.join("; ")}`];
+    const read = readScheduleFile(new Texts(), "t.md", aroundSetting(line));
+    return read.kind === "schedule" ? [] : [`${line}: ${read.kind === "problem" ? read.problem : "not a schedule"}`];
   });
   expect(refused).toEqual([]);
 });
 
 test("the guide is enough to write a check that reacts to one status going on: it names the variables, and its example wakes for that status only when it goes on", async () => {
-  const page = await (await guideWith())("triggers");
+  const page = await (await guideWith())("schedules");
   expect(page).toContain("- `SHORE_USER_STATUSES`: the statuses eve has on, one per line, oldest first, each exactly as they wrote it.");
-  expect(page).toContain("- `SHORE_USER_STATUSES_ADDED`: for a `status_changed` trigger, the statuses turned on since it last came due, one per line.");
-  expect(page).toContain("`SHORE_USER_STATUSES` is empty while eve has no status on, and the last two are empty for every other kind of trigger.");
+  expect(page).toContain("- `SHORE_USER_STATUSES_ADDED`: the statuses turned on since this check last ran, one per line.");
+  expect(page).toContain("A variable Shore has nothing for is empty. The last two are empty the first time a check runs. A status turned on and off again between two runs is in neither.");
   expect(page).toContain("Since any exit but 0 is a failure, write a test as an `if`.");
+  expect(page).toContain("A check on a short `every` is how you wait for something eve does.");
 
-  const example = fenced(page, "toml").map((block) => parseTriggers(new Texts(), block, HOUR).triggers).flat().find((trigger) => trigger.name === "gone-to-bed");
-  expect(example?.when).toEqual({ kind: "event", event: "status_changed", afterMs: 0 });
+  const example = scheduleOf((await examples())[2] as FileRead);
   const dir = await mkdtemp(testTmp("shore-guide-check-"));
   const at = new Date(T0 - HOUR).toISOString();
   const told = async (on: string[], before: string[] | undefined): Promise<CheckOutcome> => await runCheck({
     workspace: new CharacterWorkspace(dir),
     character: "ada",
     trigger: "gone-to-bed",
+    folder: dir,
     command: example?.check ?? "",
     ...checkFacts(T0, { lastUserAt: T0 - HOUR, lastSeenAt: T0 - HOUR, statuses: on.map((status) => ({ status, set_at: at })), statusesSeen: before }, undefined),
     limitMs: 30_000,
@@ -232,44 +244,53 @@ function shape(value: unknown): unknown {
 }
 
 test("the guide lists every variable a check is handed, and its example of the JSON on stdin has the shape of what arrives", async () => {
-  const page = await (await guideWith())("triggers");
+  const page = await (await guideWith())("schedules");
   const statuses = [{ status: "asleep", set_at: new Date(T0).toISOString() }];
   const handed = checkFacts(T0, { lastUserAt: T0, lastSeenAt: T0, statuses, statusesSeen: ["on the couch"] }, { messages: 1, share_of_messages_by_local_hour: [1], median_secs_between_sessions: 60 });
   const listed = [...page.matchAll(/^- `(SHORE_[A-Z_]+)`: \S/gm)].map((match) => match[1] ?? "");
   expect(listed).toEqual([
-    "SHORE_TRIGGER", "SHORE_CHAT_LOGS", "SHORE_NOW", "SHORE_USER_LAST_MESSAGE_AT", "SHORE_USER_QUIET_SECS", "SHORE_USER_LAST_SEEN_AT", "SHORE_USER_STATUSES", "SHORE_USER_STATUSES_ADDED", "SHORE_USER_STATUSES_REMOVED",
+    "SHORE_SCHEDULE", "SHORE_CHAT_LOGS", "SHORE_NOW", "SHORE_USER_LAST_MESSAGE_AT", "SHORE_USER_QUIET_SECS", "SHORE_USER_LAST_SEEN_AT", "SHORE_USER_STATUSES", "SHORE_USER_STATUSES_ADDED", "SHORE_USER_STATUSES_REMOVED",
   ]);
-  expect([...listed].sort()).toEqual([...Object.keys(handed.env), "SHORE_TRIGGER", "SHORE_CHAT_LOGS"].sort());
-  expect([...new Set(page.match(/SHORE_[A-Z_]+/g))].sort()).toEqual([...listed].sort());
+  expect([...listed].sort()).toEqual([...Object.keys(handed.env), "SHORE_SCHEDULE", "SHORE_CHAT_LOGS"].sort());
+  expect([...new Set(page.match(/SHORE_[A-Z_]+/g))].sort()).toEqual([...listed, "SHORE_WORKSPACE_DIR"].sort());
+  expect(page).toContain("A check is a command line run by `bash` in the schedule file's folder, as the same user and with the same environment as your `bash` tool. `SHORE_WORKSPACE_DIR` is your workspace root.");
 
-  const examples = fenced(page, "json").map((block) => JSON.parse(block) as { activity: { share_of_messages_by_local_hour: number[] } });
-  expect(examples).toHaveLength(1);
-  expect(shape(examples[0])).toEqual(shape(handed.facts));
-  expect(examples.map((example) => example.activity.share_of_messages_by_local_hour.length)).toEqual([24]);
+  const json = fenced(page, "json").map((block) => JSON.parse(block) as { activity: { share_of_messages_by_local_hour: number[] } });
+  expect(json).toHaveLength(1);
+  expect(shape(json[0])).toEqual(shape(handed.facts));
+  expect(json.map((example) => example.activity.share_of_messages_by_local_hour.length)).toEqual([24]);
   expect(page).toContain("with `null` where a variable would be empty and `[]` where a list would be, along with when each status went on");
 });
 
 test("the guide states each thing a character could otherwise only learn by trying", async () => {
-  const guide = await guideWith(TRIGGERS_ON);
-  const triggers = await guide("triggers");
-  expect(triggers).toContain("- It is still running after 1m: it is stopped, and that counts as failed. eve sets that limit.\n");
-  expect(triggers).toContain("A trigger that wakes you has a cooldown of 1h unless it sets its own.");
-  expect(triggers).toContain("A trigger that comes due during its cooldown is not lost. It waits, its check isn't run meanwhile, and its turn comes when the cooldown ends.");
-  expect(triggers).toContain("- A check that fails is tried again each time the trigger comes due. Nothing tells you that it failed: `shore self triggers` says so and how, with its exit status and the first 500 characters of what it wrote on stderr, or that it ran out of time.");
-  expect(triggers).toContain("- Nothing tells you when a trigger isn't running. `shore self triggers` lists the ones that aren't, and why.");
-  expect(triggers).toContain("A follower waits for the trigger it names to fire. If that trigger has `wake = false`, the follower's turn comes at Shore's next look, within a minute. If that trigger woke you, the follower's turn comes once that wake is over");
-  expect(triggers).toContain("- `wake = false` makes it a chore: its check runs, and you are never woken, whatever the check prints. It needs a `check`, since that is all it does, and it costs no model call at all.");
-  expect(triggers).toContain("Triggers and checks stop while you are dormant. Nothing fires, no check runs, and what comes due then is passed over, not saved up.");
-  expect(triggers).toContain("What it printed is cut at 2,000 characters.");
-  expect(triggers).toContain("- `limit = \"2h\"` is how long the wake may run: at least a minute, 30m if you leave it out, and never more than 2h, which is eve's ceiling.\n- `thread` and `limit` only go with a trigger that wakes you.");
+  const guide = await guideWith(WAKES_ON);
+  const schedules = await guide("schedules");
+  expect(schedules).toContain("- It is still running after 1m: it is stopped, and that counts as failed. eve sets that limit.\n");
+  expect(schedules).toContain("- `cooldown: 6h` is the least time between two runs of this schedule. Without it, that is 1h for a schedule that wakes you, which eve chooses, and none for a chore.");
+  expect(schedules).toContain("- A schedule that comes due during its cooldown is not lost. It waits, its check isn't run meanwhile, and its turn comes when the cooldown ends.");
+  expect(schedules).toContain("- A schedule that comes due outside its `between` hours is skipped, not held until they open.");
+  expect(schedules).toContain("- A check that fails is tried again each time the schedule comes due. Nothing tells you that it failed: `shore self schedules` says so and how, with its exit status and the first 500 characters of what it wrote on stderr, or that it ran out of time.");
+  expect(schedules).toContain("- A schedule that can't run doesn't stop the others. Nothing tells you when one isn't running: `shore self schedules` lists the ones that aren't, and why.");
+  expect(schedules).toContain("- `shore self schedules` says of each check when it last ran and whether it printed nothing or failed, so a check that is quiet can be told from one that isn't running.");
+  expect(schedules).toContain("- `wake: false` makes it a chore: its check runs, and you are never woken, whatever the check prints. It costs no model call at all.");
+  expect(schedules).toContain("A schedule needs text under the frontmatter, a check, or both. A chore needs a check, and takes no `thread` or `limit`.");
+  expect(schedules).toContain("Those are all the settings. Any other key under `scheduled` stops that schedule, so that a typo can't turn a quiet check into a wake.");
+  expect(schedules).toContain("Schedules and checks stop while you are dormant. Nothing comes due, no check runs, and what comes due then is passed over, not saved up.");
+  expect(schedules).toContain("What it printed is cut at 2,000 characters.");
+  expect(schedules).toContain("- `limit: 2h` is how long the wake may run: at least a minute, 30m if you leave it out, and never more than 2h, which is eve's ceiling.");
+  expect(schedules).toContain("- Capital letters don't tell two names apart, and a name is one line of at most 64 characters.");
+  expect(schedules).toContain("- When two files have the same name, the one that had it first keeps running and the other doesn't run. `shore self schedules` names both.");
+  expect(schedules).toContain("Move its file and it keeps them. Rename the file without a `name` and it is a new schedule.");
+  const long = readScheduleFile(new Texts(), "t.md", `---\nscheduled:\n  every: 1h\n  name: ${"a".repeat(65)}\n---\nr\n`);
+  expect(long.kind === "problem" ? long.problem : "").toBe("`name` must be one line of at most 64 characters.");
 
   const wakes = await guide("wakes");
-  expect(wakes).toContain("- If eve wrote in the wake's thread in the last 10m, it waits until they have been quiet there that long, however lately they wrote elsewhere.");
-  expect(wakes).toContain("- A wake may run for 30m, unless the trigger's `limit` or `shore self wake --limit` asks for another length. eve's ceiling is 2h, and a longer request is held to it.");
+  expect(wakes).toContain("- A wake starts at its time, whether or not eve is talking in its thread.");
+  expect(wakes).not.toContain("quiet there");
+  expect(wakes).toContain("- A wake may run for 30m, unless the schedule's `limit` or `shore self wake --limit` asks for another length. eve's ceiling is 2h, and a longer request is held to it.");
   expect(wakes).toContain("- A sixth of the limit before the end, and never more than a quarter of an hour before, you get a nudge to wrap up, with 3 more rounds of tool use to finish in. The nudge comes sooner if you reach as many rounds of tool use as eve allows your model.");
-  expect(wakes).toContain("Once they have been quiet in that thread for 10m, you are woken there again");
   expect(wakes).toContain("You go dormant when eve has been away: after 3 wakes in a row with no message from them, or once 2d have passed since their last message. Both are eve's settings.");
-  expect(wakes).toContain("While you are dormant nothing wakes you: triggers and checks stop, and a wake that was waiting is dropped. A wake you asked for with `--when` is kept until its time, and dropped if you are dormant then. Nothing that came due then is made up afterwards. A sealed thread still opens at its time and wakes you in it.\n\nA message from eve, in any thread, ends it.");
+  expect(wakes).toContain("While you are dormant nothing wakes you: schedules and checks stop, and a wake that was waiting is dropped. A wake you asked for with `--when` is kept until its time, and dropped if you are dormant then. Nothing that came due then is made up afterwards. A sealed thread still opens at its time and wakes you in it.\n\nA message from eve, in any thread, ends it.");
 
   const threads = await guide("threads");
   expect(threads).toContain("Each file must be text of at most 32 KB, and the files may come to 128 KB together.");
@@ -277,114 +298,98 @@ test("the guide states each thing a character could otherwise only learn by tryi
   expect(await guide("messages")).toContain("- The notification is cut at 300 characters.");
 });
 
-test("the guide says what wakes a character, what each way costs, and what becomes of a wake's working", async () => {
-  const wakes = await (await guideWith(TRIGGERS_ON))("wakes");
-  expect(wakes).toContain("## What wakes you\n\n- A trigger of yours, in `TRIGGERS.toml`. The `triggers` topic has the file, and `shore self triggers` shows what Shore made of it.\n- `shore self wake`, which hands something over to a wake in another of your threads once your turn is over, or wakes you in any thread of yours at a time you give it. `shore self triggers` lists the ones that haven't started.\n- A sealed thread reaching its time, which wakes you in it.");
-  expect(wakes).toContain("- A check that stays quiet costs nothing. No model is called.");
-  expect(wakes).toContain("- A trigger with `wake = false` calls no model either, whatever its check prints.");
-  expect(wakes).toContain("- A wake is one turn of your model. It starts fresh, so it costs your prompt and what was said in its thread since your last wake there, and then whatever you read and do. It doesn't grow with the thread it runs in, however long that thread gets.");
-  expect(wakes).not.toContain("rereading the thread");
-  expect(wakes).toContain("- Your working isn't shown to you again. A later wake there starts fresh, and your replies there are shown the wake as how it opened, a line saying how many tool calls it made, and the message you sent. What you will need again belongs in a file.");
-  expect(wakes).toContain("- A line in the thread says where it stopped, and you answer eve as in any conversation. The wake's working isn't shown to that turn. In its place is a line saying how many tool calls the wake had made, which one was last, and the last thing you wrote in it.");
-  expect(wakes).toContain("- A line in the thread says where it stopped. What a reply there finds is a line saying how many tool calls the wake had made, which one was last, and the last thing you wrote in it, not the working.");
+test("the guide says where Shore looks for schedules, the folders the user lists included", async () => {
+  const usual = await (await guideWith())("schedules");
+  expect(usual).toContain("Shore looks for schedules every half minute: in your workspace, in every markdown file git doesn't ignore, or in every one outside a hidden folder where there is no repository. A repository inside one of those folders isn't looked into, so a clone or a worktree schedules nothing. A change takes effect within a minute, committed or not.");
+  const more = await (await guideWith('[wakes]\nfolders = ["/srv/notes", "/srv/journal"]\n'))("schedules");
+  expect(more).toContain("Shore looks for schedules every half minute: in your workspace and in `/srv/notes`, `/srv/journal`, in every markdown file git doesn't ignore");
 });
 
-test("the guide starts from time being the character's own to set up: what triggers are for as a whole, and that a side thread has no time until a trigger gives it some", async () => {
-  const guide = await guideWith(TRIGGERS_ON);
-  expect(await guide()).toContain("It isn't a set way of doing things: these are tools, and what you make of the time they give you is up to you.");
-  expect(await guide()).toContain("- `triggers`: how you give yourself time, in `TRIGGERS.toml`: to watch for something, time in one of your threads, free time, or one thing once.");
+test("the guide says what wakes a character, what each way costs, and what becomes of a wake's working", async () => {
+  const wakes = await (await guideWith(WAKES_ON))("wakes");
+  expect(wakes).toContain("## What wakes you\n\n- A schedule of yours. The `schedules` topic has the file, and `shore self schedules` shows what Shore made of it.\n- `shore self wake`, which hands something over to a wake in another of your threads once your turn is over, or wakes you in any thread of yours at a time you give it. `shore self schedules` lists the ones that haven't started.\n- A sealed thread reaching its time, which wakes you in it.");
+  expect(wakes).toContain("- A check that stays quiet costs nothing. No model is called.");
+  expect(wakes).toContain("- A chore, a schedule with `wake: false`, calls no model either, whatever its check prints.");
+  expect(wakes).toContain("- A wake is one turn of your model. It starts fresh, so it costs your prompt and what was said in its thread since your last wake there, and then whatever you read and do. It doesn't grow with its thread, however long that thread gets.");
+  expect(wakes).not.toContain("rereading the thread");
+  expect(wakes).toContain("- Your working isn't shown to you again. A later wake starts fresh, and your replies in the thread are shown the message and what set it off. What you will need again belongs in a file.");
+  expect(wakes).toContain("- The wake's thread gets only the message you sent, under a line saying what set the wake off. A wake that sent nothing leaves nothing there.");
+});
 
-  const triggers = await guide("triggers");
-  expect(triggers).toStartWith([
-    "# Triggers and checks",
+test("the guide starts from time being the character's own to set up: what schedules are for as a whole, and that a side thread has no time until a schedule gives it some", async () => {
+  const guide = await guideWith(WAKES_ON);
+  expect(await guide()).toContain("It isn't a set way of doing things: these are tools, and what you make of the time they give you is up to you.");
+  expect(await guide()).toContain("- `schedules`: how you give yourself time, in markdown files with a `scheduled` section: to watch for something, or time in one of your threads.");
+
+  const schedules = await guide("schedules");
+  expect(schedules).toStartWith([
+    "# Schedules and checks",
     "",
-    "Triggers are how you give yourself time, and the only way besides asking for a wake with `shore self wake`: nothing else wakes you on its own. Each one names a time or an event, and when it comes Shore wakes you without eve prompting it. What the time is for is up to you:",
-    "",
-    "- Watching for something: a `check`, which runs without you and fires only when it has something to say.",
-    "- Time in one of your threads: `thread`, so that the wake runs there.",
-    "- Free time, with nothing planned: no `thread`, at an hour you choose or once eve has been away a while.",
-    "- One thing, once: `on`. For a single wake in one of your threads, `shore self wake` with `--when` does the same without a change to this file.",
-    "",
-    "You set triggers up yourself in `TRIGGERS.toml`, in your workspace root.",
+    "A schedule is how you give yourself time. It is a markdown file of yours with a `scheduled` section at the top, and when its time comes Shore wakes you without eve prompting it. The file's text is what the wake is told, so one file says both when and what for:",
   ].join("\n"));
-  expect(triggers).not.toContain("when something happens");
-  expect(triggers).toContain("wakes you again once that wake is over. A trigger with no `thread` is how you get free time, at a time you choose.");
-  expect(triggers).toContain("makes the wake run in that thread, starting from what was said there since your last wake there. It can be any thread of yours but your wakes thread");
+  expect(schedules).toContain("Nothing else wakes you on its own but a wake you asked for with `shore self wake` and a sealed thread reaching its time.");
+  expect(schedules).toContain("- `thread: lighthouse` sends the wake to one of your threads. Without it, the wake is for your home thread.");
 
   expect(await guide("threads")).toContain(
-    "A side thread has no time of its own until you give it some: nothing wakes you in it unasked. A trigger with `thread` set to the thread's id gives it regular time, at the hours or the interval you choose, and `shore self wake` takes you there once. The `triggers` topic has an example.",
+    "A side thread has no time of its own until you give it some: nothing wakes you in it unasked. A schedule with `thread` set to the thread's id gives it regular time, at the hours or the interval you choose, and `shore self wake` takes you there once. The `schedules` topic has an example.",
   );
 });
 
-test("the guide says that a client left open moves when the user was last seen, and that wakes run one at a time, so a trigger can start late by a wake's limit", async () => {
-  const guide = await guideWith('[triggers]\nmax_wake_limit = "5h"\n');
+test("the guide says that a client left open moves when the user was last seen, and that wakes run one at a time, so a schedule can start late by a wake's limit", async () => {
+  const guide = await guideWith('[wakes]\nmax_wake_limit = "5h"\n');
   expect(await guide("messages")).toContain(
     "- A client left open and focused on a thread marks each message you send there read as it arrives. So last seen can move while eve is asleep or away from the screen. When they last wrote is the surer sign that they were there.",
   );
-  expect(await guide("messages")).toContain('- A trigger with `when = "user_quiet"` goes by when they last wrote, not by when they were last seen.');
-  const triggers = await guide("triggers");
-  expect(triggers).toContain("- `SHORE_USER_LAST_SEEN_AT`: when eve last wrote to you or a client of theirs last marked a thread read, in the same form. That can be while they are away: the `messages` topic says how.");
-  expect(triggers).toContain("- Only one wake of yours runs at a time. A trigger that fires while a wake is running in another thread waits for that wake to end, so it can start late by as much as that wake's time limit.");
+  expect(await guide("schedules")).toContain("- `SHORE_USER_LAST_SEEN_AT`: when eve last wrote to you or a client of theirs last marked a thread read, in the same form. That can be while they are away: the `messages` topic says how.");
   expect(await guide("wakes")).toContain(
-    "- One wake of yours runs at a time, whichever threads they are for. One that comes due while another is running waits for it to end, so a trigger can start late by up to the running wake's limit, which is never more than 5h. When several are waiting, each thread's turn comes in the order its wake came due.",
+    "- One wake of yours runs at a time, whichever threads they are for. One that comes due while another is running waits for it to end, so a schedule can start late by up to the running wake's limit, which is never more than 5h. When several are waiting, each thread's turn comes in the order its wake came due.",
   );
 });
 
-test("the guide says a wake starts fresh in whichever thread it runs, and what it is shown in place of that thread", async () => {
-  const guide = await guideWith(TRIGGERS_ON);
+test("the guide says a wake starts fresh, runs apart from its thread, and what it is shown in place of that thread", async () => {
+  const guide = await guideWith(WAKES_ON);
   const wakes = await guide("wakes");
-  expect(wakes).toContain("A wake is a turn of your own: Shore starts it, not a message from eve. Triggers set off most wakes: with no trigger of your own, nothing wakes you but a wake you asked for with `shore self wake` and a sealed thread reaching its time. Every wake starts fresh, with none of an earlier one in front of it.");
+  expect(wakes).toContain("A wake is a turn of your own: Shore starts it, not a message from eve. Schedules set off most wakes: with no schedule of your own, nothing wakes you but a wake you asked for with `shore self wake` and a sealed thread reaching its time. Every wake starts fresh, with none of an earlier one in front of it, and runs apart from your conversations: nothing eve writes stops it.");
   expect(wakes).toContain("- What was said in its thread since your last wake there that finished: eve's messages, your replies, and what your wakes sent.\n");
   expect(wakes).toContain("- Where and how long ago eve last wrote to you.\n- eve's statuses, while any is on.\n- The label and opening time of each sealed thread you have.");
-  expect(wakes).toContain("- A line for each thing that set it off: the trigger and its reason, or the thread you handed over from and the reason you gave.");
-  expect(wakes).toContain("- The thread's own conversation, or what earlier wakes did there. The thread keeps its conversation, and your chat logs have it. Your wakes thread keeps what earlier wakes did, and your chat logs have that too, under that thread.");
+  expect(wakes).toContain("- What set it off: the schedule's name, its file's text and what its check printed, or the thread you handed over from and the reason you gave.");
+  expect(wakes).toContain("- The thread's own conversation, or what earlier wakes did. The thread keeps its conversation, and your chat logs have it. Your wakes thread keeps what earlier wakes did, and your chat logs have that too, under that thread.");
   expect(wakes).toContain("- A wake's own working, in what it is shown of a thread.");
-  expect(wakes).toContain("- Nothing in a wake is sent to eve unless you send it. `shore self send` sends them a message, posted in the thread the wake ran in when the wake ends; the `messages` topic has the details.\n");
-  expect(wakes).toContain("- Everything you do in a wake is your working: how it opened, each round of tool use, and your final response. It goes to your wakes thread, a thread Shore makes the first time it is needed and marks as `wakes` in the `threads` view of your chat logs. eve can read it there but doesn't write there, and no wake runs there.\n- The thread the wake ran in keeps how it opened, a line saying where its working went, and the message you sent.\n- A wake in a sealed thread is the exception: its working stays in the sealed thread, which is hidden anyway.\n");
+  expect(wakes).toContain("- Nothing in a wake is sent to eve unless you send it. `shore self send` sends them a message, posted in the wake's thread when the wake ends; the `messages` topic has the details.\n");
+  expect(wakes).toContain("- Everything you do in a wake is your working: how it opened, each round of tool use, and your final response. It goes to your wakes thread, a thread Shore makes the first time it is needed and marks as `wakes` in the `threads` view of your chat logs. eve can read it there but doesn't write there, and no wake is for it.\n");
+  expect(wakes).toContain("- A wake for a sealed thread is the exception: its working stays in the sealed thread, which is hidden anyway.\n");
   expect(await guide("threads")).toContain("- Your wakes thread is where Shore keeps the working from your wakes, so that it doesn't crowd the threads they run in. eve reads it but doesn't write there, no wake runs there, and it never compacts: its oldest wakes are moved into the chat logs when it gets long.");
-  expect(wakes).toContain("A side thread's purpose and prompt files are in the prompt of a wake there. The prompt files are refreshed as the wake starts, unless eve has just been writing in that thread.");
-  expect(wakes).toContain("- The next wake in that thread is told that the last one was stopped, why, after how many rounds, whether its message was sent, and the last thing it wrote. It is shown again what the stopped one was shown of the thread.\n");
-  expect(wakes).toContain("That wake starts fresh like any other, told that the last one was stopped for eve's message and the last thing it wrote.");
-  expect(await guide("triggers")).toContain('- `thread = "a-thread"` makes the wake run in that thread, starting from what was said there since your last wake there.');
+  expect(wakes).toContain("A side thread's purpose and prompt files are in the prompt of a wake for it. The prompt files are refreshed as the wake starts, unless eve has just been writing in that thread.");
+  expect(wakes).toContain("- The next wake for that thread is told that the last one was stopped, why, after how many rounds, whether its message was sent, and the last thing it wrote. It is shown again what the stopped one was shown of the thread.");
+  expect(wakes).toContain("In any thread, the wake's own included, you answer them in a conversation as always, and the wake goes on.");
   expect(await guide("threads")).toContain("- A wake there starts fresh like any other, so what the next one will need belongs in that folder.");
   expect(await guide("threads")).toContain("A wake there refreshes them, unless eve has just been writing in the thread.");
+  expect(await guide("threads")).toContain("- Your home thread is where eve talks with you unless they pick another thread. A wake is for it when its schedule names no thread.");
 });
 
-test("the guide says what becomes of a one-off: once fired, when its check fails, and that it has no cooldown", async () => {
-  const triggers = await (await guideWith(TRIGGERS_ON))("triggers");
-  expect(triggers).toContain("A trigger with `on` fires once. After that it stays in the file, and `shore self triggers` goes on showing it, as fired and with no next time. It does nothing more there, so take it out whenever you like. Writing a later time in its place arms it again.");
-  expect(triggers).toContain("- A one-off whose check fails isn't tried again. If it was to wake you, it wakes you anyway, and the wake says that the check failed and how.\n");
-  expect(triggers).toContain("A trigger with `wake = false` and a one-off have none unless they set one.");
-  expect(triggers).toContain("One whose time had already passed when Shore first saw it never fires, so write a time a couple of minutes ahead.");
-  expect(triggers).toContain("- `shore self triggers` says of each check when it last ran and whether it printed nothing or failed");
-});
-
-test("the guide says which threads a wake can run in, and what happens to a wake asked for where one is already running", async () => {
-  const guide = await guideWith(TRIGGERS_ON);
-  const triggers = await guide("triggers");
-  expect(triggers).toContain("It can be any thread of yours but your wakes thread: a side thread and a sealed thread both work.");
-  expect(triggers).toContain("- With nothing more, it wakes you in your home thread, and the wake starts with a line like `[Your trigger \"mail\" fired at ...: 2 new messages]`. Triggers that fire together for the same thread share one wake, and one that fires while a wake is running in its thread is handed to that wake before its next step.");
-  expect(triggers).toContain("- A trigger whose `thread` isn't a thread of yours wakes nothing, and nothing tells you. The `threads` view in your chat logs lists the threads you have.");
+test("the guide says which threads a wake can be for, and what happens to a wake asked for where one is already running", async () => {
+  const guide = await guideWith(WAKES_ON);
   const wakes = await guide("wakes");
-  expect(wakes).toContain("- A trigger with `thread = \"a-thread\"` wakes you in that thread. It can be any thread of yours but your wakes thread: a side thread and a sealed thread both work.");
-  expect(wakes).toContain("- A trigger with no `thread` wakes you in your home thread. Your working goes to your wakes thread, so it doesn't crowd the conversation.\n- A wake is stopped by a message from eve in its thread, your home thread included, so that you can answer them. It isn't stopped by one in another thread.");
+  expect(wakes).toContain("- A schedule with `thread: a-thread` wakes you for that thread. It can be any thread of yours but your wakes thread: a side thread and a sealed thread both work.");
+  expect(wakes).toContain("- A schedule with no `thread` wakes you for your home thread.\n- A wake doesn't run in its thread. It is shown what was said there, and what it sends is posted there when it ends. Your working goes to your wakes thread, so it doesn't crowd the conversation.");
   expect(wakes).toContain("- `shore self wake` takes any thread of yours but your wakes thread. It takes the one you are in only with `--when`.");
-  expect(wakes).toContain("- Triggers that fire together for the same thread share one wake. It opens with each reason, and may run for the longest of their limits.");
+  expect(wakes).toContain("- Schedules that come due together for the same thread share one wake. It opens with each of their texts, and may run for the longest of their limits.");
   expect(wakes).toContain("- A wake you handed over starts once the turn that asked is over. One you gave a `--when` starts at that time instead, by the host's clock, or as soon as Shore is running again if it wasn't then. Either way, if a wake is already running in that thread, it waits for that one to end and then starts as a wake of its own.\n- A wake you asked for that hasn't started is kept when Shore restarts.");
-  expect(wakes).toContain("- A thread holds one wake you handed over at a time, with a `--when` or without. Handing over another while the first is still waiting is refused, and the refusal shows what is waiting and, for one with a `--when`, when it starts. To put the new one in its place, run it again with `--overwrite`. A wake eve interrupted is not a request still waiting, since it has started: it picks up whatever you hand over next, and one with a `--when` joins it only if it is still waiting at that time.\n- To take back a wake you asked for that hasn't started, run `shore self wake` with its thread and `--call-off`. Nothing else is needed, and no wake is asked for in its place. It works from any thread, from a wake that was itself handed over, and with your triggers switched off. A wake that has started, even one eve stopped, can't be called off.\n");
+  expect(wakes).toContain("- A thread holds one wake you handed over at a time, with a `--when` or without. Handing over another while the first is still waiting is refused, and the refusal shows what is waiting and, for one with a `--when`, when it starts. To put the new one in its place, run it again with `--overwrite`.\n- To take back a wake you asked for that hasn't started, run `shore self wake` with its thread and `--call-off`. Nothing else is needed, and no wake is asked for in its place. It works from any thread, from a wake that was itself handed over, and with your wakes switched off. A wake that has started can't be called off.\n");
   expect(wakes).not.toContain("Nothing calls off");
-  expect(wakes).toContain("- Triggers that fire for that thread while the wake you handed over waits to start join it. Before the time a `--when` gives, a trigger there wakes you on its own, and the wake you asked for still starts at its time.");
+  expect(wakes).not.toContain("interrupted");
+  expect(wakes).toContain("- Schedules that come due for that thread while the wake you handed over waits to start join it. Before the time a `--when` gives, a schedule there wakes you on its own, and the wake you asked for still starts at its time.");
   expect(wakes).toContain("- A wake that was itself handed over can't hand on to another, so wakes don't chain.");
-  expect(wakes).toContain("In another thread:\n\n- The wake is not stopped. It is told once, before its next step, that they wrote and that another turn of you is answering them.\n- That turn is told a wake is running, where and since when.");
-  expect(wakes).toContain("A trigger that fires for a thread while a wake is running there is handed to the wake before its next step. A wake that has been told to wrap up is handed nothing new, though it is still told if eve writes elsewhere. A trigger that wasn't handed over, or that was shown in a step the wake never answered, wakes you there again once it is over.");
-  expect(wakes).toContain("- `shore self wake` is refused, with the reason, for a thread you don't have, for the thread you are in unless you give `--when`, for your wakes thread, without a reason, for a `--when` Shore can't read or that has passed, from a wake that was itself handed over, or when your triggers are switched off. With `--call-off` it is refused when no wake you asked for is waiting in that thread.\n");
-  expect(wakes).toContain("- A wake aimed at a thread you don't have, at your wakes thread, or at a thread that has been archived or put on hold by the time it starts runs nothing, and nothing tells you. The `threads` view in your chat logs lists the threads you do have.");
-  expect(triggers).toContain("A wake that has been told to wrap up is handed nothing new. A trigger that wasn't handed over, or that was shown in a step the wake never answered, wakes you again once that wake is over.");
+  expect(wakes).toContain("- In any other thread, the wake is told once, before its next step, that they wrote and that another turn of you is answering them.");
+  expect(wakes).toContain("A schedule that comes due for a thread while a wake for it is running is handed to the wake before its next step. A wake that has been told to wrap up is handed nothing new, though it is still told if eve writes. A schedule that wasn't handed over, or that was shown in a step the wake never answered, wakes you again once it is over.");
+  expect(wakes).toContain("- `shore self wake` is refused, with the reason, for a thread you don't have, for the thread you are in unless you give `--when`, for your wakes thread, without a reason, for a `--when` Shore can't read or that has passed, from a wake that was itself handed over, or when your wakes are switched off. With `--call-off` it is refused when no wake you asked for is waiting in that thread.\n");
+  expect(wakes).toContain("- A wake for a thread you don't have, at your wakes thread, or at a thread that has been archived or put on hold by the time it starts runs nothing, and nothing tells you. The `threads` view in your chat logs lists the threads you do have.");
+  expect(await guide("schedules")).toContain("- A schedule whose `thread` isn't a thread of yours wakes nothing, and nothing tells you. The `threads` view in your chat logs lists the threads you have.");
 });
 
 test("the guide says how far back the count of messages goes, and leaves what a push is for to the user", async () => {
   const guide = await guideWith();
-  expect(await guide("triggers")).toContain("`messages` is how many of eve's messages are on record: those from the 90 days before Shore last started, and every one since.");
+  expect(await guide("schedules")).toContain("`messages` is how many of eve's messages are on record: those from the 90 days before Shore last started, and every one since.");
   const messages = await guide("messages");
   expect(messages).toContain("`--push` on `shore self send` also sends the message to eve's phone as a notification, so it reaches them when they don't have Shore open. When something is worth a push is between you and eve. Shore only limits how often.");
   expect(messages).not.toContain("for nothing else");
@@ -395,43 +400,45 @@ test("the guide says how far back the count of messages goes, and leaves what a 
 
 test("a limit the user changed in their config is the limit the guide shows", async () => {
   const guide = await guideWith([
-    "[triggers]", "enabled = true", "max_idle_wakes = 5", 'idle_timeout = "3d"', "max_wrap_up_rounds = 2", 'wake_cooldown = "3h"', 'check_time_limit = "4s"', 'max_wake_limit = "5h"', "",
+    "[wakes]", "enabled = true", "max_idle_wakes = 5", 'idle_timeout = "3d"', "max_wrap_up_rounds = 2", 'wake_cooldown = "3h"', 'check_time_limit = "4s"', 'max_wake_limit = "5h"', "",
     "[notifications]", 'push_topic = "eve-phone"', 'push_every = "12h"', "",
   ].join("\n"));
-  const triggers = await guide("triggers");
-  expect(triggers).toContain("It is still running after 4s: it is stopped");
-  expect(triggers).toContain("A trigger that wakes you has a cooldown of 3h unless it sets its own.");
-  expect(triggers).toContain("30m if you leave it out, and never more than 5h, which is eve's ceiling.");
+  const schedules = await guide("schedules");
+  expect(schedules).toContain("It is still running after 4s: it is stopped");
+  expect(schedules).toContain("Without it, that is 3h for a schedule that wakes you, which eve chooses, and none for a chore.");
+  expect(schedules).toContain("30m if you leave it out, and never more than 5h, which is eve's ceiling.");
 
   const wakes = await guide("wakes");
   expect(wakes).toContain("with 2 more rounds of tool use to finish in.");
   expect(wakes).toContain("eve's ceiling is 5h, and a longer request is held to it.");
   expect(wakes).toContain("after 5 wakes in a row with no message from them, or once 3d have passed since their last message.");
+  expect(await guide("threads")).toContain("One still running after 4s is stopped, and the prompt says so.");
 
   const messages = await guide("messages");
   expect(messages).toContain("- eve allows one push every 12h. A message that asks for one sooner is refused whole, and the refusal says when the next is allowed. Sent again without `--push`, it is posted all the same.");
   expect(messages).not.toContain("hasn't given Shore a topic");
 });
 
-test("the guide says whether the character's triggers are switched on, which is the one switch for all of them", async () => {
-  const on = await guideWith(TRIGGERS_ON);
-  expect(await on("triggers")).toContain("\n\neve has your triggers switched on, so the ones in the file run.\n\n");
-  expect(await on("wakes")).toContain("\n\neve has your triggers switched on.\n\n");
-  expect(await on("wakes")).not.toContain("has your triggers switched off");
+test("the guide says whether the character's wakes are switched on, which is the one switch for all of them", async () => {
+  const on = await guideWith(WAKES_ON);
+  expect(await on("schedules")).toContain("\n\neve has your wakes switched on, so your schedules run.\n\n");
+  expect(await on("schedules")).not.toContain("switched off");
+  expect(await on("wakes")).toContain("\n\neve has your wakes switched on.\n\n");
+  expect(await on("wakes")).not.toContain("has your wakes switched off");
 
   const off = await guideWith();
-  expect(await off("triggers")).toContain("\n\neve has your triggers switched off, so nothing in the file runs yet. It is their setting `enabled` under `[triggers]`, the one switch for all of them.\n\n");
-  expect(await off("triggers")).not.toContain("switched on, so");
-  expect(await off("wakes")).toContain("\n\neve has your triggers switched off, so nothing wakes you until they turn them on. It is their setting `enabled` under `[triggers]`, the one switch for all of them.\n\n");
+  expect(await off("schedules")).toContain("\n\neve has your wakes switched off, so no schedule runs yet. It is their setting `enabled` under `[wakes]`, the one switch for all of them.\n\n");
+  expect(await off("schedules")).not.toContain("switched on, so");
+  expect(await off("wakes")).toContain("\n\neve has your wakes switched off, so nothing wakes you until they turn them on. It is their setting `enabled` under `[wakes]`, the one switch for all of them.\n\n");
   expect(await off("wakes")).not.toContain("switched on.");
 });
 
 test("the guide says that a check needs the bash tool when the character lacks it", async () => {
-  const usual = await guideWith(TRIGGERS_ON);
-  expect(await usual("triggers")).not.toContain("hasn't given you `bash`");
+  const usual = await guideWith(WAKES_ON);
+  expect(await usual("schedules")).not.toContain("hasn't given you `bash`");
 
-  const without = await guideWith(TRIGGERS_ON, EVERY_TOOL.filter((name) => name !== "bash"));
-  expect(await without("triggers")).toContain("so a check that stays quiet costs nothing. eve hasn't given you `bash`, and without it a trigger with a `check` doesn't run.");
+  const without = await guideWith(WAKES_ON, EVERY_TOOL.filter((name) => name !== "bash"));
+  expect(await without("schedules")).toContain("No model is called, so a check that stays quiet costs nothing. eve hasn't given you `bash`, and without it a schedule with a `check` doesn't run.");
 });
 
 test("without a push topic the guide says pushes are refused", async () => {
@@ -445,8 +452,7 @@ test("the guide says statuses are any words, several at once, and how they are s
   expect(messages).toContain("eve can turn statuses on to tell you what they are doing, several at once, and turn each one off again on its own. A status is any words they type, or one they have used before.");
   expect(messages).toContain('every status that is on, oldest first, with how long it has been on: `[Their status: "home" for 5 hours, "on the couch" for 2 hours]`');
   expect(messages).toContain("`[Their status was cleared 30 minutes ago.]`");
-  expect(messages).toContain("- At the start of a wake, while any is on.\n- In a check, as `SHORE_USER_STATUSES`, one per line.");
-  expect(messages).toContain('A trigger with `when = "status_changed"` fires when eve turns one on or off.');
+  expect(messages).toContain("- At the start of a wake, while any is on.\n- In a check, as `SHORE_USER_STATUSES`, one per line. The `schedules` topic has an example of a check that wakes you when eve turns one on.");
 });
 
 test("the two tools, the shell's part included, are described in fewer characters than before there was a guide", () => {

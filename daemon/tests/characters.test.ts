@@ -137,7 +137,7 @@ test("an invalid character overlay fails closed with the rejected field", async 
   writeFileSync(join(configDir, "characters", "Alice", "workspace", "SOUL.md"), "Alice");
   writeFileSync(
     join(configDir, "characters", "Alice", "config.toml"),
-    '[triggers]\ninvalid_setting = true\n',
+    '[wakes]\ninvalid_setting = true\n',
   );
 
   const registry = await CharacterRegistry.create(
@@ -149,7 +149,7 @@ test("an invalid character overlay fails closed with the rejected field", async 
   expect(() => registry.effectiveConfig("Alice")).toThrow(CharacterConfigError);
   expect(() => registry.effectiveConfig("Alice")).toThrow(expect.objectContaining({ name: "CharacterConfigError" }));
   expect(() => registry.effectiveConfig("Alice")).toThrow(
-    `${join(configDir, "characters", "Alice", "config.toml")}: unknown field \`triggers.invalid_setting\``,
+    `${join(configDir, "characters", "Alice", "config.toml")}: unknown field \`wakes.invalid_setting\``,
   );
 });
 

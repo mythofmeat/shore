@@ -15,7 +15,7 @@ const ESC = String.fromCharCode(27);
 const TONES = { muted: 8, heading: 15, active: 14, good: 10, warn: 11, bad: 9, thinking: 13 } as const;
 const NOW = new Date(1_795_521_600_000);
 const SPREAD = Array.from({ length: 24 }, (_, hour) => [0, 1, 2, 4, 8][hour] ?? 0);
-const STOPPED = "Stopped since this morning: no model calls, wakes or trigger checks until `shore resume`\n";
+const STOPPED = "Stopped since this morning: no model calls, wakes or schedule checks until `shore resume`\n";
 
 afterEach(async () => {
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
@@ -70,10 +70,10 @@ const sectionShown = (data: unknown, name: string): string[] => words(statusSect
 describe("the status view", () => {
   test("says first when shore is stopped, and how to start it again", () => {
     expect(statusShown({ character: "ada", turn_count: 1, halted_since: "this morning" }).slice(1, 3)).toEqual([
-      "stopped since this morning: no model calls, wakes or trigger checks until `shore resume`",
+      "stopped since this morning: no model calls, wakes or schedule checks until `shore resume`",
       "model (none set)",
     ]);
-    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: no model calls, wakes or trigger checks until `shore resume`"));
+    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: no model calls, wakes or schedule checks until `shore resume`"));
   });
 
   test("names the character and says what it runs and how much history it holds", () => {
@@ -151,9 +151,9 @@ describe("the status view", () => {
     expect(colour({ work: [{ kind: "wake", character: "ada", running_secs: 5 }], shutdown: { deadline: "soon" } })).toContain(toned("warn", "wake for ada · 5s · stopping once this finishes, by soon at the latest"));
   });
 
-  test("a triggers report adds its row, named for the character shown", () => {
+  test("a schedules report adds its row, named for the character shown", () => {
     const shown = statusShown({ character: "ada", triggers: { enabled: true, triggers: [], not_running: [] } }, "bo");
-    expect(shown).toContain("triggers none · nothing wakes bo");
+    expect(shown).toContain("schedules none · nothing wakes bo");
     expect(statusView(COLOURED, { character: "ada", triggers: { enabled: true, triggers: [{ name: "lamp" }], not_running: [] } }, "", NOW)).toContain("  1 · none due\n");
   });
 });
@@ -161,7 +161,7 @@ describe("the status view", () => {
 describe("status sections", () => {
   test("a section that has not started says what it waits on", () => {
     const data = { autonomy: null, activity: null, history_index: null, mcp: null, keepalive: null };
-    expect(sectionShown(data, "autonomy")).toEqual(["(not started · triggers start with your first message)"]);
+    expect(sectionShown(data, "autonomy")).toEqual(["(not started · schedules start with your first message)"]);
     expect(sectionShown(data, "activity")).toEqual(["(nothing recorded yet · activity is learned from your messages)"]);
     expect(sectionShown(data, "history_index")).toEqual(["(no history index for this character)"]);
     expect(sectionShown(data, "mcp")).toEqual(["(no MCP servers configured)"]);
@@ -228,9 +228,9 @@ describe("status sections", () => {
     ]);
   });
 
-  test("the triggers and autonomy sections are drawn in full, and triggers knows when the character is dormant", () => {
-    const data = { character: "ada", autonomy: { state: "Dormant", recent_events: [] }, triggers: { enabled: true, triggers: [{ name: "lamp", does: "every 1h", status: "never fired" }], not_running: [] } };
-    expect(sectionShown(data, "triggers")[0]).toBe("! ada is dormant, so nothing fires until you write");
+  test("the schedules and autonomy sections are drawn in full, and the schedules section knows when the character is dormant", () => {
+    const data = { character: "ada", autonomy: { state: "Dormant", recent_events: [] }, triggers: { enabled: true, triggers: [{ name: "lamp", does: "every 1h", status: "hasn't run yet" }], not_running: [] } };
+    expect(sectionShown(data, "triggers")[0]).toBe("! ada is dormant, so nothing runs until you write");
     expect(sectionShown({ ...data, autonomy: { state: "Active" } }, "triggers")[0]).toBe("lamp every 1h");
     expect(words(statusSection(PLAIN, data, "autonomy") ?? "")).toEqual([rule("autonomy"), "wakes dormant until you write"]);
     expect(words(statusSection(NARROW, { activity: activity(SPREAD, day("normal"), 3) }, "activity") ?? "")[0]).toBe(rule("activity", 40));
@@ -345,10 +345,10 @@ describe("the activity heatmap", () => {
   });
 });
 
-describe("triggers", () => {
+describe("schedules", () => {
   const row = (triggers: unknown): readonly [string, unknown] => triggersRow(triggers, "ada", NOW);
 
-  test("the row counts the triggers and says which is due next and when", () => {
+  test("the row counts the schedules and says which is due next and when", () => {
     const listed = [{ name: "lamp" }, { name: "tide" }];
     expect(row({ enabled: true, next_wake: { trigger: "lamp", at: at(7_800) }, triggers: listed, not_running: [] })).toEqual(["2 · next lamp in 2h 10m", "plain"]);
     expect(row({ enabled: true, next_wake: { trigger: "lamp", at: at(0) }, triggers: listed, not_running: [] })[0]).toBe("2 · next lamp due now");
@@ -357,10 +357,10 @@ describe("triggers", () => {
     expect(row({ enabled: true, triggers: listed, not_running: [] })).toEqual(["2 · none due", "plain"]);
   });
 
-  test("the row warns when nothing can wake the character or some triggers are not running", () => {
-    expect(row({ enabled: false, triggers: [{ name: "lamp" }], not_running: [] })).toEqual(["switched off · nothing fires", "warn"]);
+  test("the row warns when nothing can wake the character or some schedules are not running", () => {
+    expect(row({ enabled: false, triggers: [{ name: "lamp" }], not_running: [] })).toEqual(["switched off · nothing runs", "warn"]);
     expect(row({ enabled: true, triggers: [], not_running: [] })).toEqual(["none · nothing wakes ada", "warn"]);
-    expect(row({ enabled: true, triggers: [], not_running: ["`lamp` isn't running"] })).toEqual(["0 · none due · 1 not running", "warn"]);
+    expect(row({ enabled: true, triggers: [], not_running: ["`lamp.md`: It needs one of `every` and `at`, and not both."] })).toEqual(["0 · none due · 1 not running", "warn"]);
     expect(row({ triggers: [{ name: "lamp" }] })).toEqual(["1 · none due", "plain"]);
   });
 
@@ -371,36 +371,36 @@ describe("triggers", () => {
 
   const shown = (triggers: unknown, dormant: boolean): string[] => triggersSection(PLAIN, triggers, "ada", dormant).replace(/\n$/, "").split("\n").map((line) => line.trimEnd());
 
-  test("the section lists each trigger with what it does and its status, then the ones not running", () => {
+  test("the section lists each schedule with what it does and its status, then the ones not running", () => {
     const [header, ...body] = shown({
       enabled: true,
-      triggers: [{ name: "lamp", does: "every 1h, wakes ada", status: "never fired" }, { name: "ferry", does: "when you have been quiet for 2h, wakes ada", status: "next soon" }],
-      not_running: ["`tide` isn't running: no reason", 7],
+      triggers: [{ name: "lamp", does: "every 1h, wakes ada", status: "hasn't run yet" }, { name: "ferry", does: "every 2h, wakes ada in \"garden\"", status: "next soon" }],
+      not_running: ["`tide.md`: It needs one of `every` and `at`, and not both.", 7],
     }, false);
-    expect(header).toStartWith("── triggers · TRIGGERS.toml in ada's workspace ─");
+    expect(header).toStartWith("── schedules · ada's files with a scheduled section ─");
     expect(body).toEqual([
       "  lamp   every 1h, wakes ada",
-      "         never fired",
-      "  ferry  when you have been quiet for 2h, wakes ada",
+      "         hasn't run yet",
+      "  ferry  every 2h, wakes ada in \"garden\"",
       "         next soon",
-      "  ! `tide` isn't running: no reason",
+      "  ! `tide.md`: It needs one of `every` and `at`, and not both.",
       "  !",
     ]);
     expect(triggersSection(COLOURED, { triggers: [{ name: "lamp", does: "d", status: "s" }] }, "ada", false)).toContain(toned("muted", "s"));
   });
 
-  test("the section lists the wakes the character asked for after its triggers", () => {
+  test("the section lists the wakes the character asked for after its schedules", () => {
     const asked = [{ thread: "ring", does: "asked for from \"main\": Tell part two.", status: "starts at five" }];
-    expect(shown({ enabled: true, triggers: [{ name: "lamp", does: "every 1h", status: "never fired" }], not_running: [], asked }, false).slice(1)).toEqual([
-      "  lamp    every 1h", "          never fired", "  \"ring\"  asked for from \"main\": Tell part two.", "          starts at five",
+    expect(shown({ enabled: true, triggers: [{ name: "lamp", does: "every 1h", status: "hasn't run yet" }], not_running: [], asked }, false).slice(1)).toEqual([
+      "  lamp    every 1h", "          hasn't run yet", "  \"ring\"  asked for from \"main\": Tell part two.", "          starts at five",
     ]);
     expect(shown({ enabled: true, triggers: [], not_running: [], asked }, false)[1]).toBe("  \"ring\"  asked for from \"main\": Tell part two.");
   });
 
-  test("the section says when nothing fires and when there are none", () => {
-    const lamp = [{ name: "lamp", does: "every 1h", status: "never fired" }];
-    expect(shown({ enabled: false, triggers: lamp, not_running: [] }, true)[1]).toBe("  ! switched off, so nothing fires");
-    expect(shown({ enabled: true, triggers: lamp, not_running: [] }, true)[1]).toBe("  ! ada is dormant, so nothing fires until you write");
+  test("the section says when nothing runs and when there are none", () => {
+    const lamp = [{ name: "lamp", does: "every 1h", status: "hasn't run yet" }];
+    expect(shown({ enabled: false, triggers: lamp, not_running: [] }, true)[1]).toBe("  ! switched off, so nothing runs");
+    expect(shown({ enabled: true, triggers: lamp, not_running: [] }, true)[1]).toBe("  ! ada is dormant, so nothing runs until you write");
     expect(shown({ enabled: true, triggers: lamp, not_running: [] }, false)[1]).toBe("  lamp  every 1h");
     expect(shown({ enabled: true, triggers: [], not_running: [] }, false).slice(1)).toEqual(["  (none, so nothing wakes ada on its own)"]);
     expect(shown({ enabled: true, triggers: [], not_running: ["x"] }, false).slice(1)).toEqual(["  ! x"]);
@@ -426,7 +426,7 @@ describe("stop and resume", () => {
 
   test("resume asks the daemon to start again, and JSON prints what it answered", async () => {
     const daemon = answering(() => ({ halted: false }));
-    expect(await daemon.run(["resume"])).toEqual({ code: 0, stdout: "Running: Shore can call models and start wakes and trigger checks again\n", stderr: "" });
+    expect(await daemon.run(["resume"])).toEqual({ code: 0, stdout: "Running: Shore can call models and start wakes and schedule checks again\n", stderr: "" });
     expect(sent(daemon)).toEqual([["halt", { on: false }]]);
     const raw = answering(() => ({ halted: true, since: "this morning" }));
     expect(JSON.parse((await raw.run(["stop", "--json"])).stdout)).toEqual({ halted: true, since: "this morning" });
@@ -521,8 +521,8 @@ describe("the status command", () => {
   });
 });
 
-describe("status and its triggers", () => {
-  const LAMP = { name: "lamp", does: "every 1h, wakes ada, \"Trim the lamp.\"", status: "never fired" };
+describe("status and its schedules", () => {
+  const LAMP = { name: "lamp", does: "every 1h, wakes ada, in `lamp.md`", status: "hasn't run yet" };
   const withTriggers = (state: string, nextWake: unknown, asked?: unknown): Record<string, unknown> => report({
     active_model: "anthropic:opus",
     autonomy: { state, wakes_without_user: 1, dormant_after_wakes: 3, dormant_after_idle_time_secs: 0, recent_events: [] },
@@ -537,18 +537,18 @@ describe("status and its triggers", () => {
     return words(ran.stdout);
   };
 
-  test("status has a row for the triggers saying which is due next", async () => {
-    expect(await lines(withTriggers("Active", lamp), ["status"])).toContain("triggers 1 · next lamp due now");
+  test("status has a row for the schedules saying which is due next", async () => {
+    expect(await lines(withTriggers("Active", lamp), ["status"])).toContain("schedules 1 · next lamp due now");
   });
 
-  test("the triggers section lists each one, and warns only while the character is dormant", async () => {
-    expect((await lines(withTriggers("Active", lamp), ["status", "--section", "triggers"])).slice(1)).toEqual(["lamp every 1h, wakes ada, \"Trim the lamp.\"", "never fired"]);
-    expect((await lines(withTriggers("Dormant", lamp), ["status", "--section", "triggers"]))[1]).toBe("! ada is dormant, so nothing fires until you write");
+  test("the schedules section lists each one, and warns only while the character is dormant", async () => {
+    expect((await lines(withTriggers("Active", lamp), ["status", "--section", "triggers"])).slice(1)).toEqual(["lamp every 1h, wakes ada, in `lamp.md`", "hasn't run yet"]);
+    expect((await lines(withTriggers("Dormant", lamp), ["status", "--section", "triggers"]))[1]).toBe("! ada is dormant, so nothing runs until you write");
   });
 
-  test("status names a wake the character asked for as next, and lists it in the triggers section", async () => {
+  test("status names a wake the character asked for as next, and lists it in the schedules section", async () => {
     const reply = withTriggers("Active", { trigger: "", thread: "ring", at: "2026-11-18T13:00:00+00:00" }, [{ thread: "ring", does: "asked for from \"main\": Tell part two.", status: "starts Wednesday 2026-11-18 · 1:00 PM" }]);
-    expect(await lines(reply, ["status"])).toContain("triggers 1 · next wake asked for in \"ring\" due now");
+    expect(await lines(reply, ["status"])).toContain("schedules 1 · next wake asked for in \"ring\" due now");
     expect((await lines(reply, ["status", "--section", "triggers"])).slice(3)).toEqual(["\"ring\" asked for from \"main\": Tell part two.", "starts Wednesday 2026-11-18 · 1:00 PM"]);
   });
 });

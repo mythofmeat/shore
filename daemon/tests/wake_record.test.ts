@@ -66,8 +66,8 @@ test("a wake that was stopped leaves where its thread was looked at alone, and r
     stopped: { at: T0 + 70 * MINUTE, why: "time", limitMs: 90 * MINUTE, rounds: 4, sent: true, last: "Now the lamp." },
   });
 
-  recordWakeEnd(dir, "ring", {}, ended({ loop: loop({ stoppedAt: "interrupted" }) }));
-  expect(wakeRecord(dir, "ring")).toEqual({ stopped: { at: T0 + 70 * MINUTE, why: "interrupted", limitMs: 30 * MINUTE, rounds: 3, sent: false, last: "" } });
+  recordWakeEnd(dir, "ring", {}, ended({ loop: loop({ stoppedAt: "rounds" }) }));
+  expect(wakeRecord(dir, "ring")).toEqual({ stopped: { at: T0 + 70 * MINUTE, why: "rounds", limitMs: 30 * MINUTE, rounds: 3, sent: false, last: "" } });
 
   const long = wrote([`${"é".repeat(1500)}!`, true]);
   recordWakeEnd(dir, "ring", {}, ended({ loop: loop({ stoppedAt: "rounds" }), words: long }));
@@ -77,7 +77,7 @@ test("a wake that was stopped leaves where its thread was looked at alone, and r
   expect(stopOf(loop())).toBeUndefined();
   expect(stopOf(loop({ stoppedAt: "rounds" }))).toEqual({ why: "rounds" });
   expect(stopOf(loop({ timedOut: true, stoppedAt: "rounds", failedRound: 2, failure: new Error("aborted") }))).toEqual({ why: "time" });
-  expect(stopOf(loop({ timedOut: false, stoppedAt: "interrupted", failedRound: 2, failure: new Error("aborted") }))).toEqual({ why: "interrupted" });
+  expect(stopOf(loop({ timedOut: false, stoppedAt: "rounds", failedRound: 2, failure: new Error("aborted") }))).toEqual({ why: "rounds" });
 });
 
 test("a wake whose model call failed records that it failed, with the error, and leaves where its thread was looked at alone", async () => {
@@ -107,7 +107,7 @@ test("the next wake is told how the last one was stopped, in these words", () =>
     "[Your last wake here used up its rounds of tool use and was stopped at Friday 2026-10-30 · 12:30 PM, after 1 round, before it had finished. " +
     'The message it had already written was still sent to eve. The last thing it wrote: "Now the lamp." Whatever it had already changed with its tools is still in place.]',
   );
-  expect(wakeStopNote(new Texts(), { ...stop, why: "interrupted", limitMs: 2 * 60 * MINUTE, rounds: 0 }, "eve", "UTC")).toBe(
+  expect(wakeStopNote(new Texts(), { ...stop, why: "interrupted", limitMs: 2 * 60 * MINUTE, rounds: 0 }, "eve", "UTC"), "a record left by a wake from before wakes ran apart").toBe(
     "[Your last wake here was stopped for eve's message at Friday 2026-10-30 · 12:30 PM, after 0 rounds, before it had finished. " +
     "Nothing from it was sent to eve. Whatever it had already changed with its tools is still in place.]",
   );

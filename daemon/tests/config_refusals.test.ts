@@ -194,7 +194,7 @@ describe("the config as a whole", () => {
   test("a provider or model table that is wrong is refused as one, naming the key", () => {
     expect(failure({ providers: { x: { enabled: "yes" } } })).toMatchObject({ kind: "provider_registry", message: 'providers.x.enabled: invalid type: string "yes", expected boolean' });
     expect(failure({ chat: { "anthropic:": {} } })).toMatchObject({ kind: "catalog", message: "failed to parse model entry [chat.anthropic.]: expected a provider:model_id settings table" });
-    expect(failure({ triggers: { max_idle_wakes: 4_294_967_296 } })).toMatchObject({ kind: "parse_app", message: "triggers.max_idle_wakes: invalid value: integer `4294967296`, expected an integer from 0 to 4294967295" });
+    expect(failure({ wakes: { max_idle_wakes: 4_294_967_296 } })).toMatchObject({ kind: "parse_app", message: "wakes.max_idle_wakes: invalid value: integer `4294967296`, expected an integer from 0 to 4294967295" });
     expect(failure({ tools: { max_result_chars: -1 } })).toMatchObject({ message: "tools.max_result_chars: invalid value: integer `-1`, expected an integer from 0" });
     expect(failure({ tools: { max_result_chars: 1.5 } })).toMatchObject({ message: "tools.max_result_chars: invalid type: floating point `1.5`, expected integer" });
     expect(failure({ tools: { enabled: "bash" } })).toMatchObject({ message: 'tools.enabled: invalid type: string "bash", expected list of string' });
@@ -203,7 +203,12 @@ describe("the config as a whole", () => {
     expect(failure({ mcp: { search: { command: "srch", env: 5 } } })).toMatchObject({ message: "mcp.search.env: invalid type: integer `5`, expected table of string" });
     expect(failure({ notifications: { via: 5 } })).toMatchObject({ message: "notifications.via: invalid type: integer `5`, expected off | notify_send | ntfy | command" });
     expect(failure({ notifications: { via: "pigeon" } })).toMatchObject({ message: "notifications.via: unknown variant `pigeon`, expected one of `off`, `notify_send`, `ntfy`, `command`" });
-    expect(parseConfigTable({ triggers: { max_idle_wakes: 4_294_967_295 } }, dirs, () => {}).app.triggers.max_idle_wakes).toBe(4_294_967_295);
+    expect(parseConfigTable({ wakes: { max_idle_wakes: 4_294_967_295 } }, dirs, () => {}).app.wakes.max_idle_wakes).toBe(4_294_967_295);
+  });
+
+  test("a config that still has a triggers section is refused with the name the section has now", () => {
+    expect(failure({ triggers: { enabled: true } })).toMatchObject({ kind: "parse_app", message: "`triggers` is now called `wakes`" });
+    expect(failure({ wakes: { triggers: true } })).toMatchObject({ kind: "parse_app", message: "wakes: unknown field `triggers`, expected one of `enabled`, `model`, `wake_cooldown`, `check_time_limit`, `max_wake_limit`, `max_wrap_up_rounds`, `max_idle_wakes`, `idle_timeout`, `off`, `folders`" });
   });
 
   test("a provider that is wrong in a config file names the file", async () => {
@@ -223,7 +228,7 @@ describe("the list of settings", () => {
   };
 
   test("says how wide a whole number may be only where it is limited, and a setting of no one kind is a value", () => {
-    expect([entry("triggers.max_idle_wakes").type, entry("triggers.max_idle_wakes").width, Object.hasOwn(entry("triggers.enabled"), "width")]).toEqual(["integer", "u32", false]);
+    expect([entry("wakes.max_idle_wakes").type, entry("wakes.max_idle_wakes").width, Object.hasOwn(entry("wakes.enabled"), "width")]).toEqual(["integer", "u32", false]);
     expect([typeWords({ kind: "unknown" }), typeWords({ kind: "map", item: { kind: "integer" } }), typeWords({ kind: "map" })]).toEqual(["value", "table of integer", "table of values"]);
   });
 
@@ -236,9 +241,9 @@ describe("the list of settings", () => {
   });
 
   test("a whole number set by command is refused when it is too large to hold or above its width", () => {
-    expect(() => schemaValueLiteral(entry("triggers.max_idle_wakes"), "9007199254740993")).toThrow('"9007199254740993" is too large');
-    expect(() => schemaValueLiteral(entry("triggers.max_idle_wakes"), "4294967296")).toThrow("4294967296 is more than the most it can be, 4294967295");
-    expect(schemaValueLiteral(entry("triggers.max_idle_wakes"), "4294967295")).toBe("4294967295");
+    expect(() => schemaValueLiteral(entry("wakes.max_idle_wakes"), "9007199254740993")).toThrow('"9007199254740993" is too large');
+    expect(() => schemaValueLiteral(entry("wakes.max_idle_wakes"), "4294967296")).toThrow("4294967296 is more than the most it can be, 4294967295");
+    expect(schemaValueLiteral(entry("wakes.max_idle_wakes"), "4294967295")).toBe("4294967295");
     expect(schemaValueLiteral(entry("tools.max_result_chars"), "4294967296")).toBe("4294967296");
   });
 });

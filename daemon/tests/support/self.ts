@@ -49,7 +49,7 @@ function wordsFor(name: string, input: Record<string, unknown>): string[] {
       return ["thread", argWord(action), ...optionWords(rest, { label: "--label", purpose: "--purpose", pins: "--file", opening: "--opening", tags: "--tag", sealed_until: "--sealed-until" }), "--", argWord(thread ?? "")];
     }
     case "list_triggers":
-      return ["triggers"];
+      return ["schedules"];
     case "guide":
       return ["guide", ...(input["topic"] === undefined ? [] : [argWord(input["topic"])])];
     default:

@@ -10,7 +10,6 @@ import {
 } from "../cache/keepalive.ts";
 import {
   CharacterAutonomy,
-  type AutonomyEvents,
   type AutonomyExecutor,
   type AutonomyRunnerConfig,
   type RestoredIdle,
@@ -93,7 +92,6 @@ export class AutonomyService {
   readonly #executor: AutonomyExecutor;
   readonly #now: () => number;
   #keepalive: KeepaliveService | undefined;
-  #listener: ((character: string) => AutonomyEvents) | undefined;
   #triggers: ((character: string) => Promise<TriggersView>) | undefined;
   #closed = false;
   #paused: () => boolean = () => false;
@@ -113,10 +111,6 @@ export class AutonomyService {
 
   pauseWhile(paused: () => boolean): void {
     this.#paused = paused;
-  }
-
-  onEvents(listener: (character: string) => AutonomyEvents): void {
-    this.#listener = listener;
   }
 
   showTriggersFrom(view: (character: string) => Promise<TriggersView>): void {
@@ -152,10 +146,6 @@ export class AutonomyService {
       log: await WakeLog.load(`${dataDir}/${WAKE_LOG_FILENAME}`),
       restored,
       idle,
-      events: {
-        wakeDone: (triggers) => { this.#listener?.(character).wakeDone(triggers); },
-        triggerTimes: async () => await this.#listener?.(character).triggerTimes?.(),
-      },
       now: this.#now,
     });
     this.#entries.set(character, { runner, inFlight: false });

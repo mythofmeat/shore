@@ -5,7 +5,7 @@ import { registrationFor } from "../src/autonomy/registration.ts";
 import { rebuildRequestFromDisk } from "../src/cache/rebuild.ts";
 import { type AppConfig } from "../src/config/app.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
-import { isWakeOpener, markThreadRead, threadActivityNow } from "../src/engine/threads.ts";
+import { markThreadRead, threadActivityNow } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
@@ -13,7 +13,7 @@ import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { recordedTurns, replyVersions, workspaceTurnsFor } from "../src/tools/workspace_turns.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { NO_MCP } from "./support/rebuild.ts";
-import { MINUTE, T0, archivedIn, at, compactByHand, hold, keepNothing, repliedAt, said, setOffBy, textOf, turnsOf, wakeShown, withCharacter, wroteLast, type Harness } from "./support/wakes.ts";
+import { MINUTE, T0, archivedIn, at, byHand, compactByHand, hold, keepNothing, repliedAt, said, stored, textOf, turnsOf, wakeShown, withCharacter, wroteLast, type Harness } from "./support/wakes.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -30,7 +30,6 @@ const shownIn = async (thread: (id: string) => Promise<readonly Message[]>): Pro
 
 interface WakesIn {
   wake: (minute: number, closing: string, sends?: string) => Promise<void>;
-  openers: () => Promise<string[]>;
 }
 
 async function wakesIn(name: string, compaction: boolean, configure: (app: AppConfig) => void, run: (h: Harness, wakes: WakesIn) => Promise<void>): Promise<void> {
@@ -41,17 +40,16 @@ async function wakesIn(name: string, compaction: boolean, configure: (app: AppCo
       wake: async (minute, closing, sends) => {
         h.script.closing = closing;
         h.script.sends = sends;
-        h.runtime.autonomy.wakeFor("ada", { name: "show", reason: `at ${String(minute)}`, at: T0 + minute * MINUTE, thread: name });
+        h.runtime.autonomy.wakeFor("ada", { name: "show", reason: `at ${String(minute)}`, at: T0 + minute * MINUTE, file: "show.md", thread: name });
         at(minute);
         await h.runtime.autonomy.runDue();
         await stopBackgroundCompactions(h.data);
       },
-      openers: async () => (await h.thread(name)).filter(isWakeOpener).map((message) => /fired at [^:]+:\d\d [AP]M: at (\d+)\]/.exec(message.content)?.[1] ?? ""),
     });
   }, (app) => {
     app.compaction.enabled = true;
     app.compaction.min_turns = 1;
-    app.triggers.max_idle_wakes = 10;
+    app.wakes.max_idle_wakes = 10;
     configure(app);
   });
 }
@@ -98,14 +96,14 @@ test("a reply the user never saw stays in home through idle compaction and the d
   });
 });
 
-test("with triggers off an idle conversation is still compacted and later archived, which is announced, and nothing wakes the character", async () => {
+test("with wakes off an idle conversation is still compacted and later archived, which is announced, and nothing wakes the character", async () => {
   await withCharacter(async ({ runtime, data, script, say, thread }) => {
     const announced: unknown[][] = [];
     runtime.notifier.notify = (...told) => { announced.push(told); };
     await say("is the lamp lit?");
     await say("and the door?");
     markThreadRead(data, "ada", "main", T0 + MINUTE);
-    expect(runtime.autonomy.wakeFor("ada", { name: "lamp", reason: "the lamp is low", at: T0 })).toBe("queued");
+    expect(runtime.autonomy.wakeFor("ada", { name: "lamp", reason: "the lamp is low", at: T0, file: "lamp.md" })).toBe("queued");
 
     at(49);
     await runtime.autonomy.runDue();
@@ -131,14 +129,14 @@ test("with triggers off an idle conversation is still compacted and later archiv
     app.compaction.keep_recent_turns = 1;
     app.compaction.min_turns = 2;
     app.compaction.archive_after = ConfigDuration.fromSecs(24 * 60 * 60);
-    app.triggers.enabled = false;
+    app.wakes.enabled = false;
   });
 });
 
-test("home is compacted for the turns the user wrote, however many wakes ran there, and a reply after a wake is sent what set the wake off without the wake's prompt", async () => {
+test("home is compacted for the turns the user wrote, however many wakes sent there, and a reply after a wake is sent what set the wake off above what it sent, without the wake's prompt or working", async () => {
   await withCharacter(async ({ script, data, say, wakeNow }) => {
     const compactions = (): number => archivedIn(data);
-    script.sends = undefined; script.closing = "Done.";
+    script.sends = "I looked in."; script.closing = "Done.";
     let minute = 0;
     for (const [turn, wakes] of [["one", 2], ["two", 2], ["three", 1]] as const) {
       at(minute += 1);
@@ -155,8 +153,9 @@ test("home is compacted for the turns the user wrote, however many wakes ran the
     at(minute += 1);
     await say("four");
     const asked = textOf(script.replies.at(-1) as SidecarRequest);
-    expect(asked).toContain("[wake]\n\n[This wake was started by hand at Friday 2026-10-30 · 12:08 PM, from Shore's command line or its settings.]\n[Your working in this wake is in your thread \"wakes\", not here: 1 tool call.]\nfour");
-    expect(asked).not.toContain("This is a wake in your thread");
+    expect(asked).toContain(`reply to: two\n[wake · Friday 2026-10-30 · 12:05 PM]\n\n${byHand("12:05 PM")}\nI looked in.\n[wake · Friday 2026-10-30 · 12:06 PM]\n\n${byHand("12:06 PM")}\nI looked in.\nthree\nreply to: three\n[wake · Friday 2026-10-30 · 12:08 PM]\n\n${byHand("12:08 PM")}\nI looked in.\nfour`);
+    expect(asked).not.toContain("This is a wake for your thread");
+    expect(asked).not.toContain("Done.");
     await stopBackgroundCompactions(data);
     expect(compactions()).toBe(1);
   }, (app) => {
@@ -164,7 +163,7 @@ test("home is compacted for the turns the user wrote, however many wakes ran the
     app.compaction.keep_recent_turns = 0;
     app.compaction.min_turns = 1;
     app.compaction.max_turns = 4;
-    app.triggers.max_idle_wakes = 10;
+    app.wakes.max_idle_wakes = 10;
   });
 });
 
@@ -181,17 +180,17 @@ test("the wait before an idle conversation is compacted runs from the end of the
   }, compactsWhenIdle);
 });
 
-test("an idle conversation is compacted once the user has written min_turns turns in it, and wakes there don't count, before or after a restart", async () => {
+test("an idle conversation is compacted once the user has written min_turns turns in it, and what wakes sent there doesn't count, before or after a restart", async () => {
   const fewTurns = (app: AppConfig): void => {
     compactsWhenIdle(app);
     app.compaction.min_turns = 3;
-    app.triggers.max_idle_wakes = 10;
+    app.wakes.max_idle_wakes = 10;
   };
   const compactions = (data: string): number => archivedIn(data);
   let root = "";
   await withCharacter(async ({ runtime, script, data, say, wakeNow }) => {
     root = dirname(data);
-    script.sends = undefined; script.closing = "Done.";
+    script.sends = "I looked in."; script.closing = "Done.";
     await say("one");
     for (const minute of [1, 2, 3]) {
       at(minute);
@@ -246,7 +245,7 @@ test("a side thread trimmed for room without compaction keeps its newest reply w
   });
 });
 
-test("a wake doesn't bring a thread nearer its compaction, which counts the turns the user wrote, and a side thread grown long by a wake compacts once the wake is over", async () => {
+test("what a wake sends doesn't bring a thread nearer its compaction, which counts the turns the user wrote, nor does the user writing there while it runs hold that back, and a wake's ending never compacts its thread, however long it is", async () => {
   const long = (app: AppConfig): void => {
     app.compaction.enabled = true;
     app.compaction.keep_recent_turns = 0;
@@ -254,71 +253,76 @@ test("a wake doesn't bring a thread nearer its compaction, which counts the turn
     app.compaction.max_turns = 2;
   };
   const compactions = (data: string): number => archivedIn(data, "ring");
+  const wakeIn = (runtime: Harness["runtime"], minute: number, thread: string): void => {
+    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + minute * MINUTE, file: "show.md", thread });
+  };
   await withCharacter(async ({ runtime, script, data, say, thread }) => {
     await runtime.registry.createThread("ada", "ring", { compaction: true });
     await say("hello");
     at(1);
     await say("tell me a story in parts", "ring");
-    script.sends = undefined; script.closing = "Told part one.";
+    script.sends = "Part one."; script.closing = "Told part one.";
     for (const minute of [20, 21]) {
-      runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + minute * MINUTE, thread: "ring" });
+      wakeIn(runtime, minute, "ring");
       at(minute);
       await runtime.autonomy.runDue();
       await stopBackgroundCompactions(data);
     }
     expect(compactions(data)).toBe(0);
-    expect((await thread("ring")).filter(isWakeOpener)).toHaveLength(2);
-    expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind !== "tool_use").map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
-      ["tick_fired", 'Woken in "ring" by trigger "show"'],
-      ["message_skipped", "Wake completed — no message sent"],
+    expect(stored(await thread("ring"))).toEqual([
+      ["user", "", "tell me a story in parts"],
+      ["assistant", "", "reply to: tell me a story in parts"],
+      ["assistant", "autonomous", "Part one."],
+      ["assistant", "autonomous", "Part one."],
     ]);
 
     const held = hold();
     script.beatHeld = held;
-    script.again = 1;
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 40 * MINUTE, thread: "ring" });
+    script.sends = "Part two.";
+    wakeIn(runtime, 40, "ring");
     at(40);
     const waking = runtime.autonomy.runDue();
     await held.started.promise;
-    const reply = hold();
-    script.held = reply;
-    const asking = say("wait", "ring");
-    held.release.resolve();
-    await waking;
-    await reply.started.promise;
-    expect(compactions(data)).toBe(0);
-    expect((await thread("ring")).at(-2)?.content).toStartWith("[User wrote here while this wake was running");
-    reply.release.resolve();
-    await asking;
+    at(41);
+    await say("wait", "ring");
     await stopBackgroundCompactions(data);
     expect(compactions(data), "the user's second turn there").toBe(1);
     expect(await thread("ring")).toEqual([]);
+    held.release.resolve();
+    await waking;
+    await stopBackgroundCompactions(data);
+    expect(compactions(data)).toBe(1);
+    expect(stored(await thread("ring"))).toEqual([["assistant", "autonomous", "Part two."]]);
   }, long);
 
   await withCharacter(async ({ runtime, script, data, say, thread }) => {
     await say("hello");
-    script.sends = undefined; script.closing = "Looked in.";
-    runtime.autonomy.wakeFor("ada", { name: "lamp", reason: "r", at: T0 + 20 * MINUTE, thread: "main" });
+    script.sends = "Looked in."; script.closing = "Done.";
+    wakeIn(runtime, 20, "main");
     at(20);
     await runtime.autonomy.runDue();
     await stopBackgroundCompactions(data);
-    expect(compactions(data)).toBe(0);
-    expect(await thread("main")).toHaveLength(4);
+    expect(archivedIn(data)).toBe(0);
+    expect(stored(await thread("main"))).toEqual([["user", "", "hello"], ["assistant", "", "reply to: hello"], ["assistant", "autonomous", "Looked in."]]);
   }, long);
 
   await withCharacter(async ({ runtime, script, data, say, thread }) => {
     await runtime.registry.createThread("ada", "ring", { compaction: true });
-    await say("tell me a story in parts", "ring");
-    script.sends = undefined; script.closing = "Told part one.";
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 20 * MINUTE, thread: "ring" });
+    const asked = "tell me a long story in parts, a part each hour until it is done";
+    await say(asked, "ring");
+    await stopBackgroundCompactions(data);
+    expect(compactions(data)).toBe(0);
+    const sent = "The keeper's log runs on. ".repeat(400).trim();
+    script.sends = sent; script.closing = "Told part one.";
+    wakeIn(runtime, 20, "ring");
     at(20);
     await runtime.autonomy.runDue();
     await stopBackgroundCompactions(data);
-    expect(compactions(data), "by the size of the thread, which the wake itself was never sent").toBe(1);
-    expect(await thread("ring")).toEqual([]);
+    expect(compactions(data), "not even by the size of the thread, which is over its limit").toBe(0);
+    expect(stored(await thread("ring"))).toEqual([["user", "", asked], ["assistant", "", `reply to: ${asked}`], ["assistant", "autonomous", sent]]);
     expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind !== "tool_use").map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
       ["tick_fired", 'Woken in "ring" by trigger "show"'],
-      ["message_skipped", "Wake completed — no message sent"],
+      ["message_sent", `Autonomous message sent: ${sent.slice(0, 80)}`],
     ]);
   }, (app) => {
     long(app);
@@ -327,97 +331,43 @@ test("a wake doesn't bring a thread nearer its compaction, which counts the turn
   });
 });
 
-test("a thread holding nothing but the character's own wakes is put away once it would compact, down to the newest wake", async () => {
+test("what Shore keeps to undo a wake's file changes is kept with its working, whether or not it sent a message, and goes once that working is no longer in the wakes thread", async () => {
   await wakesIn("log", true, (app) => {
     app.compaction.keep_recent_turns = 0;
     app.compaction.max_turns = 2;
-  }, async ({ thread, script }, { wake, openers }) => {
-    await wake(10, "One.");
-    expect(await openers()).toEqual(["10"]);
-    await wake(20, "Two.");
-    expect(await openers()).toEqual(["20"]);
-    expect((await thread("log")).map((message) => message.role)).toEqual(["user", "system"]);
-    script.wakes.length = 0;
-    await wake(30, "Three.");
-    expect(await openers()).toEqual(["30"]);
-    expect(setOffBy(turnsOf(script.wakes[0]).at(-1)?.[1])).toEqual(['[Your trigger "show" fired at Friday 2026-10-30 · 12:30 PM: at 30]']);
-    expect(turnsOf(script.wakes[0]).at(-1)?.[1]).not.toContain("Two.");
-  });
-});
-
-test("what Shore keeps to undo a wake's file changes is kept with the message it sent, or with its working when it sent nothing, and goes once that is no longer in its thread", async () => {
-  await wakesIn("log", true, (app) => {
-    app.compaction.keep_recent_turns = 0;
-    app.compaction.max_turns = 2;
-    app.tools.enabled = [...app.tools.enabled, "bash"];
-  }, async ({ runtime, script, thread }, { wake, openers }) => {
+  }, async ({ runtime, script, thread }, { wake }) => {
     const turns = workspaceTurnsFor(runtime.config.dirs, "ada", characterWorkspace(runtime.config, "ada"));
-    const wrote = async (minute: number, closing: string, keptIn: string, sends?: string): Promise<string> => {
+    const wrote = async (minute: number, closing: string, sends?: string): Promise<string> => {
       script.beatTool = { name: "bash", input: { command: `printf 'page' > at-${String(minute)}.md` } };
       await wake(minute, closing, sends);
-      return replyVersions(await thread(keptIn)).at(-1) ?? "";
+      return replyVersions(await thread("wakes")).at(-1) ?? "";
     };
-    const working = await wrote(10, "Wrote a page.", "wakes");
-    expect(await recordedTurns(turns, "wakes", [working])).toEqual([working]);
+    const quiet = await wrote(10, "Wrote a page.");
+    const sending = await wrote(20, "Done.", "A page.");
+    expect(stored(await thread("log"))).toEqual([["assistant", "autonomous", "A page."]]);
     expect(await recordedTurns(turns, "log", replyVersions(await thread("log")))).toEqual([]);
-    const first = await wrote(20, "Done.", "log", "A page.");
-    const second = await wrote(30, "Done.", "log", "Another page.");
-    expect(await openers()).toEqual(["30"]);
-    expect(await recordedTurns(turns, "log", [first, second])).toEqual([first, second]);
-    const third = await wrote(40, "Done.", "log", "One more page.");
-    expect(await openers()).toEqual(["40"]);
-    expect(await recordedTurns(turns, "log", [first, second, third])).toEqual([second, third]);
+    expect(await recordedTurns(turns, "wakes", [quiet, sending])).toEqual([quiet, sending]);
+
+    const long = await wrote(30, "the lamp ".repeat(80_000));
+    expect(await recordedTurns(turns, "wakes", [quiet, sending, long])).toEqual([quiet, sending, long]);
+    const last = await wrote(40, "Done.");
+    expect(await recordedTurns(turns, "wakes", [quiet, sending, long, last])).toEqual([long, last]);
   });
 });
 
-test("wakes from before the user first wrote in a thread are put away the same way, and what was said from then on is left for a compaction", async () => {
-  await wakesIn("log", true, (app) => {
-    app.compaction.keep_recent_turns = 0;
-    app.compaction.max_turns = 4;
-  }, async ({ thread, say }, { wake, openers }) => {
-    await wake(10, "One.");
-    await wake(12, "Two.");
-    at(15);
-    await say("how is it going?", "log");
-    expect(await openers()).toEqual(["10", "12"]);
-    await wake(30, "Three.");
-    expect(await openers()).toEqual(["30"]);
-    expect((await thread("log")).slice(0, 2).map((message) => message.content)).toEqual(["how is it going?", "reply to: how is it going?"]);
-  });
-
-  await wakesIn("log", true, (app) => {
-    app.compaction.keep_recent_turns = 0;
-    app.compaction.max_turns = 0;
-    app.compaction.max_context_tokens = 1_000;
-  }, async ({ thread, say }, { wake, openers }) => {
-    await wake(10, "One.");
-    await wake(12, "Two.");
-    at(15);
-    await say("how is it going?", "log");
-    expect(await openers()).toEqual(["10", "12"]);
-    await wake(30, "Done.", "The keeper's log runs on. ".repeat(400).trim());
-    expect(await openers()).toEqual(["30"]);
-    expect((await thread("log")).slice(0, 2).map((message) => message.content)).toEqual(["how is it going?", "reply to: how is it going?"]);
-    expect((await thread("log")).at(-1)?.content).toStartWith("The keeper's log runs on.");
-  });
-});
-
-test("in a thread whose compaction is off a wake's turns stay while there is room, and when it runs out the oldest turns are put away", async () => {
+test("in a thread whose compaction is off what wakes sent stays while there is room, and when it runs out the oldest turns are put away", async () => {
   await wakesIn("ring", false, (app) => {
     app.compaction.keep_recent_turns = 1;
     app.compaction.max_turns = 2;
-  }, async ({ thread, say }, { wake, openers }) => {
-    await wake(10, "One.");
-    await wake(20, "Two.");
-    await wake(30, "Three.");
-    expect(await openers()).toEqual(["10", "20", "30"]);
+  }, async ({ thread, say }, { wake }) => {
+    await wake(10, "Done.", "One.");
+    await wake(20, "Done.", "Two.");
+    await wake(30, "Done.", "Three.");
+    expect(stored(await thread("ring"))).toEqual([["assistant", "autonomous", "One."], ["assistant", "autonomous", "Two."], ["assistant", "autonomous", "Three."]]);
 
     at(35);
     await say(`${"the lamp ".repeat(80_000)}\nwhich lamp?`, "ring");
     expect((await thread("ring")).map((message) => message.content.slice(-11))).toEqual(["which lamp?", "which lamp?"]);
-    await wake(50, "Four.");
-    expect(await openers()).toEqual(["50"]);
-    expect((await thread("ring")).map((message) => message.role)).toEqual(["user", "system"]);
   });
 });
 
@@ -437,21 +387,21 @@ test("after a compaction that kept nothing, the next reply and the request rebui
   }, keepNothing);
 });
 
-test("a wake in a side thread compacted down to nothing is shown the last of what was said there, with when", async () => {
+test("a wake for a side thread compacted down to nothing is shown the last of what was said there, with when", async () => {
   await withCharacter(async ({ runtime, script, say, thread }) => {
     await runtime.registry.createThread("ada", "ring", { compaction: true });
     await say("tell me a story in parts", "ring");
     await compactByHand(runtime, "ring");
     expect(await thread("ring")).toEqual([]);
 
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 300 * MINUTE, thread: "ring" });
+    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 300 * MINUTE, file: "show.md", thread: "ring" });
     at(300);
     await runtime.autonomy.runDue();
     expect(turnsOf(script.wakes.find((request) => request.context?.thread === "ring"))).toEqual([
       ["user", wakeShown("5:00 PM", [
         `The last of what was said in this thread:\n\n${said("User", "12:00 PM", "tell me a story in parts")}\n\n${said("you", "12:00 PM", "reply to: tell me a story in parts")}`,
         wroteLast("5 hours ago"),
-      ], ['[Your trigger "show" fired at Friday 2026-10-30 · 5:00 PM: r]'])],
+      ], ['[Your schedule "show" came due at Friday 2026-10-30 · 5:00 PM]', "[This is its file, `show.md`:]", "r"])],
     ]);
   }, keepNothing);
 });

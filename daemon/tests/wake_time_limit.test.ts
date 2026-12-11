@@ -123,7 +123,7 @@ test("a wake in home still busy at 25 minutes is told how long it has left, and 
   );
 });
 
-test("a wake in home stopped at its 30-minute limit says so in that thread and the log, and the next wake there is told and shown the same of that thread again, until one finishes", async () => {
+test("a wake for home stopped at its 30-minute limit says so in its working and the log and leaves home as it was, and the next wake there is told and shown the same of that thread again, until one finishes", async () => {
   const seen: SidecarRequest[] = [];
   await afterOneChat(
     (_request, wake) => wake === 1
@@ -134,8 +134,8 @@ test("a wake in home stopped at its 30-minute limit says so in that thread and t
       await run();
       expect(log().filter((event) => event.kind === "timeout").map((event) => event.detail)).toEqual(['Wake in "main" reached its limit of 30 minutes and was stopped']);
       expect(log().map((event) => event.kind)).not.toContain("call_failed");
-      expect((await messages()).filter((message) => message.role === "assistant" && message.origin === "autonomous")).toEqual([]);
-      expect((await messages()).at(-1)).toMatchObject({ role: "system", origin: "autonomous", content: "[This wake reached its limit of 30 minutes, and Shore stopped it here.]" });
+      expect((await messages()).map((message) => [message.role, message.origin, message.content])).toEqual([["user", undefined, "hello"], ["assistant", undefined, "hello"]]);
+      expect((await messages("wakes")).at(-1)).toMatchObject({ role: "system", origin: "autonomous", content: "[This wake reached its limit of 30 minutes, and Shore stopped it here.]" });
 
       await run();
       await run();
@@ -161,10 +161,12 @@ test("a wake stopped at its limit still delivers what it had sent by then, and t
     async ({ run, log, messages }) => {
       await run();
       expect(log().filter((event) => event.kind === "timeout")).toHaveLength(1);
-      expect((await messages()).slice(-2).map((message) => [message.role, message.origin, message.content])).toEqual([
-        ["system", "autonomous", "[This wake reached its limit of 30 minutes, and Shore stopped it here.]"],
+      expect((await messages()).map((message) => [message.role, message.origin, message.content])).toEqual([
+        ["user", undefined, "hello"],
+        ["assistant", undefined, "hello"],
         ["assistant", "autonomous", "Halfway through the log."],
       ]);
+      expect((await messages("wakes")).at(-1)).toMatchObject({ role: "system", origin: "autonomous", content: "[This wake reached its limit of 30 minutes, and Shore stopped it here.]" });
       expect(log().filter((event) => event.kind === "message_sent").map((event) => event.detail)).toEqual(["Autonomous message sent: Halfway through the log."]);
 
       await run();
@@ -189,13 +191,13 @@ async function wokenInRing(script: Script, seen: SidecarRequest[], limitMs: numb
     tools: ["read", "bash"],
     autonomy: true,
     ...(maxToolRounds === undefined ? {} : { model: { maxToolRounds } }),
-    ...(wrapUpRounds === undefined ? {} : { tune: (app) => { app.triggers.max_wrap_up_rounds = wrapUpRounds; } }),
+    ...(wrapUpRounds === undefined ? {} : { tune: (app) => { app.wakes.max_wrap_up_rounds = wrapUpRounds; } }),
   }, async (world) => {
     await world.runtime.registry.createThread("ada", "ring");
     options.started?.(world);
     jest.useFakeTimers();
     try {
-      world.runtime.autonomy.wakeFor("ada", { name: "show", reason: "The show.", at: Date.now(), thread: "ring", limitMs });
+      world.runtime.autonomy.wakeFor("ada", { name: "show", reason: "The show.", at: Date.now(), file: "show.md", thread: "ring", limitMs });
       await world.runtime.autonomy.runDue();
       await after(world);
     } finally {
@@ -213,7 +215,7 @@ async function ringEnd(world: ChatWorld): Promise<[role: string, origin: string,
   return await endOf(world, "ring");
 }
 
-test("a wake in a thread runs to the limit its trigger set, is warned a quarter of an hour before, and can finish inside it", async () => {
+test("a wake for a thread runs to the limit its schedule set, is warned a quarter of an hour before, and can finish inside it", async () => {
   const seen: SidecarRequest[] = [];
   await wokenInRing(
     (request) => sent(request)
@@ -224,14 +226,14 @@ test("a wake in a thread runs to the limit its trigger set, is warned a quarter 
     async (world) => {
       expect(seen).toHaveLength(7);
       expect(seen.map((request) => request.max_tool_rounds)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
-      expect(textOf(required(seen[0]))).toContain("A wake here can run for up to 2 hours. After 105 minutes, you will get a nudge to wrap up");
+      expect(textOf(required(seen[0]))).toContain("This wake can run for up to 2 hours. After 105 minutes, you will get a nudge to wrap up");
       expect(seen.map(nudged)).toEqual([false, false, false, false, false, true, false]);
       expect(textOf(required(seen[5]))).toEndWith(
         "[System nudge: this wake stops in about 10 minutes or after 3 more rounds, counting this one, whichever comes first. " +
         "Wrap up now. Your next wake starts fresh, so whatever it will need has to be in a file before this one stops, " +
         "and nothing reaches User unless you send it.]",
       );
-      expect(await ringEnd(world)).toEqual([["system", "autonomous", "…"], ["assistant", "autonomous", "…"]]);
+      expect(await ringEnd(world)).toEqual([["assistant", "autonomous", "…"]]);
       expect((await endOf(world, "wakes")).map(([role, origin, content]) => [role, origin, content.slice(0, 20)])).toEqual([
         ["user", "", "…"],
         ["assistant", "", "…"],
@@ -251,13 +253,14 @@ test("a wake stopped at its limit that had sent to another thread delivers it th
     120 * MINUTE,
     async (world) => {
       expect((await world.runtime.registry.getOrCreate("ada", "main")).messages().at(-1)).toMatchObject({ role: "assistant", origin: "autonomous", content: "Still at the second act." });
-      expect((await ringEnd(world)).at(-1)).toEqual(["system", "autonomous", "[This wake reached its limit of 2 hours, and Shore stopped it here.]"]);
+      expect(await ringEnd(world)).toEqual([]);
+      expect((await endOf(world, "wakes")).at(-1)).toEqual(["system", "autonomous", "[This wake reached its limit of 2 hours, and Shore stopped it here.]"]);
       expect(wakeRecord(join(world.config.dirs.data, "ada"), "ring").stopped).toMatchObject({ why: "time", sent: true });
     },
   );
 });
 
-test("a wake in a thread still busy at its limit is stopped there, and the thread and the log say so", async () => {
+test("a wake for a thread still busy at its limit is stopped, its working and the log say so, and the thread is left as it was", async () => {
   const seen: SidecarRequest[] = [];
   await wokenInRing(
     () => ({ minutes: 27, blocks: READ_SOUL }),
@@ -265,10 +268,7 @@ test("a wake in a thread still busy at its limit is stopped there, and the threa
     120 * MINUTE,
     async (world) => {
       expect(seen.map(nudged)).toEqual([false, false, false, false, true]);
-      expect(await ringEnd(world)).toEqual([
-        ["system", "autonomous", "…"],
-        ["system", "autonomous", "[This wake reached its limit of 2 hours, and Shore stopped it here.]"],
-      ]);
+      expect(await ringEnd(world)).toEqual([]);
       expect((await endOf(world, "wakes")).map(([role, origin, content]) => [role, origin, content.slice(0, 20)])).toEqual([
         ["system", "autonomous", "[System nudge: this "],
         ["system", "autonomous", "[This wake reached i"],
@@ -282,19 +282,16 @@ test("a wake in a thread still busy at its limit is stopped there, and the threa
   );
 });
 
-test("a wake in a thread that keeps using tools past its rounds is stopped, and without a limit of its own it gets half an hour", async () => {
+test("a wake for a thread that keeps using tools past its rounds is stopped, and without a limit of its own it gets half an hour", async () => {
   const seen: SidecarRequest[] = [];
   await wokenInRing(
     () => ({ minutes: 1, blocks: READ_SOUL }),
     seen,
     undefined,
     async (world) => {
-      expect(textOf(required(seen[0]))).toContain("A wake here can run for up to 30 minutes. After 25 minutes, or after 2 rounds of tool use if that comes first, you will get a nudge to wrap up");
+      expect(textOf(required(seen[0]))).toContain("This wake can run for up to 30 minutes. After 25 minutes, or after 2 rounds of tool use if that comes first, you will get a nudge to wrap up");
       expect(seen.map(nudged)).toEqual([false, false, true, false, false]);
-      expect(await ringEnd(world)).toEqual([
-        ["system", "autonomous", "…"],
-        ["system", "autonomous", "[This wake used up its rounds of tool use, and Shore stopped it here.]"],
-      ]);
+      expect(await ringEnd(world)).toEqual([]);
       expect(await endOf(world, "wakes")).toEqual([
         ["user", "", "…"],
         ["system", "autonomous", "[This wake used up its rounds of tool use, and Shore stopped it here.]"],
@@ -307,14 +304,14 @@ test("a wake in a thread that keeps using tools past its rounds is stopped, and 
   );
 });
 
-test("a trigger handed to a wake as it runs out of rounds isn't lost with the wake: it isn't written into the thread, and it wakes the character there again", async () => {
+test("a schedule handed to a wake as it runs out of rounds isn't lost with the wake: it isn't written into the thread or the working, and it wakes the character there again", async () => {
   for (const [wrapUpRounds, lastCall] of [[3, 5], [0, 2]] as const) {
     const seen: SidecarRequest[] = [];
     let ring: ChatWorld | undefined;
     await wokenInRing(
       () => {
         if (seen.length === lastCall) {
-          expect(ring?.runtime.autonomy.wakeFor("ada", { name: "encore", reason: "The encore.", at: Date.now(), thread: "ring" })).toBe("handed");
+          expect(ring?.runtime.autonomy.wakeFor("ada", { name: "encore", reason: "The encore.", at: Date.now(), file: "encore.md", thread: "ring" })).toBe("handed");
         }
         return { minutes: 1, blocks: READ_SOUL };
       },
@@ -324,13 +321,14 @@ test("a trigger handed to a wake as it runs out of rounds isn't lost with the wa
         expect(seen).toHaveLength(lastCall);
         expect(seen.map((request) => request.max_tool_rounds)).toEqual(seen.map(() => lastCall));
         expect(seen.map(textOf).join("\n")).not.toContain("encore");
-        const kept = (await world.runtime.registry.getOrCreate("ada", "ring")).messages();
-        expect(kept.filter((message) => message.content.includes("encore"))).toEqual([]);
-        expect(kept.at(-1)?.content).toBe("[This wake used up its rounds of tool use, and Shore stopped it here.]");
+        expect((await world.runtime.registry.getOrCreate("ada", "ring")).messages()).toEqual([]);
+        const working = (await world.runtime.registry.getOrCreate("ada", "wakes")).messages();
+        expect(working.filter((message) => message.content.includes("encore"))).toEqual([]);
+        expect(working.at(-1)?.content).toBe("[This wake used up its rounds of tool use, and Shore stopped it here.]");
 
         await world.runtime.autonomy.runDue();
         expect(seen.length).toBeGreaterThan(lastCall);
-        expect(textOf(required(seen[lastCall]))).toContain('[Your trigger "encore" fired at ');
+        expect(textOf(required(seen[lastCall]))).toContain('[Your schedule "encore" came due at ');
         expect(world.runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").map((event) => event.detail)).toEqual([
           'Woken in "ring" by trigger "show"',
           'Woken in "ring" by trigger "encore"',
@@ -341,13 +339,13 @@ test("a trigger handed to a wake as it runs out of rounds isn't lost with the wa
   }
 });
 
-test("a trigger shown to a wake in a step that its time limit then cuts off wakes the character there again", async () => {
+test("a schedule shown to a wake in a step that its time limit then cuts off wakes the character there again", async () => {
   const seen: SidecarRequest[] = [];
   let ring: ChatWorld | undefined;
   await wokenInRing(
     () => {
       if (seen.length === 1) {
-        expect(ring?.runtime.autonomy.wakeFor("ada", { name: "encore", reason: "The encore.", at: Date.now(), thread: "ring" })).toBe("handed");
+        expect(ring?.runtime.autonomy.wakeFor("ada", { name: "encore", reason: "The encore.", at: Date.now(), file: "encore.md", thread: "ring" })).toBe("handed");
         return { minutes: 1, blocks: READ_SOUL };
       }
       return seen.length === 2 ? { minutes: 40, blocks: READ_SOUL } : { minutes: 1, blocks: [{ type: "text", text: "Done." }] };
@@ -356,7 +354,7 @@ test("a trigger shown to a wake in a step that its time limit then cuts off wake
     undefined,
     async (world) => {
       expect(seen).toHaveLength(2);
-      expect(textOf(required(seen[1]))).toContain('[Your trigger "encore" fired at ');
+      expect(textOf(required(seen[1]))).toContain('[Your schedule "encore" came due at ');
       expect(world.runtime.autonomy.log("ada", 100).map((event) => event.kind)).toContain("timeout");
 
       await world.runtime.autonomy.runDue();
@@ -381,7 +379,7 @@ test("a wake is nudged the moment its wrap-up time begins, and one that uses up 
     async (world) => {
       expect(seen.map(nudged)).toEqual([false, false, false, true, false, false]);
       expect(textOf(required(seen[3]))).toContain("[System nudge: this wake stops in about 15 minutes or after 3 more rounds, counting this one, whichever comes first.");
-      expect((await ringEnd(world)).at(-1)).toEqual(["system", "autonomous", "[This wake reached its limit of 2 hours, and Shore stopped it here.]"]);
+      expect((await endOf(world, "wakes")).at(-1)).toEqual(["system", "autonomous", "[This wake reached its limit of 2 hours, and Shore stopped it here.]"]);
     },
   );
 
@@ -392,16 +390,16 @@ test("a wake is nudged the moment its wrap-up time begins, and one that uses up 
     120 * MINUTE,
     async (world) => {
       expect(unwarned.map(nudged)).toEqual([false, false, false]);
-      expect((await ringEnd(world)).at(-1)).toEqual(["system", "autonomous", "[This wake reached its limit of 2 hours, and Shore stopped it here.]"]);
+      expect((await endOf(world, "wakes")).at(-1)).toEqual(["system", "autonomous", "[This wake reached its limit of 2 hours, and Shore stopped it here.]"]);
     },
     { wrapUpRounds: 0 },
   );
 });
 
-test("a trigger that fires once a wake has been told to wrap up isn't handed to it and gets a wake of its own, while word that the user wrote still reaches it", async () => {
+test("a schedule that comes due once a wake has been told to wrap up isn't handed to it and gets a wake of its own, while word that the user wrote still reaches it", async () => {
   const seen: SidecarRequest[] = [];
   let ring: ChatWorld | undefined;
-  const fire = (name: string): unknown => ring?.runtime.autonomy.wakeFor("ada", { name, reason: `The ${name}.`, at: Date.now(), thread: "ring" });
+  const fire = (name: string): unknown => ring?.runtime.autonomy.wakeFor("ada", { name, reason: `The ${name}.`, at: Date.now(), file: `${name}.md`, thread: "ring" });
   const lastTurn = (request: SidecarRequest | undefined): string =>
     request?.messages.at(-1)?.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n") ?? "";
   await wokenInRing(
@@ -416,7 +414,7 @@ test("a trigger that fires once a wake has been told to wrap up isn't handed to 
     undefined,
     async (world) => {
       expect(seen.map(nudged)).toEqual([false, false, true, false, false]);
-      expect(lastTurn(seen[1])).toContain('[Your trigger "overture" fired at ');
+      expect(lastTurn(seen[1])).toContain('[Your schedule "overture" came due at ');
       const told = seen.map(textOf).join("\n");
       expect(told).not.toContain("encore");
       expect(told).not.toContain("curtain");
@@ -429,8 +427,8 @@ test("a trigger that fires once a wake has been told to wrap up isn't handed to 
       const opener = lastTurn(seen[5]);
       expect(opener).toStartWith("[wake]\n\nNothing has been said in this thread yet.\n\n[Your last wake here used up its rounds of tool use and was stopped at ");
       expect(opener).toContain(", after 5 rounds, before it had finished. Nothing from it was sent to User. Whatever it had already changed with its tools is still in place.]\n\n[User last wrote to you ");
-      expect(opener).toContain('[Your trigger "encore" fired at ');
-      expect(opener).toContain('[Your trigger "curtain" fired at ');
+      expect(opener).toContain('[Your schedule "encore" came due at ');
+      expect(opener).toContain('[Your schedule "curtain" came due at ');
       expect(opener).not.toContain("overture");
       expect(world.runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").map((event) => event.detail)).toEqual([
         'Woken in "ring" by trigger "show"',

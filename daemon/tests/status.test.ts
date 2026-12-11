@@ -3,8 +3,9 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { AutonomyService } from "../src/autonomy/service.ts";
-import type { TriggersView, TriggerView } from "../src/autonomy/trigger_loop.ts";
-import { parseTriggers } from "../src/autonomy/triggers.ts";
+import { readScheduleFile } from "../src/autonomy/schedule_file.ts";
+import { settle } from "../src/autonomy/schedule_scan.ts";
+import { schedulesOf, type TriggersView, type TriggerView } from "../src/autonomy/trigger_loop.ts";
 import { errorLog, setActive, setDormant, status, untilSecs, wakeLog, wakeNow, type StatusContext } from "../src/commands/status.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -57,19 +58,25 @@ test("a wake asked of a character with no wake runner yet is refused, and one as
   expect(wakeNow(await context(true))).toEqual({ status: "queued", character: "ada" });
 });
 
-const FILE = [
-  '[tide]\nevery = "10m"\ncheck = "tide.sh"\nwake = false',
-  '[lamp]\nevery = "1h"\nreason = "Trim the lamp."',
-  '[ferry]\nwhen = "user_quiet"\nafter = "2h"\nreason = "Gone a while."\nthread = "garden"\ncooldown = "0m"',
-  '[bell]\nat = "18:00"\nreason = "Ring it."',
-  '[gong]\nat = "18:00"\nreason = "Strike it."',
-  '[kite]\nevery = "1h"\nreason = "Fly it."',
-  '[late]\nat = "Sat 20:00"\nreason = "r"',
-  '[broken]\nevery = "1h"',
-].join("\n\n");
+function file(settings: readonly string[], text = ""): string {
+  return ["---", "scheduled:", ...settings.map((line) => `  ${line}`), "---", text, ""].join("\n");
+}
+
+const FILES: Record<string, string> = {
+  "tide.md": file(["every: 10m", "check: tide.sh", "wake: false"]),
+  "lamp.md": file(["every: 1h"], "Trim the lamp."),
+  "ferry.md": file(["every: 2h", "thread: garden", "cooldown: 0m"], "Gone a while."),
+  "bell.md": file(['at: "18:00"'], "Ring it."),
+  "gong.md": file(['at: "18:00"'], "Strike it."),
+  "kite.md": file(["every: 1h"], "Fly it."),
+  "late.md": file(['at: "Sat 20:00"'], "r"),
+  "broken.md": file(["every: 1h"]),
+};
 
 function triggers(enabled = true): TriggersView {
-  const parsed = parseTriggers(new Texts(), FILE, HOUR);
+  const texts = new Texts();
+  const reads = Object.entries(FILES).map(([path, content]) => readScheduleFile(texts, path, content));
+  const parsed = schedulesOf(texts, { ...settle(texts, reads, {}), folders: [], looked: reads.length }, { checks: true, wakeCooldownMs: HOUR });
   const next: Record<string, Partial<TriggerView>> = {
     tide: { nextAt: NOW + 10 * 60_000 },
     lamp: { nextAt: NOW + HOUR, fired: 2, lastFiredAt: NOW - HOUR },
@@ -89,21 +96,21 @@ function triggers(enabled = true): TriggersView {
   };
 }
 
-test("status lists the character's triggers as the user reads them, and names the soonest due that wakes it and isn't switched off", async () => {
+test("status lists the character's schedules as the user reads them, and names the soonest due that wakes it and isn't switched off", async () => {
   const report = await status(await context(true, undefined, "Active", triggers()));
   expect(report.triggers).toEqual({
     enabled: true,
     next_wake: { trigger: "lamp", at: "2026-11-18T13:00:00+00:00" },
     triggers: [
-      { name: "tide", does: "every 10m, runs `tide.sh`, never wakes ada", status: "next Wednesday 2026-11-18 · 12:10 PM · never fired · its check hasn't run yet" },
-      { name: "lamp", does: 'every 1h, wakes ada, "Trim the lamp.", at most every 1h', status: "next Wednesday 2026-11-18 · 1:00 PM · fired 2 times, last Wednesday 2026-11-18 · 11:00 AM" },
-      { name: "ferry", does: 'when you have been quiet for 2h, wakes ada in "garden", "Gone a while."', status: "never fired" },
-      { name: "bell", does: 'every day at 18:00, wakes ada, "Ring it.", at most every 1h', status: "next Wednesday 2026-11-18 · 6:00 PM · never fired" },
-      { name: "gong", does: 'every day at 18:00, wakes ada, "Strike it.", at most every 1h', status: "next Wednesday 2026-11-18 · 6:00 PM · never fired" },
-      { name: "kite", does: 'every 1h, wakes ada, "Fly it.", at most every 1h', status: "next Wednesday 2026-11-18 · 12:30 PM · never fired · switched off by you" },
-      { name: "late", does: 'Sat at 20:00, wakes ada, "r", at most every 1h', status: "next Thursday 2026-11-19 · 6:00 PM · never fired" },
+      { name: "bell", does: "every day at 18:00, wakes ada, in `bell.md`, at most every 1h", status: "next Wednesday 2026-11-18 · 6:00 PM · hasn't run yet" },
+      { name: "ferry", does: 'every 2h, wakes ada in "garden", in `ferry.md`', status: "hasn't run yet" },
+      { name: "gong", does: "every day at 18:00, wakes ada, in `gong.md`, at most every 1h", status: "next Wednesday 2026-11-18 · 6:00 PM · hasn't run yet" },
+      { name: "kite", does: "every 1h, wakes ada, in `kite.md`, at most every 1h", status: "next Wednesday 2026-11-18 · 12:30 PM · hasn't run yet · switched off by you" },
+      { name: "lamp", does: "every 1h, wakes ada, in `lamp.md`, at most every 1h", status: "next Wednesday 2026-11-18 · 1:00 PM · ran 2 times, last Wednesday 2026-11-18 · 11:00 AM" },
+      { name: "late", does: "Sat at 20:00, wakes ada, in `late.md`, at most every 1h", status: "next Thursday 2026-11-19 · 6:00 PM · hasn't run yet" },
+      { name: "tide", does: "every 10m, runs `tide.sh`, never wakes ada, in `tide.md`", status: "next Wednesday 2026-11-18 · 12:10 PM · hasn't run yet · its check hasn't run yet" },
     ],
-    not_running: ["`broken` isn't running: it needs a `reason` to show you when it fires, or a `check` whose output is the reason"],
+    not_running: ["`broken.md`: It has nothing to tell a wake. Write text under the frontmatter, or give it a `check`."],
     asked: [],
   });
   expect(report.sections).toContain("triggers");
@@ -113,7 +120,7 @@ test("status lists the character's triggers as the user reads them, and names th
   expect((await status(await context(true, undefined, "Active", later))).triggers?.next_wake).toEqual({ trigger: "bell", at: "2026-11-18T18:00:00+00:00" });
 });
 
-test("status lists the wakes the character asked for that haven't started, and names one as next when it starts before any trigger", async () => {
+test("status lists the wakes the character asked for that haven't started, and names one as next when it starts before any schedule", async () => {
   const ring = { name: "", from: "main", reason: "Tell part two.", at: NOW - HOUR, thread: "ring", startsAt: NOW + 30 * 60_000 };
   const garden = { name: "", from: "ring", reason: "Water them.", at: NOW - 60_000, thread: "garden" };
   const later = { name: "", from: "main", reason: "Later.", at: NOW - HOUR, thread: "shed", startsAt: NOW + 2 * HOUR };
@@ -131,7 +138,7 @@ test("status lists the wakes the character asked for that haven't started, and n
   expect([dormant?.next_wake, dormant?.asked.map((each) => each.thread)]).toEqual([undefined, ["ring"]]);
 });
 
-test("status names no trigger as next while triggers are switched off, or the character is dormant or hasn't started, and still lists them", async () => {
+test("status names no schedule as next while wakes are switched off, or the character is dormant or hasn't started, and still lists them", async () => {
   const off = await status(await context(true, undefined, "Active", triggers(false)));
   const dormant = await status(await context(true, undefined, "Dormant", triggers()));
   const unstarted = await status(await context(false, undefined, "Active", triggers()));

@@ -1,6 +1,6 @@
 # Shore
 
-Persistent AI character engine. Shore is a daemon you run yourself. It keeps each character's conversations, threads and memory, wakes the character when its triggers fire, and serves a browser client. The `shore` command is both the daemon and a CLI, and a desktop app wraps the browser client.
+Persistent AI character engine. Shore is a daemon you run yourself. It keeps each character's conversations, threads and memory, wakes the character when its schedules come due, and serves a browser client. The `shore` command is both the daemon and a CLI, and a desktop app wraps the browser client.
 
 ## Install
 

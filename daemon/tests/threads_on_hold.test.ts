@@ -274,10 +274,10 @@ test("coming back home, the note on where the user was in between passes over a 
   });
 });
 
-test("a trigger that names a thread on hold wakes nobody and doesn't count toward going dormant, and the log says why, until the thread is resumed", async () => {
+test("a schedule that names a thread on hold wakes nobody and doesn't count toward going dormant, and the log says why, until the thread is resumed", async () => {
   await withCharacter(async ({ runtime, script, workspace, command, say }) => {
     await runtime.registry.createThread("ada", "ring");
-    await writeFile(join(workspace, "TRIGGERS.toml"), SHOW);
+    await writeFile(join(workspace, "show.md"), SHOW);
     await say("hello");
     await command("thread_hold", { name: "ring", on_hold: true });
     script.sends = undefined; script.closing = "Done.";

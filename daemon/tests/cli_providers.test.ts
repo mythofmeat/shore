@@ -789,7 +789,7 @@ describe("completing provider command lines", () => {
       }
       return {
         schema: [
-          schema("triggers.enabled", { type: "boolean", values: ["true", "false"] }),
+          schema("wakes.enabled", { type: "boolean", values: ["true", "false"] }),
           schema("providers.openrouter.discover", { type: "boolean", values: ["true", "false"] }),
           schema("providers.openrouter.base_url"),
           schema("providers.openrouter.cache_ttl", { values: ["5m", "1h"] }),

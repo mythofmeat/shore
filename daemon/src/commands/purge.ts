@@ -62,7 +62,7 @@ function turnFrom(messages: readonly Message[], start: number): Message[] {
 
 function wakeIn(messages: readonly Message[], at: string): Message[] {
   const opener = messages.find((message) => isWakeOpener(message) && message.timestamp === at);
-  if (opener === undefined) return [];
+  if (opener === undefined) return messages.filter((message) => message.wake?.at === at);
   const tag = opener.wake;
   return tag === undefined ? turnFrom(messages, messages.indexOf(opener)) : messages.filter((message) => message.wake?.at === tag.at);
 }

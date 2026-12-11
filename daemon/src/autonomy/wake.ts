@@ -5,7 +5,7 @@ import { characterDataDir, threadDataDir } from "../config/dirs.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { applyBackgroundSettings, configView, resolveChatModelForCharacter, threadSampler, type ThreadChoice } from "../config/preferences.ts";
-import { withConversation } from "../engine/lifecycle.ts";
+import { outsideConversation, withConversation } from "../engine/lifecycle.ts";
 import { deriveContentFromBlocks, isToolResultOnly } from "../engine/message_store.ts";
 import { estimateHistoryTokens, formatWallClock, lengthPhrase, nearMessageBudget, statusesText } from "../engine/prompt.ts";
 import { Texts } from "../texts/texts.ts";
@@ -39,14 +39,14 @@ import { backgroundModelRequest, backgroundTaskModel } from "./background_model.
 import type { WakeEventKind } from "./wake_log.ts";
 import { runBackgroundLoop, type BackgroundLoopDeps, type BackgroundLoopResult, type LoopRound } from "./background_loop.ts";
 import { presence } from "./presence.ts";
-import { byTrigger, WAKE_QUIET_MS, type TriggerFiring, type WakeNews, type WakeResult } from "./runner.ts";
+import { type TriggerFiring, type WakeNews, type WakeResult } from "./runner.ts";
 import { sealedListNote, sealedWakeNote } from "./sealed_notes.ts";
-import { threadDigest, type ThreadReader } from "./thread_digest.ts";
+import { saidMeanwhile, threadDigest, type ThreadReader } from "./thread_digest.ts";
 import { Outbox, postElsewhere, postMessage, reachableThreads } from "./outbox.ts";
 import { pushRefusal, type PushOutcome } from "./push.ts";
-import { spanPhrase, timeLeftText, triggerFiredNote, wakeNewsNote } from "./wake_shape.ts";
+import { setOffLine, spanPhrase, timeLeftText, triggerFiredNote, wakeNewsNote } from "./wake_shape.ts";
 import { recordWakeEnd, stopOf, wakeRecord, wakeStopNote, WakeWords, type WakeEnding } from "./wake_record.ts";
-import { keptWorkingSummary, withoutWakeWorking } from "./wake_working.ts";
+import { withoutWakeWorking } from "./wake_working.ts";
 
 const LONGEST_WRAP_UP_MS = 15 * 60_000;
 
@@ -84,7 +84,6 @@ export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript" | 
   native?: (tools: readonly ToolDefinition[] | undefined, conversation: ToolConversation) => NativeTools;
   engine(character: string, thread: string): Promise<WakeEngine | undefined>;
   threadChoice(character: string, thread: string): ThreadChoice;
-  interrupted?: () => boolean;
   sealed?: (character: string, thread: string) => Promise<SealedWake | undefined>;
   workingLog?: (character: string) => Promise<WorkingLog | undefined>;
   news?: (wrappingUp: boolean) => WakeNews[];
@@ -110,10 +109,8 @@ export function wakeWrapUpText(texts: Texts, msLeft: number, rounds: number, use
   return texts.render("wrap_up", { time_left: timeLeftText(texts, msLeft), last_round: rounds === 1 ? "yes" : undefined, rounds: String(rounds), user: userName });
 }
 
-export function wakeStoppedNote(texts: Texts, ending: WakeEnding, userName: string, limitMs: number, fired: readonly TriggerFiring[]): string | undefined {
+export function wakeStoppedNote(texts: Texts, ending: WakeEnding, limitMs: number): string | undefined {
   switch (ending.why) {
-    case "interrupted":
-      return texts.render("stopped_interrupted", { user: userName, quiet: spanPhrase(texts, WAKE_QUIET_MS), triggers: fired.every(byTrigger) ? "yes" : undefined });
     case "time":
       return texts.render("stopped_time", { limit: spanPhrase(texts, limitMs) });
     case "rounds":
@@ -221,7 +218,11 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
 
   let afterwards: (() => Promise<void>) | undefined;
   let opened: WakeResult["wake"];
-  const result = await withConversation(threadDataDir(config.dirs.data, character, thread), "turn", async (signal): Promise<WakeResult> => {
+  const threadDir = threadDataDir(config.dirs.data, character, thread);
+  const holding = async (run: (signal: AbortSignal) => Promise<WakeResult>): Promise<WakeResult> => log === undefined
+    ? await withConversation(threadDir, "turn", run)
+    : await outsideConversation(async () => await run(new AbortController().signal));
+  const result = await holding(async (signal): Promise<WakeResult> => {
     const index = await readThreadsIndex(config.dirs.data, character);
     const home = homeThread(index);
     const unseen = threadAway(index?.threads.find((each) => each.id === thread));
@@ -258,7 +259,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const lastUser = Date.parse(threadActivityNow(config.dirs.data, character, thread).last_user ?? "");
     if (thread !== home && !(nowMs - lastUser < cacheTtlSecs(resolved) * 1000)) {
       try {
-        await applyDeferredEdits(characterDir, workspace, thread);
+        await withConversation(threadDir, "update", async () => { await applyDeferredEdits(characterDir, workspace, thread); });
       } catch (error) {
         shoreLog.warn(`shore: could not refresh the prompt files of ${character}/${thread} before a wake: ${String(error)}`);
       }
@@ -271,7 +272,6 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       time_limit: spanPhrase(texts, wake.limitMs),
       wrap_up_after: spanPhrase(texts, wake.limitMs - wrapUpMs),
       max_rounds: maxToolRounds === undefined ? undefined : String(maxToolRounds),
-      resume_after: spanPhrase(texts, WAKE_QUIET_MS),
       working_thread: log?.engine.thread,
       working_here: log === undefined ? "yes" : undefined,
       send_message: toolEnabled(config.app.tools, "bash") ? "yes" : undefined,
@@ -279,6 +279,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const record = wakeRecord(characterDir, thread);
     const status = presence(config.dirs.data);
     const fired = wake.fired.flatMap((firing) => triggerFiredNote(texts, firing, timeZone) ?? []);
+    const setOffLines = wake.fired.flatMap((firing) => setOffLine(texts, firing, timeZone) ?? []);
     const setOffBy = [...new Set(wake.fired.map((firing) => firing.name).filter((name) => name !== ""))].join(", ");
     const setOff = [...fired, seal === undefined ? undefined : sealedWakeNote(texts, seal.sealed, seal.filesDir, userName, timeZone), rendered].filter((part) => part !== undefined);
     const newId = deps.newId ?? (() => `m_${crypto.randomUUID()}`);
@@ -296,6 +297,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       timestamp: wakeOf.at,
       wake: wakeOf,
     });
+    const seen = new Set(engine.messages().map((message) => message.msg_id));
     const shown = opener([
       texts.always("wake_opener"),
       await threadDigest(texts, engine, record.through, userName, timeZone),
@@ -344,11 +346,9 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       await engine.appendMessage({ ...opener([texts.always("wake_opener"), ...setOff].join("\n\n")), shown_later: later });
       await engine.saveNotes([{ msg_id: id, notes: read }]);
     } else {
-      await engine.appendMessage(opener(later));
       await keepWorking(log, { ...opener([texts.always("wake_opener_kept", { thread }), ...setOff].join("\n\n")), msg_id: newId() }, read);
     }
     opened = wakeOf;
-    const working: Message[] = [];
     const conversation = { thread };
     const pictures: PictureSender = { workspace, dir: sentPicturesDir(config.dirs.data, character) };
     const workspaceTurns = workspaceTurnsFor(config.dirs, character, workspace);
@@ -369,7 +369,6 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const loop = await runBackgroundLoop(request, {
       ...(heard.recordTranscript === undefined ? {} : { recordTranscript: heard.recordTranscript }),
       ...(deps.newsHeard === undefined ? {} : { newsHeard: deps.newsHeard }),
-      ...(deps.interrupted === undefined ? {} : { interrupted: deps.interrupted }),
       name: "Wake",
       callTypes: ["wake", "wake_tool_loop"],
       dispatch: (name, input, toolUseId, tools) => deps.dispatch(name, input, toolUseId, tools, { ...conversation, recordWorkspaceWrite: recorder.track, sendMessage: outbox.send }),
@@ -383,17 +382,20 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
           await engine.appendMessage(message);
           return;
         }
-        working.push(message);
         await keepWorking(log, message);
       },
       character,
-      wrapUpGrace: config.app.triggers.max_wrap_up_rounds,
+      wrapUpGrace: config.app.wakes.max_wrap_up_rounds,
       maxToolRounds,
       timeLimitMs: wake.limitMs,
       wrapUpMs,
       wrapUpText: (msLeft, rounds) => wakeWrapUpText(texts, msLeft, rounds, userName),
       note: (detail) => note("tool_use", detail),
-      news: (wrappingUp) => wakeNewsNote(texts, deps.news?.(wrappingUp) ?? [], userName, timeZone),
+      news: (wrappingUp) => {
+        const said = log === undefined ? undefined : saidMeanwhile(texts, engine, seen, { thread, user: userName }, timeZone);
+        const told = [wakeNewsNote(texts, deps.news?.(wrappingUp) ?? [], userName, timeZone), said].filter((part) => part !== undefined);
+        return told.length === 0 ? undefined : told.join("\n\n");
+      },
     });
 
     if (signal.aborted) {
@@ -401,37 +403,34 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       return { events };
     }
     if (loop.failedRound !== undefined) await (log?.engine ?? engine).recoverInterruptedToolLoop(texts.always("tool_cut_off"));
-    const kept = log === undefined ? undefined : keptWorkingSummary(texts, working, { id: log.engine.thread, label: log.label }, {
-      msg_id: newId(),
-      timestamp: (deps.nowIso ?? (() => new Date().toISOString()))(),
-    });
-    if (kept !== undefined) await engine.appendMessage(ours(kept));
     const ending = stopOf(loop);
-    const stopped = ending?.why;
     if (ending !== undefined) {
       if (ending.why !== "failed") {
-        note(ending.why === "interrupted" ? "wake" : "timeout", ending.why === "interrupted"
-          ? `Wake in "${thread}" stopped for ${userName}'s message`
-          : `Wake in "${thread}" ${ending.why === "time" ? `reached its limit of ${spanPhrase(new Texts(), wake.limitMs)}` : "used up its rounds"} and was stopped`);
+        note("timeout", `Wake in "${thread}" ${ending.why === "time" ? `reached its limit of ${spanPhrase(new Texts(), wake.limitMs)}` : "used up its rounds"} and was stopped`);
       }
-      const stoppedNote = wakeStoppedNote(texts, ending, userName, wake.limitMs, wake.fired);
+      const stoppedNote = wakeStoppedNote(texts, ending, wake.limitMs);
       if (stoppedNote !== undefined) {
         const why = ours(roundMessage({ role: "system", blocks: [{ type: "text", text: stoppedNote }] }, request, deps));
-        await engine.appendMessage(why);
-        if (log !== undefined) await keepWorking(log, { ...why, msg_id: newId() });
+        if (log === undefined) await engine.appendMessage(why);
+        else await keepWorking(log, why);
       }
     }
-    const waiting = stopped === "interrupted" ? [] : outbox.waiting;
+    const waiting = outbox.waiting;
     const here = waiting.filter((each) => each.thread === thread);
     const away = waiting.filter((each) => each.thread !== thread);
     noteOutcome(character, loop, here.length === 0 && away.length === 0, note);
     let sent: Message | undefined;
-    for (const sending of here) sent = await postMessage(character, request, sending, heard, note, { thread, engine, wake: wakeOf }, pictures) ?? sent;
+    if (log === undefined) for (const sending of here) sent = await postMessage(character, request, sending, heard, note, { thread, engine, wake: wakeOf }, pictures) ?? sent;
     afterwards = async () => {
+      if (log !== undefined && here.length > 0) {
+        const still = await deps.engine(character, thread);
+        if (still === undefined) note("call_failed", `A message for the thread "${thread}" was not sent: that thread was gone by the time its wake ended`);
+        else for (const sending of here) await postMessage(character, request, sending, heard, note, { thread, engine: still, wake: { ...wakeOf, ...(setOffLines.length === 0 ? {} : { set_off: setOffLines.join("\n\n") }) } }, pictures);
+      }
       await postElsewhere(away, { character, from: thread, turn: "wake", footprint: { data: config.dirs.data, turn: wakeTurn(wakeOf.at) }, engine: async (name) => await deps.engine(character, name) }, request, heard, note, pictures);
     };
     if (recorder.used) await noteTurnCommits(workspaceTurns, config.dirs.data, { character, thread, turn: wakeTurn(wakeOf.at) }, nowMs);
-    const keptIn = sent === undefined && log !== undefined ? log.engine : engine;
+    const keptIn = log === undefined ? engine : log.engine;
     const newest = replyVersions(keptIn.messages()).filter((version) => !known.has(version)).at(-1);
     if (newest !== undefined) {
       await recorder.settle(keptIn.thread, newest);
@@ -439,8 +438,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     }
 
     const endedAt = deps.now?.() ?? Date.now();
-    recordWakeEnd(characterDir, thread, record, { startedAt: nowMs, endedAt, limitMs: wake.limitMs, loop, words, sent: sent !== undefined || away.length > 0 });
-    if (stopped === "interrupted") return { events, interrupted: true };
+    recordWakeEnd(characterDir, thread, record, { startedAt: nowMs, endedAt, limitMs: wake.limitMs, loop, words, sent: sent !== undefined || here.length > 0 || away.length > 0 });
 
     const runner = heard.compaction;
     const settings = config.app.compaction;
@@ -452,7 +450,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
         await archiveTrimmedTurns(config.dirs.data, log.engine, character, workspace, keepWakes, () => new Date().toISOString(), { applyDeferredEdits: async () => {} });
       }
     }
-    if (runner === undefined || thread === home) return { events };
+    if (runner === undefined || thread === home || log !== undefined) return { events };
     const active = engine.messages();
     const measured = withoutWakeWorking(texts, active);
     const crowded = nearMessageBudget(measured, built.messageBudget, tier) && canArchiveTurns(active, settings.keep_recent_turns);

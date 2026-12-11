@@ -345,7 +345,7 @@ export const CONFIG: CommandSpec = {
       name: "get",
       about: "Show one setting, or a whole section",
       examples: ["shore config get chat.model", "shore config get compaction"],
-      args: [{ name: "KEY", help: "A dotted key, such as triggers.enabled or daemon.web.bind_addr", completes: "config-sections" }],
+      args: [{ name: "KEY", help: "A dotted key, such as wakes.enabled or daemon.web.bind_addr", completes: "config-sections" }],
       options: [JSON_OPTION, { long: "toml", help: TOML_HELP, conflicts: ["json"] }, ALL_OPTION],
       run: (invocation) => readSetting(invocation, undefined),
     },
@@ -355,7 +355,7 @@ export const CONFIG: CommandSpec = {
       more: "A value of the wrong type is refused. Keys under [daemon] and [notifications] take effect after the daemon restarts.",
       examples: ["shore config set chat.model anthropic:claude-opus-4-5", "shore config set compaction.idle_after 2h", "shore config set tools.enabled bash,search"],
       args: [
-        { name: "KEY", help: "A dotted key, such as triggers.enabled or compaction.idle_after", completes: "config-keys" },
+        { name: "KEY", help: "A dotted key, such as wakes.enabled or compaction.idle_after", completes: "config-keys" },
         { name: "VALUE", help: "The new value; a list is written with commas", completes: "config-values" },
       ],
       options: [JSON_OPTION],

@@ -1,5 +1,6 @@
 import {
   appConfigShape,
+  RENAMED_SECTIONS,
   type ConfigTypeInfo,
   type ConfigValueSource,
   typeWords,
@@ -167,16 +168,17 @@ const PLAN_LIMIT_DESCRIPTIONS: Record<string, string> = {
   limit_action: "What reaching limit_fraction does to calls on that subscription: warn, block, pause_background or pause_wakes, which pauses the character's wakes. On agy it applies to the models the window covers.",
 };
 
-const TRIGGER_DESCRIPTIONS: Record<string, string> = {
-  enabled: "Give the character time of its own. It is woken by the triggers it keeps in TRIGGERS.toml in its workspace, which are schedules, things that happen and checks, and by nothing else. A check is a command run as the character with no model call, and needs it to have the bash tool. Off by default.",
-  model: "Model wakes run on, as provider:model_id. Unset runs a wake on the chat model of the thread it runs in, and on the home thread's when its trigger names no thread.",
-  wake_cooldown: "Least time between two wakes from the same trigger, unless the trigger sets its own cooldown. A trigger that comes due sooner waits, and its check isn't run until then. Defaults to 1h.",
-  check_time_limit: "Longest a trigger's check, or a command in a thread's prompt files, may run before it is stopped. A check stopped this way counts as failed. Defaults to 60s.",
-  max_wake_limit: "Longest a wake may run, whatever limit the character's trigger asks for. A trigger that asks for none gets 30 minutes. Defaults to 2h.",
+const WAKE_DESCRIPTIONS: Record<string, string> = {
+  enabled: "Give the character time of its own. It is woken by its schedules, markdown files with a `scheduled` section in its workspace, which come due at a time or when a check prints, and by the wakes it asks for. A check is a command run as the character with no model call, and needs it to have the bash tool. Off by default.",
+  model: "Model wakes run on, as provider:model_id. Unset runs a wake on the chat model of the thread it is attached to, and on the home thread's when its schedule names no thread.",
+  wake_cooldown: "Least time between two wakes from the same schedule, unless the schedule sets its own cooldown. A schedule that comes due sooner waits, and its check isn't run until then. Defaults to 1h.",
+  check_time_limit: "Longest a schedule's check, or a command in a thread's prompt files, may run before it is stopped. A check stopped this way counts as failed. Defaults to 60s.",
+  max_wake_limit: "Longest a wake may run, whatever limit the character's schedule asks for. A schedule that asks for none gets 30 minutes. Defaults to 2h.",
   max_wrap_up_rounds: "Rounds of tool use a wake still gets once it has been told to wrap up. Defaults to 3.",
   max_idle_wakes: "Wakes in a row with no message from the user before the character goes dormant, so that nothing wakes it until the user writes again. Defaults to 3.",
   idle_timeout: "Time since the user's last message after which the character goes dormant. Defaults to 2d.",
-  off: "Names of triggers that are switched off: they don't fire and their checks don't run until the name is taken out again.",
+  off: "Names of schedules that are switched off: they don't come due and their checks don't run until the name is taken out again.",
+  folders: "Folders outside the character's workspace that Shore also looks in for markdown files with a `scheduled` section.",
 };
 
 const IMAGE_DESCRIPTIONS: Record<string, string> = {
@@ -304,8 +306,8 @@ function describeOption(path: readonly string[]): string {
   if (prompt !== undefined) return prompt;
   const plan = path[0] === "plan_limits" ? PLAN_LIMIT_DESCRIPTIONS[leaf] : undefined;
   if (plan !== undefined) return plan;
-  const triggers = path[0] === "triggers" ? TRIGGER_DESCRIPTIONS[leaf] : undefined;
-  if (triggers !== undefined) return triggers;
+  const wakes = path[0] === "wakes" ? WAKE_DESCRIPTIONS[leaf] : undefined;
+  if (wakes !== undefined) return wakes;
   const user = leaf === "user" ? USER_DESCRIPTIONS[path[0] ?? ""] : undefined;
   if (user !== undefined) return user;
   const image = path[0] === "images" ? describeImageOption(path) : undefined;
@@ -365,6 +367,8 @@ export function validateConfigSource(input: Record<string, unknown>, source: str
   const visit = (value: unknown, path: (string | number)[]): void => {
     const shown = configPathText(path);
     const info = findSchemaEntry(entries, formatConfigPath(path.map(String)));
+    const now = RENAMED_SECTIONS.get(shown);
+    if (now !== undefined) throw new Error(`${source}: \`${shown}\` is now called \`${now}\``);
     if (info === undefined) {
       const expected = entries.filter((candidate) => parseConfigPath(candidate.key).length === 1).map((candidate) => `\`${candidate.key}\``);
       throw new Error(`${source}: unknown field \`${shown}\`${path.length === 1 ? `, expected one of ${expected.join(", ")}` : ""}`);

@@ -4,10 +4,10 @@
 
 In a conversation your reply is the message. From a wake nothing reaches {{user}} unless you send it with `shore self send`:
 
-- Its text is what to say, given after it or on standard input. It is posted in the thread the wake ran in, which is your home thread when its trigger names no thread, or in the thread that `--to` names.
+- Its text is what to say, given after it or on standard input. It is posted in the wake's thread, which is your home thread when its schedule names no thread, or in the thread that `--to` names.
 - It is delivered when the wake ends, and each one sent is a message of its own.
 - A wake's final response isn't sent. It stays in the wake's working.
-- A wake stopped at its limit still delivers what it had sent by then. One that {{user}} stopped by writing in its thread delivers nothing: it is picked up again later, and is told that nothing was sent.
+- A wake stopped at its limit still delivers what it had sent by then.
 
 From a conversation `shore self send` is only for saying something in another thread, so it needs `--to`. It is delivered once your reply is done, and not at all if the reply fails or {{user}} stops it.
 
@@ -33,9 +33,7 @@ Where you see it:
 
 - In a conversation, above {{user}}'s next message in that thread after any change: every status that is on, oldest first, with how long it has been on: `[Their status: "home" for 5 hours, "on the couch" for 2 hours]`. When the last one goes off, a thread that had been shown one is told so the same way: `[Their status was cleared 30 minutes ago.]`
 - At the start of a wake, while any is on.
-- In a check, as `SHORE_USER_STATUSES`, one per line. The `triggers` topic has an example.
-
-A trigger with `when = "status_changed"` fires when {{user}} turns one on or off.
+- In a check, as `SHORE_USER_STATUSES`, one per line. The `schedules` topic has an example of a check that wakes you when {{user}} turns one on.
 
 ## When they were last around
 
@@ -43,4 +41,3 @@ A trigger with `when = "status_changed"` fires when {{user}} turns one on or off
 - A wake starts with where and how long ago they last wrote. The `threads` view in your chat logs has when they last wrote in each thread.
 - A check gets both, as `SHORE_USER_LAST_MESSAGE_AT` and `SHORE_USER_LAST_SEEN_AT`, with `SHORE_USER_QUIET_SECS` for how long they have been quiet.
 - A client left open and focused on a thread marks each message you send there read as it arrives. So last seen can move while {{user}} is asleep or away from the screen. When they last wrote is the surer sign that they were there.
-- A trigger with `when = "user_quiet"` goes by when they last wrote, not by when they were last seen.

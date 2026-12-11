@@ -1,4 +1,4 @@
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import type { LoadedConfig } from "../config/loader.ts";
 import { toolEnabled } from "../tools/registry.ts";
@@ -9,17 +9,15 @@ import { characterWorkspace } from "../tools/character_workspace.ts";
 import { localWallClock } from "./activity.ts";
 import { lastSeen, presence, statusNames, type Status } from "./presence.ts";
 import type { AutonomyService } from "./service.ts";
+import { scan } from "./schedule_scan.ts";
 import { runCheck } from "./trigger_check.ts";
 import { CharacterTriggers, type TriggerSettings, type TriggersView } from "./trigger_loop.ts";
-import { TRIGGERS_FILE } from "./triggers.ts";
 import type { Halt } from "../halt.ts";
 
 const TRIGGER_TICK_MS = 30_000;
 
-const ABSENT = new Set(["ENOENT", "ENOTDIR"]);
-
 export interface TriggerServiceDeps {
-  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes">;
+  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "showTriggersFrom" | "askedWakes">;
   config(character: string): LoadedConfig;
   halt?: Pick<Halt, "halted" | "signal">;
 }
@@ -64,14 +62,14 @@ export function checkFacts(now: number, user: UserFacts, activity: Record<string
 }
 
 export function triggerSettings(app: LoadedConfig["app"]): TriggerSettings {
-  const { triggers } = app;
+  const { wakes } = app;
   return {
-    enabled: triggers.enabled,
+    enabled: wakes.enabled,
     checks: toolEnabled(app.tools, "bash"),
-    wakeCooldownMs: triggers.wake_cooldown.asMillis(),
-    checkLimitMs: triggers.check_time_limit.asMillis(),
-    maxWakeLimitMs: triggers.max_wake_limit.asMillis(),
-    off: triggers.off,
+    wakeCooldownMs: wakes.wake_cooldown.asMillis(),
+    checkLimitMs: wakes.check_time_limit.asMillis(),
+    maxWakeLimitMs: wakes.max_wake_limit.asMillis(),
+    off: wakes.off,
   };
 }
 
@@ -83,21 +81,12 @@ export class TriggerService {
 
   constructor(deps: TriggerServiceDeps) {
     this.#deps = deps;
-    deps.autonomy.onEvents((character) => ({
-      wakeDone: (names) => { void this.#for(character).finished(names); },
-      triggerTimes: async () => await this.#for(character).times(),
-    }));
     deps.autonomy.showTriggersFrom(async (character) => await this.view(character));
   }
 
   async tick(): Promise<void> {
     if (this.#halted()) return;
     await Promise.all(this.#deps.autonomy.characters().map(async (character) => { await this.#for(character).tick(); }));
-  }
-
-  async statusChanged(): Promise<void> {
-    if (this.#halted()) return;
-    await Promise.all(this.#deps.autonomy.characters().map(async (character) => { await this.#for(character).statusChanged(); }));
   }
 
   async view(character: string): Promise<TriggersView> {
@@ -127,17 +116,10 @@ export class TriggerService {
       timeZone: hostZone(),
       now: this.#now,
       settings: () => triggerSettings(config().app),
-      dormant: () => autonomy.status(character)?.state !== "Active",
-      lastUserAt: () => autonomy.status(character)?.last_user_at,
-      statuses: () => statusNames(presence(config().dirs.data)?.statuses ?? []),
-      readFile: async () => {
-        const workspace = characterWorkspace(config(), character);
-        const [read] = await workspace.call("readFiles", { paths: [join(resolve(workspace.dir), TRIGGERS_FILE)] });
-        if (read === undefined || "data" in read) return read === undefined ? undefined : Buffer.from(read.data, "base64").toString("utf8");
-        if (ABSENT.has(read.error.code ?? "")) return undefined;
-        throw new Error(read.error.message);
-      },
       texts: () => characterWorkspace(config(), character).texts,
+      dormant: () => autonomy.status(character)?.state !== "Active",
+      statuses: () => statusNames(presence(config().dirs.data)?.statuses ?? []),
+      scan: async (holders) => await scan(characterWorkspace(config(), character), [".", ...config().app.wakes.folders], holders),
       runCheck: async (trigger, limitMs, statusesSeen) => {
         const now = this.#now();
         const stats = autonomy.activityStats(character, localWallClock(now));
@@ -150,6 +132,7 @@ export class TriggerService {
           workspace: characterWorkspace(config(), character),
           character,
           trigger: trigger.name,
+          folder: resolve(characterWorkspace(config(), character).dir, trigger.folder),
           command: trigger.check ?? "",
           ...checkFacts(now, { lastUserAt: autonomy.status(character)?.last_user_at, lastSeenAt: lastSeen(config().dirs.data), statuses: presence(config().dirs.data)?.statuses ?? [], statusesSeen }, activity),
           limitMs,

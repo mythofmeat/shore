@@ -84,7 +84,7 @@ describe("the diagnostics page's answers", () => {
       enabled: true, next_wake: { trigger: "lamp", thread: "story", at: STARTED }, not_running: ["`tide` isn't running: no reason"],
       triggers: [{ name: "lamp", does: "every 1h", status: "fires next at noon" }], asked: [{ thread: "ring", does: "Tell part two.", status: "starts at one" }],
     } });
-    expect(view.lines("Next wake")).toEqual([[`The trigger “lamp” in “story”, at ${at(STARTED)}.`, ""], ["`tide` isn't running: no reason", "status-text bad"]]);
+    expect(view.lines("Next wake")).toEqual([[`The schedule “lamp” in “story”, at ${at(STARTED)}.`, ""], ["`tide` isn't running: no reason", "status-text bad"]]);
     expect(view.table("Next wake")).toEqual([["", "lamp", "every 1h", "fires next at noon"], ["", "Asked for in “ring”", "Tell part two.", "starts at one"]]);
     expect(view.table("Next wake", 1)).toEqual([
       ["", at(events[5]?.timestamp ?? ""), "message skipped", "detail 5"],

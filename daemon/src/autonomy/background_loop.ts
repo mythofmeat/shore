@@ -53,14 +53,13 @@ export interface BackgroundLoopDeps {
   wrapUpText: (msLeft: number, rounds: number) => string | undefined;
   callTypes: readonly [string, string];
   name: string;
-  interrupted?: () => boolean;
 }
 
 export interface BackgroundLoopResult {
   failedRound?: number | undefined;
   failure?: unknown;
   timedOut?: boolean;
-  stoppedAt?: "time" | "rounds" | "interrupted";
+  stoppedAt?: "time" | "rounds";
   rounds: number;
   usage?: Usage;
 }
@@ -125,10 +124,6 @@ export async function runBackgroundLoop(
     messages: [],
     parallel: false,
     beforeTurn: async (call) => {
-      if (deps.interrupted?.() === true) {
-        result.stoppedAt = "interrupted";
-        throw new ToolLoopStop();
-      }
       const left = deadline - performance.now();
       const nudgeDue = wrapUpEnd === undefined && !(left > wrapUpMs && iteration < normalCap);
       if (nudgeDue) wrapUpFor = left > wrapUpMs ? "rounds" : "time";

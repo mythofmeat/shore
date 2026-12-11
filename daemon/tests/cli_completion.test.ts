@@ -45,13 +45,13 @@ describe("registering with a shell", () => {
 
 describe("what is offered", () => {
   test("an empty word offers the commands, an argument's choices, and nothing hidden", async () => {
-    expect(await offered([], "")).toEqual(["msg", "compact", "segments", "character", "thread", "model", "provider", "config", "log", "export", "import", "status", "presence", "stop", "resume", "wake", "dormant", "start-triggers", "usage", "marks", "trace", "debug", "daemon", "completions", "sign-in", "devices"]);
+    expect(await offered([], "")).toEqual(["msg", "compact", "segments", "character", "thread", "model", "provider", "config", "log", "export", "import", "status", "presence", "stop", "resume", "wake", "dormant", "start-wakes", "usage", "marks", "trace", "debug", "daemon", "completions", "sign-in", "devices"]);
     expect(await offered([], "d")).toEqual(["dormant", "debug", "daemon", "devices"]);
     expect(await offered(["completions"], "")).toEqual(["bash", "fish", "zsh"]);
     expect(await offered(["completions"], "z")).toEqual(["zsh"]);
     expect(await offered(["devices"], "")).toEqual(["sign-out", "link"]);
     const hidden: CommandSpec = { ...ROOT, commands: [...(ROOT.commands ?? []), { name: "secret", about: "", hidden: true }] };
-    expect(await offered([], "s", hidden)).toEqual(["segments", "status", "stop", "start-triggers", "sign-in"]);
+    expect(await offered([], "s", hidden)).toEqual(["segments", "status", "stop", "start-wakes", "sign-in"]);
   });
 
   test("flags are offered once a dash is typed, short where they have one, or when nothing else is left", async () => {

@@ -71,7 +71,7 @@ describe("a config.toml that cannot be honoured is refused, and says what is wro
   });
 
   test("an unknown nested key is rejected", () => {
-    expect(rejected("[triggers]\nenabled = true\nbogus_key = 42\n")).toContain("bogus_key");
+    expect(rejected("[wakes]\nenabled = true\nbogus_key = 42\n")).toContain("bogus_key");
   });
 
   test("a key or a choice it doesn't know names the one, the two or the list the setting has", () => {

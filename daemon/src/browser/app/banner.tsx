@@ -14,7 +14,7 @@ export function ConnectionBanner({ state }: { state: ChromeSnapshot }) {
 export function haltedText(since: string | undefined): string {
   const at = since === undefined ? Number.NaN : Date.parse(since);
   const when = Number.isNaN(at) ? "" : ` since ${stoppedAt.format(at)}`;
-  return `Shore is stopped${when}. It calls no model and starts no wake or trigger check until you resume it.`;
+  return `Shore is stopped${when}. It calls no model and starts no wake or schedule check until you resume it.`;
 }
 
 export function HaltBanner({ state }: { state: ChromeSnapshot }) {

@@ -83,10 +83,6 @@ test("the commands' dependencies hand each command the runtime's parts, with the
     deps.threadsChanged?.("ada", "side");
     expect(emitted).toEqual([{ type: "threads_changed", character: "ada", thread: "side" }]);
 
-    const status = spyOn(runtime.triggers, "statusChanged");
-    await deps.presenceChanged?.();
-    expect(status).toHaveBeenCalledTimes(1);
-
     const noted = spyOn(runtime.historyIndex, "noteMutation");
     deps.historyIndex?.noteMutation?.("ada");
     expect(noted.mock.calls).toEqual([["ada"]]);
@@ -383,10 +379,10 @@ test("reloading the runtime's config hands autonomy each character's config as i
     await autonomy.settled("ada");
     const withIdleWakes = (wakes: number): LoadedConfig => {
       const config = runtime.registry.globalConfig();
-      return { ...config, app: { ...config.app, triggers: { ...config.app.triggers, max_idle_wakes: wakes } } };
+      return { ...config, app: { ...config.app, wakes: { ...config.app.wakes, max_idle_wakes: wakes } } };
     };
     deps.dispatchRuntime.setEffectiveConfig("ada", withIdleWakes(7));
-    expect(runtime.registry.effectiveConfig("ada").app.triggers.max_idle_wakes).toBe(7);
+    expect(runtime.registry.effectiveConfig("ada").app.wakes.max_idle_wakes).toBe(7);
     deps.dispatchRuntime.reloadRuntimeConfig(withIdleWakes(7));
     await autonomy.settled("ada");
     expect(runtime.autonomy.status("ada")?.max_idle_wakes).toBe(7);
@@ -443,7 +439,7 @@ describe("applying a reloaded config", () => {
       await writeFile(join(configDir, "characters", "bo", "workspace", "SOUL.md"), "Bo");
       await writeFile(join(configDir, ".env"), `${PROBE}=applied\n`);
       setSubscriptionProviders([]);
-      const summary = await applyReloadedConfig(assembly, await load("[triggers]\nmax_idle_wakes = 7\n"));
+      const summary = await applyReloadedConfig(assembly, await load("[wakes]\nmax_idle_wakes = 7\n"));
       await autonomy.settled("ada");
       expect(summary).toEqual({ characterDiscoveryChanged: true, droppedEngines: 0 });
       expect([process.env[PROBE], DEFAULT_SUBSCRIPTION_PROVIDERS.map((provider) => isSubscriptionProvider(provider)), runtime.historyIndex.registeredCharacters().sort(), runtime.autonomy.status("ada")?.max_idle_wakes]).toEqual([

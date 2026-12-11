@@ -10,6 +10,7 @@ import type { ContentBlock, Message } from "../src/engine/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { closeStorageConnections, insertEvent, unpack, withStorage } from "../src/storage/store.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 afterEach(closeStorageConnections);
@@ -342,4 +343,56 @@ test("a wake from before its lines were kept with it loses the firing that start
   const lost = thread("wakes", WAKES().map((message) => message.msg_id === "k1" ? { ...message, content: "[woken for main]", content_blocks: words("[woken for main]") } : message));
   await deleteWake(context(lost, [lost], "wakes", nowhere, ["wakes"]), { ref: "f1" });
   expect(logLeft(nowhere), "the thread it ran in can't be told, so a thread that happens to be called undefined keeps its lines").toEqual(elsewhere.map(([, , detail]) => detail));
+});
+
+const APART_MAIN = (): Message[] => [
+  user("u1", 0, "hello"), reply("r1", 0, "hi"),
+  ofWake(5)(sent("s0", 6, "Morning.")),
+  ofWake(10)(sent("s1", 11, "I found the keeper's log.")),
+  user("u2", 20, "thanks"), reply("r2", 20, "any time"),
+];
+
+const APART_WAKES = (): Message[] => [
+  ...[opening("k0", 5, '[wake for "main"]'), reply("f0", 6, "Said good morning.")].map(ofWake(5)),
+  ...[opening("k1", 10, '[wake for "main"]'), calls("c1", 10), results("c1r", 10, "c1"), reply("f1", 11, "Done.")].map(ofWake(10)),
+];
+
+test("a wake that ran apart is picked by the message it left in its thread, goes from there and from the wakes thread, and its thread's record goes back to the wake before it, while a message of the user's there is no wake", async () => {
+  const dir = await character();
+  keepWakeRecord(dir, "main", { through: Date.parse(minute(10)) });
+  const main = thread("main", APART_MAIN());
+  const wakes = thread("wakes", APART_WAKES());
+  const opened: string[] = [];
+  expect(await outcomeOf(deleteWake(context(main, [main, wakes], "wakes", dir, ["main", "wakes"], opened), { ref: "u2" }))).toThrow("message u2 is not part of a wake");
+  expect(await deleteWake(context(main, [main, wakes], "wakes", dir, ["main", "wakes"], opened), { ref: "s1" })).toStrictEqual({ threads: [
+    { thread: "main", deleted: ["s1"] },
+    { thread: "wakes", deleted: ["k1", "c1", "c1r", "f1"] },
+  ] });
+  expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u1", "r1", "s0", "u2", "r2"]);
+  expect(wakeRecord(dir, "main")).toEqual({ through: Date.parse(minute(5)) });
+});
+
+test("without a wakes thread a message a wake left in its thread is no wake to delete", async () => {
+  const dir = await character();
+  const main = thread("main", APART_MAIN());
+  expect(await outcomeOf(deleteWake(context(main, [main], undefined, dir), { ref: "s1" }))).toThrow("message s1 is not part of a wake");
+});
+
+test("deleting a wake that ran apart leaves its thread's record alone once a later wake for that thread has run, and one that sent nothing is still forgotten there", async () => {
+  const dir = await character();
+  keepWakeRecord(dir, "main", { through: Date.parse(minute(10)) });
+  const later = [opening("k2", 15, '[wake for "main"]'), reply("f2", 16, "Nothing new.")].map(ofWake(15));
+  const main = thread("main", APART_MAIN());
+  const wakes = thread("wakes", [...APART_WAKES(), ...later]);
+  expect(await deleteWake(context(wakes, [main, wakes], "wakes", dir), { ref: "c1" })).toStrictEqual({ threads: [
+    { thread: "main", deleted: ["s1"] },
+    { thread: "wakes", deleted: ["k1", "c1", "c1r", "f1"] },
+  ] });
+  expect(wakeRecord(dir, "main")).toEqual({ through: Date.parse(minute(10)) });
+
+  const silent = thread("main", [user("u1", 0, "hello"), reply("r1", 0, "hi")]);
+  const kept = thread("wakes", APART_WAKES());
+  keepWakeRecord(dir, "main", { through: Date.parse(minute(10)) });
+  expect(await deleteWake(context(kept, [silent, kept], "wakes", dir), { ref: "f1" })).toStrictEqual({ threads: [{ thread: "wakes", deleted: ["k1", "c1", "c1r", "f1"] }] });
+  expect(wakeRecord(dir, "main")).toEqual({ through: Date.parse(minute(5)) });
 });

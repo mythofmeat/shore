@@ -10,7 +10,7 @@ import type { AutonomyService, RegisterCharacter } from "./service.ts";
 
 export function runnerConfigFor(config: LoadedConfig): AutonomyRunnerConfig {
   return {
-    autonomyEnabled: config.app.triggers.enabled,
+    autonomyEnabled: config.app.wakes.enabled,
     ...compactionConfigFor(config),
   };
 }
@@ -28,10 +28,10 @@ function compactionConfigFor(config: LoadedConfig): CompactionRunnerConfig {
 }
 
 export function dormancyConfigFor(config: LoadedConfig): DormancyConfig {
-  const { triggers } = config.app;
+  const { wakes } = config.app;
   return {
-    maxIdleWakes: triggers.max_idle_wakes,
-    maxSilentMs: Number(triggers.idle_timeout.asMillisExact()),
+    maxIdleWakes: wakes.max_idle_wakes,
+    maxSilentMs: Number(wakes.idle_timeout.asMillisExact()),
   };
 }
 

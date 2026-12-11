@@ -10,7 +10,6 @@ import autonomy__digest_you_wake from "../../prompts/autonomy/digest_you_wake.md
 import autonomy__fired_asked from "../../prompts/autonomy/fired_asked.md" with { type: "text" };
 import autonomy__fired_by_hand from "../../prompts/autonomy/fired_by_hand.md" with { type: "text" };
 import autonomy__fired_seal from "../../prompts/autonomy/fired_seal.md" with { type: "text" };
-import autonomy__fired_trigger from "../../prompts/autonomy/fired_trigger.md" with { type: "text" };
 import autonomy__last_wake_failed from "../../prompts/autonomy/last_wake_failed.md" with { type: "text" };
 import autonomy__last_wake_interrupted from "../../prompts/autonomy/last_wake_interrupted.md" with { type: "text" };
 import autonomy__last_wake_rounds from "../../prompts/autonomy/last_wake_rounds.md" with { type: "text" };
@@ -22,10 +21,12 @@ import autonomy__sealed_list from "../../prompts/autonomy/sealed_list.md" with {
 import autonomy__sealed_list_thread from "../../prompts/autonomy/sealed_list_thread.md" with { type: "text" };
 import autonomy__sealed_wake from "../../prompts/autonomy/sealed_wake.md" with { type: "text" };
 import autonomy__stopped_failed from "../../prompts/autonomy/stopped_failed.md" with { type: "text" };
-import autonomy__stopped_interrupted from "../../prompts/autonomy/stopped_interrupted.md" with { type: "text" };
 import autonomy__stopped_rounds from "../../prompts/autonomy/stopped_rounds.md" with { type: "text" };
 import autonomy__stopped_time from "../../prompts/autonomy/stopped_time.md" with { type: "text" };
 import autonomy__tool_cut_off from "../../prompts/autonomy/tool_cut_off.md" with { type: "text" };
+import autonomy__said_meanwhile from "../../prompts/autonomy/said_meanwhile.md" with { type: "text" };
+import autonomy__fired_schedule from "../../prompts/autonomy/fired_schedule.md" with { type: "text" };
+import autonomy__schedule_text from "../../prompts/autonomy/schedule_text.md" with { type: "text" };
 import autonomy__user_wrote from "../../prompts/autonomy/user_wrote.md" with { type: "text" };
 import autonomy__wake from "../../prompts/autonomy/wake.md" with { type: "text" };
 import autonomy__wake_opener_kept from "../../prompts/autonomy/wake_opener_kept.md" with { type: "text" };
@@ -42,8 +43,8 @@ import engine__thread from "../../prompts/engine/thread.md" with { type: "text" 
 import engine__thread_pins from "../../prompts/engine/thread_pins.md" with { type: "text" };
 import guide__index from "../../prompts/guide/index.md" with { type: "text" };
 import guide__messages from "../../prompts/guide/messages.md" with { type: "text" };
+import guide__schedules from "../../prompts/guide/schedules.md" with { type: "text" };
 import guide__threads from "../../prompts/guide/threads.md" with { type: "text" };
-import guide__triggers from "../../prompts/guide/triggers.md" with { type: "text" };
 import guide__wakes from "../../prompts/guide/wakes.md" with { type: "text" };
 import memory__compaction__label from "../../prompts/memory/compaction/label.md" with { type: "text" };
 import images__image_omitted from "../../prompts/images/image_omitted.md" with { type: "text" };
@@ -138,7 +139,7 @@ import t__tools__autonomy__wake_in_thread__answers__nothing_to_call_off from "..
 import t__tools__autonomy__wake_in_thread__answers__called_off from "../../prompts/tools/autonomy/wake_in_thread/answers/called_off.md" with { type: "text" };
 import t__tools__autonomy__wake_in_thread__answers__unavailable from "../../prompts/tools/autonomy/wake_in_thread/answers/unavailable.md" with { type: "text" };
 import t__tools__autonomy__wake_in_thread__answers__here from "../../prompts/tools/autonomy/wake_in_thread/answers/here.md" with { type: "text" };
-import t__tools__autonomy__wake_in_thread__answers__triggers_off from "../../prompts/tools/autonomy/wake_in_thread/answers/triggers_off.md" with { type: "text" };
+import t__tools__autonomy__wake_in_thread__answers__wakes_off from "../../prompts/tools/autonomy/wake_in_thread/answers/wakes_off.md" with { type: "text" };
 import t__tools__autonomy__wake_in_thread__answers__no_thread from "../../prompts/tools/autonomy/wake_in_thread/answers/no_thread.md" with { type: "text" };
 import t__tools__autonomy__wake_in_thread__answers__in_wakes from "../../prompts/tools/autonomy/wake_in_thread/answers/in_wakes.md" with { type: "text" };
 import t__tools__autonomy__wake_in_thread__answers__waiting from "../../prompts/tools/autonomy/wake_in_thread/answers/waiting.md" with { type: "text" };
@@ -165,35 +166,55 @@ import t__tools__threads__threads__answers__change_pins from "../../prompts/tool
 import t__tools__threads__threads__answers__sealed_until_form from "../../prompts/tools/threads/threads/answers/sealed_until_form.md" with { type: "text" };
 import t__tools__threads__threads__answers__seal_unavailable from "../../prompts/tools/threads/threads/answers/seal_unavailable.md" with { type: "text" };
 import t__tools__threads__threads__answers__sealed from "../../prompts/tools/threads/threads/answers/sealed.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__heading from "../../prompts/tools/autonomy/list_triggers/answers/heading.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__none from "../../prompts/tools/autonomy/list_triggers/answers/none.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__entry from "../../prompts/tools/autonomy/list_triggers/answers/entry.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__problems from "../../prompts/tools/autonomy/list_triggers/answers/problems.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__asked from "../../prompts/tools/autonomy/list_triggers/answers/asked.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__asked_entry from "../../prompts/tools/autonomy/list_triggers/answers/asked_entry.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__unavailable from "../../prompts/tools/autonomy/list_triggers/answers/unavailable.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__wakes from "../../prompts/tools/autonomy/list_triggers/answers/wakes.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__never_wakes from "../../prompts/tools/autonomy/list_triggers/answers/never_wakes.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__status_changes from "../../prompts/tools/autonomy/list_triggers/answers/status_changes.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__quiet_for from "../../prompts/tools/autonomy/list_triggers/answers/quiet_for.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__switched_off from "../../prompts/tools/autonomy/list_triggers/answers/switched_off.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__every from "../../prompts/tools/autonomy/list_triggers/answers/every.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__at from "../../prompts/tools/autonomy/list_triggers/answers/at.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__once from "../../prompts/tools/autonomy/list_triggers/answers/once.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__follows from "../../prompts/tools/autonomy/list_triggers/answers/follows.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__if_prints from "../../prompts/tools/autonomy/list_triggers/answers/if_prints.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__runs from "../../prompts/tools/autonomy/list_triggers/answers/runs.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__reason from "../../prompts/tools/autonomy/list_triggers/answers/reason.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__between from "../../prompts/tools/autonomy/list_triggers/answers/between.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__limit from "../../prompts/tools/autonomy/list_triggers/answers/limit.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__cooldown from "../../prompts/tools/autonomy/list_triggers/answers/cooldown.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__next from "../../prompts/tools/autonomy/list_triggers/answers/next.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__never_fired from "../../prompts/tools/autonomy/list_triggers/answers/never_fired.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__fired from "../../prompts/tools/autonomy/list_triggers/answers/fired.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__check_failing from "../../prompts/tools/autonomy/list_triggers/answers/check_failing.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__check_not_run from "../../prompts/tools/autonomy/list_triggers/answers/check_not_run.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__checked_quiet from "../../prompts/tools/autonomy/list_triggers/answers/checked_quiet.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__answers__starts from "../../prompts/tools/autonomy/list_triggers/answers/starts.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__asked from "../../prompts/tools/autonomy/list_schedules/answers/asked.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__asked_entry from "../../prompts/tools/autonomy/list_schedules/answers/asked_entry.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__at from "../../prompts/tools/autonomy/list_schedules/answers/at.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__between from "../../prompts/tools/autonomy/list_schedules/answers/between.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__check_failing from "../../prompts/tools/autonomy/list_schedules/answers/check_failing.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__check_not_run from "../../prompts/tools/autonomy/list_schedules/answers/check_not_run.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__checked_quiet from "../../prompts/tools/autonomy/list_schedules/answers/checked_quiet.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__cooldown from "../../prompts/tools/autonomy/list_schedules/answers/cooldown.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__entry from "../../prompts/tools/autonomy/list_schedules/answers/entry.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__every from "../../prompts/tools/autonomy/list_schedules/answers/every.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__file from "../../prompts/tools/autonomy/list_schedules/answers/file.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__heading from "../../prompts/tools/autonomy/list_schedules/answers/heading.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__if_prints from "../../prompts/tools/autonomy/list_schedules/answers/if_prints.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__limit from "../../prompts/tools/autonomy/list_schedules/answers/limit.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__never_ran from "../../prompts/tools/autonomy/list_schedules/answers/never_ran.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__never_wakes from "../../prompts/tools/autonomy/list_schedules/answers/never_wakes.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__next from "../../prompts/tools/autonomy/list_schedules/answers/next.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__none from "../../prompts/tools/autonomy/list_schedules/answers/none.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__problems from "../../prompts/tools/autonomy/list_schedules/answers/problems.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__ran from "../../prompts/tools/autonomy/list_schedules/answers/ran.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__runs from "../../prompts/tools/autonomy/list_schedules/answers/runs.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__starts from "../../prompts/tools/autonomy/list_schedules/answers/starts.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__switched_off from "../../prompts/tools/autonomy/list_schedules/answers/switched_off.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__unavailable from "../../prompts/tools/autonomy/list_schedules/answers/unavailable.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__answers__wakes from "../../prompts/tools/autonomy/list_schedules/answers/wakes.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__at from "../../prompts/tools/autonomy/list_schedules/file/at.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__between from "../../prompts/tools/autonomy/list_schedules/file/between.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__check from "../../prompts/tools/autonomy/list_schedules/file/check.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__every_short from "../../prompts/tools/autonomy/list_schedules/file/every_short.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__git from "../../prompts/tools/autonomy/list_schedules/file/git.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__length from "../../prompts/tools/autonomy/list_schedules/file/length.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__limit_no_wake from "../../prompts/tools/autonomy/list_schedules/file/limit_no_wake.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__limit_short from "../../prompts/tools/autonomy/list_schedules/file/limit_short.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__name from "../../prompts/tools/autonomy/list_schedules/file/name.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__no_bash from "../../prompts/tools/autonomy/list_schedules/file/no_bash.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__not_folder from "../../prompts/tools/autonomy/list_schedules/file/not_folder.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__not_running from "../../prompts/tools/autonomy/list_schedules/file/not_running.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__nothing from "../../prompts/tools/autonomy/list_schedules/file/nothing.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__one_when from "../../prompts/tools/autonomy/list_schedules/file/one_when.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__quiet_no_check from "../../prompts/tools/autonomy/list_schedules/file/quiet_no_check.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__section from "../../prompts/tools/autonomy/list_schedules/file/section.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__taken from "../../prompts/tools/autonomy/list_schedules/file/taken.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__thread_id from "../../prompts/tools/autonomy/list_schedules/file/thread_id.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__thread_no_wake from "../../prompts/tools/autonomy/list_schedules/file/thread_no_wake.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__unknown from "../../prompts/tools/autonomy/list_schedules/file/unknown.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__value from "../../prompts/tools/autonomy/list_schedules/file/value.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__wake from "../../prompts/tools/autonomy/list_schedules/file/wake.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__walk from "../../prompts/tools/autonomy/list_schedules/file/walk.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__yaml from "../../prompts/tools/autonomy/list_schedules/file/yaml.md" with { type: "text" };
 import t__tools__workspace__files__path_form from "../../prompts/tools/workspace/files/path_form.md" with { type: "text" };
 import t__tools__workspace__files__no_workspace from "../../prompts/tools/workspace/files/no_workspace.md" with { type: "text" };
 import t__tools__workspace__files__not_regular from "../../prompts/tools/workspace/files/not_regular.md" with { type: "text" };
@@ -290,34 +311,6 @@ import t__tools__threads__threads__answers__pins_too_many from "../../prompts/to
 import t__tools__threads__threads__answers__pins_no_bash from "../../prompts/tools/threads/threads/answers/pins_no_bash.md" with { type: "text" };
 import t__tools__threads__threads__answers__pin_in_prompt from "../../prompts/tools/threads/threads/answers/pin_in_prompt.md" with { type: "text" };
 import t__tools__threads__threads__answers__pins_unloadable from "../../prompts/tools/threads/threads/answers/pins_unloadable.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__toml from "../../prompts/tools/autonomy/list_triggers/file/toml.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__not_running from "../../prompts/tools/autonomy/list_triggers/file/not_running.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__length from "../../prompts/tools/autonomy/list_triggers/file/length.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__text from "../../prompts/tools/autonomy/list_triggers/file/text.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__at from "../../prompts/tools/autonomy/list_triggers/file/at.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__on from "../../prompts/tools/autonomy/list_triggers/file/on.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__one_when from "../../prompts/tools/autonomy/list_triggers/file/one_when.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__after_alone from "../../prompts/tools/autonomy/list_triggers/file/after_alone.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__every_short from "../../prompts/tools/autonomy/list_triggers/file/every_short.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__event from "../../prompts/tools/autonomy/list_triggers/file/event.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__needs_after from "../../prompts/tools/autonomy/list_triggers/file/needs_after.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__no_after from "../../prompts/tools/autonomy/list_triggers/file/no_after.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__table from "../../prompts/tools/autonomy/list_triggers/file/table.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__name from "../../prompts/tools/autonomy/list_triggers/file/name.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__dot from "../../prompts/tools/autonomy/list_triggers/file/dot.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__unknown from "../../prompts/tools/autonomy/list_triggers/file/unknown.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__wake from "../../prompts/tools/autonomy/list_triggers/file/wake.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__no_reason from "../../prompts/tools/autonomy/list_triggers/file/no_reason.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__quiet_no_check from "../../prompts/tools/autonomy/list_triggers/file/quiet_no_check.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__no_bash from "../../prompts/tools/autonomy/list_triggers/file/no_bash.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__between from "../../prompts/tools/autonomy/list_triggers/file/between.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__thread_no_wake from "../../prompts/tools/autonomy/list_triggers/file/thread_no_wake.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__thread_id from "../../prompts/tools/autonomy/list_triggers/file/thread_id.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__limit_no_wake from "../../prompts/tools/autonomy/list_triggers/file/limit_no_wake.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__limit_short from "../../prompts/tools/autonomy/list_triggers/file/limit_short.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__self from "../../prompts/tools/autonomy/list_triggers/file/self.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__lost from "../../prompts/tools/autonomy/list_triggers/file/lost.md" with { type: "text" };
-import t__tools__autonomy__list_triggers__file__loop from "../../prompts/tools/autonomy/list_triggers/file/loop.md" with { type: "text" };
 import t__tools__threads__threads__tags__empty from "../../prompts/tools/threads/threads/tags/empty.md" with { type: "text" };
 import t__tools__threads__threads__tags__long from "../../prompts/tools/threads/threads/tags/long.md" with { type: "text" };
 import t__tools__threads__threads__tags__control from "../../prompts/tools/threads/threads/tags/control.md" with { type: "text" };
@@ -342,12 +335,11 @@ import messages__status from "../../prompts/messages/status.md" with { type: "te
 import messages__time_later from "../../prompts/messages/time_later.md" with { type: "text" };
 import messages__time from "../../prompts/messages/time.md" with { type: "text" };
 import messages__wake_running from "../../prompts/messages/wake_running.md" with { type: "text" };
+import messages__wake_running_here from "../../prompts/messages/wake_running_here.md" with { type: "text" };
 import messages__wake_running_own_time from "../../prompts/messages/wake_running_own_time.md" with { type: "text" };
 import messages__wake_turn from "../../prompts/messages/wake_turn.md" with { type: "text" };
 import messages__working_here from "../../prompts/messages/working_here.md" with { type: "text" };
 import messages__working_here_unfinished from "../../prompts/messages/working_here_unfinished.md" with { type: "text" };
-import messages__working_kept from "../../prompts/messages/working_kept.md" with { type: "text" };
-import messages__working_kept_unfinished from "../../prompts/messages/working_kept_unfinished.md" with { type: "text" };
 import tools__bash__bash from "../../prompts/tools/bash/bash.md" with { type: "text" };
 import tools__bash__shell from "../../prompts/tools/bash/shell.md" with { type: "text" };
 import tools__bash__command from "../../prompts/tools/bash/command.md" with { type: "text" };
@@ -409,7 +401,8 @@ export const MESSAGE_TEXTS: readonly TextSpec[] = [
   must("attachment", messages__attachment, "Before a message, for each file the user attached that is not a picture: the file is not sent, only where it is kept. In chat_logs too, without the path once the file is gone.", { name: "the file's name as the user sent it", path: "where Shore keeps it, unset in chat_logs once the file is gone" }),
   must("attachment_gone", messages__attachment_gone, "In place of attachment once Shore no longer keeps the file.", { name: "the file's name as the user sent it" }),
   must("picture_gone", messages__picture_gone, "In place of a picture whose file is gone: one the user attached, or one a tool returned that Shore no longer keeps.", { name: "the picture's file name" }),
-  text("wake_running", messages__wake_running, "At the start of a user's message written while a wake was running.", { thread: "the thread the wake is in", since: "when it started" }),
+  text("wake_running", messages__wake_running, "At the start of a user's message written while a wake was running.", { thread: "the thread the wake is in", since: "when it started", schedule: "the schedule the wake is for, if one set it off", asked: "set when the character asked for the wake" }),
+  text("wake_running_here", messages__wake_running_here, "The same, when the wake is attached to the thread the message was written in.", { since: "when it started", schedule: "the schedule the wake is for, if one set it off", asked: "set when the character asked for the wake" }),
   text("wake_running_own_time", messages__wake_running_own_time, "The same, for a message from before own time was removed, when no thread was recorded.", { since: "when it started" }),
   text("status", messages__status, "At the start of a user's message, once for each change of their statuses, in each thread.", STATUS),
   text("status_item", messages__status_item, "One status in status and wake_status.", { status: "the status", length: `how long it has been on: ${LENGTH}` }),
@@ -430,8 +423,6 @@ export const MESSAGE_TEXTS: readonly TextSpec[] = [
   must("sent_picture", messages__sent_picture, "In place of a picture the character sent, where the picture itself is not sent back.", { caption: "its caption, when it has one" }),
   must("working_here", messages__working_here, "In place of a wake's working, kept in its own thread, when the wake finished.", WORKING),
   must("working_here_unfinished", messages__working_here_unfinished, "The same, when the wake ended before it had finished.", WORKING),
-  must("working_kept", messages__working_kept, "In place of a wake's working, kept in the wakes thread, when the wake finished.", { thread: "the thread its working is in", ...WORKING }),
-  must("working_kept_unfinished", messages__working_kept_unfinished, "The same, when the wake ended before it had finished.", { thread: "the thread its working is in", ...WORKING }),
   text("regenerate", engine__regenerate, "After the last message, while a reply is written again.", {
     user: "the user's name",
     take: "set when the user asked for another take",
@@ -490,14 +481,13 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
 const WAKE_VALUES = {
   now: WHEN,
   user: "the user's name",
-  thread: "the thread the wake is in",
+  thread: "the thread the wake is for",
   home: "the home thread",
   time_limit: `how long the wake may run, ${EXACT}`,
   wrap_up_after: `when it is told to wrap up, ${EXACT}`,
   max_rounds: "how many rounds of tool use it may have, when there is a limit",
-  resume_after: `how long the user has to be quiet before a wake they stopped is picked up again, ${EXACT}`,
-  working_thread: "the thread its working is kept in, when it isn't kept here",
-  working_here: "set when its working is kept in this thread",
+  working_thread: "the thread its working is kept in, when the wake runs apart from its thread",
+  working_here: "set when the wake runs in a sealed thread and its working is kept there",
   send_message: "set when bash is on, so the character can run shore self send",
 };
 
@@ -519,7 +509,7 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
   text("digest_cut", autonomy__digest_cut, "A long message cut short in what a wake is shown of its thread.", { text: "its first 4,000 characters" }),
   text("last_wake_time", autonomy__last_wake_time, "In a wake's opening, when the last wake in its thread reached its time limit.", { limit: `its time limit, ${EXACT}`, ...LAST_WAKE }),
   text("last_wake_rounds", autonomy__last_wake_rounds, "The same, when it used up its rounds of tool use.", LAST_WAKE),
-  text("last_wake_interrupted", autonomy__last_wake_interrupted, "The same, when the user's message stopped it.", LAST_WAKE),
+  text("last_wake_interrupted", autonomy__last_wake_interrupted, "The same, when the user's message stopped it, before wakes ran apart from their thread.", LAST_WAKE),
   text("last_wake_failed", autonomy__last_wake_failed, "The same, when it failed.", { error: "the error", ...LAST_WAKE }),
   text("last_wrote_here", autonomy__last_wrote_here, "In a wake's opening, when the user last wrote in the wake's thread.", LAST_WROTE),
   text("last_wrote_home", autonomy__last_wrote_home, "The same, when they last wrote in the home thread.", LAST_WROTE),
@@ -527,12 +517,14 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
   text("wake_status", autonomy__wake_status, "In a wake's opening, while any of the user's statuses is on.", { user: "the user's name", ...STATUS }),
   text("sealed_list", autonomy__sealed_list, "In a wake's opening outside a sealed thread, while the character has sealed threads.", { threads: "a line for each, as sealed_list_thread has it" }),
   text("sealed_list_thread", autonomy__sealed_list_thread, "One sealed thread in sealed_list.", { thread: "its id", label: "its label", opens: "when the seal comes off" }),
-  text("fired_trigger", autonomy__fired_trigger, "In a wake's opening, or at its next step, for a trigger that set it off.", { trigger: "the trigger's name", at: "when it fired", reason: "its reason, or what its check printed" }),
   text("fired_asked", autonomy__fired_asked, "The same, for a wake the character asked for with shore self wake.", { from: "the thread it was asked for from", at: "when", reason: "the reason it gave" }),
   text("fired_by_hand", autonomy__fired_by_hand, "The same, for a wake started by hand.", { at: "when" }),
   text("fired_seal", autonomy__fired_seal, "The same, for a wake when a seal comes off.", { at: "when", reason: "what the character said the thread was for" }),
   text("sealed_wake", autonomy__sealed_wake, "In the opening of a wake in a sealed thread.", { opens: "when the seal comes off", user: "the user's name", label: "the thread's label", folder: "the folder for what it makes there" }),
   text("wake", autonomy__wake, "The end of a wake's opening.", WAKE_VALUES),
+  text("fired_schedule", autonomy__fired_schedule, "In a wake's opening, and above a message the wake sent, for the schedule that set it off.", { schedule: "the schedule's name", at: "when it came due", printed: "what its check printed, if it has one" }),
+  text("schedule_text", autonomy__schedule_text, "In a wake's opening, under fired_schedule: the text of the schedule's file.", { file: "the file, from the folder Shore found it in", text: "the file's text" }),
+  text("said_meanwhile", autonomy__said_meanwhile, "At a wake's next step, before what has been said in its thread since it was last shown it.", { thread: "the wake's thread", user: "the user's name" }),
   text("user_wrote", autonomy__user_wrote, "At a wake's next step, when the user has written in another thread.", { user: "the user's name", at: "when" }),
   text("wrap_up", autonomy__wrap_up, "At a wake's step once it is time to wrap up.", {
     time_left: "how long it has left, as time_left has it, like about 5 minutes",
@@ -540,7 +532,6 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
     rounds: "how many rounds it has left, counting this one",
     user: "the user's name",
   }),
-  text("stopped_interrupted", autonomy__stopped_interrupted, "Left in a thread when the user's message stopped a wake there.", { user: "the user's name", quiet: `how long they have to be quiet before it is picked up again, ${EXACT}`, triggers: "set when triggers alone set the wake off, so changing them in TRIGGERS.toml can call the pick-up off" }),
   text("stopped_time", autonomy__stopped_time, "Left in a thread when a wake reached its time limit.", { limit: `its time limit, ${EXACT}` }),
   text("stopped_rounds", autonomy__stopped_rounds, "Left in a thread when a wake used up its rounds of tool use."),
   text("stopped_failed", autonomy__stopped_failed, "Left in a thread when a wake failed.", { error: "the error" }),
@@ -683,11 +674,11 @@ export const WAKE_TOOL_TEXTS: readonly TextSpec[] = [
   text("wake_called_off", t__tools__autonomy__wake_in_thread__answers__called_off, "What shore self wake answers when it calls a wake off.", { thread: "the thread", asked: "the wake that was waiting, as wake_asked_for has it" }),
   must("wake_unavailable", t__tools__autonomy__wake_in_thread__answers__unavailable, "shore self wake's error where no wake can be asked for."),
   must("wake_here", t__tools__autonomy__wake_in_thread__answers__here, "shore self wake's error for a wake asked for now in the thread the character is in.", { thread: "the thread" }),
-  must("wake_triggers_off", t__tools__autonomy__wake_in_thread__answers__triggers_off, "shore self wake's error while the user has the character's triggers off.", { user: "the user's name" }),
+  must("wake_wakes_off", t__tools__autonomy__wake_in_thread__answers__wakes_off, "shore self wake's error while the user has the character's wakes off.", { user: "the user's name" }),
   must("wake_no_thread", t__tools__autonomy__wake_in_thread__answers__no_thread, "shore self wake's error for a thread the character doesn't have.", { thread: "the thread named" }),
   must("wake_in_wakes", t__tools__autonomy__wake_in_thread__answers__in_wakes, "shore self wake's error for the wakes thread.", { thread: "the wakes thread" }),
   must("wake_waiting", t__tools__autonomy__wake_in_thread__answers__waiting, "shore self wake's error for a thread that already has a wake waiting, without `overwrite`.", { thread: "the thread", asked: "the wake that was waiting, as wake_asked_for has it" }),
-  text("wake_queued", t__tools__autonomy__wake_in_thread__answers__queued, "What shore self wake answers once a wake is asked for.", { thread: "the thread", limit: `how long the wake may run, ${EXACT}`, at: "when it starts, when it was given a time", user: "the user's name", quiet: `how long the user has to be quiet in that thread first, ${EXACT}`, replaced: "the wake that was waiting, as wake_asked_for has it, when this one takes its place" }),
+  text("wake_queued", t__tools__autonomy__wake_in_thread__answers__queued, "What shore self wake answers once a wake is asked for.", { thread: "the thread", limit: `how long the wake may run, ${EXACT}`, at: "when it starts, when it was given a time", user: "the user's name", replaced: "the wake that was waiting, as wake_asked_for has it, when this one takes its place" }),
 ];
 
 export const TOOL_COMMON_TEXTS: readonly TextSpec[] = [
@@ -721,36 +712,32 @@ export const THREADS_TOOL_TEXTS: readonly TextSpec[] = [
   text("threads_sealed", t__tools__threads__threads__answers__sealed, "What threads answers once it starts a sealed thread.", { name: "its id", label: "its label", opens: "when the seal comes off", user: "the user's name", folder: "the folder for what the character makes for it" }),
 ];
 
-export const TRIGGERS_TOOL_TEXTS: readonly TextSpec[] = [
-  text("triggers_heading", t__tools__autonomy__list_triggers__answers__heading, "The first line of what shore self triggers answers.", { file: "the triggers file", off: "set while the user has the character's triggers off", user: "the user's name" }),
-  text("triggers_none", t__tools__autonomy__list_triggers__answers__none, "In what shore self triggers answers when there are no triggers."),
-  text("triggers_entry", t__tools__autonomy__list_triggers__answers__entry, "Each trigger in what shore self triggers answers.", { name: "the trigger's name", does: "what it does, its parts as the triggers_ texts have them, with \", \" between them", status: "how it stands, its parts with \" · \" between them" }),
-  text("triggers_problems", t__tools__autonomy__list_triggers__answers__problems, "In what shore self triggers answers, for triggers that can't run.", { problems: "a line for each: - why" }),
-  text("triggers_asked", t__tools__autonomy__list_triggers__answers__asked, "In what shore self triggers answers, for asked-for wakes still waiting.", { asked: "a line for each, as triggers_asked_entry has it" }),
-  text("triggers_asked_entry", t__tools__autonomy__list_triggers__answers__asked_entry, "Each asked-for wake in triggers_asked.", { thread: "the thread it is for", does: "the wake, as wake_asked_for has it", status: "when it starts, as triggers_starts has it" }),
-  must("triggers_unavailable", t__tools__autonomy__list_triggers__answers__unavailable, "shore self triggers' error where there are no triggers to list."),
-  text("triggers_wakes", t__tools__autonomy__list_triggers__answers__wakes, "In a trigger's description, when it wakes the character.", { thread: "the thread it wakes the character in, when it has one" }),
-  text("triggers_never_wakes", t__tools__autonomy__list_triggers__answers__never_wakes, "In a trigger's description, when it never wakes the character."),
-  text("triggers_status_changes", t__tools__autonomy__list_triggers__answers__status_changes, "In a trigger's description, when it fires on a change of status.", { user: "the user's name" }),
-  text("triggers_quiet_for", t__tools__autonomy__list_triggers__answers__quiet_for, "In a trigger's description, when it fires once the user has been quiet.", { user: "the user's name", length: "a length of time, like 30m or 2h" }),
-  text("triggers_switched_off", t__tools__autonomy__list_triggers__answers__switched_off, "In a trigger's status, when the user switched it off.", { user: "the user's name" }),
-  text("triggers_every", t__tools__autonomy__list_triggers__answers__every, "In a trigger's description, when it fires every so often.", { length: "a length of time, like 30m or 2h" }),
-  text("triggers_at", t__tools__autonomy__list_triggers__answers__at, "In a trigger's description, when it fires at a time of day.", { every_day: "set when it fires every day", days: "the days it fires, like Mon, Thu", time: "the time, like 08:30" }),
-  text("triggers_once", t__tools__autonomy__list_triggers__answers__once, "In a trigger's description, when it fires once.", { at: "when" }),
-  text("triggers_follows", t__tools__autonomy__list_triggers__answers__follows, "In a trigger's description, when it fires after another.", { trigger: "the other trigger" }),
-  text("triggers_if_prints", t__tools__autonomy__list_triggers__answers__if_prints, "In a trigger's description, when its check decides whether it wakes the character.", { check: "the check" }),
-  text("triggers_runs", t__tools__autonomy__list_triggers__answers__runs, "In a trigger's description, when it only runs its check.", { check: "the check" }),
-  text("triggers_reason", t__tools__autonomy__list_triggers__answers__reason, "In a trigger's description, its reason.", { reason: "the reason" }),
-  text("triggers_between", t__tools__autonomy__list_triggers__answers__between, "In a trigger's description, the hours it may fire in.", { from: "the start, like 08:00", to: "the end, like 22:00" }),
-  text("triggers_limit", t__tools__autonomy__list_triggers__answers__limit, "In a trigger's description, how long its wake may run.", { length: "a length of time, like 30m or 2h" }),
-  text("triggers_cooldown", t__tools__autonomy__list_triggers__answers__cooldown, "In a trigger's description, how often it may fire.", { length: "a length of time, like 30m or 2h" }),
-  text("triggers_next", t__tools__autonomy__list_triggers__answers__next, "In a trigger's status, when it fires next.", { at: "when" }),
-  text("triggers_never_fired", t__tools__autonomy__list_triggers__answers__never_fired, "In a trigger's status, when it has never fired."),
-  text("triggers_fired", t__tools__autonomy__list_triggers__answers__fired, "In a trigger's status, how often it has fired.", { count: "how many times", one: "set when it fired once", at: "when it last fired" }),
-  text("triggers_check_failing", t__tools__autonomy__list_triggers__answers__check_failing, "In a trigger's status, when its check fails.", { at: "when it was last tried, when it has been", problem: "why" }),
-  text("triggers_check_not_run", t__tools__autonomy__list_triggers__answers__check_not_run, "In a trigger's status, when its check hasn't run."),
-  text("triggers_checked_quiet", t__tools__autonomy__list_triggers__answers__checked_quiet, "In a trigger's status, when its check last printed nothing.", { at: "when" }),
-  text("triggers_starts", t__tools__autonomy__list_triggers__answers__starts, "When an asked-for wake starts, in triggers_asked_entry.", { at: "when, when it was given a time" }),
+export const SCHEDULES_TOOL_TEXTS: readonly TextSpec[] = [
+  text("schedules_heading", t__tools__autonomy__list_schedules__answers__heading, "The first line of what shore self schedules answers.", { off: "set while the user has the character's wakes off", user: "the user's name" }),
+  text("schedules_none", t__tools__autonomy__list_schedules__answers__none, "In what shore self schedules answers when there are no schedules."),
+  text("schedules_entry", t__tools__autonomy__list_schedules__answers__entry, "Each schedule in what shore self schedules answers.", { name: "the schedule's name", does: "what it does, its parts as the schedules_ texts have them, with \", \" between them", status: "how it stands, its parts with \" · \" between them" }),
+  text("schedules_problems", t__tools__autonomy__list_schedules__answers__problems, "In what shore self schedules answers, for schedules that can't run.", { problems: "a line for each: - why" }),
+  text("schedules_asked", t__tools__autonomy__list_schedules__answers__asked, "In what shore self schedules answers, for asked-for wakes still waiting.", { asked: "a line for each, as schedules_asked_entry has it" }),
+  text("schedules_asked_entry", t__tools__autonomy__list_schedules__answers__asked_entry, "Each asked-for wake in schedules_asked.", { thread: "the thread it is for", does: "the wake, as wake_asked_for has it", status: "when it starts, as schedules_starts has it" }),
+  must("schedules_unavailable", t__tools__autonomy__list_schedules__answers__unavailable, "shore self schedules' error where there are no schedules to list."),
+  text("schedules_wakes", t__tools__autonomy__list_schedules__answers__wakes, "In a schedule's description, when it wakes the character.", { thread: "the thread its wake is attached to, when it names one" }),
+  text("schedules_never_wakes", t__tools__autonomy__list_schedules__answers__never_wakes, "In a schedule's description, when it never wakes the character."),
+  text("schedules_file", t__tools__autonomy__list_schedules__answers__file, "In a schedule's description, the file it is in.", { file: "the file, from the workspace" }),
+  text("schedules_switched_off", t__tools__autonomy__list_schedules__answers__switched_off, "In a schedule's status, when the user switched it off.", { user: "the user's name" }),
+  text("schedules_every", t__tools__autonomy__list_schedules__answers__every, "In a schedule's description, when it runs every so often.", { length: "a length of time, like 30m or 2h" }),
+  text("schedules_at", t__tools__autonomy__list_schedules__answers__at, "In a schedule's description, when it runs at a time of day.", { every_day: "set when it runs every day", days: "the days it runs, like Mon, Thu", time: "the time, like 08:30" }),
+  text("schedules_if_prints", t__tools__autonomy__list_schedules__answers__if_prints, "In a schedule's description, when its check decides whether it wakes the character.", { check: "the check" }),
+  text("schedules_runs", t__tools__autonomy__list_schedules__answers__runs, "In a schedule's description, when it only runs its check.", { check: "the check" }),
+  text("schedules_between", t__tools__autonomy__list_schedules__answers__between, "In a schedule's description, the hours it may run in.", { from: "the start, like 08:00", to: "the end, like 22:00" }),
+  text("schedules_limit", t__tools__autonomy__list_schedules__answers__limit, "In a schedule's description, how long its wake may run.", { length: "a length of time, like 30m or 2h" }),
+  text("schedules_cooldown", t__tools__autonomy__list_schedules__answers__cooldown, "In a schedule's description, how often it may run.", { length: "a length of time, like 30m or 2h" }),
+  text("schedules_next", t__tools__autonomy__list_schedules__answers__next, "In a schedule's status, when it runs next.", { at: "when" }),
+  text("schedules_never_ran", t__tools__autonomy__list_schedules__answers__never_ran, "In a schedule's status, when it has never gone off."),
+  text("schedules_ran", t__tools__autonomy__list_schedules__answers__ran, "In a schedule's status, how often it has gone off.", { count: "how many times", one: "set when it went off once", at: "when it last went off" }),
+  text("schedules_check_failing", t__tools__autonomy__list_schedules__answers__check_failing, "In a schedule's status, when its check fails.", { at: "when it was last tried, when it has been", problem: "why" }),
+  text("schedules_check_not_run", t__tools__autonomy__list_schedules__answers__check_not_run, "In a schedule's status, when its check hasn't run."),
+  text("schedules_checked_quiet", t__tools__autonomy__list_schedules__answers__checked_quiet, "In a schedule's status, when its check last printed nothing.", { at: "when" }),
+  text("schedules_starts", t__tools__autonomy__list_schedules__answers__starts, "When an asked-for wake starts, in schedules_asked_entry.", { at: "when, when it was given a time" }),
 ];
 
 export const FILE_TEXTS: readonly TextSpec[] = [
@@ -846,10 +833,10 @@ export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
   must("workspace_not_made", t__tools__answers__workspace_not_made, "The error of bash or apply_patch when the character has no workspace yet and it can't be made.", { dir: "the workspace folder", user: "the user the tools run as, or empty when they run as the daemon's", error: "why" }),
   must("guide_no_topic", t__tools__answers__guide_no_topic, "guide's error for a topic it doesn't have.", { asked: "the topic asked for, in quotes", topics: "its topics, with \", \" between them" }),
   must("guide_unavailable", t__tools__answers__guide_unavailable, "guide's error where there is no guide."),
-  must("check_timed_out", t__tools__answers__check_timed_out, "Why a trigger's check failed, when it ran out of time."),
-  must("check_not_run", t__tools__answers__check_not_run, "Why a trigger's check failed, when it couldn't be started.", { error: "why" }),
-  must("check_failed", t__tools__answers__check_failed, "Why a trigger's check failed, when it exited with an error.", { code: "its exit status", said: "what it wrote to its errors, cut at 500 characters, when it wrote any" }),
-  text("check_cut", t__tools__answers__check_cut, "A trigger check's output or error cut short.", { text: "the part kept" }),
+  must("check_timed_out", t__tools__answers__check_timed_out, "Why a schedule's check failed, when it ran out of time."),
+  must("check_not_run", t__tools__answers__check_not_run, "Why a schedule's check failed, when it couldn't be started.", { error: "why" }),
+  must("check_failed", t__tools__answers__check_failed, "Why a schedule's check failed, when it exited with an error.", { code: "its exit status", said: "what it wrote to its errors, cut at 500 characters, when it wrote any" }),
+  text("check_cut", t__tools__answers__check_cut, "A schedule check's output or error cut short.", { text: "the part kept" }),
 ];
 
 export const SEAL_TEXTS: readonly TextSpec[] = [
@@ -883,35 +870,31 @@ export const THREAD_REFUSAL_TEXTS: readonly TextSpec[] = [
   must("threads_pins_unloadable", t__tools__threads__threads__answers__pins_unloadable, "shore self thread's error for prompt files it can't find or load.", { one: "set when it is one prompt file", problems: "each prompt file's problem, after \"- \", one to a line" }),
 ];
 
-export const TRIGGER_FILE_TEXTS: readonly TextSpec[] = [
-  must("trigger_file_toml", t__tools__autonomy__list_triggers__file__toml, "What shore self triggers says of a TRIGGERS.toml it can't read.", { file: "TRIGGERS.toml", error: "why" }),
-  must("trigger_file_not_running", t__tools__autonomy__list_triggers__file__not_running, "Each trigger in TRIGGERS.toml that isn't running, in what shore self triggers answers.", { name: "the trigger's name", problem: "why, as a trigger_file_ text has it" }),
-  must("trigger_file_length", t__tools__autonomy__list_triggers__file__length, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a length of time it can't read.", { setting: "the setting" }),
-  must("trigger_file_text", t__tools__autonomy__list_triggers__file__text, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a setting that isn't text.", { setting: "the setting" }),
-  must("trigger_file_at", t__tools__autonomy__list_triggers__file__at, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `at` it can't read."),
-  must("trigger_file_on", t__tools__autonomy__list_triggers__file__on, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `on` it can't read."),
-  must("trigger_file_one_when", t__tools__autonomy__list_triggers__file__one_when, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: none or more than one of when it fires."),
-  must("trigger_file_after_alone", t__tools__autonomy__list_triggers__file__after_alone, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `after` without `when`."),
-  must("trigger_file_every_short", t__tools__autonomy__list_triggers__file__every_short, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `every` under a minute."),
-  must("trigger_file_event", t__tools__autonomy__list_triggers__file__event, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `when` it doesn't know.", { events: "the events it can be, in quotes, with \", \" between them" }),
-  must("trigger_file_needs_after", t__tools__autonomy__list_triggers__file__needs_after, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `when` that needs an `after` and has none.", { event: "the event" }),
-  must("trigger_file_no_after", t__tools__autonomy__list_triggers__file__no_after, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: an `after` with a `when` that takes none.", { event: "the event" }),
-  must("trigger_file_table", t__tools__autonomy__list_triggers__file__table, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger that isn't a table of settings.", { name: "the trigger's name" }),
-  must("trigger_file_name", t__tools__autonomy__list_triggers__file__name, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a name a trigger can't have."),
-  must("trigger_file_dot", t__tools__autonomy__list_triggers__file__dot, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a name with a dot in it.", { name: "the name before the dot", nested: "the name after it" }),
-  must("trigger_file_unknown", t__tools__autonomy__list_triggers__file__unknown, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: settings it doesn't know.", { unknown: "those settings, in backticks, with \", \" between them", settings: "the settings there are, with \", \" between them" }),
-  must("trigger_file_wake", t__tools__autonomy__list_triggers__file__wake, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `wake` that isn't true or false."),
-  must("trigger_file_no_reason", t__tools__autonomy__list_triggers__file__no_reason, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger with neither a reason nor a check."),
-  must("trigger_file_quiet_no_check", t__tools__autonomy__list_triggers__file__quiet_no_check, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger that doesn't wake and has no check."),
-  must("trigger_file_no_bash", t__tools__autonomy__list_triggers__file__no_bash, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a check when the character has no bash tool."),
-  must("trigger_file_between", t__tools__autonomy__list_triggers__file__between, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `between` it can't read."),
-  must("trigger_file_thread_no_wake", t__tools__autonomy__list_triggers__file__thread_no_wake, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `thread` on a trigger that doesn't wake."),
-  must("trigger_file_thread_id", t__tools__autonomy__list_triggers__file__thread_id, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `thread` no thread could be named.", { thread: "what it says, in quotes" }),
-  must("trigger_file_limit_no_wake", t__tools__autonomy__list_triggers__file__limit_no_wake, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `limit` on a trigger that doesn't wake."),
-  must("trigger_file_limit_short", t__tools__autonomy__list_triggers__file__limit_short, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a `limit` under a minute."),
-  must("trigger_file_self", t__tools__autonomy__list_triggers__file__self, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger that follows itself."),
-  must("trigger_file_lost", t__tools__autonomy__list_triggers__file__lost, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: a trigger that follows one that isn't running.", { trigger: "the one it follows" }),
-  must("trigger_file_loop", t__tools__autonomy__list_triggers__file__loop, "Why a trigger in TRIGGERS.toml isn't running, in what shore self triggers answers: triggers that follow each other round in a loop.", { trigger: "the one it follows" }),
+export const SCHEDULE_FILE_TEXTS: readonly TextSpec[] = [
+  must("schedule_file_not_running", t__tools__autonomy__list_schedules__file__not_running, "Each schedule that isn't running, in what shore self schedules answers.", { file: "the file, from the workspace", problem: "why, as a schedule_file_ text has it" }),
+  must("schedule_file_yaml", t__tools__autonomy__list_schedules__file__yaml, "Why a schedule isn't running, in what shore self schedules answers: frontmatter that isn't YAML.", { line: "the first line of the frontmatter it can't read", error: "what the YAML reader said" }),
+  must("schedule_file_section", t__tools__autonomy__list_schedules__file__section, "Why a schedule isn't running, in what shore self schedules answers: a `scheduled` with no settings under it."),
+  must("schedule_file_unknown", t__tools__autonomy__list_schedules__file__unknown, "Why a schedule isn't running, in what shore self schedules answers: a setting it doesn't know.", { setting: "that setting", settings: "the settings there are, with \", \" between them" }),
+  must("schedule_file_name", t__tools__autonomy__list_schedules__file__name, "Why a schedule isn't running, in what shore self schedules answers: a `name` that is too long or more than one line.", { chars: "how many characters a name can have" }),
+  must("schedule_file_one_when", t__tools__autonomy__list_schedules__file__one_when, "Why a schedule isn't running, in what shore self schedules answers: neither or both of `every` and `at`."),
+  must("schedule_file_length", t__tools__autonomy__list_schedules__file__length, "Why a schedule isn't running, in what shore self schedules answers: a length of time it can't read.", { setting: "the setting", value: "what it says" }),
+  must("schedule_file_every_short", t__tools__autonomy__list_schedules__file__every_short, "Why a schedule isn't running, in what shore self schedules answers: an `every` under a minute."),
+  must("schedule_file_at", t__tools__autonomy__list_schedules__file__at, "Why a schedule isn't running, in what shore self schedules answers: an `at` it can't read.", { value: "what it says" }),
+  must("schedule_file_value", t__tools__autonomy__list_schedules__file__value, "Why a schedule isn't running, in what shore self schedules answers: a setting with no value.", { setting: "the setting" }),
+  must("schedule_file_wake", t__tools__autonomy__list_schedules__file__wake, "Why a schedule isn't running, in what shore self schedules answers: a `wake` that isn't true or false."),
+  must("schedule_file_check", t__tools__autonomy__list_schedules__file__check, "Why a schedule isn't running, in what shore self schedules answers: a `check` that isn't a command."),
+  must("schedule_file_quiet_no_check", t__tools__autonomy__list_schedules__file__quiet_no_check, "Why a schedule isn't running, in what shore self schedules answers: a schedule that doesn't wake and has no check."),
+  must("schedule_file_nothing", t__tools__autonomy__list_schedules__file__nothing, "Why a schedule isn't running, in what shore self schedules answers: a schedule with neither text nor a check."),
+  must("schedule_file_thread_no_wake", t__tools__autonomy__list_schedules__file__thread_no_wake, "Why a schedule isn't running, in what shore self schedules answers: a `thread` on a schedule that doesn't wake."),
+  must("schedule_file_thread_id", t__tools__autonomy__list_schedules__file__thread_id, "Why a schedule isn't running, in what shore self schedules answers: a `thread` no thread could be named.", { thread: "what it says" }),
+  must("schedule_file_limit_no_wake", t__tools__autonomy__list_schedules__file__limit_no_wake, "Why a schedule isn't running, in what shore self schedules answers: a `limit` on a schedule that doesn't wake."),
+  must("schedule_file_limit_short", t__tools__autonomy__list_schedules__file__limit_short, "Why a schedule isn't running, in what shore self schedules answers: a `limit` under a minute."),
+  must("schedule_file_between", t__tools__autonomy__list_schedules__file__between, "Why a schedule isn't running, in what shore self schedules answers: a `between` it can't read.", { value: "what it says" }),
+  must("schedule_file_no_bash", t__tools__autonomy__list_schedules__file__no_bash, "Why a schedule isn't running, in what shore self schedules answers: a check when the character has no bash tool."),
+  must("schedule_file_taken", t__tools__autonomy__list_schedules__file__taken, "Why a schedule isn't running, in what shore self schedules answers: a name another file already has.", { name: "the name", holder: "the file that keeps it" }),
+  must("schedule_file_not_folder", t__tools__autonomy__list_schedules__file__not_folder, "Why a schedule isn't running, in what shore self schedules answers: a folder in wakes.folders that isn't a folder.", { folder: "the folder" }),
+  must("schedule_file_git", t__tools__autonomy__list_schedules__file__git, "Why a schedule isn't running, in what shore self schedules answers: a folder git couldn't list.", { folder: "the folder" }),
+  must("schedule_file_walk", t__tools__autonomy__list_schedules__file__walk, "Why a schedule isn't running, in what shore self schedules answers: a folder Shore couldn't list.", { folder: "the folder" }),
 ];
 
 export const THREAD_TAG_TEXTS: readonly TextSpec[] = [
@@ -927,7 +910,7 @@ const GUIDE_VALUES = { user: "the user's name" };
 
 export const GUIDE_TEXTS: readonly TextSpec[] = [
   must("guide_index", guide__index, "What shore self guide answers with no topic.", GUIDE_VALUES),
-  must("guide_triggers", guide__triggers, "The guide's triggers topic.", GUIDE_VALUES),
+  must("guide_schedules", guide__schedules, "The guide's schedules topic.", GUIDE_VALUES),
   must("guide_wakes", guide__wakes, "The guide's wakes topic.", GUIDE_VALUES),
   must("guide_threads", guide__threads, "The guide's threads topic.", GUIDE_VALUES),
   must("guide_messages", guide__messages, "The guide's messages topic.", GUIDE_VALUES),
@@ -953,7 +936,7 @@ export const TOOL_TEXTS: readonly TextSpec[] = Object.entries(TOOL_TEXTS_SHIPPED
   ...Object.entries(parameters).map(([parameter, shipped]) => text(parameterText(tool, parameter), shipped, `The description of the ${parameter} parameter of ${tool}.`, TOOL_VALUES)),
 ]);
 
-export const TEXTS: readonly TextSpec[] = [...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...WAKE_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...MEDIA_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...SEND_TEXTS, ...ARG_TEXTS, ...WAKE_TOOL_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...THREADS_TOOL_TEXTS, ...TRIGGERS_TOOL_TEXTS, ...FILE_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...SEAL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS, ...TRIGGER_FILE_TEXTS, ...THREAD_TAG_TEXTS, ...GUIDE_TEXTS];
+export const TEXTS: readonly TextSpec[] = [...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...WAKE_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...MEDIA_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...SEND_TEXTS, ...ARG_TEXTS, ...WAKE_TOOL_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...THREADS_TOOL_TEXTS, ...SCHEDULES_TOOL_TEXTS, ...FILE_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...SEAL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS, ...SCHEDULE_FILE_TEXTS, ...THREAD_TAG_TEXTS, ...GUIDE_TEXTS];
 
 export const TEXT_SPECS: ReadonlyMap<string, TextSpec> = new Map(TEXTS.map((spec) => [spec.name, spec]));
 

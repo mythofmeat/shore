@@ -145,7 +145,7 @@ async function withWorld(check: (w: World) => Promise<void>, configure: (app: Ap
 }
 
 async function wake(executor: InProcessAutonomyExecutor): Promise<WakeResult> {
-  return await executor.runWake("ada", { thread: "main", fired: [{ name: "lamp", reason: "Trim the lamp.", at: Date.now() }], limitMs: 60_000, interrupted: () => false }, { news: () => [], newsHeard: () => {} });
+  return await executor.runWake("ada", { thread: "main", fired: [{ name: "lamp", reason: "Trim the lamp.", at: Date.now() }], limitMs: 60_000 }, { news: () => [], newsHeard: () => {} });
 }
 
 test("a wake's calls are on the ledger as the character's wake, with the cache time its model asks for", async () => {
@@ -236,13 +236,5 @@ test("a segment label is on the ledger as the character's label call, thinking o
       { character: "ada", call_type: "label", cache_ttl: null, thinking_enabled: 0 },
       { character: "ada", call_type: "label", cache_ttl: null, thinking_enabled: 0 },
     ]);
-  });
-});
-
-test("a wake the user has already interrupted asks the model nothing", async () => {
-  await withWorld(async ({ executor, script }) => {
-    const result = await executor.runWake("ada", { thread: "main", fired: [{ name: "lamp", reason: "Trim the lamp.", at: Date.now() }], limitMs: 60_000, interrupted: () => true }, { news: () => [], newsHeard: () => {} });
-    expect(script.seen).toEqual([]);
-    expect(result.interrupted).toBe(true);
   });
 });

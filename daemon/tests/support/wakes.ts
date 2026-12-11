@@ -166,7 +166,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
   app.chat.max_retries = 0;
   app.compaction.enabled = false;
   app.tools.enabled = ["read", "bash"];
-  app.triggers.enabled = true;
+  app.wakes.enabled = true;
   configure?.(app);
   const models = emptyCatalog();
   for (const name of ["fixture", "pinned"]) {
@@ -314,7 +314,7 @@ export function lastToolResult(messages: readonly Message[]): { text: unknown; f
   return block?.type === "tool_result" ? { text: typeof block.content === "string" ? printed(block.content) : block.content, failed: block.is_error === true } : undefined;
 }
 
-export const SHOW = '[show]\nevery = "10m"\nreason = "Tell the next part."\nthread = "ring"\n';
+export const SHOW = "---\nscheduled:\n  every: 10m\n  thread: ring\n---\nTell the next part.\n";
 
 export function wakeShown(now: string, shown: readonly string[], lines: readonly string[], limit = "30 minutes", nudgeAfter = "25 minutes", thread = "ring", working: string | null = "wakes"): string {
   return [
@@ -322,12 +322,12 @@ export function wakeShown(now: string, shown: readonly string[], lines: readonly
     ...shown,
     ...lines,
     `[Current time: Friday 2026-10-30 · ${now}]`,
-    `[This is a wake in your thread "${thread}", not a message from User. What set it off is written just above this, and that says what this wake is for. You are free to use your tools as you wish.`,
+    `[This is a wake ${working === null ? "in" : "for"} your thread "${thread}", not a message from User. What set it off is written just above this, and that says what this wake is for. You are free to use your tools as you wish.`,
     "A wake starts fresh. None of your earlier wakes' working is in front of you, only what is above, and none of this wake's working will be in front of the next one. What a later wake will need has to be in a file before you stop.",
-    "Nothing from a wake reaches User unless you send it with `shore self send` from your shell: the message is posted in this thread when the wake ends, or in another thread if you name one with `--to`. " + (working === null
+    `Nothing from a wake reaches User unless you send it with \`shore self send\` from your shell: the message is posted in "${thread}" when the wake ends, or in another thread if you name one with \`--to\`. ` + (working === null
       ? "Everything you do in this wake stays in this thread as your working: User can read it if they look, but nothing tells them it is there. Your later turns here are shown how much of it there was, not the working itself."
-      : `Everything you do in this wake is kept as your working in "${working}", the thread Shore keeps for it, where User can read it. This thread gets a line saying where it went, and your later turns here are shown how much working there was, not the working itself.`),
-    `A wake here can run for up to ${limit}. After ${nudgeAfter}, you will get a nudge to wrap up, with a few more rounds to finish, and at the limit the wake is stopped wherever it is. If User writes in this thread while you are working, the wake stops at the end of the step it is on so that you can answer them, and you are woken here again to pick it up once they have been quiet here for 10 minutes. If they write in another thread, the wake goes on, and another turn of you answers them there. That turn can change your workspace too, so when you commit, stage only the files you changed.]`,
+      : `This wake runs apart from your conversations. Everything you do in it is kept as your working in "${working}", the thread Shore keeps for it, where User can read it. "${thread}" gets only what you send, under a line saying what set this wake off, and your later turns there are shown none of the working.`),
+    `This wake can run for up to ${limit}. After ${nudgeAfter}, you will get a nudge to wrap up, with a few more rounds to finish, and at the limit the wake is stopped wherever it is. If User writes while you are working, in any thread, the wake goes on and another turn of you answers them. ${working === null ? "" : `When they write in "${thread}", you are shown before your next step what they wrote and what that turn replied, because what you send will be posted under it. `}That turn can change your workspace too, so when you commit, stage only the files you changed.]`,
   ].join("\n\n");
 }
 
@@ -336,7 +336,7 @@ export function wakeSeenLater(...setOff: string[]): string {
 }
 
 export function setOffBy(opener: string | undefined): string[] {
-  return (opener ?? "").split("\n\n").filter((part) => /^\[(Your trigger "|You asked for this |The seal on |This wake was started by hand )/.test(part));
+  return (opener ?? "").split("\n\n").filter((part) => /^\[(Your schedule "|This is its file, |You asked for this |The seal on |This wake was started by hand )/.test(part));
 }
 
 export function said(who: string, time: string, text: string): string {
@@ -366,8 +366,8 @@ export function stored(messages: readonly Message[]): [role: string, origin: str
 export function handOff(...names: string[]): (app: AppConfig) => void {
   return (app) => {
     app.tools.enabled = [...app.tools.enabled, ...names];
-    app.triggers.max_wake_limit = ConfigDuration.fromSecs(2 * 3600);
-    app.triggers.max_idle_wakes = 10;
+    app.wakes.max_wake_limit = ConfigDuration.fromSecs(2 * 3600);
+    app.wakes.max_idle_wakes = 10;
   };
 }
 

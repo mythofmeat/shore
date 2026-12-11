@@ -278,7 +278,7 @@ export const THREADS: CommandSpec = {
         ...toggle("compaction", COMPACTION, "Compact only when the context nearly fills up"),
         ...toggle("lock", "Stop the character changing the label, purpose, prompt files and tags; it can still edit the files themselves", "Let the character change them again"),
         ...toggle("hold", "Put it on hold: the character no longer sees it, and no wake runs in it, until you write in it", "Take it off hold"),
-        { long: "home", help: "Make it the home thread, where a wake runs unless its trigger names another" },
+        { long: "home", help: "Make it the home thread, which a wake is for unless its schedule names another" },
         ...toggle("archive", "Archive it: it stays listed and searchable, but can't be written in", "Bring it back from the archive"),
       ],
       run: setThread,

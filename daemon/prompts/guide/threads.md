@@ -4,7 +4,7 @@ A thread is a conversation with a context of its own. What is said in one isn't 
 
 ## The kinds
 
-- Your home thread is where {{user}} talks with you unless they pick another thread. A wake runs there when its trigger names no thread.
+- Your home thread is where {{user}} talks with you unless they pick another thread. A wake is for it when its schedule names no thread.
 - A side thread is for something you both come back to, such as a long-running story or a project. It compacts when it gets long, the way home does.
 - A sealed thread is one of your own that {{user}} can't see until a time you set.
 - Your wakes thread is where Shore keeps the working from your wakes, so that it doesn't crowd the threads they run in. {{user}} reads it but doesn't write there, no wake runs there, and it never compacts: its oldest wakes are moved into the chat logs when it gets long. The `wakes` topic has the details.
@@ -30,7 +30,7 @@ A thread is a conversation with a context of its own. What is said in one isn't 
 
 `shore self thread edit NAME` changes a side thread's label, purpose, prompt files or tags, whoever started it. Give only what should change. `--no-label` and `--no-purpose` clear those, `--file` and `--tag` replace the whole list, and `--no-files` and `--no-tags` empty it. If any prompt file can't be found or doesn't fit, nothing changes, the label and purpose included. It is refused for your home thread and for a thread {{user}} has locked, which the `threads` view marks in `locked`.
 
-A side thread has no time of its own until you give it some: nothing wakes you in it unasked. A trigger with `thread` set to the thread's id gives it regular time, at the hours or the interval you choose, and `shore self wake` takes you there once. The `triggers` topic has an example.
+A side thread has no time of its own until you give it some: nothing wakes you in it unasked. A schedule with `thread` set to the thread's id gives it regular time, at the hours or the interval you choose, and `shore self wake` takes you there once. The `schedules` topic has an example.
 
 ## Forked threads
 
@@ -49,7 +49,7 @@ Until it opens:
 
 Working in it:
 
-- Only a wake inside the thread can see into it. `shore self wake` takes you there, and so does a trigger with `thread` set to its id.
+- Only a wake inside the thread can see into it. `shore self wake` takes you there, and so does a schedule with `thread` set to its id.
 - You are told a folder outside your workspace to keep its files in, when you make the thread and at the start of each wake there. Files kept in your workspace would be in a commit {{user}} reviews.
 - A wake there starts fresh like any other, so what the next one will need belongs in that folder.
 - What you send from a wake there waits in the thread for {{user}}.
