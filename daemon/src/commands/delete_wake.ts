@@ -33,6 +33,10 @@ function openerAt(messages: readonly Message[], at: string): number {
   return messages.findIndex((message) => isWakeOpener(message) && message.timestamp === at);
 }
 
+function sentBy(messages: readonly Message[], at: string): Message[] {
+  return messages.filter((message) => message.wake?.at === at);
+}
+
 function wakeMessages(messages: readonly Message[], opener: number): Message[] {
   const tag = messages[opener]?.wake;
   if (tag !== undefined) return messages.filter((message) => message.wake?.at === tag.at);
@@ -60,7 +64,7 @@ async function ranIn(ctx: WakeDeleteContext, opener: Message): Promise<Conversat
     if (thread === ctx.wakes) continue;
     if (ctx.archived.includes(thread)) return thread;
     const engine = await openThread(ctx, thread);
-    if (engine !== undefined && openerAt(engine.messages(), opener.timestamp) !== -1) return engine;
+    if (engine !== undefined && (openerAt(engine.messages(), opener.timestamp) !== -1 || sentBy(engine.messages(), opener.timestamp).length > 0)) return engine;
   }
   return undefined;
 }
@@ -75,8 +79,8 @@ async function removeWake(ctx: WakeDeleteContext, engine: ConversationEngine, at
   return await withConversation(engine.conversationDir, "rewrite", async () => {
     const before = [...engine.messages()];
     const opener = openerAt(before, at);
-    if (opener === -1) return { thread: engine.thread, deleted: [] };
-    const deleted = wakeMessages(before, opener).map((message) => message.msg_id);
+    const deleted = (opener === -1 ? sentBy(before, at) : wakeMessages(before, opener)).map((message) => message.msg_id);
+    if (deleted.length === 0) return { thread: engine.thread, deleted: [] };
     try {
       await engine.deleteMessages(deleted);
     } catch (e) {

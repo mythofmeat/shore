@@ -151,7 +151,7 @@ export class CharacterAutonomy {
   #wakeRunning: LiveWake | undefined;
   readonly #fired: TriggerFiring[] = [];
   readonly #asked: AskedWakes;
-  readonly #userActiveAt = new Map<string, number>();
+  #userLastIn: string | undefined;
   readonly #events: AutonomyEvents | undefined;
   #resting: boolean;
 
@@ -235,13 +235,13 @@ export class CharacterAutonomy {
 
   #tellWakeUserWrote(now: number): void {
     const running = this.#wakeRunning;
-    if (running === undefined || running.userTold) return;
+    if (running === undefined || running.userTold || running.thread === this.#userLastIn) return;
     running.userTold = true;
     running.news.push({ kind: "user_wrote", at: now });
   }
 
-  userActiveIn(thread: string, now: number): void {
-    this.#userActiveAt.set(thread, now);
+  userActiveIn(thread: string, _now: number): void {
+    this.#userLastIn = thread;
   }
 
   wakeFor(firing: TriggerFiring): "handed" | "queued" {
@@ -414,17 +414,11 @@ export class CharacterAutonomy {
       for (const thread of new Set(due.map((firing) => this.#threadOf(firing)))) {
         const here = due.filter((firing) => this.#threadOf(firing) === thread);
         const started = this.#now();
-        const lastActive = (): number => this.#userActiveAt.get(thread) ?? Number.NEGATIVE_INFINITY;
-        const byHand = here.some((firing) => firing.byHand === true && firing.interruptedAt === undefined);
-        if (!byHand && started - lastActive() < WAKE_QUIET_MS) {
-          for (const firing of here) this.#queue(firing);
-          continue;
-        }
         const kept = await this.#notCalledOff(here, thread);
         if (kept.length === 0) continue;
         const limitMs = Math.max(...kept.map((firing) => firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS));
         await this.#wake({ startedAt: started, thread, news: [], firings: [...kept], userTold: false }, `Woken in "${thread}" by ${firedBy(kept)}`, async (hooks) =>
-          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, interrupted: () => lastActive() >= started }, hooks)));
+          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, interrupted: () => false }, hooks)));
       }
 
       if (decision.compaction !== undefined) {

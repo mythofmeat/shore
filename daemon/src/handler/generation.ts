@@ -506,10 +506,10 @@ async function runGenerationCore(
 }
 
 function wakeNotTold(running: RunningWake | undefined, here: string, active: readonly Message[]): Message["wake_running"] {
-  if (running === undefined || running.thread === here) return undefined;
+  if (running === undefined) return undefined;
   const startedAt = new Date(running.startedAt).toISOString();
   if (active.some((message) => message.wake_running?.started_at === startedAt)) return undefined;
-  return { started_at: startedAt, thread: running.thread };
+  return { started_at: startedAt, thread: running.thread, ...(running.thread === here ? { here: true as const } : {}) };
 }
 
 const MARKED_GAP_SECS = 1_800;

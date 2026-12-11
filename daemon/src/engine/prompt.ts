@@ -291,6 +291,7 @@ export function presenceText(texts: Texts, presence: NonNullable<Message["presen
 
 export function wakeRunningText(texts: Texts, running: NonNullable<Message["wake_running"]>, timeZone: string): string | undefined {
   const since = formatWallClock(texts, Date.parse(running.started_at), timeZone);
+  if (running.here === true) return texts.render("wake_running_here", { since });
   return running.thread === undefined ? texts.render("wake_running_own_time", { since }) : texts.render("wake_running", { thread: running.thread, since });
 }
 
@@ -332,7 +333,7 @@ function trimMessages(
   timeZone: string,
   imageTier: ImageTier,
 ): { pm: PromptMessage; source: PromptSource }[] {
-  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; failed: boolean; elsewhere: Message["last_elsewhere"]; running: Message["wake_running"]; presence: Message["presence"] }[] = [];
+  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"]; running: Message["wake_running"]; presence: Message["presence"] }[] = [];
   let usedTokens = 0;
 
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -352,6 +353,7 @@ function trimMessages(
       id: msg.msg_id,
       ts: msg.timestamp,
       wake: msg.role === "assistant" && msg.origin === "autonomous",
+      setOff: msg.wake?.set_off,
       failed: msg.failed !== undefined,
       elsewhere: msg.last_elsewhere,
       running: msg.wake_running,
@@ -382,11 +384,11 @@ function trimMessages(
     return pm;
   };
 
-  for (const { pm, id, ts, wake, failed, elsewhere, running, presence } of selected) {
+  for (const { pm, id, ts, wake, setOff, failed, elsewhere, running, presence } of selected) {
     const currentMs = parseRfc3339(ts);
     const notes: MessageNote[] = [];
 
-    if (wake) result.push(addedTurn(noticed(syntheticUserTurn(wakeMarker(texts, currentMs, mode, timeZone)), [])));
+    if (wake) result.push(addedTurn(noticed(syntheticUserTurn(wakeMarker(texts, currentMs, mode, timeZone, setOff)), [])));
     const written = pm.role === "user" && !isToolLoopMessage(pm.role, pm.content_blocks);
     if (written) noticed(pm, notes);
 
@@ -449,6 +451,7 @@ function syntheticUserTurn(text: string): PromptMessage {
   return { role: "user", content: text, images: [], content_blocks: [{ type: "text", text }] };
 }
 
-export function wakeMarker(texts: Texts, instantMs: number | undefined, mode: UserTimestampMode, timeZone: string): string {
-  return texts.always("wake_turn", { at: mode === "never" || instantMs === undefined ? undefined : formatWallClock(texts, instantMs, timeZone) });
+export function wakeMarker(texts: Texts, instantMs: number | undefined, mode: UserTimestampMode, timeZone: string, setOff?: string): string {
+  const marker = texts.always("wake_turn", { at: mode === "never" || instantMs === undefined ? undefined : formatWallClock(texts, instantMs, timeZone) });
+  return setOff === undefined ? marker : `${marker}\n\n${setOff}`;
 }
