@@ -1,3 +1,4 @@
+import type { AskedWake } from "../src/autonomy/asked_list.ts";
 import { expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
@@ -68,7 +69,6 @@ const FILES: Record<string, string> = {
   "ferry.md": file(["every: 2h", "thread: garden", "cooldown: 0m"], "Gone a while."),
   "bell.md": file(['at: "18:00"'], "Ring it."),
   "gong.md": file(['at: "18:00"'], "Strike it."),
-  "kite.md": file(["every: 1h"], "Fly it."),
   "late.md": file(['at: "Sat 20:00"'], "r"),
   "broken.md": file(["every: 1h"]),
 };
@@ -76,14 +76,13 @@ const FILES: Record<string, string> = {
 function triggers(enabled = true): TriggersView {
   const texts = new Texts();
   const reads = Object.entries(FILES).map(([path, content]) => readScheduleFile(texts, path, content));
-  const parsed = schedulesOf(texts, { ...settle(texts, reads, {}), folders: [], looked: reads.length }, { checks: true, wakeCooldownMs: HOUR });
+  const parsed = schedulesOf(texts, { ...settle(texts, reads, {}), folders: [], looked: reads.length, unread: [] }, { checks: true, wakeCooldownMs: HOUR });
   const next: Record<string, Partial<TriggerView>> = {
     tide: { nextAt: NOW + 10 * 60_000 },
     lamp: { nextAt: NOW + HOUR, fired: 2, lastFiredAt: NOW - HOUR },
     ferry: {},
     bell: { nextAt: NOW + 6 * HOUR },
     gong: { nextAt: NOW + 6 * HOUR },
-    kite: { nextAt: NOW + 30 * 60_000, off: true },
     late: { nextAt: NOW + 30 * HOUR },
   };
   return {
@@ -96,7 +95,7 @@ function triggers(enabled = true): TriggersView {
   };
 }
 
-test("status lists the character's schedules as the user reads them, and names the soonest due that wakes it and isn't switched off", async () => {
+test("status lists the character's schedules as the user reads them, and names the soonest due that wakes it", async () => {
   const report = await status(await context(true, undefined, "Active", triggers()));
   expect(report.triggers).toEqual({
     enabled: true,
@@ -105,7 +104,6 @@ test("status lists the character's schedules as the user reads them, and names t
       { name: "bell", does: "every day at 18:00, wakes ada, in `bell.md`, at most every 1h", status: "next Wednesday 2026-11-18 · 6:00 PM · hasn't run yet" },
       { name: "ferry", does: 'every 2h, wakes ada in "garden", in `ferry.md`', status: "hasn't run yet" },
       { name: "gong", does: "every day at 18:00, wakes ada, in `gong.md`, at most every 1h", status: "next Wednesday 2026-11-18 · 6:00 PM · hasn't run yet" },
-      { name: "kite", does: "every 1h, wakes ada, in `kite.md`, at most every 1h", status: "next Wednesday 2026-11-18 · 12:30 PM · hasn't run yet · switched off by you" },
       { name: "lamp", does: "every 1h, wakes ada, in `lamp.md`, at most every 1h", status: "next Wednesday 2026-11-18 · 1:00 PM · ran 2 times, last Wednesday 2026-11-18 · 11:00 AM" },
       { name: "late", does: "Sat at 20:00, wakes ada, in `late.md`, at most every 1h", status: "next Thursday 2026-11-19 · 6:00 PM · hasn't run yet" },
       { name: "tide", does: "every 10m, runs `tide.sh`, never wakes ada, in `tide.md`", status: "next Wednesday 2026-11-18 · 12:10 PM · hasn't run yet · its check hasn't run yet" },
@@ -116,15 +114,16 @@ test("status lists the character's schedules as the user reads them, and names t
   expect(report.sections).toContain("triggers");
 
   const later = triggers();
-  later.triggers = later.triggers.filter((each) => !["tide", "lamp", "kite"].includes(each.trigger.name));
+  later.triggers = later.triggers.filter((each) => !["tide", "lamp"].includes(each.trigger.name));
   expect((await status(await context(true, undefined, "Active", later))).triggers?.next_wake).toEqual({ trigger: "bell", at: "2026-11-18T18:00:00+00:00" });
 });
 
 test("status lists the wakes the character asked for that haven't started, and names one as next when it starts before any schedule", async () => {
-  const ring = { name: "", from: "main", reason: "Tell part two.", at: NOW - HOUR, thread: "ring", startsAt: NOW + 30 * 60_000 };
-  const garden = { name: "", from: "ring", reason: "Water them.", at: NOW - 60_000, thread: "garden" };
-  const later = { name: "", from: "main", reason: "Later.", at: NOW - HOUR, thread: "shed", startsAt: NOW + 2 * HOUR };
-  const report = async (asked: TriggersView["asked"], state = "Active") => (await status(await context(true, undefined, state, { ...triggers(), asked }))).triggers;
+  const asked = (number: number, from: string, text: string, askedAt: number, thread: string, at?: number): AskedWake => ({ number, text, thread, from, at, askedAt, fromWake: false, limitMs: 30 * 60_000 });
+  const ring = asked(1, "main", "Tell part two.", NOW - HOUR, "ring", NOW + 30 * 60_000);
+  const garden = asked(2, "ring", "Water them.", NOW - 60_000, "garden");
+  const later = asked(3, "main", "Later.", NOW - HOUR, "shed", NOW + 2 * HOUR);
+  const report = async (waiting: TriggersView["asked"], state = "Active") => (await status(await context(true, undefined, state, { ...triggers(), asked: waiting }))).triggers;
 
   expect((await report([ring]))?.next_wake).toStrictEqual({ trigger: "", thread: "ring", at: "2026-11-18T12:30:00+00:00" });
   expect((await report([later]))?.next_wake).toStrictEqual({ trigger: "lamp", at: "2026-11-18T13:00:00+00:00" });
@@ -143,7 +142,7 @@ test("status names no schedule as next while wakes are switched off, or the char
   const dormant = await status(await context(true, undefined, "Dormant", triggers()));
   const unstarted = await status(await context(false, undefined, "Active", triggers()));
   expect([off, dormant, unstarted].map((report) => [report.triggers?.enabled, report.triggers?.next_wake, report.triggers?.triggers.length])).toEqual([
-    [false, undefined, 7], [true, undefined, 7], [true, undefined, 7],
+    [false, undefined, 6], [true, undefined, 6], [true, undefined, 6],
   ]);
 });
 

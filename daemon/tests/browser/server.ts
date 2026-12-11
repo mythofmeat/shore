@@ -64,6 +64,7 @@ enabled = false
 enabled = true
 bind_addr = ${JSON.stringify(process.env["SHORE_BROWSER_WEB_BIND"] ?? "127.0.0.1:0")}
 ${process.env["SHORE_BROWSER_USAGE_SEED"] === "true" ? USAGE_FIXTURE_CONFIG : ""}
+${process.env["SHORE_BROWSER_SCHEDULES"] === "true" ? "[wakes]\nenabled = true\n" : ""}
 ${process.env["SHORE_BROWSER_CALM_BUDGET"] === "true" ? '[[budgets]]\nname = "Quiet"\nperiod = "month"\ncost_usd = 10\nwarn_fractions = [0.5]\ncharacter = "quiet"\n' : ""}
 ${PROMPT_LIST_TOML}`);
 const PICTURE = (await sizedImage(48, 32)).toString("base64");

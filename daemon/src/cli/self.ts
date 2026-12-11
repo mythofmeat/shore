@@ -121,26 +121,26 @@ const THREAD: CommandSpec = {
 
 const WAKE: CommandSpec = {
   name: "wake",
-  about: "Ask for a wake in a thread, or call one off",
-  more: "Without --when, the wake picks up in THREAD once this turn is over. With --when it starts at that time, in any thread of yours, this one too.",
-  examples: ["shore self wake lighthouse 'Write the next chapter'", "shore self wake main 'Ask how the interview went' --when '2026-12-09 18:00'", "shore self wake lighthouse --call-off"],
+  about: "Ask for one wake, or call one off",
+  more: "The wake is told TEXT and nothing else, so say what it is for. Without --when it starts once this turn is over. What it sends is posted in this thread, or in the one --to names.",
+  examples: ["shore self wake 'Finish the chapter and send it'", "shore self wake 'Ask how the interview went' --when '2026-12-11 18:00'", "shore self wake 'Draft the next scene' --to lighthouse --limit 1h", "shore self wake --call-off 3"],
   args: [
-    { name: "THREAD", help: "The thread to wake in" },
-    { name: "REASON", help: "What the wake is for; it is all the wake is told", optional: true, hyphens: true },
+    { name: "TEXT", help: "What the wake is for", optional: true, hyphens: true },
   ],
   options: [
-    { long: "when", value: "TIME", help: "Start it at this local time, like '2026-12-09 18:00', instead of after this turn" },
+    { long: "when", value: "TIME", help: "Start it at this local time, like '2026-12-11 18:00', or after a length like 2h" },
+    { long: "to", value: "THREAD", help: "The thread it is attached to, if not this one" },
     { long: "limit", value: "DURATION", help: "How long it may run, like 20m" },
-    { long: "overwrite", help: "Replace a wake already waiting in that thread" },
-    { long: "call-off", help: "Call off the wake waiting in that thread instead", conflicts: ["when", "limit", "overwrite"] },
+    { long: "run", value: "SCHEDULE", help: "Wake once now for this schedule instead, whether or not its check prints", conflicts: ["when", "to", "limit"] },
+    { long: "call-off", value: "N", help: "Call off the waiting wake with this number instead", conflicts: ["when", "to", "limit", "run"] },
   ],
   run: async (invocation) => await ask(invocation, "wake", {
-    thread: text(invocation, "thread"),
-    ...optional("reason", text(invocation, "reason")),
+    ...optional("text", text(invocation, "text")),
     ...optional("when", text(invocation, "when")),
+    ...optional("to", text(invocation, "to")),
     ...optional("limit", text(invocation, "limit")),
-    ...(flag(invocation, "overwrite") ? { overwrite: true } : {}),
-    ...(flag(invocation, "call-off") ? { call_off: true } : {}),
+    ...optional("run", text(invocation, "run")),
+    ...optional("call_off", text(invocation, "call-off")),
   }),
 };
 

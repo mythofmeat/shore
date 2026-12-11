@@ -222,7 +222,7 @@ test("with nothing chosen threads on hold show among the rest, drawn dimmer; the
   await archive.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(archive).toBeHidden();
   const list = page.getByRole("navigation", { name: `${long} threads` });
-  const rows = () => list.locator(".thread-row .sidebar-name");
+  const rows = () => list.locator(".thread-row .sidebar-item:not(.system) .sidebar-name");
   const filter = page.getByRole("button", { name: "Filter threads" });
   const panel = page.getByRole("dialog", { name: "Filter threads" });
   const pills = page.getByRole("group", { name: "Filters" });
@@ -255,7 +255,7 @@ test("with nothing chosen threads on hold show among the rest, drawn dimmer; the
 
   const measure = async (where: string) => {
     await page.mouse.move(0, 0);
-    const [last, line, group, icon, count] = await Promise.all([edgesOf(list.locator(".thread-row").last()), edgesOf(list.locator(".sidebar-divider")), edgesOf(archived), edgesOf(archived.locator("svg")), edgesOf(archived.locator(".sidebar-count"))]);
+    const [last, line, group, icon, count] = await Promise.all([edgesOf(list.locator(".thread-row:has(.sidebar-item:not(.system))").last()), edgesOf(list.locator(".sidebar-divider")), edgesOf(archived), edgesOf(archived.locator("svg")), edgesOf(archived.locator(".sidebar-count"))]);
     expect(line.top, `${where}: the line sits below the threads`).toBeGreaterThanOrEqual(last.bottom);
     expect(line.bottom, `${where}: and above the archived group`).toBeLessThanOrEqual(group.top);
     expect(Math.abs(line.left - icon.left), `${where}: the line starts where the rows' icons do`).toBeLessThanOrEqual(1);

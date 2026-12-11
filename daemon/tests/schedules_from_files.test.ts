@@ -212,13 +212,13 @@ test("a folder the user lists is looked in too, its check runs there, and a fold
     await runtime.triggers.tick();
     at(11);
     await runtime.triggers.tick();
-    expect(await listed(runtime)).toEqual({ names: ["boat"], files: [join(outside, "boat", "README.md")], problems: [`\`${join(outside, "missing")}\` isn't a folder.`] });
+    expect(await listed(runtime)).toEqual({ names: ["boat"], files: [join(outside, "boat", "README.md")], problems: [`Shore can't look in ${join(outside, "missing")}: there is no such folder.`] });
     expect(await firedOf(runtime, "boat")).toBe(1);
     expect(await readFile(join(outside, "boat", "ran-in"), "utf8")).toBe("boat\n");
   }, configure);
 });
 
-test("a listed folder that is a bare repository is looked through like a folder with none, hidden folders left out, and one that can't be looked all through is said", async () => {
+test("a listed folder that is a bare repository is looked through like a folder with none, hidden folders left out, one git can't list is said, and one walked only in part gives the files it reached", async () => {
   const outside = await mkdtemp(testTmp("shore-schedules-bare-"));
   await git(outside, "init", "--quiet", "--bare", "bare");
   await git(outside, "init", "--quiet", "broken");
@@ -232,9 +232,8 @@ test("a listed folder that is a bare repository is looked through like a folder 
   try {
     await withCharacter(async ({ runtime, say }) => {
       await say("hello");
-      expect(await listed(runtime)).toEqual({ names: ["boat"], files: [join(outside, "bare", "boat.md")], problems: [
-        `git couldn't list the files in \`${join(outside, "broken")}\`.`,
-        `Shore couldn't list the files in \`${join(outside, "shut")}\`.`,
+      expect(await listed(runtime)).toEqual({ names: ["boat", "open"], files: [join(outside, "bare", "boat.md"), join(outside, "shut", "open.md")], problems: [
+        `Shore can't look in ${join(outside, "broken")}: git couldn't list its files: fatal: bad grep.patterntype argument: nonsense.`,
       ] });
     }, (app) => {
       withTriggers(app);

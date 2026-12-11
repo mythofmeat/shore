@@ -30,9 +30,14 @@ export interface Schedule {
   between: { startMinute: number; endMinute: number } | undefined;
 }
 
+export type Speaks =
+  | { of: "shut"; folder: string; why: string }
+  | { of: "unread"; why: string; folder?: string | undefined }
+  | { of: "no bash" };
+
 export type FileRead =
   | { kind: "none" }
-  | { kind: "problem"; file: string; name: string; problem: string }
+  | { kind: "problem"; file: string; name: string; problem: string; made?: Speaks }
   | { kind: "schedule"; schedule: Schedule };
 
 interface Frontmatter {
@@ -93,9 +98,9 @@ function when(texts: Texts, settings: Record<string, unknown>): When {
   const wrong = new Problem(texts.always("schedule_file_at", { value: shown(value) }));
   const match = typeof value === "string" ? AT.exec(value.trim()) : null;
   if (match === null) throw wrong;
-  const [, days, hour, minute] = match;
+  const [, dayNames, hour, minute] = match;
   if (Number(hour) > 23 || Number(minute) > 59) throw wrong;
-  const named = (days ?? "").split(/[\s,]+/).filter((day) => day !== "").map((day) => WEEKDAYS.indexOf(day.slice(0, 3).toLowerCase()));
+  const named = (dayNames ?? "").split(/[\s,]+/).filter((day) => day !== "").map((day) => WEEKDAYS.indexOf(day.slice(0, 3).toLowerCase()));
   if (named.includes(-1)) throw wrong;
   const week = WEEKDAYS.map((_day, weekday) => weekday);
   return { kind: "at", weekdays: named.length === 0 ? week : week.filter((weekday) => named.includes(weekday)), minute: Number(hour) * 60 + Number(minute) };
@@ -155,4 +160,35 @@ export function readScheduleFile(texts: Texts, file: string, content: string, fa
   } catch (error) {
     return problem((error as Error).message, named);
   }
+}
+
+function list(names: readonly string[]): string {
+  return names.length === 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1] ?? ""}`;
+}
+
+function span(ms: number): string {
+  return ConfigDuration.fromMillis(ms).toString();
+}
+
+function clock(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function days(texts: Texts, weekdays: readonly number[], time: string): string {
+  const fromMonday = [...weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((day) => DAY_NAMES[day] ?? "");
+  return texts.render("schedule_does_at", { every_day: weekdays.length === 7 ? "yes" : undefined, weekdays: weekdays.join() === "1,2,3,4,5" ? "yes" : undefined, days: list(fromMonday), time }) ?? "";
+}
+
+export function inWords(texts: Texts, each: Schedule, home: string, you = "you"): string {
+  const say = (name: string, values: Record<string, string | undefined> = {}): string | undefined => texts.render(name, values);
+  return [
+    each.when.kind === "every" ? say("schedule_does_every", { length: span(each.when.everyMs) }) : days(texts, each.when.weekdays, clock(each.when.minute)),
+    each.check === undefined ? undefined : say(each.wakes ? "schedule_does_if_prints" : "schedule_does_runs", { check: each.check }),
+    each.between === undefined ? undefined : say("schedule_does_between", { from: clock(each.between.startMinute), to: clock(each.between.endMinute) }),
+    each.limitMs === undefined ? undefined : say("schedule_does_limit", { length: span(each.limitMs) }),
+    each.cooldownMs === undefined ? undefined : say("schedule_does_cooldown", { length: each.cooldownMs === 0 ? undefined : span(each.cooldownMs) }),
+    each.wakes ? say("schedule_does_posts", { thread: each.thread ?? home }) : say("schedule_does_never_wakes", { you }),
+  ].filter((part) => part !== undefined && part !== "").join(", ");
 }

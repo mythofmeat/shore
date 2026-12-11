@@ -25,12 +25,28 @@ const WAKE_OWN_KINDS = new Set<string>(["tool_use", "message_sent", "message_ski
 
 export type WakeEvent = import("../protocol/operations.ts").WakeEvent;
 
+export type WakeSetOff = import("../protocol/operations.ts").WakeSetOff;
+
 export function encodeEvent(event: WakeEvent): string {
   return JSON.stringify({
     timestamp: event.timestamp,
     kind: event.kind,
     detail: event.detail,
+    set_off: event.set_off,
   });
+}
+
+function setOffIn(raw: unknown): WakeSetOff | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { thread, schedules, asked, asked_from: from, by_hand: byHand } = raw as Record<string, unknown>;
+  if (typeof thread !== "string" || !Array.isArray(schedules)) return undefined;
+  return {
+    thread,
+    schedules: schedules.filter((name) => typeof name === "string"),
+    ...(typeof asked === "number" ? { asked } : {}),
+    ...(typeof from === "string" ? { asked_from: from } : {}),
+    ...(byHand === true ? { by_hand: true } : {}),
+  };
 }
 
 function parsedJson(line: string): unknown {
@@ -45,21 +61,24 @@ export function decodeEvent(line: string): WakeEvent | undefined {
   const parsed = parsedJson(line);
   if (parsed === null || typeof parsed !== "object") return undefined;
 
-  const { timestamp, kind, detail } = parsed as Record<string, unknown>;
+  const { timestamp, kind, detail, set_off: raw } = parsed as Record<string, unknown>;
   if (typeof timestamp !== "string" || typeof detail !== "string") return undefined;
   if (typeof kind !== "string" || !KNOWN_KINDS.has(kind)) return undefined;
 
-  return { timestamp, kind: kind as WakeEventKind, detail };
+  const setOff = setOffIn(raw);
+  return { timestamp, kind: kind as WakeEventKind, detail, ...(setOff === undefined ? {} : { set_off: setOff }) };
 }
 
 export function wakeEventKey(thread: string, at: string): string {
   return `${thread} ${at}`;
 }
 
-interface Pending {
+interface KeyedEvent {
   event: WakeEvent;
   key: string | undefined;
 }
+
+type Pending = KeyedEvent;
 
 export class WakeLog {
   #pending: Pending[] = [];
@@ -73,8 +92,8 @@ export class WakeLog {
     return Promise.resolve(new WakeLog(path));
   }
 
-  push(kind: WakeEventKind, detail: string, timestamp: string, key?: string): (key: string | undefined) => void {
-    const pending: Pending = { event: { timestamp, kind, detail }, key };
+  push(kind: WakeEventKind, detail: string, timestamp: string, key?: string, setOff?: WakeSetOff): (key: string | undefined) => void {
+    const pending: Pending = { event: { timestamp, kind, detail, ...(setOff === undefined ? {} : { set_off: setOff }) }, key };
     this.#pending.push(pending);
     return (wake) => {
       pending.key = wake;
@@ -91,6 +110,25 @@ export class WakeLog {
       shoreLog.error(`shore: failed to read retained wake events: ${String(error)}`);
       return waiting.slice(-limit);
     }
+  }
+
+  wakes(limit: number): PastWake[] {
+    const stored: KeyedEvent[] = [];
+    try {
+      const { data, character } = characterScope(dirname(this.#path));
+      withStorage(data, (db) => {
+        const newest = db.query("SELECT MIN(id) AS first FROM events WHERE character = ?1 AND kind = 'wake' AND event_key IS NOT NULL GROUP BY event_key ORDER BY MAX(id) DESC LIMIT ?2").all(character, limit) as { first: number }[];
+        const oldest = newest.length === 0 ? undefined : Math.min(...newest.map((each) => each.first));
+        const from = firstLineBefore(db, character, oldest ?? Number.MAX_SAFE_INTEGER)?.id ?? oldest;
+        if (from === undefined) return;
+        for (const row of storedEvents(db, "SELECT id, event_key, content FROM events WHERE character = ?1 AND kind = 'wake' AND id >= ?2 ORDER BY id", character, from)) {
+          if (row.event !== undefined) stored.push({ event: row.event, key: row.key ?? undefined });
+        }
+      });
+    } catch (error) {
+      shoreLog.error(`shore: failed to read the wakes in the log: ${String(error)}`);
+    }
+    return wakesIn([...stored, ...this.#pending]).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, limit);
   }
 
   async flushIfDirty(): Promise<void> {
@@ -114,6 +152,80 @@ export interface LoggedWake {
   at: string;
 }
 
+export interface PastWake extends LoggedWake {
+  startedAt: string;
+  endedAt: string;
+  setOff: WakeSetOff | undefined;
+  woken: string;
+  toolCalls: number;
+  tools: string[];
+  sent: string[];
+  ended: "finished" | "limit" | "stopped" | "interrupted" | "failed" | "budget";
+  why?: string;
+}
+
+const TOOL_LINE = "Tool: ";
+const SENT_LINE = "Autonomous message sent: ";
+const TOOL_RESULT = " → ";
+const TOOLS_SHOWN = 8;
+
+export const CALL_FAILED = /^Model call failed on round \d+ — /u;
+export const BUDGET_PAUSED = /^Wake paused (?:before|on) round \d+ — /u;
+
+function endingOf(thread: string, events: readonly WakeEvent[]): Pick<PastWake, "ended" | "why"> {
+  const said = (kind: WakeEventKind, begins: RegExp | string): WakeEvent | undefined =>
+    events.find((event) => event.kind === kind && (typeof begins === "string" ? event.detail.startsWith(begins) : begins.test(event.detail)));
+  const failed = said("call_failed", CALL_FAILED);
+  if (failed !== undefined) return { ended: "failed", why: failed.detail.replace(CALL_FAILED, "") };
+  const held = said("budget_paused", BUDGET_PAUSED);
+  if (held !== undefined) return { ended: "budget", why: held.detail.replace(BUDGET_PAUSED, "") };
+  const limit = events.find((event) => event.kind === "timeout");
+  if (limit !== undefined) return { ended: "limit", why: limit.detail };
+  if (said("wake", `Wake in "${thread}" stopped by `) !== undefined) return { ended: "stopped" };
+  if (said("wake", `Wake in "${thread}" stopped for `) !== undefined) return { ended: "interrupted" };
+  const changed = said("call_failed", `Wake in "${thread}" stopped: `);
+  return changed === undefined ? { ended: "finished" } : { ended: "failed", why: changed.detail };
+}
+
+function pastWake(key: string, events: readonly WakeEvent[]): PastWake | undefined {
+  const first = events[0];
+  const last = events.at(-1);
+  const cut = key.lastIndexOf(" ");
+  if (first === undefined || last === undefined || cut === -1) return undefined;
+  const thread = key.slice(0, cut);
+  const began = events.find((event) => event.kind === "tick_fired");
+  const tools = events.filter((event) => event.kind === "tool_use" && event.detail.startsWith(TOOL_LINE)).map((event) => event.detail.slice(TOOL_LINE.length).split(TOOL_RESULT)[0] ?? "");
+  return {
+    thread,
+    at: key.slice(cut + 1),
+    startedAt: first.timestamp,
+    endedAt: last.timestamp,
+    setOff: began?.set_off ?? undefined,
+    woken: began?.detail ?? "",
+    toolCalls: tools.length,
+    tools: tools.slice(0, TOOLS_SHOWN),
+    sent: events.filter((event) => event.kind === "message_sent").map((event) => event.detail.startsWith(SENT_LINE) ? event.detail.slice(SENT_LINE.length) : ""),
+    ...endingOf(thread, events),
+  };
+}
+
+export function wakesIn(lines: Iterable<KeyedEvent>): PastWake[] {
+  const wakes = new Map<string, WakeEvent[]>();
+  let began: WakeEvent | undefined;
+  for (const { event, key } of lines) {
+    if (key === undefined) {
+      if (event.kind === "tick_fired") began = event;
+      continue;
+    }
+    const own = wakes.get(key) ?? [];
+    if (own.length === 0 && began !== undefined && event.kind !== "tick_fired") own.push(began);
+    began = undefined;
+    own.push(event);
+    wakes.set(key, own);
+  }
+  return [...wakes].flatMap(([key, events]) => pastWake(key, events) ?? []);
+}
+
 interface StoredEvent {
   id: number;
   key: string | null;
@@ -124,6 +236,13 @@ function* storedEvents(db: Database, sql: string, ...params: (string | number)[]
   for (const row of db.query(sql).iterate(...params) as Iterable<{ id: number; event_key: string | null; content: Uint8Array }>) {
     yield { id: row.id, key: row.event_key, event: decodeEvent(unpack(row.content)) };
   }
+}
+
+function firstLineBefore(db: Database, character: string, id: number): StoredEvent | undefined {
+  for (const row of storedEvents(db, "SELECT id, event_key, content FROM events WHERE character = ?1 AND kind = 'wake' AND id < ?2 ORDER BY id DESC", character, id)) {
+    if (row.event?.kind === "tick_fired") return row.key === null ? row : undefined;
+  }
+  return undefined;
 }
 
 function lastTickBy(db: Database, character: string, at: string): StoredEvent | undefined {

@@ -133,8 +133,12 @@ Schedules and checks stop while you are dormant. Nothing comes due, no check run
 
 ## When something is wrong
 
-- A schedule that can't run doesn't stop the others. Nothing tells you when one isn't running: `shore self schedules` lists the ones that aren't, and why.
-- A check that fails is tried again each time the schedule comes due. Nothing tells you that it failed: `shore self schedules` says so and how, with its exit status and the first {{check_error_chars}} characters of what it wrote on stderr, or that it ran out of time.
-- `shore self schedules` says of each check when it last ran and whether it printed nothing or failed, so a check that is quiet can be told from one that isn't running.
-- A schedule whose `thread` isn't a thread of yours wakes nothing, and nothing tells you. The `threads` view in your chat logs lists the threads you have.
-- {{user}} can switch a single schedule off by name. `shore self schedules` marks it, and it neither wakes you nor runs its check until they switch it back on.
+What goes wrong is told to you once, at the top of {{user}}'s next message, and told again only once it has righted itself and gone wrong anew. `shore self schedules` shows how each schedule stands at any time: when it is next due, or the one thing holding it.
+
+- When Shore reads a new or changed schedule, you are told what it made of it and when it is next due.
+- A schedule that can't run doesn't stop the others. You are told which file and why, and `shore self schedules` lists it under not running.
+- A check that fails is tried again each time the schedule comes due. You are told that it stopped running, with its exit status and the first {{check_error_chars}} characters of what it wrote on stderr, or that it ran out of time.
+- A schedule whose `thread` is on hold, archived or not a thread of yours waits, and you are told. The `threads` view in your chat logs lists the threads you have.
+- A file or folder Shore can't read, because of its permissions, a disk that isn't there or a repository git can't list, ends no schedule. Each one last read there stands as it was and waits: it neither wakes you nor runs its check, and what comes due meanwhile runs once Shore can read it again. Only a file that is gone, or that no longer has a `scheduled` section, ends its schedule.
+- {{user}} can pause a schedule from their Wakes page, until they resume it or until a time. It neither wakes you nor runs its check meanwhile, and what comes due is passed over.
+- While a usage budget of {{user}}'s holds your wakes back, the schedules that wake you wait and their checks don't run.

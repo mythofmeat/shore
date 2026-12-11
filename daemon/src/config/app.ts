@@ -355,7 +355,6 @@ export interface WakesConfig {
   max_wrap_up_rounds: number;
   max_idle_wakes: number;
   idle_timeout: ConfigDuration;
-  off: string[];
   folders: string[];
 }
 
@@ -368,7 +367,6 @@ export const defaultWakesConfig = (): WakesConfig => ({
   max_wrap_up_rounds: 3,
   max_idle_wakes: 3,
   idle_timeout: ConfigDuration.fromSecs(172_800),
-  off: [],
   folders: [],
 });
 
@@ -389,7 +387,6 @@ const WAKES: StructSpec<WakesConfig> = {
     max_wrap_up_rounds: readU32,
     max_idle_wakes: readU32,
     idle_timeout: readDuration,
-    off: readStringSeq,
     folders: readStringSeq,
   },
 };

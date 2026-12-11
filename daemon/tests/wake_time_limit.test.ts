@@ -1,3 +1,4 @@
+import { Texts } from "../src/texts/texts.ts";
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
 import { join } from "node:path";
 import { shellCall } from "./support/self.ts";
@@ -9,6 +10,8 @@ import { required } from "../src/util/required.ts";
 import { eventsForResponse } from "./support/stream.ts";
 import { afterFirstChat, type ChatWorld } from "./support/chat_world.ts";
 import { restoreTestEnv } from "./support/env.ts";
+
+const ASKING = { texts: new Texts(), user: "User", clock: () => "", length: () => "" };
 
 const MINUTE = 60_000;
 const KEY_ENV = "SHORE_WAKE_TIME_LIMIT_KEY";
@@ -317,7 +320,7 @@ test("a wake inside a sealed thread that runs out of rounds is told so in that t
     await world.runtime.registry.sealThread("ada", { id: "gift", label: "Something for you", unsealAt: Date.now() + 24 * 60 * 60_000 });
     jest.useFakeTimers();
     try {
-      expect(world.runtime.autonomy.requestWake("ada", { name: "", from: "main", reason: "Make it.", at: Date.now(), thread: "gift" }, false).kind).toBe("queued");
+      expect(world.runtime.autonomy.requestWake("ada", { text: "Make it.", from: "main", thread: "gift", fromWake: false, limitMs: 30 * 60_000 }, ASKING)).toHaveProperty("wake");
       await world.runtime.autonomy.runDue();
       const gift = (await world.runtime.registry.sealedEngine("ada", "gift"))?.messages() ?? [];
       expect(gift.at(-1)).toMatchObject({ role: "system", origin: "autonomous", content: "[This wake used up its rounds of tool use, and Shore stopped it here.]" });

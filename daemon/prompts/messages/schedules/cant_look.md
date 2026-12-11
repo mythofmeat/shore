@@ -1,0 +1,1 @@
+[{{problem}}{{#if count}} Your {{count}} schedules last read there stand as they were and wait until Shore can look.{{else}}{{#if many}} Your schedules {{names}}, last read there, stand as they were and wait until Shore can look.{{else}}{{#if names}} Your schedule {{names}}, last read there, stands as it was and waits until Shore can look.{{/if}}{{/if}}{{/if}}]

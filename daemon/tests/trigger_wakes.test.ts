@@ -31,7 +31,6 @@ function schedule(settings: readonly string[], text = ""): string {
 
 const TOUCH = schedule(["every: 10m", "check: touch ran"]);
 const LAMP = schedule(["every: 10m"], "Trim the lamp.");
-const HEADING = "Your schedules: the markdown files with a `scheduled` section in their frontmatter.";
 
 async function looks(runtime: ShoreRuntime): Promise<void> {
   at(1);
@@ -297,7 +296,7 @@ test("a schedule file in the character's workspace wakes it when its check print
     expect(facts.activity.share_of_messages_by_local_hour).toHaveLength(24);
     expect(facts.activity.share_of_messages_by_local_hour.reduce((sum, share) => sum + share, 0)).toBe(1);
     expect(facts.activity.median_secs_between_sessions).toBeNull();
-    expect((await runtime.triggers.view("ada"))).toMatchObject({ enabled: true, problems: [], triggers: [{ fired: 1, lastFiredAt: T0 + 11 * MINUTE, off: false, trigger: { name: "tide", file: "tide.md" } }] });
+    expect((await runtime.triggers.view("ada"))).toMatchObject({ enabled: true, problems: [], triggers: [{ fired: 1, lastFiredAt: T0 + 11 * MINUTE, trigger: { name: "tide", file: "tide.md" } }] });
   }, withTriggers);
 });
 
@@ -338,7 +337,7 @@ test("while Shore is stopped a wake asked for by hand waits, and runs once Shore
   });
 });
 
-test("a schedule that comes due while a wake is writing its last words isn't lost: it wakes the character once that wake is over", async () => {
+test("a schedule that comes due while a wake is writing its last words isn't lost: it waits for that wake, and its check runs and wakes the character once it is over", async () => {
   await withCharacter(async ({ runtime, script, workspace, say }) => {
     await writeFile(join(workspace, "lamp.md"), schedule(["every: 10m", "cooldown: 1m"], "Trim the lamp."));
     await say("hello");
@@ -351,13 +350,15 @@ test("a schedule that comes due while a wake is writing its last words isn't los
     await end.started.promise;
     at(11);
     await runtime.triggers.tick();
-    expect(await firedOf(runtime, "lamp")).toBe(1);
+    expect(await firedOf(runtime, "lamp")).toBe(0);
     end.release.resolve();
     await ticking;
     expect(script.wakes).toHaveLength(2);
     expect(script.wakes.map(textOf).join("\n")).not.toContain("Trim the lamp.");
 
     script.wakes.length = 0;
+    await runtime.triggers.tick();
+    expect(await firedOf(runtime, "lamp")).toBe(1);
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
     expect(textOf(script.wakes[0] as SidecarRequest)).toContain('[Your schedule "lamp" came due at Friday 2026-10-30 · 12:11 PM]\n\n[This is its file, `lamp.md`:]\n\nTrim the lamp.');
@@ -426,7 +427,7 @@ test("why a schedule isn't running is told in the character's own words for it",
   }, root);
 });
 
-test("the user's settings reach the character's schedules: a longer cooldown, a shorter check limit, and a schedule switched off by name", async () => {
+test("the user's settings reach the character's schedules: a longer cooldown and a shorter check limit", async () => {
   await withCharacter(async ({ runtime, workspace, say }) => {
     await writeFile(join(workspace, "touch.md"), TOUCH);
     await writeFile(join(workspace, "slow.md"), schedule(["every: 10m", "check: sleep 30", "wake: false"]));
@@ -435,15 +436,13 @@ test("the user's settings reach the character's schedules: a longer cooldown, a 
     const started = performance.now();
     await looks(runtime);
     expect(performance.now() - started).toBeLessThan(15_000);
-    expect(existsSync(join(workspace, "ran"))).toBe(false);
-    expect((await runtime.triggers.view("ada")).triggers.map((each) => [each.trigger.name, each.off, each.trigger.cooldownMs, each.nextAt, each.problem])).toEqual([
-      ["lamp", false, 3 * 60 * MINUTE, T0 + 191 * MINUTE, undefined],
-      ["slow", false, 0, T0 + 21 * MINUTE, "it was still running at its time limit and was stopped"],
-      ["touch", true, 3 * 60 * MINUTE, undefined, undefined],
+    expect((await runtime.triggers.view("ada")).triggers.map((each) => [each.trigger.name, each.trigger.cooldownMs, each.nextAt, each.problem])).toEqual([
+      ["lamp", 3 * 60 * MINUTE, T0 + 191 * MINUTE, undefined],
+      ["slow", 0, T0 + 21 * MINUTE, "it was still running at its time limit and was stopped"],
+      ["touch", 3 * 60 * MINUTE, T0 + 21 * MINUTE, undefined],
     ]);
   }, (app) => {
     withTriggers(app);
-    app.wakes.off = ["touch"];
     app.wakes.wake_cooldown = ConfigDuration.fromSecs(3 * 3600);
     app.wakes.check_time_limit = ConfigDuration.fromMillis(300);
   });
@@ -454,7 +453,8 @@ test("a character with no schedule files has none, one is picked up at the next 
     await say("hello");
     at(1);
     await runtime.triggers.tick();
-    expect((await runtime.triggers.view("ada"))).toEqual({ enabled: true, triggers: [], problems: [], asked: [] });
+    const none = await runtime.triggers.view("ada");
+    expect([none.enabled, none.triggers, none.problems, none.asked]).toEqual([true, [], [], []]);
 
     await writeFile(join(workspace, "touch.md"), TOUCH);
     at(2);
@@ -638,7 +638,7 @@ test("the character can list its schedules from a conversation, and is told when
   await withCharacter(async ({ runtime, script, workspace, say, thread }) => {
     script.replyTool = listSchedules();
     await say("what have you set up?");
-    expect(lastToolResult(await thread("main"))).toEqual({ text: `${HEADING}\n\nYou have none yet, so no schedule wakes you.`, failed: false });
+    expect(lastToolResult(await thread("main"))).toEqual({ text: "You have no schedules in your workspace, and no wake you asked for is waiting.", failed: false });
 
     await writeFile(join(workspace, "lamp.md"), file);
     at(1);
@@ -646,7 +646,7 @@ test("the character can list its schedules from a conversation, and is told when
     script.replyTool = listSchedules();
     await say("and now?");
     expect(lastToolResult(await thread("main"))).toEqual({
-      text: `${HEADING}\n\nlamp: every 1h, wakes you, in \`lamp.md\`, at most every 1h\n  next Friday 2026-10-30 · 1:01 PM · hasn't run yet`,
+      text: 'Your schedules, from your workspace.\n\nlamp (lamp.md): every 1h, posts in "main"\n  next wake Friday 2026-10-30 · 1:01 PM, hasn\'t woken you yet',
       failed: false,
     });
 
@@ -662,7 +662,7 @@ test("the character can list its schedules from a conversation, and is told when
     script.replyTool = listSchedules();
     await say("what have you set up?");
     expect(lastToolResult(await thread("main"))).toEqual({
-      text: `${HEADING} peggy has your wakes switched off, so none of them runs.\n\nlamp: every 1h, wakes you, in \`lamp.md\`, at most every 1h\n  hasn't run yet`,
+      text: 'Your schedules, from your workspace.\n\nlamp (lamp.md): every 1h, posts in "main"\n  switched off by peggy, with all your wakes',
       failed: false,
     });
   }, (app) => { app.wakes.enabled = false; });
@@ -677,8 +677,8 @@ test("the user's status lists the character's schedules as their files have them
     const shown = await command("status", {}) as unknown as { data: { triggers: unknown; sections: string[] } };
     expect(shown.data.triggers).toEqual({
       enabled: true,
-      next_wake: { trigger: "lamp", at: "2026-10-30T13:01:00+00:00" },
-      triggers: [{ name: "lamp", does: "every 1h, wakes ada, in `lamp.md`, at most every 1h", status: "next Friday 2026-10-30 · 1:01 PM · hasn't run yet" }],
+      next_wake: { trigger: "lamp", at: "2026-10-30T13:00:00+00:00" },
+      triggers: [{ name: "lamp", does: "every 1h, wakes ada, in `lamp.md`, at most every 1h", status: "next Friday 2026-10-30 · 1:00 PM · hasn't run yet" }],
       not_running: [],
       asked: [],
     });

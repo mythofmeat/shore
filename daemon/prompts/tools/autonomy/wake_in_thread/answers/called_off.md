@@ -1,1 +1,1 @@
-Called off the wake you had waiting in "{{thread}}", {{asked}}
+Called off wake {{number}}{{#if at}}, which was to start {{at}}{{/if}}: {{what}}

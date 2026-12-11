@@ -5,6 +5,7 @@ import { ARCHIVED_GROUP, shownFilter, sortThreads, threadsOnScreen, unreadEveryw
 import { Chat } from "../chat/Chat.tsx";
 import { PurgeDialogs } from "../chat/purge.tsx";
 import { Settings } from "../settings/Settings.tsx";
+import { Wakes } from "../wakes/Wakes.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog, NewThreadDialog } from "../sidebar/dialogs.tsx";
 import { Toasts, toasts } from "../ui/toast.tsx";
@@ -47,7 +48,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const shownThread = state.threads.find((thread) => thread.id === state.thread);
   const place = shownThread === undefined ? state.thread ?? "main" : threadLabel(shownThread);
   useEffect(() => {
-    const title = route.view === "settings" ? "Settings · Shore" : state.character === null ? "Shore" : `${place} · ${state.character}`;
+    const title = route.view === "settings" ? "Settings · Shore" : state.character === null ? "Shore" : `${route.view === "wakes" ? "Wakes" : place} · ${state.character}`;
     document.title = unread > 0 ? `(${String(unread)}) ${title}` : title;
     return () => { document.title = "Shore"; };
   }, [route.view, state.character, place, unread]);
@@ -90,7 +91,9 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     {mobile && drawer ? <button type="button" className="scrim" aria-label="Close sidebar" tabIndex={-1} onClick={closeDrawer} /> : null}
     {open ? <Sidebar state={state} mobile={mobile} close={closeDrawer} collapse={() => setExpanded(false)} newCharacter={() => setDialog("character")} newThread={() => setDialog("thread")} openSwitcher={() => setDialog("palette")} openCharacters={() => setDialog("characters")} /> : null}
     <div className="main">
-      {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} /> : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />}
+      {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} />
+        : route.view === "wakes" ? <Wakes state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />
+        : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />}
     </div>
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}
     {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}

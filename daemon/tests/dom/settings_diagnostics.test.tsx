@@ -78,31 +78,6 @@ describe("the diagnostics page's answers", () => {
     expect(unknown.lines("Right now")).toEqual([["Not replying or in a wake.", ""]]);
   });
 
-  test("the next wake says which and when, or that none is due or wakes are off, lists each wake with what it does, and the last few wakes newest first", async () => {
-    const events = ["wake", "message_sent", "call_failed", "timeout", "tick_fired", "message_skipped"].map((kind, index) => ({ timestamp: `2026-11-18T1${String(index)}:00:00+00:00`, kind, detail: `detail ${String(index)}` }));
-    const view = await diagnose({ ...report, autonomy: { state: "Active", wakes_without_user: 0, dormant_after_wakes: 3, dormant_after_idle_time_secs: 60, recent_events: events }, triggers: {
-      enabled: true, next_wake: { trigger: "lamp", thread: "story", at: STARTED }, not_running: ["`tide` isn't running: no reason"],
-      triggers: [{ name: "lamp", does: "every 1h", status: "fires next at noon" }], asked: [{ thread: "ring", does: "Tell part two.", status: "starts at one" }],
-    } });
-    expect(view.lines("Next wake")).toEqual([[`The schedule “lamp” in “story”, at ${at(STARTED)}.`, ""], ["`tide` isn't running: no reason", "status-text bad"]]);
-    expect(view.table("Next wake")).toEqual([["", "lamp", "every 1h", "fires next at noon"], ["", "Asked for in “ring”", "Tell part two.", "starts at one"]]);
-    expect(view.table("Next wake", 1)).toEqual([
-      ["", at(events[5]?.timestamp ?? ""), "message skipped", "detail 5"],
-      ["", at(events[4]?.timestamp ?? ""), "tick fired", "detail 4"],
-      ["bad-row", at(events[3]?.timestamp ?? ""), "timeout", "detail 3"],
-      ["bad-row", at(events[2]?.timestamp ?? ""), "call failed", "detail 2"],
-      ["", at(events[1]?.timestamp ?? ""), "message sent", "detail 1"],
-    ]);
-    const asked = await diagnose({ ...report, triggers: { enabled: true, next_wake: { trigger: "", at: STARTED }, triggers: [], asked: [], not_running: [] } });
-    expect([asked.lines("Next wake"), asked.section("Next wake")?.querySelectorAll(".data-table").length]).toEqual([[[`A wake it asked for, at ${at(STARTED)}.`, ""]], 0]);
-    const none = await diagnose({ ...report, triggers: { enabled: true, triggers: [], asked: [], not_running: [] } });
-    expect(none.lines("Next wake")).toEqual([["No wake is due.", ""]]);
-    const off = await diagnose({ ...report, triggers: { enabled: false, next_wake: { trigger: "lamp", at: STARTED }, triggers: [], asked: [], not_running: [] } });
-    expect(off.lines("Next wake")).toEqual([["Wakes are off for ada.", ""]]);
-    const untracked = await diagnose({ ...report, triggers: undefined });
-    expect(untracked.section("Next wake")).toBeUndefined();
-  });
-
   test("the recent calls say what each was for, how long it took and how it ended, with failures and problems marked", async () => {
     const view = await diagnose({ ...report }, {
       calls: { enabled: true, entries: [
@@ -154,7 +129,7 @@ describe("the diagnostics page's answers", () => {
 
   test("the page asks for the status, the last ten calls and the last five problems, refreshes them together, and asks again for the status when the thread changes", async () => {
     const view = await diagnose({ ...report });
-    expect(view.titles()).toEqual(["Right now", "Next wake", "Recent calls to the model", "Tools and connections", "Recent requests", "Details"]);
+    expect(view.titles()).toEqual(["Right now", "Recent calls to the model", "Tools and connections", "Recent requests", "Details"]);
     expect(view.asked).toEqual([["status", {}], ["call_log", { count: 10 }], ["error_log", { count: 5 }]]);
     await click(view.host.querySelector(":scope > .settings-section-head button"));
     await settle();

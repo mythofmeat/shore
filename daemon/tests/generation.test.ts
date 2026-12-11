@@ -664,11 +664,11 @@ describe("a reply's turn", () => {
     const run = await runTurn({
       history: [], regen: false, thread: "ring", events: answered, sideThreads: ["ring", "garden"],
       tools: ["bash"],
-      toolRound: [{ type: "tool_use", id: "tool_hand", name: "bash", input: { command: "shore self wake garden 'Carry on.'" } }],
+      toolRound: [{ type: "tool_use", id: "tool_hand", name: "bash", input: { command: "shore self wake --to garden 'Carry on.'" } }],
       adjust: (generation) => {
         generation.tools = (_character, turn) => {
           handed.push(turn.thread);
-          return { wakeInThread: (_name, thread) => { from.push(thread); return { kind: "queued", limitMs: undefined }; } };
+          return { wakeInThread: (_name, thread) => { from.push(thread); return { answer: "queued" }; } };
         };
       },
     });

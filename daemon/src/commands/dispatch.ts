@@ -10,6 +10,7 @@ import type { ConversationEngine } from "../engine/conversation.ts";
 import type { CallStore } from "../call_store.ts";
 import type { Diagnostics } from "../diagnostics.ts";
 import type { AutonomyService } from "../autonomy/service.ts";
+import type { TriggerService } from "../autonomy/trigger_service.ts";
 import { CommandError, internalError, invalidRequest } from "./errors.ts";
 import {
   type ConfigRuntime,
@@ -48,6 +49,7 @@ export interface CommandDeps {
   reads?: ThreadReads;
   halt?: Pick<Halt, "halted" | "set" | "state">;
   autonomy: AutonomyService;
+  triggers?: Pick<TriggerService, "page" | "pause" | "resume" | "runOnce" | "callOff" | "stopWake">;
   diagnostics: Diagnostics;
   callStore: CallStore | undefined;
   ledgerPath: string | undefined;

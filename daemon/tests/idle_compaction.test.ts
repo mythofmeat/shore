@@ -322,7 +322,7 @@ test("what a wake sends doesn't bring a thread nearer its compaction, which coun
     expect(stored(await thread("ring"))).toEqual([["user", "", asked], ["assistant", "", `reply to: ${asked}`], ["assistant", "autonomous", sent]]);
     expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind !== "tool_use").map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
       ["tick_fired", 'Woken in "ring" by trigger "show"'],
-      ["message_sent", `Autonomous message sent: ${sent.slice(0, 80)}`],
+      ["message_sent", `Autonomous message sent: ${sent.slice(0, 80)}…`],
     ]);
   }, (app) => {
     long(app);

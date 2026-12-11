@@ -1,1 +1,1 @@
-Its `check` can't run, because you don't have the bash tool.
+Its `check` can't run, because {{you_dont}} have the bash tool.

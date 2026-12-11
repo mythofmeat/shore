@@ -83,6 +83,7 @@ export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript" | 
   native?: (tools: readonly ToolDefinition[] | undefined, conversation: ToolConversation) => NativeTools;
   engine(character: string, thread: string): Promise<WakeEngine | undefined>;
   threadChoice(character: string, thread: string): ThreadChoice;
+  stop?: AbortSignal | undefined;
   sealed?: (character: string, thread: string) => Promise<SealedWake | undefined>;
   workingLog?: (character: string) => Promise<WorkingLog | undefined>;
   news?: (wrappingUp: boolean) => WakeNews[];
@@ -107,8 +108,10 @@ export function wakeWrapUpText(texts: Texts, msLeft: number, rounds: number, use
   return texts.render("wrap_up", { time_left: timeLeftText(texts, msLeft), last_round: rounds === 1 ? "yes" : undefined, rounds: String(rounds), user: userName });
 }
 
-export function wakeStoppedNote(texts: Texts, ending: WakeEnding, limitMs: number): string | undefined {
+export function wakeStoppedNote(texts: Texts, ending: WakeEnding, limitMs: number, userName: string): string | undefined {
   switch (ending.why) {
+    case "user":
+      return texts.render("stopped_user", { user: userName });
     case "time":
       return texts.render("stopped_time", { limit: spanPhrase(texts, limitMs) });
     case "rounds":
@@ -153,8 +156,8 @@ function noteFailure(character: string, round: number, failure: unknown, note: N
   note("call_failed", `Model call failed on round ${round} — ${reason}`);
 }
 
-export function noteOutcome(character: string, loop: Pick<BackgroundLoopResult, "failedRound" | "failure" | "timedOut">, nothingSent: boolean, note: Note): void {
-  if (loop.failedRound !== undefined && loop.timedOut !== true) noteFailure(character, loop.failedRound, loop.failure, note);
+export function noteOutcome(character: string, loop: Pick<BackgroundLoopResult, "failedRound" | "failure" | "timedOut" | "stoppedAt">, nothingSent: boolean, note: Note): void {
+  if (loop.failedRound !== undefined && loop.timedOut !== true && loop.stoppedAt !== "user") noteFailure(character, loop.failedRound, loop.failure, note);
   else if (nothingSent && loop.failedRound === undefined) note("message_skipped", "Wake completed — no message sent");
 }
 
@@ -210,6 +213,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
 
   let afterwards: (() => Promise<void>) | undefined;
   let opened: WakeResult["wake"];
+  let stoppedByUser = false;
   const threadDir = threadDataDir(config.dirs.data, character, thread);
   const holding = async (run: (signal: AbortSignal) => Promise<WakeResult>): Promise<WakeResult> => log === undefined
     ? await withConversation(threadDir, "turn", run)
@@ -361,6 +365,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const loop = await runBackgroundLoop(request, {
       ...(heard.recordTranscript === undefined ? {} : { recordTranscript: heard.recordTranscript }),
       ...(deps.newsHeard === undefined ? {} : { newsHeard: deps.newsHeard }),
+      ...(deps.stop === undefined ? {} : { stop: deps.stop }),
       name: "Wake",
       callTypes: ["wake", "wake_tool_loop"],
       dispatch: (name, input, toolUseId, tools) => deps.dispatch(name, input, toolUseId, tools, { ...conversation, recordWorkspaceWrite: recorder.track, sendMessage: outbox.send }),
@@ -398,9 +403,10 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const ending = stopOf(loop);
     if (ending !== undefined) {
       if (ending.why !== "failed") {
-        note("timeout", `Wake in "${thread}" ${ending.why === "time" ? `reached its limit of ${spanPhrase(new Texts(), wake.limitMs)}` : "used up its rounds"} and was stopped`);
+        note(ending.why === "user" ? "wake" : "timeout", ending.why === "user" ? `Wake in "${thread}" stopped by ${userName}`
+          : `Wake in "${thread}" ${ending.why === "time" ? `reached its limit of ${spanPhrase(new Texts(), wake.limitMs)}` : "used up its rounds"} and was stopped`);
       }
-      const stoppedNote = wakeStoppedNote(texts, ending, wake.limitMs);
+      const stoppedNote = wakeStoppedNote(texts, ending, wake.limitMs, userName);
       if (stoppedNote !== undefined) {
         const why = ours(roundMessage({ role: "system", blocks: [{ type: "text", text: stoppedNote }] }, request, deps));
         if (log === undefined) await engine.appendMessage(why);
@@ -431,6 +437,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
 
     const endedAt = deps.now?.() ?? Date.now();
     recordWakeEnd(characterDir, thread, record, { startedAt: nowMs, endedAt, limitMs: wake.limitMs, loop, words, sent: sent !== undefined || here.length > 0 || away.length > 0 });
+    stoppedByUser = ending?.why === "user";
 
     const settings = config.app.compaction;
     const tier = imageTierForModel((override ?? resolved).modelId);
@@ -444,5 +451,5 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     return { events };
   });
   await afterwards?.();
-  return { ...result, wake: opened };
+  return { ...result, wake: opened, ...(stoppedByUser ? { stopped: true as const } : {}) };
 }

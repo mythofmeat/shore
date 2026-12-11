@@ -25,6 +25,8 @@ import { Texts } from "../src/texts/texts.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { MINUTE, SHOW, T0, archivedIn, at, byHand, compactByHand, fires, hold, keepNothing, said, setOffBy, stored, textOf, turnsOf, wakeShown, withCharacter, withTriggers, wroteLast } from "./support/wakes.ts";
 
+const ASKING = { texts: new Texts(), user: "User", clock: () => "", length: () => "" };
+
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
 
@@ -128,7 +130,7 @@ test("a schedule that names a thread wakes the character for it, fresh, with wha
   });
 });
 
-test("a schedule that names a thread the character doesn't have wakes nothing, and the log says so", async () => {
+test("a schedule that names a thread the character doesn't have wakes nothing, and the character is told so", async () => {
   await withCharacter(async ({ runtime, script, workspace, say }) => {
     await say("hello");
     at(1);
@@ -136,10 +138,9 @@ test("a schedule that names a thread the character doesn't have wakes nothing, a
     await runtime.triggers.tick();
     await fires(runtime, 12);
     expect(script.wakes).toEqual([]);
-    expect(runtime.autonomy.log("ada", 100).map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
-      ["tick_fired", 'Woken in "nowhere" by trigger "lost"'],
-      ["call_failed", 'Wake skipped: no thread "nowhere"'],
-    ]);
+    expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired")).toEqual([]);
+    await say("anyone?");
+    expect(textOf(script.replies.at(-1) as SidecarRequest)).toContain('[Shore read your new schedule "lost" from lost.md: every 10m, posts in "nowhere". It is waiting: you have no thread "nowhere".]');
   }, withTriggers);
 });
 
@@ -336,7 +337,7 @@ test("a wake for a thread takes in what comes due for that thread while it runs,
   });
 });
 
-test("what comes due for a thread at once, from schedules and a hand-off, starts one wake for it carrying all of it", async () => {
+test("schedules that come due for a thread at once share one wake, and a wake asked for there then starts after it as a wake of its own", async () => {
   await withCharacter(async ({ runtime, script, say }) => {
     const fired = (name: string, minutes: number) => ({ name, reason: `${name} is due`, at: T0 + minutes * MINUTE, file: `${name}.md`, thread: "ring" });
     await runtime.registry.createThread("ada", "ring");
@@ -345,24 +346,24 @@ test("what comes due for a thread at once, from schedules and a hand-off, starts
     at(40);
     expect(runtime.autonomy.wakeFor("ada", fired("show", 40))).toBe("queued");
     expect(runtime.autonomy.wakeFor("ada", fired("encore", 40))).toBe("queued");
-    expect(runtime.autonomy.requestWake("ada", { name: "", reason: "the lamp is due", at: T0 + 40 * MINUTE, thread: "ring", from: "main" }, false)).toEqual({ kind: "queued", replaced: undefined });
+    expect(runtime.autonomy.requestWake("ada", { text: "the lamp is due", thread: "ring", from: "main", fromWake: false, limitMs: 30 * MINUTE }, ASKING)).toHaveProperty("wake.number", 1);
     await runtime.autonomy.runDue();
-    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["ring", "ring"]);
+    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["ring", "ring", "ring", "ring"]);
     expect(setOffBy(turnsOf(script.wakes[0]).at(-1)?.[1])).toEqual([
       '[Your schedule "show" came due at Friday 2026-10-30 · 12:40 PM]',
       "[This is its file, `show.md`:]",
       '[Your schedule "encore" came due at Friday 2026-10-30 · 12:40 PM]',
       "[This is its file, `encore.md`:]",
-      '[You asked for this wake from "main" at Friday 2026-10-30 · 12:40 PM: the lamp is due]',
     ]);
-    expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").at(-1)?.detail).toBe('Woken in "ring" by trigger "show", "encore" and a hand-off from "main"');
+    expect(setOffBy(turnsOf(script.wakes[2]).at(-1)?.[1])).toEqual(['[You asked for this wake from "main" at Friday 2026-10-30 · 12:40 PM: the lamp is due]']);
+    expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").map((event) => event.detail).slice(-2)).toEqual(['Woken in "ring" by trigger "show", "encore"', 'Woken in "ring" by a hand-off from "main"']);
     expect(runtime.autonomy.askedWakes("ada")).toEqual([]);
   });
 });
 
-test("a wake asked for in a thread where a wake is running waits for that wake to end and starts as a wake of its own, on the limit it asked for, and a second one asked for there meanwhile is refused", async () => {
+test("a wake asked for in a thread where a wake is running waits for that wake to end and starts as a wake of its own as soon as it ends, on the limit it asked for, and a second one asked for there meanwhile starts after it", async () => {
   await withCharacter(async ({ runtime, script, say }) => {
-    const asked = (reason: string, minutes: number, limitMs: number) => ({ name: "", from: "main", reason, at: T0 + minutes * MINUTE, thread: "ring", limitMs });
+    const asked = (text: string, limitMs: number) => ({ text, from: "main", thread: "ring", fromWake: false, limitMs });
     const show = (reason: string, minutes: number) => ({ name: "show", reason, at: T0 + minutes * MINUTE, thread: "ring", file: "show.md" });
     await runtime.registry.createThread("ada", "ring");
     await say("hello");
@@ -378,21 +379,20 @@ test("a wake asked for in a thread where a wake is running waits for that wake t
     expect(textOf(script.wakes[0] as SidecarRequest)).toContain(`${CAME_DUE("12:10 PM")}\n\n[This is its file, \`show.md\`:]\n\nthe late show`);
     expect(textOf(script.wakes[0] as SidecarRequest)).not.toContain("the early show");
     at(11);
-    expect(runtime.autonomy.requestWake("ada", asked("carry on with the first plan", 11, 90 * MINUTE), false)).toEqual({ kind: "queued", replaced: undefined });
+    expect(runtime.autonomy.requestWake("ada", asked("carry on with the first plan", 90 * MINUTE), ASKING)).toHaveProperty("wake.number", 1);
     at(12);
-    expect(runtime.autonomy.requestWake("ada", asked("carry on with the second plan", 12, 45 * MINUTE), false)).toEqual({ kind: "waiting", waiting: asked("carry on with the first plan", 11, 90 * MINUTE) });
+    expect(runtime.autonomy.requestWake("ada", asked("carry on with the second plan", 45 * MINUTE), ASKING)).toHaveProperty("wake.number", 2);
     held.release.resolve();
     await waking;
-    expect(script.wakes).toHaveLength(2);
-    expect(script.wakes.map(textOf).join("\n")).not.toContain("You asked for this wake");
-
-    at(13);
-    await runtime.autonomy.runDue();
-    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["ring", "ring", "ring", "ring"]);
+    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["ring", "ring", "ring", "ring", "ring", "ring"]);
+    expect(script.wakes.slice(0, 2).map(textOf).join("\n")).not.toContain("You asked for this wake");
     const opener = turnsOf(script.wakes[2]).at(-1)?.[1] ?? "";
     expect(opener).toStartWith("[wake]\n\nNothing has been said in this thread since your last wake here.\n\n");
     expect(setOffBy(opener)).toEqual(['[You asked for this wake from "main" at Friday 2026-10-30 · 12:11 PM: carry on with the first plan]']);
     expect(opener).toContain("This wake can run for up to 90 minutes.");
+    const second = turnsOf(script.wakes[4]).at(-1)?.[1] ?? "";
+    expect(setOffBy(second)).toEqual(['[You asked for this wake from "main" at Friday 2026-10-30 · 12:12 PM: carry on with the second plan]']);
+    expect(second).toContain("This wake can run for up to 45 minutes.");
   });
 });
 

@@ -70,10 +70,13 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
       const config = this.#deps.registry.effectiveConfig(character);
       const calls = this.#loopCalls(config, character, "wake", ["wake", "wake_tool_loop"]);
       const { wakeInThread, ...rest } = this.#deps.tools ?? {};
-      const handsOn = wakeInThread === undefined || wake.fired.some((firing) => firing.from !== undefined) ? {} : { wakeInThread };
+      const handsOn: Pick<ToolContextDeps, "wakeInThread"> = wakeInThread === undefined || wake.fired.some((firing) => firing.from !== undefined)
+        ? {}
+        : { wakeInThread: (name, from, request, words) => wakeInThread(name, from, { ...request, fromWake: true }, words) };
       let toolCtx: ReturnType<typeof buildToolContext> | undefined;
       return await runWake(character, config, { thread: wake.thread, fired: wake.fired, limitMs: wake.limitMs }, {
         rebuild: this.#deps.rebuild,
+        stop: wake.stop,
         ...(this.#deps.env === undefined ? {} : { env: this.#deps.env }),
         news: (wrappingUp) => hooks.news(wrappingUp),
         newsHeard: () => { hooks.newsHeard(); },

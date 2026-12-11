@@ -6,7 +6,7 @@ import type { ThreadView } from "../../protocol/operations.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
-import { navigate, openSettings } from "../app/route.ts";
+import { navigate, openSettings, useRoute } from "../app/route.ts";
 import { conversation, errorText, openGroups, perform, threadFilters, useActiveRequests, useOpenGroups, usePinnedCharacters, useThreadFilter, workspace } from "../app/state.ts";
 import { toasts } from "../ui/toast.tsx";
 import { unsentConversations, watchUnsent } from "../drafts.ts";
@@ -17,6 +17,7 @@ import { useNow } from "./row_time.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
 import { ActiveFilters, ThreadFilterButton } from "./ThreadFilter.tsx";
 import { ThreadRow } from "./ThreadRow.tsx";
+import { useWakes } from "../wakes/store.ts";
 
 export function threadLabel(thread: Pick<ThreadView, "id" | "label">): string {
   return thread.label !== undefined && thread.label !== "" ? thread.label : thread.id;
@@ -50,7 +51,24 @@ function FilterTool({ state, shownThread, ready }: { state: ChromeSnapshot; show
   return <ThreadFilterButton options={options} filter={filter} ready={ready} hiddenUnread={unreadHidden(state.threads, filter, shownThread, unreadOf)} change={(next) => threadFilters.choose(character, next)} />;
 }
 
-function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapshot; shownThread: string | null; ready: boolean; select: (name: string) => void }) {
+export const WAKES_DOT_EVERY_MS = 60_000;
+
+function WakesRow({ state, working, open }: { state: ChromeSnapshot; working: boolean; open: () => void }) {
+  const route = useRoute();
+  const { view } = useWakes(state, WAKES_DOT_EVERY_MS);
+  const current = route.view === "wakes" || (route.view === "chat" && working);
+  const says = view === undefined ? undefined : view.attention ? "something there needs a look" : view.running !== null ? "a wake is running" : undefined;
+  return <div className="thread-row">
+    <div role="button" tabIndex={0} className={`sidebar-item thread system ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} title="Schedules, and what each wake did" onClick={open}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
+      <span className="sidebar-icon" aria-hidden="true"><Icon name="clock" size={14} /></span><span className="sidebar-name">Wakes</span>
+      {view?.attention === true ? <span className="wk-side-dot" aria-hidden="true" /> : view !== undefined && view.running !== null ? <span className="spinner wk-side-spinner" aria-hidden="true" /> : null}
+      {says === undefined ? null : <span className="sr-only">({says})</span>}
+    </div>
+  </div>;
+}
+
+function ThreadList({ state, shownThread, ready, select, openWakes }: { state: ChromeSnapshot; shownThread: string | null; ready: boolean; select: (name: string) => void; openWakes: () => void }) {
   const character = state.character ?? "";
   const groupId = useId();
   const open = useOpenGroups(character);
@@ -58,10 +76,11 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
   const unsent = useUnsentDrafts();
   const focused = useWindowFocused();
   const now = useNow();
+  const chatShown = useRoute().view !== "wakes";
   const sections = threadSections(state.threads, filter, shownThread, now);
   const unreadOf = (thread: ThreadView) => shownUnread(thread, state.thread, focused);
   const replyingIn = (thread: ThreadView) => thread.id !== state.thread && conversation.activeIn({ character: state.character, thread: thread.id });
-  const row = (thread: ThreadView) => <ThreadRow key={thread.id} thread={thread} label={threadLabel(thread)} filter={filter} current={thread.id === shownThread} unread={unreadOf(thread)} drafted={thread.id !== shownThread && unsent.has(JSON.stringify([state.character, thread.id]))} replying={replyingIn(thread)}
+  const row = (thread: ThreadView) => <ThreadRow key={thread.id} thread={thread} label={threadLabel(thread)} filter={filter} current={chatShown && thread.id === shownThread} unread={unreadOf(thread)} drafted={thread.id !== shownThread && unsent.has(JSON.stringify([state.character, thread.id]))} replying={replyingIn(thread)}
     opening={state.opening?.thread === thread.id && thread.id !== state.thread} ready={ready} select={() => select(thread.id)} />;
   const archivedOpen = open.has(ARCHIVED_GROUP);
   const archived = archivedOpen ? sections.archived : sections.archived.filter((thread) => thread.id === shownThread);
@@ -75,8 +94,8 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
         {group.threads.map(row)}
       </div>)}
       {sections.groups.length === 0 && !sections.favorites.some((thread) => matches(thread, filter)) ? <p className="sidebar-empty">{emptyFor(filter)}</p> : null}
-      {sections.wakes.length === 0 && sections.archived.length === 0 ? null : <hr className="sidebar-divider" />}
-      {sections.wakes.map(row)}
+      <hr className="sidebar-divider" />
+      <WakesRow state={state} working={sections.wakes.some((thread) => thread.id === shownThread)} open={openWakes} />
       {sections.archived.length === 0 ? null : <div className="thread-group" role="group" aria-label="Archived">
         <button type="button" className="sidebar-item thread system" aria-expanded={archivedOpen} onClick={() => openGroups.toggle(character, ARCHIVED_GROUP)}>
           <span className="sidebar-icon" aria-hidden="true"><Icon name="archive" size={14} /></span><span className="sidebar-name">Archived</span>
@@ -163,7 +182,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
       <p className="sidebar-empty">No characters yet.</p>
       <button type="button" className="sidebar-item" onClick={newCharacter}><Icon name="plus" /><span className="sidebar-name">New character</span></button>
     </> : null}</div>
-      : <ThreadList state={state} shownThread={shownThread} ready={ready} select={selectThread} />}
+      : <ThreadList state={state} shownThread={shownThread} ready={ready} select={selectThread} openWakes={() => { navigate({ view: "wakes" }); if (mobile) close(); }} />}
     <div className="sidebar-footer">
       <StatusPicker ready={ready} store={presence} />
       <button type="button" className="sidebar-item" onClick={() => { openSettings(); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>

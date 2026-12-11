@@ -108,7 +108,7 @@ test("shore self guide takes the topics the guide has, and bash's description na
 test("no page leaves a value unfilled or speaks of triggers, whatever the settings and whichever tools are on", async () => {
   const worlds = [
     await guideWith(),
-    await guideWith(`[wakes]\nenabled = true\noff = ["mail"]\nfolders = ["/srv/notes"]\n\n[notifications]\npush_topic = "eve-phone"\n`),
+    await guideWith(`[wakes]\nenabled = true\nfolders = ["/srv/notes"]\n\n[notifications]\npush_topic = "eve-phone"\n`),
     await guideWith("", ["guide"]),
   ];
   for (const guide of worlds) {
@@ -151,11 +151,11 @@ test("the guide's example files do what the guide says of them: a check that wak
     characterDir: join(await mkdtemp(testTmp("shore-guide-loop-")), "ada"),
     timeZone: "UTC",
     now: () => world.now,
-    settings: () => ({ enabled: true, checks: true, wakeCooldownMs: HOUR, checkLimitMs: 60_000, maxWakeLimitMs: 2 * HOUR, off: [] }),
+    settings: () => ({ enabled: true, checks: true, wakeCooldownMs: HOUR, checkLimitMs: 60_000, maxWakeLimitMs: 2 * HOUR }),
     texts: () => texts,
     dormant: () => false,
     statuses: () => [],
-    scan: async (holders) => ({ ...settle(texts, read.slice(0, 2), holders), folders: [], looked: 2 }),
+    scan: async ({ holders }) => ({ ...settle(texts, read.slice(0, 2), holders), folders: [], looked: 2, unread: [] }),
     runCheck: async (trigger) => {
       checked.push([trigger.name, (world.now - T0) / HOUR]);
       return world.mail;
@@ -269,9 +269,11 @@ test("the guide states each thing a character could otherwise only learn by tryi
   expect(schedules).toContain("- `cooldown: 6h` is the least time between two runs of this schedule. Without it, that is 1h for a schedule that wakes you, which eve chooses, and none for a chore.");
   expect(schedules).toContain("- A schedule that comes due during its cooldown is not lost. It waits, its check isn't run meanwhile, and its turn comes when the cooldown ends.");
   expect(schedules).toContain("- A schedule that comes due outside its `between` hours is skipped, not held until they open.");
-  expect(schedules).toContain("- A check that fails is tried again each time the schedule comes due. Nothing tells you that it failed: `shore self schedules` says so and how, with its exit status and the first 500 characters of what it wrote on stderr, or that it ran out of time.");
-  expect(schedules).toContain("- A schedule that can't run doesn't stop the others. Nothing tells you when one isn't running: `shore self schedules` lists the ones that aren't, and why.");
-  expect(schedules).toContain("- `shore self schedules` says of each check when it last ran and whether it printed nothing or failed, so a check that is quiet can be told from one that isn't running.");
+  expect(schedules).toContain("- A check that fails is tried again each time the schedule comes due. You are told that it stopped running, with its exit status and the first 500 characters of what it wrote on stderr, or that it ran out of time.");
+  expect(schedules).toContain("- A schedule that can't run doesn't stop the others. You are told which file and why, and `shore self schedules` lists it under not running.");
+  expect(schedules).toContain("What goes wrong is told to you once, at the top of eve's next message, and told again only once it has righted itself and gone wrong anew.");
+  expect(schedules).toContain("- A file or folder Shore can't read, because of its permissions, a disk that isn't there or a repository git can't list, ends no schedule. Each one last read there stands as it was and waits: it neither wakes you nor runs its check, and what comes due meanwhile runs once Shore can read it again. Only a file that is gone, or that no longer has a `scheduled` section, ends its schedule.");
+  expect(schedules).toContain("- eve can pause a schedule from their Wakes page, until they resume it or until a time. It neither wakes you nor runs its check meanwhile, and what comes due is passed over.");
   expect(schedules).toContain("- `wake: false` makes it a chore: its check runs, and you are never woken, whatever the check prints. It costs no model call at all.");
   expect(schedules).toContain("A schedule needs text under the frontmatter, a check, or both. A chore needs a check, and takes no `thread` or `limit`.");
   expect(schedules).toContain("Those are all the settings. Any other key under `scheduled` stops that schedule, so that a typo can't turn a quiet check into a wake.");
@@ -290,7 +292,7 @@ test("the guide states each thing a character could otherwise only learn by tryi
   expect(wakes).toContain("- A wake may run for 30m, unless the schedule's `limit` or `shore self wake --limit` asks for another length. eve's ceiling is 2h, and a longer request is held to it.");
   expect(wakes).toContain("- A sixth of the limit before the end, and never more than a quarter of an hour before, you get a nudge to wrap up, with 3 more rounds of tool use to finish in. The nudge comes sooner if you reach as many rounds of tool use as eve allows your model.");
   expect(wakes).toContain("You go dormant when eve has been away: after 3 wakes in a row with no message from them, or once 2d have passed since their last message. Both are eve's settings.");
-  expect(wakes).toContain("While you are dormant nothing wakes you: schedules and checks stop, and a wake that was waiting is dropped. A wake you asked for with `--when` is kept until its time, and dropped if you are dormant then. Nothing that came due then is made up afterwards. A sealed thread still opens at its time and wakes you in it.\n\nA message from eve, in any thread, ends it.");
+  expect(wakes).toContain("While you are dormant nothing wakes you: schedules and checks stop, and a wake that was waiting is dropped. A wake you asked for from a wake is kept until its time, and dropped if you are dormant then, with a line telling you so. One you asked for while talking with eve still starts. Nothing that came due then is made up afterwards. A sealed thread still opens at its time and wakes you in it.\n\nA message from eve, in any thread, ends it.");
 
   const threads = await guide("threads");
   expect(threads).toContain("Each file must be text of at most 32 KB, and the files may come to 128 KB together.");
@@ -307,7 +309,7 @@ test("the guide says where Shore looks for schedules, the folders the user lists
 
 test("the guide says what wakes a character, what each way costs, and what becomes of a wake's working", async () => {
   const wakes = await (await guideWith(WAKES_ON))("wakes");
-  expect(wakes).toContain("## What wakes you\n\n- A schedule of yours. The `schedules` topic has the file, and `shore self schedules` shows what Shore made of it.\n- `shore self wake`, which hands something over to a wake in another of your threads once your turn is over, or wakes you in any thread of yours at a time you give it. `shore self schedules` lists the ones that haven't started.\n- A sealed thread reaching its time, which wakes you in it.");
+  expect(wakes).toContain("## What wakes you\n\n- A schedule of yours. The `schedules` topic has the file, and `shore self schedules` shows what Shore made of it.\n- `shore self wake`, which asks for a wake once your turn is over, or at a time you give it with `--when`, for the thread you are in or the one `--to` names. `--run NAME` asks for one wake of a schedule of yours, whether or not its check prints. Each wake you ask for gets a number, and `shore self schedules` lists the ones that haven't started.\n- A sealed thread reaching its time, which wakes you in it.");
   expect(wakes).toContain("- A check that stays quiet costs nothing. No model is called.");
   expect(wakes).toContain("- A chore, a schedule with `wake: false`, calls no model either, whatever its check prints.");
   expect(wakes).toContain("- A wake is one turn of your model. It starts fresh, so it costs your prompt and what was said in its thread since your last wake there, and then whatever you read and do. It doesn't grow with its thread, however long that thread gets.");
@@ -352,7 +354,7 @@ test("the guide says a wake starts fresh, runs apart from its thread, and what i
   expect(wakes).toContain("A wake is a turn of your own: Shore starts it, not a message from eve. Schedules set off most wakes: with no schedule of your own, nothing wakes you but a wake you asked for with `shore self wake` and a sealed thread reaching its time. Every wake starts fresh, with none of an earlier one in front of it, and runs apart from your conversations: nothing eve writes stops it.");
   expect(wakes).toContain("- What was said in its thread since your last wake there that finished: eve's messages, your replies, and what your wakes sent.\n");
   expect(wakes).toContain("- Where and how long ago eve last wrote to you.\n- eve's statuses, while any is on.\n- The label and opening time of each sealed thread you have.");
-  expect(wakes).toContain("- What set it off: the schedule's name, its file's text and what its check printed, or the thread you handed over from and the reason you gave.");
+  expect(wakes).toContain("- What set it off: the schedule's name, its file's text and what its check printed, or the thread you asked from and the text you gave.");
   expect(wakes).toContain("- The thread's own conversation, or what earlier wakes did. The thread keeps its conversation, and your chat logs have it. Your wakes thread keeps what earlier wakes did, and your chat logs have that too, under that thread.");
   expect(wakes).toContain("- A wake's own working, in what it is shown of a thread.");
   expect(wakes).toContain("- Nothing in a wake is sent to eve unless you send it. `shore self send` sends them a message, posted in the wake's thread when the wake ends; the `messages` topic has the details.\n");
@@ -372,19 +374,20 @@ test("the guide says which threads a wake can be for, and what happens to a wake
   const wakes = await guide("wakes");
   expect(wakes).toContain("- A schedule with `thread: a-thread` wakes you for that thread. It can be any thread of yours but your wakes thread: a side thread and a sealed thread both work.");
   expect(wakes).toContain("- A schedule with no `thread` wakes you for your home thread.\n- A wake doesn't run in its thread. It is shown what was said there, and what it sends is posted there when it ends. Your working goes to your wakes thread, so it doesn't crowd the conversation.");
-  expect(wakes).toContain("- `shore self wake` takes any thread of yours but your wakes thread. It takes the one you are in only with `--when`.");
+  expect(wakes).toContain("- `shore self wake` takes any thread of yours but your wakes thread.\n");
   expect(wakes).toContain("- Schedules that come due together for the same thread share one wake. It opens with each of their texts, and may run for the longest of their limits.");
-  expect(wakes).toContain("- A wake you handed over starts once the turn that asked is over. One you gave a `--when` starts at that time instead, by the host's clock, or as soon as Shore is running again if it wasn't then. Either way, if a wake is already running in that thread, it waits for that one to end and then starts as a wake of its own.\n- A wake you asked for that hasn't started is kept when Shore restarts.");
-  expect(wakes).toContain("- A thread holds one wake you handed over at a time, with a `--when` or without. Handing over another while the first is still waiting is refused, and the refusal shows what is waiting and, for one with a `--when`, when it starts. To put the new one in its place, run it again with `--overwrite`.\n- To take back a wake you asked for that hasn't started, run `shore self wake` with its thread and `--call-off`. Nothing else is needed, and no wake is asked for in its place. It works from any thread, from a wake that was itself handed over, and with your wakes switched off. A wake that has started can't be called off.\n");
+  expect(wakes).toContain("- A wake you asked for starts once the turn that asked is over. One you gave a `--when` starts at that time instead, by the host's clock, or as soon as Shore is running again if it wasn't then. Either way it starts as a wake of its own, after any wake that is running.\n- You can have up to twenty wakes waiting, in one thread or in several. A wake you asked for that hasn't started is kept when Shore restarts.");
+  expect(wakes).toContain("- To take one back before it starts, run `shore self wake --call-off N` with its number. It works from any thread, from a wake, and with your wakes switched off. A wake that has started can't be called off.");
   expect(wakes).not.toContain("Nothing calls off");
   expect(wakes).not.toContain("interrupted");
-  expect(wakes).toContain("- Schedules that come due for that thread while the wake you handed over waits to start join it. Before the time a `--when` gives, a schedule there wakes you on its own, and the wake you asked for still starts at its time.");
-  expect(wakes).toContain("- A wake that was itself handed over can't hand on to another, so wakes don't chain.");
+  expect(wakes).toContain("- eve can call off a wake you asked for, stop the wake that is running, pause a schedule and run one once, all from their Wakes page. You are told of each once, at the top of their next message.");
+  expect(wakes).not.toContain("--overwrite");
+  expect(wakes).toContain("- A wake set off by a wake you asked for can't ask for another, so wakes don't chain.");
   expect(wakes).toContain("- In any other thread, the wake is told once, before its next step, that they wrote and that another turn of you is answering them.");
-  expect(wakes).toContain("A schedule that comes due for a thread while a wake for it is running is handed to the wake before its next step. A wake that has been told to wrap up is handed nothing new, though it is still told if eve writes. A schedule that wasn't handed over, or that was shown in a step the wake never answered, wakes you again once it is over.");
-  expect(wakes).toContain("- `shore self wake` is refused, with the reason, for a thread you don't have, for the thread you are in unless you give `--when`, for your wakes thread, without a reason, for a `--when` Shore can't read or that has passed, from a wake that was itself handed over, or when your wakes are switched off. With `--call-off` it is refused when no wake you asked for is waiting in that thread.\n");
-  expect(wakes).toContain("- A wake for a thread you don't have, at your wakes thread, or at a thread that has been archived or put on hold by the time it starts runs nothing, and nothing tells you. The `threads` view in your chat logs lists the threads you do have.");
-  expect(await guide("schedules")).toContain("- A schedule whose `thread` isn't a thread of yours wakes nothing, and nothing tells you. The `threads` view in your chat logs lists the threads you have.");
+  expect(wakes).toContain("A schedule that comes due while a wake is running waits for that wake to end, and its check runs then, so what it prints is fresh. One eve runs from their Wakes page while a wake is running for its thread is handed to that wake before its next step. A wake that has been told to wrap up is handed nothing new, though it is still told if eve writes. A schedule that wasn't handed over, or that was shown in a step the wake never answered, wakes you again once it is over.");
+  expect(wakes).toContain("- `shore self wake` is refused, with the reason, for a thread you don't have, for your wakes thread, without its text, for a `--when` Shore can't read or that has passed, from a wake set off by one you asked for, with twenty already waiting, or when your wakes are switched off. `--call-off` is refused for a number no waiting wake has, and `--run` for a name no schedule of yours has, for one that never wakes you, and for one that is waiting because Shore can't read it.\n");
+  expect(wakes).toContain("- A schedule whose thread is on hold, archived or not a thread of yours waits, and you are told once. A wake you asked for whose thread has been put on hold or archived by its time is dropped, and you are told once. The `threads` view in your chat logs lists the threads you do have.");
+  expect(await guide("schedules")).toContain("- A schedule whose `thread` is on hold, archived or not a thread of yours waits, and you are told. The `threads` view in your chat logs lists the threads you have.");
 });
 
 test("the guide says how far back the count of messages goes, and leaves what a push is for to the user", async () => {

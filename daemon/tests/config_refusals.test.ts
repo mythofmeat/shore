@@ -210,7 +210,7 @@ describe("the config as a whole", () => {
     const refused = failure({ triggers: { enabled: true } }) as { kind: string; message: string };
     expect(refused.kind).toBe("parse_app");
     expect(refused.message).toStartWith("unknown field `triggers`, expected one of ");
-    expect(failure({ wakes: { triggers: true } })).toMatchObject({ kind: "parse_app", message: "wakes: unknown field `triggers`, expected one of `enabled`, `model`, `wake_cooldown`, `check_time_limit`, `max_wake_limit`, `max_wrap_up_rounds`, `max_idle_wakes`, `idle_timeout`, `off`, `folders`" });
+    expect(failure({ wakes: { triggers: true } })).toMatchObject({ kind: "parse_app", message: "wakes: unknown field `triggers`, expected one of `enabled`, `model`, `wake_cooldown`, `check_time_limit`, `max_wake_limit`, `max_wrap_up_rounds`, `max_idle_wakes`, `idle_timeout`, `folders`" });
   });
 
   test("a provider that is wrong in a config file names the file", async () => {

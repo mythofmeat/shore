@@ -1,2 +1,2 @@
-Shore will wake you for "{{thread}}" for up to {{limit}}{{#if at}} at {{at}}. If you are dormant then, or {{user}} has switched your wakes off, it is dropped.{{else}}, once this turn is over.{{/if}}{{#if replaced}}
-This takes the place of the wake you had waiting there, {{replaced}}{{/if}}
+Wake {{number}} starts {{#if at}}{{at}}{{else}}once this turn is over{{/if}}{{#if schedule}}, for your schedule "{{schedule}}", whether or not its check prints,{{/if}} and may run for {{limit}}. What it sends is posted in "{{thread}}".{{#if may_drop}}
+If you are dormant then, it is dropped, and you are told.{{/if}}

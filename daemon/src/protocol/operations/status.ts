@@ -46,7 +46,16 @@ export type TranscriptArgs = Static<typeof TranscriptArgs>;
 export const WakeEventKind = Enum(["tick_fired", "call_failed", "message_sent", "message_skipped", "tool_use", "dormant", "wake", "timeout", "dormant_ping", "budget_paused", "recap_written", "recap_missing"]);
 export type WakeEventKind = Static<typeof WakeEventKind>;
 
-export const WakeEvent = Type.Object({ timestamp: Type.String(), kind: Ref(WakeEventKind), detail: Type.String() });
+export const WakeSetOff = Type.Object({
+  thread: Type.String(),
+  schedules: Type.Array(Type.String()),
+  asked: Omittable(U32()),
+  asked_from: Omittable(Type.String()),
+  by_hand: Omittable(Type.Boolean()),
+});
+export type WakeSetOff = Static<typeof WakeSetOff>;
+
+export const WakeEvent = Type.Object({ timestamp: Type.String(), kind: Ref(WakeEventKind), detail: Type.String(), set_off: Omittable(Ref(WakeSetOff)) });
 export type WakeEvent = Static<typeof WakeEvent>;
 
 export const WakeLogResult = Type.Object({ events: Type.Array(Ref(WakeEvent)) });

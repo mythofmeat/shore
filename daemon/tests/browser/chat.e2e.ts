@@ -370,7 +370,7 @@ test("favorites sit under home whatever tag is shown, showing a tag narrows the 
   await createCharacter(page, "marten");
   for (const name of ["first", "second", "third"]) await createThread(page, "marten", name);
   const threads = page.getByRole("navigation", { name: "marten threads" });
-  const rows = () => threads.locator(".thread-row .sidebar-name");
+  const rows = () => threads.locator(".thread-row .sidebar-item:not(.system) .sidebar-name");
   await expect(rows()).toHaveText(["main", "third", "second", "first"]);
   await expect(threads.locator(".thread-group-name")).toHaveText(["Today"]);
   const filter = page.getByRole("button", { name: "Filter threads" });

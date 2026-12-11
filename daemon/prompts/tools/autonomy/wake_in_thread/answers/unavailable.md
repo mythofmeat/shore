@@ -1,1 +1,1 @@
-a wake can't be handed on from here
+a wake can't be asked for from here: one you asked for can't ask for another

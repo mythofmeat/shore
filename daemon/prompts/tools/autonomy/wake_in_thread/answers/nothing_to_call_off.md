@@ -1,1 +1,1 @@
-you have no wake waiting in "{{thread}}" to call off: only a wake you asked for that hasn't started can be
+you have no wake {{number}} waiting; `shore self schedules` lists the ones that are

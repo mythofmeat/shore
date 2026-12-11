@@ -4,7 +4,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
-import { decodeEvent, forgetWakeEvents, wakeEventKey, WakeLog } from "../src/autonomy/wake_log.ts";
+import { decodeEvent, encodeEvent, forgetWakeEvents, wakeEventKey, WakeLog } from "../src/autonomy/wake_log.ts";
 import { shoreLog } from "../src/log.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { closeStorageConnections, databasePath, insertEvent, unpack, withStorage } from "../src/storage/store.ts";
@@ -217,4 +217,44 @@ test("events Shore couldn't store are stored with the next flush, each once, and
   } finally {
     said.mockRestore();
   }
+});
+
+test("a past wake whose first line was stored before its key was known still says what set it off, and a log with no wakes reads as none", async () => {
+  const { log } = await freshLog();
+  const said = spyOn(shoreLog, "error").mockImplementation(() => {});
+  try {
+    expect(log.wakes(5)).toEqual([]);
+    expect(said).not.toHaveBeenCalled();
+  } finally {
+    said.mockRestore();
+  }
+  const setOff = { thread: "main", schedules: ["lamp"], asked: 2, asked_from: "garden", by_hand: true };
+  const started = "2026-11-01T01:00:00.000Z";
+  log.push("tick_fired", 'Woken in "main" by wake 2', started, undefined, setOff);
+  await log.flushIfDirty();
+  log.push("message_sent", "Autonomous message sent: hello", "2026-11-01T01:01:00.000Z", wakeEventKey("main", started));
+  await log.flushIfDirty();
+  expect(log.wakes(1).map((wake) => [wake.woken, wake.setOff])).toEqual([['Woken in "main" by wake 2', setOff]]);
+});
+
+test("past wakes come newest first, whether stored or still waiting to be, and in whatever order they were logged", async () => {
+  const { log } = await freshLog();
+  const woken = (thread: string, started: string): void => {
+    log.push("tick_fired", `Woken in "${thread}"`, started, undefined, { thread, schedules: [] });
+    log.push("message_sent", "Autonomous message sent: hello", started, wakeEventKey(thread, started));
+  };
+  woken("bay", "2026-11-01T01:00:00.000Z");
+  woken("attic", "2026-11-01T00:30:00.000Z");
+  await log.flushIfDirty();
+  woken("cellar", "2026-11-01T02:00:00.000Z");
+  expect(log.wakes(5).map((wake) => wake.woken)).toEqual(['Woken in "cellar"', 'Woken in "bay"', 'Woken in "attic"']);
+  expect(log.wakes(2).map((wake) => wake.woken)).toEqual(['Woken in "cellar"', 'Woken in "bay"']);
+});
+
+test("what set a wake off is kept with its line, and one that makes no sense is read as nothing", () => {
+  const line = (setOff: unknown): string => JSON.stringify({ timestamp: WHEN, kind: "tick_fired", detail: "Woken", set_off: setOff });
+  const setOff = { thread: "main", schedules: ["lamp"], asked: 2, asked_from: "garden" };
+  expect(decodeEvent(encodeEvent({ timestamp: WHEN, kind: "tick_fired", detail: "Woken", set_off: setOff }))?.set_off).toEqual(setOff);
+  expect(encodeEvent({ timestamp: WHEN, kind: "tick_fired", detail: "Woken" })).not.toContain("set_off");
+  expect([decodeEvent(line({ thread: 5, schedules: [] })), decodeEvent(line({ thread: "main", schedules: "lamp" }))]).toEqual([{ timestamp: WHEN, kind: "tick_fired", detail: "Woken" }, { timestamp: WHEN, kind: "tick_fired", detail: "Woken" }]);
 });

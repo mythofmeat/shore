@@ -16,6 +16,8 @@ export const SURFACES: Readonly<Record<string, Tier>> = {
     "alt", "alt.direction", "alt.position", "alt.ref", "list_alternatives", "list_alternatives.ref",
     "edit", "edit.ref", "edit.content", "get", "get.ref", "@editor",
     "delete", "delete.refs", "delete_wake", "delete_wake.ref",
+    "wakes", "schedule_pause", "schedule_pause.name", "schedule_pause.until", "schedule_resume", "schedule_resume.name", "schedule_run", "schedule_run.name",
+    "wake_call_off", "wake_call_off.number", "wake_stop",
     "@follow", "@content", "@thinking", "@tools", "history_page", "history_page.segment",
     "compact", "compact.keep_turns",
     "list_characters", "create_character", "create_character.name",

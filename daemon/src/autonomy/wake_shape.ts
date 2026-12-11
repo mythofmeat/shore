@@ -36,13 +36,13 @@ export function spanPhrase(texts: Texts, ms: number): string {
 
 export function setOffLine(texts: Texts, firing: TriggerFiring, timeZone: string): string | undefined {
   if (firing.file === undefined) return triggerFiredNote(texts, firing, timeZone);
-  return texts.render("fired_schedule", { schedule: firing.name, at: formatWallClock(texts, firing.at, timeZone), printed: firing.printed });
+  return texts.render("fired_schedule", { schedule: firing.name, at: formatWallClock(texts, firing.at, timeZone), printed: firing.printed, asked_from: firing.from, by_hand: firing.byHand === true ? "yes" : undefined });
 }
 
 export function triggerFiredNote(texts: Texts, firing: TriggerFiring, timeZone: string): string | undefined {
   const at = formatWallClock(texts, firing.at, timeZone);
   if (firing.file !== undefined) {
-    const line = texts.render("fired_schedule", { schedule: firing.name, at, printed: firing.printed });
+    const line = texts.render("fired_schedule", { schedule: firing.name, at, printed: firing.printed, asked_from: firing.from, by_hand: firing.byHand === true ? "yes" : undefined });
     const text = firing.reason === "" ? undefined : texts.render("schedule_text", { file: firing.file, text: firing.reason });
     return [line, text].filter((part) => part !== undefined).join("\n\n");
   }

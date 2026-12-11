@@ -162,6 +162,10 @@
   background: var(--accent);
 }
 
+[data-theme="fog"] .sidebar-item.thread.on:has(.wk-side-dot, .wk-side-spinner)::after {
+  content: none;
+}
+
 [data-theme="fog"] .message-actions,
 [data-theme="fog"] .menu-list {
   background: rgba(24, 28, 27, 0.86);

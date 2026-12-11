@@ -7,6 +7,8 @@ import type { AutonomyActionResult, AutonomyExecutor, OpenedSeal, TriggerFiring,
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
 import { AutonomyService, startAutonomyTimer } from "../src/autonomy/service.ts";
 import { ASKED_STATE } from "../src/autonomy/asked_wakes.ts";
+import type { Ask, AskedWake, Words } from "../src/autonomy/asked_list.ts";
+import { Texts } from "../src/texts/texts.ts";
 import { decodeState, STATE_FILENAME } from "../src/autonomy/state_file.ts";
 import { defaultAppConfig } from "../src/config/app.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
@@ -338,6 +340,25 @@ test("a running wake hears when the user writes to the character in another thre
   expect(heard).toEqual([["user_wrote"], []]);
 });
 
+test("stopping the wake of a character Shore doesn't know stops nothing", async () => {
+  const { service } = await world();
+  expect([service.stopWake("nobody"), service.stopWake("ada")]).toEqual([false, false]);
+});
+
+test("a running wake she asked for hears when the user writes to the character in another thread", async () => {
+  const { service, during } = await world();
+  const heard: string[][] = [];
+  during.run = (_wake, hooks) => {
+    service.userActiveIn("ada", "garden");
+    service.onUserMessage("ada", 1, T0);
+    heard.push(hooks.news(false).map((item) => item.kind));
+    return { events: [] };
+  };
+  service.requestWake("ada", { text: "Look in.", thread: "main", from: "main", fromWake: false, limitMs: MINUTE }, { texts: new Texts(), user: "User", clock: () => "", length: () => "" });
+  await service.runDue();
+  expect(heard).toEqual([["user_wrote"]]);
+});
+
 test("registering a character again saves its keepalive schedule first and hands it back to keepalive", async () => {
   const { service, dataDir } = await world();
   const schedule = { model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE };
@@ -370,7 +391,7 @@ test("while a wake runs, the character counts as having one more wake without th
   expect(service.runningWake("ada")).toBeUndefined();
   service.wakeFor("ada", fired("song", { thread: "ring" }));
   await service.runDue();
-  expect(seen).toEqual([{ startedAt: T0, thread: "ring", news: [], firings: [fired("song", { thread: "ring" })], userTold: false }, [{ character: "ada", startedAt: T0 }], 1, 1, "ring"]);
+  expect(seen).toEqual([{ startedAt: T0, thread: "ring", news: [], firings: [fired("song", { thread: "ring" })], userTold: false, stop: expect.any(AbortController) as AbortController }, [{ character: "ada", startedAt: T0 }], 1, 1, "ring"]);
   expect([service.runningWake("ada"), service.runningWakes()]).toEqual([undefined, []]);
 });
 
@@ -440,25 +461,28 @@ test("a wake started by hand runs in home unless the character is dormant, and m
   expect(service.forceDormancy("nobody", "active")).toBe(false);
 });
 
-test("the log says what woke the character: schedules by name, a hand-off by the thread it came from, a seal, a start by hand", async () => {
+test("the log says what woke the character: schedules by name, and a wake it asked for, which starts on its own, by the thread it was asked from", async () => {
   const { service, woken } = await world();
   service.wakeFor("ada", fired("song", { thread: "ring" }));
-  service.requestWake("ada", fired("", { thread: "ring", from: "main" }), false);
+  service.requestWake("ada", asked("ring"), WORDS);
   await service.runDue();
-  expect(woken()).toEqual(['Woken in "ring" by trigger "song" and a hand-off from "main"']);
+  expect(woken()).toEqual(['Woken in "ring" by trigger "song"', 'Woken in "ring" by a hand-off from "main"']);
 });
 
-const asked = (thread: string, over: Partial<TriggerFiring> = {}): TriggerFiring => ({ name: "", from: "main", reason: `Back to ${thread}.`, at: T0, thread, ...over });
+const WORDS: Words = { texts: new Texts(), user: "User", clock: (instant) => new Date(instant).toISOString(), length: (ms) => `${String(ms / MINUTE)} minutes` };
+
+const asked = (thread: string, over: Partial<Ask> = {}): Ask => ({ text: `Back to ${thread}.`, from: "main", thread, fromWake: false, limitMs: 30 * MINUTE, ...over });
+
+const waitingAs = (number: number, thread: string, over: Partial<AskedWake> = {}): AskedWake => ({ number, text: `Back to ${thread}.`, thread, from: "main", askedAt: T0, fromWake: false, limitMs: 30 * MINUTE, ...over });
 
 test("a wake asked for at a time starts then and not before, a schedule for its thread meanwhile wakes the character on its own, and one asked for without a time starts at once", async () => {
   const { service, ran, clock } = await world();
-  expect(service.requestWake("ada", asked("ring", { startsAt: T0 + HOUR }), false)).toEqual({ kind: "queued", replaced: undefined });
-  service.requestWake("ada", asked("garden"), false);
+  expect(service.requestWake("ada", asked("ring", { at: T0 + HOUR }), WORDS)).toHaveProperty("wake.number", 1);
+  expect(service.requestWake("ada", asked("garden"), WORDS)).toHaveProperty("wake.number", 2);
   service.wakeFor("ada", fired("song", { thread: "ring" }));
   await service.runDue();
-  expect(ran.map((wake) => [wake.thread, wake.fired])).toEqual([["garden", [""]], ["ring", ["song"]]]);
-  expect(service.askedWakes("ada").map((firing) => [firing.thread, firing.startsAt])).toEqual([["ring", T0 + HOUR]]);
-  expect(service.requestWake("ada", asked("ring", { reason: "Sooner." }), false)).toEqual({ kind: "waiting", waiting: asked("ring", { startsAt: T0 + HOUR }) });
+  expect(ran.map((wake) => [wake.thread, wake.fired])).toEqual([["ring", ["song"]], ["garden", [""]]]);
+  expect(service.askedWakes("ada").map((wake) => [wake.number, wake.thread, wake.at])).toEqual([[1, "ring", T0 + HOUR]]);
 
   clock.now = T0 + HOUR - 1;
   await service.runDue();
@@ -472,17 +496,16 @@ test("a wake asked for at a time starts then and not before, a schedule for its 
 
 test("a wake asked for that hasn't started is kept across a restart, with a time or without, and one that has started isn't run again", async () => {
   const { service, ran, clock, restart } = await world();
-  service.requestWake("ada", asked("ring", { startsAt: T0 + HOUR, limitMs: 45 * MINUTE }), false);
-  service.requestWake("ada", asked("garden"), false);
+  service.requestWake("ada", asked("ring", { at: T0 + HOUR, limitMs: 45 * MINUTE }), WORDS);
+  service.requestWake("ada", asked("garden"), WORDS);
   await restart();
-  expect(service.askedWakes("ada")).toEqual([asked("ring", { startsAt: T0 + HOUR, limitMs: 45 * MINUTE }), asked("garden")]);
+  expect(service.askedWakes("ada")).toEqual([waitingAs(1, "ring", { at: T0 + HOUR, limitMs: 45 * MINUTE }), waitingAs(2, "garden")]);
   await service.runDue();
   expect(ran).toEqual([{ thread: "garden", fired: [""], limitMs: 30 * MINUTE }]);
 
   await restart();
   await service.runDue();
   expect(ran).toHaveLength(1);
-  expect(service.requestWake("ada", asked("ring", { reason: "Again." }), false)).toMatchObject({ kind: "waiting", waiting: { reason: "Back to ring.", startsAt: T0 + HOUR } });
 
   clock.now = T0 + 2 * HOUR;
   await restart();
@@ -494,13 +517,13 @@ test("a wake asked for that hasn't started is kept across a restart, with a time
   expect(service.askedWakes("ada")).toEqual([]);
 });
 
-test("a wake asked for at a time is kept while the character is dormant before then, and dropped if it is dormant, or its wakes are off, at that time", async () => {
+test("a wake asked for from a wake at a time is kept while the character is dormant before then and dropped if it is dormant at that time, and none is asked for while wakes are off", async () => {
   const { service, ran, clock, restart } = await world();
-  service.requestWake("ada", asked("ring", { startsAt: T0 + HOUR }), false);
-  service.requestWake("ada", asked("garden", { startsAt: T0 + 2 * HOUR }), false);
+  service.requestWake("ada", asked("ring", { at: T0 + HOUR, fromWake: true }), WORDS);
+  service.requestWake("ada", asked("garden", { at: T0 + 2 * HOUR, fromWake: true }), WORDS);
   expect(service.forceDormancy("ada", "dormant")).toBe(true);
   await service.runDue();
-  expect(service.askedWakes("ada").map((firing) => firing.thread)).toEqual(["ring", "garden"]);
+  expect(service.askedWakes("ada").map((wake) => wake.thread)).toEqual(["ring", "garden"]);
 
   service.forceDormancy("ada", "active");
   clock.now = T0 + HOUR;
@@ -517,13 +540,8 @@ test("a wake asked for at a time is kept while the character is dormant before t
   expect(service.askedWakes("ada")).toEqual([]);
 
   const off = await world({ enabled: false });
-  off.service.requestWake("ada", asked("ring", { startsAt: T0 + HOUR }), false);
-  await off.service.runDue();
-  expect(off.service.askedWakes("ada")).toHaveLength(1);
-  off.clock.now = T0 + HOUR;
-  await off.service.runDue();
-  await off.restart();
-  expect([off.ran, off.service.askedWakes("ada")]).toEqual([[], []]);
+  expect(off.service.requestWake("ada", asked("ring", { at: T0 + HOUR }), WORDS)).toEqual({ refused: "User has your wakes switched off, so nothing would wake you" });
+  expect(off.service.askedWakes("ada")).toEqual([]);
 });
 
 async function behindLamp(meanwhile: (service: AutonomyService) => unknown): Promise<{ answer: unknown; reasons: string[][]; w: World }> {
@@ -531,7 +549,7 @@ async function behindLamp(meanwhile: (service: AutonomyService) => unknown): Pro
   const reasons: string[][] = [];
   let answer: unknown;
   w.service.wakeFor("ada", fired("lamp"));
-  w.service.requestWake("ada", asked("garden", { reason: "First." }), false);
+  w.service.requestWake("ada", asked("garden", { text: "First." }), WORDS);
   w.during.run = (wake) => {
     reasons.push(wake.fired.map((firing) => firing.reason));
     if (wake.thread === "main") answer = meanwhile(w.service);
@@ -541,66 +559,52 @@ async function behindLamp(meanwhile: (service: AutonomyService) => unknown): Pro
   return { answer, reasons, w };
 }
 
-test("a wake asked for that has come due behind another thread's wake is waiting until it starts: asking again there is refused, overwrite puts the new one in its place, and one called off doesn't start", async () => {
-  const first = asked("garden", { reason: "First." });
-  const second = asked("garden", { reason: "Second.", at: T0 + MINUTE });
-  const refused = await behindLamp((service) => service.requestWake("ada", second, false));
-  expect(refused.answer).toEqual({ kind: "waiting", waiting: first });
-  expect(refused.reasons).toEqual([["the lamp is low"], ["First."]]);
+test("a wake asked for that has come due behind another thread's wake waits until it starts, a second one asked for there meanwhile waits beside it, and one called off by its number doesn't start", async () => {
+  const second = await behindLamp((service) => service.requestWake("ada", asked("garden", { text: "Second." }), WORDS));
+  expect(second.answer).toHaveProperty("wake.number", 2);
+  await second.w.service.runDue();
+  expect(second.reasons).toEqual([["the lamp is low"], ["First."], ["Second."]]);
 
-  const replaced = await behindLamp((service) => service.requestWake("ada", second, true));
-  expect(replaced.answer).toEqual({ kind: "queued", replaced: first });
-  expect(replaced.reasons).toEqual([["the lamp is low"]]);
-  await replaced.w.restart();
-  await replaced.w.service.runDue();
-  expect(replaced.reasons).toEqual([["the lamp is low"], ["Second."]]);
-
-  const taken = await behindLamp((service) => service.callOffWake("ada", "garden", "main"));
-  expect(taken.answer).toEqual(first);
+  const taken = await behindLamp((service) => service.callOffWake("ada", 1, "main", WORDS));
+  expect(taken.answer).toHaveProperty("wake", waitingAs(1, "garden", { text: "First." }));
   await taken.w.restart();
   await taken.w.service.runDue();
   expect([taken.reasons, taken.w.service.askedWakes("ada")]).toEqual([[["the lamp is low"]], []]);
 });
 
-test("a wake asked for that is put in another's place, or called off and asked for again, in the millisecond it was asked for doesn't start, while what waits for that thread and others still does", async () => {
-  const meanwhile = async (change: (service: AutonomyService) => void): Promise<string[][]> => {
-    const w = await world();
-    const reasons: string[][] = [];
-    w.during.run = (wake) => {
-      reasons.push([wake.thread, ...wake.fired.map((firing) => firing.reason)]);
-      return { events: [] };
-    };
-    w.service.requestWake("ada", asked("garden"), false);
-    w.service.requestWake("ada", asked("ring", { reason: "First." }), false);
-    w.service.wakeFor("ada", fired("song", { thread: "ring" }));
-    change(w.service);
-    await w.service.runDue();
-    return reasons;
+test("a wake called off and asked for again in the millisecond the first was asked for doesn't start, while the new one and what waits for that thread and others still does", async () => {
+  const w = await world();
+  const reasons: string[][] = [];
+  w.during.run = (wake) => {
+    reasons.push([wake.thread, ...wake.fired.map((firing) => firing.reason)]);
+    return { events: [] };
   };
-  const ran = [["garden", "Back to garden."], ["ring", "the lamp is low", "Second."]];
-  expect(await meanwhile((service) => { service.requestWake("ada", asked("ring", { reason: "Second." }), true); })).toEqual(ran);
-  expect(await meanwhile((service) => {
-    service.callOffWake("ada", "ring", "main");
-    service.requestWake("ada", asked("ring", { reason: "Second." }), false);
-  })).toEqual(ran);
+  w.service.requestWake("ada", asked("garden"), WORDS);
+  w.service.requestWake("ada", asked("ring", { text: "First." }), WORDS);
+  w.service.wakeFor("ada", fired("song", { thread: "ring" }));
+  w.service.callOffWake("ada", 2, "main", WORDS);
+  w.service.requestWake("ada", asked("ring", { text: "Second." }), WORDS);
+  await w.service.runDue();
+  expect(reasons).toEqual([["ring", "the lamp is low"], ["garden", "Back to garden."], ["ring", "Second."]]);
 });
 
-test("a wake asked for is called off in its own thread only, stays off across a restart, and the log says so, while one that has started, or a thread nothing was asked for in, has nothing to call off", async () => {
+test("a wake asked for is called off by its number from any thread, stays off across a restart, and the log says so, while one that has started, or a number nothing waits under, has nothing to call off", async () => {
   const w = await world();
-  w.service.requestWake("ada", asked("ring", { startsAt: T0 + HOUR }), false);
-  w.service.requestWake("ada", asked("garden", { startsAt: T0 + HOUR }), false);
-  expect(w.service.callOffWake("ada", "ring", "study")).toEqual(asked("ring", { startsAt: T0 + HOUR }));
-  expect(w.service.callOffWake("ada", "ring", "study")).toBeUndefined();
-  expect(w.service.callOffWake("ada", "main", "study")).toBeUndefined();
-  expect(calledOff(w)).toEqual(['Wake asked for in "ring" called off from "study": Back to ring.']);
+  w.service.requestWake("ada", asked("ring", { at: T0 + HOUR }), WORDS);
+  w.service.requestWake("ada", asked("garden", { at: T0 + HOUR }), WORDS);
+  expect(w.service.callOffWake("ada", 1, "study", WORDS)).toHaveProperty("wake", waitingAs(1, "ring", { at: T0 + HOUR }));
+  expect(w.service.callOffWake("ada", 1, "study", WORDS)).toEqual({ refused: "you have no wake 1 waiting; `shore self schedules` lists the ones that are" });
+  expect(w.service.callOffWake("ada", 7, "study", WORDS)).toHaveProperty("refused");
+  expect(calledOff(w)).toEqual(['Wake 1 called off from "study": Back to ring.']);
   await w.restart();
-  expect(w.service.askedWakes("ada").map((firing) => firing.thread)).toEqual(["garden"]);
-  expect(w.service.requestWake("ada", asked("ring", { reason: "Sooner.", at: T0 + MINUTE }), false)).toEqual({ kind: "queued", replaced: undefined });
+  expect(w.service.askedWakes("ada").map((wake) => [wake.number, wake.thread])).toEqual([[2, "garden"]]);
+  expect(w.service.requestWake("ada", asked("ring", { text: "Sooner.", at: T0 + MINUTE }), WORDS)).toHaveProperty("wake.number", 3);
 
   w.clock.now = T0 + HOUR;
   await w.service.runDue();
-  expect(w.ran.map((wake) => wake.thread)).toEqual(["garden", "ring"]);
-  expect(w.service.callOffWake("ada", "garden", "study")).toBeUndefined();
+  await w.service.runDue();
+  expect(w.ran.map((wake) => wake.thread)).toEqual(["ring", "garden"]);
+  expect(w.service.callOffWake("ada", 2, "study", WORDS)).toHaveProperty("refused");
 });
 
 test("a wake asked for still runs when Shore can't save it, the failure is logged, and the character's later wakes go on", async () => {
@@ -612,22 +616,23 @@ test("a wake asked for still runs when Shore can't save it, the failure is logge
   });
   const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
   try {
-    expect(service.requestWake("ada", asked("ring"), false).kind).toBe("queued");
+    expect(service.requestWake("ada", asked("ring"), WORDS)).toHaveProperty("wake.number", 1);
     await service.runDue();
     service.wakeFor("ada", fired("song", { thread: "ring" }));
     await service.runDue();
     expect(ran.map((wake) => [wake.thread, wake.fired])).toEqual([["ring", [""]], ["ring", ["song"]]]);
     expect(service.runningWake("ada")).toBeUndefined();
-    expect(errors.mock.calls.map((call) => String(call[0]))).toEqual(Array.from({ length: 3 }, () => `shore: could not save the wakes asked for at ${dataDir}: Error: disk full`));
+    expect(new Set(errors.mock.calls.map((call) => String(call[0])))).toEqual(new Set([`shore: could not save the wakes asked for at ${dataDir}: Error: disk full`]));
   } finally {
     failing.mockRestore();
     errors.mockRestore();
   }
 });
 
-test("wakes asked for are read back from what Shore saved, leaving out an entry it can't make sense of, and none from a file it can't read", async () => {
+test("wakes asked for are read back from what Shore saved, numbered in the order they were asked when saved before they had numbers, leaving out an entry it can't make sense of, and none from a file it can't read", async () => {
   const { service, dataDir, restart } = await world();
   writeDocument(join(dataDir, ASKED_STATE), JSON.stringify([
+    { thread: "garden", from: "main", reason: "r", at: T0 + MINUTE, startsAt: "soon", limitMs: "1h" },
     { thread: "ring", from: "main", reason: "r", at: T0, startsAt: T0 + HOUR, limitMs: MINUTE },
     null, 5, "ring",
     { from: "main", reason: "r", at: T0 },
@@ -635,13 +640,16 @@ test("wakes asked for are read back from what Shore saved, leaving out an entry 
     { thread: "b", from: "main", at: T0 },
     { thread: "c", from: "main", reason: "r" },
     { thread: "d", from: "main", reason: "r", at: "2026-10-30" },
-    { thread: "garden", from: "main", reason: "r", at: T0, startsAt: "soon", limitMs: "1h" },
   ]));
   await restart();
   expect(service.askedWakes("ada")).toEqual([
-    { name: "", thread: "ring", from: "main", reason: "r", at: T0, startsAt: T0 + HOUR, limitMs: MINUTE },
-    { name: "", thread: "garden", from: "main", reason: "r", at: T0 },
+    { number: 1, text: "r", thread: "ring", from: "main", askedAt: T0, at: T0 + HOUR, fromWake: false, limitMs: MINUTE },
+    { number: 2, text: "r", thread: "garden", from: "main", askedAt: T0 + MINUTE, fromWake: false, limitMs: 30 * MINUTE },
   ]);
+  const kept = waitingAs(4, "ring", { at: T0 + HOUR, schedule: "lamp", fromWake: true });
+  writeDocument(join(dataDir, ASKED_STATE), JSON.stringify({ waiting: [kept, { ...kept, number: "5" }, { ...kept, fromWake: "no" }, { ...kept, limitMs: undefined }, null], news: [] }));
+  await restart();
+  expect(service.askedWakes("ada")).toEqual([kept]);
   const errors = spyOn(shoreLog, "error").mockImplementation(() => {});
   try {
     for (const unreadable of ["{", "{}"]) {

@@ -7,7 +7,7 @@ import { ConfigDuration } from "../src/config/duration.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { changePresence } from "../src/autonomy/presence.ts";
 import { restoreTestEnv, unsetTestEnv } from "./support/env.ts";
-import { KEY_ENV, MINUTE, T0, at, fires, handOff, lastToolResult, said, setOffBy, stored, turnsOf, wakeShown, withCharacter, wroteLast } from "./support/wakes.ts";
+import { KEY_ENV, MINUTE, T0, at, fires, handOff, lastToolResult, said, stored, turnsOf, wakeShown, withCharacter, wroteLast } from "./support/wakes.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -142,42 +142,29 @@ test("a model chosen for wakes is used, and takes their settings, even when its 
   }, (app) => { app.wakes.model = "anthropic:claude-tucked-away"; });
 });
 
-test("a wake set off by a schedule can hand on from whichever thread it is for, and one that was itself handed over can't, even when a schedule joined it", async () => {
+test("a wake set off by a schedule can ask for a wake for another thread, and the wake it asked for can't ask for another", async () => {
   await withCharacter(async ({ runtime, script, say, thread }) => {
     await runtime.registry.createThread("ada", "ring");
     await runtime.registry.createThread("ada", "garden");
     await say("hello");
     script.sends = undefined; script.closing = "Done.";
-    const refused = { text: "io: a wake can't be handed on from here", failed: true };
 
     at(10);
     runtime.autonomy.wakeFor("ada", { name: "show", reason: "Tell part one.", at: T0 + 10 * MINUTE, file: "show.md", thread: "ring" });
-    script.beatTool = shellCall("wake_in_thread", { thread: "garden", reason: "Water the beans." });
+    script.beatTool = shellCall("wake_in_thread", { thread: "garden", reason: "Water the beans.", when: "1m" });
     await runtime.autonomy.runDue();
     expect(lastToolResult(await thread("wakes"))).toEqual({
-      text: 'Shore will wake you for "garden" for up to 30 minutes, once this turn is over.', failed: false,
+      text: 'Wake 1 starts Friday 2026-10-30 · 12:11 PM and may run for 30 minutes. What it sends is posted in "garden".\nIf you are dormant then, it is dropped, and you are told.', failed: false,
     });
 
     at(11);
     script.beatTool = shellCall("wake_in_thread", { thread: "ring", reason: "And back." });
     await runtime.autonomy.runDue();
     expect(script.wakes.map((request) => request.context?.thread)).toEqual(["ring", "ring", "garden", "garden"]);
-    expect(lastToolResult(await thread("wakes"))).toEqual(refused);
-
-    at(12);
-    runtime.autonomy.wakeFor("ada", { name: "weeds", reason: "Pull the weeds.", at: T0 + 12 * MINUTE, file: "weeds.md", thread: "garden" });
-    runtime.autonomy.requestWake("ada", { name: "", from: "main", reason: "Tie up the beans.", at: T0 + 12 * MINUTE, thread: "garden" }, false);
-    script.beatTool = shellCall("wake_in_thread", { thread: "ring", reason: "And back." });
-    await runtime.autonomy.runDue();
-    expect(setOffBy(turnsOf(script.wakes.at(-2)).at(-1)?.[1])).toEqual([
-      '[Your schedule "weeds" came due at Friday 2026-10-30 · 12:12 PM]',
-      "[This is its file, `weeds.md`:]",
-      '[You asked for this wake from "main" at Friday 2026-10-30 · 12:12 PM: Tie up the beans.]',
-    ]);
-    expect(lastToolResult(await thread("wakes"))).toEqual(refused);
+    expect(lastToolResult(await thread("wakes"))).toEqual({ text: "io: a wake can't be asked for from here: one you asked for can't ask for another", failed: true });
     at(13);
     await runtime.autonomy.runDue();
-    expect(script.wakes).toHaveLength(6);
+    expect(script.wakes).toHaveLength(4);
   }, handOff());
 });
 

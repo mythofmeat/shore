@@ -1,2 +1,2 @@
-Wakes you asked for with `shore self wake` that haven't started:
+Wakes you asked for that haven't started:
 {{asked}}
