@@ -33,6 +33,8 @@ export interface TriggerFiring {
   readonly name: string;
   readonly reason: string;
   readonly at: number;
+  readonly file?: string | undefined;
+  readonly printed?: string | undefined;
   readonly thread?: string | undefined;
   readonly limitMs?: number | undefined;
   readonly from?: string | undefined;
@@ -89,6 +91,7 @@ export interface WakeHooks {
 export interface RunningWake {
   readonly startedAt: number;
   readonly thread: string;
+  readonly firings?: readonly TriggerFiring[] | undefined;
 }
 
 export interface WakeRun {

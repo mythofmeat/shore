@@ -27,6 +27,8 @@ import autonomy__stopped_rounds from "../../prompts/autonomy/stopped_rounds.md" 
 import autonomy__stopped_time from "../../prompts/autonomy/stopped_time.md" with { type: "text" };
 import autonomy__tool_cut_off from "../../prompts/autonomy/tool_cut_off.md" with { type: "text" };
 import autonomy__said_meanwhile from "../../prompts/autonomy/said_meanwhile.md" with { type: "text" };
+import autonomy__fired_schedule from "../../prompts/autonomy/fired_schedule.md" with { type: "text" };
+import autonomy__schedule_text from "../../prompts/autonomy/schedule_text.md" with { type: "text" };
 import autonomy__user_wrote from "../../prompts/autonomy/user_wrote.md" with { type: "text" };
 import autonomy__wake from "../../prompts/autonomy/wake.md" with { type: "text" };
 import autonomy__wake_opener_kept from "../../prompts/autonomy/wake_opener_kept.md" with { type: "text" };
@@ -411,8 +413,8 @@ export const MESSAGE_TEXTS: readonly TextSpec[] = [
   must("attachment", messages__attachment, "Before a message, for each file the user attached that is not a picture: the file is not sent, only where it is kept. In chat_logs too, without the path once the file is gone.", { name: "the file's name as the user sent it", path: "where Shore keeps it, unset in chat_logs once the file is gone" }),
   must("attachment_gone", messages__attachment_gone, "In place of attachment once Shore no longer keeps the file.", { name: "the file's name as the user sent it" }),
   must("picture_gone", messages__picture_gone, "In place of a picture whose file is gone: one the user attached, or one a tool returned that Shore no longer keeps.", { name: "the picture's file name" }),
-  text("wake_running", messages__wake_running, "At the start of a user's message written while a wake was running.", { thread: "the thread the wake is in", since: "when it started" }),
-  text("wake_running_here", messages__wake_running_here, "The same, when the wake is attached to the thread the message was written in.", { since: "when it started" }),
+  text("wake_running", messages__wake_running, "At the start of a user's message written while a wake was running.", { thread: "the thread the wake is in", since: "when it started", schedule: "the schedule the wake is for, if one set it off", asked: "set when the character asked for the wake" }),
+  text("wake_running_here", messages__wake_running_here, "The same, when the wake is attached to the thread the message was written in.", { since: "when it started", schedule: "the schedule the wake is for, if one set it off", asked: "set when the character asked for the wake" }),
   text("wake_running_own_time", messages__wake_running_own_time, "The same, for a message from before own time was removed, when no thread was recorded.", { since: "when it started" }),
   text("status", messages__status, "At the start of a user's message, once for each change of their statuses, in each thread.", STATUS),
   text("status_item", messages__status_item, "One status in status and wake_status.", { status: "the status", length: `how long it has been on: ${LENGTH}` }),
@@ -536,6 +538,8 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
   text("fired_seal", autonomy__fired_seal, "The same, for a wake when a seal comes off.", { at: "when", reason: "what the character said the thread was for" }),
   text("sealed_wake", autonomy__sealed_wake, "In the opening of a wake in a sealed thread.", { opens: "when the seal comes off", user: "the user's name", label: "the thread's label", folder: "the folder for what it makes there" }),
   text("wake", autonomy__wake, "The end of a wake's opening.", WAKE_VALUES),
+  text("fired_schedule", autonomy__fired_schedule, "In a wake's opening, and above a message the wake sent, for the schedule that set it off.", { schedule: "the schedule's name", at: "when it came due", printed: "what its check printed, if it has one" }),
+  text("schedule_text", autonomy__schedule_text, "In a wake's opening, under fired_schedule: the text of the schedule's file.", { file: "the file, from the folder Shore found it in", text: "the file's text" }),
   text("said_meanwhile", autonomy__said_meanwhile, "At a wake's next step, before what has been said in its thread since it was last shown it.", { thread: "the wake's thread", user: "the user's name" }),
   text("user_wrote", autonomy__user_wrote, "At a wake's next step, when the user has written in another thread.", { user: "the user's name", at: "when" }),
   text("wrap_up", autonomy__wrap_up, "At a wake's step once it is time to wrap up.", {

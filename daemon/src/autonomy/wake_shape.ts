@@ -34,8 +34,18 @@ export function spanPhrase(texts: Texts, ms: number): string {
   return texts.render("exact_length", exactValues(Math.trunc(ms / 1000))) ?? "";
 }
 
+export function setOffLine(texts: Texts, firing: TriggerFiring, timeZone: string): string | undefined {
+  if (firing.file === undefined) return triggerFiredNote(texts, firing, timeZone);
+  return texts.render("fired_schedule", { schedule: firing.name, at: formatWallClock(texts, firing.at, timeZone), printed: firing.printed });
+}
+
 export function triggerFiredNote(texts: Texts, firing: TriggerFiring, timeZone: string): string | undefined {
   const at = formatWallClock(texts, firing.at, timeZone);
+  if (firing.file !== undefined) {
+    const line = texts.render("fired_schedule", { schedule: firing.name, at, printed: firing.printed });
+    const text = firing.reason === "" ? undefined : texts.render("schedule_text", { file: firing.file, text: firing.reason });
+    return [line, text].filter((part) => part !== undefined).join("\n\n");
+  }
   if (firing.byHand === true) return texts.render("fired_by_hand", { at });
   if (firing.seal === true) return texts.render("fired_seal", { at, reason: firing.reason });
   return firing.from === undefined

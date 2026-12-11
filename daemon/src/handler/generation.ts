@@ -509,7 +509,9 @@ function wakeNotTold(running: RunningWake | undefined, here: string, active: rea
   if (running === undefined) return undefined;
   const startedAt = new Date(running.startedAt).toISOString();
   if (active.some((message) => message.wake_running?.started_at === startedAt)) return undefined;
-  return { started_at: startedAt, thread: running.thread, ...(running.thread === here ? { here: true as const } : {}) };
+  const first = running.firings?.[0];
+  const what = first?.from !== undefined ? { asked: true as const } : first?.file !== undefined ? { schedule: first.name } : {};
+  return { started_at: startedAt, thread: running.thread, ...(running.thread === here ? { here: true as const } : {}), ...what };
 }
 
 const MARKED_GAP_SECS = 1_800;

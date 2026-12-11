@@ -44,7 +44,7 @@ import { sealedListNote, sealedWakeNote } from "./sealed_notes.ts";
 import { saidMeanwhile, threadDigest, type ThreadReader } from "./thread_digest.ts";
 import { Outbox, postElsewhere, postMessage, reachableThreads } from "./outbox.ts";
 import { pushRefusal, type PushOutcome } from "./push.ts";
-import { spanPhrase, timeLeftText, triggerFiredNote, wakeNewsNote } from "./wake_shape.ts";
+import { setOffLine, spanPhrase, timeLeftText, triggerFiredNote, wakeNewsNote } from "./wake_shape.ts";
 import { recordWakeEnd, stopOf, wakeRecord, wakeStopNote, WakeWords, type WakeEnding } from "./wake_record.ts";
 import { withoutWakeWorking } from "./wake_working.ts";
 
@@ -283,6 +283,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const record = wakeRecord(characterDir, thread);
     const status = presence(config.dirs.data);
     const fired = wake.fired.flatMap((firing) => triggerFiredNote(texts, firing, timeZone) ?? []);
+    const setOffLines = wake.fired.flatMap((firing) => setOffLine(texts, firing, timeZone) ?? []);
     const setOffBy = [...new Set(wake.fired.map((firing) => firing.name).filter((name) => name !== ""))].join(", ");
     const setOff = [...fired, seal === undefined ? undefined : sealedWakeNote(texts, seal.sealed, seal.filesDir, userName, timeZone), rendered].filter((part) => part !== undefined);
     const newId = deps.newId ?? (() => `m_${crypto.randomUUID()}`);
@@ -432,7 +433,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       if (log !== undefined && here.length > 0) {
         const still = await deps.engine(character, thread);
         if (still === undefined) note("call_failed", `A message for the thread "${thread}" was not sent: that thread was gone by the time its wake ended`);
-        else for (const sending of here) await postMessage(character, request, sending, heard, note, { thread, engine: still, wake: { ...wakeOf, ...(fired.length === 0 ? {} : { set_off: fired.join("\n\n") }) } }, pictures);
+        else for (const sending of here) await postMessage(character, request, sending, heard, note, { thread, engine: still, wake: { ...wakeOf, ...(setOffLines.length === 0 ? {} : { set_off: setOffLines.join("\n\n") }) } }, pictures);
       }
       await postElsewhere(away, { character, from: thread, turn: "wake", footprint: { data: config.dirs.data, turn: wakeTurn(wakeOf.at) }, engine: async (name) => await deps.engine(character, name) }, request, heard, note, pictures);
     };

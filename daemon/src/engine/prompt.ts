@@ -291,8 +291,9 @@ export function presenceText(texts: Texts, presence: NonNullable<Message["presen
 
 export function wakeRunningText(texts: Texts, running: NonNullable<Message["wake_running"]>, timeZone: string): string | undefined {
   const since = formatWallClock(texts, Date.parse(running.started_at), timeZone);
-  if (running.here === true) return texts.render("wake_running_here", { since });
-  return running.thread === undefined ? texts.render("wake_running_own_time", { since }) : texts.render("wake_running", { thread: running.thread, since });
+  const what = { schedule: running.schedule, asked: running.asked === true ? "yes" : undefined };
+  if (running.here === true) return texts.render("wake_running_here", { since, ...what });
+  return running.thread === undefined ? texts.render("wake_running_own_time", { since }) : texts.render("wake_running", { thread: running.thread, since, ...what });
 }
 
 export function formatWallClock(texts: Texts, instantMs: number, timeZone: string): string {

@@ -208,11 +208,11 @@ export class CharacterTriggers {
     }
     state.records[id] = seen === undefined ? sound : { ...sound, statusesSeen: seen };
     if (outcome.kind === "quiet") return;
-    const reason = [trigger.reason ?? "", outcome.output].filter((part) => part !== "").join("\n");
     state.records[id] = { ...state.records[id] ?? sound, fired: sound.fired + 1, lastFiredAt: now };
     if (!trigger.wakes) return;
     this.#deps.wake({
-      name: trigger.name, reason, at: now,
+      name: trigger.name, reason: trigger.reason ?? "", at: now, file: trigger.file,
+      ...(outcome.output === "" ? {} : { printed: outcome.output }),
       ...(trigger.thread === undefined ? {} : { thread: trigger.thread }),
       ...(trigger.limitMs === undefined ? {} : { limitMs: Math.min(trigger.limitMs, settings.maxWakeLimitMs) }),
     });

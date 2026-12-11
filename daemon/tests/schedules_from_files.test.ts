@@ -46,8 +46,8 @@ test("a schedule in a markdown file wakes the character with the file's text and
     await runtime.autonomy.runDue();
 
     const woken = textOf(script.wakes[0] as SidecarRequest);
-    expect(woken).toContain('[Your trigger "garden-check" fired at Friday 2026-10-30 · ');
-    expect(woken).toContain(" PM: Look at the beds.\ngarden-check|garden|garden-check.md]");
+    expect(woken).toContain('[Your schedule "garden-check" came due at Friday 2026-10-30 · ');
+    expect(woken).toContain(" PM, and its check printed: garden-check|garden|garden-check.md]\n\n[This is its file, `garden/garden-check.md`:]\n\nLook at the beds.");
     expect(await runtime.triggers.view("ada")).toMatchObject({ enabled: true, problems: [], triggers: [{ fired: 1, lastFiredAt: T0 + 11 * MINUTE, trigger: { name: "garden-check", file: "garden/garden-check.md", thread: "main" } }] });
   }, withTriggers);
 });
