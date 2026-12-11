@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { threadDigest, type ThreadReader } from "../src/autonomy/thread_digest.ts";
+import { saidMeanwhile, threadDigest, type ThreadReader } from "../src/autonomy/thread_digest.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -185,4 +185,16 @@ test("a message of Shore's own in the thread is never shown as said, whoever it 
   const shown = required(await threadDigest(new Texts(), ring, undefined, "eve", "UTC"));
   expect(shown).toContain("hello");
   expect(shown).not.toContain("a note Shore left");
+});
+
+test("what was said while a wake ran is shown to it once, after a line saying where, and with that line switched off on its own", () => {
+  const said = [user(1, "hello"), user(3, "still there?")];
+  const seen = new Set<string>();
+  const lines = `eve · ${at("12:01 PM")}\nhello\n\neve · ${at("12:03 PM")}\nstill there?`;
+  expect(saidMeanwhile(new Texts(), thread(said), seen, { thread: "ring", user: "eve" }, "UTC")).toBe(
+    '[While this wake has been running, this was said in "ring". Another turn of you is answering eve there, and it knows this wake is running. ' +
+    `What you send will be posted under it.]\n\n${lines}`,
+  );
+  expect(saidMeanwhile(new Texts(), thread(said), seen, { thread: "ring", user: "eve" }, "UTC")).toBeUndefined();
+  expect(saidMeanwhile(new Texts({ said_meanwhile: false }, ""), thread(said), new Set(), { thread: "ring", user: "eve" }, "UTC")).toBe(lines);
 });

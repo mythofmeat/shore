@@ -194,6 +194,8 @@ test("`scheduled:` has to start its line, a file Shore can't read is left out, a
     await git(workspace, "init", "--quiet");
     await put(workspace, "notes.md", "# Notes\n");
     expect(await listed(runtime)).toEqual({ names: [], files: [], problems: [] });
+    await put(workspace, "chore.md", CHORE);
+    expect(await listed(runtime)).toEqual({ names: ["chore"], files: ["chore.md"], problems: [] });
   }, withTriggers);
 });
 
@@ -214,6 +216,33 @@ test("a folder the user lists is looked in too, its check runs there, and a fold
     expect(await firedOf(runtime, "boat")).toBe(1);
     expect(await readFile(join(outside, "boat", "ran-in"), "utf8")).toBe("boat\n");
   }, configure);
+});
+
+test("a listed folder that is a bare repository is looked through like a folder with none, hidden folders left out, and one that can't be looked all through is said", async () => {
+  const outside = await mkdtemp(testTmp("shore-schedules-bare-"));
+  await git(outside, "init", "--quiet", "--bare", "bare");
+  await git(outside, "init", "--quiet", "broken");
+  await put(outside, "broken/lamp.md", CHORE);
+  await git(join(outside, "broken"), "config", "grep.patternType", "nonsense");
+  await put(outside, "bare/boat.md", CHORE);
+  await put(outside, "bare/.hidden/secret.md", CHORE);
+  await put(outside, "shut/open.md", CHORE);
+  await put(outside, "shut/locked/inside.md", CHORE);
+  await chmod(join(outside, "shut", "locked"), 0o000);
+  try {
+    await withCharacter(async ({ runtime, say }) => {
+      await say("hello");
+      expect(await listed(runtime)).toEqual({ names: ["boat"], files: [join(outside, "bare", "boat.md")], problems: [
+        `git couldn't list the files in \`${join(outside, "broken")}\`.`,
+        `Shore couldn't list the files in \`${join(outside, "shut")}\`.`,
+      ] });
+    }, (app) => {
+      withTriggers(app);
+      app.wakes.folders = [join(outside, "bare"), join(outside, "broken"), join(outside, "shut")];
+    });
+  } finally {
+    await chmod(join(outside, "shut", "locked"), 0o700);
+  }
 });
 
 test("a check on any schedule is told which statuses went on and off since it last ran", async () => {

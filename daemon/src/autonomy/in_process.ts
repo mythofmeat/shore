@@ -31,8 +31,6 @@ import type { ToolConversation } from "../handler/tool_context.ts";
 import { lazyNative, nativeTools, runToolUse, type ToolExecution, type ToolPhase } from "../tools/execute.ts";
 import { schemasFrom } from "../tools/validate.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
-import type { CompactionRunner } from "../handler/turn.ts";
-import { compactionRunner } from "../memory/compaction/run.ts";
 import type { TranscriptSource } from "../protocol/operations.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 
@@ -76,7 +74,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
       let toolCtx: ReturnType<typeof buildToolContext> | undefined;
       return await runWake(character, config, { thread: wake.thread, fired: wake.fired, limitMs: wake.limitMs }, {
         rebuild: this.#deps.rebuild,
-        compaction: this.#threadCompaction(),
         ...(this.#deps.env === undefined ? {} : { env: this.#deps.env }),
         news: (wrappingUp) => hooks.news(wrappingUp),
         newsHeard: () => { hooks.newsHeard(); },
@@ -205,17 +202,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
       }
     };
     return await (this.#deps.runActivity?.(foreground) ?? foreground());
-  }
-
-  #threadCompaction(): CompactionRunner {
-    const runner = compactionRunner({ cache: this.#deps.cache, rebuild: this.#deps.rebuild });
-    return {
-      ...runner,
-      run: async (character, effective, thread) => {
-        const pass = async () => await runner.run(character, effective, thread);
-        return await (this.#deps.runActivity?.(pass) ?? pass());
-      },
-    };
   }
 
   #generateDeps(config: LoadedConfig): GenerateDeps {

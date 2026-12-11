@@ -166,7 +166,7 @@ test("a reply regenerated in a wake's thread while the wake runs doesn't stop th
   });
 });
 
-test("a thread put on hold while its wake runs still gets what the wake sent, and one archived meanwhile doesn't, which the log says", async () => {
+test("a thread put on hold while its wake runs still gets what the wake sent, and one archived meanwhile doesn't, which the log says unless the wake sent nothing", async () => {
   await withCharacter(async ({ runtime, script, say, thread, command }) => {
     await runtime.registry.createThread("ada", "ring");
     await say("tell me a story in parts", "ring");
@@ -189,6 +189,20 @@ test("a thread put on hold while its wake runs still gets what the wake sent, an
     second.release.resolve();
     await again;
     expect(logged(runtime).filter((detail) => detail.includes("was not sent"))).toEqual(['A message for the thread "ring" was not sent: that thread was gone by the time its wake ended']);
+
+    await runtime.registry.createThread("ada", "bell");
+    script.sends = undefined;
+    const silent = hold();
+    script.beatHeld = silent;
+    runtime.autonomy.wakeFor("ada", { name: "chime", reason: "Look in.", at: T0 + 131 * MINUTE, thread: "bell", file: "chime.md" });
+    at(131);
+    const quiet = runtime.autonomy.runDue();
+    await silent.started.promise;
+    expect((await command("archive_thread", { name: "bell" })).type).not.toBe("error");
+    silent.release.resolve();
+    await quiet;
+    expect(script.wakes.at(-1)?.context?.thread).toBe("bell");
+    expect(logged(runtime).filter((detail) => detail.includes("was not sent"))).toHaveLength(1);
   });
 });
 

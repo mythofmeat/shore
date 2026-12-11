@@ -86,7 +86,7 @@ export function saidMeanwhile(
   for (const message of fresh) shown.add(message.msg_id);
   const entries = fresh.flatMap((message) => spoken(message, texts) === undefined ? [] : entry(texts, message, values.user, timeZone) ?? []);
   if (entries.length === 0) return undefined;
-  return [texts.render("said_meanwhile", values), ...entries.slice(-DIGEST_MAX_MESSAGES)].filter((part) => part !== undefined && part !== "").join("\n\n");
+  return [texts.render("said_meanwhile", values), ...entries.slice(-DIGEST_MAX_MESSAGES)].filter((part) => part !== undefined).join("\n\n");
 }
 
 export async function threadDigest(

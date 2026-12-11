@@ -304,6 +304,30 @@ test("a wake for a thread that keeps using tools past its rounds is stopped, and
   );
 });
 
+test("a wake inside a sealed thread that runs out of rounds is told so in that thread, where its working is kept", async () => {
+  const seen: SidecarRequest[] = [];
+  await afterFirstChat({
+    name: "wake-time-limit",
+    keyEnv: KEY_ENV,
+    provider: slowProvider(() => ({ minutes: 1, blocks: READ_SOUL }), seen),
+    tools: ["read", "bash"],
+    autonomy: true,
+    model: { maxToolRounds: 2 },
+  }, async (world) => {
+    await world.runtime.registry.sealThread("ada", { id: "gift", label: "Something for you", unsealAt: Date.now() + 24 * 60 * 60_000 });
+    jest.useFakeTimers();
+    try {
+      expect(world.runtime.autonomy.requestWake("ada", { name: "", from: "main", reason: "Make it.", at: Date.now(), thread: "gift" }, false).kind).toBe("queued");
+      await world.runtime.autonomy.runDue();
+      const gift = (await world.runtime.registry.sealedEngine("ada", "gift"))?.messages() ?? [];
+      expect(gift.at(-1)).toMatchObject({ role: "system", origin: "autonomous", content: "[This wake used up its rounds of tool use, and Shore stopped it here.]" });
+      expect(world.runtime.registry.listThreads("ada").map((record) => record.id)).not.toContain("wakes");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 test("a schedule handed to a wake as it runs out of rounds isn't lost with the wake: it isn't written into the thread or the working, and it wakes the character there again", async () => {
   for (const [wrapUpRounds, lastCall] of [[3, 5], [0, 2]] as const) {
     const seen: SidecarRequest[] = [];

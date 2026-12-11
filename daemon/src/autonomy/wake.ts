@@ -6,12 +6,12 @@ import { findEffectiveModel } from "../config/effective_catalog.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { applyBackgroundSettings, configView, resolveChatModelForCharacter, threadSampler, type ThreadChoice } from "../config/preferences.ts";
 import { outsideConversation, withConversation } from "../engine/lifecycle.ts";
-import { deriveContentFromBlocks, isToolResultOnly } from "../engine/message_store.ts";
-import { estimateHistoryTokens, formatWallClock, lengthPhrase, nearMessageBudget, statusesText } from "../engine/prompt.ts";
+import { deriveContentFromBlocks } from "../engine/message_store.ts";
+import { formatWallClock, lengthPhrase, nearMessageBudget, statusesText } from "../engine/prompt.ts";
 import { Texts } from "../texts/texts.ts";
 import { sealedThreads, type SealedThread } from "../engine/sealed_list.ts";
 import { NO_PRIOR_CONTEXT } from "../engine/segments.ts";
-import { homeThread, isWakeOpener, readThreadsIndex, threadActivities, threadActivityNow, threadAway, threadsTheCharacterSees, type ThreadsIndex } from "../engine/threads.ts";
+import { homeThread, readThreadsIndex, threadActivities, threadActivityNow, threadAway, threadsTheCharacterSees, type ThreadsIndex } from "../engine/threads.ts";
 import type { Message, MessageNote } from "../engine/types.ts";
 import { buildChatShapeRequestFromDisk } from "../handler/context.ts";
 import { inReadingOrder, type SentMessage } from "../handler/wire_messages.ts";
@@ -19,7 +19,7 @@ import { required } from "../util/required.ts";
 import { cacheTtlSecs, thinkingEnabled } from "../llm/request.ts";
 import { pictureProblems, type PictureSender } from "../handler/pictures.ts";
 import type { ToolConversation } from "../handler/tool_context.ts";
-import { archiveTrimmedTurns, maybeCompact, threadShouldCompact, type CompactionRunner } from "../handler/turn.ts";
+import { archiveTrimmedTurns } from "../handler/turn.ts";
 import { usageConfigView, type CallBlock } from "../ledger/budget.ts";
 import { budgetBlockFor } from "../ledger/gate.ts";
 import { hostZone } from "../ledger/zoned.ts";
@@ -46,7 +46,6 @@ import { Outbox, postElsewhere, postMessage, reachableThreads } from "./outbox.t
 import { pushRefusal, type PushOutcome } from "./push.ts";
 import { setOffLine, spanPhrase, timeLeftText, triggerFiredNote, wakeNewsNote } from "./wake_shape.ts";
 import { recordWakeEnd, stopOf, wakeRecord, wakeStopNote, WakeWords, type WakeEnding } from "./wake_record.ts";
-import { withoutWakeWorking } from "./wake_working.ts";
 
 const LONGEST_WRAP_UP_MS = 15 * 60_000;
 
@@ -91,7 +90,6 @@ export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript" | 
   notify?: (title: string, body: string, picture?: NotificationPicture) => void;
   push?: (message: string) => Promise<PushOutcome>;
   budgetBlockFor?: (request: SidecarRequest) => CallBlock | undefined;
-  compaction?: CompactionRunner;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
   timeZone?: string;
@@ -118,12 +116,6 @@ export function wakeStoppedNote(texts: Texts, ending: WakeEnding, limitMs: numbe
     case "failed":
       return texts.render("stopped_failed", { error: ending.error });
   }
-}
-
-export function leadingWakeTurns(messages: readonly Message[]): number {
-  const turns = messages.filter((message) => message.role === "user" && !isToolResultOnly(message));
-  const written = turns.findIndex((message) => !isWakeOpener(message));
-  return written === -1 ? turns.length : written;
 }
 
 export async function lastWroteNote(
@@ -209,7 +201,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     events.push({ kind: "call_failed", detail: `Wake skipped: "${thread}" keeps the working from wakes` });
     return { events };
   }
-  const { recordTranscript: _recorded, emit: _emitted, notify: _announced, compaction: _compacted, ...unheard } = deps;
+  const { recordTranscript: _recorded, emit: _emitted, notify: _announced, ...unheard } = deps;
   const heard: WakeDeps = seal === undefined ? deps : unheard;
   const note: Note = (kind, detail) => {
     if (seal === undefined) events.push({ kind, detail });
@@ -440,7 +432,6 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const endedAt = deps.now?.() ?? Date.now();
     recordWakeEnd(characterDir, thread, record, { startedAt: nowMs, endedAt, limitMs: wake.limitMs, loop, words, sent: sent !== undefined || here.length > 0 || away.length > 0 });
 
-    const runner = heard.compaction;
     const settings = config.app.compaction;
     const tier = imageTierForModel((override ?? resolved).modelId);
     if (log !== undefined) {
@@ -450,32 +441,6 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
         await archiveTrimmedTurns(config.dirs.data, log.engine, character, workspace, keepWakes, () => new Date().toISOString(), { applyDeferredEdits: async () => {} });
       }
     }
-    if (runner === undefined || thread === home || log !== undefined) return { events };
-    const active = engine.messages();
-    const measured = withoutWakeWorking(texts, active);
-    const crowded = nearMessageBudget(measured, built.messageBudget, tier) && canArchiveTurns(active, settings.keep_recent_turns);
-    const trim = async (keep: number): Promise<void> => {
-      await archiveTrimmedTurns(config.dirs.data, engine, character, workspace, keep, () => new Date().toISOString(), runner);
-    };
-    if (index?.threads.find((each) => each.id === thread)?.compaction === false) {
-      if (crowded) await trim(settings.keep_recent_turns);
-      return { events };
-    }
-    const turns = engine.turnCount();
-    const tokens = estimateHistoryTokens(measured, tier);
-    const written = Math.max(turns - leadingWakeTurns(active), 1);
-    if (written < turns) {
-      if (threadShouldCompact(config, turns, tokens, crowded)) await trim(written);
-      return { events };
-    }
-    if (!threadShouldCompact(config, engine.userTurnCount(), tokens, crowded)) return { events };
-    await maybeCompact({
-      autonomy: {
-        shouldCompactNow: () => true,
-        onCompactionComplete: () => {},
-        onCompactionFailed: () => {},
-      },
-    }, engine, character, config, config.dirs.data, tokens, runner, crowded);
     return { events };
   });
   await afterwards?.();
