@@ -13,7 +13,8 @@ import type { TriggersView } from "../autonomy/trigger_loop.ts";
 import type { StartedSealedThread } from "./start_sealed_thread.ts";
 import type { StartThreadRequest } from "./start_thread.ts";
 import type { SendMessage } from "./send_message.ts";
-import type { WaitingWake, WakeHandOff, WakeInThreadRequest } from "./wake_in_thread.ts";
+import type { CalledOff, Words } from "../autonomy/asked_list.ts";
+import type { WakeAsked, WakeInThreadRequest } from "./wake_in_thread.ts";
 import type { EditThreadRequest } from "./edit_thread.ts";
 import type { ToolInput } from "./workspace.ts";
 import { McpCancelled } from "../mcp/client.ts";
@@ -60,9 +61,9 @@ export interface ToolContext {
 
   guide?: (input: ToolInput) => string;
 
-  wakeInThread?: (request: WakeInThreadRequest) => WakeHandOff;
+  wakeInThread?: (request: WakeInThreadRequest, words: Words) => WakeAsked;
 
-  callOffWake?: (thread: string) => WaitingWake | undefined;
+  callOffWake?: (number: number, words: Words) => CalledOff;
 
   startThread?: (request: StartThreadRequest) => Promise<ThreadRecord>;
 

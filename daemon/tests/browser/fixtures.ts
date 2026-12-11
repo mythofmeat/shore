@@ -2,13 +2,14 @@ import { test as base, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 
 export { expect };
-export const test = base.extend<{ usageSeed: boolean; calmBudget: boolean; galleryMedia: boolean; webBind: string }>({
+export const test = base.extend<{ usageSeed: boolean; calmBudget: boolean; galleryMedia: boolean; schedules: boolean; webBind: string }>({
   usageSeed: [false, { option: true }],
   calmBudget: [false, { option: true }],
   galleryMedia: [false, { option: true }],
+  schedules: [false, { option: true }],
   webBind: ["127.0.0.1:0", { option: true }],
-  baseURL: async ({ browserName, usageSeed, calmBudget, galleryMedia, webBind }, use) => {
-    const child = spawn("bun", ["run", "tests/browser/server.ts"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, SHORE_BROWSER_USAGE_SEED: usageSeed ? "true" : "false", SHORE_BROWSER_CALM_BUDGET: calmBudget ? "true" : "false", SHORE_BROWSER_MEDIA_FIXTURE: galleryMedia ? "true" : "false", SHORE_BROWSER_WEB_BIND: webBind } });
+  baseURL: async ({ browserName, usageSeed, calmBudget, galleryMedia, schedules, webBind }, use) => {
+    const child = spawn("bun", ["run", "tests/browser/server.ts"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, SHORE_BROWSER_USAGE_SEED: usageSeed ? "true" : "false", SHORE_BROWSER_CALM_BUDGET: calmBudget ? "true" : "false", SHORE_BROWSER_MEDIA_FIXTURE: galleryMedia ? "true" : "false", SHORE_BROWSER_SCHEDULES: schedules ? "true" : "false", SHORE_BROWSER_WEB_BIND: webBind } });
     let errors = "";
     child.stderr.on("data", (chunk: Buffer) => { errors = (errors + chunk.toString()).slice(-4000); });
     const stopped = new Promise<number | null>((resolve, reject) => { child.once("exit", resolve); child.once("error", reject); });

@@ -206,7 +206,8 @@ test("while stopped the schedule clock looks at no character's schedules", async
   const schedules = new TriggerService({
     autonomy: {
       characters: () => { looked += 1; return []; },
-      status: () => undefined, wakeFor: () => undefined, activityStats: () => undefined, showTriggersFrom: () => {}, askedWakes: () => [],
+      status: () => undefined, wakeFor: () => undefined, activityStats: () => undefined, showTriggersFrom: () => {}, askedWakes: () => [], onEvents: () => {}, wakeAhead: () => undefined,
+      takeAskedNews: () => [], runningWake: () => undefined, pastWakes: () => [], callOffForUser: () => false, stopWake: () => false,
     },
     config: () => { throw new Error("no character is looked at"); },
     halt,

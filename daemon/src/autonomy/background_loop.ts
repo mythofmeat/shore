@@ -53,13 +53,14 @@ export interface BackgroundLoopDeps {
   wrapUpText: (msLeft: number, rounds: number) => string | undefined;
   callTypes: readonly [string, string];
   name: string;
+  stop?: AbortSignal | undefined;
 }
 
 export interface BackgroundLoopResult {
   failedRound?: number | undefined;
   failure?: unknown;
   timedOut?: boolean;
-  stoppedAt?: "time" | "rounds";
+  stoppedAt?: "time" | "rounds" | "user";
   rounds: number;
   usage?: Usage;
 }
@@ -124,6 +125,10 @@ export async function runBackgroundLoop(
     messages: [],
     parallel: false,
     beforeTurn: async (call) => {
+      if (deps.stop?.aborted === true) {
+        result.stoppedAt = "user";
+        throw new ToolLoopStop();
+      }
       const left = deadline - performance.now();
       const nudgeDue = wrapUpEnd === undefined && !(left > wrapUpMs && iteration < normalCap);
       if (nudgeDue) wrapUpFor = left > wrapUpMs ? "rounds" : "time";
@@ -177,7 +182,7 @@ export async function runBackgroundLoop(
   const run = async () => await deps.generate({
     ...request,
     ...(deps.maxToolRounds === undefined ? {} : { max_tool_rounds: deps.maxToolRounds + deps.wrapUpGrace }),
-  }, phase, abort.signal);
+  }, phase, deps.stop === undefined ? abort.signal : AbortSignal.any([abort.signal, deps.stop]));
   try {
     const response = await run();
     if (response.finish_reason.startsWith("error")) {
@@ -187,6 +192,7 @@ export async function runBackgroundLoop(
   } catch (failure) {
     result.failedRound = iteration;
     result.failure = failure;
+    if (deps.stop?.aborted === true) result.stoppedAt = "user";
   } finally {
     clearTimeout(timer);
   }

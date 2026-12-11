@@ -100,11 +100,12 @@ test("shore self thread edit changes only what it is given, tags included, and c
   expect(await asked(["thread", "edit", "lighthouse"])).toEqual(["thread", { action: "edit", name: "lighthouse" }]);
 });
 
-test("shore self wake asks for a wake, at a time and for a while when given, or calls one off", async () => {
-  expect(await asked(["wake", "lighthouse", "-3"])).toEqual(["wake", { thread: "lighthouse", reason: "-3" }]);
-  expect(await asked(["wake", "main", "Ask about it", "--when", "2026-12-09 18:00", "--limit", "20m", "--overwrite"]))
-    .toEqual(["wake", { thread: "main", reason: "Ask about it", when: "2026-12-09 18:00", limit: "20m", overwrite: true }]);
-  expect(await asked(["wake", "lighthouse", "--call-off"])).toEqual(["wake", { thread: "lighthouse", call_off: true }]);
+test("shore self wake asks for a wake, for another thread, at a time and for a while when given, runs a schedule once, or calls one off by its number", async () => {
+  expect(await asked(["wake", "-3"])).toEqual(["wake", { text: "-3" }]);
+  expect(await asked(["wake", "Ask about it", "--to", "main", "--when", "2026-12-09 18:00", "--limit", "20m"]))
+    .toEqual(["wake", { text: "Ask about it", to: "main", when: "2026-12-09 18:00", limit: "20m" }]);
+  expect(await asked(["wake", "--run", "lamp"])).toEqual(["wake", { run: "lamp" }]);
+  expect(await asked(["wake", "--call-off", "3"])).toEqual(["wake", { call_off: "3" }]);
 });
 
 test("shore self schedules and guide ask for what they show", async () => {

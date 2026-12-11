@@ -55,7 +55,15 @@ export interface Script {
   endHeld?: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   beatTool?: { name: string; input: Record<string, unknown> } | undefined;
   replyTool?: { name: string; input: Record<string, unknown> } | undefined;
+  replyHeldAfterTool?: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   fails?: Error | undefined;
+  cutOff?: boolean;
+}
+
+async function heldUntilCut(held: { release: PromiseWithResolvers<void> }, script: Script, signal: AbortSignal | undefined): Promise<void> {
+  const cut = Promise.withResolvers<void>();
+  if (script.cutOff === true) signal?.addEventListener("abort", () => { cut.reject(new DOMException("The operation was aborted.", "AbortError")); });
+  await Promise.race([held.release.promise, cut.promise]);
 }
 
 export function scriptedProvider(script: Script): SidecarProvider {
@@ -72,10 +80,16 @@ export function scriptedProvider(script: Script): SidecarProvider {
       script.calls.push(request.context?.call_type ?? "");
       return respond(request, [{ type: "text", text: "hello" }]);
     },
-    stream: async function* (request) {
+    stream: async function* (request, signal) {
       script.calls.push(request.context?.call_type ?? "");
       if (request.context?.call_type.startsWith("wake") !== true) {
         if (request.context?.call_type === "message") script.replies.push(structuredClone(request));
+        const after = script.replyHeldAfterTool;
+        if (after !== undefined && request.messages.at(-1)?.content.some((block) => block.type === "tool_result") === true) {
+          script.replyHeldAfterTool = undefined;
+          after.started.resolve();
+          await after.release.promise;
+        }
         const held = script.held;
         if (held !== undefined) {
           script.held = undefined;
@@ -100,7 +114,7 @@ export function scriptedProvider(script: Script): SidecarProvider {
       if (beat !== undefined && !resultsIn) {
         script.beatHeld = undefined;
         beat.started.resolve();
-        await beat.release.promise;
+        await heldUntilCut(beat, script, signal);
       }
       if (resultsIn && (script.again ?? 0) > 0) {
         script.again = (script.again ?? 0) - 1;
@@ -111,7 +125,7 @@ export function scriptedProvider(script: Script): SidecarProvider {
       if (end !== undefined && resultsIn) {
         script.endHeld = undefined;
         end.started.resolve();
-        await end.release.promise;
+        await heldUntilCut(end, script, signal);
       }
       const sending: GenerateResponse["content_blocks"] = script.sends === undefined ? [] : [selfCall(`send-${String(script.wakes.length)}`, "send", script.sends)];
       const beatTool = resultsIn ? undefined : script.beatTool;

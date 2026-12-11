@@ -128,9 +128,9 @@ test("with every text Shore writes pointed at a marker, a reply carrying every k
   expect([...given.keys()].filter((name) => !toolTexts.includes(name)).sort()).toEqual([
     "digest_first", "digest_since", "digest_user", "digest_you", "digest_you_wake", "embed_not_sent", "exact_length", "fired_schedule", "last_wrote_here", "last_wrote_home", "length",
     "opened_by_you", "output_bash", "output_cut", "picture", "picture_gone", "picture_send_problem", "pictures_not_sent", "pinned_file", "read_end", "read_line_cut", "read_lines",
-    "said_meanwhile", "schedule_text", "send_queued", "sent_picture", "shell", "status", "status_cleared", "status_item",
+    "said_meanwhile", "schedule_does_every", "schedule_does_posts", "schedule_file_slow", "schedule_file_unanswered", "schedule_status_next", "schedule_text", "send_queued", "sent_picture", "shell", "status", "status_cleared", "status_item",
     "thread", "thread_pins", "time", "time_later", "wake", "wake_opener", "wake_opener_kept", "wake_running", "wake_running_here", "wake_running_own_time",
-    "wake_status", "wake_turn", "weekday",
+    "told_read", "wake_status", "wake_turn", "weekday",
   ].sort());
   expect(toolTexts.filter((name) => !given.has(name))).toEqual([]);
   const mismatched = [...given].flatMap(([name, calls]) => {

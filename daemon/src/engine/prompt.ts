@@ -334,7 +334,7 @@ function trimMessages(
   timeZone: string,
   imageTier: ImageTier,
 ): { pm: PromptMessage; source: PromptSource }[] {
-  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"]; running: Message["wake_running"]; presence: Message["presence"] }[] = [];
+  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"]; running: Message["wake_running"]; told: Message["schedules_told"]; presence: Message["presence"] }[] = [];
   let usedTokens = 0;
 
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -358,6 +358,7 @@ function trimMessages(
       failed: msg.failed !== undefined,
       elsewhere: msg.last_elsewhere,
       running: msg.wake_running,
+      told: msg.schedules_told,
       presence: msg.presence,
     });
   }
@@ -385,7 +386,7 @@ function trimMessages(
     return pm;
   };
 
-  for (const { pm, id, ts, wake, setOff, failed, elsewhere, running, presence } of selected) {
+  for (const { pm, id, ts, wake, setOff, failed, elsewhere, running, told, presence } of selected) {
     const currentMs = parseRfc3339(ts);
     const notes: MessageNote[] = [];
 
@@ -417,6 +418,7 @@ function trimMessages(
       pm.content_blocks = [{ type: "text", text }, ...pm.content_blocks];
       notes.unshift({ place: "start", text });
     };
+    lead(told === undefined || told.length === 0 ? undefined : told.join("\n"));
     lead(presence === undefined || currentMs === undefined ? undefined : presenceText(texts, presence, currentMs));
     lead(running === undefined ? undefined : wakeRunningText(texts, running, timeZone));
     const cut = failed ? texts.render("reply_failed", {}) : undefined;

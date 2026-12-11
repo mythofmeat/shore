@@ -352,7 +352,7 @@ describe("the diagnostics page", () => {
     app.answer((asked) => { if (asked["name"] !== "status") return undefined; reads += 1; return report(); });
     const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada" }} />);
     await settle();
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("What ada is doing, when it next wakes, and how its recent calls to the model went.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("What ada is doing, and how its recent calls to the model went.");
     expect([...view.host.querySelectorAll(".stat")].map((stat) => [stat.querySelector(".stat-label")?.textContent, stat.querySelector(".stat-value")?.textContent])).toEqual([
       ["Turns", "56"], ["Context tokens", (7890).toLocaleString()], ["Model", "opus"],
     ]);

@@ -1,3 +1,4 @@
+import type { Schedule } from "./schedule_file.ts";
 import { asNaive, DAY_MS, naiveInZone, resolveInZone } from "../ledger/zoned.ts";
 import { inDayWindow, type DayWindow } from "./tick.ts";
 
@@ -17,6 +18,7 @@ export interface Trigger {
   name: string;
   file: string;
   folder: string;
+  schedule: Schedule;
   when: TriggerWhen;
   wakes: boolean;
   reason: string | undefined;

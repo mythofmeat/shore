@@ -1,0 +1,1 @@
+[{{user}} stopped {{#if asked}}wake {{asked}}, which you asked for,{{else}}{{#if schedule}}the wake of "{{schedule}}"{{else}}your wake in "{{thread}}"{{/if}}{{/if}} at {{at}}, after {{length}}. What it had sent was delivered, and it isn't picked up again.]

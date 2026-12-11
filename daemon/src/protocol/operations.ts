@@ -4,6 +4,7 @@ import { Message } from "./types.ts";
 import { OperationCatalogue } from "./operations/catalogue.ts";
 import { ExportCharacterArgs, ImportCharacterArgs, DeleteCharacterArgs, ExportCharacterResult, ExportBackupArgs, BackupExported, ImportArchiveArgs, ArchiveImported, ImportCharacterResult, DeleteCharacterResult } from "./operations/archives.ts";
 import { UsageArgs, UsageResult } from "./operations/usage.ts";
+import { WakesView, SchedulePauseArgs, SchedulePauseResult, ScheduleNameArgs, ScheduleRunResult, WakeNumberArgs, WakesDone } from "./operations/wakes.ts";
 import { RunToolArgs, RunToolResult } from "./operations/tools.ts";
 import { CompactArgs, SegmentsArgs, SegmentsResult, CompactionReport } from "./operations/segments.ts";
 import { DiagnosticCountArgs, CallLogArgs, TranscriptArgs, WakeLogResult, ErrorLogResult, StatusReport } from "./operations/status.ts";
@@ -32,6 +33,7 @@ export * from "./operations/texts.ts";
 export * from "./operations/providers.ts";
 export * from "./operations/messages.ts";
 export * from "./operations/threads.ts";
+export * from "./operations/wakes.ts";
 
 export const operationContracts = {
   export_character: { input: ExportCharacterArgs, output: ExportCharacterResult },
@@ -49,6 +51,12 @@ export const operationContracts = {
   call_log: { input: CallLogArgs, output: CallLogResult },
   transcript: { input: TranscriptArgs, output: TranscriptResult },
   wake_now: { input: EmptyOperationArgs, output: WakeControlResult },
+  wakes: { input: EmptyOperationArgs, output: WakesView },
+  schedule_pause: { input: SchedulePauseArgs, output: SchedulePauseResult },
+  schedule_resume: { input: ScheduleNameArgs, output: WakesDone },
+  schedule_run: { input: ScheduleNameArgs, output: ScheduleRunResult },
+  wake_call_off: { input: WakeNumberArgs, output: WakesDone },
+  wake_stop: { input: EmptyOperationArgs, output: WakesDone },
   presence: { input: PresenceArgs, output: PresenceResult },
   halt: { input: HaltArgs, output: HaltState },
   set_dormant: { input: EmptyOperationArgs, output: WakeControlResult },

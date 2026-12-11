@@ -1,1 +1,1 @@
-git couldn't list the files in `{{folder}}`.
+git couldn't list its files: {{error}}

@@ -1,4 +1,6 @@
-import type { TriggerFiring } from "../autonomy/runner.ts";
+import type { AskedWake, Words } from "../autonomy/asked_list.ts";
+import { list } from "../autonomy/schedule_status.ts";
+import { spanPhrase } from "../autonomy/wake_shape.ts";
 import type { TriggersView, TriggerView } from "../autonomy/trigger_loop.ts";
 import type { TriggerWhen } from "../autonomy/triggers.ts";
 import { ConfigDuration } from "../config/duration.ts";
@@ -20,22 +22,12 @@ function clock(minute: number): string {
 export interface TriggerVoice {
   wakes: (thread: string | undefined) => string;
   neverWakes: string;
-  switchedOff: string;
-}
-
-export function characterVoice(texts: Texts, userName: string): TriggerVoice {
-  return {
-    wakes: (thread) => texts.render("schedules_wakes", { thread }) ?? "",
-    neverWakes: texts.render("schedules_never_wakes") ?? "",
-    switchedOff: texts.render("schedules_switched_off", { user: userName }) ?? "",
-  };
 }
 
 export function userVoice(character: string): TriggerVoice {
   return {
     wakes: (thread) => thread === undefined ? `wakes ${character}` : `wakes ${character} in "${thread}"`,
     neverWakes: `never wakes ${character}`,
-    switchedOff: "switched off by you",
   };
 }
 
@@ -78,7 +70,6 @@ export function describeTrigger(texts: Texts, each: TriggerView, voice: TriggerV
     each.lastFiredAt === undefined
       ? texts.render("schedules_never_ran")
       : texts.render("schedules_ran", { count: String(each.fired), one: each.fired === 1 ? "yes" : undefined, at: formatWallClock(texts, each.lastFiredAt, timeZone) }),
-    each.off ? voice.switchedOff : undefined,
     ...checkStatus(texts, each, timeZone),
   ];
   return { name: trigger.name, does: joined(parts, ", "), status: joined(status, " · ") };
@@ -90,25 +81,20 @@ export type DescribedAsk = {
   status: string;
 };
 
-export function describeAsked(texts: Texts, firing: TriggerFiring, timeZone: string): DescribedAsk {
+export function describeAsked(texts: Texts, wake: AskedWake, timeZone: string): DescribedAsk {
   return {
-    thread: firing.thread ?? "",
-    does: texts.render("wake_asked_for", { from: firing.from ?? "", at: formatWallClock(texts, firing.at, timeZone), reason: firing.reason }) ?? "",
-    status: texts.render("schedules_starts", { at: firing.startsAt === undefined ? undefined : formatWallClock(texts, firing.startsAt, timeZone) }) ?? "",
+    thread: wake.thread,
+    does: texts.render("wake_asked_for", { from: wake.from, at: formatWallClock(texts, wake.askedAt, timeZone), reason: wake.text }) ?? "",
+    status: texts.render("schedules_starts", { at: wake.at === undefined ? undefined : formatWallClock(texts, wake.at, timeZone) }) ?? "",
   };
+}
+
+export function wordsFor(texts: Texts, userName: string, timeZone: string): Words {
+  return { texts, user: userName, clock: (instant) => formatWallClock(texts, instant, timeZone), length: (ms) => spanPhrase(texts, ms) };
 }
 
 export async function handleListTriggers(texts: Texts, pending: Promise<TriggersView> | undefined, userName: string, timeZone: string = hostZone()): Promise<string> {
   const view = await pending;
-  if (view === undefined) throw new ToolIoError(texts.always("schedules_unavailable"));
-  const voice = characterVoice(texts, userName);
-  return joined([
-    texts.render("schedules_heading", { off: view.enabled ? undefined : "yes", user: userName }),
-    view.triggers.length === 0 && view.problems.length === 0 ? texts.render("schedules_none") : undefined,
-    ...view.triggers.map((each) => texts.render("schedules_entry", describeTrigger(texts, each, voice, timeZone))),
-    view.problems.length === 0 ? undefined : texts.render("schedules_problems", { problems: view.problems.map((problem) => `- ${problem}`).join("\n") }),
-    view.asked.length === 0 ? undefined : texts.render("schedules_asked", {
-      asked: joined(view.asked.map((firing) => texts.render("schedules_asked_entry", describeAsked(texts, firing, timeZone))), "\n"),
-    }),
-  ], "\n\n");
+  if (view?.listed === undefined) throw new ToolIoError(texts.always("schedules_unavailable"));
+  return list(view.listed.listing, view.listed.around, wordsFor(texts, userName, timeZone));
 }

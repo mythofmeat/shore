@@ -20,7 +20,8 @@ import type { McpRegistry } from "../tools/mcp_registry.ts";
 import type { NewSealedThread } from "../engine/sealed.ts";
 import type { StartedSealedThread } from "../tools/start_sealed_thread.ts";
 import type { StartThreadRequest } from "../tools/start_thread.ts";
-import type { WaitingWake, WakeHandOff, WakeInThreadRequest } from "../tools/wake_in_thread.ts";
+import type { CalledOff, Words } from "../autonomy/asked_list.ts";
+import type { WakeAsked, WakeInThreadRequest } from "../tools/wake_in_thread.ts";
 import type { EditThreadRequest } from "../tools/edit_thread.ts";
 import type { ThreadRecord } from "../engine/threads.ts";
 import { Texts } from "../texts/texts.ts";
@@ -40,8 +41,8 @@ export interface ToolContextDeps extends Partial<ToolConversation> {
   historyUpToDate?: (character: string) => Promise<void>;
   triggersView?: (character: string) => Promise<TriggersView>;
   push?: (character: string, message: string) => Promise<PushOutcome>;
-  wakeInThread?: (character: string, from: string, request: WakeInThreadRequest) => WakeHandOff;
-  callOffWake?: (character: string, from: string, thread: string) => WaitingWake | undefined;
+  wakeInThread?: (character: string, from: string, request: WakeInThreadRequest, words: Words) => WakeAsked;
+  callOffWake?: (character: string, from: string, number: number, words: Words) => CalledOff;
   startThread?: (character: string, request: StartThreadRequest) => Promise<ThreadRecord>;
   sealThread?: (character: string, request: NewSealedThread) => Promise<StartedSealedThread>;
   editThread?: (character: string, request: EditThreadRequest) => Promise<ThreadRecord | undefined>;
@@ -87,8 +88,8 @@ export async function buildToolContext(
     ...(deps.historyUpToDate === undefined ? {} : { historyUpToDate: async () => { await deps.historyUpToDate?.(charName); } }),
     ...(triggersView === undefined ? {} : { triggers: () => triggersView(charName) }),
     ...(deps.sendMessage === undefined ? {} : { sendMessage: deps.sendMessage }),
-    ...(wakeInThread === undefined ? {} : { wakeInThread: (request: WakeInThreadRequest) => wakeInThread(charName, deps.thread ?? MAIN_THREAD, request) }),
-    ...(callOffWake === undefined ? {} : { callOffWake: (thread: string) => callOffWake(charName, deps.thread ?? MAIN_THREAD, thread) }),
+    ...(wakeInThread === undefined ? {} : { wakeInThread: (request: WakeInThreadRequest, words: Words) => wakeInThread(charName, deps.thread ?? MAIN_THREAD, request, words) }),
+    ...(callOffWake === undefined ? {} : { callOffWake: (number: number, words: Words) => callOffWake(charName, deps.thread ?? MAIN_THREAD, number, words) }),
     ...(deps.deferEdit === undefined ? {} : { deferEdit: deps.deferEdit }),
     ...(startThread === undefined
       ? {}

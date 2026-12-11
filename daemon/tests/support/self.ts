@@ -43,7 +43,7 @@ function wordsFor(name: string, input: Record<string, unknown>): string[] {
     case "send_message":
       return ["send", ...optionWords(input, { thread: "--to", push: "--push" }), "--", argWord(input["text"] ?? "")];
     case "wake_in_thread":
-      return ["wake", ...optionWords(input, { when: "--when", limit: "--limit", overwrite: "--overwrite", call_off: "--call-off" }), "--", argWord(input["thread"] ?? ""), ...(input["reason"] === undefined ? [] : [argWord(input["reason"])])];
+      return ["wake", ...optionWords(input, { thread: "--to", when: "--when", limit: "--limit", run: "--run", call_off: "--call-off" }), ...(input["reason"] === undefined ? [] : ["--", argWord(input["reason"])])];
     case "threads": {
       const { action, name: thread, ...rest } = input;
       return ["thread", argWord(action), ...optionWords(rest, { label: "--label", purpose: "--purpose", pins: "--file", opening: "--opening", tags: "--tag", sealed_until: "--sealed-until" }), "--", argWord(thread ?? "")];

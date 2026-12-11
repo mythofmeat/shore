@@ -1,2 +1,2 @@
-{{name}}: {{does}}
+{{name}} ({{file}}): {{does}}
   {{status}}

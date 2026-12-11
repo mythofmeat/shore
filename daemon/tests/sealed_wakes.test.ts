@@ -1,3 +1,4 @@
+import { Texts } from "../src/texts/texts.ts";
 import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { chatLogRows } from "./support/chat_logs.ts";
@@ -10,7 +11,9 @@ import type { SidecarRequest } from "../src/llm/types.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { required } from "../src/util/required.ts";
-import { MINUTE, T0, at, lastToolResult, stored, textOf, turnsOf, wakeShown, withCharacter, wroteLast, type Harness } from "./support/wakes.ts";
+import { at, lastToolResult, stored, textOf, turnsOf, wakeShown, withCharacter, wroteLast, type Harness } from "./support/wakes.ts";
+
+const ASKING = { texts: new Texts(), user: "User", clock: () => "", length: () => "" };
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -35,7 +38,7 @@ test("a wake in a sealed thread is refused a message for another thread, and wha
   await withCharacter(async (h) => {
     const { runtime, script, emitted, wakeNow, thread } = h;
     await sealsGift(h);
-    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it." });
+    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it.", when: "1m" });
     at(20);
     await wakeNow();
     script.sends = "Happy birthday!"; script.closing = "Made a card.";
@@ -116,7 +119,7 @@ test("a wake in a sealed thread, whose working stays there, saves what it opened
   await withCharacter(async (h) => {
     const { runtime, script, wakeNow } = h;
     await sealsGift(h);
-    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it." });
+    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it.", when: "1m" });
     at(20);
     await wakeNow();
     script.wakes.length = 0;
@@ -137,7 +140,7 @@ test("a wake inside a sealed thread sends, announces and logs nothing outside it
     await sealsGift(h);
     const announced: unknown[][] = [];
     runtime.notifier.notify = (...told) => { announced.push(told); };
-    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it." });
+    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it.", when: "1m" });
     at(20);
     await wakeNow();
     expect(lastToolResult(await thread("wakes"))?.failed).toBe(false);
@@ -184,7 +187,7 @@ test("a wake inside a sealed thread sends, announces and logs nothing outside it
     expect(textOf(script.wakes.at(-2) as SidecarRequest)).not.toContain("Made a card.");
 
     script.wakes.length = 0;
-    expect(runtime.autonomy.requestWake("ada", { name: "", from: "main", reason: "Wrap it.", at: T0 + 31 * MINUTE, thread: "gift" }, false).kind).toBe("queued");
+    expect(runtime.autonomy.requestWake("ada", { text: "Wrap it.", from: "main", thread: "gift", fromWake: false, limitMs: 30 * 60_000 }, ASKING)).toHaveProperty("wake");
     at(31);
     await runtime.autonomy.runDue();
     const again = turnsOf(script.wakes[0]).at(-1)?.[1] ?? "";
@@ -207,7 +210,7 @@ test("at its time the seal comes off: the thread joins the user's list with what
     const { runtime, script, data, wakeNow } = h;
     root = dirname(data);
     await sealsGift(h);
-    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it." });
+    script.beatTool = shellCall("wake_in_thread", { thread: "gift", reason: "Start on it.", when: "1m" });
     at(20);
     await wakeNow();
     script.sends = "Happy birthday!"; script.closing = "Made a card.";

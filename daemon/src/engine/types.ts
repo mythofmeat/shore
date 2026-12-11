@@ -70,6 +70,7 @@ export interface Message {
   failed?: string;
   last_elsewhere?: { thread: string; at: string };
   wake_running?: { started_at: string; thread?: string | undefined; here?: true | undefined; schedule?: string | undefined; asked?: true | undefined };
+  schedules_told?: string[];
   presence?: { statuses: { status: string; set_at: string }[]; changed_at: string };
   shown_later?: string;
   notes?: MessageNote[];

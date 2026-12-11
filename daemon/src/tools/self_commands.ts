@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 
 import { reachableThreads } from "../autonomy/outbox.ts";
+import { unreadInWords } from "../autonomy/schedule_status.ts";
 import { hostZone } from "../ledger/zoned.ts";
 import type { ToolContext } from "./dispatch.ts";
 import { errorText, ToolIoError } from "./errors.ts";
@@ -9,7 +10,7 @@ import { payloadText } from "./media.ts";
 import type { SelfAnswer, SelfCommand, SelfRun } from "./self_desk.ts";
 import { handleSendMessage } from "./send_message.ts";
 import { handleThreads } from "./threads.ts";
-import { handleWakeInThread, type WakeHandOff } from "./wake_in_thread.ts";
+import { handleWakeInThread, type WakeAsked } from "./wake_in_thread.ts";
 
 async function thread(input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
   return await handleThreads(input, {
@@ -25,11 +26,18 @@ async function thread(input: Record<string, unknown>, ctx: ToolContext): Promise
 
 async function wake(input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
   if (ctx.dryRun === true) throw new ToolIoError(ctx.texts.always("tool_dry_run", { tool: "shore self wake" }));
-  const handOff = ctx.wakeInThread;
+  const ask = ctx.wakeInThread;
   const reach = await reachableThreads(dirname(ctx.historyDbPath), ctx.characterName);
-  return handleWakeInThread(ctx.texts, input, ctx.thread, {
-    handOff: handOff === undefined ? undefined : (request): WakeHandOff => [...reach.open, ...reach.sealed].includes(request.thread) ? handOff(request) : { kind: "no_thread" },
+  return await handleWakeInThread(ctx.texts, input, ctx.thread, {
+    ask: ask === undefined ? undefined : (request, words): WakeAsked => [...reach.open, ...reach.sealed].includes(request.thread) ? ask(request, words) : { kind: "no_thread" },
     callOff: ctx.callOffWake,
+    schedule: async (name) => {
+      const listed = (await ctx.triggers?.())?.listed;
+      const held = listed?.listing.schedules.find(({ schedule }) => schedule.name.toLowerCase() === name.toLowerCase());
+      if (held === undefined || listed === undefined) return undefined;
+      const { schedule: found, kept } = held;
+      return { name: found.name, thread: found.thread ?? listed.around.home, limitMs: found.limitMs, wakes: found.wakes, ...(kept.unread === undefined ? {} : { waiting: unreadInWords(ctx.texts, kept.unread) }) };
+    },
   }, ctx.userName);
 }
 

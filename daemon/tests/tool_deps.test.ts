@@ -2,23 +2,24 @@ import { expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { TriggerFiring } from "../src/autonomy/runner.ts";
+import type { Ask } from "../src/autonomy/asked_list.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import type { ToolTurn } from "../src/handler/generation.ts";
 import { sharedToolDeps, type SharedToolDeps } from "../src/runtime.ts";
 import type { McpHolder } from "../src/tools/mcp_holder.ts";
+import { Texts } from "../src/texts/texts.ts";
 import { testTmp } from "./support/tmp.ts";
 
-async function world(data?: (root: string) => Promise<string>, toml = ""): Promise<{ root: string; config: LoadedConfig; asked: TriggerFiring[]; deps: (more?: Partial<SharedToolDeps>) => ReturnType<typeof sharedToolDeps> }> {
+async function world(data?: (root: string) => Promise<string>, toml = ""): Promise<{ root: string; config: LoadedConfig; asked: Ask[]; deps: (more?: Partial<SharedToolDeps>) => ReturnType<typeof sharedToolDeps> }> {
   const root = await mkdtemp(testTmp("shore-tool-deps-"));
   await writeFile(join(root, "config.toml"), toml);
   const loaded = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} });
   const config: LoadedConfig = { ...loaded, dirs: { ...loaded.dirs, data: data === undefined ? join(root, "data") : await data(root) } };
-  const asked: TriggerFiring[] = [];
+  const asked: Ask[] = [];
   const autonomy = {
     activityStats: () => { throw new Error("no call expected"); },
     wakesMayRun: () => true,
-    requestWake: (_character: string, firing: TriggerFiring) => { asked.push(firing); return { kind: "queued", replaced: false } as const; },
+    requestWake: (_character: string, ask: Ask) => { asked.push(ask); return { answer: "queued" }; },
   } as unknown as Parameters<typeof sharedToolDeps>[2];
   const registry = {
     effectiveConfig: () => config,
@@ -35,10 +36,11 @@ test("a wake asked for in a thread the character has no such thread of is refuse
   const { asked, deps } = await world();
   const wake = deps().wakeInThread;
   if (wake === undefined) throw new Error("the deps offer no wakeInThread");
-  expect(wake("ada", "main", { thread: "nosuch", reason: "look", limitMs: undefined, overwrite: false, startsAt: undefined })).toEqual({ kind: "no_thread" });
-  expect(wake("ada", "main", { thread: "vault", reason: "look", limitMs: undefined, overwrite: false, startsAt: undefined })).toMatchObject({ kind: "queued" });
-  expect(wake("ada", "main", { thread: "ring", reason: "again", limitMs: undefined, overwrite: false, startsAt: 1_800_000_000_000 })).toMatchObject({ kind: "queued" });
-  expect(asked.map((firing) => [firing.thread, firing.reason, firing.startsAt])).toEqual([["vault", "look", undefined], ["ring", "again", 1_800_000_000_000]]);
+  const words = { texts: new Texts(), user: "User", clock: () => "", length: () => "" };
+  expect(wake("ada", "main", { thread: "nosuch", text: "look", limitMs: undefined, startsAt: undefined }, words)).toEqual({ kind: "no_thread" });
+  expect(wake("ada", "main", { thread: "vault", text: "look", limitMs: undefined, startsAt: undefined }, words)).toEqual({ answer: "queued" });
+  expect(wake("ada", "main", { thread: "ring", text: "again", limitMs: undefined, startsAt: 1_800_000_000_000 }, words)).toEqual({ answer: "queued" });
+  expect(asked.map((each) => [each.thread, each.text, each.at])).toEqual([["vault", "look", undefined], ["ring", "again", 1_800_000_000_000]]);
 });
 
 test("a turn's signal and thread go to its tools, and tools made outside a turn have neither", async () => {

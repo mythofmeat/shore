@@ -98,11 +98,13 @@ test("a message from a model with no name or provider key is stored without them
   expect(Object.keys(stored).sort()).toEqual(["alternatives", "content", "content_blocks", "images", "msg_id", "origin", "role", "timestamp", "version"]);
 });
 
-test("the log shows the first eighty characters of what was sent", async () => {
+test("the log shows the first eighty characters of what was sent, and marks a message it cut short", async () => {
   const long = `${"a".repeat(79)}bcd and the rest of a long message`;
   const posted = await post({ text: long });
-  expect(posted.noted).toEqual([["message_sent", `Autonomous message sent: ${"a".repeat(79)}b`]]);
+  expect(posted.noted).toEqual([["message_sent", `Autonomous message sent: ${"a".repeat(79)}b…`]]);
   expect(posted.notified).toEqual([["Shore - ada", long]]);
+  const whole = `${"a".repeat(79)}b`;
+  expect((await post({ text: whole })).noted).toEqual([["message_sent", `Autonomous message sent: ${whole}`]]);
 });
 
 test("a message that can't be stored isn't shown to clients, and the log says why", async () => {

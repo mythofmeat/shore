@@ -10,13 +10,13 @@ export type ProviderRefreshSucceeded = Static<typeof ProviderRefreshSucceeded>;
 export const ProviderRefreshFailed = Type.Literal(false);
 export type ProviderRefreshFailed = Static<typeof ProviderRefreshFailed>;
 
-export const OperationCategory = Enum(["Application", "Characters", "Threads", "Conversation", "Providers", "Configuration", "Models", "Diagnostics", "Memory", "Tools", "Usage"]);
+export const OperationCategory = Enum(["Application", "Characters", "Threads", "Conversation", "Providers", "Configuration", "Models", "Diagnostics", "Memory", "Tools", "Usage", "Wakes"]);
 export type OperationCategory = Static<typeof OperationCategory>;
 
 export const OperationScope = Enum(["global", "selection", "character", "optional_character"]);
 export type OperationScope = Static<typeof OperationScope>;
 
-export const OperationPrerequisite = Enum(["threads", "autonomy", "keepalive", "session_activation", "compaction", "tool_execution", "ledger", "archive"]);
+export const OperationPrerequisite = Enum(["threads", "autonomy", "schedules", "keepalive", "session_activation", "compaction", "tool_execution", "ledger", "archive"]);
 export type OperationPrerequisite = Static<typeof OperationPrerequisite>;
 
 export const OperationEffect = Enum(["read", "workspace_write", "history_write", "selection", "model_selection", "provider_discovery", "config_write", "runtime_write", "provider_call"]);

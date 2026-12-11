@@ -76,8 +76,8 @@ export function autonomyWire(autonomy: AutonomyStatus, now: number): AutonomySta
 export function triggersWire(view: TriggersView, character: string, active: boolean, timeZone: string): TriggersStatusReport {
   const due = view.enabled && active
     ? [
-        ...view.triggers.flatMap((each) => (each.trigger.wakes && !each.off && each.nextAt !== undefined ? [{ next: { trigger: each.trigger.name }, at: each.nextAt }] : [])),
-        ...view.asked.map((firing) => ({ next: { trigger: "", thread: firing.thread ?? "" }, at: firing.startsAt ?? firing.at })),
+        ...view.triggers.flatMap((each) => (each.trigger.wakes && each.nextAt !== undefined ? [{ next: { trigger: each.trigger.name }, at: each.nextAt }] : [])),
+        ...view.asked.map((wake) => ({ next: { trigger: "", thread: wake.thread }, at: wake.at ?? wake.askedAt })),
       ]
     : [];
   const next = due.reduce<(typeof due)[number] | undefined>((soonest, each) => (soonest !== undefined && soonest.at <= each.at ? soonest : each), undefined);

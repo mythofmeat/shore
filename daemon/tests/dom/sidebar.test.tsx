@@ -108,12 +108,12 @@ test("choosing a character or thread shows the chat, closes the phone drawer, an
   const closed: string[] = [];
   for (const mobile of [false, true]) {
     const view = await sideBar({}, mobile, () => closed.push(mobile ? "phone" : "desk"));
-    navigate({ view: "settings", page: "usage" });
+    await acting(() => { navigate({ view: "settings", page: "usage" }); });
     let since = app.socket().sent.length;
     const bo = await view.character("bo");
     await acting(() => { bo?.click(); });
     expect([location.hash, asked(since)]).toEqual(["", [["switch_character", { name: "bo" }]]]);
-    navigate({ view: "settings", page: "usage" });
+    await acting(() => { navigate({ view: "settings", page: "usage" }); });
     since = app.socket().sent.length;
     await acting(() => { view.thread("side")?.click(); });
     expect([location.hash, asked(since)]).toEqual(["", [["switch_thread", { name: "side", resync: true }]]]);
