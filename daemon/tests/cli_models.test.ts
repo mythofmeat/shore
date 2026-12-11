@@ -397,7 +397,7 @@ describe("changing the model", () => {
     const role = { target: "role" as const, active: "anthropic:claude-haiku-4-5-20251001", role: "background", cleared: [], file: null, reset_to: "config" };
     expect(modelReset({ ...role, source: "chat.model" })).toBe("Wakes are back to anthropic:claude-haiku-4-5 (chat.model)\n");
     expect(modelReset({ ...role, source: null })).toBe("Wakes are back to anthropic:claude-haiku-4-5 (config default)\n");
-    expect(modelReset({ ...role, role: "wake", active: null, source: "triggers.model" })).toBe("Wake is back to (none) (triggers.model)\n");
+    expect(modelReset({ ...role, role: "wake", active: null, source: "wakes.model" })).toBe("Wake is back to (none) (wakes.model)\n");
   });
 
   test("setting a model setting says its scope, value and model, and passes on a warning", async () => {

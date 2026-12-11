@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { runCheck, type CheckOutcome } from "../src/autonomy/trigger_check.ts";
@@ -8,13 +8,14 @@ import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
-async function check(command: string, options: { limitMs?: number; signal?: AbortSignal; dir?: string; texts?: TextsSource; chatLogs?: string } = {}): Promise<{ outcome: CheckOutcome; dir: string }> {
-  const dir = options.dir ?? await mkdtemp(testTmp("shore-trigger-check-"));
+async function check(command: string, options: { limitMs?: number; signal?: AbortSignal; dir?: string; folder?: string; texts?: TextsSource; chatLogs?: string } = {}): Promise<{ outcome: CheckOutcome; dir: string }> {
+  const dir = options.dir ?? await mkdtemp(testTmp("shore-schedule-check-"));
   const tools = options.chatLogs === undefined ? undefined : { user: undefined, passEnv: [], noNewPrivs: false, checkLimitMs: 30_000, chatLogs: options.chatLogs };
   const outcome = await runCheck({
     workspace: new CharacterWorkspace(dir, tools, [], options.texts),
     character: "ada",
     trigger: "tide-table",
+    folder: options.folder === undefined ? dir : join(dir, options.folder),
     command,
     facts: { user: { last_message_at: "2026-10-30T12:00:00.000Z" } },
     env: { SHORE_USER_QUIET_SECS: "600" },
@@ -37,7 +38,7 @@ test("what a check printed is cut at 2,000 characters, counting characters and n
 });
 
 test("a check's words are the character's own, and Shore's when the character's file for one can't be read", async () => {
-  const config = await mkdtemp(testTmp("shore-trigger-check-texts-"));
+  const config = await mkdtemp(testTmp("shore-schedule-check-texts-"));
   await writeFile(join(config, "failed.md"), "the check gave up ({{code}})\n");
   const texts = (file: string): TextsSource => ({ app: { texts: { check_failed: file } }, dirs: { config } });
   expect((await check("exit 4", { texts: texts("failed.md") })).outcome).toEqual({ kind: "failed", problem: "the check gave up (4)" });
@@ -60,7 +61,7 @@ test("a check still running at its limit is stopped and has failed", async () =>
 });
 
 test("a check that can't be started has failed, and one stopped because Shore is shutting down is not reported as failed", async () => {
-  const missing = join(await mkdtemp(testTmp("shore-trigger-check-")), "gone");
+  const missing = join(await mkdtemp(testTmp("shore-schedule-check-")), "gone");
   const { outcome } = await check("true", { dir: missing });
   expect(outcome.kind).toBe("failed");
   const problem = outcome.kind === "failed" ? outcome.problem : "";
@@ -74,11 +75,13 @@ test("a check that can't be started has failed, and one stopped because Shore is
   expect(await rejectionOf(running)).toMatchObject({ message: "shutting down" });
 });
 
-test("a check runs in the workspace with the bash tool's environment, the trigger's name, and what Shore knows on stdin", async () => {
-  const { outcome, dir } = await check('printf "%s|%s|%s|%s|%s|%s|" "$SHORE_TRIGGER" "$SHORE_USER_QUIET_SECS" "$SHORE_WORKSPACE_DIR" "$PWD" "$(pwd)" "$GIT_AUTHOR_NAME"; cat');
+test("a check runs in its schedule file's folder with the bash tool's environment, the schedule's name, and what Shore knows on stdin", async () => {
+  const dir = await mkdtemp(testTmp("shore-schedule-check-"));
+  await mkdir(join(dir, "garden"));
+  const { outcome } = await check('printf "%s|%s|%s|%s|%s|%s|%s|" "$SHORE_SCHEDULE" "${SHORE_TRIGGER-unset}" "$SHORE_USER_QUIET_SECS" "$SHORE_WORKSPACE_DIR" "$PWD" "$(pwd)" "$GIT_AUTHOR_NAME"; cat', { dir, folder: "garden" });
   expect(outcome).toEqual({
     kind: "fired",
-    output: `tide-table|600|${dir}|${dir}|${dir}|ada|{"user":{"last_message_at":"2026-10-30T12:00:00.000Z"}}`,
+    output: `tide-table|unset|600|${dir}|${dir}/garden|${dir}/garden|ada|{"user":{"last_message_at":"2026-10-30T12:00:00.000Z"}}`,
   });
 });
 

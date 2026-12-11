@@ -77,12 +77,12 @@ async function build(
 }
 
 describe("the switch for a character's triggers", () => {
-  test("is shown under [triggers], on or off, beside what else the user set there", async () => {
-    const on = await build(undefined, "[triggers]\nenabled = true\nmax_idle_wakes = 9\n");
-    expect(config(on.ctx, { key: "triggers.enabled" })).toMatchObject({ key: "triggers.enabled", config: true });
-    expect(config(on.ctx, { key: "triggers.max_idle_wakes" })).toMatchObject({ config: 9 });
+  test("is shown under [wakes], on or off, beside what else the user set there", async () => {
+    const on = await build(undefined, "[wakes]\nenabled = true\nmax_idle_wakes = 9\n");
+    expect(config(on.ctx, { key: "wakes.enabled" })).toMatchObject({ key: "wakes.enabled", config: true });
+    expect(config(on.ctx, { key: "wakes.max_idle_wakes" })).toMatchObject({ config: 9 });
     const off = await build(undefined, '[chat]\ndisplay_name = "eve"\n');
-    expect(config(off.ctx, { key: "triggers.enabled" })).toMatchObject({ key: "triggers.enabled", config: false });
+    expect(config(off.ctx, { key: "wakes.enabled" })).toMatchObject({ key: "wakes.enabled", config: false });
   });
 });
 
@@ -409,7 +409,7 @@ describe("the models wakes run on", () => {
     "[chat]", 'model = "anthropic:claude-x"', ...pins, "[providers.anthropic]", 'api_key_env = "K"',
     '[chat."anthropic:claude-x"]', "max_output_tokens = 4000", '[chat."anthropic:claude-y"]', "max_output_tokens = 4000", "",
   ].join("\n");
-  const PINNED = ["[triggers]", 'model = "anthropic:claude-y"'];
+  const PINNED = ["[wakes]", 'model = "anthropic:claude-y"'];
   const reading = async (pins: string[], character?: string) => {
     const w = await build(character, TOML(pins));
     return { w, models: { ...w.ctx, dataDir: w.ctx.config.dirs.data } };
@@ -418,10 +418,10 @@ describe("the models wakes run on", () => {
   test("unpinning wakes clears their key, and they go back to the chat model", async () => {
     const { w, models } = await reading(PINNED);
     expect(resetModel(models, { background_task: "wake" })).toEqual({
-      target: "role", active: "anthropic:claude-x", role: "wake", cleared: ["triggers.model"], source: "inherits chat", file: w.ctx.configPath,
+      target: "role", active: "anthropic:claude-x", role: "wake", cleared: ["wakes.model"], source: "inherits chat", file: w.ctx.configPath,
       reset_to: "inherits chat",
     });
-    expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ triggers: {} });
+    expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ wakes: {} });
   });
 
   test("a character's wakes with no model pinned for them take their settings to the character's own chat model", async () => {
@@ -438,7 +438,7 @@ describe("the models wakes run on", () => {
   test("unpinning every background task clears the key that was set", async () => {
     const { models } = await reading(PINNED);
     expect(resetModel(models, { background_task: "all" })).toMatchObject({
-      active: "anthropic:claude-x", role: "background", cleared: ["triggers.model"], source: "inherits chat", reset_to: "inherits chat",
+      active: "anthropic:claude-x", role: "background", cleared: ["wakes.model"], source: "inherits chat", reset_to: "inherits chat",
     });
   });
 });
@@ -626,13 +626,13 @@ describe("the models and settings for wakes", () => {
   const NO_KEEPALIVE = "cache_keepalive is not shorter than this model's 5m cache TTL, so each ping will land after the cache has already expired";
   const CLAUDE_X = { model: "anthropic:claude-x", provider: "anthropic", model_id: "claude-x" };
 
-  test("pinning wakes to a model writes triggers.model, all means wakes, and a model has to be named", async () => {
+  test("pinning wakes to a model writes wakes.model, all means wakes, and a model has to be named", async () => {
     const { w, models } = await world();
-    const pinned: ReturnType<typeof switchModel> = { target: "role", active: "anthropic:claude-y", qualified_name: "anthropic:claude-y", provider: "anthropic", model_id: "claude-y", changed: true, role: "wake", config_key: "triggers.model", cleared: [], file: w.ctx.configPath, restart_required: [] };
+    const pinned: ReturnType<typeof switchModel> = { target: "role", active: "anthropic:claude-y", qualified_name: "anthropic:claude-y", provider: "anthropic", model_id: "claude-y", changed: true, role: "wake", config_key: "wakes.model", cleared: [], file: w.ctx.configPath, restart_required: [] };
     expect(switchModel(models, { background_task: "wake", name: "anthropic:claude-y" })).toEqual(pinned);
-    expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ triggers: { model: "anthropic:claude-y" } });
-    expect(switchModel(models, { background_task: "all", name: "anthropic:claude-x" })).toMatchObject({ role: "background", active: "anthropic:claude-x", config_key: "triggers.model" });
-    expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ triggers: { model: "anthropic:claude-x" } });
+    expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ wakes: { model: "anthropic:claude-y" } });
+    expect(switchModel(models, { background_task: "all", name: "anthropic:claude-x" })).toMatchObject({ role: "background", active: "anthropic:claude-x", config_key: "wakes.model" });
+    expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ wakes: { model: "anthropic:claude-x" } });
     expect(() => switchModel(models, { background_task: "wake" })).toThrow("missing model name");
     expect(() => switchModel(models, { background_task: "wake", name: "anthropic:claude-z" }), "a model the provider's ignore_models hides").toThrow('model "anthropic:claude-z" is hidden by providers.anthropic.ignore_models');
     expect(switchModel(models, { background_task: "wake", name: "anthropic:claude-z", include_hidden: true })).toMatchObject({ active: "anthropic:claude-z" });
@@ -679,10 +679,10 @@ describe("the models and settings for wakes", () => {
   });
 
   test("wakes pinned to a model of their own are listed with it, beside the chat model", async () => {
-    const { models } = await world("ada", ["[triggers]", 'model = "anthropic:claude-y"']);
+    const { models } = await world("ada", ["[wakes]", 'model = "anthropic:claude-y"']);
     expect(listModels(models, {}).roles).toEqual([
       { role: "chat", model: "anthropic:claude-x", source: "character" },
-      { role: "wake", model: "anthropic:claude-y", source: "triggers.model" },
+      { role: "wake", model: "anthropic:claude-y", source: "wakes.model" },
     ]);
   });
 

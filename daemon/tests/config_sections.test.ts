@@ -80,21 +80,21 @@ test("[marks] is read from the file, and a section with nothing under its headin
   const { app } = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} });
   expect(app.marks).toEqual({ like_tags: ["funny"], dislike_tags: ["flat"] });
 
-  await writeFile(join(root, "config.toml"), "[triggers]\n[compaction]\n[marks]\n");
+  await writeFile(join(root, "config.toml"), "[wakes]\n[compaction]\n[marks]\n");
   const bare = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} }).app;
-  expect([bare.triggers.enabled, bare.compaction.enabled, bare.marks]).toEqual([
+  expect([bare.wakes.enabled, bare.compaction.enabled, bare.marks]).toEqual([
     false, true, { like_tags: [], dislike_tags: ["didn't look hard enough", "out of character", "too long", "repetitive"] },
   ]);
 });
 
-test("a model named in [chat] or [triggers] that can't be found is warned about under that section's key", async () => {
+test("a model named in [chat] or [wakes] that can't be found is warned about under that section's key", async () => {
   const root = await mkdtemp(testTmp("shore-config-sections-"));
-  await writeFile(join(root, "config.toml"), '[chat]\nmodel = "nope"\n[triggers]\nmodel = "ghost:nope-a"\n');
+  await writeFile(join(root, "config.toml"), '[chat]\nmodel = "nope"\n[wakes]\nmodel = "ghost:nope-a"\n');
   const warned: (readonly (readonly [string, string])[])[] = [];
   loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: (_message, fields) => { warned.push(fields); } });
   expect(warned).toEqual([
     [["field", "chat.model"], ["name", "nope"]],
-    [["field", "triggers.model"], ["name", "ghost:nope-a"], ["provider", "ghost"]],
+    [["field", "wakes.model"], ["name", "ghost:nope-a"], ["provider", "ghost"]],
   ]);
 });
 

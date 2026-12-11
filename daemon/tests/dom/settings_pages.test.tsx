@@ -150,7 +150,7 @@ describe("the settings screen", () => {
     expect(dialog?.querySelector("h2")?.textContent).toBe("What the words mean");
     expect([...dialog?.querySelectorAll(".kv-row") ?? []].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent])).toEqual([
       ["Compact, segment", "Compacting moves a thread’s older turns out of the model’s context into a segment. You can still open a segment, and the character can still search it."],
-      ["Wake", "A turn the character takes on its own, without a message from you. Its triggers decide when."],
+      ["Wake", "A turn the character takes on its own, without a message from you. Its schedules decide when."],
       ["Dormant", "Not waking on its own. After a run of wakes without you, a character goes dormant until you write again."],
       ["Prompt files", "Files, and the output of commands, kept in a thread’s prompt."],
     ]);
@@ -238,9 +238,9 @@ describe("the settings screen", () => {
     await settle();
     const toggle = () => view.host.querySelector<HTMLButtonElement>(".settings-nav-item.halt");
     const look = () => [toggle()?.title, toggle()?.disabled];
-    expect(look()).toEqual(["Cut off every model call now, and start no reply, wake or trigger check until you resume", false]);
+    expect(look()).toEqual(["Cut off every model call now, and start no reply, wake or schedule check until you resume", false]);
     await view.update(settings({ halt: { halted: true, since: "2026-12-03T14:02:00.000Z" } }));
-    expect(look()).toEqual(["Let Shore call models and start wakes and trigger checks again", false]);
+    expect(look()).toEqual(["Let Shore call models and start wakes and schedule checks again", false]);
     await view.update(settings({ halt: { halted: true }, status: "reconnecting" }));
     expect(toggle()?.disabled).toBe(true);
 

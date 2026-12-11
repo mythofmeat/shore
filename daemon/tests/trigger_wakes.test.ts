@@ -1,6 +1,5 @@
 import { afterAll, afterEach, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { shellCall } from "./support/self.ts";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -16,6 +15,7 @@ import * as usage from "../src/ledger/usage.ts";
 import { hostZone } from "../src/ledger/zoned.ts";
 import { startRuntimeClocks, type ShoreRuntime } from "../src/runtime.ts";
 import { restoreTestEnv } from "./support/env.ts";
+import { selfLine } from "./support/self.ts";
 import { required } from "../src/util/required.ts";
 import { until } from "./support/until.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -25,7 +25,13 @@ import { MINUTE, T0, at, byHand, firedOf, hold, lastToolResult, textOf, times, w
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
 
-const TOUCH = '[touch]\nevery = "10m"\ncheck = "touch ran"\n';
+function schedule(settings: readonly string[], text = ""): string {
+  return ["---", "scheduled:", ...settings.map((line) => `  ${line}`), "---", text, ""].join("\n");
+}
+
+const TOUCH = schedule(["every: 10m", "check: touch ran"]);
+const LAMP = schedule(["every: 10m"], "Trim the lamp.");
+const HEADING = "Your schedules: the markdown files with a `scheduled` section in their frontmatter.";
 
 async function looks(runtime: ShoreRuntime): Promise<void> {
   at(1);
@@ -34,19 +40,22 @@ async function looks(runtime: ShoreRuntime): Promise<void> {
   await runtime.triggers.tick();
 }
 
+function listSchedules(...words: string[]): { name: string; input: Record<string, unknown> } {
+  return { name: "bash", input: { command: selfLine("schedules", ...words) } };
+}
 
-test("a trigger that names no thread wakes the character in home with what it said, shares that wake with whatever else fired, and nothing wakes it between firings", async () => {
+test("a schedule that names no thread wakes the character in main with what its file says, shares that wake with whatever else came due, and nothing wakes it in between", async () => {
   await withCharacter(async ({ runtime, script, say, wakeNow }) => {
     const events = (): string[] => runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").map((event) => event.detail);
     await say("hello");
     at(10);
     await wakeNow();
-    expect(times(textOf(script.wakes[0] as SidecarRequest), "Your trigger")).toBe(0);
-    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(`in this thread.]\n\n${byHand("12:10 PM")}\n\n[Current time: Friday 2026-10-30 · 12:10 PM]\n\n[This is a wake in your thread "main", not a message from `);
+    expect(times(textOf(script.wakes[0] as SidecarRequest), "Your schedule")).toBe(0);
+    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(`in this thread.]\n\n${byHand("12:10 PM")}\n\n[Current time: Friday 2026-10-30 · 12:10 PM]\n\n[This is a wake for your thread "main", not a message from `);
     expect(events()).toEqual(['Woken in "main" by a start by hand']);
 
-    const tide = { name: "tide-table", reason: "the tide is out", at: T0 + 19 * MINUTE };
-    const lamp = { name: "lamp", reason: "the lamp is low", at: T0 + 20 * MINUTE };
+    const tide = { name: "tide-table", reason: "The tide is out.", at: T0 + 19 * MINUTE, file: "tide-table.md", printed: "low water" };
+    const lamp = { name: "lamp", reason: "", at: T0 + 20 * MINUTE, file: "lamp.md" };
     script.wakes.length = 0;
     at(20);
     expect(runtime.autonomy.wakeFor("ada", tide)).toBe("queued");
@@ -54,7 +63,15 @@ test("a trigger that names no thread wakes the character in home with what it sa
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
     const woken = textOf(script.wakes[0] as SidecarRequest);
-    expect(woken).toContain(`in this thread.]\n\n${required(triggerFiredNote(new Texts(), tide, hostZone()))}\n\n${required(triggerFiredNote(new Texts(), lamp, hostZone()))}\n\n[Current time: `);
+    expect(woken).toContain([
+      "in this thread.]",
+      '[Your schedule "tide-table" came due at Friday 2026-10-30 · 12:19 PM, and its check printed: low water]',
+      "[This is its file, `tide-table.md`:]",
+      "The tide is out.",
+      '[Your schedule "lamp" came due at Friday 2026-10-30 · 12:20 PM]',
+      "[Current time: ",
+    ].join("\n\n"));
+    expect(woken).toContain(`${required(triggerFiredNote(new Texts(), tide, hostZone()))}\n\n${required(triggerFiredNote(new Texts(), lamp, hostZone()))}\n\n[Current time: `);
     expect(events()).toEqual(['Woken in "main" by a start by hand', 'Woken in "main" by trigger "tide-table", "lamp"']);
 
     script.wakes.length = 0;
@@ -72,16 +89,16 @@ test("a trigger that names no thread wakes the character in home with what it sa
   });
 });
 
-test("every wake counts towards going dormant, in a thread or not: after the user's limit nothing fires, what was waiting is dropped, and a message from the user starts it again", async () => {
+test("every wake counts towards going dormant, in a thread or not: after the user's limit nothing runs, what was waiting is dropped, and a message from the user starts it again", async () => {
   let root = "";
   const dormant = (runtime: ShoreRuntime): string[] => runtime.autonomy.log("ada", 100).filter((event) => event.kind === "dormant" || event.kind === "wake").map((event) => event.detail);
-  const twoWakes = (app: AppConfig): void => { app.triggers.max_idle_wakes = 2; };
+  const twoWakes = (app: AppConfig): void => { app.wakes.max_idle_wakes = 2; };
   await withCharacter(async ({ runtime, script, data, say }) => {
     root = dirname(data);
     const log = (): string[] => dormant(runtime);
     const wakeIn = async (minute: number, thread?: string): Promise<void> => {
       at(minute);
-      runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + minute * MINUTE, ...(thread === undefined ? {} : { thread }) });
+      runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + minute * MINUTE, file: "show.md", ...(thread === undefined ? {} : { thread }) });
       await runtime.autonomy.runDue();
     };
     await runtime.registry.createThread("ada", "ring");
@@ -126,8 +143,8 @@ test("every wake counts towards going dormant, in a thread or not: after the use
     script.sends = undefined; script.closing = "Done.";
     at(271);
     await runtime.autonomy.runDue();
-    expect(script.wakes, "what fired while it was dormant is not made up").toHaveLength(0);
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 271 * MINUTE });
+    expect(script.wakes, "what came due while it was dormant is not made up").toHaveLength(0);
+    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 271 * MINUTE, file: "show.md" });
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
   }, twoWakes, root);
@@ -136,26 +153,26 @@ test("every wake counts towards going dormant, in a thread or not: after the use
 test("the user's limits on a character's wakes take hold as soon as they change them", async () => {
   await withCharacter(async ({ runtime, say, reload }) => {
     await say("hello");
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 });
+    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0, file: "show.md" });
     await runtime.autonomy.runDue();
     expect(runtime.autonomy.status("ada")).toMatchObject({ state: "Dormant", wakes_without_user: 1, max_idle_wakes: 1, max_silent_ms: 48 * 60 * MINUTE });
 
-    const { triggers } = runtime.registry.effectiveConfig("ada").app;
-    triggers.max_idle_wakes = 4;
+    const { wakes } = runtime.registry.effectiveConfig("ada").app;
+    wakes.max_idle_wakes = 4;
     await reload();
     expect(runtime.autonomy.status("ada")).toMatchObject({ state: "Active", max_idle_wakes: 4 });
 
-    triggers.idle_timeout = ConfigDuration.fromSecs(90);
+    wakes.idle_timeout = ConfigDuration.fromSecs(90);
     await reload();
     at(1.5);
     expect(runtime.autonomy.status("ada")).toMatchObject({ state: "Dormant", max_silent_ms: 90_000 });
     at(1.4);
     expect(runtime.autonomy.status("ada")?.state).toBe("Active");
-  }, (app) => { app.triggers.max_idle_wakes = 1; });
+  }, (app) => { app.wakes.max_idle_wakes = 1; });
 });
 
-test("a trigger that fires while the character is dormant, or with its triggers switched off, wakes nothing then or later", async () => {
-  const lamp = { name: "lamp", reason: "the lamp is low", at: T0 + 10 * MINUTE };
+test("a schedule that comes due while the character is dormant, or with its wakes switched off, wakes nothing then or later", async () => {
+  const lamp = { name: "lamp", reason: "The lamp is low.", at: T0 + 10 * MINUTE, file: "lamp.md" };
   await withCharacter(async ({ runtime, script, say }) => {
     await say("hello");
     expect(runtime.autonomy.forceDormancy("ada", "dormant")).toBe(true);
@@ -177,25 +194,25 @@ test("a trigger that fires while the character is dormant, or with its triggers 
     expect(runtime.autonomy.wakeFor("ada", lamp)).toBe("queued");
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(0);
-  }, (app) => { app.triggers.enabled = false; });
+  }, (app) => { app.wakes.enabled = false; });
 });
 
-test("switching triggers on or off reaches wakes on the reload that carries it: a firing wakes the character once they are on, and nothing does once they are off, a wake started by hand included", async () => {
-  const lamp = { name: "lamp", reason: "the lamp is low", at: T0 + 10 * MINUTE };
+test("switching wakes on or off reaches them on the reload that carries it: a schedule wakes the character once they are on, and nothing does once they are off, a wake started by hand included", async () => {
+  const lamp = { name: "lamp", reason: "The lamp is low.", at: T0 + 10 * MINUTE, file: "lamp.md" };
   await withCharacter(async ({ runtime, say, reload, thread }) => {
     await say("hello");
     at(10);
-    runtime.registry.effectiveConfig("ada").app.triggers.enabled = true;
+    runtime.registry.effectiveConfig("ada").app.wakes.enabled = true;
     await reload();
     runtime.autonomy.wakeFor("ada", lamp);
     await runtime.autonomy.runDue();
     expect((await thread("main")).at(-1)).toMatchObject({ role: "assistant", origin: "autonomous", content: "I found the keeper's log." });
-  }, (app) => { app.triggers.enabled = false; });
+  }, (app) => { app.wakes.enabled = false; });
 
   await withCharacter(async ({ runtime, script, say, reload, wakeNow }) => {
     await say("hello");
     at(10);
-    runtime.registry.effectiveConfig("ada").app.triggers.enabled = false;
+    runtime.registry.effectiveConfig("ada").app.wakes.enabled = false;
     await reload();
     runtime.autonomy.wakeFor("ada", lamp);
     await wakeNow();
@@ -203,7 +220,7 @@ test("switching triggers on or off reaches wakes on the reload that carries it: 
   });
 });
 
-test("a trigger that fires during a wake in its thread is handed to that wake at its next step, along with word that the user wrote elsewhere", async () => {
+test("a schedule that comes due during a wake in its thread is handed to that wake at its next step, along with word that the user wrote elsewhere", async () => {
   await withCharacter(async ({ runtime, script, say, wakeNow }) => {
     await runtime.registry.createThread("ada", "garden");
     await say("hello");
@@ -213,8 +230,8 @@ test("a trigger that fires during a wake in its thread is handed to that wake at
     at(10);
     const ticking = wakeNow();
     await held.started.promise;
-    const tide = { name: "tide-table", reason: "the tide is out", at: T0 + 11 * MINUTE };
-    const lamp = { name: "lamp", reason: "the lamp is low", at: T0 + 13 * MINUTE };
+    const tide = { name: "tide-table", reason: "The tide is out.", at: T0 + 11 * MINUTE, file: "tide-table.md" };
+    const lamp = { name: "lamp", reason: "The lamp is low.", at: T0 + 13 * MINUTE, file: "lamp.md" };
     at(11);
     expect(runtime.autonomy.wakeFor("ada", tide)).toBe("handed");
     at(12);
@@ -228,7 +245,7 @@ test("a trigger that fires during a wake in its thread is handed to that wake at
     expect(textOf(script.wakes[1] as SidecarRequest)).toEndWith(
       `${required(triggerFiredNote(new Texts(), tide, hostZone()))}\n\n${required(userWroteNote(new Texts(), T0 + 12 * MINUTE, "User", hostZone()))}\n\n${required(triggerFiredNote(new Texts(), lamp, hostZone()))}`,
     );
-    expect(times(textOf(script.wakes[2] as SidecarRequest), "Your trigger")).toBe(2);
+    expect(times(textOf(script.wakes[2] as SidecarRequest), "Your schedule")).toBe(2);
 
     script.wakes.length = 0;
     at(14);
@@ -238,8 +255,9 @@ test("a trigger that fires during a wake in its thread is handed to that wake at
 });
 
 test("what set a wake off is told in these words, and nothing new means no note", () => {
-  const tide = { name: "tide-table", reason: "the tide is out", at: T0 + MINUTE };
-  expect(required(triggerFiredNote(new Texts(), tide, "UTC"))).toBe('[Your trigger "tide-table" fired at Friday 2026-10-30 · 12:01 PM: the tide is out]');
+  const tide = { name: "tide-table", reason: "The tide is out.", at: T0 + MINUTE, file: "notes/tide-table.md" };
+  expect(required(triggerFiredNote(new Texts(), tide, "UTC"))).toBe('[Your schedule "tide-table" came due at Friday 2026-10-30 · 12:01 PM]\n\n[This is its file, `notes/tide-table.md`:]\n\nThe tide is out.');
+  expect(required(triggerFiredNote(new Texts(), { ...tide, reason: "", printed: "low water" }, "UTC"))).toBe('[Your schedule "tide-table" came due at Friday 2026-10-30 · 12:01 PM, and its check printed: low water]');
   expect(required(triggerFiredNote(new Texts(), { name: "", byHand: true, reason: "", at: T0 }, "UTC"))).toBe("[This wake was started by hand at Friday 2026-10-30 · 12:00 PM, from Shore's command line or its settings.]");
   expect(required(triggerFiredNote(new Texts(), { name: "", from: "main", reason: "Tell part two.", at: T0, thread: "ring" }, "UTC"))).toBe('[You asked for this wake from "main" at Friday 2026-10-30 · 12:00 PM: Tell part two.]');
   expect(required(triggerFiredNote(new Texts(), { name: "", seal: true, reason: "It is open.", at: T0, thread: "gift" }, "UTC"))).toBe("[The seal on this thread came off at Friday 2026-10-30 · 12:00 PM. It is open.]");
@@ -249,14 +267,12 @@ test("what set a wake off is told in these words, and nothing new means no note"
   );
 });
 
-test("a trigger in the character's file wakes it when its check prints, and the check is handed what Shore knows", async () => {
+test("a schedule file in the character's workspace wakes it when its check prints, and the check is handed what Shore knows", async () => {
   await withCharacter(async ({ runtime, script, workspace, data, say }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), [
-      "[tide]",
-      'every = "10m"',
-      `check = 'printf "%s|%s|%s|%s|" "$SHORE_TRIGGER" "$SHORE_NOW" "$SHORE_USER_QUIET_SECS" "$SHORE_USER_LAST_MESSAGE_AT"; cat'`,
-      "",
-    ].join("\n"));
+    await writeFile(join(workspace, "tide.md"), schedule([
+      "every: 10m",
+      `check: 'printf "%s|%s|%s|%s|" "$SHORE_SCHEDULE" "$SHORE_NOW" "$SHORE_USER_QUIET_SECS" "$SHORE_USER_LAST_MESSAGE_AT"; cat'`,
+    ]));
     await say("hello");
     at(1);
     await runtime.triggers.tick();
@@ -268,10 +284,9 @@ test("a trigger in the character's file wakes it when its check prints, and the 
     await runtime.autonomy.runDue();
 
     const woken = textOf(script.wakes[0] as SidecarRequest);
-    expect(woken).toContain(
-      '[Your trigger "tide" fired at Friday 2026-10-30 · ',
-    );
-    const printed = woken.slice(woken.indexOf(" PM: tide|") + " PM: ".length, woken.indexOf("]\n\n[Current time: "));
+    expect(woken).toContain('[Your schedule "tide" came due at Friday 2026-10-30 · 12:11 PM, and its check printed: tide|');
+    expect(woken).not.toContain("[This is its file, ");
+    const printed = woken.slice(woken.indexOf("its check printed: ") + "its check printed: ".length, woken.indexOf("]\n\n[Current time: "));
     const [name, now, quiet, last, ...stdin] = printed.split("|");
     expect([name, now, quiet, last]).toEqual(["tide", "2026-10-30T12:11:00.000Z", "660", "2026-10-30T12:00:00.000Z"]);
     const facts = JSON.parse(stdin.join("|")) as { now: string; user: unknown; activity: { messages: number; share_of_messages_by_local_hour: number[]; median_secs_between_sessions: number | null } };
@@ -282,14 +297,14 @@ test("a trigger in the character's file wakes it when its check prints, and the 
     expect(facts.activity.share_of_messages_by_local_hour).toHaveLength(24);
     expect(facts.activity.share_of_messages_by_local_hour.reduce((sum, share) => sum + share, 0)).toBe(1);
     expect(facts.activity.median_secs_between_sessions).toBeNull();
-    expect((await runtime.triggers.view("ada"))).toMatchObject({ enabled: true, problems: [], triggers: [{ fired: 1, lastFiredAt: T0 + 11 * MINUTE, off: false }] });
+    expect((await runtime.triggers.view("ada"))).toMatchObject({ enabled: true, problems: [], triggers: [{ fired: 1, lastFiredAt: T0 + 11 * MINUTE, off: false, trigger: { name: "tide", file: "tide.md" } }] });
   }, withTriggers);
 });
 
-test("stopping Shore cuts off a trigger check under way, so its trigger wakes no one, and disarms every keepalive", async () => {
+test("stopping Shore cuts off a schedule's check under way, so its schedule wakes no one, and disarms every keepalive", async () => {
   await withCharacter(async ({ runtime, script, workspace, say }) => {
     const started = join(workspace, "check-started");
-    await writeFile(join(workspace, "TRIGGERS.toml"), ["[tide]", 'every = "10m"', `check = 'touch "${started}"; sleep 30; echo high'`, ""].join("\n"));
+    await writeFile(join(workspace, "tide.md"), schedule(["every: 10m", `check: 'touch "${started}"; sleep 30; echo high'`]));
     await say("hello");
     const disarmed = spyOn(runtime.keepalive, "disarmAll");
     at(1);
@@ -323,42 +338,9 @@ test("while Shore is stopped a wake asked for by hand waits, and runs once Shore
   });
 });
 
-test("a follower's turn comes once the wake its leader caused is over, whether that wake was started for it or it joined one already running", async () => {
-  const file = '[lamp]\nevery = "10m"\nreason = "Trim the lamp."\ncooldown = "1m"\n\n[after]\nfollows = "lamp"\ncheck = "echo written"\nwake = false\n';
+test("a schedule that comes due while a wake is writing its last words isn't lost: it wakes the character once that wake is over", async () => {
   await withCharacter(async ({ runtime, script, workspace, say }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), file);
-    await say("hello");
-    at(1);
-    await runtime.triggers.tick();
-    at(11);
-    await runtime.triggers.tick();
-    await runtime.triggers.tick();
-    expect(await firedOf(runtime, "after")).toBe(0);
-    await runtime.autonomy.runDue();
-    expect(script.wakes.length).toBeGreaterThan(0);
-    await runtime.triggers.tick();
-    expect(await firedOf(runtime, "after")).toBe(1);
-
-    const held = hold();
-    script.beatHeld = held;
-    at(20);
-    const ticking = runtime.autonomy.wakeNow("ada") === undefined ? Promise.resolve() : runtime.autonomy.runDue();
-    await held.started.promise;
-    at(21);
-    await runtime.triggers.tick();
-    expect((await runtime.triggers.view("ada")).triggers.map((each) => each.fired)).toEqual([2, 1]);
-    held.release.resolve();
-    await ticking;
-    at(22);
-    await runtime.triggers.tick();
-    expect((await runtime.triggers.view("ada")).triggers.map((each) => each.fired)).toEqual([2, 2]);
-  }, withTriggers);
-});
-
-test("a trigger that fires while a wake is writing its last words isn't lost: it wakes the character once that wake is over, and only then is its follower set off", async () => {
-  const file = '[lamp]\nevery = "10m"\nreason = "Trim the lamp."\ncooldown = "1m"\n\n[after]\nfollows = "lamp"\ncheck = "echo written"\nwake = false\n';
-  await withCharacter(async ({ runtime, script, workspace, say }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), file);
+    await writeFile(join(workspace, "lamp.md"), schedule(["every: 10m", "cooldown: 1m"], "Trim the lamp."));
     await say("hello");
     at(1);
     await runtime.triggers.tick();
@@ -369,22 +351,17 @@ test("a trigger that fires while a wake is writing its last words isn't lost: it
     await end.started.promise;
     at(11);
     await runtime.triggers.tick();
-    expect((await runtime.triggers.view("ada")).triggers.map((each) => each.fired)).toEqual([1, 0]);
+    expect(await firedOf(runtime, "lamp")).toBe(1);
     end.release.resolve();
     await ticking;
     expect(script.wakes).toHaveLength(2);
     expect(script.wakes.map(textOf).join("\n")).not.toContain("Trim the lamp.");
-    at(12);
-    await runtime.triggers.tick();
-    expect(await firedOf(runtime, "after")).toBe(0);
 
     script.wakes.length = 0;
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
-    expect(textOf(script.wakes[0] as SidecarRequest)).toContain('[Your trigger "lamp" fired at Friday 2026-10-30 · 12:11 PM: Trim the lamp.]');
+    expect(textOf(script.wakes[0] as SidecarRequest)).toContain('[Your schedule "lamp" came due at Friday 2026-10-30 · 12:11 PM]\n\n[This is its file, `lamp.md`:]\n\nTrim the lamp.');
     expect(runtime.autonomy.log("ada", 100).map((event) => event.detail)).toContain('Woken in "main" by trigger "lamp"');
-    await runtime.triggers.tick();
-    expect((await runtime.triggers.view("ada")).triggers.map((each) => each.fired)).toEqual([1, 1]);
 
     script.wakes.length = 0;
     at(13);
@@ -393,10 +370,11 @@ test("a trigger that fires while a wake is writing its last words isn't lost: it
   }, withTriggers);
 });
 
-test("the character's triggers run whenever they are switched on, a check only when it has the bash tool, and nothing while it is dormant", async () => {
-  const noBash = "`touch` isn't running: its `check` is a command, and you don't have the `bash` tool to run commands with";
+test("the character's schedules run whenever wakes are switched on, a check only when it has the bash tool, and nothing while it is dormant", async () => {
+  const noBash = "`touch.md`: Its `check` can't run, because you don't have the bash tool.";
   await withCharacter(async ({ runtime, workspace, say }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), `${TOUCH}\n[lamp]\nevery = "10m"\nreason = "Trim the lamp."\n`);
+    await writeFile(join(workspace, "touch.md"), TOUCH);
+    await writeFile(join(workspace, "lamp.md"), LAMP);
     await say("hello");
     await looks(runtime);
     expect(existsSync(join(workspace, "ran"))).toBe(false);
@@ -405,18 +383,18 @@ test("the character's triggers run whenever they are switched on, a check only w
   }, (app) => { app.tools.enabled = ["read"]; });
 
   await withCharacter(async ({ runtime, workspace, say }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), TOUCH);
+    await writeFile(join(workspace, "touch.md"), TOUCH);
     await say("hello");
     await looks(runtime);
     expect(existsSync(join(workspace, "ran"))).toBe(false);
     expect((await runtime.triggers.view("ada")).enabled).toBe(false);
   }, (app) => {
     withTriggers(app);
-    app.triggers.enabled = false;
+    app.wakes.enabled = false;
   });
 
   await withCharacter(async ({ runtime, workspace, say }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), TOUCH);
+    await writeFile(join(workspace, "touch.md"), TOUCH);
     await say("hello");
     expect(runtime.autonomy.forceDormancy("ada", "dormant")).toBe(true);
     await looks(runtime);
@@ -431,73 +409,71 @@ test("the character's triggers run whenever they are switched on, a check only w
   }, withTriggers);
 });
 
-test("why a trigger isn't running is told in the character's own words for it", async () => {
+test("why a schedule isn't running is told in the character's own words for it", async () => {
   const root = await mkdtemp(testTmp("shore-wakes-"));
   await mkdir(join(root, "config"), { recursive: true });
-  await writeFile(join(root, "config", "stopped.md"), "`{{name}}` is stopped: {{problem}}\n");
+  await writeFile(join(root, "config", "stopped.md"), "`{{file}}` is stopped: {{problem}}\n");
   await writeFile(join(root, "config", "no_bash.md"), "you can't run checks\n");
   at(0);
   await withCharacter(async ({ runtime, workspace, say }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), TOUCH);
+    await writeFile(join(workspace, "touch.md"), TOUCH);
     await say("hello");
     await looks(runtime);
-    expect((await runtime.triggers.view("ada")).problems).toEqual(["`touch` is stopped: you can't run checks"]);
+    expect((await runtime.triggers.view("ada")).problems).toEqual(["`touch.md` is stopped: you can't run checks"]);
   }, (app) => {
-    app.texts = { trigger_file_not_running: "stopped.md", trigger_file_no_bash: "no_bash.md" };
+    app.texts = { schedule_file_not_running: "stopped.md", schedule_file_no_bash: "no_bash.md" };
     app.tools.enabled = ["read"];
   }, root);
 });
 
-test("the user's settings reach the character's triggers: a longer cooldown, a shorter check limit, and a trigger switched off by name", async () => {
+test("the user's settings reach the character's schedules: a longer cooldown, a shorter check limit, and a schedule switched off by name", async () => {
   await withCharacter(async ({ runtime, workspace, say }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), `${TOUCH}\n[slow]\nevery = "10m"\ncheck = "sleep 30"\nwake = false\n\n[lamp]\nevery = "10m"\nreason = "Trim the lamp."\n`);
+    await writeFile(join(workspace, "touch.md"), TOUCH);
+    await writeFile(join(workspace, "slow.md"), schedule(["every: 10m", "check: sleep 30", "wake: false"]));
+    await writeFile(join(workspace, "lamp.md"), LAMP);
     await say("hello");
     const started = performance.now();
     await looks(runtime);
     expect(performance.now() - started).toBeLessThan(15_000);
     expect(existsSync(join(workspace, "ran"))).toBe(false);
     expect((await runtime.triggers.view("ada")).triggers.map((each) => [each.trigger.name, each.off, each.trigger.cooldownMs, each.nextAt, each.problem])).toEqual([
-      ["touch", true, 3 * 60 * MINUTE, undefined, undefined],
-      ["slow", false, 0, T0 + 21 * MINUTE, "it was still running at its time limit and was stopped"],
       ["lamp", false, 3 * 60 * MINUTE, T0 + 191 * MINUTE, undefined],
+      ["slow", false, 0, T0 + 21 * MINUTE, "it was still running at its time limit and was stopped"],
+      ["touch", true, 3 * 60 * MINUTE, undefined, undefined],
     ]);
   }, (app) => {
     withTriggers(app);
-    app.triggers.off = ["touch"];
-    app.triggers.wake_cooldown = ConfigDuration.fromSecs(3 * 3600);
-    app.triggers.check_time_limit = ConfigDuration.fromMillis(300);
+    app.wakes.off = ["touch"];
+    app.wakes.wake_cooldown = ConfigDuration.fromSecs(3 * 3600);
+    app.wakes.check_time_limit = ConfigDuration.fromMillis(300);
   });
 });
 
-test("a character with no triggers file has none, and a file that can't be read leaves the triggers it had running", async () => {
+test("a character with no schedule files has none, one is picked up at the next look once written, and one taken away is gone", async () => {
   await withCharacter(async ({ runtime, workspace, say }) => {
     await say("hello");
     at(1);
     await runtime.triggers.tick();
     expect((await runtime.triggers.view("ada"))).toEqual({ enabled: true, triggers: [], problems: [], asked: [] });
 
-    await writeFile(join(workspace, "TRIGGERS.toml"), TOUCH);
+    await writeFile(join(workspace, "touch.md"), TOUCH);
     at(2);
     await runtime.triggers.tick();
     expect((await runtime.triggers.view("ada")).triggers.map((each) => each.trigger.name)).toEqual(["touch"]);
-    await rm(join(workspace, "TRIGGERS.toml"));
-    await mkdir(join(workspace, "TRIGGERS.toml"));
+    await rm(join(workspace, "touch.md"));
+    await mkdir(join(workspace, "touch.md"));
     at(3);
-    await runtime.triggers.tick();
-    expect((await runtime.triggers.view("ada")).triggers.map((each) => each.trigger.name)).toEqual(["touch"]);
-    await rm(join(workspace, "TRIGGERS.toml"), { recursive: true });
-    at(4);
     await runtime.triggers.tick();
     expect((await runtime.triggers.view("ada")).triggers).toEqual([]);
   }, withTriggers);
 });
 
-test("a check still running when Shore shuts down is stopped, and nothing is recorded as fired or failed", async () => {
+test("a check still running when Shore shuts down is stopped, and nothing is recorded as run or failed", async () => {
   let looking: Promise<void> = Promise.resolve();
   let state = "";
   const started = performance.now();
   await withCharacter(async ({ runtime, workspace, say }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), '[slow]\nevery = "10m"\ncheck = "sleep 30"\nwake = false\n');
+    await writeFile(join(workspace, "slow.md"), schedule(["every: 10m", "check: sleep 30", "wake: false"]));
     await say("hello");
     at(1);
     await runtime.triggers.tick();
@@ -511,7 +487,7 @@ test("a check still running when Shore shuts down is stopped, and nothing is rec
   expect(state).toBe("[[0,null]]");
 });
 
-test("the runtime's clocks look at the triggers every thirty seconds, and at keepalives and wakes every ten, until they are stopped", async () => {
+test("the runtime's clocks look at the schedules every thirty seconds, and at keepalives and wakes every ten, until they are stopped", async () => {
   await withCharacter(async ({ runtime, say }) => {
     await say("hello");
     let looked = 0;
@@ -614,7 +590,7 @@ test("the ledger's cost backfill runs as the clocks start and again when due, ne
   });
 });
 
-test("the timer looks at the triggers again and again until it is stopped, and one failed look doesn't end it", async () => {
+test("the timer looks at the schedules again and again until it is stopped, and one failed look doesn't end it", async () => {
   let looked = 0;
   const service = { tick: async () => { looked += 1; if (looked === 1) throw new Error("the first look failed"); } } as unknown as TriggerService;
   const timer = startTriggerTimer(service, 5);
@@ -647,7 +623,7 @@ test("a check is told the time, when the user last wrote and was last seen, and 
   expect(checkFacts(T0, { lastUserAt: T0, lastSeenAt: undefined, statuses: [] }, undefined).env.SHORE_USER_QUIET_SECS).toBe("0");
 });
 
-test("a check for a status change is told which statuses went on and which went off since its trigger last came due", () => {
+test("a check is told which statuses went on and which went off since it last ran", () => {
   const statuses = [{ status: "home", set_at: "2026-10-30T09:00:00.000Z" }, { status: "in bed", set_at: "2026-10-30T11:00:00.000Z" }];
   const told = checkFacts(T0, { lastUserAt: undefined, lastSeenAt: undefined, statuses, statusesSeen: ["home", "on the couch", "sick"] }, undefined);
   expect(told.facts["user"]).toMatchObject({ statuses_added: ["in bed"], statuses_removed: ["on the couch", "sick"] });
@@ -656,44 +632,45 @@ test("a check for a status change is told which statuses went on and which went 
   expect([all.env["SHORE_USER_STATUSES"], all.env["SHORE_USER_STATUSES_ADDED"], all.env["SHORE_USER_STATUSES_REMOVED"]]).toEqual(["", "", "home"]);
 });
 
-test("the character can list its triggers from a conversation, and is told when it has none or its triggers are off", async () => {
-  const file = '[lamp]\nevery = "1h"\nreason = "Trim the lamp."\n';
-  await withCharacter(async ({ runtime, script, workspace, say, thread }) => {
-    script.replyTool = shellCall("list_triggers", {});
-    await say("what have you set up?");
-    expect(lastToolResult(await thread("main"))).toEqual({ text: "Your triggers, from TRIGGERS.toml in your workspace root.\n\nYou have none there yet, so no trigger wakes you.", failed: false });
 
-    await writeFile(join(workspace, "TRIGGERS.toml"), file);
+test("the character can list its schedules from a conversation, and is told when it has none or its wakes are off", async () => {
+  const file = schedule(["every: 1h"], "Trim the lamp.");
+  await withCharacter(async ({ runtime, script, workspace, say, thread }) => {
+    script.replyTool = listSchedules();
+    await say("what have you set up?");
+    expect(lastToolResult(await thread("main"))).toEqual({ text: `${HEADING}\n\nYou have none yet, so no schedule wakes you.`, failed: false });
+
+    await writeFile(join(workspace, "lamp.md"), file);
     at(1);
     await runtime.triggers.tick();
-    script.replyTool = shellCall("list_triggers", {});
+    script.replyTool = listSchedules();
     await say("and now?");
     expect(lastToolResult(await thread("main"))).toEqual({
-      text: 'Your triggers, from TRIGGERS.toml in your workspace root.\n\nlamp: every 1h, wakes you, "Trim the lamp.", at most every 1h\n  next Friday 2026-10-30 · 1:01 PM · never fired',
+      text: `${HEADING}\n\nlamp: every 1h, wakes you, in \`lamp.md\`, at most every 1h\n  next Friday 2026-10-30 · 1:01 PM · hasn't run yet`,
       failed: false,
     });
 
-    script.replyTool = { name: "bash", input: { command: "shore self triggers lamp" } };
+    script.replyTool = listSchedules("lamp");
     await say("just the lamp?");
     expect(lastToolResult(await thread("main"))).toMatchObject({ failed: true });
-    expect(String(lastToolResult(await thread("main"))?.text)).not.toContain("Your triggers");
+    expect(String(lastToolResult(await thread("main"))?.text)).not.toContain("Your schedules");
   });
 
   await withCharacter(async ({ script, workspace, say, thread }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), file);
+    await writeFile(join(workspace, "lamp.md"), file);
     await say("hello");
-    script.replyTool = shellCall("list_triggers", {});
+    script.replyTool = listSchedules();
     await say("what have you set up?");
     expect(lastToolResult(await thread("main"))).toEqual({
-      text: 'Your triggers, from TRIGGERS.toml in your workspace root. peggy has your triggers switched off, so nothing fires.\n\nlamp: every 1h, wakes you, "Trim the lamp.", at most every 1h\n  never fired',
+      text: `${HEADING} peggy has your wakes switched off, so none of them runs.\n\nlamp: every 1h, wakes you, in \`lamp.md\`, at most every 1h\n  hasn't run yet`,
       failed: false,
     });
-  }, (app) => { app.triggers.enabled = false; });
+  }, (app) => { app.wakes.enabled = false; });
 });
 
-test("the user's status lists the character's triggers as its file has them, and names the one due next to wake it", async () => {
+test("the user's status lists the character's schedules as their files have them, and names the one due next to wake it", async () => {
   await withCharacter(async ({ runtime, workspace, say, command }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), '[lamp]\nevery = "1h"\nreason = "Trim the lamp."\n');
+    await writeFile(join(workspace, "lamp.md"), schedule(["every: 1h"], "Trim the lamp."));
     await say("hello");
     at(1);
     await runtime.triggers.tick();
@@ -701,7 +678,7 @@ test("the user's status lists the character's triggers as its file has them, and
     expect(shown.data.triggers).toEqual({
       enabled: true,
       next_wake: { trigger: "lamp", at: "2026-10-30T13:01:00+00:00" },
-      triggers: [{ name: "lamp", does: 'every 1h, wakes ada, "Trim the lamp.", at most every 1h', status: "next Friday 2026-10-30 · 1:01 PM · never fired" }],
+      triggers: [{ name: "lamp", does: "every 1h, wakes ada, in `lamp.md`, at most every 1h", status: "next Friday 2026-10-30 · 1:01 PM · hasn't run yet" }],
       not_running: [],
       asked: [],
     });

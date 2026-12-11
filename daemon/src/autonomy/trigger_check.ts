@@ -18,6 +18,7 @@ export interface CheckRun {
   workspace: CharacterWorkspace;
   character: string;
   trigger: string;
+  folder: string;
   command: string;
   facts: Readonly<Record<string, unknown>>;
   env: Readonly<Record<string, string>>;
@@ -39,8 +40,8 @@ export async function runCheck(run: CheckRun): Promise<CheckOutcome> {
   let output: ProcessOutput;
   try {
     output = await run.workspace.run("bash", [...BASH_ARGS, run.command], {
-      cwd: root,
-      env: { ...bashEnvironment(run.character, root, root, chatLogsEnvironment(run.workspace.tools.chatLogs)), ...run.env, SHORE_TRIGGER: run.trigger },
+      cwd: run.folder,
+      env: { ...bashEnvironment(run.character, root, run.folder, chatLogsEnvironment(run.workspace.tools.chatLogs)), ...run.env, SHORE_SCHEDULE: run.trigger },
       stdin: JSON.stringify(run.facts),
       signal: run.signal === undefined ? limit : AbortSignal.any([run.signal, limit]),
     });

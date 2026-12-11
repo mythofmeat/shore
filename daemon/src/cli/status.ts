@@ -20,7 +20,7 @@ const RAW_TIME_CHARS = 8;
 const DOT = "·";
 
 const NOT_STARTED: Readonly<Record<string, string>> = {
-  autonomy: `not started ${DOT} triggers start with your first message`,
+  autonomy: `not started ${DOT} schedules start with your first message`,
   activity: `nothing recorded yet ${DOT} activity is learned from your messages`,
   history_index: "no history index for this character",
   mcp: "no MCP servers configured",
@@ -148,7 +148,7 @@ function nextWake(next: unknown, now: Date): string {
 export function triggersRow(triggers: unknown, character: string, now: Date): readonly [string, Tint] {
   const total = listed(triggers, "triggers").length;
   const notRunning = listed(triggers, "not_running").length;
-  if (field(triggers, "enabled") === false) return [`switched off ${DOT} nothing fires`, "warn"];
+  if (field(triggers, "enabled") === false) return [`switched off ${DOT} nothing runs`, "warn"];
   if (total === 0 && notRunning === 0 && listed(triggers, "asked").length === 0) return [`none ${DOT} nothing wakes ${character}`, "warn"];
   const next = field(triggers, "next_wake");
   const due = next === undefined ? "none due" : nextWake(next, now);
@@ -157,9 +157,9 @@ export function triggersRow(triggers: unknown, character: string, now: Date): re
 }
 
 export function triggersSection(screen: Screen, triggers: unknown, character: string, dormant: boolean): string {
-  let drawn = section(screen, "triggers", `TRIGGERS.toml in ${character}'s workspace`);
-  if (field(triggers, "enabled") === false) drawn += warning(screen, "switched off, so nothing fires");
-  else if (dormant) drawn += warning(screen, `${character} is dormant, so nothing fires until you write`);
+  let drawn = section(screen, "schedules", `${character}'s files with a scheduled section`);
+  if (field(triggers, "enabled") === false) drawn += warning(screen, "switched off, so nothing runs");
+  else if (dormant) drawn += warning(screen, `${character} is dormant, so nothing runs until you write`);
   const each = listed(triggers, "triggers");
   const notRunning = listed(triggers, "not_running");
   const asked = listed(triggers, "asked");
@@ -264,7 +264,7 @@ export function statusView(screen: Screen, data: unknown, character: string, now
   const name = character === "" ? text(data, "character") : character;
   const rows = new Rows();
   const since = field(data, "halted_since");
-  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: no model calls, wakes or trigger checks until \`shore resume\``, { tone: "bad" });
+  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: no model calls, wakes or schedule checks until \`shore resume\``, { tone: "bad" });
   const model = text(data, "active_model");
   rows.add("model", model === "" ? "(none set)" : model, { tone: model === "" ? "warn" : "plain" });
   rows.add("session", sessionLine(data));
@@ -273,7 +273,7 @@ export function statusView(screen: Screen, data: unknown, character: string, now
   const triggers = field(data, "triggers");
   if (triggers !== undefined) {
     const [line, tone] = triggersRow(triggers, name, now);
-    rows.add("triggers", line, { tone });
+    rows.add("schedules", line, { tone });
   }
   const pending = whole(data, "pending_deferred_edit_count");
   if (pending > 0) rows.add("pending edits", String(pending), { tone: "warn" });
@@ -331,9 +331,9 @@ export function statusSection(screen: Screen, data: unknown, name: string): stri
 }
 
 export function haltText(data: unknown): string {
-  if (field(data, "halted") !== true) return "Running: Shore can call models and start wakes and trigger checks again";
+  if (field(data, "halted") !== true) return "Running: Shore can call models and start wakes and schedule checks again";
   const at = field(data, "since");
-  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: no model calls, wakes or trigger checks until \`shore resume\``;
+  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: no model calls, wakes or schedule checks until \`shore resume\``;
 }
 
 export function presenceText(data: unknown): string {
@@ -413,7 +413,7 @@ export const PRESENCE: CommandSpec = {
 
 export const STOP: CommandSpec = {
   name: "stop",
-  about: "Stop all model calls, wakes and trigger checks until `shore resume`",
+  about: "Stop all model calls, wakes and schedule checks until `shore resume`",
   more: "Model calls in flight are cut off, and none starts until you resume.",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, true),
@@ -421,7 +421,7 @@ export const STOP: CommandSpec = {
 
 export const RESUME: CommandSpec = {
   name: "resume",
-  about: "Start model calls, wakes and trigger checks again after `shore stop`",
+  about: "Start model calls, wakes and schedule checks again after `shore stop`",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, false),
 };

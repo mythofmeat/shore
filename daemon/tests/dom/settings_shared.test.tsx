@@ -345,6 +345,6 @@ describe("pages and banners", () => {
     results["wake_now"] = { status: "queued", character: "ada", warning: "Nothing to do" };
     await click(button(view.host, "Start a wake"));
     await acting(() => Bun.sleep(5));
-    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Wake queued", "ada is dormant", "ada is awake", "Keepalive skipped", "Triggers and keepalive started", "Nothing to do"]);
+    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Wake queued", "ada is dormant", "ada is awake", "Keepalive skipped", "Schedules and keepalive started", "Nothing to do"]);
   });
 });

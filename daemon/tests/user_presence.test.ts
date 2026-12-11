@@ -11,6 +11,10 @@ import { restoreTestEnv } from "./support/env.ts";
 import { MINUTE, T0, at, firedOf, textOf, times, withCharacter, withTriggers } from "./support/wakes.ts";
 
 afterAll(restoreTestEnv);
+
+function schedule(settings: readonly string[], text = ""): string {
+  return ["---", "scheduled:", ...settings.map((line) => `  ${line}`), "---", text, ""].join("\n");
+}
 afterEach(() => setSystemTime());
 
 test("the user's statuses reach a conversation with their next message after any change, once, and a clearing once", async () => {
@@ -59,9 +63,9 @@ test("the user's statuses reach a conversation with their next message after any
   }, undefined, root);
 });
 
-test("a wake starts with the user's statuses and how long each has been on while any is on, and a change sets off the trigger for it, which is told what went on and off", async () => {
+test("a wake starts with the user's statuses and how long each has been on while any is on, and a schedule's check is told what went on and off since it last ran", async () => {
   await withCharacter(async ({ runtime, script, workspace, data, say, wakeNow }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), `[status]\nwhen = "status_changed"\ncheck = 'printf "on: %s; added: %s; removed: %s" "$SHORE_USER_STATUSES" "$SHORE_USER_STATUSES_ADDED" "$SHORE_USER_STATUSES_REMOVED"'\n`);
+    await writeFile(join(workspace, "status.md"), schedule(["every: 1h", `check: 'if [ -n "$SHORE_USER_STATUSES_ADDED$SHORE_USER_STATUSES_REMOVED" ]; then printf "on: %s; added: %s; removed: %s" "$SHORE_USER_STATUSES" "$SHORE_USER_STATUSES_ADDED" "$SHORE_USER_STATUSES_REMOVED"; fi'`]));
     await say("hello");
     script.sends = undefined; script.closing = "Done.";
     at(1);
@@ -71,17 +75,19 @@ test("a wake starts with the user's statuses and how long each has been on while
     changePresence(data, { on: ["home", "on the couch"] }, T0 + 2 * MINUTE);
     at(2);
     await runtime.triggers.tick();
-    changePresence(data, { on: ["asleep"], off: ["on the couch"] }, T0 + 5 * MINUTE);
-    await runtime.triggers.statusChanged();
+    at(62);
+    await runtime.triggers.tick();
+    expect((await runtime.triggers.view("ada")).triggers[0]).toMatchObject({ fired: 0, checkedAt: T0 + 62 * MINUTE, problem: undefined });
+    changePresence(data, { on: ["asleep"], off: ["on the couch"] }, T0 + 65 * MINUTE);
     script.wakes.length = 0;
-    at(65);
+    at(122);
     await runtime.triggers.tick();
     await runtime.autonomy.runDue();
-    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(`in this thread.]\n\n[User's status: "home" for about an hour, "asleep" for about an hour]\n\n[Your trigger "status" fired at Friday 2026-10-30 · 1:05 PM: on: home\nasleep; added: asleep; removed: on the couch]\n\n[Current time: `);
+    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(`in this thread.]\n\n[User's status: "home" for 2 hours, "asleep" for 57 minutes]\n\n[Your schedule "status" came due at Friday 2026-10-30 · 2:02 PM, and its check printed: on: home\nasleep; added: asleep; removed: on the couch]\n\n[Current time: `);
 
-    changePresence(data, { clear: true }, T0 + 70 * MINUTE);
+    changePresence(data, { clear: true }, T0 + 130 * MINUTE);
     script.wakes.length = 0;
-    at(130);
+    at(190);
     await wakeNow();
     expect(textOf(script.wakes[0] as SidecarRequest)).not.toContain("User's status");
   }, withTriggers);
@@ -103,15 +109,16 @@ test("the user was last seen when they last wrote, or when a client of theirs la
   });
 });
 
-test("the presence command turns statuses on and off, and sets off the trigger for a change with what was on before", async () => {
+test("the presence command turns statuses on and off, and a schedule's check is told what went on and off since it last ran", async () => {
   await withCharacter(async ({ runtime, workspace, data, say, command }) => {
-    await writeFile(join(workspace, "TRIGGERS.toml"), `[status]\nwhen = "status_changed"\ncheck = 'echo "added: $SHORE_USER_STATUSES_ADDED"'\nwake = false\n`);
+    await writeFile(join(workspace, "status.md"), schedule(["every: 1m", "wake: false", `check: 'if [ -n "$SHORE_USER_STATUSES_ADDED$SHORE_USER_STATUSES_REMOVED" ]; then echo "added: $SHORE_USER_STATUSES_ADDED; removed: $SHORE_USER_STATUSES_REMOVED"; fi'`]));
     await say("hello");
     at(1);
     await runtime.triggers.tick();
     expect((await command("presence", {}) as { data?: unknown }).data).toEqual({ statuses: [], history: [] });
+    at(2);
     await runtime.triggers.tick();
-    expect(await firedOf(runtime, "status")).toBe(0);
+    expect((await runtime.triggers.view("ada")).triggers[0]).toMatchObject({ fired: 0, checkedAt: T0 + 2 * MINUTE });
 
     at(5);
     const set = await command("presence", { on: ["  at work "] });
@@ -155,9 +162,9 @@ test("the activity record a start rebuilds holds the user's messages of the last
     runtime.autonomy.wakeFor("ada", { name: "lamp", reason: "r", at: T0 + (2 * day + 20) * MINUTE, thread: "main" });
     at(2 * day + 20);
     await runtime.autonomy.runDue();
-    expect((await thread("main")).filter((message) => message.role === "user").map((message) => message.origin === "autonomous" ? "wake" : message.content_blocks[0]?.type)).toEqual([
-      "text", "text", "tool_result", "wake",
-    ]);
+    const asked = async (id: string): Promise<(string | undefined)[]> => (await thread(id)).filter((message) => message.role === "user").map((message) => message.origin === "autonomous" ? "wake" : message.content_blocks[0]?.type);
+    expect(await asked("main")).toEqual(["text", "text", "tool_result"]);
+    expect(await asked("wakes")).toEqual(["wake", "tool_result"]);
     expect(counted(runtime)).toBe(2);
   });
 

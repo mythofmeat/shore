@@ -14,7 +14,7 @@ const GROUPS = ["Chat", "Daemon", "Advanced"] as const;
 
 export const GLOSSARY: readonly (readonly [string, string])[] = [
   ["Compact, segment", "Compacting moves a thread’s older turns out of the model’s context into a segment. You can still open a segment, and the character can still search it."],
-  ["Wake", "A turn the character takes on its own, without a message from you. Its triggers decide when."],
+  ["Wake", "A turn the character takes on its own, without a message from you. Its schedules decide when."],
   ["Dormant", "Not waking on its own. After a run of wakes without you, a character goes dormant until you write again."],
   ["Prompt files", "Files, and the output of commands, kept in a thread’s prompt."],
 ];
@@ -50,7 +50,7 @@ function HaltToggle({ state }: { state: ChromeSnapshot }) {
     void workspace.setHalted(!halted).catch((error: unknown) => { toasts.show(errorText(error), "error"); }).finally(() => { setBusy(false); });
   };
   return <button type="button" className={halted ? "settings-nav-item halt halted" : "settings-nav-item halt"} disabled={state.status !== "ready" || busy}
-    title={halted ? "Let Shore call models and start wakes and trigger checks again" : "Cut off every model call now, and start no reply, wake or trigger check until you resume"} onClick={toggle}>
+    title={halted ? "Let Shore call models and start wakes and schedule checks again" : "Cut off every model call now, and start no reply, wake or schedule check until you resume"} onClick={toggle}>
     {halted ? "Resume" : "Stop everything"}
   </button>;
 }

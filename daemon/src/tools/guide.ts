@@ -1,5 +1,5 @@
 import { PUSH_CHARS } from "../autonomy/push.ts";
-import { DEFAULT_WAKE_LIMIT_MS, WAKE_QUIET_MS } from "../autonomy/runner.ts";
+import { DEFAULT_WAKE_LIMIT_MS } from "../autonomy/runner.ts";
 import { CHECK_ERROR_CHARS, CHECK_OUTPUT_CHARS } from "../autonomy/trigger_check.ts";
 import { triggerSettings } from "../autonomy/trigger_service.ts";
 import { ConfigDuration } from "../config/duration.ts";
@@ -10,7 +10,7 @@ import { InvalidArgs } from "./errors.ts";
 import { byteSize, MAX_THREAD_PIN_BYTES, MAX_THREAD_PINS_BYTES } from "./thread_file_text.ts";
 import type { Texts } from "../texts/texts.ts";
 
-const GUIDE_TOPICS = ["triggers", "wakes", "threads", "messages"] as const;
+const GUIDE_TOPICS = ["schedules", "wakes", "threads", "messages"] as const;
 
 function span(ms: number): string {
   return ConfigDuration.fromMillis(ms).toString();
@@ -25,11 +25,12 @@ function either(holds: boolean, whenTrue: string, whenFalse: string): [string, s
 }
 
 export function guideValues(config: LoadedConfig, userName: string): Map<string, string> {
-  const { notifications, triggers: limits } = config.app;
+  const { notifications, wakes: limits } = config.app;
   const triggers = triggerSettings(config.app);
   return new Map([
     ["user", userName],
-    either(triggers.enabled, "triggers_on", "triggers_off"),
+    ["folders", limits.folders.map((folder) => `\`${folder}\``).join(", ")],
+    either(triggers.enabled, "wakes_on", "wakes_off"),
     either(triggers.checks, "checks_on", "checks_off"),
     ["wake_cooldown", span(triggers.wakeCooldownMs)],
     ["check_time_limit", span(triggers.checkLimitMs)],
@@ -38,7 +39,6 @@ export function guideValues(config: LoadedConfig, userName: string): Map<string,
     ["check_output_chars", count(CHECK_OUTPUT_CHARS)],
     ["check_error_chars", count(CHECK_ERROR_CHARS)],
     ["wrap_up_rounds", String(limits.max_wrap_up_rounds)],
-    ["wake_quiet", span(WAKE_QUIET_MS)],
     ["dormant_after_wakes", String(limits.max_idle_wakes)],
     ["dormant_after_idle", limits.idle_timeout.toString()],
     ["thread_pin_size", byteSize(MAX_THREAD_PIN_BYTES)],

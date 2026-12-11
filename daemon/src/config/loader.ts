@@ -13,7 +13,7 @@ import {
   toolGrants,
   validateCompaction,
   validateMarks,
-  validateTriggers,
+  validateWakes,
   validateImages,
   type AppConfig,
   type UsageBudgetConfig,
@@ -396,8 +396,8 @@ function validateConfig(
   warnOnUnresolvableModelRef(
     catalog,
     providers,
-    "triggers.model",
-    app.triggers.model,
+    "wakes.model",
+    app.wakes.model,
     onWarn,
   );
 
@@ -411,7 +411,7 @@ function validateConfig(
   const compaction = validateCompaction(app.compaction);
   if (compaction !== undefined) throw validationError(compaction);
 
-  const triggers = validateTriggers(app.triggers);
+  const triggers = validateWakes(app.wakes);
   if (triggers !== undefined) throw validationError(triggers);
   const marks = validateMarks(app.marks);
   if (marks !== undefined) throw validationError(marks);

@@ -20,7 +20,7 @@ const BIRTHDAY = "SELECT m.thread, m.speaker, m.text FROM messages_fts JOIN mess
 const SEALED_LIST = "[Your sealed threads. Only a wake inside one can see what is in it, and `shore self wake` takes you there.\n- `gift` \"Something for you\", opens Saturday 2026-10-31 · 8:00 AM]";
 
 function giftWake(now: string, lines: readonly string[], shown: readonly string[] = [], working: string | null = "wakes"): string {
-  return wakeShown(now, shown, lines, "30 minutes", "25 minutes", "ring", working).replace('your thread "ring"', 'your thread "gift"');
+  return wakeShown(now, shown, lines, "30 minutes", "25 minutes", "gift", working);
 }
 
 async function sealsGift(h: Pick<Harness, "script" | "say" | "wakeNow">): Promise<void> {
@@ -251,7 +251,7 @@ test("at its time the seal comes off: the thread joins the user's list with what
   }, undefined, root);
 });
 
-test("with the character's triggers switched off a seal still comes off at its time, and nothing wakes", async () => {
+test("with the character's wakes switched off a seal still comes off at its time, and nothing wakes", async () => {
   let root = "";
   await withCharacter(async (h) => {
     root = dirname(h.data);
@@ -263,5 +263,5 @@ test("with the character's triggers switched off a seal still comes off at its t
     await runtime.autonomy.runDue();
     expect(runtime.registry.listThreads("ada").map((record) => record.id)).toEqual(["main", "wakes", "gift"]);
     expect(script.wakes).toEqual([]);
-  }, (app) => { app.triggers.enabled = false; }, root);
+  }, (app) => { app.wakes.enabled = false; }, root);
 });

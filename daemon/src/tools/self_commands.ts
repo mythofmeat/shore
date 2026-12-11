@@ -46,7 +46,7 @@ async function answer(command: SelfCommand, input: Record<string, unknown>, ctx:
       return await thread(input, ctx);
     case "wake":
       return await wake(input, ctx);
-    case "triggers":
+    case "schedules":
       return handleListTriggers(ctx.texts, ctx.triggers?.(), ctx.userName);
     case "guide":
       return guide(input, ctx);

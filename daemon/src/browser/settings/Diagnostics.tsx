@@ -109,7 +109,7 @@ function Wakes({ report }: { report: StatusReport }) {
   const next = triggers.next_wake;
   return <SettingsSection title="Next wake">
     <div className="rows padded diagnosis">
-      {!triggers.enabled ? <p>Wakes are off for {report.character}.</p> : next === undefined ? <p>No wake is due.</p> : <p>{next.trigger === "" ? "A wake it asked for" : `The trigger “${next.trigger}”`}{next.thread === undefined ? "" : ` in “${next.thread}”`}, at {formatTime(next.at)}.</p>}
+      {!triggers.enabled ? <p>Wakes are off for {report.character}.</p> : next === undefined ? <p>No wake is due.</p> : <p>{next.trigger === "" ? "A wake it asked for" : `The schedule “${next.trigger}”`}{next.thread === undefined ? "" : ` in “${next.thread}”`}, at {formatTime(next.at)}.</p>}
       {triggers.not_running.map((line) => <p key={line} className="status-text bad">{line}</p>)}
     </div>
     {triggers.triggers.length + triggers.asked.length === 0 ? null : <div className="table-wrap"><table className="data-table">

@@ -71,7 +71,7 @@ async function setup(options: { files?: Record<string, string>; tools?: string[]
   const app = promptedAppConfig();
   app.chat.display_name = "Sam";
   app.tools.enabled = options.tools ?? [];
-  if (options.checkLimitMs !== undefined) app.triggers.check_time_limit = ConfigDuration.fromMillis(options.checkLimitMs);
+  if (options.checkLimitMs !== undefined) app.wakes.check_time_limit = ConfigDuration.fromMillis(options.checkLimitMs);
   const config: LoadedConfig = { app, models: emptyCatalog(), providers: ProviderRegistry.empty(), dirs, rawTable: undefined };
   const workspace = characterWorkspace(config, "frank").dir;
   for (const [path, content] of Object.entries({ "SOUL.md": "Frank", ...options.files })) {

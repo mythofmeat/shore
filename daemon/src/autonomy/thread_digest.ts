@@ -75,6 +75,20 @@ function entry(texts: Texts, message: Message, userName: string, timeZone: strin
   return texts.render(speaker, { user: userName, at: Number.isNaN(at) ? undefined : formatWallClock(texts, at, timeZone), text: cut(texts, spoken(message, texts) ?? "") });
 }
 
+export function saidMeanwhile(
+  texts: Texts,
+  thread: ThreadReader,
+  shown: Set<string>,
+  values: { thread: string; user: string },
+  timeZone: string,
+): string | undefined {
+  const fresh = thread.messages().filter((message) => !shown.has(message.msg_id));
+  for (const message of fresh) shown.add(message.msg_id);
+  const entries = fresh.flatMap((message) => spoken(message, texts) === undefined ? [] : entry(texts, message, values.user, timeZone) ?? []);
+  if (entries.length === 0) return undefined;
+  return [texts.render("said_meanwhile", values), ...entries.slice(-DIGEST_MAX_MESSAGES)].filter((part) => part !== undefined).join("\n\n");
+}
+
 export async function threadDigest(
   texts: Texts,
   thread: ThreadReader,

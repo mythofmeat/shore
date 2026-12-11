@@ -210,7 +210,7 @@ describe("favoriting a model", () => {
 
 describe("inspecting a model", () => {
   test("names a model or a role, not both, and shows the settings in effect and where each comes from", async () => {
-    const ctx = await world({ chat: "anthropic:claude-x", lines: ["[triggers]", 'model = "anthropic:claude-y"'] });
+    const ctx = await world({ chat: "anthropic:claude-x", lines: ["[wakes]", 'model = "anthropic:claude-y"'] });
     const both = { code: "invalid_request", message: "name a model or name a role, not both" };
     expect(refusal(() => modelInfo(ctx, { name: "claude-y", background_task: "wake" }))).toEqual(both);
     setModelSetting(ctx, { background_task: "wake", key: "max_tool_rounds", value: 3, scope: "global" });
@@ -292,7 +292,7 @@ describe("model settings", () => {
   });
 
   test("the overview lists what was saved for a role by key, and a role that can't be resolved says why", async () => {
-    const ada = await world({ character: "ada", chat: "anthropic:claude-x", lines: ["[triggers]", 'model = "nowhere:nothing"'] });
+    const ada = await world({ character: "ada", chat: "anthropic:claude-x", lines: ["[wakes]", 'model = "nowhere:nothing"'] });
     setModelSetting(ada, { key: "max_output_tokens", value: 2000, scope: "global" });
     setModelSetting(ada, { key: "max_tool_rounds", value: 4 });
     setModelSetting(ada, { key: "cache_ttl", value: "5m" });
@@ -305,7 +305,7 @@ describe("model settings", () => {
         { key: "max_output_tokens", value: 2000, scope: "global" }, { key: "max_tool_rounds", value: 4, scope: "character" },
       ],
     });
-    expect(roles.slice(1)).toEqual([{ role: "wake", flag: "--wake", model: null, source: "triggers.model", inherited: false, settings: [], error: 'model "nowhere:nothing" not found in static catalog or discovered models' }]);
+    expect(roles.slice(1)).toEqual([{ role: "wake", flag: "--wake", model: null, source: "wakes.model", inherited: false, settings: [], error: 'model "nowhere:nothing" not found in static catalog or discovered models' }]);
   });
 
   test("with no chat model at all, the overview still shows the chat role, and the wake role that inherits it says why it has none", async () => {

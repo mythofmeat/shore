@@ -22,20 +22,24 @@ import { printed, selfLine } from "./support/self.ts";
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
 
-test("a wake started by hand while a reply in home is still generating waits for that reply, then runs in home and posts there", async () => {
+test("a wake started by hand while a reply in home is still generating runs beside it, and what it sends is posted in home under that reply, with its working in a wakes thread that is never compacted", async () => {
   await withCharacter(async ({ runtime, script, say, wakeNow, thread }) => {
     await say("hello");
-    const held = { started: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
+    const held = hold();
     script.held = held;
     at(1);
     const replying = say("is the lamp lit?");
     await held.started.promise;
 
     at(2);
+    const end = hold();
+    script.endHeld = end;
     const ticking = wakeNow();
-    await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
-    expect(script.wakes).toHaveLength(0);
+    await end.started.promise;
+    expect(script.wakes).toHaveLength(2);
+    expect(stored(await thread("main"))).toEqual([["user", "", "hello"], ["assistant", "", "reply to: hello"], ["user", "", "is the lamp lit?"]]);
 
+    end.release.resolve();
     at(3);
     held.release.resolve();
     await replying;
@@ -43,23 +47,19 @@ test("a wake started by hand while a reply in home is still generating waits for
 
     expect(script.wakes).toHaveLength(2);
     const home = await thread("main");
-    expect(home.slice(0, 4).map((message) => [message.role, message.origin ?? "", message.content])).toEqual([
+    expect(stored(home)).toEqual([
       ["user", "", "hello"],
       ["assistant", "", "reply to: hello"],
       ["user", "", "is the lamp lit?"],
       ["assistant", "", "reply to: is the lamp lit?"],
+      ["assistant", "autonomous", "I found the keeper's log."],
     ]);
-    expect(home.slice(4).map((message) => [message.role, message.origin ?? ""])).toEqual([
-      ["user", "autonomous"],
-      ["system", "autonomous"],
-      ["assistant", "autonomous"],
-    ]);
-    expect((await thread("main")).at(-1)?.content_blocks).toEqual([{ type: "text", text: "I found the keeper's log." }]);
+    expect(home.at(-1)?.content_blocks).toEqual([{ type: "text", text: "I found the keeper's log." }]);
     expect(runtime.registry.listThreads("ada").map((record) => [record.id, record.label, record.compaction])).toEqual([["main", undefined, true], ["wakes", "Wakes", false]]);
   });
 });
 
-test("a wake in home leaves there how it opened, a line saying where its working went and what it sent, its working goes to the wakes thread for the user to read, and the next one starts fresh with only what was said there since", async () => {
+test("a wake for home leaves there only what it sent, under the line saying what set it off, its working goes to the wakes thread for the user to read, and the next one starts fresh with only what was said there since", async () => {
   await withCharacter(async ({ script, say, wakeNow, thread, events }) => {
     await say("the keeper's name is Mara");
     at(10);
@@ -69,16 +69,8 @@ test("a wake in home leaves there how it opened, a line saying where its working
 
     const started = byHand("12:10 PM");
     const kept = (await thread("main")).slice(2);
-    expect(stored(kept)).toEqual([
-      ["user", "autonomous", `[wake]\n\n${started}`],
-      ["system", "autonomous", 'This wake\'s working is in "Wakes": 2 tool calls.'],
-      ["assistant", "autonomous", "I found the keeper's log."],
-    ]);
-    expect(kept.map((message) => message.shown_later)).toEqual([
-      undefined,
-      '[Your working in this wake is in your thread "wakes", not here: 2 tool calls.]',
-      undefined,
-    ]);
+    expect(stored(kept)).toEqual([["assistant", "autonomous", "I found the keeper's log."]]);
+    expect(kept.map((message) => [message.wake, message.shown_later])).toEqual([[{ at: new Date(T0 + 10 * MINUTE).toISOString(), thread: "main", set_off: started }, undefined]]);
     const working = await thread("wakes");
     expect(working.map((message) => [message.role, message.origin ?? ""])).toEqual([
       ["user", "autonomous"],
@@ -86,7 +78,7 @@ test("a wake in home leaves there how it opened, a line saying where its working
       ["user", ""],
       ["assistant", ""],
     ]);
-    expect(working[0]?.content).toStartWith(`[wake in "main"]\n\n${started}\n\n[Current time: Friday 2026-10-30 · 12:10 PM]\n\n[This is a wake in your thread "main", not a message from `);
+    expect(working[0]?.content).toStartWith(`[wake in "main"]\n\n${started}\n\n[Current time: Friday 2026-10-30 · 12:10 PM]\n\n[This is a wake for your thread "main", not a message from `);
     expect(working[0]?.content).not.toContain("the keeper's name is Mara");
     expect(working[3]?.content_blocks).toEqual([
       { type: "thinking", thinking: "She asked about the lamp, so I'll tell her.", signature: "sig-1" },
@@ -116,12 +108,15 @@ test("a wake in home leaves there how it opened, a line saying where its working
     expect(textOf(next)).not.toContain("She asked about the lamp");
     expect(textOf(next)).not.toContain("Done.");
     expect(next.messages.flatMap((message) => message.content).filter((block) => block.type === "tool_use" || block.type === "tool_result")).toEqual([]);
-    expect((await thread("main")).filter((message) => message.role === "user" && message.origin === "autonomous")).toHaveLength(2);
+    expect(stored((await thread("main")).filter((message) => message.origin === "autonomous"))).toEqual([
+      ["assistant", "autonomous", "I found the keeper's log."],
+      ["assistant", "autonomous", "I found the keeper's log."],
+    ]);
     expect(wakesListed(), "the next wake finds it there").toHaveLength(1);
   });
 });
 
-test("what Shore puts with each message for the model is saved on it and reaches clients: a reply's notes on what it was sent, and a wake's whole opening on the opener kept with its working", async () => {
+test("what Shore puts with each message for the model is saved on it and reaches clients: a reply's notes on what it was sent, a wake's whole opening on the opener kept with its working, and what set a wake off on the message it sent", async () => {
   await withCharacter(async ({ script, say, wakeNow, thread, shown }) => {
     await say("the keeper's name is Mara");
     const noon = "[Friday 2026-10-30 · 12:00 PM]";
@@ -145,9 +140,7 @@ test("what Shore puts with each message for the model is saved on it and reaches
     expect((await thread("main")).map((message) => message.notes)).toEqual([
       [{ place: "start", text: noon }],
       undefined,
-      [{ place: "start", text: woke }],
-      [{ place: "instead", text: '[Your working in this wake is in your thread "wakes", not here: 2 tool calls.]' }],
-      [{ place: "before", text: "[wake · Friday 2026-10-30 · 12:10 PM]" }],
+      [{ place: "before", text: `[wake · Friday 2026-10-30 · 12:10 PM]\n\n${byHand("12:10 PM")}` }],
       [{ place: "start", text: "[Friday 2026-10-30 · 12:20 PM]" }],
       undefined,
     ]);
@@ -207,8 +200,9 @@ test("a wake sends as many messages as it calls for, each in the thread it names
       ["It will be posted in this thread when this wake ends.", false],
       ['It will be posted in "garden" when this wake ends.', false],
     ]);
-    expect(stored((await thread("main")).slice(3))).toEqual([
-      ["system", "autonomous", 'This wake\'s working is in "Wakes": 2 tool calls.'],
+    expect(stored(await thread("main"))).toEqual([
+      ["user", "", "hello"],
+      ["assistant", "", "reply to: hello"],
       ["assistant", "autonomous", "The lamp is lit."],
     ]);
     expect(stored(await thread("garden"))).toEqual([["assistant", "autonomous", "The beans are up."]]);
@@ -252,7 +246,7 @@ test("a wake's message for a thread that is archived before the wake ends isn't 
   });
 });
 
-test("a wake whose trigger names no thread runs on home's model, and its ending never compacts home, however many wakes home holds or however long its message makes home", async () => {
+test("a wake that names no thread runs for home on home's model, and its ending never compacts home, however many wakes sent there or however long its message makes home", async () => {
   await withCharacter(async ({ runtime, data, script, say, wakeNow, thread, command }) => {
     await runtime.registry.setThreadModel("ada", "main", "pinned");
     await say("hello");
@@ -263,7 +257,12 @@ test("a wake whose trigger names no thread runs on home's model, and its ending 
 
     expect(script.wakes.map((request) => [request.model, request.context?.thread])).toEqual([["claude-pinned", "main"], ["claude-pinned", "main"], ["claude-pinned", "main"], ["claude-pinned", "main"]]);
     expect(archivedIn(data)).toBe(0);
-    expect((await thread("main")).filter((message) => message.role === "user" && message.origin === "autonomous")).toHaveLength(2);
+    expect(stored(await thread("main"))).toEqual([
+      ["user", "", "hello"],
+      ["assistant", "", "reply to: hello"],
+      ["assistant", "autonomous", "I found the keeper's log."],
+      ["assistant", "autonomous", "I found the keeper's log."],
+    ]);
     expect(await command("compact", { keep_turns: 99 })).toMatchObject({ type: "error", code: "invalid_request", message: "insufficient messages" });
   }, (app) => {
     app.compaction.enabled = true;
@@ -281,9 +280,8 @@ test("a wake whose trigger names no thread runs on home's model, and its ending 
 
     expect(archivedIn(data)).toBe(0);
     const home = await thread("main");
-    expect(home).toHaveLength(5);
+    expect(home).toHaveLength(3);
     expect(home.slice(0, 2).map((message) => message.content)).toEqual(["hello", "reply to: hello"]);
-    expect(home[2]?.content).toStartWith("[wake]");
     expect(home.at(-1)?.content).toStartWith("The keeper's log runs on.");
     expect(home.at(-1)?.content.length).toBeGreaterThan(10_000);
   }, (app) => {
@@ -334,7 +332,7 @@ test("wakes keep the reasoning effort set for them on chat's model, and setting 
   });
 });
 
-test("a wake's own turn in home notifies nobody and isn't counted as unread there, while the message it sends is", async () => {
+test("a wake for home notifies nobody of its working and isn't counted as unread there, while the message it sends is", async () => {
   await withCharacter(async ({ data, emitted, say, wakeNow, thread }) => {
     await say("hello");
     at(5);
@@ -399,10 +397,10 @@ test("bare --background tunes wakes on their pinned model", async () => {
     const listed = await command("list_models", {});
     const roles = listed.type === "command_output" ? (listed.data as { roles: { role: string; model: string | null; source: string | null }[] }).roles : [];
     expect(roles.filter((role) => ["wake", "compaction"].includes(role.role))).toEqual([
-      { role: "wake", model: "chat.pinned", source: "triggers.model" },
+      { role: "wake", model: "chat.pinned", source: "wakes.model" },
     ]);
   }, (app) => {
-    app.triggers.model = "pinned";
+    app.wakes.model = "pinned";
   });
 });
 

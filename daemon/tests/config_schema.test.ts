@@ -143,16 +143,16 @@ describe("config set on disk", () => {
   });
 
   test("writes to the conf.d file that already owns the key", async () => {
-    const ctx = await world("[triggers]\nenabled = true\n", [
-      ["conf.d/10-local.toml", "# local\n[triggers]\nenabled = false\n"],
+    const ctx = await world("[wakes]\nenabled = true\n", [
+      ["conf.d/10-local.toml", "# local\n[wakes]\nenabled = false\n"],
     ]);
     const confd = join(ctx.config.dirs.config, "conf.d", "10-local.toml");
 
-    const result = config(ctx, { key: "triggers.enabled", value: "true" }) as { file: string };
+    const result = config(ctx, { key: "wakes.enabled", value: "true" }) as { file: string };
 
     expect(result.file, "conf.d wins the merge, so that is the file worth editing").toBe(confd);
-    expect(await readFile(confd, "utf8")).toBe("# local\n[triggers]\nenabled = true\n");
-    expect(await readFile(ctx.configPath, "utf8")).toBe("[triggers]\nenabled = true\n");
+    expect(await readFile(confd, "utf8")).toBe("# local\n[wakes]\nenabled = true\n");
+    expect(await readFile(ctx.configPath, "utf8")).toBe("[wakes]\nenabled = true\n");
   });
 
   test("an accepted change is adopted by the running daemon, environment file included", async () => {
@@ -191,10 +191,10 @@ describe("config set on disk", () => {
   });
 
   test("a config file that can't be read is reported rather than overwritten", async () => {
-    const ctx = await world("[triggers]\nenabled = true\n");
+    const ctx = await world("[wakes]\nenabled = true\n");
     await rm(ctx.configPath);
     await mkdir(ctx.configPath);
-    expect(refusalOf(() => config(ctx, { key: "triggers.enabled", value: "false" })).message).toStartWith(`failed to read ${ctx.configPath}: `);
+    expect(refusalOf(() => config(ctx, { key: "wakes.enabled", value: "false" })).message).toStartWith(`failed to read ${ctx.configPath}: `);
   });
 
   test("setting the default model points out a character whose own model still wins", async () => {
@@ -224,7 +224,7 @@ describe("config set on disk", () => {
   });
 
   test("several files change together or not at all", async () => {
-    const ctx = await world("[triggers]\nenabled = true\n", [["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"]]);
+    const ctx = await world("[wakes]\nenabled = true\n", [["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"]]);
     const confd = join(ctx.config.dirs.config, "conf.d", "10-local.toml");
     const mainBefore = await readFile(ctx.configPath, "utf8");
     const confdBefore = await readFile(confd, "utf8");
@@ -252,7 +252,7 @@ describe("config set on disk", () => {
   });
 
   test.skipIf(process.getuid?.() === 0)("a write that fails part way puts back the files already written", async () => {
-    const ctx = await world("[triggers]\nenabled = true\n", [["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"]]);
+    const ctx = await world("[wakes]\nenabled = true\n", [["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"]]);
     const confd = join(ctx.config.dirs.config, "conf.d", "10-local.toml");
     const newFile = join(ctx.config.dirs.config, "conf.d", "20-new.toml");
     const locked = join(ctx.config.dirs.config, "locked");
@@ -283,13 +283,13 @@ describe("config set on disk", () => {
     const ctx = await world('[providers.anthropic]\napi_key_env = "ANTHROPIC_API_KEY"\n\n[chat."anthropic:claude-one"]\nmax_output_tokens = 100\n');
     const before = await readFile(ctx.configPath, "utf8");
     expect(refusalOf(() => config(ctx, { key: "chat.model", value: "nosuch:model" }))).toMatchObject({ code: "not_found", message: 'model "nosuch:model" not found in static catalog or discovered models' });
-    expect(refusalOf(() => config(ctx, { key: "triggers.model", value: " nosuch:model " }))).toMatchObject({ code: "not_found", message: 'model "nosuch:model" not found in static catalog or discovered models' });
+    expect(refusalOf(() => config(ctx, { key: "wakes.model", value: " nosuch:model " }))).toMatchObject({ code: "not_found", message: 'model "nosuch:model" not found in static catalog or discovered models' });
     expect(await readFile(ctx.configPath, "utf8")).toBe(before);
     expect(config(ctx, { key: "chat.model", value: "claude-one" }), "a configured model may go by its bare name").toMatchObject({ value: "claude-one" });
     expect(config(ctx, { key: "tools.enabled", value: "read, nosuch" })).toMatchObject({ value: ["read", "nosuch"] });
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
-      expect(config(ctx, { key: "triggers.model", value: " " }), "a blank isn't a name to look up, so only the loader judges it").toMatchObject({ value: " " });
+      expect(config(ctx, { key: "wakes.model", value: " " }), "a blank isn't a name to look up, so only the loader judges it").toMatchObject({ value: " " });
       const lines = warned.mock.calls.map(([line]) => String(line));
       expect([lines.length, lines[0]?.includes('configured default model " " was not found in the static catalog')]).toEqual([1, true]);
     } finally {
@@ -306,22 +306,22 @@ describe("config set on disk", () => {
   });
 
   test.skipIf(process.getuid?.() === 0)("a config file that can't be written is reported and left as it was", async () => {
-    const ctx = await world("[triggers]\nenabled = true\n");
+    const ctx = await world("[wakes]\nenabled = true\n");
     const folder = dirname(ctx.configPath);
     await chmod(folder, 0o555);
     let refused: Error;
     try {
-      refused = refusalOf(() => config(ctx, { key: "triggers.enabled", value: "false" }));
+      refused = refusalOf(() => config(ctx, { key: "wakes.enabled", value: "false" }));
     } finally {
       await chmod(folder, 0o755);
     }
     expect(refused).toMatchObject({ code: "internal_error" });
     expect(refused.message).toStartWith(`failed to write ${ctx.configPath}: `);
-    expect(await readFile(ctx.configPath, "utf8")).toBe("[triggers]\nenabled = true\n");
+    expect(await readFile(ctx.configPath, "utf8")).toBe("[wakes]\nenabled = true\n");
   });
 
   test("a rejected change that wrote one new file twice still removes it", async () => {
-    const ctx = await world("[triggers]\nenabled = true\n");
+    const ctx = await world("[wakes]\nenabled = true\n");
     const fresh = join(ctx.config.dirs.config, "conf.d", "20-new.toml");
     const rejected = refusalOf(() => commitConfigEdits(ctx, [
       { file: fresh, edit: () => '[tools]\nmax_result_chars = "ten"\n' },
@@ -333,7 +333,7 @@ describe("config set on disk", () => {
   });
 
   test("a rejected change that can't be taken back says the file still holds it", async () => {
-    const ctx = await world("[triggers]\nenabled = true\n");
+    const ctx = await world("[wakes]\nenabled = true\n");
     const fresh = join(ctx.config.dirs.config, "conf.d", "20-new.toml");
     const removal = spyOn(fs, "rmSync").mockImplementation(() => {
       throw new Error("the disk went away");
@@ -348,7 +348,7 @@ describe("config set on disk", () => {
   });
 
   test("a key no file defines yet lands in the main config", async () => {
-    const ctx = await world("[triggers]\nenabled = true\n", [
+    const ctx = await world("[wakes]\nenabled = true\n", [
       ["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"],
     ]);
     const result = config(ctx, { key: "compaction.idle_after", value: "6h" }) as { file: string };
@@ -361,7 +361,7 @@ test("a setting is described by what its section says of it, a user by the secti
   const entries = configSchema({ instancesAt: (path) => path === "mcp" ? ["weather"] : [] });
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
   expect(described("plan_limits.five_hour.limit_fraction")).toBe("Share of a Claude or agy plan window at which limit_action applies; 1.0 is the whole window.");
-  expect(described("triggers.wake_cooldown")).toBe("Least time between two wakes from the same trigger, unless the trigger sets its own cooldown. A trigger that comes due sooner waits, and its check isn't run until then. Defaults to 1h.");
+  expect(described("wakes.wake_cooldown")).toBe("Least time between two wakes from the same schedule, unless the schedule sets its own cooldown. A schedule that comes due sooner waits, and its check isn't run until then. Defaults to 1h.");
   expect(described("tools.user")).toStartWith("Unix user the character's tools run as: a name, uid or uid:gid. ");
   expect(described("mcp.weather.user")).toBe("Unix user this stdio server runs as: a name, uid or uid:gid. Unset runs it as the daemon's user. The daemon needs CAP_SETUID and CAP_SETGID.");
   expect(described("images.read.tell_model")).toBe("Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.");

@@ -462,7 +462,7 @@ export interface LoadedConfigView {
   models: ModelCatalog;
   providers: ProviderRegistry;
   dirs: { data: string; cache: string };
-  app: Pick<AppConfig, "chat" | "triggers" | "compaction">;
+  app: Pick<AppConfig, "chat" | "wakes" | "compaction">;
 }
 
 export type BackgroundTask = Exclude<import("../protocol/operations.ts").BackgroundModelTarget, "all">;

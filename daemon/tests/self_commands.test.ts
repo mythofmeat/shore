@@ -142,12 +142,12 @@ test("shore self send takes what to say, a thread's id and whether to push, and 
   expect(asked).toHaveLength(2);
 });
 
-test("shore self guide prints a topic, says which topics there are for one it doesn't have, and the triggers command says when none are known", async () => {
+test("shore self guide prints a topic, says which topics there are for one it doesn't have, and the schedules command says when none are known", async () => {
   const { ctx } = turn();
   const run = selfRunner({ ...ctx, guide: (input) => `the ${String(input["topic"])} topic` });
   expect(await run("guide", { topic: "wakes" })).toEqual({ output: "the wakes topic", failed: false });
   expect(await runSelfCommand("guide", {}, ctx)).toEqual({ output: "io: the guide is not available in this context", failed: true });
-  expect((await runSelfCommand("triggers", {}, ctx)).failed).toBe(true);
+  expect(await runSelfCommand("schedules", {}, ctx)).toEqual({ output: "io: schedules are not available in this context", failed: true });
 });
 
 function deskOnly(): { desk: SelfDesk; served: { handler?: (request: Request) => Promise<Response>; closed: number; started: number } } {
@@ -174,7 +174,7 @@ test("the desk answers a command only for a turn still open, under that turn's o
     return [answer?.status, answer?.status === 200 ? await answer.json() : null];
   };
   expect(await post(url(one), { command: "send", input: { text: "hi" } })).toEqual([200, { output: "done", failed: false }]);
-  expect(await post(url(two), { command: "triggers" })).toEqual([200, { output: "no", failed: true }]);
+  expect(await post(url(two), { command: "schedules" })).toEqual([200, { output: "no", failed: true }]);
   expect(await post(url(one), { command: "rm", input: {} })).toEqual([400, null]);
   expect(await post(url(one), "not json")).toEqual([400, null]);
   expect(await post(url(one), { command: "send", input: [] })).toEqual([400, null]);
@@ -184,7 +184,7 @@ test("the desk answers a command only for a turn still open, under that turn's o
   one.close();
   expect(await post(url(one), { command: "send", input: { text: "late" } })).toEqual([404, null]);
   expect(await post("http://desk/guessed", { command: "send", input: {} })).toEqual([404, null]);
-  expect(calls).toEqual([["one", "send", { text: "hi" }], ["two", "triggers"]]);
+  expect(calls).toEqual([["one", "send", { text: "hi" }], ["two", "schedules"]]);
   expect(desk.openTurns).toBe(1);
   desk.close();
   expect([desk.openTurns, served.closed]).toEqual([0, 1]);

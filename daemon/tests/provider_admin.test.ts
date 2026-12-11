@@ -495,7 +495,7 @@ describe("removing providers", () => {
   });
 
   test("what uses a provider is every config, character overlay, character's pick, live thread and default pick that names it, each once, and anything that can't be read", async () => {
-    const w = await world('[chat]\nmodel = "x:y"\n\n[triggers]\nmodel = "openrouter:t"\n\n[providers.openrouter]\ndiscover = true\n');
+    const w = await world('[chat]\nmodel = "x:y"\n\n[wakes]\nmodel = "openrouter:t"\n\n[providers.openrouter]\ndiscover = true\n');
     const configDir = w.session.config.dirs.config;
     const data = w.session.config.dirs.data;
     const overlay = async (character: string, toml: string) => {
@@ -503,7 +503,7 @@ describe("removing providers", () => {
       await writeFile(join(configDir, "characters", character, "config.toml"), toml);
     };
     await overlay("ada", '[chat]\nmodel = "openrouter:a"\n');
-    await overlay("bo", '[triggers]\nmodel = "openrouter:t"\n');
+    await overlay("bo", '[wakes]\nmodel = "openrouter:t"\n');
     await overlay("cy", "[chat\n");
     await mkdir(join(configDir, "characters", "dee"), { recursive: true });
     saveCharacterPreferences(data, "ada", { ...emptyPreferences(), selected: { provider: "openrouter", modelId: "m" } });
@@ -519,7 +519,7 @@ describe("removing providers", () => {
     const ctx = { ...w.ctx, threads: { listThreads: (character: string) => threads[character] ?? [] } };
 
     expect(providerUsers(ctx, "openrouter")).toEqual([
-      "triggers.model (openrouter:t)",
+      "wakes.model (openrouter:t)",
       "ada's chat.model (openrouter:a)",
       "ada's model (openrouter:m)",
       "ada's thread story (openrouter:s)",
@@ -534,8 +534,8 @@ describe("removing providers", () => {
   });
 
   test("a provider only wakes run on is still in use", async () => {
-    const w = await world("[triggers]\nmodel = \"openrouter:anthropic/claude\"\n\n[providers.openrouter]\ndiscover = true\n");
-    expect(() => removeProvider(w.ctx, { provider: "openrouter" })).toThrow("triggers.model (openrouter:anthropic/claude)");
+    const w = await world("[wakes]\nmodel = \"openrouter:anthropic/claude\"\n\n[providers.openrouter]\ndiscover = true\n");
+    expect(() => removeProvider(w.ctx, { provider: "openrouter" })).toThrow("wakes.model (openrouter:anthropic/claude)");
   });
 
   test("removing a provider takes its tables, keys and limits with it and leaves the rest of the file alone", async () => {
@@ -1018,11 +1018,11 @@ describe("choosing and limiting keys", () => {
 describe("what uses a provider", () => {
   test("a model named without its provider counts as its provider's, and a one-letter provider counts too", async () => {
     const w = await world([
-      '[chat]\nmodel = "claude"\n', '[triggers]\nmodel = "a:fast"\n',
+      '[chat]\nmodel = "claude"\n', '[wakes]\nmodel = "a:fast"\n',
       '[chat."openrouter:claude"]\n', '[chat."deepseek:chat"]\n', "[providers.openrouter]\n", "[providers.deepseek]\n", '[providers.a]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n',
     ].join("\n"));
     expect([providerUsers(w.ctx, "openrouter"), providerUsers(w.ctx, "deepseek"), providerUsers(w.ctx, "a")]).toEqual([
-      ["chat.model (claude)"], [], ["triggers.model (a:fast)"],
+      ["chat.model (claude)"], [], ["wakes.model (a:fast)"],
     ]);
   });
 

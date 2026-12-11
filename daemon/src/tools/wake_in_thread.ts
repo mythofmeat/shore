@@ -1,4 +1,4 @@
-import { DEFAULT_WAKE_LIMIT_MS, WAKE_QUIET_MS } from "../autonomy/runner.ts";
+import { DEFAULT_WAKE_LIMIT_MS } from "../autonomy/runner.ts";
 import { localDateTime } from "../autonomy/triggers.ts";
 import { spanPhrase } from "../autonomy/wake_shape.ts";
 import { ConfigDuration } from "../config/duration.ts";
@@ -130,7 +130,7 @@ export function handleWakeInThread(
   const thread = request.thread;
   if (thread === here && request.startsAt === undefined) throw new ToolIoError(texts.always("wake_here", { thread }));
   const outcome = handOff(request);
-  if (outcome.kind === "off") throw new ToolIoError(texts.always("wake_triggers_off", { user: userName }));
+  if (outcome.kind === "off") throw new ToolIoError(texts.always("wake_wakes_off", { user: userName }));
   if (outcome.kind === "no_thread") throw new ToolIoError(texts.always("wake_no_thread", { thread }));
   if (outcome.kind === "wakes_thread") throw new ToolIoError(texts.always("wake_in_wakes", { thread }));
   if (outcome.kind === "waiting") throw new ToolIoError(texts.always("wake_waiting", { thread, asked: askedFor(texts, outcome.waiting, timeZone) }));
@@ -139,7 +139,6 @@ export function handleWakeInThread(
     limit: spanPhrase(texts, outcome.limitMs ?? DEFAULT_WAKE_LIMIT_MS),
     at: request.startsAt === undefined ? undefined : formatWallClock(texts, request.startsAt, timeZone),
     user: userName,
-    quiet: spanPhrase(texts, WAKE_QUIET_MS),
     replaced: outcome.replaced === undefined ? undefined : askedFor(texts, outcome.replaced, timeZone),
   }) ?? "";
 }

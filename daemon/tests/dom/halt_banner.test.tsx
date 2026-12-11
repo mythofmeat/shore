@@ -23,7 +23,7 @@ test("while Shore is stopped a banner says so and since when, and its Resume ask
   expect(banner()?.getAttribute("role")).toBe("alert");
   expect(banner()?.textContent?.startsWith(haltedText(SINCE))).toBe(true);
   expect(haltedText(SINCE)).toStartWith("Shore is stopped since ");
-  expect(haltedText(undefined)).toBe("Shore is stopped. It calls no model and starts no wake or trigger check until you resume it.");
+  expect(haltedText(undefined)).toBe("Shore is stopped. It calls no model and starts no wake or schedule check until you resume it.");
 
   const asked = app.socket().sent.length;
   await acting(() => { view.host.querySelector<HTMLButtonElement>(".banner.halted button")?.click(); });

@@ -49,7 +49,7 @@ export async function afterFirstChat(options: ChatWorldOptions, run: (world: Cha
   app.chat.max_retries = 0;
   app.compaction.enabled = false;
   app.tools.enabled = [...options.tools];
-  if (options.autonomy === true) app.triggers.enabled = true;
+  if (options.autonomy === true) app.wakes.enabled = true;
   const models = emptyCatalog();
   for (const name of options.models ?? ["fixture"]) {
     models.chat.set(`chat.${name}`, {

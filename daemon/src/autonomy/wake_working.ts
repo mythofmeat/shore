@@ -25,13 +25,12 @@ function callCount(calls: readonly string[]): string {
   return calls.length === 1 ? "1 tool call" : `${String(calls.length)} tool calls`;
 }
 
-function workingNote(texts: Texts, working: readonly Message[], kept?: string): string {
+function workingNote(texts: Texts, working: readonly Message[]): string {
   const calls = working.flatMap(toolCalls);
   const final = working.at(-1);
   const finished = final?.role === "assistant" && toolCalls(final).length === 0;
   const lastWords = working.filter((message) => message.role === "assistant").map(words).findLast((text) => text !== "");
-  return texts.always(`${kept === undefined ? "working_here" : "working_kept"}${finished ? "" : "_unfinished"}`, {
-    thread: kept,
+  return texts.always(finished ? "working_here" : "working_here_unfinished", {
     calls: callCount(calls),
     last_call: calls.at(-1),
     last_words: lastWords === undefined ? undefined : cutLastWords(lastWords),
@@ -77,25 +76,4 @@ export function withoutWakeWorking(texts: Texts, messages: readonly Message[]): 
     else turn.push(message);
   }
   return turns.flatMap((turn) => isWakeOpener(required(turn[0])) ? wakeSeenLater(texts, turn) : turn);
-}
-
-export interface KeptWorking {
-  id: string;
-  label: string;
-}
-
-export function keptWorkingSummary(texts: Texts, working: readonly Message[], kept: KeptWorking, at: Pick<Message, "msg_id" | "timestamp">): Message | undefined {
-  if (!working.some((message) => message.role === "assistant")) return undefined;
-  const later = workingNote(texts, working, kept.id);
-  const shown = `This wake's working is in "${kept.label}": ${callCount(working.flatMap(toolCalls))}.`;
-  return {
-    msg_id: at.msg_id,
-    role: "system",
-    origin: "autonomous",
-    content: shown,
-    images: [],
-    content_blocks: [{ type: "text", text: shown }],
-    timestamp: at.timestamp,
-    shown_later: later,
-  };
 }

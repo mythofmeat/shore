@@ -329,10 +329,10 @@ const DAEMON: StructSpec<DaemonConfig> = {
 export type BackgroundTask = "wake";
 
 export function resolveBackgroundModelName(
-  app: Pick<AppConfig, "triggers">,
+  app: Pick<AppConfig, "wakes">,
   task: BackgroundTask,
 ): string | undefined {
-  return { wake: app.triggers }[task].model;
+  return { wake: app.wakes }[task].model;
 }
 
 export function resolveDisplayName(
@@ -346,7 +346,7 @@ type UserTimestampMode = "auto" | "always" | "never";
 
 const USER_TIMESTAMP_MODES: readonly UserTimestampMode[] = ["auto", "always", "never"];
 
-export interface TriggersConfig {
+export interface WakesConfig {
   enabled: boolean;
   model: string | undefined;
   wake_cooldown: ConfigDuration;
@@ -356,9 +356,10 @@ export interface TriggersConfig {
   max_idle_wakes: number;
   idle_timeout: ConfigDuration;
   off: string[];
+  folders: string[];
 }
 
-export const defaultTriggersConfig = (): TriggersConfig => ({
+export const defaultWakesConfig = (): WakesConfig => ({
   enabled: false,
   model: undefined,
   wake_cooldown: ConfigDuration.fromSecs(3600),
@@ -368,16 +369,17 @@ export const defaultTriggersConfig = (): TriggersConfig => ({
   max_idle_wakes: 3,
   idle_timeout: ConfigDuration.fromSecs(172_800),
   off: [],
+  folders: [],
 });
 
-export function validateTriggers(triggers: TriggersConfig): string | undefined {
-  if (triggers.check_time_limit.asMillisExact() <= 0n) return "triggers.check_time_limit must be greater than zero";
+export function validateWakes(wakes: WakesConfig): string | undefined {
+  if (wakes.check_time_limit.asMillisExact() <= 0n) return "wakes.check_time_limit must be greater than zero";
   return undefined;
 }
 
-const TRIGGERS: StructSpec<TriggersConfig> = {
-  name: "TriggersConfig",
-  make: defaultTriggersConfig,
+const WAKES: StructSpec<WakesConfig> = {
+  name: "WakesConfig",
+  make: defaultWakesConfig,
   fields: {
     enabled: readBool,
     model: optional(readChatModelName),
@@ -388,6 +390,7 @@ const TRIGGERS: StructSpec<TriggersConfig> = {
     max_idle_wakes: readU32,
     idle_timeout: readDuration,
     off: readStringSeq,
+    folders: readStringSeq,
   },
 };
 
@@ -1109,7 +1112,7 @@ export interface AppConfig {
   prompt: PromptPart[];
   texts: Record<string, TextSetting | undefined>;
   images: ImagesConfig;
-  triggers: TriggersConfig;
+  wakes: WakesConfig;
   marks: MarksConfig;
   compaction: CompactionConfig;
   tools: ToolsConfig;
@@ -1126,7 +1129,7 @@ export const defaultAppConfig = (): AppConfig => ({
   prompt: [],
   texts: {},
   images: defaultImagesConfig(),
-  triggers: defaultTriggersConfig(),
+  wakes: defaultWakesConfig(),
   marks: defaultMarksConfig(),
   compaction: defaultCompactionConfig(),
   tools: defaultToolsConfig(),
@@ -1147,7 +1150,7 @@ const APP: StructSpec<AppConfig> = {
     prompt: readSeq(readPromptPart),
     texts: struct(TEXTS),
     images: struct(IMAGES),
-    triggers: struct(TRIGGERS),
+    wakes: struct(WAKES),
     marks: struct(MARKS),
     compaction: struct(COMPACTION),
     tools: struct(TOOLS),

@@ -69,7 +69,7 @@ function chatLog(data: string): string[] {
   }
 }
 
-test("purging a wake takes it out of both threads with the commit it made, its wake log lines and its place in the chat log, and lists the later reply that looked at its time", async () => {
+test("purging a wake takes its working and the message it sent to its thread, with the commit it made, its wake log lines and its place in the chat log, and lists the later reply that looked at its time", async () => {
   await withCharacter(async ({ runtime, script, workspace, data, say, wakeNow, thread, command }) => {
     const { repo, start } = notesRepo(workspace);
     await say("the keeper's name is Mara");
@@ -91,12 +91,12 @@ test("purging a wake takes it out of both threads with the commit it made, its w
 
     const opening = required((await thread("wakes")).find(isWakeOpener));
     const result = purged(await command("purge", { refs: opening.msg_id }, "wakes"));
-    expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([["main", 3, null], ["wakes", 4, null]]);
-    expect(result.removed).toMatchObject({ messages: 7, commits: 1 });
+    expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([["main", 1, null], ["wakes", 4, null]]);
+    expect(result.removed).toMatchObject({ messages: 5, commits: 1 });
     expect(result.removed.wake_log).toBeGreaterThan(0);
     expect([result.pushed, result.moved]).toEqual([[], []]);
     expect(result.readers.map((reader) => [reader.thread, reader.tool, reader.matched])).toEqual([["main", "bash", "time"]]);
-    expect([(await thread("main")).length, (await thread("wakes")).length]).toEqual([before.main - 3, before.wakes - 4]);
+    expect([(await thread("main")).length, (await thread("wakes")).length]).toEqual([before.main - 1, before.wakes - 4]);
     expect([git(repo, ["rev-parse", "main"]), existsSync(join(repo, "cat.md"))]).toEqual([start, false]);
     expect(wakeLines(data).filter((line) => line.includes("Pip"))).toEqual([]);
     expect(chatLog(data).filter((text) => text.includes("Pip"))).toEqual([]);

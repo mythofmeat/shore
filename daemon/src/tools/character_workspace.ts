@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { defaultToolsConfig, defaultTriggersConfig, promptWorkspaceFiles, type ToolsConfig, type TriggersConfig } from "../config/app.ts";
+import { defaultToolsConfig, defaultWakesConfig, promptWorkspaceFiles, type ToolsConfig, type WakesConfig } from "../config/app.ts";
 import { characterWorkspaceDir, chatLogsPath, runtimeDir } from "../config/dirs.ts";
 import { loadCharacterConfig, type LoadedConfig } from "../config/loader.ts";
 import { shoreLog } from "../log.ts";
@@ -63,11 +63,11 @@ interface Launch {
   env: NodeJS.ProcessEnv;
 }
 
-function toolsFrom(tools: ToolsConfig, triggers: TriggersConfig): CharacterTools {
-  return { user: tools.user, passEnv: tools.pass_env, noNewPrivs: tools.no_new_privs, checkLimitMs: triggers.check_time_limit.asMillis() };
+function toolsFrom(tools: ToolsConfig, wakes: WakesConfig): CharacterTools {
+  return { user: tools.user, passEnv: tools.pass_env, noNewPrivs: tools.no_new_privs, checkLimitMs: wakes.check_time_limit.asMillis() };
 }
 
-const NO_USER = toolsFrom(defaultToolsConfig(), defaultTriggersConfig());
+const NO_USER = toolsFrom(defaultToolsConfig(), defaultWakesConfig());
 
 const helpers = new Map<string, WorkspaceHelper>();
 
@@ -263,8 +263,8 @@ const setupCache = new WeakMap<LoadedConfig, Map<string, CharacterSetup>>();
 
 function setupOnDisk(config: LoadedConfig, name: string): CharacterSetup {
   const effective = loadCharacterConfig(config, name, () => {}) ?? config;
-  const { tools, triggers, prompt } = effective.app;
-  return { tools: { ...toolsFrom(tools, triggers), chatLogs: chatLogsPath(config.dirs.cache, name) }, promptFiles: promptWorkspaceFiles(prompt), texts: effective };
+  const { tools, wakes, prompt } = effective.app;
+  return { tools: { ...toolsFrom(tools, wakes), chatLogs: chatLogsPath(config.dirs.cache, name) }, promptFiles: promptWorkspaceFiles(prompt), texts: effective };
 }
 
 function characterSetup(config: LoadedConfig, name: string): CharacterSetup {

@@ -6,7 +6,6 @@ import { Dormancy, type DormancyConfig } from "./dormancy.ts";
 import { wakeEventKey, WakeLog, type LoggedWake, type WakeEventKind } from "./wake_log.ts";
 import { tickDecision, type CompactionReason, type TickInputs } from "./tick.ts";
 import { saveState, toRfc3339, type AutonomyStateFile, type PersistedKeepalive } from "./state_file.ts";
-import { TRIGGERS_FILE } from "./triggers.ts";
 import { AskedWakes } from "./asked_wakes.ts";
 
 
@@ -34,13 +33,13 @@ export interface TriggerFiring {
   readonly name: string;
   readonly reason: string;
   readonly at: number;
+  readonly file?: string | undefined;
+  readonly printed?: string | undefined;
   readonly thread?: string | undefined;
   readonly limitMs?: number | undefined;
   readonly from?: string | undefined;
   readonly seal?: boolean | undefined;
   readonly byHand?: boolean | undefined;
-  readonly interruptedAt?: number | undefined;
-  readonly timeAtStop?: string | null | undefined;
   readonly startsAt?: number | undefined;
 }
 
@@ -52,8 +51,6 @@ export interface OpenedSeal {
 export type WakeRequest =
   | { readonly kind: "queued"; readonly replaced: TriggerFiring | undefined }
   | { readonly kind: "waiting"; readonly waiting: TriggerFiring };
-
-export const WAKE_QUIET_MS = 10 * 60_000;
 
 export const DEFAULT_WAKE_LIMIT_MS = 30 * 60_000;
 
@@ -90,17 +87,16 @@ export interface WakeHooks {
 export interface RunningWake {
   readonly startedAt: number;
   readonly thread: string;
+  readonly firings?: readonly TriggerFiring[] | undefined;
 }
 
 export interface WakeRun {
   readonly thread: string;
   readonly fired: readonly TriggerFiring[];
   readonly limitMs: number;
-  readonly interrupted: () => boolean;
 }
 
 export interface WakeResult extends AutonomyActionResult {
-  interrupted?: true;
   wake?: LoggedWake | undefined;
 }
 
@@ -108,11 +104,6 @@ interface LiveWake extends RunningWake {
   readonly news: WakeNews[];
   readonly firings: TriggerFiring[];
   userTold: boolean;
-}
-
-export interface AutonomyEvents {
-  wakeDone(triggers: readonly string[]): void;
-  triggerTimes?(): Promise<ReadonlyMap<string, string> | undefined>;
 }
 
 export interface AutonomyExecutor {
@@ -152,8 +143,7 @@ export class CharacterAutonomy {
   #wakeRunning: LiveWake | undefined;
   readonly #fired: TriggerFiring[] = [];
   readonly #asked: AskedWakes;
-  readonly #userActiveAt = new Map<string, number>();
-  readonly #events: AutonomyEvents | undefined;
+  #userLastIn: string | undefined;
   #resting: boolean;
 
   constructor(opts: {
@@ -165,7 +155,6 @@ export class CharacterAutonomy {
     log: WakeLog;
     restored?: AutonomyStateFile | undefined;
     idle?: RestoredIdle | undefined;
-    events?: AutonomyEvents | undefined;
     now: () => number;
   }) {
     this.#character = opts.character;
@@ -174,7 +163,6 @@ export class CharacterAutonomy {
     this.#statePath = opts.statePath;
     this.#dormancy = opts.dormancy;
     this.#log = opts.log;
-    this.#events = opts.events;
     this.#now = opts.now;
 
     const restored = opts.restored;
@@ -236,13 +224,13 @@ export class CharacterAutonomy {
 
   #tellWakeUserWrote(now: number): void {
     const running = this.#wakeRunning;
-    if (running === undefined || running.userTold) return;
+    if (running === undefined || running.userTold || running.thread === this.#userLastIn) return;
     running.userTold = true;
     running.news.push({ kind: "user_wrote", at: now });
   }
 
-  userActiveIn(thread: string, now: number): void {
-    this.#userActiveAt.set(thread, now);
+  userActiveIn(thread: string, _now: number): void {
+    this.#userLastIn = thread;
   }
 
   wakeFor(firing: TriggerFiring): "handed" | "queued" {
@@ -259,7 +247,7 @@ export class CharacterAutonomy {
   requestWake(firing: TriggerFiring, overwrite: boolean): WakeRequest {
     const waiting = this.#asked.waitingIn(firing.thread ?? "");
     if (waiting !== undefined && !overwrite) return { kind: "waiting", waiting };
-    const asked = (other: TriggerFiring): boolean => other.from !== undefined && other.thread === firing.thread && other.interruptedAt === undefined;
+    const asked = (other: TriggerFiring): boolean => other.from !== undefined && other.thread === firing.thread;
     this.#fired.splice(0, this.#fired.length, ...this.#fired.filter((other) => !asked(other)));
     this.#queue(firing);
     this.#asked.keep(firing);
@@ -282,9 +270,8 @@ export class CharacterAutonomy {
   #queue(firing: TriggerFiring): void {
     const same = (other: TriggerFiring): boolean =>
       other.name === firing.name && other.thread === firing.thread && other.from === firing.from && (firing.from === undefined || other.reason === firing.reason);
-    const waiting = this.#fired.find(same);
     const kept = this.#fired.filter((other) => !same(other));
-    this.#fired.splice(0, this.#fired.length, ...kept, { ...firing, interruptedAt: firing.interruptedAt ?? waiting?.interruptedAt });
+    this.#fired.splice(0, this.#fired.length, ...kept, firing);
   }
 
   onAssistantMessage(turnCount: number, now: number): void {
@@ -415,17 +402,11 @@ export class CharacterAutonomy {
       for (const thread of new Set(due.map((firing) => this.#threadOf(firing)))) {
         const here = due.filter((firing) => this.#threadOf(firing) === thread);
         const started = this.#now();
-        const lastActive = (): number => this.#userActiveAt.get(thread) ?? Number.NEGATIVE_INFINITY;
-        const byHand = here.some((firing) => firing.byHand === true && firing.interruptedAt === undefined);
-        if (!byHand && started - lastActive() < WAKE_QUIET_MS) {
-          for (const firing of here) this.#queue(firing);
-          continue;
-        }
-        const kept = await this.#notCalledOff(here, thread);
+        const kept = here.filter((firing) => firing.from === undefined || this.#asked.holds(firing));
         if (kept.length === 0) continue;
         const limitMs = Math.max(...kept.map((firing) => firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS));
         await this.#wake({ startedAt: started, thread, news: [], firings: [...kept], userTold: false }, `Woken in "${thread}" by ${firedBy(kept)}`, async (hooks) =>
-          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, interrupted: () => lastActive() >= started }, hooks)));
+          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs }, hooks)));
       }
 
       if (decision.compaction !== undefined) {
@@ -466,10 +447,9 @@ export class CharacterAutonomy {
     this.#state.dirty = true;
     await this.persist();
     const fired = this.#log.push("tick_fired", woken, toRfc3339(running.startedAt));
-    let result: WakeResult | undefined;
     const shown: TriggerFiring[] = [];
     try {
-      result = await run({
+      const result = await run({
         news: (wrappingUp) => {
           const held = running.news.filter((item) => wrappingUp && item.kind === "trigger");
           const told = running.news.filter((item) => !held.includes(item));
@@ -484,37 +464,9 @@ export class CharacterAutonomy {
       this.#apply(result, key);
     } finally {
       this.#wakeRunning = undefined;
-      const stoppedAt = this.#now();
       const unheard = [...shown, ...firingsIn(running.news)];
-      if (result?.interrupted === true) {
-        const times = await this.#triggerTimes();
-        for (const firing of running.firings) {
-          const { timeAtStop: _before, ...stopped } = firing;
-          this.#queue({ ...stopped, interruptedAt: stoppedAt, ...(times === undefined || !byTrigger(firing) ? {} : { timeAtStop: times.get(firing.name) ?? null }) });
-        }
-      } else {
-        for (const firing of unheard) this.#queue(firing);
-        this.#events?.wakeDone(running.firings.filter((firing) => !unheard.includes(firing)).map((firing) => firing.name));
-      }
+      for (const firing of unheard) this.#queue(firing);
     }
-  }
-
-  async #triggerTimes(): Promise<ReadonlyMap<string, string> | undefined> {
-    try {
-      return await this.#events?.triggerTimes?.();
-    } catch {
-      return undefined;
-    }
-  }
-
-  async #notCalledOff(firings: readonly TriggerFiring[], thread: string): Promise<TriggerFiring[]> {
-    const times = await this.#triggerTimes();
-    return firings.filter((firing) => {
-      if (firing.from !== undefined && firing.interruptedAt === undefined) return this.#asked.holds(firing);
-      const kept = times === undefined || firing.timeAtStop === undefined || (times.get(firing.name) ?? null) === firing.timeAtStop;
-      if (!kept) this.note("wake", `Wake in "${thread}" not picked up again for trigger "${firing.name}": it was taken out of ${TRIGGERS_FILE} or given a new time after the user stopped it`, this.#now());
-      return kept;
-    });
   }
 
   #apply(result: AutonomyActionResult, key?: string): void {

@@ -296,9 +296,9 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     off: { label: "Turn off", hint: "Statuses to take off" },
     clear: { label: "Turn all off", hint: "Take every status off, apart from any turned on in the same request" },
     forget: { label: "Forget", hint: "Statuses to stop offering from the ones used before" },
-  } }, (context, args) => presenceCommand({ dataDir: context.session.dataDir, ...(context.deps.presenceChanged === undefined ? {} : { changed: context.deps.presenceChanged }) }, args)),
+  } }, (context, args) => presenceCommand({ dataDir: context.session.dataDir }, args)),
   halt: register("halt", { category: "Application", scope: "global", prerequisites: [], effects: ["runtime_write"], confirmation: "none", label: "Stop or resume everything", fields: {
-    on: { label: "Stopped", hint: "On cuts off every model call in flight and starts none, nor any wake or trigger check, until it is turned off; omit to see whether Shore is stopped" },
+    on: { label: "Stopped", hint: "On cuts off every model call in flight and starts none, nor any wake or schedule check, until it is turned off; omit to see whether Shore is stopped" },
   }, policies: [{ condition: { kind: "absent", field: "on" }, effects: ["read"], confirmation: "none" }] }, (context, args) => haltCommand(context.deps.halt, args, context.deps.now?.())),
   set_dormant: register("set_dormant", { ...wakePresentation, label: "Set dormant", fields: {} },
     (context) => setDormant(statusContext(engineOf(context), context.session, context.deps))),
@@ -306,7 +306,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     (context) => setActive(statusContext(engineOf(context), context.session, context.deps))),
   keepalive_ping_now: register("keepalive_ping_now", { ...diagnosticPresentation, prerequisites: ["keepalive"], label: "Send cache keepalive ping", effects: ["runtime_write", "provider_call"], fields: {} },
     (context) => keepalivePingNowCommand(engineOf(context).characterName, { ...required(context.deps.keepalive), config: context.session.config, dataDir: context.session.dataDir })),
-  session_activate: register("session_activate", { ...diagnosticPresentation, prerequisites: ["keepalive", "session_activation"], label: "Start triggers and keepalive", effects: ["runtime_write", "provider_call"], fields: {} },
+  session_activate: register("session_activate", { ...diagnosticPresentation, prerequisites: ["keepalive", "session_activation"], label: "Start schedules and keepalive", effects: ["runtime_write", "provider_call"], fields: {} },
     (context) => sessionActivateCommand(engineOf(context).characterName, { ...required(context.deps.keepalive), ...required(context.deps.activate), autonomy: context.deps.autonomy, config: context.session.config, dataDir: context.session.dataDir, ...(context.deps.now === undefined ? {} : { now: context.deps.now }) })),
 
   list_models: register("list_models", { ...modelPresentation, scope: "global", label: "Browse models", fields: { include_hidden: modelHiddenField, favorites_only: { label: "Favorites only" } } },

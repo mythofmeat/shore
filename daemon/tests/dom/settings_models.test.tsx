@@ -9,7 +9,7 @@ const settle = async () => { await acting(() => Bun.sleep(5)); };
 const model = (qualified: string, extra: Record<string, unknown> = {}) => ({ name: qualified.slice(qualified.indexOf(":") + 1), qualified_name: qualified, sdk: "anthropic", model_id: qualified.slice(qualified.indexOf(":") + 1), source: "static", hidden: false, favorite: false, ...extra });
 const LISTING = {
   models: { anthropic: [model("anthropic:opus"), model("anthropic:haiku")] }, active: "anthropic:opus",
-  roles: [{ role: "chat", model: "anthropic:opus", source: "character" }, { role: "wake", model: "anthropic:haiku", source: "triggers.model" }],
+  roles: [{ role: "chat", model: "anthropic:opus", source: "character" }, { role: "wake", model: "anthropic:haiku", source: "wakes.model" }],
   include_hidden: false, favorites_only: false, favorite_count: 0, hidden_count: 0,
 };
 const info = (qualified: string, extra: Record<string, unknown> = {}) => ({
@@ -71,7 +71,7 @@ describe("the models page", () => {
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Which models ada uses. Changes apply to the next response.");
     expect(choices(section(view.host, "Chat"))).toEqual([["ada’s default", "anthropic:opus", "Chosen for ada"], ["This thread", "anthropic:haiku", "Chosen for thread story"]]);
     expect(section(view.host, "Wakes")?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Wakes can use a different model or settings from chat.");
-    expect(choices(section(view.host, "Wakes"))).toEqual([["Wakes", "anthropic:haiku", "From the configuration (triggers.model)"]]);
+    expect(choices(section(view.host, "Wakes"))).toEqual([["Wakes", "anthropic:haiku", "From the configuration (wakes.model)"]]);
     expect([...view.host.querySelectorAll(".settings-section h2")].map((title) => title.textContent)).toEqual(["Chat", "Wakes", "Model details", "Settings for opus"]);
     const plain = await page({ thread: "side" });
     expect(choices(section(plain.host, "Chat"))[1]).toEqual(["This thread", "Not set", "Uses ada’s default"]);

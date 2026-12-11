@@ -56,7 +56,7 @@ export function keepaliveText(keepalive: KeepaliveActivation): string {
 
 export function sessionText(data: SessionActivated): string {
   const triggers = data.triggers === null ? "couldn't start" : data.triggers.toLowerCase();
-  return `${data.registered ? `Started ${data.character}'s triggers and cache keepalive` : `${data.character}'s triggers were already running`}\n  keepalive  ${keepaliveText(data.keepalive)}\n  triggers   ${triggers}\n`;
+  return `${data.registered ? `Started ${data.character}'s schedules and cache keepalive` : `${data.character}'s schedules were already running`}\n  keepalive  ${keepaliveText(data.keepalive)}\n  schedules  ${triggers}\n`;
 }
 
 export function pingText(data: KeepalivePingResult): string {
@@ -147,17 +147,17 @@ export const CONTROL: readonly CommandSpec[] = [
   {
     name: "wake",
     about: "Start a wake in the character's home thread now",
-    more: "A wake is a turn the character takes on its own, without a message from you. Its triggers start wakes; this starts one by hand.",
+    more: "A wake is a turn the character takes on its own, without a message from you. Its schedules start wakes; this starts one by hand.",
     run: plain("wake_now", {}, wakeNowText),
   },
   {
     name: "dormant",
     about: "Make the character dormant, so nothing wakes it until your next message, or awake again",
     examples: ["shore dormant", "shore dormant --off"],
-    options: [{ long: "off", help: "Make it awake again, so its triggers can wake it" }],
+    options: [{ long: "off", help: "Make it awake again, so its schedules can wake it" }],
     run: dormancy,
   },
-  { name: "start-triggers", about: "Start the character's triggers and cache keepalive without sending a message", run: plain("session_activate", {}, (_screen, data) => sessionText(data)) },
+  { name: "start-wakes", about: "Start the character's schedules and cache keepalive without sending a message", run: plain("session_activate", {}, (_screen, data) => sessionText(data)) },
 ];
 
 export const DEBUG: CommandSpec = {

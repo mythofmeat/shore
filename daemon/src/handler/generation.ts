@@ -253,6 +253,7 @@ async function runGenerationCore(
     const all = engine.messages();
     const asked = all[all.length - engine.messagesAfterLastUserTurn().length - 1];
     if (asked !== undefined && isWakeOpener(asked)) throw new WakeTurnError(charName);
+    if (engine.messagesAfterLastUserTurn().some((message) => message.wake !== undefined)) throw new WakeTurnError(charName);
   }
   const scope = { data: deps.dataDir, character: charName, thread: engine.thread };
   const plan = await planAttempt(engine, scope, regen ? params.body.regen ?? { kind: "reroll" } : undefined, {
@@ -508,10 +509,12 @@ async function runGenerationCore(
 }
 
 function wakeNotTold(running: RunningWake | undefined, here: string, active: readonly Message[]): Message["wake_running"] {
-  if (running === undefined || running.thread === here) return undefined;
+  if (running === undefined) return undefined;
   const startedAt = new Date(running.startedAt).toISOString();
   if (active.some((message) => message.wake_running?.started_at === startedAt)) return undefined;
-  return { started_at: startedAt, thread: running.thread };
+  const first = running.firings?.[0];
+  const what = first?.from !== undefined ? { asked: true as const } : first?.file !== undefined ? { schedule: first.name } : {};
+  return { started_at: startedAt, thread: running.thread, ...(running.thread === here ? { here: true as const } : {}), ...what };
 }
 
 const MARKED_GAP_SECS = 1_800;

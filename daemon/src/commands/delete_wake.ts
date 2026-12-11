@@ -33,6 +33,10 @@ function openerAt(messages: readonly Message[], at: string): number {
   return messages.findIndex((message) => isWakeOpener(message) && message.timestamp === at);
 }
 
+function sentBy(messages: readonly Message[], at: string): Message[] {
+  return messages.filter((message) => message.wake?.at === at);
+}
+
 function wakeMessages(messages: readonly Message[], opener: number): Message[] {
   const tag = messages[opener]?.wake;
   if (tag !== undefined) return messages.filter((message) => message.wake?.at === tag.at);
@@ -60,9 +64,25 @@ async function ranIn(ctx: WakeDeleteContext, opener: Message): Promise<Conversat
     if (thread === ctx.wakes) continue;
     if (ctx.archived.includes(thread)) return thread;
     const engine = await openThread(ctx, thread);
-    if (engine !== undefined && openerAt(engine.messages(), opener.timestamp) !== -1) return engine;
+    if (engine !== undefined && (openerAt(engine.messages(), opener.timestamp) !== -1 || sentBy(engine.messages(), opener.timestamp).length > 0)) return engine;
   }
   return undefined;
+}
+
+async function openerKept(ctx: WakeDeleteContext, tag: Message["wake"]): Promise<Message | undefined> {
+  if (tag === undefined) return undefined;
+  const engine = ctx.wakes === undefined ? undefined : await openThread(ctx, ctx.wakes);
+  return engine?.messages().find((message) => isWakeOpener(message) && message.timestamp === tag.at);
+}
+
+async function openKnown(ctx: WakeDeleteContext, thread: string | undefined): Promise<ConversationEngine | undefined> {
+  const known = ctx.threads.find((each) => each === thread);
+  return known === undefined ? undefined : await openThread(ctx, known);
+}
+
+function openedFor(thread: ConversationEngine, kept: ConversationEngine | undefined): number[] {
+  const elsewhere = (kept?.messages() ?? []).filter((message) => message.wake?.thread === thread.thread);
+  return [...thread.messages(), ...elsewhere].filter(isWakeOpener).map((message) => Date.parse(message.timestamp));
 }
 
 async function keptIn(ctx: WakeDeleteContext, opener: Message): Promise<ConversationEngine | undefined> {
@@ -75,16 +95,12 @@ async function removeWake(ctx: WakeDeleteContext, engine: ConversationEngine, at
   return await withConversation(engine.conversationDir, "rewrite", async () => {
     const before = [...engine.messages()];
     const opener = openerAt(before, at);
-    if (opener === -1) return { thread: engine.thread, deleted: [] };
-    const deleted = wakeMessages(before, opener).map((message) => message.msg_id);
+    const deleted = (opener === -1 ? sentBy(before, at) : wakeMessages(before, opener)).map((message) => message.msg_id);
+    if (deleted.length === 0) return { thread: engine.thread, deleted: [] };
     try {
       await engine.deleteMessages(deleted);
     } catch (e) {
       throw engineError(e);
-    }
-    if (engine.thread !== ctx.wakes) {
-      const opened = engine.messages().filter(isWakeOpener).map((message) => Date.parse(message.timestamp));
-      forgetWake(ctx.characterDir, engine.thread, Date.parse(at), opened);
     }
     const workspace = ctx.turns === undefined ? undefined : await rewindDeleted(engine, ctx.turns, before, new Set(deleted));
     return workspace === undefined ? { thread: engine.thread, deleted } : { thread: engine.thread, deleted, workspace };
@@ -97,8 +113,9 @@ export async function deleteWake(ctx: WakeDeleteContext, args: OperationInput<"d
   const chosen = messages.findIndex((message) => message.msg_id === msgId);
   if (chosen === -1) throw notFound(`message not found: ${msgId}`);
   const start = messages.findLastIndex((message, index) => index <= chosen && startsTurn(message));
-  const opener = messages[start];
-  if (opener === undefined || !isWakeOpener(opener)) throw invalidRequest(`message ${msgId} is not part of a wake`);
+  const turn = messages[start];
+  const opener = turn !== undefined && isWakeOpener(turn) ? turn : await openerKept(ctx, messages[chosen]?.wake);
+  if (opener === undefined) throw invalidRequest(`message ${msgId} is not part of a wake`);
   const here = ctx.engine.thread === ctx.wakes;
   const ran = here ? await ranIn(ctx, opener) : ctx.engine;
   const kept = here ? ctx.engine : await keptIn(ctx, opener);
@@ -107,5 +124,7 @@ export async function deleteWake(ctx: WakeDeleteContext, args: OperationInput<"d
   const threads: WakeThreadDeleted[] = [];
   if (ran !== undefined && typeof ran !== "string") threads.push(await removeWake(ctx, ran, opener.timestamp));
   if (kept !== undefined) threads.push(await removeWake(ctx, kept, opener.timestamp));
+  const forget = typeof ran === "string" ? undefined : ran ?? await openKnown(ctx, ranThread);
+  if (forget !== undefined) forgetWake(ctx.characterDir, forget.thread, Date.parse(opener.timestamp), openedFor(forget, kept));
   return typeof ran === "string" ? { threads, archived: ran } : { threads };
 }

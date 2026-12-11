@@ -628,7 +628,7 @@ describe("config help", () => {
 describe("completing config command lines", () => {
   const SCHEMA = {
     schema: [
-      entry("triggers.enabled", { type: "boolean", values: ["true", "false"] }),
+      entry("wakes.enabled", { type: "boolean", values: ["true", "false"] }),
       entry("chat.model", { source: "chat_models", values: ["fallback"] }),
       entry("web.port", { type: "integer", restart_required: true }),
       entry("providers.openrouter.keys", { type: "list of table", settable: false }),
@@ -642,10 +642,10 @@ describe("completing config command lines", () => {
     const lookup = daemonLookup(captured(daemon.env));
     const given = (entries: Record<string, string>): { given: ReadonlyMap<string, string> } => ({ given: new Map(Object.entries(entries)) });
     expect(await lookup("config-sections", given({}))).toEqual([
-      { value: "triggers.enabled", help: "boolean" }, { value: "chat.model", help: "string" }, { value: "web.port", help: "integer; daemon restart required" }, { value: "providers.openrouter.keys", help: "list of table" },
+      { value: "wakes.enabled", help: "boolean" }, { value: "chat.model", help: "string" }, { value: "web.port", help: "integer; daemon restart required" }, { value: "providers.openrouter.keys", help: "list of table" },
     ]);
-    expect((await lookup("config-keys", given({}))).map((candidate) => candidate.value)).toEqual(["triggers.enabled", "chat.model", "web.port"]);
-    expect(await lookup("config-values", given({ "<KEY>": "triggers.enabled" }))).toEqual([{ value: "true" }, { value: "false" }]);
+    expect((await lookup("config-keys", given({}))).map((candidate) => candidate.value)).toEqual(["wakes.enabled", "chat.model", "web.port"]);
+    expect(await lookup("config-values", given({ "<KEY>": "wakes.enabled" }))).toEqual([{ value: "true" }, { value: "false" }]);
     expect(await lookup("config-values", given({ "<KEY>": "chat.model" }))).toEqual([{ value: "anthropic:opus" }]);
     expect(await lookup("config-values", given({}))).toEqual([]);
     expect((await lookup("texts", given({}))).slice(0, 2)).toEqual([{ value: "time", help: "Before a user's message." }, { value: "status", help: "The user's statuses." }]);
