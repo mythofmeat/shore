@@ -27,6 +27,16 @@ export interface SeenFile {
   content: string;
 }
 
+/** What a look could not say for sure. */
+export interface SeenMore {
+  /** Why nothing can be said of what was running as the files changed: the look was the first in a while. */
+  found?: string | undefined;
+  /** Files Shore couldn't read at this look. The record keeps what it has of each: not read is not removed. */
+  unread?: readonly string[];
+  /** Whether Shore couldn't read a file at the look before. A change in such a file is put down to nobody. */
+  unseen?(file: string): boolean;
+}
+
 /** What of hers was running when Shore saw a change: the threads of the replies being written, and the wake, in words. */
 export interface Running {
   replies: readonly string[];
@@ -156,32 +166,44 @@ export class ChangeRecord {
 
   // The schedule files as Shore has just read them. An entry is made when they differ from the newest one. This never throws:
   // a record that can't be written says so in its state, and the schedules go on.
-  async seen(files: readonly SeenFile[], running: Running, unattended?: string): Promise<void> {
+  async seen(files: readonly SeenFile[], running: Running, more: SeenMore = {}): Promise<void> {
     await this.#inTurn(async () => {
       const contents = new Map<string, string>();
       for (const each of files) {
         const at = keptAt(each.file);
         if (at !== undefined) contents.set(at, each.content);
       }
-      const now = new Map([...contents].map(([path, content]) => [path, blobOf(content)]));
-      const same = (known: ReadonlyMap<string, string>): boolean => known.size === now.size && [...now].every(([path, blob]) => known.get(path) === blob);
-      if (this.#known !== undefined && same(this.#known)) {
+      const read = new Map([...contents].map(([path, content]) => [path, blobOf(content)]));
+      // What couldn't be read stays in the record as the newest entry has it.
+      const withUnread = (known: ReadonlyMap<string, string>): Map<string, string> => {
+        const now = new Map<string, string>();
+        for (const file of more.unread ?? []) {
+          const at = keptAt(file);
+          const blob = at === undefined ? undefined : known.get(at);
+          if (at !== undefined && blob !== undefined) now.set(at, blob);
+        }
+        for (const [path, blob] of read) now.set(path, blob);
+        return now;
+      };
+      const same = (known: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>): boolean => known.size === now.size && [...now].every(([path, blob]) => known.get(path) === blob);
+      if (this.#known !== undefined && same(this.#known, withUnread(this.#known))) {
         this.#pushLater();
         return;
       }
       // Nothing to record yet: no repository is made for a character without a schedule.
-      if (this.#known === undefined && now.size === 0 && !await this.#exists()) {
-        this.#known = now;
+      if (this.#known === undefined && read.size === 0 && !await this.#exists()) {
+        this.#known = read;
         return;
       }
       const started = this.#known === undefined;
       const fresh = await this.#begin();
       await this.#outside();
       if (started) this.#found ??= fresh ? "when the record began" : "when Shore started";
-      this.#found ??= unattended;
+      this.#found ??= more.found;
       const known = this.#known ?? new Map<string, string>();
+      const now = withUnread(known);
       const changed = differing(known, now);
-      const found = this.#found;
+      const found = this.#found ?? (changed.some((each) => more.unseen?.(each.path) === true) ? "after Shore could not read some of her files" : undefined);
       this.#found = undefined;
       if (changed.length === 0) {
         this.#known = now;
@@ -189,7 +211,11 @@ export class ChangeRecord {
         if (this.#state.failing !== undefined) await this.#enter("the record can be written again", []);
         return;
       }
-      await this.#enter(inLine(changed), found === undefined ? during(running) : [`Found: ${found}`], contents);
+      const entry = new Map<string, { content: string } | { blob: string }>([...now].map(([path, blob]) => {
+        const content = contents.get(path);
+        return [path, content === undefined ? { blob } : { content }];
+      }));
+      await this.#enter(inLine(changed), found === undefined ? during(running) : [`Found: ${found}`], entry);
       this.#known = now;
     });
   }
@@ -323,7 +349,8 @@ export class ChangeRecord {
   }
 
   // One entry, on top of the newest. With files it holds exactly those and nothing else. Without, it changes no file.
-  async #enter(what: string, body: readonly string[], files?: ReadonlyMap<string, string>): Promise<void> {
+  // A file comes as what Shore read, or as git's name for content the record has already: one that couldn't be read this time.
+  async #enter(what: string, body: readonly string[], files?: ReadonlyMap<string, { content: string } | { blob: string }>): Promise<void> {
     const at = this.#deps.now();
     const failing = this.#state.failing;
     const lines = failing === undefined ? body : [...body, `Gap: Shore could not write this record from ${iso(failing.since)} to ${iso(at)}: ${failing.why}`];
@@ -332,7 +359,7 @@ export class ChangeRecord {
       `commit refs/heads/${BRANCH}\n`, "mark :1\n", `author ${who}\n`, `committer ${who}\n`,
       data([what, "", ...lines].join("\n").trimEnd() + "\n"),
       ...(this.#head === undefined ? [] : [`from ${this.#head}\n`]),
-      ...(files === undefined ? [] : ["deleteall\n", ...[...files].sort(([a], [b]) => a < b ? -1 : 1).flatMap(([path, content]) => [`M 100644 inline ${quoted(path)}\n`, data(content)])]),
+      ...(files === undefined ? [] : ["deleteall\n", ...[...files].sort(([a], [b]) => a < b ? -1 : 1).flatMap(([path, each]) => "content" in each ? [`M 100644 inline ${quoted(path)}\n`, data(each.content)] : [`M 100644 ${each.blob} ${quoted(path)}\n`])]),
       "\n", "get-mark :1\n",
     ].join("");
     const made = (await this.#git(["fast-import", "--quiet", "--date-format=raw"], script)).trim();

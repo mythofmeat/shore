@@ -96,9 +96,9 @@ function when(settings: Record<string, unknown>): When {
   const wrong = new Problem(`\`at: ${shown(value)}\` isn't a time of day. Write one like \`08:00\`, or \`Mon,Thu 09:30\` to keep it to those days.`);
   const match = typeof value === "string" ? AT.exec(value.trim()) : null;
   if (match === null) throw wrong;
-  const [, days, hour, minute] = match;
+  const [, dayNames, hour, minute] = match;
   if (Number(hour) > 23 || Number(minute) > 59) throw wrong;
-  const named = (days ?? "").split(/[\s,]+/).filter((day) => day !== "").map((day) => WEEKDAYS.indexOf(day.slice(0, 3).toLowerCase()));
+  const named = (dayNames ?? "").split(/[\s,]+/).filter((day) => day !== "").map((day) => WEEKDAYS.indexOf(day.slice(0, 3).toLowerCase()));
   if (named.includes(-1)) throw wrong;
   const week = WEEKDAYS.map((_day, weekday) => weekday);
   return { kind: "at", weekdays: named.length === 0 ? week : week.filter((weekday) => named.includes(weekday)), minute: Number(hour) * 60 + Number(minute) };

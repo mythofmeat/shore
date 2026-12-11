@@ -141,7 +141,7 @@ export interface AutonomyEvents {
   wakeDone(triggers: readonly string[], failed?: string): void;
   triggerTimes?(): Promise<ReadonlyMap<string, string> | undefined>;
   /** What sets off one wake of a schedule right now, with what its check prints, for `shore self wake --run`. Nothing when she has no such schedule. */
-  scheduleFiring?(name: string): Promise<TriggerFiring | undefined>;
+  scheduleFiring?(name: string): Promise<TriggerFiring | { cant: string } | undefined>;
   /** A wake is about to do its first thing: the last moment to see what changed before it. */
   wakeStarting?(): Promise<void>;
   /** A wake is about to be over, and still counts as running: the last moment to see what it changed. */
@@ -462,10 +462,10 @@ export class CharacterAutonomy {
     const resting = this.#dormancy.isDormant(now);
     if (resting && !this.#resting) this.note("dormant", `Went dormant (wakes without the user: ${String(this.#dormancy.wakesWithoutUser)})`, now);
     this.#resting = resting;
-    const due = this.#takeDue(now, resting);
+    const taken = this.#takeDue(now, resting);
     try {
-      for (const thread of new Set(due.map((firing) => this.#threadOf(firing)))) {
-        const here = due.filter((firing) => this.#threadOf(firing) === thread);
+      for (const thread of new Set(taken.map((firing) => this.#threadOf(firing)))) {
+        const here = taken.filter((firing) => this.#threadOf(firing) === thread);
         const started = this.#now();
         const kept = await this.#notCalledOff(here, thread);
         if (kept.length === 0) continue;
@@ -496,9 +496,9 @@ export class CharacterAutonomy {
 
   #takeDue(now: number, resting: boolean): TriggerFiring[] {
     const later = this.#fired.filter((firing) => firing.startsAt !== undefined && firing.startsAt > now);
-    const due = this.#fired.filter((firing) => !later.includes(firing));
+    const ready = this.#fired.filter((firing) => !later.includes(firing));
     this.#fired.splice(0, this.#fired.length, ...later);
-    return due.filter((firing) => this.#mayRun(firing, resting));
+    return ready.filter((firing) => this.#mayRun(firing, resting));
   }
 
   #mayRun(firing: TriggerFiring, resting: boolean): boolean {
@@ -523,8 +523,8 @@ export class CharacterAutonomy {
         continue;
       }
       const firing = wake.schedule === undefined ? askedFiring(wake) : await this.#scheduleFiring(wake);
-      if (firing === undefined) {
-        this.#asked.tell({ about: "failed", wake, at: now, error: `you have no schedule "${wake.schedule ?? ""}" any more` });
+      if (firing === undefined || "cant" in firing) {
+        this.#asked.tell({ about: "failed", wake, at: now, error: firing === undefined ? `you have no schedule "${wake.schedule ?? ""}" any more` : firing.cant });
         continue;
       }
       const thread = this.#threadOf(firing);
@@ -543,9 +543,9 @@ export class CharacterAutonomy {
   }
 
   // `--run`: the schedule's wake as its file has it now, with what its check prints, started because she asked.
-  async #scheduleFiring(wake: AskedWake): Promise<TriggerFiring | undefined> {
+  async #scheduleFiring(wake: AskedWake): Promise<TriggerFiring | { cant: string } | undefined> {
     const firing = await this.#events?.scheduleFiring?.(wake.schedule ?? "");
-    return firing === undefined ? undefined : { ...firing, from: wake.from, asked: wake.number };
+    return firing === undefined || "cant" in firing ? firing : { ...firing, from: wake.from, asked: wake.number };
   }
 
   async #wake(running: LiveWake, woken: string, run: (hooks: WakeHooks) => Promise<WakeResult>): Promise<WakeResult | undefined> {

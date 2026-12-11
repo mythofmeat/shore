@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { newUsageBudget, type AppConfig, type UsageBudgetConfig } from "../src/config/app.ts";
+import { newUsageBudget, type AppConfig } from "../src/config/app.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import type { ShoreRuntime } from "../src/runtime.ts";
 import { readDocument, writeDocument } from "../src/storage/documents.ts";
@@ -260,7 +260,7 @@ test("with your switch off nothing runs, what came due meanwhile is passed over 
 
 test("a character whose wakes were never on is told nothing about them and has no file looked at, until you switch them on", async () => {
   let settings: AppConfig | undefined;
-  await withCharacter(async ({ runtime, script, workspace, data, say, reload }) => {
+  await withCharacter(async ({ script, workspace, data, say, reload }) => {
     const app = settings as AppConfig;
     await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
     await say("hello");
@@ -411,7 +411,7 @@ test("a usage budget that holds wakes back keeps a waking schedule's check from 
   }, (app) => {
     named(app);
     app.usage.timezone = "utc";
-    app.budgets = [{ ...newUsageBudget(), name: "evenings", period: "month", cost_usd: 1, limit_action: "pause_wakes" } as UsageBudgetConfig];
+    app.budgets = [{ ...newUsageBudget(), name: "evenings", period: "month", cost_usd: 1, limit_action: "pause_wakes" }];
   });
 });
 

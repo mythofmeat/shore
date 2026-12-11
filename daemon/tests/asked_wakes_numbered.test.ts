@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { Words } from "../src/autonomy/asked_list.ts";
-import { newUsageBudget, type AppConfig, type UsageBudgetConfig } from "../src/config/app.ts";
+import { newUsageBudget, type AppConfig } from "../src/config/app.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import type { ShoreRuntime } from "../src/runtime.ts";
 import { readDocument, writeDocument } from "../src/storage/documents.ts";
@@ -423,6 +423,6 @@ test("a wake she asked for that a usage budget refuses is told to her as failed,
   }, (app) => {
     named(app);
     app.usage.timezone = "utc";
-    app.budgets = [{ ...newUsageBudget(), name: "evenings", period: "month", cost_usd: 1, limit_action: "pause_wakes" } as UsageBudgetConfig];
+    app.budgets = [{ ...newUsageBudget(), name: "evenings", period: "month", cost_usd: 1, limit_action: "pause_wakes" }];
   });
 });

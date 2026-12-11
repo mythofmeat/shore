@@ -5,9 +5,9 @@ import { readDocument, writeDocument } from "../storage/documents.ts";
 import type { AskedWake, Words } from "./asked_list.ts";
 import type { AskedNews } from "./asked_wakes.ts";
 import type { TriggerFiring } from "./runner.ts";
-import { inWords } from "./schedule_file.ts";
-import { keptPauses, markOf, renamed, type Pause, type Problem, type Scan } from "./schedule_scan.ts";
-import { standing, tell, type Around, type Kept, type Listing, type News } from "./schedule_status.ts";
+import { inWords, type Schedule } from "./schedule_file.ts";
+import { keptPauses, markOf, renamed, shutInWords, type Known, type Pause, type Problem, type Scan, type Unread } from "./schedule_scan.ts";
+import { standing, tell, unreadInWords, type Around, type Kept, type Listing, type News } from "./schedule_status.ts";
 import type { CheckOutcome } from "./trigger_check.ts";
 import { coolingDown, inItsHours, nextFiring, scheduledAt, type ParsedTriggers, type Trigger } from "./triggers.ts";
 
@@ -32,8 +32,8 @@ interface TriggerState {
   told: Record<string, string>;
   /** What Shore made of each schedule when the character was last told, by name. */
   made: Record<string, string>;
-  /** Everything a schedule's file says but its name and place, by name, as of the last look: how a renamed file is known again. */
-  marks: Record<string, string>;
+  /** Each schedule as it was last read, by name: how a renamed file is known again, and what stands while a file can't be read. */
+  last: Record<string, Schedule>;
 }
 
 export interface TriggerSettings {
@@ -52,7 +52,7 @@ export interface TriggerLoopDeps {
   settings(): TriggerSettings;
   dormant(): boolean;
   statuses(): string[];
-  scan(holders: Readonly<Record<string, string>>): Promise<Scan>;
+  scan(known: Known): Promise<Scan>;
   runCheck(trigger: Trigger, limitMs: number, statusesSeen: readonly string[] | undefined): Promise<CheckOutcome>;
   wake(firing: TriggerFiring): void;
   /** What is true around the schedules right now, apart from the time and the settings. */
@@ -61,8 +61,9 @@ export interface TriggerLoopDeps {
   asked?(): readonly AskedWake[];
   /** What she has yet to be told about wakes she asked for. Asking takes it, so it is told once. */
   askedNews?(): AskedNews[];
-  /** The record of changes. It is given the files of every look before anything is done with them. */
-  seen?(files: Scan["files"], found: string | undefined): Promise<void>;
+  /** The record of changes. It is given the files of every look before anything is done with them: what was read, the files that
+   * couldn't be and stand as they were, and which files Shore couldn't read at the look before, so a change in one is put down to nobody. */
+  seen?(files: Scan["files"], found: string | undefined, unread: readonly string[], unseen: (file: string) => boolean): Promise<void>;
 }
 
 export interface TriggerView {
@@ -115,6 +116,22 @@ function pause(raw: unknown): Pause | undefined {
   return { name, file, ...(typeof until === "number" ? { until } : {}) };
 }
 
+// A schedule as Shore wrote it down at the last look. Settings a file doesn't give are left out of what is written, and are none here.
+function scheduleKept(raw: unknown): Schedule | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { name, file, folder, when, wakes, text, check, thread, limitMs, cooldownMs, between } = raw as Record<string, unknown>;
+  if (typeof name !== "string" || typeof file !== "string" || typeof folder !== "string" || typeof wakes !== "boolean" || typeof text !== "string") return undefined;
+  if (typeof when !== "object" || when === null || !("kind" in when)) return undefined;
+  return {
+    name, file, folder, when: when as Schedule["when"], wakes, text,
+    check: typeof check === "string" ? check : undefined,
+    thread: typeof thread === "string" ? thread : undefined,
+    limitMs: typeof limitMs === "number" ? limitMs : undefined,
+    cooldownMs: typeof cooldownMs === "number" ? cooldownMs : undefined,
+    between: typeof between === "object" && between !== null ? between as Schedule["between"] : undefined,
+  };
+}
+
 function strings(raw: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries((raw ?? {}) as Record<string, unknown>).flatMap(([name, value]) => typeof value === "string" ? [[name, value] as const] : []));
 }
@@ -122,14 +139,17 @@ function strings(raw: unknown): Record<string, string> {
 interface Looked extends ParsedTriggers {
   /** What can't run, each with its file, for the list and for what the character is told. */
   unusable: Problem[];
+  /** The schedules whose file Shore couldn't read at this look, by name. They stand as they were last read, and wait. */
+  unread: ReadonlyMap<string, Unread>;
 }
 
 // What a look at the files gives the clock: the schedules that can run, and a line for each that can't.
 export function schedulesOf(found: Scan, settings: Pick<TriggerSettings, "checks" | "wakeCooldownMs">): Looked {
   const parsed: Looked = {
     triggers: [],
-    problems: [...found.folders.map((each) => each.problem), ...found.problems.map((each) => `\`${each.file}\`: ${each.problem}`)],
-    unusable: [...found.folders, ...found.problems],
+    problems: [...found.folders.map(shutInWords), ...found.problems.map((each) => `\`${each.file}\`: ${each.problem}`)],
+    unusable: [...found.folders.map((each) => ({ file: each.folder, name: "", folder: true as const, problem: shutInWords(each) })), ...found.problems],
+    unread: new Map(found.unread.map((each) => [each.name, each])),
   };
   for (const each of found.schedules) {
     if (each.check !== undefined && !settings.checks) {
@@ -148,6 +168,12 @@ export function schedulesOf(found: Scan, settings: Pick<TriggerSettings, "checks
   return parsed;
 }
 
+/** Whether a file, as the list shows it, is in a folder as the list shows it. Her workspace is shown as `.`. */
+function isIn(folder: string, file: string): boolean {
+  if (folder === "" || folder === ".") return !file.startsWith("/");
+  return file === folder || file.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+}
+
 const NOTHING_AROUND: Pick<Around, "home" | "stopped" | "running" | "thread" | "budget"> = { home: "main", stopped: false, thread: () => "open", budget: () => undefined };
 
 /** A schedule whose time has come and whose check is yet to run. */
@@ -159,14 +185,16 @@ interface Due {
 
 export class CharacterTriggers {
   readonly #deps: TriggerLoopDeps;
-  #parsed: Looked = { triggers: [], problems: [], unusable: [] };
+  #parsed: Looked = { triggers: [], problems: [], unusable: [], unread: new Map() };
   #turn: Promise<void> = Promise.resolve();
   #checks: Promise<void> = Promise.resolve();
   #wasOff = false;
   /** The user's switch was off at the last look, or kept a look from being made: what changed meanwhile isn't put down to what runs when it is found. */
   #unseen = false;
-  // A look at her files failed, and none has worked since.
-  #missed = false;
+  /** What Shore couldn't read at the newest look: a change found in one of these at the next look can't be put down to what is running then. */
+  #unreadBefore: { files: ReadonlySet<string>; folders: readonly string[] } = { files: new Set(), folders: [] };
+  /** The folders that ran out of time at the newest look, each with why. A message and the end of a reply don't look in them again. */
+  #slow: ReadonlyMap<string, string> = new Map();
   /** One look at a time, so that what is read first is recorded first. */
   #looking: Promise<unknown> = Promise.resolve();
 
@@ -196,35 +224,10 @@ export class CharacterTriggers {
       });
       let index = 0;
       while (index < names.length) {
-        let due: Due | undefined;
-        await this.#inTurn(async () => {
-          const settings = this.#deps.settings();
-          const state = this.#state();
-          for (; index < names.length && due === undefined; index += 1) {
-            // The schedule as the newest look has it. One that is gone since this look began is passed by.
-            const trigger = this.#parsed.triggers.find((each) => key(each.name) === names[index]);
-            if (trigger === undefined) continue;
-            const now = this.#deps.now();
-            const known = state.records[key(trigger.name)] ?? { since: now, fired: 0 };
-            state.records[key(trigger.name)] = known;
-            // Not due yet, or due behind its cooldown: the time stays due.
-            if (now < scheduledAt(trigger.when, known.since, this.#deps.timeZone) || coolingDown(trigger.cooldownMs, known.lastFiredAt, now)) continue;
-            const each = standing(trigger.schedule, this.#kept(trigger, known, now), state.pauses, this.#around(settings, now));
-            // Behind a wake, or with Shore stopped: the time stays due, and comes once the wake is over.
-            if (each.is === "behind" || each.is === "running" || each.is === "stopped") continue;
-            // Its time has come. Paused, dormant, with its thread away, under a budget, outside its hours,
-            // or come due while the user's switch was off, the time is passed over.
-            const next: TriggerRecord = { ...known, since: now };
-            state.records[key(trigger.name)] = next;
-            if (each.is !== "next" || backOn || !inItsHours(trigger.between, now, this.#deps.timeZone)) continue;
-            // Without a check there is nothing to wait for, and it fires here and now.
-            if (trigger.check === undefined) this.#came(trigger, { outcome: { kind: "fired", output: "" } }, next, settings, state);
-            else due = { trigger, known: next, settings };
-          }
-          this.#save(state);
-        });
-        if (due === undefined) break;
-        const { trigger, known, settings } = due;
+        const found = await this.#nextDue(names, index, backOn);
+        index = found.index;
+        if (found.due === undefined) break;
+        const { trigger, known, settings } = found.due;
         const checked = { seen: this.#deps.statuses(), outcome: await this.#deps.runCheck(trigger, settings.checkLimitMs, known.statusesSeen) };
         await this.#inTurn(async () => {
           const state = this.#state();
@@ -233,6 +236,41 @@ export class CharacterTriggers {
         });
       }
     });
+  }
+
+  // Goes through the schedules from one place in the list on, in one turn. Each whose time has come is dealt with there and then,
+  // up to the first that has a check to run: that one is handed back, with the place to go on from once its check is over.
+  async #nextDue(names: readonly string[], from: number, backOn: boolean): Promise<{ due: Due | undefined; index: number }> {
+    let due: Due | undefined;
+    let index = from;
+    await this.#inTurn(async () => {
+      const settings = this.#deps.settings();
+      const state = this.#state();
+      for (; index < names.length && due === undefined; index += 1) {
+        // The schedule as the newest look has it. One that is gone since this look began is passed by.
+        const name = names[index];
+        const trigger = this.#parsed.triggers.find((each) => key(each.name) === name);
+        if (trigger === undefined) continue;
+        const now = this.#deps.now();
+        const known = state.records[key(trigger.name)] ?? { since: now, fired: 0 };
+        state.records[key(trigger.name)] = known;
+        // Not due yet, or due behind its cooldown: the time stays due.
+        if (now < scheduledAt(trigger.when, known.since, this.#deps.timeZone) || coolingDown(trigger.cooldownMs, known.lastFiredAt, now)) continue;
+        const each = standing(trigger.schedule, this.#kept(trigger, known, now), state.pauses, this.#around(settings, now));
+        // Behind a wake, with Shore stopped, or with its file out of Shore's reach: the time stays due, and comes once that is over.
+        if (each.is === "behind" || each.is === "running" || each.is === "stopped" || each.is === "unread") continue;
+        // Its time has come. Paused, dormant, with its thread away, under a budget, outside its hours,
+        // or come due while the user's switch was off, the time is passed over.
+        const next: TriggerRecord = { ...known, since: now };
+        state.records[key(trigger.name)] = next;
+        if (each.is !== "next" || backOn || !inItsHours(trigger.between, now, this.#deps.timeZone)) continue;
+        // Without a check there is nothing to wait for, and it fires here and now.
+        if (trigger.check === undefined) this.#came(trigger, { outcome: { kind: "fired", output: "" } }, next, settings, state);
+        else due = { trigger, known: next, settings };
+      }
+      this.#save(state);
+    });
+    return { due, index };
   }
 
   async view(): Promise<Omit<TriggersView, "asked">> {
@@ -312,17 +350,18 @@ export class CharacterTriggers {
   // Only the files are read, and nothing is done with them here, so this waits for no check and for no wake.
   async look(): Promise<void> {
     const settings = this.#deps.settings();
-    // After a look that failed, looking is left to the clock and the list until one works: a folder that hangs holds up one reply, not every one.
-    if (!this.#on(settings) || this.#missed) return;
-    await this.#looked(settings, this.#state().holders).catch((error: unknown) => {
+    if (!this.#on(settings)) return;
+    // A folder that ran out of time is left to the clock and the list until one of them has read it: it holds up one reply, not every one.
+    await this.#looked(settings, this.#state(), false).catch((error: unknown) => {
       shoreLog.warn(`shore: could not look for schedules at ${this.#deps.characterDir}: ${String(error)}`);
     });
   }
 
   // `shore self wake --run`: what sets off one wake of a schedule now. Its check is run for what it prints, and the wake starts
   // either way. Nothing of the schedule's own record changes: its times, its cooldown and its count stay as they were.
-  async firingOf(name: string): Promise<TriggerFiring | undefined> {
-    let firing: TriggerFiring | undefined;
+  // One whose file Shore can't read waits, and isn't started by hand from what was last read either: `cant` says why.
+  async firingOf(name: string): Promise<TriggerFiring | { cant: string } | undefined> {
+    let firing: TriggerFiring | { cant: string } | undefined;
     await this.#oneAtATime(async () => {
       const settings = this.#deps.settings();
       let trigger: Trigger | undefined;
@@ -334,6 +373,11 @@ export class CharacterTriggers {
         statusesSeen = trigger === undefined ? undefined : state.records[key(trigger.name)]?.statusesSeen;
       });
       if (trigger === undefined || !trigger.wakes) return;
+      const unread = this.#parsed.unread.get(key(trigger.name));
+      if (unread !== undefined) {
+        firing = { cant: unreadInWords(unread) };
+        return;
+      }
       const outcome = trigger.check === undefined ? undefined : await this.#deps.runCheck(trigger, settings.checkLimitMs, statusesSeen);
       firing = {
         name: trigger.name, reason: trigger.reason ?? "", at: this.#deps.now(), file: trigger.file,
@@ -362,8 +406,8 @@ export class CharacterTriggers {
         lines = off.lines;
         return;
       }
-      // Her message doesn't wait for a folder that failed a moment ago. She is told when a look has worked again.
-      if (this.#missed || !await this.#load(settings, state)) return;
+      // Her message doesn't wait again for a folder that ran out of time a moment ago: what was said of it stands until the clock has read it.
+      if (!await this.#load(settings, state, false)) return;
       // A schedule that has just been read gets its record here, so the time she is told is the time the clock keeps.
       for (const trigger of this.#parsed.triggers) state.records[key(trigger.name)] ??= { since: now, fired: 0 };
       const listing = this.#listing(state, now);
@@ -396,8 +440,10 @@ export class CharacterTriggers {
     const due = scheduledAt(trigger.when, known.since, this.#deps.timeZone);
     const cooled = known.lastFiredAt === undefined ? due : Math.max(due, known.lastFiredAt + trigger.cooldownMs);
     const nextAt = nextFiring(trigger, cooled, this.#deps.timeZone) ?? cooled;
+    const unread = this.#parsed.unread.get(key(trigger.name));
     return {
       nextAt,
+      ...(unread === undefined ? {} : { unread: { why: unread.why, ...(unread.folder === undefined ? {} : { folder: unread.folder }) } }),
       ...(nextAt > cooled ? { held: "hours" as const } : cooled > due ? { held: "cooldown" as const } : {}),
       ...(trigger.wakes && known.lastFiredAt !== undefined ? { lastWokeAt: known.lastFiredAt } : {}),
       ...(known.checkedAt === undefined ? {} : { lastRanAt: known.checkedAt }),
@@ -433,15 +479,16 @@ export class CharacterTriggers {
     await this.#turn;
   }
 
-  async #load(settings: TriggerSettings, state: TriggerState): Promise<boolean> {
+  async #load(settings: TriggerSettings, state: TriggerState, patient = true): Promise<boolean> {
     let found: Scan;
     try {
-      found = await this.#looked(settings, state.holders);
+      found = await this.#looked(settings, state, patient);
     } catch (error) {
       shoreLog.warn(`shore: could not look for schedules at ${this.#deps.characterDir}: ${String(error)}`);
       return false;
     }
-    for (const [was, is] of renamed(state.marks, found.schedules, found.holders)) {
+    const marks = Object.fromEntries(Object.entries(state.last).map(([name, each]) => [name, markOf(each)]));
+    for (const [was, is] of renamed(marks, found.schedules, found.holders)) {
       const now = key(is.name);
       const known = state.records[was];
       if (known !== undefined) state.records[now] = known;
@@ -450,7 +497,8 @@ export class CharacterTriggers {
       state.pauses = state.pauses.map((each) => key(each.name) === was ? { ...each, name: is.name, file: is.file } : each);
     }
     state.holders = found.holders;
-    state.marks = Object.fromEntries(found.schedules.map((each) => [key(each.name), markOf(each)]));
+    // One that couldn't be read is among them as it was last read, so it is written down again as it stands.
+    state.last = Object.fromEntries(found.schedules.map((each) => [key(each.name), each]));
     this.#parsed = schedulesOf(found, settings);
     state.pauses = keptPauses(found.schedules, state.pauses, this.#deps.now());
     return true;
@@ -463,21 +511,18 @@ export class CharacterTriggers {
   }
 
   // One look at her files. The record of changes is given what was read before the look is over, so nothing a caller
-  // does with it comes first.
-  async #looked(settings: TriggerSettings, holders: TriggerState["holders"]): Promise<Scan> {
+  // does with it comes first. A look that isn't patient leaves out the folders that ran out of time at the look before.
+  async #looked(settings: TriggerSettings, state: Pick<TriggerState, "holders" | "last">, patient: boolean): Promise<Scan> {
     const look = this.#looking.then(async () => {
-      let found: Scan;
-      try {
-        found = await this.#deps.scan(holders);
-      } catch (error) {
-        this.#missed = true;
-        throw error;
-      }
-      // What is found after a look was missed can't be put down to whatever is running now.
-      const why = !settings.enabled ? "while her wakes were off" : this.#unseen ? "after her wakes had been off" : this.#missed ? "after a look at her files failed" : undefined;
+      const found = await this.#deps.scan({ holders: state.holders, last: state.last, ...(patient || this.#slow.size === 0 ? {} : { skip: this.#slow }) });
+      // What is found after the user's switch was off can't be put down to whatever is running now.
+      const why = !settings.enabled ? "while her wakes were off" : this.#unseen ? "after her wakes had been off" : undefined;
       this.#unseen = !settings.enabled;
-      this.#missed = false;
-      await this.#deps.seen?.(found.files, why);
+      const before = this.#unreadBefore;
+      this.#unreadBefore = { files: new Set(found.unread.map((each) => each.file)), folders: found.folders.map((each) => each.folder) };
+      this.#slow = new Map(found.folders.filter((each) => each.slow).map((each) => [each.folder, each.why]));
+      const unseen = (file: string): boolean => before.files.has(file) || before.folders.some((folder) => isIn(folder, file));
+      await this.#deps.seen?.(found.files, why, found.unread.map((each) => each.file), unseen);
       return found;
     });
     this.#looking = look.catch(() => undefined);
@@ -492,10 +537,14 @@ export class CharacterTriggers {
         return known === undefined ? [] : [[key(name), known] as const];
       });
       const pauses = (Array.isArray(parsed["pauses"]) ? parsed["pauses"] : []).flatMap((raw) => pause(raw) ?? []);
-      return { records: Object.fromEntries(records), holders: strings(parsed["holders"]), pauses, told: strings(parsed["told"]), made: strings(parsed["made"]), marks: strings(parsed["marks"]) };
+      const last = Object.entries((parsed["last"] ?? {}) as Record<string, unknown>).flatMap(([name, raw]) => {
+        const kept = scheduleKept(raw);
+        return kept === undefined ? [] : [[key(name), kept] as const];
+      });
+      return { records: Object.fromEntries(records), holders: strings(parsed["holders"]), pauses, told: strings(parsed["told"]), made: strings(parsed["made"]), last: Object.fromEntries(last) };
     } catch (error) {
       shoreLog.error(`shore: could not read schedule state at ${this.#deps.characterDir}: ${String(error)}`);
-      return { records: {}, holders: {}, pauses: [], told: {}, made: {}, marks: {} };
+      return { records: {}, holders: {}, pauses: [], told: {}, made: {}, last: {} };
     }
   }
 

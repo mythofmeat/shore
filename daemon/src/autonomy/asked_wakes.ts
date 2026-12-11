@@ -63,8 +63,8 @@ export class AskedWakes {
     return this.#waiting;
   }
 
-  set(waiting: readonly AskedWake[]): void {
-    this.#waiting = [...waiting];
+  set(wakes: readonly AskedWake[]): void {
+    this.#waiting = [...wakes];
     this.#save();
   }
 

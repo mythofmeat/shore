@@ -1,42 +1,98 @@
 // Finds the files that carry a schedule, and settles which file has which name.
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { GIT_SAFETY_FLAGS } from "../tools/workspace.ts";
+import type { FileRead as FileContent } from "../tools/workspace_ops.ts";
 import { nameFromPath, readScheduleFile, type FileRead, type Schedule } from "./schedule_file.ts";
 
 const GIT = [...GIT_SAFETY_FLAGS, "-c", "safe.directory=*", "-c", "core.quotePath=false"];
 const MARK = /^scheduled:/m;
-/** How long one look at her files may take. A message and the end of a reply wait for a look, so a folder that hangs must not hold them. */
+/** How long the look in one folder may take. A message and the end of a reply wait for a look, so a folder that hangs must not hold them. */
 export const LOOK_LIMIT_MS = 10_000;
 
 // Outside a repository: every markdown file that is in no hidden folder and in no repository inside.
 const WALK = ["-mindepth", "1", "(", "-name", ".*", "-prune", ")", "-o", "(", "-type", "d", "-exec", "test", "-e", "{}/.git", ";", "-prune", ")", "-o", "(", "-type", "f", "-name", "*.md", "-print0", ")"];
 
-export type Looked = { how: "git" | "walk"; files: string[] } | { problem: string };
+/** The markdown files of a folder that could carry a schedule, or why Shore can't look in it. `partial` when the walk
+ * said it couldn't reach everything: then a file that isn't among them may be there all the same. */
+export type Looked = { how: "git" | "walk"; files: string[]; partial: boolean } | { cant: string };
 
 const names = (out: string): string[] => out.split("\0").filter((path) => path !== "").map((path) => path.replace(/^\.\//, "")).sort();
 
+const lastLine = (text: string): string => text.trim().split("\n").at(-1)?.trim() ?? "";
+
+/** Why something couldn't be read, in a few words that follow "Shore can't read it" or stand in brackets after it. */
+export function whyNot(error: unknown): string {
+  const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "";
+  const said = typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
+  if (/^E(ACCES|PERM)$/u.test(code) || /\bE(ACCES|PERM)\b/u.test(said)) return "permission denied";
+  // What the system says of it, without the name of the call and the path: "EIO: i/o error, read" is "i/o error".
+  return /^E[A-Z]+: ([^,\n]+)/u.exec(said)?.[1] ?? said.replace(/\n[\s\S]*$/u, "");
+}
+
+const isGone = (read: FileContent): boolean => "error" in read && (read.error.code === "ENOENT" || read.error.code === "ENOTDIR" || /\bENO(ENT|TDIR)\b/u.test(read.error.message));
+
 // The markdown files in a folder that could carry a schedule.
 // In a repository: the files git doesn't ignore that have a line beginning `scheduled:`. A repository or worktree inside is left out.
+// What git or the walk can't open is not among them and is no reason to give the folder up: a schedule last read from such a file
+// is asked after by name in `scan`.
 export async function lookIn(workspace: CharacterWorkspace, folder: string, signal?: AbortSignal): Promise<Looked> {
-  if (await workspace.call("entries", { path: folder }, signal) === null) return { problem: `\`${folder}\` isn't a folder.` };
+  if (await workspace.call("entries", { path: folder }, signal) === null) return { cant: "there is no such folder" };
   const inside = await workspace.run("git", [...GIT, "-C", folder, "rev-parse", "--is-inside-work-tree"], { signal }).catch(() => undefined);
   signal?.throwIfAborted();
   if (inside?.code === 0 && inside.stdout.trim() === "true") {
     const listed = await workspace.run("git", [...GIT, "-C", folder, "grep", "--untracked", "-l", "-z", "-I", "-e", "^scheduled:", "--", "*.md"], { signal });
-    if (listed.code !== 0 && listed.code !== 1) return { problem: `git couldn't list the files in \`${folder}\`.` };
-    return { how: "git", files: names(listed.stdout) };
+    // The files a broken repository ignores can't be told from the rest, so the walk is no stand-in for git here.
+    if (listed.code !== 0 && listed.code !== 1) return { cant: `git couldn't list its files: ${lastLine(listed.stderr)}` };
+    return { how: "git", files: names(listed.stdout), partial: false };
   }
+  // The walk lists what it can reach, and says with its exit status that there was something it couldn't.
   const walked = await workspace.run("find", [".", ...WALK], { cwd: folder, signal });
-  if (walked.code !== 0) return { problem: `Shore couldn't list the files in \`${folder}\`.` };
-  return { how: "walk", files: names(walked.stdout) };
+  return { how: "walk", files: names(walked.stdout), partial: walked.code !== 0 };
 }
 
 export interface Problem {
   file: string;
   name: string;
   problem: string;
+  /** Set for a folder Shore can't look in: `file` is the folder, and `problem` is a sentence that names it. */
+  folder?: true;
+}
+
+/** A folder Shore couldn't look in, and why. `slow` when the look ran out of time. */
+export interface Shut {
+  folder: string;
+  why: string;
+  slow: boolean;
+}
+
+/** A folder as it is named to her: her workspace is shown as no path at all. */
+export const folderInWords = (folder: string): string => folder === "" ? "your workspace" : folder;
+
+/** What is said of a folder Shore can't look in, in the list and to her. */
+export function shutInWords(each: Pick<Shut, "folder" | "why">): string {
+  return `Shore can't look in ${folderInWords(each.folder)}: ${each.why}.`;
+}
+
+/** A file that had a name at the last look and that Shore can't read now. What it held stands as it was last read. */
+export interface Unread {
+  /** The name it holds, in small letters, as Shore keeps names. */
+  name: string;
+  file: string;
+  why: string;
+  /** The folder Shore couldn't look in, when that is why. */
+  folder?: string;
+}
+
+/** What Shore has from the look before. */
+export interface Known {
+  /** Which file has which name. */
+  holders: Readonly<Record<string, string>>;
+  /** Each schedule as it was last read, by its name in small letters. */
+  last: Readonly<Record<string, Schedule>>;
+  /** Folders not to look in this time, each with why Shore couldn't the last time: the ones that ran out of time, when a message or the end of a reply looks. */
+  skip?: ReadonlyMap<string, string>;
 }
 
 export interface Settled {
@@ -67,10 +123,12 @@ export function settle(reads: readonly FileRead[], holders: Readonly<Record<stri
 }
 
 export interface Scan extends Settled {
-  folders: Problem[];
+  folders: Shut[];
   looked: number;
   /** Every file that was read as a schedule or as a mistaken one, as it was: what the record of changes keeps. */
   files: { file: string; content: string }[];
+  /** What couldn't be read and stands as it was. */
+  unread: Unread[];
 }
 
 /** Runs work with a time limit. The limit's timer is put away when the work is over, so work of a few milliseconds leaves nothing pending. */
@@ -85,33 +143,100 @@ export async function within<T>(limitMs: number, work: (signal: AbortSignal) => 
   }
 }
 
+const seconds = (ms: number): string => `${String(ms / 1000)} ${ms === 1000 ? "second" : "seconds"}`;
+
+type Read = { path: string; content: FileContent };
+
+const UNANSWERED: FileContent = { error: { message: "it couldn't be read" } };
+
 // One look at every folder: the workspace first, then the folders the user listed.
-export async function scan(workspace: CharacterWorkspace, folders: readonly string[], holders: Readonly<Record<string, string>>, limitMs = LOOK_LIMIT_MS): Promise<Scan> {
-  return await within(limitMs, async (signal) => {
-    const shownFrom = resolve(workspace.dir);
-    const paths: string[] = [];
-    const bad: Problem[] = [];
-    for (const folder of folders.map((each) => resolve(shownFrom, each))) {
-      const looked = await lookIn(workspace, folder, signal);
-      if ("problem" in looked) {
-        bad.push({ file: folder, name: "", problem: looked.problem });
-        continue;
-      }
-      for (const file of looked.files) if (!paths.includes(join(folder, file))) paths.push(join(folder, file));
+// What Shore can't read, it treats as unchanged. A folder it can't look in, or a file it can't open, takes no schedule away:
+// each one last read there stands as it was and waits, and keeps its name. Only a file that is gone, or that is there
+// and is no schedule any more, ends its schedule.
+export async function scan(workspace: CharacterWorkspace, folders: readonly string[], known: Known, limitMs = LOOK_LIMIT_MS): Promise<Scan> {
+  const shownFrom = resolve(workspace.dir);
+  const shown = (path: string): string => relative(shownFrom, path).startsWith("..") ? path : relative(shownFrom, path);
+  const roots = [...new Set(folders.map((each) => resolve(shownFrom, each)))];
+  // Every folder is looked in at the same time and has the whole limit to itself, so one that hangs keeps no other waiting.
+  const late = (error: unknown): boolean => error instanceof DOMException && error.name === "TimeoutError";
+  const tooLong = `it took longer than ${seconds(limitMs)}`;
+  const looks = await Promise.all(roots.map(async (root): Promise<{ root: string; files: Read[]; partial: boolean } | { root: string; cant: string; slow: boolean }> => {
+    const before = known.skip?.get(shown(root));
+    if (before !== undefined) return { root, cant: before, slow: true };
+    try {
+      return await within(limitMs, async (signal) => {
+        const looked = await lookIn(workspace, root, signal);
+        if ("cant" in looked) return { root, cant: looked.cant, slow: false };
+        const paths = looked.files.map((file) => join(root, file));
+        const contents = paths.length === 0 ? [] : await workspace.call("readFiles", { paths }, signal);
+        return { root, partial: looked.partial, files: paths.map((path, index) => ({ path, content: contents[index] ?? UNANSWERED })) };
+      });
+    } catch (error) {
+      return { root, cant: late(error) ? tooLong : whyNot(error), slow: late(error) };
     }
-    const contents = paths.length === 0 ? [] : await workspace.call("readFiles", { paths }, signal);
-    const files: Scan["files"] = [];
-    const reads = paths.flatMap((path, index): FileRead[] => {
-      const read = contents[index];
-      if (read === undefined || !("data" in read)) return [];
-      const content = Buffer.from(read.data, "base64").toString("utf8");
-      if (!MARK.test(content)) return [];
-      const shown = relative(shownFrom, path).startsWith("..") ? path : relative(shownFrom, path);
-      files.push({ file: shown, content });
-      return [readScheduleFile(shown, content, nameFromPath(path))];
+  }));
+  const read = new Map<string, FileContent>();
+  const cant = new Map<string, string>();
+  const whole = new Set<string>();
+  const bad: Shut[] = [];
+  for (const look of looks) {
+    if ("files" in look) {
+      for (const each of look.files) if (!read.has(each.path)) read.set(each.path, each.content);
+      if (!look.partial) whole.add(look.root);
+      continue;
+    }
+    cant.set(look.root, look.cant);
+    bad.push({ folder: shown(look.root), why: look.cant, slow: look.slow });
+  }
+
+  // Every file that had a name at the last look and wasn't read now: is it gone, or could Shore not read it?
+  const unread: Unread[] = [];
+  const asked: { name: string; file: string; path: string; sure: boolean }[] = [];
+  for (const [name, file] of Object.entries(known.holders)) {
+    const path = resolve(shownFrom, file);
+    const content = read.get(path);
+    if (content !== undefined) {
+      if (!("data" in content) && !isGone(content)) unread.push({ name, file, why: whyNot(content.error) });
+      continue;
+    }
+    const around = roots.filter((root) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`));
+    const looked = around.filter((root) => !cant.has(root));
+    // A folder that was looked in and didn't list it: it is asked after by name. `sure` when a listing that reached everything left it out.
+    if (looked.length > 0) asked.push({ name, file, path, sure: looked.some((root) => whole.has(root)) });
+    else if (around[0] !== undefined) unread.push({ name, file, why: cant.get(around[0]) ?? "", folder: shown(around[0]) });
+    // In no folder that is looked in any more: the user took its folder off their list, and it is over.
+  }
+  if (asked.length > 0) {
+    const answers = await within(limitMs, async (signal) => await workspace.call("readFiles", { paths: asked.map((each) => each.path) }, signal))
+      .catch((error: unknown): FileContent[] => asked.map(() => ({ error: { message: late(error) ? tooLong : whyNot(error) } })));
+    asked.forEach((each, index) => {
+      const content = answers[index] ?? UNANSWERED;
+      if ("data" in content) {
+        // Readable and left out by a whole listing: git ignores it now, it is inside a repository of its own, or its `scheduled` is gone.
+        // Each ends it. A walk that didn't reach everything proves nothing by leaving it out, so there it counts as listed.
+        if (!each.sure) read.set(each.path, content);
+        return;
+      }
+      if (!isGone(content)) unread.push({ name: each.name, file: each.file, why: whyNot(content.error) });
     });
-    return { ...settle(reads, holders), folders: bad, looked: paths.length, files };
-  });
+  }
+
+  const files: Scan["files"] = [];
+  const reads: FileRead[] = [];
+  for (const [path, each] of read) {
+    if (!("data" in each)) continue;
+    const content = Buffer.from(each.data, "base64").toString("utf8");
+    if (!MARK.test(content)) continue;
+    files.push({ file: shown(path), content });
+    reads.push(readScheduleFile(shown(path), content, nameFromPath(path)));
+  }
+  for (const each of unread) {
+    const kept = known.last[each.name];
+    reads.push(kept !== undefined
+      ? { kind: "schedule", schedule: kept }
+      : { kind: "problem", file: each.file, name: each.name, problem: each.folder === undefined ? `Shore can't read it (${each.why}).` : `Shore can't look in ${folderInWords(each.folder)} (${each.why}).` });
+  }
+  return { ...settle(reads, known.holders), folders: bad, looked: read.size, files, unread };
 }
 
 export interface Pause {

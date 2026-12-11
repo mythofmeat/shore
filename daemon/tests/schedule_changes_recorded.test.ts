@@ -1,13 +1,13 @@
-import { afterAll, afterEach, expect, jest, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, setSystemTime, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { scan, within } from "../src/autonomy/schedule_scan.ts";
 import type { AppConfig } from "../src/config/app.ts";
-import { shoreLog } from "../src/log.ts";
 import type { ShoreRuntime } from "../src/runtime.ts";
 import type { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { restoreTestEnv } from "./support/env.ts";
+import { outcomeOf } from "./support/outcome.ts";
 import { selfLine, shellCall } from "./support/self.ts";
 import { testTmp } from "./support/tmp.ts";
 import { MINUTE, T0, at, hold, withCharacter, withTriggers } from "./support/wakes.ts";
@@ -358,7 +358,7 @@ test("a check that is still running keeps no message, no list, no pause and no e
     await put(workspace, "slow.md", ["every: 10m", 'check: "echo x >> started.log; for i in $(seq 250); do [ -e go ] && break; sleep 0.02; done; echo done | tee -a slow.log"', "wake: false"], "");
     await put(workspace, "mail.md", ["at: 08:00"], "Read the mail.");
     await say("hello");
-    const turns = async (count: number): Promise<void> => { for (let turn = 0; turn < count; turn += 1) await new Promise((resolve) => setImmediate(resolve)); };
+    const turns = async (count: number): Promise<void> => { for (let turn = 0; turn < count; turn += 1) await new Promise<void>((resolve) => { setImmediate(resolve); }); };
     at(10);
     const ticking = runtime.triggers.tick();
     while ((await linesOf(join(workspace, "started.log"))).length === 0) await turns(1);
@@ -389,61 +389,9 @@ test("a check that is still running keeps no message, no list, no pause and no e
   }, named);
 });
 
-test("after a look at her files failed, a reply and a wake don't look again until the clock or the list has, and what is found then is put down to nobody", async () => {
-  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
-  const failed = (): number => warned.mock.calls.filter(([line]) => String(line).includes("could not look for schedules")).length;
-  try {
-    await withCharacter(async ({ runtime, script, workspace, say }) => {
-      await put(workspace, "lamp.md", ["every: 1h"], "Trim the lamp.");
-      await say("hello");
-      script.replyTool = wake("Look at the lamp");
-      await say("look at it in a while");
-      const before = (await recorded(runtime)).length;
-
-      // A folder whose name can't be passed on makes a look fail outright, as one that runs out of time does.
-      runtime.config.app.triggers.folders = ["no\0folder"];
-      script.replyTool = bash("sed -i 's/1h/2h/' lamp.md");
-      await say("less often");
-      // The look before the reply failed. The one for her lines and the one at the reply's end were not tried.
-      expect(failed()).toBe(1);
-      script.replyTool = bash("sed -i 's/2h/3h/' lamp.md");
-      await say("and less still");
-      expect(failed()).toBe(1);
-      expect((await recorded(runtime)).slice(before)).toEqual([]);
-      // The clock tries every time.
-      at(1);
-      await runtime.triggers.tick();
-      expect(failed()).toBe(2);
-
-      // The folder is back. Her wake starts and doesn't look. While it runs her schedules are listed, which looks, and
-      // the look works. The wake is not named: Shore can't say when the file changed, only that it had by now.
-      runtime.config.app.triggers.folders = [];
-      const held = hold();
-      script.beatHeld = held;
-      const waking = runtime.autonomy.runDue();
-      await held.started.promise;
-      await runtime.triggers.view("ada");
-      expect((await recorded(runtime)).slice(before)).toEqual(["changed lamp.md | found after a look at her files failed"]);
-      held.release.resolve();
-      await waking;
-      // From here on a change is put down to what is running again.
-      script.replyTool = bash("sed -i 's/3h/4h/' lamp.md");
-      await say("once more");
-
-      expect(failed()).toBe(2);
-      expect((await recorded(runtime)).slice(before)).toEqual([
-        "changed lamp.md | found after a look at her files failed",
-        'changed lamp.md | during a reply in "main"',
-      ]);
-    }, named);
-  } finally {
-    warned.mockRestore();
-  }
-});
-
 test("a look at a folder that hangs is given up at its limit, so a message and the end of a reply wait no longer than that", async () => {
   // A command that ends only when it is stopped. Left alone for a second it gives up, so that a look without a limit fails this test and doesn't hang it.
-  const hanging = async (signal?: AbortSignal): Promise<never> => await new Promise((_, reject) => {
+  const hanging = async (signal?: AbortSignal): Promise<never> => await new Promise((_resolve, reject) => {
     if (signal?.aborted === true) {
       reject(signal.reason as Error);
       return;
@@ -460,7 +408,8 @@ test("a look at a folder that hangs is given up at its limit, so a message and t
       return await hanging(options.signal);
     },
   } as unknown as CharacterWorkspace;
-  await expect(scan(stuck, ["."], {}, 50)).rejects.toThrow("timed out");
+  // Her workspace is the folder that hangs. It is given up, and the look says so of it instead of failing.
+  expect((await scan(stuck, ["."], { holders: {}, last: {} }, 50)).folders).toEqual([{ folder: "", why: "it took longer than 0.05 seconds", slow: true }]);
   // The first command was stopped, and nothing was started after the limit.
   expect(ran).toEqual(["git"]);
 });
@@ -470,11 +419,11 @@ test("a time limit is put away with the work it was for, so a look of a few mill
   try {
     expect(await within(10_000, async () => await Promise.resolve("done"))).toBe("done");
     expect(jest.getTimerCount()).toBe(0);
-    await expect(within(10_000, async () => await Promise.reject(new Error("no")))).rejects.toThrow("no");
+    expect(await outcomeOf(within(10_000, async () => await Promise.reject(new Error("no"))))).toThrow("no");
     expect(jest.getTimerCount()).toBe(0);
     // While the work runs the limit is there, and it stops work that outlasts it.
     let why: unknown;
-    const stopped = within(10_000, async (signal) => await new Promise((_, reject) => { signal.addEventListener("abort", () => { why = signal.reason; reject(signal.reason as Error); }); })).catch((error: unknown) => error);
+    const stopped = within(10_000, async (signal) => await new Promise((_resolve, reject) => { signal.addEventListener("abort", () => { why = signal.reason; reject(signal.reason as Error); }); })).catch((error: unknown) => error);
     expect(jest.getTimerCount()).toBe(1);
     jest.advanceTimersByTime(10_000);
     // Checked before anything is waited for, so that a limit that stops nothing fails this test and doesn't hang it.

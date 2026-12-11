@@ -202,7 +202,7 @@ export class TriggerService {
       settings: () => triggerSettings(config().app),
       dormant: () => autonomy.status(character)?.state !== "Active",
       statuses: () => statusNames(presence(config().dirs.data)?.statuses ?? []),
-      scan: async (holders) => await scan(characterWorkspace(config(), character), [".", ...config().app.triggers.folders], holders),
+      scan: async (before) => await scan(characterWorkspace(config(), character), [".", ...config().app.triggers.folders], before),
       runCheck: async (trigger, limitMs, statusesSeen) => {
         const now = this.#now();
         const stats = autonomy.activityStats(character, localWallClock(now));
@@ -238,7 +238,7 @@ export class TriggerService {
       folders: () => foldersInWords(config().app.triggers.folders),
       asked: () => autonomy.askedWakes(character),
       askedNews: () => autonomy.takeAskedNews(character),
-      seen: async (files, found) => { await this.record(character).seen(files, this.#running(character), found); },
+      seen: async (files, found, unread, unseen) => { await this.record(character).seen(files, this.#running(character), { found, unread, unseen }); },
     });
     this.#triggers.set(character, made);
     return made;

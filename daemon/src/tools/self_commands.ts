@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 
 import { reachableThreads } from "../autonomy/outbox.ts";
+import { unreadInWords } from "../autonomy/schedule_status.ts";
 import { hostZone } from "../ledger/zoned.ts";
 import type { ToolContext } from "./dispatch.ts";
 import { errorText, ToolIoError } from "./errors.ts";
@@ -32,8 +33,10 @@ async function wake(input: Record<string, unknown>, ctx: ToolContext): Promise<s
     callOff: ctx.callOffWake,
     schedule: async (name) => {
       const listed = (await ctx.triggers?.())?.listed;
-      const found = listed?.listing.schedules.find(({ schedule }) => schedule.name.toLowerCase() === name.toLowerCase())?.schedule;
-      return found === undefined || listed === undefined ? undefined : { name: found.name, thread: found.thread ?? listed.around.home, limitMs: found.limitMs, wakes: found.wakes };
+      const held = listed?.listing.schedules.find(({ schedule }) => schedule.name.toLowerCase() === name.toLowerCase());
+      if (held === undefined || listed === undefined) return undefined;
+      const { schedule: found, kept } = held;
+      return { name: found.name, thread: found.thread ?? listed.around.home, limitMs: found.limitMs, wakes: found.wakes, ...(kept.unread === undefined ? {} : { waiting: unreadInWords(kept.unread) }) };
     },
   }, ctx.userName);
 }

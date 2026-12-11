@@ -2,7 +2,7 @@
 // and the Wakes page all ask `standing`, so a status can't say one thing while Shore does another. Step 4 of the plan.
 import { listed, type AskedWake, type Words } from "./asked_list.ts";
 import { inWords, type Schedule } from "./schedule_file.ts";
-import { paused, type Pause, type Problem } from "./schedule_scan.ts";
+import { folderInWords, paused, type Pause, type Problem } from "./schedule_scan.ts";
 
 /** What Shore keeps about one schedule, by its name. */
 export interface Kept {
@@ -16,6 +16,8 @@ export interface Kept {
   checkFailing?: { since: number; how: string };
   /** Set while its latest wake is one that failed: since the first of the failures in a row, and when and how the latest one failed. */
   wakeFailed?: { since: number; at: number; error: string };
+  /** Set while Shore can't read its file: why, and the folder Shore can't look in when that is the reason. The schedule stands as it was last read. */
+  unread?: { why: string; folder?: string };
 }
 
 /** What is true around a schedule right now. */
@@ -42,6 +44,7 @@ export type Standing =
   | { is: "dormant" }
   | { is: "thread"; thread: string; state: "on hold" | "archived" | "missing" }
   | { is: "budget"; name: string; until?: number | undefined }
+  | { is: "unread"; why: string; folder?: string | undefined }
   | { is: "behind" }
   | { is: "next"; at: number; held?: "hours" | "cooldown" | undefined };
 
@@ -59,8 +62,10 @@ export function standing(schedule: Schedule, kept: Kept, pauses: readonly Pause[
     if (state !== "open") return { is: "thread", thread, state };
     const budget = around.budget(schedule);
     if (budget !== undefined) return { is: "budget", name: budget.name, until: budget.until };
-    if (kept.nextAt <= around.now && around.running !== undefined) return { is: "behind" };
   }
+  // Nobody decided that it should not run, so unlike the reasons above this one passes no time over: what comes due waits.
+  if (kept.unread !== undefined) return { is: "unread", why: kept.unread.why, folder: kept.unread.folder };
+  if (schedule.wakes && kept.nextAt <= around.now && around.running !== undefined) return { is: "behind" };
   return { is: "next", at: kept.nextAt, held: kept.held };
 }
 
@@ -74,6 +79,11 @@ function away(thread: string, state: string, whose: "its" | "their"): string {
   return state === "missing" ? `you have no thread "${thread}"` : `${whose} thread "${thread}" is ${state}`;
 }
 
+/** Why a schedule Shore can't read waits: in its status, in a refused `--run`, and in what she is told of a wake of it that couldn't start. */
+export function unreadInWords(unread: { why: string; folder?: string | undefined }): string {
+  return unread.folder === undefined ? `Shore can't read its file (${unread.why})` : `Shore can't look in ${folderInWords(unread.folder)} (${unread.why})`;
+}
+
 /** The second line of a schedule in `shore self schedules`: when it is next due, or the one reason it isn't running. */
 export function statusLine(schedule: Schedule, kept: Kept, each: Standing, words: Words): string {
   switch (each.is) {
@@ -84,6 +94,7 @@ export function statusLine(schedule: Schedule, kept: Kept, each: Standing, words
     case "dormant": return "passing over its times while you are dormant";
     case "thread": return `waiting: ${away(each.thread, each.state, "its")}`;
     case "budget": return each.until === undefined ? `waiting: the budget "${each.name}" is used up` : `waiting: the budget "${each.name}" is used up until ${words.clock(each.until)}`;
+    case "unread": return `waiting: ${unreadInWords(each)}`;
     case "behind": return "waiting: another wake is running";
     case "next": {
       if (kept.checkFailing !== undefined) return `not running since ${words.clock(kept.checkFailing.since)}: its check ${kept.checkFailing.how}`;
@@ -113,13 +124,16 @@ export function list(listing: Listing, around: Around, words: Words): string {
   if (listing.schedules.length === 0 && listing.problems.length === 0 && listing.asked.length === 0) return `You have no schedules in ${listing.folders}, and no wake you asked for is waiting.`;
   const parts = [`Your schedules, from ${listing.folders}.`];
   for (const { schedule, kept } of listing.schedules) parts.push(`${schedule.name} (${schedule.file}): ${inWords(schedule, around.home)}\n  ${statusLine(schedule, kept, standing(schedule, kept, listing.pauses, around), words)}`);
-  if (listing.problems.length > 0) parts.push(["Not running:", ...listing.problems.map((each) => `- ${each.file}: ${each.problem}`)].join("\n"));
+  if (listing.problems.length > 0) parts.push(["Not running:", ...listing.problems.map((each) => each.folder === true ? `- ${each.problem}` : `- ${each.file}: ${each.problem}`)].join("\n"));
   if (listing.asked.length > 0) parts.push(["Wakes you asked for that haven't started:", ...listing.asked.map((each) => listed(each, words))].join("\n"));
   return parts.join("\n\n");
 }
 
 /** The most schedules told one by one when Shore reads them at the same time. More than this share one line that points to the list. */
 export const MOST_READ = 20;
+
+/** The most schedules named one by one in the line about a folder Shore can't look in. More than this are counted. */
+export const MOST_NAMED = 5;
 
 /** A pause she was told the end of, whose end has come: it needs no line, since she knew when it would lift. */
 function ranOut(mark: string | undefined, now: number): boolean {
@@ -163,6 +177,8 @@ export type Told = Readonly<Record<string, string>>;
  * - A pause is told whatever else holds the schedule, and one that ran out at the time she was told is not told as resumed.
  * - The user's switch is told when it changes, so a character whose wakes were never on is told nothing about it.
  * - More than MOST_READ schedules read at the same time share one line.
+ * - A file or folder Shore can't read is told once, with the schedules that stand as they were and wait. What she was told about
+ *   each of them before stays as it was, so nothing is told anew when the file can be read again.
  */
 export function tell(listing: Listing, news: readonly News[], told: Told, asOf: Around, words: Words): { lines: string[]; told: Told } {
   const around: Around = { ...asOf, dormant: false };
@@ -188,12 +204,20 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
     const name = schedule.name;
     const key = `s:${name.toLowerCase()}`;
     const read = many > MOST_READ ? undefined : reads.get(name.toLowerCase());
+    // A file of its own that can't be read gets a line. A folder's line is below, one for all that was last read there.
+    // One Shore has just read says how it stands in the line about that, and gets no second line for the same thing.
+    if (kept.unread !== undefined && kept.unread.folder === undefined) say(`u:${schedule.file}`, kept.unread.why, `Shore can't read ${schedule.file}: ${kept.unread.why}. Your schedule "${name}" stands as it was last read and waits until Shore can read it.`, read !== undefined && each.is === "unread");
     if (read !== undefined) {
       const stands = each.is === "next" && kept.checkFailing === undefined ? `${nextTime(schedule, each.at, words).replace(/^n/, "N")}.` : `It is ${statusLine(schedule, kept, each, words)}.`;
       lines.push(`[Shore read ${read.fresh ? `your new schedule "${name}" from` : `your change to "${name}" in`} ${schedule.file}: ${inWords(schedule, around.home)}. ${stands}]`);
     }
     if (pause === undefined && told[key]?.startsWith("paused") === true && !ranOut(told[key], around.now)) lines.push(`[${words.user} resumed your schedule "${name}".]`);
     if (pause !== undefined) say(key, `paused ${pause.until ?? ""}`, pause.until === undefined ? `${words.user} paused your schedule "${name}".` : `${words.user} paused your schedule "${name}" until ${words.clock(pause.until)}.`, read !== undefined && each.is === "paused");
+    else if (kept.unread !== undefined) {
+      // It stands as it was, and so does what she was told of it, so nothing is told anew when the file can be read again.
+      const before = told[key];
+      if (before !== undefined && !before.startsWith("paused")) next[key] = before;
+    }
     else if (each.is === "thread") {
       const mark = `thread ${each.thread} ${each.state}`;
       if (told[key] !== mark && read === undefined) held.set(mark, { thread: each.thread, state: each.state, names: [...(held.get(mark)?.names ?? []), name] });
@@ -214,7 +238,17 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
   for (const { thread, state, names } of held.values()) lines.push(names.length === 1 ? `[Your schedule ${quoted(names)} is waiting: ${away(thread, state, "its")}.]` : `[Your schedules ${quoted(names)} are waiting: ${away(thread, state, "their")}.]`);
   for (const [error, { names, since, alone }] of failed) lines.push(names.length === 1 ? `[${alone}]` : `[The wakes of ${quoted(names)} have failed since ${words.clock(since)}: ${error}.]`);
   for (const [name, until] of budgets) say(`*budget ${name}`, "held", `A usage budget is holding your wakes back: "${name}" is used up${until === undefined ? "" : ` until ${words.clock(until)}`}. The schedules that wake you wait${until === undefined ? "" : " until then"}, and their checks don't run.`);
-  for (const each of listing.problems) say(`f:${each.file}`, each.problem, `${each.file} isn't running as a schedule: ${each.problem}`);
+  for (const each of listing.problems) {
+    if (each.folder !== true) {
+      say(`f:${each.file}`, each.problem, `${each.file} isn't running as a schedule: ${each.problem}`);
+      continue;
+    }
+    const names = listing.schedules.filter(({ kept }) => kept.unread?.folder === each.file).map(({ schedule }) => schedule.name);
+    const waiting = names.length === 0 ? "" : names.length === 1 ? ` Your schedule ${quoted(names)}, last read there, stands as it was and waits until Shore can look.`
+      : names.length <= MOST_NAMED ? ` Your schedules ${quoted(names)}, last read there, stand as they were and wait until Shore can look.`
+      : ` Your ${String(names.length)} schedules last read there stand as they were and wait until Shore can look.`;
+    say(`d:${each.file}`, each.problem, `${each.problem}${waiting}`);
+  }
   for (const each of news) {
     if (each.about === "stopped") lines.push(`[${words.user} stopped ${each.schedule === undefined ? "a wake you asked for" : `the wake of "${each.schedule}"`} at ${words.clock(each.at)}, after ${words.length(each.ranMs)}. What it had sent was delivered.]`);
     else if (each.about === "called off") lines.push(`[${words.user} called off wake ${each.wake.number}${each.wake.at === undefined ? "" : `, which was to start ${words.clock(each.wake.at)}`}: ${each.wake.text}]`);

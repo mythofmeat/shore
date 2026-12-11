@@ -32,6 +32,8 @@ export interface ScheduleToRun {
   thread: string;
   limitMs: number | undefined;
   wakes: boolean;
+  /** Why it is waiting, when that is a reason no wake of it can start now: Shore can't read its file. */
+  waiting?: string | undefined;
 }
 
 export interface WakeAsking {
@@ -107,6 +109,7 @@ async function runRequest(input: Record<string, unknown>, schedule: WakeAsking["
   const found = await schedule?.(name);
   if (found === undefined) throw new ToolIoError(`you have no schedule "${name}"; \`shore self schedules\` lists the ones you have`);
   if (!found.wakes) throw new ToolIoError(`your schedule "${found.name}" never wakes you, so there is no wake of it to run`);
+  if (found.waiting !== undefined) throw new ToolIoError(`your schedule "${found.name}" can't be run while it is waiting: ${found.waiting}`);
   return { text: found.name, thread: found.thread, limitMs: found.limitMs, startsAt: undefined, schedule: found.name };
 }
 

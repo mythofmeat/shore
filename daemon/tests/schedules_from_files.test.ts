@@ -188,7 +188,7 @@ test("a folder the user lists is looked in too, its check runs there, and a fold
     await runtime.triggers.tick();
     at(11);
     await runtime.triggers.tick();
-    expect(await listed(runtime)).toEqual({ names: ["boat"], files: [join(outside, "boat", "README.md")], problems: [`\`${join(outside, "missing")}\` isn't a folder.`] });
+    expect(await listed(runtime)).toEqual({ names: ["boat"], files: [join(outside, "boat", "README.md")], problems: [`Shore can't look in ${join(outside, "missing")}: there is no such folder.`] });
     expect(await firedOf(runtime, "boat")).toBe(1);
     expect(await readFile(join(outside, "boat", "ran-in"), "utf8")).toBe("boat\n");
   }, configure);

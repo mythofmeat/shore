@@ -76,7 +76,7 @@ test("an edit that was read and then taken back is in the record, with what was 
   expect(git(dir, "show", `${entries[2]?.id ?? ""}:workspace/mail.md`)).toBe(EARLY);
   expect(git(dir, "log", "--format=%an <%ae> %cn <%ce>").trim().split("\n")).toEqual(Array.from({ length: 5 }, () => "shore <shore@shore.local> shore <shore@shore.local>"));
   // What git itself says each entry changed is what the entry says, and the file that went is out of the record.
-  expect(entries.map((each) => each.files.map((file) => `${file.how} ${file.path}`).join(", "))).toEqual(["removed mail.md", "changed mail.md", "changed mail.md", "added mail.md", ""]);
+  expect(entries.map((each) => each.files.map((changed) => `${changed.how} ${changed.path}`).join(", "))).toEqual(["removed mail.md", "changed mail.md", "changed mail.md", "added mail.md", ""]);
   expect(git(dir, "ls-tree", "-r", "--name-only", "main")).toBe("");
   // The record is one repository and nothing else: no copy of the files lies beside it.
   expect(await readdir(dir)).toEqual(["schedule-changes.git"]);
@@ -391,4 +391,31 @@ test("a look that finds nothing changed runs no git at all", async () => {
   expect((await ran()).slice(7)).toEqual(["rev-parse", "ls-tree", "gc", "rev-parse"]);
   await rm(root, { recursive: true, force: true });
   await mkdir(root, { recursive: true });
+});
+
+test("a file Shore couldn't read stays in the record as it was, beside a change in another, and a change found in it afterwards is put down to nobody", async () => {
+  const { dir, record, clock } = await made();
+  await record.seen([file("mail.md", MAIL), file("lamp.md", MAIL), file("/srv/notes/boat.md", MAIL)], NOBODY);
+  clock.now = T0 + MINUTE;
+  await record.seen([file("lamp.md", EARLY)], REPLY, { unread: ["mail.md", "/srv/notes/boat.md", "never-read.md"] });
+  expect((await record.entries(1))[0]).toMatchObject({ what: "changed lamp.md", during: ['a reply in "main"'], files: [{ path: "lamp.md", how: "changed" }] });
+  expect([git(dir, "show", "main:workspace/mail.md"), git(dir, "show", "main:outside/srv/notes/boat.md"), git(dir, "show", "main:workspace/lamp.md")]).toEqual([MAIL, MAIL, EARLY]);
+  expect(git(dir, "ls-tree", "-r", "--name-only", "main").trim().split("\n")).toEqual(["outside/srv/notes/boat.md", "workspace/lamp.md", "workspace/mail.md"]);
+
+  // Still unread and nothing else changed: no entry. Read again as it was: no entry either.
+  await record.seen([file("lamp.md", EARLY)], REPLY, { unread: ["mail.md", "/srv/notes/boat.md"] });
+  await record.seen([file("mail.md", MAIL), file("lamp.md", EARLY), file("/srv/notes/boat.md", MAIL)], REPLY, { unseen: () => true });
+  expect(await lines(record)).toHaveLength(3);
+
+  // Changed while it couldn't be read: found. A change in a file Shore could read all along is put down to what was running.
+  clock.now = T0 + 2 * MINUTE;
+  await record.seen([file("mail.md", EARLY), file("lamp.md", EARLY), file("/srv/notes/boat.md", MAIL)], REPLY, { unseen: (name) => name === "mail.md" });
+  clock.now = T0 + 3 * MINUTE;
+  await record.seen([file("mail.md", EARLY), file("lamp.md", MAIL), file("/srv/notes/boat.md", MAIL)], REPLY, { unseen: (name) => name === "mail.md" });
+  expect((await lines(record)).slice(3)).toEqual(["changed mail.md | found after Shore could not read some of her files", 'changed lamp.md | during a reply in "main"']);
+
+  // Given as read and as unread at once, what was read counts.
+  clock.now = T0 + 4 * MINUTE;
+  await record.seen([file("mail.md", MAIL), file("lamp.md", MAIL), file("/srv/notes/boat.md", MAIL)], NOBODY, { unread: ["mail.md"] });
+  expect([(await lines(record)).at(-1), git(dir, "show", "main:workspace/mail.md")]).toEqual(["changed mail.md", MAIL]);
 });
