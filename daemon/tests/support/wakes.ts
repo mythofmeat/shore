@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { TurnAutonomyBridge } from "../../src/autonomy/registration.ts";
+import { whileReplying } from "../../src/autonomy/trigger_service.ts";
 import { type AppConfig } from "../../src/config/app.ts";
 import { ConfigDuration } from "../../src/config/duration.ts";
 import type { LoadedConfig } from "../../src/config/loader.ts";
@@ -228,8 +229,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
         await promise;
       },
       say: async (text, thread = "main") => {
-        const end = runtime.autonomy.beginForeground("ada");
-        try {
+        await whileReplying(runtime.autonomy, runtime.triggers, "ada", thread, async () => {
           await reply({
             meta: {
               session: { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: thread },
@@ -238,9 +238,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
             body: { rid: text, text, stream: true, images: [], image_data: [] },
             charName: "ada", regen: false, rid: text, signal: new AbortController().signal, send: async () => {},
           });
-        } finally {
-          end();
-        }
+        });
         await autonomy.settled("ada");
       },
       regenerate: async (thread) => {

@@ -291,6 +291,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
         const record = registry.listThreads(character).find((each) => each.id === id);
         return record === undefined ? "missing" : threadAway(record) ?? "open";
       },
+      sealed: (id) => registry.sealedThreads(character).some((each) => each.id === id),
     }),
     budget: (character, thread) => {
       const blocked = wakeBudgetBlock(registry.effectiveConfig(character), character, thread, threadChoiceOf(registry.listThreads(character), thread), options.env, Date.now());

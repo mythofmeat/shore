@@ -10,6 +10,7 @@ import { localWallClock } from "./activity.ts";
 import { lastSeen, presence, statusNames, type Status } from "./presence.ts";
 import type { AutonomyService } from "./service.ts";
 import type { Words } from "./asked_list.ts";
+import { ChangeRecord, type Running } from "./change_record.ts";
 import { scan, type Pause } from "./schedule_scan.ts";
 import { runCheck } from "./trigger_check.ts";
 import { CharacterTriggers, type TriggerSettings, type TriggersView } from "./trigger_loop.ts";
@@ -18,11 +19,11 @@ import type { Halt } from "../halt.ts";
 const TRIGGER_TICK_MS = 30_000;
 
 export interface TriggerServiceDeps {
-  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes" | "takeAskedNews" | "wakeAhead">;
+  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes" | "takeAskedNews" | "wakeAhead" | "running">;
   config(character: string): LoadedConfig;
   halt?: Pick<Halt, "halted" | "signal">;
   /** The character's home thread, and whether a thread is one a wake could post in. */
-  threads?(character: string): { home: string; state(id: string): "open" | "on hold" | "archived" | "missing" };
+  threads?(character: string): { home: string; state(id: string): "open" | "on hold" | "archived" | "missing"; sealed?(id: string): boolean };
   /** The usage budget that would stop a wake in this thread before its first call. */
   budget?(character: string, thread: string): { name: string; until?: number | undefined } | undefined;
 }
@@ -89,6 +90,9 @@ export class TriggerService {
   readonly #now = (): number => Date.now();
   readonly #stop = new AbortController();
   readonly #triggers = new Map<string, CharacterTriggers>();
+  readonly #records = new Map<string, ChangeRecord>();
+  // Characters whose wake has begun and done nothing yet.
+  readonly #starting = new Set<string>();
 
   constructor(deps: TriggerServiceDeps) {
     this.#deps = deps;
@@ -96,6 +100,22 @@ export class TriggerService {
       wakeDone: (names, failed) => { void this.#for(character).wakeEnded(names, failed); },
       triggerTimes: async () => await this.#for(character).times(),
       scheduleFiring: async (name) => await this.#for(character).firingOf(name),
+      // What changed before a wake did anything is not put down to it: Shore looks first, and that look doesn't name the wake.
+      wakeStarting: async () => {
+        this.#starting.add(character);
+        try {
+          await this.#for(character).look();
+        } finally {
+          this.#starting.delete(character);
+        }
+      },
+      wakeEnding: async () => { await this.#for(character).look(); },
+      asked: (wake) => {
+        // Of a wake for a sealed thread the record has its number and nothing else.
+        const about = this.#sealed(character, wake.thread) ? {} : { thread: wake.thread, due: wake.at, schedule: wake.schedule };
+        void this.record(character).note({ what: "asked", number: wake.number, ...about }, this.#running(character));
+      },
+      calledOff: (wake) => { void this.record(character).note({ what: "called off", number: wake.number, by: "her" }, this.#running(character)); },
     }));
     deps.autonomy.showTriggersFrom(async (character) => await this.view(character));
   }
@@ -111,11 +131,45 @@ export class TriggerService {
 
   // The user's pause of one schedule. With a time it lifts by itself then; without one it holds until they resume it.
   async pause(character: string, name: string, until?: number): Promise<Pause | undefined> {
-    return await this.#for(character).pause(name, until);
+    const made = await this.#for(character).pause(name, until);
+    if (made !== undefined) await this.record(character).note({ what: "paused", schedule: made.name, until: made.until }, this.#running(character));
+    return made;
   }
 
   async resume(character: string, name: string): Promise<boolean> {
-    return await this.#for(character).resume(name);
+    const lifted = await this.#for(character).resume(name);
+    if (lifted) await this.record(character).note({ what: "resumed", schedule: name }, this.#running(character));
+    return lifted;
+  }
+
+  // The end of a reply: one more look at her files, so that what the reply changed is recorded while it still counts as running.
+  async look(character: string): Promise<void> {
+    await this.#for(character).look();
+  }
+
+  // Shore's own record of what her schedules were and what was asked of them. Only Shore writes it.
+  record(character: string): ChangeRecord {
+    const known = this.#records.get(character);
+    if (known !== undefined) return known;
+    const config = (): LoadedConfig => this.#deps.config(character);
+    const made = new ChangeRecord({ dir: characterDataDir(config().dirs.data, character), now: this.#now, remote: () => config().app.triggers.record_remote });
+    this.#records.set(character, made);
+    return made;
+  }
+
+  // Until a sealed thread opens, the user sees that a wake was asked for or ran there and nothing of what it is for.
+  // So such an entry has the wake's number alone, and what runs there is named only as a wake.
+  #sealed(character: string, thread: string): boolean {
+    return this.#deps.threads?.(character).sealed?.(thread) === true;
+  }
+
+  #running(character: string): Running {
+    const { replies, wake: live } = this.#deps.autonomy.running(character);
+    const wake = this.#starting.has(character) ? undefined : live;
+    return {
+      replies: replies.filter((thread) => !this.#sealed(character, thread)),
+      ...(wake === undefined ? {} : { wake: this.#sealed(character, wake.thread) ? "a wake" : wake.words }),
+    };
   }
 
   // The lines for the top of the user's next message to this character. Each is given once.
@@ -184,9 +238,24 @@ export class TriggerService {
       folders: () => foldersInWords(config().app.triggers.folders),
       asked: () => autonomy.askedWakes(character),
       askedNews: () => autonomy.takeAskedNews(character),
+      seen: async (files, found) => { await this.record(character).seen(files, this.#running(character), found); },
     });
     this.#triggers.set(character, made);
     return made;
+  }
+}
+
+// A reply counts as running from here until what it changed in her schedule files has been recorded.
+export async function whileReplying<T>(autonomy: Pick<AutonomyService, "beginForeground">, triggers: Pick<TriggerService, "look">, character: string, thread: string, run: () => Promise<T>): Promise<T> {
+  // Shore looks before the reply counts as running and once more while it still does. So what changed in between is
+  // put down to it, and what had changed before it began is not.
+  await triggers.look(character).catch(() => undefined);
+  const end = autonomy.beginForeground(character, thread);
+  try {
+    return await run();
+  } finally {
+    await triggers.look(character).catch(() => undefined);
+    end();
   }
 }
 

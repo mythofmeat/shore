@@ -178,6 +178,7 @@ const TRIGGER_DESCRIPTIONS: Record<string, string> = {
   idle_timeout: "Time since the user's last message after which the character goes dormant. Defaults to 2d.",
   off: "Names of triggers that are switched off: they don't fire and their checks don't run until the name is taken out again.",
   folders: "Folders outside the character's workspace that Shore also looks in for markdown files with a `scheduled` section.",
+  record_remote: "A git remote that is sent Shore's record of changes to the character's schedules, entry by entry. Shore never forces a push there, so a remote that refuses rewritten history keeps every entry as it arrived. Unset keeps the record in Shore's data folder only.",
 };
 
 const IMAGE_DESCRIPTIONS: Record<string, string> = {

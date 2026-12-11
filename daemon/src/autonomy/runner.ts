@@ -142,6 +142,13 @@ export interface AutonomyEvents {
   triggerTimes?(): Promise<ReadonlyMap<string, string> | undefined>;
   /** What sets off one wake of a schedule right now, with what its check prints, for `shore self wake --run`. Nothing when she has no such schedule. */
   scheduleFiring?(name: string): Promise<TriggerFiring | undefined>;
+  /** A wake is about to do its first thing: the last moment to see what changed before it. */
+  wakeStarting?(): Promise<void>;
+  /** A wake is about to be over, and still counts as running: the last moment to see what it changed. */
+  wakeEnding?(): Promise<void>;
+  /** A wake was asked for, or one that was waiting was called off. */
+  asked?(wake: AskedWake): void;
+  calledOff?(wake: AskedWake): void;
 }
 
 export interface AutonomyExecutor {
@@ -303,7 +310,10 @@ export class CharacterAutonomy {
   // One more wake she asked for. It waits with its number until its time, or until the turn that asked is over.
   requestWake(asked: Ask, words: Words): Asked {
     const made = ask(this.#asked.list(), asked, this.#now(), { wakesOn: this.wakesMayRun }, words);
-    if (!("refused" in made)) this.#asked.set(made.waiting);
+    if (!("refused" in made)) {
+      this.#asked.set(made.waiting);
+      this.#events?.asked?.(made.wake);
+    }
     return made;
   }
 
@@ -312,6 +322,7 @@ export class CharacterAutonomy {
     if (!("refused" in made)) {
       this.#asked.set(made.waiting);
       this.note("wake", `Wake ${String(number)} called off from "${from}": ${made.wake.text}`, this.#now());
+      this.#events?.calledOff?.(made.wake);
     }
     return made;
   }
@@ -545,6 +556,7 @@ export class CharacterAutonomy {
     const fired = this.#log.push("tick_fired", woken, toRfc3339(running.startedAt));
     let result: WakeResult | undefined;
     const shown: TriggerFiring[] = [];
+    await this.#events?.wakeStarting?.().catch(() => undefined);
     try {
       result = await run({
         news: (wrappingUp) => {
@@ -561,6 +573,7 @@ export class CharacterAutonomy {
       this.#apply(result, key);
       return result;
     } finally {
+      await this.#events?.wakeEnding?.().catch(() => undefined);
       this.#wakeRunning = undefined;
       const stoppedAt = this.#now();
       const unheard = [...shown, ...firingsIn(running.news)];

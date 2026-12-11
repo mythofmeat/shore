@@ -357,6 +357,8 @@ export interface TriggersConfig {
   idle_timeout: ConfigDuration;
   off: string[];
   folders: string[];
+  /** Where every entry of the record of changes is pushed: a git remote, best one that refuses rewritten history. */
+  record_remote: string | undefined;
 }
 
 export const defaultTriggersConfig = (): TriggersConfig => ({
@@ -370,6 +372,7 @@ export const defaultTriggersConfig = (): TriggersConfig => ({
   idle_timeout: ConfigDuration.fromSecs(172_800),
   off: [],
   folders: [],
+  record_remote: undefined,
 });
 
 export function validateTriggers(triggers: TriggersConfig): string | undefined {
@@ -391,6 +394,7 @@ const TRIGGERS: StructSpec<TriggersConfig> = {
     idle_timeout: readDuration,
     off: readStringSeq,
     folders: readStringSeq,
+    record_remote: optional(readString),
   },
 };
 

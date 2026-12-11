@@ -89,7 +89,7 @@ function toSnapshot(p: PersistedKeepalive): KeepaliveSnapshot {
 }
 
 export class AutonomyService {
-  readonly #foreground = new Set<{ readonly character: string }>();
+  readonly #foreground = new Set<{ readonly character: string; readonly thread?: string | undefined }>();
   readonly #entries = new Map<string, Entry>();
   readonly #executor: AutonomyExecutor;
   readonly #now: () => number;
@@ -157,6 +157,10 @@ export class AutonomyService {
         wakeDone: (triggers, failed) => { this.#listener?.(character).wakeDone(triggers, failed); },
         triggerTimes: async () => await this.#listener?.(character).triggerTimes?.(),
         scheduleFiring: async (name) => await this.#listener?.(character).scheduleFiring?.(name),
+        wakeStarting: async () => { await this.#listener?.(character).wakeStarting?.(); },
+        wakeEnding: async () => { await this.#listener?.(character).wakeEnding?.(); },
+        asked: (wake) => { this.#listener?.(character).asked?.(wake); },
+        calledOff: (wake) => { this.#listener?.(character).calledOff?.(wake); },
       },
       now: this.#now,
     });
@@ -188,8 +192,9 @@ export class AutonomyService {
     await entry.runner.shutdown();
   }
 
-  beginForeground(character: string): () => void {
-    const hold = { character };
+  // A reply is being written, in this thread when one is given.
+  beginForeground(character: string, thread?: string): () => void {
+    const hold = { character, thread };
     this.#foreground.add(hold);
     return () => {
       this.#foreground.delete(hold);
@@ -254,6 +259,13 @@ export class AutonomyService {
 
   runningWake(character: string): RunningWake | undefined {
     return this.#entries.get(character)?.runner.runningWake;
+  }
+
+  // What of hers is running right now: the threads of the replies being written, and the wake with its thread and what it is, in words.
+  running(character: string): { replies: string[]; wake?: { thread: string; words: string } } {
+    const replies = [...new Set([...this.#foreground].flatMap((hold) => hold.character === character && hold.thread !== undefined ? [hold.thread] : []))];
+    const wake = this.#entries.get(character)?.runner.runningWake;
+    return { replies, ...(wake === undefined ? {} : { wake: { thread: wake.thread, words: wakeInWords(wake) } }) };
   }
 
   wakeAhead(character: string): { since: number; firing: TriggerFiring | undefined } | undefined {
@@ -386,4 +398,13 @@ export function startAutonomyTimer(
   }, everyMs);
   timer.unref?.();
   return { stop: () => clearInterval(timer) };
+}
+
+// A running wake as the record of changes names it.
+export function wakeInWords(wake: RunningWake): string {
+  const firings = wake.firings ?? [];
+  const asked = firings.find((firing) => firing.asked !== undefined);
+  if (asked !== undefined) return `wake ${String(asked.asked)}, which she asked for${asked.name === "" ? "" : `, of "${asked.name}"`}`;
+  const names = firings.filter((firing) => firing.name !== "").map((firing) => `"${firing.name}"`);
+  return names.length === 0 ? "a wake" : `a wake of ${names.join(" and ")}`;
 }

@@ -7,6 +7,8 @@ import { nameFromPath, readScheduleFile, type FileRead, type Schedule } from "./
 
 const GIT = [...GIT_SAFETY_FLAGS, "-c", "safe.directory=*", "-c", "core.quotePath=false"];
 const MARK = /^scheduled:/m;
+/** How long one look at her files may take. A message and the end of a reply wait for a look, so a folder that hangs must not hold them. */
+export const LOOK_LIMIT_MS = 10_000;
 
 // Outside a repository: every markdown file that is in no hidden folder and in no repository inside.
 const WALK = ["-mindepth", "1", "(", "-name", ".*", "-prune", ")", "-o", "(", "-type", "d", "-exec", "test", "-e", "{}/.git", ";", "-prune", ")", "-o", "(", "-type", "f", "-name", "*.md", "-print0", ")"];
@@ -17,15 +19,16 @@ const names = (out: string): string[] => out.split("\0").filter((path) => path !
 
 // The markdown files in a folder that could carry a schedule.
 // In a repository: the files git doesn't ignore that have a line beginning `scheduled:`. A repository or worktree inside is left out.
-export async function lookIn(workspace: CharacterWorkspace, folder: string): Promise<Looked> {
-  if (await workspace.call("entries", { path: folder }) === null) return { problem: `\`${folder}\` isn't a folder.` };
-  const inside = await workspace.run("git", [...GIT, "-C", folder, "rev-parse", "--is-inside-work-tree"]).catch(() => undefined);
+export async function lookIn(workspace: CharacterWorkspace, folder: string, signal?: AbortSignal): Promise<Looked> {
+  if (await workspace.call("entries", { path: folder }, signal) === null) return { problem: `\`${folder}\` isn't a folder.` };
+  const inside = await workspace.run("git", [...GIT, "-C", folder, "rev-parse", "--is-inside-work-tree"], { signal }).catch(() => undefined);
+  signal?.throwIfAborted();
   if (inside?.code === 0 && inside.stdout.trim() === "true") {
-    const listed = await workspace.run("git", [...GIT, "-C", folder, "grep", "--untracked", "-l", "-z", "-I", "-e", "^scheduled:", "--", "*.md"]);
+    const listed = await workspace.run("git", [...GIT, "-C", folder, "grep", "--untracked", "-l", "-z", "-I", "-e", "^scheduled:", "--", "*.md"], { signal });
     if (listed.code !== 0 && listed.code !== 1) return { problem: `git couldn't list the files in \`${folder}\`.` };
     return { how: "git", files: names(listed.stdout) };
   }
-  const walked = await workspace.run("find", [".", ...WALK], { cwd: folder });
+  const walked = await workspace.run("find", [".", ...WALK], { cwd: folder, signal });
   if (walked.code !== 0) return { problem: `Shore couldn't list the files in \`${folder}\`.` };
   return { how: "walk", files: names(walked.stdout) };
 }
@@ -66,31 +69,49 @@ export function settle(reads: readonly FileRead[], holders: Readonly<Record<stri
 export interface Scan extends Settled {
   folders: Problem[];
   looked: number;
+  /** Every file that was read as a schedule or as a mistaken one, as it was: what the record of changes keeps. */
+  files: { file: string; content: string }[];
+}
+
+/** Runs work with a time limit. The limit's timer is put away when the work is over, so work of a few milliseconds leaves nothing pending. */
+export async function within<T>(limitMs: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => { limit.abort(new DOMException("The operation timed out.", "TimeoutError")); }, limitMs);
+  timer.unref();
+  try {
+    return await work(limit.signal);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // One look at every folder: the workspace first, then the folders the user listed.
-export async function scan(workspace: CharacterWorkspace, folders: readonly string[], holders: Readonly<Record<string, string>>): Promise<Scan> {
-  const shownFrom = resolve(workspace.dir);
-  const paths: string[] = [];
-  const bad: Problem[] = [];
-  for (const folder of folders.map((each) => resolve(shownFrom, each))) {
-    const looked = await lookIn(workspace, folder);
-    if ("problem" in looked) {
-      bad.push({ file: folder, name: "", problem: looked.problem });
-      continue;
+export async function scan(workspace: CharacterWorkspace, folders: readonly string[], holders: Readonly<Record<string, string>>, limitMs = LOOK_LIMIT_MS): Promise<Scan> {
+  return await within(limitMs, async (signal) => {
+    const shownFrom = resolve(workspace.dir);
+    const paths: string[] = [];
+    const bad: Problem[] = [];
+    for (const folder of folders.map((each) => resolve(shownFrom, each))) {
+      const looked = await lookIn(workspace, folder, signal);
+      if ("problem" in looked) {
+        bad.push({ file: folder, name: "", problem: looked.problem });
+        continue;
+      }
+      for (const file of looked.files) if (!paths.includes(join(folder, file))) paths.push(join(folder, file));
     }
-    for (const file of looked.files) if (!paths.includes(join(folder, file))) paths.push(join(folder, file));
-  }
-  const contents = paths.length === 0 ? [] : await workspace.call("readFiles", { paths });
-  const reads = paths.flatMap((path, index): FileRead[] => {
-    const read = contents[index];
-    if (read === undefined || !("data" in read)) return [];
-    const content = Buffer.from(read.data, "base64").toString("utf8");
-    if (!MARK.test(content)) return [];
-    const shown = relative(shownFrom, path).startsWith("..") ? path : relative(shownFrom, path);
-    return [readScheduleFile(shown, content, nameFromPath(path))];
+    const contents = paths.length === 0 ? [] : await workspace.call("readFiles", { paths }, signal);
+    const files: Scan["files"] = [];
+    const reads = paths.flatMap((path, index): FileRead[] => {
+      const read = contents[index];
+      if (read === undefined || !("data" in read)) return [];
+      const content = Buffer.from(read.data, "base64").toString("utf8");
+      if (!MARK.test(content)) return [];
+      const shown = relative(shownFrom, path).startsWith("..") ? path : relative(shownFrom, path);
+      files.push({ file: shown, content });
+      return [readScheduleFile(shown, content, nameFromPath(path))];
+    });
+    return { ...settle(reads, holders), folders: bad, looked: paths.length, files };
   });
-  return { ...settle(reads, holders), folders: bad, looked: paths.length };
 }
 
 export interface Pause {

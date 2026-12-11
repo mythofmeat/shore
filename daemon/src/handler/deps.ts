@@ -7,6 +7,7 @@ import { shoreLog } from "../log.ts";
 import { compactionGenerate } from "../autonomy/in_process.ts";
 import type { InvalidationReason, LastRequestCache } from "../cache/last_request.ts";
 import type { TurnAutonomyBridge } from "../autonomy/registration.ts";
+import { whileReplying } from "../autonomy/trigger_service.ts";
 import { CharacterError, type CharacterRegistry } from "../characters.ts";
 import { ArchiveSpool } from "../commands/archive_spool.ts";
 import type { CommandDeps } from "../commands/dispatch.ts";
@@ -297,11 +298,10 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
   async function runGenerationInForeground(params: GenerationParams): Promise<void> {
     await a.runtime.snapshotGate.withActivity(async () => {
       const endForeground = a.runtime.historyIndex.beginForeground();
-      const endAutonomyForeground = a.runtime.autonomy.beginForeground(params.charName);
       try {
-        await runGeneration(params);
+        const thread = params.meta.session.selectedThread ?? a.runtime.registry.homeThread(params.charName);
+        await whileReplying(a.runtime.autonomy, a.runtime.triggers, params.charName, thread, async () => { await runGeneration(params); });
       } finally {
-        endAutonomyForeground();
         endForeground();
       }
     });
