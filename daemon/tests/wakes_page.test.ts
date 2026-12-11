@@ -637,6 +637,27 @@ test("the page shows the last forty wakes", async () => {
   }, named);
 });
 
+test("a stop that comes while a round is under way lets that round finish and starts no other", async () => {
+  await withCharacter(async (h) => {
+    const { workspace, script, runtime, say } = h;
+    await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
+    await say("hello");
+    const beat = hold();
+    script.beatHeld = beat;
+    script.beatTool = { name: "read", input: { file_path: "SOUL.md" } };
+    at(10);
+    await runtime.triggers.tick();
+    const running = runtime.autonomy.runDue();
+    await beat.started.promise;
+    expect(await asked(h, "wake_stop")).toEqual({ done: true });
+    const rounds = script.wakes.length;
+    beat.release.resolve();
+    await running;
+    expect(script.wakes).toHaveLength(rounds);
+    expect((await page(h)).recent.map((wake) => [wake.ended, wake.tool_calls])).toEqual([["stopped", 2]]);
+  }, named);
+});
+
 test("Stop ends the running wake where it is: what it had sent is delivered, it is not picked up again, it did not fail, and she is told once", async () => {
   await withCharacter(async (h) => {
     const { workspace, say, script, runtime, thread } = h;

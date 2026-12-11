@@ -55,10 +55,6 @@ export function standing(schedule: Schedule, kept: Kept, pauses: readonly Pause[
   return { is: "next", at: kept.nextAt, held: kept.held };
 }
 
-export function startsNow(each: Standing, now: number): boolean {
-  return each.is === "next" && each.at <= now;
-}
-
 export function away(texts: Texts, thread: string, state: string, many: boolean, youHave = "you have"): string {
   return texts.render("schedule_thread_away", { missing: state === "missing" ? "yes" : undefined, you_have: youHave, many: many ? "yes" : undefined, thread, state }) ?? "";
 }
