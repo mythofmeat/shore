@@ -1,0 +1,105 @@
+tests/claude_agent_injections.test.ts > a call's route puts what reaches the upstream, and what the filter took out, on that call's wire log
+tests/claude_agent_injections.test.ts > what the filter took out is recorded on the call's wire log, counted and named by kind, and nothing is recorded when it took nothing
+tests/cli_self.test.ts > shore self wake asks for a wake, at a time and for a while when given, or calls one off
+tests/command_deps.test.ts > the commands' dependencies hand each command the runtime's parts, with the daemon's environment
+tests/generation.test.ts > a reply's turn > its tools work in the thread the reply is in
+tests/halt.test.ts > while stopped the trigger clock looks at no character's triggers and a status change runs no check
+tests/idle_compaction.test.ts > a thread holding nothing but the character's own wakes is put away once it would compact, down to the newest wake
+tests/idle_compaction.test.ts > a wake doesn't bring a thread nearer its compaction, which counts the turns the user wrote, and a side thread grown long by a wake compacts once the wake is over
+tests/idle_compaction.test.ts > home is compacted for the turns the user wrote, however many wakes ran there, and a reply after a wake is sent what set the wake off without the wake's prompt
+tests/idle_compaction.test.ts > in a thread whose compaction is off a wake's turns stay while there is room, and when it runs out the oldest turns are put away
+tests/idle_compaction.test.ts > wakes from before the user first wrote in a thread are put away the same way, and what was said from then on is left for a compaction
+tests/idle_compaction.test.ts > what Shore keeps to undo a wake's file changes is kept with the message it sent, or with its working when it sent nothing, and goes once that is no longer in its thread
+tests/purge_runtime.test.ts > purging a wake takes it out of both threads with the commit it made, its wake log lines and its place in the chat log, and lists the later reply that looked at its time
+tests/sealed_wakes.test.ts > a wake in a sealed thread is refused a message for another thread, and what it sends there stays inside
+tests/sealed_wakes.test.ts > a wake in a sealed thread, whose working stays there, saves what it opened with on the opener there
+tests/sealed_wakes.test.ts > a wake inside a sealed thread sends, announces and logs nothing outside it, and its next wake there starts fresh, with none of what the last one ended on
+tests/sealed_wakes.test.ts > at its time the seal comes off: the thread joins the user's list with what was sent waiting unread, the character is woken there even when dormant
+tests/text_markers.test.ts > with every text Shore writes pointed at a marker, a reply carrying every kind of note and a wake hold nothing of Shore's but the markers, and each text is given the values the list names
+tests/thread_wakes.test.ts > a message another thread sent to where a wake ran, after it and before the user wrote there again, stays when the wake is deleted, and so do the files the wake changed, since a reply after it may rest on them
+tests/thread_wakes.test.ts > a trigger that names a thread the character doesn't have wakes nothing, and the log says so
+tests/thread_wakes.test.ts > a trigger that names a thread wakes the character there, fresh, with what was said there since its last wake there, and what it sends lands there unread
+tests/thread_wakes.test.ts > a wake asked for in a thread where a wake is running waits for that wake to end and starts as a wake of its own, on the limit it asked for, and a second one asked for there meanwhile is refused
+tests/thread_wakes.test.ts > a wake from before wakes were marked is deleted from the wakes thread out of the thread its opening names, from its opening up to the user's next message
+tests/thread_wakes.test.ts > a wake in a thread takes in what fires for that thread while it runs, leaves the rest to their own turns, and carries all of it when the user interrupts
+tests/thread_wakes.test.ts > a wake waits for the user to have been quiet in its thread for ten minutes, however lately they wrote elsewhere
+tests/thread_wakes.test.ts > a wake's working doesn't count towards its thread's size, which it isn't kept in, however much the wake wrote or ended on, and the wakes thread is trimmed once its working fills it
+tests/thread_wakes.test.ts > a wake's working goes to the wakes thread for the user, and a reply in the thread it ran in and the request rebuilt from disk are sent how it opened, the line and its message, while a later wake there starts fresh
+tests/thread_wakes.test.ts > deleting a wake from the wakes thread takes everything it wrote out of the thread it ran in, puts back the files it changed, and the next wake there opens as if it never ran
+tests/thread_wakes.test.ts > deleting a wake that failed from the thread it ran in takes its working too, and the next wake there isn't told how it ended
+tests/thread_wakes.test.ts > the message a wake sends in a side thread is announced, and deleting it puts back the files that wake changed
+tests/thread_wakes.test.ts > the user's message stops a wake in that thread at the end of its step and is answered, and once they have been quiet there for ten minutes a fresh wake picks it up, told how the last one stopped
+tests/threads_on_hold.test.ts > a trigger that names a thread on hold wakes nobody and doesn't count toward going dormant, and the log says why, until the thread is resumed
+tests/threads_on_hold.test.ts > an archived thread is kept to read: the character can't see or reach it, the user can't write, favorite, hold or make it home, no wake runs there, and unarchiving brings it back for every client
+tests/threads_on_hold.test.ts > the character can't see a thread on hold: her list leaves it out, and a message, a hand-off, an edit or a new thread of its name is refused, until the user writes there and brings it back for every client
+tests/tool_deps.test.ts > a wake asked for in a thread the character has no such thread of is refused, and one in an open or sealed thread is queued
+tests/trigger_check.test.ts > a check runs in the workspace with the bash tool's environment, the trigger's name, and what Shore knows on stdin
+tests/trigger_check.test.ts > a check that can't be started has failed, and one stopped because Shore is shutting down is not reported as failed
+tests/trigger_wakes.test.ts > a character with no triggers file has none, and a file that can't be read leaves the triggers it had running
+tests/trigger_wakes.test.ts > a check still running when Shore shuts down is stopped, and nothing is recorded as fired or failed
+tests/trigger_wakes.test.ts > a follower's turn comes once the wake its leader caused is over, whether that wake was started for it or it joined one already running
+tests/trigger_wakes.test.ts > a trigger in the character's file wakes it when its check prints, and the check is handed what Shore knows
+tests/trigger_wakes.test.ts > a trigger that fires while a wake is writing its last words isn't lost: it wakes the character once that wake is over, and only then is its follower set off
+tests/trigger_wakes.test.ts > stopping Shore cuts off a trigger check under way, so its trigger wakes no one, and disarms every keepalive
+tests/trigger_wakes.test.ts > the character can list its triggers from a conversation, and is told when it has none or its triggers are off
+tests/trigger_wakes.test.ts > the character's triggers run whenever they are switched on, a check only when it has the bash tool, and nothing while it is dormant
+tests/trigger_wakes.test.ts > the user's settings reach the character's triggers: a longer cooldown, a shorter check limit, and a trigger switched off by name
+tests/trigger_wakes.test.ts > the user's status lists the character's triggers as its file has them, and names the one due next to wake it
+tests/trigger_wakes.test.ts > why a trigger isn't running is told in the character's own words for it
+tests/user_presence.test.ts > a wake starts with the user's statuses and how long each has been on while any is on, and a change sets off the trigger for it, which is told what went on and off
+tests/user_presence.test.ts > the activity record a start rebuilds holds the user's messages of the last ninety days and none from before
+tests/user_presence.test.ts > the presence command turns statuses on and off, and sets off the trigger for a change with what was on before
+tests/wake_failures.test.ts > a character's own thread called wakes is left alone, and Shore keeps the working in one named after it
+tests/wake_failures.test.ts > a wake whose first call fails leaves how it opened and a line saying it failed with what error, in its thread and its working thread, and the next wake there is told
+tests/wake_failures.test.ts > a wake whose thread the user edits while it runs writes nothing more there
+tests/wake_failures.test.ts > a wake whose tool call breaks off leaves its thread with an answer to that call, and the log says what went wrong
+tests/wake_failures.test.ts > a wake whose working can't be kept still runs to its end and posts what it sent, and the log says why the working is missing
+tests/wake_failures.test.ts > the wakes thread is for reading: nothing is sent or regenerated there, it is never home or compacted, no wake runs there, the character's list says what it is, and the next wake makes it again once it is archived
+tests/wake_models.test.ts > a wake set off by a trigger can hand on from whichever thread it runs in, and one that was itself handed over can't, even when a trigger joined it
+tests/wake_models.test.ts > a wake whose trigger names no thread runs in home, is shown what was said there and is told where it is, word for word, and runs for the limit its trigger asks for
+tests/wake_requests.test.ts > a hand-off is refused for a thread the character doesn't have, the one it is in, or without a reason, and nothing is queued
+tests/wake_requests.test.ts > a hand-off is refused when the character's triggers are switched off
+tests/wake_requests.test.ts > a one-off whose wake the user stopped in its thread isn't picked up once the reply to them gives it a new time, and wakes the character there at that time instead
+tests/wake_requests.test.ts > a reply asks to be woken in its own thread at a time, and the wake starts there then and not before, though Shore restarts in between
+tests/wake_requests.test.ts > a second wake asked for in a thread is refused while the first is still waiting and says what is waiting, and with overwrite it takes the first one's place
+tests/wake_requests.test.ts > a wake handed to a thread that the user then puts on hold is skipped when it comes due, and the log says why
+tests/wake_requests.test.ts > a wake the character asked for and the user interrupted is not a request still waiting: it can't be called off, a new request for its thread is taken, overwriting leaves the interrupted wake be, and it picks up with both
+tests/wake_requests.test.ts > a wake's turn can't be regenerated, and a wake in the home thread isn't taken for the user writing there
+tests/wake_requests.test.ts > from a wake in home the character hands off into another thread, and is woken there next with its reason and the limit it asked for, held to the user's ceiling
+tests/wake_requests.test.ts > the character calls off a wake it asked for that hasn't started, from a reply, from a wake that was itself handed over, or with its triggers switched off, and nothing wakes it there then
+tests/wake_texts.test.ts > a call-off says what it took back, needs nothing but the thread, and is refused where nothing is waiting, with `when` or `overwrite`, or where no wake can be called off
+tests/wake_texts.test.ts > a dry run doesn't hand a wake over, start a thread or call an outside tool, and still lets the character read
+tests/wake_texts.test.ts > a hand-off answers with where and for how long, and refuses the thread it is called from before anything is queued
+tests/wake_texts.test.ts > a hand-off into a thread where one is already waiting is refused with what is waiting, and one that takes its place says what it replaced
+tests/wake_texts.test.ts > a hand-off needs a thread's id and a reason, and takes a limit of a minute or more
+tests/wake_texts.test.ts > a hand-off with `when` may be for the thread it is called from, and says when it starts and that it waits for the user to go quiet there
+tests/wake_texts.test.ts > a hand-off's `when` is a local date with a 24-hour or 12-hour time, or a length of time from now, in minutes, hours or days
+tests/wake_texts.test.ts > the character is told that --call-off takes back a wake it asked for that hasn't started, and that it needs no reason
+tests/wake_time_limit.test.ts > a trigger handed to a wake as it runs out of rounds isn't lost with the wake: it isn't written into the thread, and it wakes the character there again
+tests/wake_time_limit.test.ts > a wake in a thread runs to the limit its trigger set, is warned a quarter of an hour before, and can finish inside it
+tests/wake_time_limit.test.ts > a wake in a thread still busy at its limit is stopped there, and the thread and the log say so
+tests/wake_time_limit.test.ts > a wake in a thread that keeps using tools past its rounds is stopped, and without a limit of its own it gets half an hour
+tests/wake_time_limit.test.ts > a wake in home stopped at its 30-minute limit says so in that thread and the log, and the next wake there is told and shown the same of that thread again, until one finishes
+tests/wake_time_limit.test.ts > a wake is nudged the moment its wrap-up time begins, and one that uses up its wrap-up rounds, or is allowed none, is stopped as out of time
+tests/wake_time_limit.test.ts > a wake stopped at its limit still delivers what it had sent by then, and the next wake there is told it went
+tests/wake_time_limit.test.ts > a wake stopped at its limit that had sent to another thread delivers it there, and is kept as a wake that sent something
+tests/wakes.test.ts > a wake in home leaves there how it opened, a line saying where its working went and what it sent, its working goes to the wakes thread for the user to read, and the next one starts fresh with only what was said there since
+tests/wakes.test.ts > a wake sends as many messages as it calls for, each in the thread it names, and one for another thread lands there unread once the wake is over
+tests/wakes.test.ts > a wake started by hand while a reply in home is still generating waits for that reply, then runs in home and posts there
+tests/wakes.test.ts > a wake whose trigger names no thread runs on home's model, and its ending never compacts home, however many wakes home holds or however long its message makes home
+tests/wakes.test.ts > what Shore puts with each message for the model is saved on it and reaches clients: a reply's notes on what it was sent, and a wake's whole opening on the opener kept with its working
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > a Request object is recorded with its own method, address and body
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > a body is kept up to 32 MiB, and nothing after a chunk that reaches it
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > a call with no character, type or request id records them as null
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > a connection that fails is recorded with its error, and the caller still sees the failure
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > a request body that fails to read is recorded as absent, and the exchange still is
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > a request without a body records none
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > a response that breaks off part way is recorded with the error instead of a body
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > a response with no body is recorded at once, without one
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > exchanges and notes in one call are numbered in the order they happen
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > statuses that can't carry a body record none, whatever the server sent
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > the statuses beside those keep their bodies
+tests/wire_capture.test.ts > an HTTP exchange made during a call is recorded > with the call's identity, both sets of headers redacted, both bodies and how long it took
+tests/wire_capture.test.ts > installing and removing the capture > a second install while one is in place changes nothing, and its removal does nothing either
+tests/wire_capture.test.ts > installing and removing the capture > removing it puts the original fetch back and stops recording
+tests/wire_capture.test.ts > what isn't recorded > a note outside a call, or with no capture installed, is refused

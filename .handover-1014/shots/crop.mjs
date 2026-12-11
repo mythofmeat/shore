@@ -1,0 +1,10 @@
+import { fileURLToPath } from "node:url";
+import { chromium } from "../../daemon/node_modules/playwright/index.mjs";
+import { readFileSync } from "node:fs";
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1100, height: 640 } });
+const data = (name) => `data:image/png;base64,${readFileSync(new URL(`out/${name}`, import.meta.url)).toString("base64")}`;
+await page.setContent(`<body style="margin:0;background:#222;display:flex;gap:8px">${["wakes-running.png", "wakes-fog.png", "chat-main.png"].map((name) => `<div style="width:360px;height:640px;overflow:hidden"><img src="${data(name)}" style="width:1920px"></div>`).join("")}</body>`);
+await page.waitForTimeout(500);
+await page.screenshot({ path: fileURLToPath(new URL("out/sidebars.png", import.meta.url)) });
+await browser.close();

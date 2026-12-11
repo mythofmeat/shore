@@ -1,0 +1,45 @@
+noticed (5 fail): a sentence is not given its capital
+noticed (1 fail): none is counted as one
+noticed (1 fail): a stray mark makes code of what follows it
+noticed (3 fail): the wrong pieces of a sentence are set as code
+noticed (1 fail): a time in a line loses its full date
+noticed (1 fail): a time in a line loses its form for machines
+noticed (1 fail): a status is not given its capital
+NOT NOTICED: every piece of a status is given a capital
+noticed (1 fail): a time in a status is shown as the daemon sent it
+noticed (1 fail): a failing schedule's mark is not red
+NOT NOTICED: a failing schedule's mark is a clock
+noticed (1 fail): a paused schedule's mark says waiting
+NOT NOTICED: a running schedule's mark is a clock
+noticed (1 fail): a switched-off schedule's mark says paused
+noticed (1 fail): a schedule on time is not marked as well
+noticed (1 fail): a failing schedule's status is not red
+noticed (1 fail): a waiting schedule's status is not amber
+noticed (1 fail): a running schedule's status is not amber
+noticed (2 fail): a sealed wake shows what set it off
+noticed (1 fail): an old wake keeps the log's opening words
+noticed (1 fail): a run by hand is not said
+noticed (2 fail): where a wake was asked is not said
+noticed (2 fail): an asked wake of a schedule is not named by it
+noticed (2 fail): an asked wake is told as its schedule's own
+noticed (1 fail): only the first schedule that set a wake off is named
+noticed (1 fail): a wake started by hand with no schedule is just a wake
+noticed (2 fail): what a stopped wake sent is not said
+noticed (3 fail): a finished wake that sent is said to have sent nothing
+noticed (1 fail): a wake that sent nothing is not greyed
+noticed (1 fail): a failure is not red
+noticed (2 fail): a failure does not say why
+noticed (1 fail): a wake held back is not amber
+noticed (1 fail): a wake stopped for a message is said to be stopped by the user
+noticed (2 fail): a wake stopped at its limit is said to be stopped by the user
+noticed (3 fail): one message is counted as messages
+noticed (2 fail): tools all listed are said to be only the first
+noticed (2 fail): tools cut short are said to be all
+noticed (1 fail): a message whose text is not kept is shown as an empty quote
+noticed (1 fail): a sealed wake shows its tool calls
+noticed (1 fail): an opened sealed wake shows its detail
+noticed (1 fail): how a wake reached its limit is not shown
+NOT NOTICED: why any wake ended is shown as how it ended
+noticed (1 fail): what a wake sent is not shown
+noticed (1 fail): a wake that sent nothing has an empty "It sent"
+noticed (1 fail): a wake's tools are not shown

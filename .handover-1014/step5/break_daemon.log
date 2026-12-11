@@ -1,0 +1,41 @@
+noticed (8 fail): a time in a status is left as text
+noticed (2 fail): an empty piece of a status is kept
+noticed (2 fail): a running schedule is marked as on time
+noticed (2 fail): a schedule whose check fails is not marked failing
+noticed (2 fail): a schedule whose last wake failed is not marked failing
+noticed (2 fail): a paused schedule is marked waiting
+noticed (2 fail): a switched-off schedule is marked paused
+noticed (1 fail): a waiting schedule is marked as on time
+noticed (3 fail): a schedule that never wakes her can be run
+noticed (1 fail): run once is allowed while Shore is stopped
+noticed (1 fail): run once is allowed while wakes are off
+noticed (1 fail): run once is allowed for a schedule Shore can't read
+noticed (2 fail): run once ignores a thread that is away
+noticed (1 fail): the refusal for a thread begins in lower case
+noticed (1 fail): run once ignores a used-up budget
+noticed (0 fail): a schedule is shown with the home thread whatever its own
+noticed (1 fail): a schedule that never wakes her is given a thread
+noticed (5 fail): the status on the page is written to her
+noticed (1 fail): what it does is written to her
+noticed (1 fail): a pause with an end loses its end
+noticed (2 fail): a paused schedule is not said to be paused
+noticed (2 fail): why it can't be run is not sent
+noticed (2 fail): the user is not called you
+noticed (0 fail): a problem that speaks of her is left as told to her
+noticed (0 fail): a folder Shore can't look in is not marked as a folder
+noticed (1 fail): an asked wake for a sealed thread shows what it is for
+noticed (1 fail): an asked wake of a schedule shows its text instead
+noticed (2 fail): an asked wake loses when it is due
+noticed (2 fail): what set a wake off loses its number
+noticed (2 fail): what set a wake off loses where it was asked
+noticed (3 fail): every wake is said to be run by hand
+noticed (1 fail): the running wake in a sealed thread is shown
+noticed (2 fail): the running wake is never said to be stopping
+noticed (1 fail): a past wake in a sealed thread is shown
+noticed (1 fail): a sealed past wake does not say how many messages it sent
+noticed (3 fail): a past wake that kept its facts shows the log's old line instead
+noticed (1 fail): a past wake loses why it ended
+noticed (1 fail): a failing schedule raises no dot
+noticed (2 fail): a file that can't run raises no dot
+noticed (1 fail): a record Shore can't write raises no dot
+noticed (1 fail): a rewritten record raises no dot
