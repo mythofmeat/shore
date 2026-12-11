@@ -7,7 +7,7 @@ import { noteSeen, presence, unshownPresence } from "../autonomy/presence.ts";
 import type { RunningWake } from "../autonomy/runner.ts";
 import { withoutWakeWorking } from "../autonomy/wake_working.ts";
 import { characterDataDir, threadDataDir } from "../config/dirs.ts";
-import { isToolResultOnly } from "../engine/message_store.ts";
+import { isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { cacheTtlSecs, thinkingEnabled } from "../llm/request.ts";
 import { keepaliveWindowSecs } from "../config/keepalive.ts";
 
@@ -384,10 +384,12 @@ async function runGenerationCore(
             attempt: plan.attempt,
           }
         : message;
-      if (regen && !intermediatePersisted) {
-        await engine.replaceAfterLastUserTurn([persisted]);
-      } else {
+      if (regenAlt === undefined) {
         await engine.appendMessage(persisted);
+      } else {
+        const tail = structuredClone([...rounds, persisted]);
+        MessageStore.attachGeneratedAlt(tail, regenAlt.alternatives);
+        await engine.replaceAfterLastUserTurn(tail);
       }
       intermediatePersisted = true;
       rounds.push(persisted);
