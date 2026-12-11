@@ -247,7 +247,7 @@ for each in breaks:
         out=r.stdout+r.stderr
         m=re.search(r'(\d+) fail',out)
         fails=int(m.group(1)) if m else -1
-        broke = 'error:' in out and fails<=0
+        broke = fails<=0 and r.returncode!=0
     except subprocess.TimeoutExpired:
         broke=True
     finally:

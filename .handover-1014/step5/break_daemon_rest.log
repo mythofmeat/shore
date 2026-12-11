@@ -1,0 +1,152 @@
+noticed (1 fail): a record that only moved forward raises the dot
+noticed (3 fail): the running wake is not shown
+noticed (2 fail): the wakes left are not sent
+NOT NOTICED: dormant is never said
+NOT NOTICED: stopped is never said
+noticed (1 fail): wakes are always said to be on
+noticed (1 fail): an entry loses how it was found
+noticed (1 fail): a gap in the record is not shown
+noticed (1 fail): a record Shore can't write is shown as sound
+noticed (1 fail): a record something else touched is shown as sound
+noticed (1 fail): a remote that is behind is shown as caught up
+noticed (2 fail): an entry gone from the record is never reported
+NOT NOTICED: a view that could not be made is answered with nothing
+noticed (2 fail): the Changes tab is given one entry by default
+noticed (1 fail): the entry seen before is not passed on
+noticed (1 fail): a pause until something that is no time is accepted
+noticed (1 fail): a pause until a time gone by is accepted
+noticed (1 fail): a pause until this very moment is accepted
+noticed (1 fail): pausing a schedule she doesn't have is not refused as not found
+noticed (1 fail): the answer to a pause loses its end
+noticed (1 fail): resuming a schedule that isn't paused answers as done
+noticed (1 fail): a run that was refused answers as started
+noticed (1 fail): calling off a wake that isn't waiting answers as done
+noticed (1 fail): stopping when no wake runs answers as done
+noticed (1 fail): any wake counts as started by the user
+noticed (1 fail): a run by hand counts toward going dormant
+NOT NOTICED: a wake that nothing set off counts as the user's
+NOT NOTICED: a wake started by hand with no schedule counts as the user's
+noticed (1 fail): an asked wake with no schedule is listed among the schedules that set it off
+noticed (1 fail): what set a wake off is kept without its number
+noticed (1 fail): what set a wake off is kept without where it was asked
+noticed (2 fail): a run by hand is not kept as one
+noticed (1 fail): the user's call-off leaves the wake waiting
+noticed (1 fail): she is not told of the user's call-off
+noticed (1 fail): the user's call-off is not written in the wake log
+noticed (1 fail): the user's call-off is not entered in the record
+noticed (1 fail): the user's call-off is entered as hers
+noticed (2 fail): her own call-off is entered as the user's
+noticed (1 fail): a stop does not mark the wake as stopping
+noticed (2 fail): a stop does not cut the wake off
+noticed (1 fail): a stop with no wake running says it stopped one
+noticed (1 fail): a run by hand waits while she is dormant
+noticed (2 fail): she is not told that the user stopped a wake
+noticed (1 fail): the stop is told without its schedule
+noticed (1 fail): the stop is told without its number
+noticed (2 fail): the stop is told with no length
+noticed (2 fail): the log's first line keeps nothing of what set the wake off
+noticed (3 fail): a schedule is not told when its wake started
+noticed (1 fail): the stop is not handed to a schedule's wake
+noticed (1 fail): the stop is not handed to an asked wake
+noticed (2 fail): what set a wake off is not written to the log
+noticed (2 fail): what set a wake off is not read from the log
+NOT NOTICED: set-off facts with no thread are read
+NOT NOTICED: set-off facts with no list of schedules are read
+NOT NOTICED: schedule names that are no text are kept
+NOT NOTICED: the number of an asked wake is not read back
+NOT NOTICED: where a wake was asked is not read back
+noticed (1 fail): a run by hand is not read back
+noticed (2 fail): a line not yet saved drops what set the wake off
+NOT NOTICED: past wakes are listed oldest first
+NOT NOTICED: the list of past wakes ignores its limit
+NOT NOTICED: lines not yet saved are left out of the list
+noticed (3 fail): saved lines are left out of the list
+noticed (1 fail): a failed call is not an ending
+noticed (1 fail): a failure keeps the log's own opening words
+noticed (1 fail): a budget hold is not an ending
+noticed (1 fail): a budget hold keeps the log's own opening words
+noticed (1 fail): a limit is not an ending
+noticed (3 fail): a stop by the user is told as finished
+noticed (1 fail): a stop for the user's message is told as finished
+noticed (1 fail): a wake stopped because its thread changed is told as finished
+NOT NOTICED: a thread with a space in its name is cut at the first space
+noticed (1 fail): any tool line counts as a call
+noticed (1 fail): a tool is shown with what it printed
+noticed (1 fail): every tool is listed, however many
+noticed (1 fail): the count of calls stops at the tools listed
+noticed (2 fail): a sent message keeps the log's own opening words
+noticed (1 fail): a wake is said to have started at its last line
+noticed (1 fail): a wake is said to have ended at its first line
+noticed (3 fail): what set a wake off is not taken from its first line
+noticed (1 fail): the first line's words are not kept
+noticed (1 fail): a first line saved without its key is not joined to its wake
+noticed (1 fail): a first line saved without its key is given to the next wake too
+noticed (1 fail): any line saved without a key is taken as a first line
+noticed (1 fail): a wake with its own first line is given another
+NOT NOTICED: a first line that belongs to another wake is taken
+noticed (1 fail): the page names the folders as her own to her
+NOT NOTICED: the wakes left can go below none
+noticed (1 fail): the wakes left don't count the wakes she has had
+noticed (1 fail): an entry seen before is never said to be gone
+noticed (1 fail): with no entry seen before, one is said to be gone
+noticed (1 fail): run once goes ahead though it is refused
+noticed (3 fail): a run from the page is not marked as by hand
+noticed (1 fail): run once finds a name only in the same case
+noticed (1 fail): the user's call-off of a wake that isn't there says it was called off
+noticed (3 fail): last woke is only the schedule's own time
+NOT NOTICED: last woke is the earlier of the two times
+noticed (3 fail): when a wake started is forgotten over a restart
+noticed (3 fail): when a wake started is not kept with its schedule
+noticed (1 fail): a schedule first shown in the list gets no record
+noticed (1 fail): a schedule shown while wakes are off gets its time then
+noticed (1 fail): the record made when a schedule is first shown is not saved
+NOT NOTICED: a file Shore can't read loses its folder in the refusal
+NOT NOTICED: a check with no bash tool is not kept as a sentence of her
+NOT NOTICED: a folder Shore can't look in is not kept as a sentence of her
+noticed (1 fail): the off status speaks to her on the page
+noticed (1 fail): the dormant status speaks to her on the page
+noticed (1 fail): the thread status speaks to her on the page
+noticed (1 fail): the unread status speaks to her on the page
+noticed (5 fail): "hasn't woken" speaks to her on the page
+noticed (3 fail): "last woke" speaks to her on the page
+noticed (2 fail): a stopped asked wake is told as a schedule's
+noticed (2 fail): a stopped schedule's wake is told by its thread
+noticed (3 fail): she is not told a stopped wake isn't picked up again
+noticed (2 fail): she is told of a call-off without what the wake was for
+noticed (2 fail): she is told of a call-off without when it was to start
+noticed (8 fail): of her, "you" stays you
+noticed (3 fail): of her, "your" stays your
+noticed (1 fail): of her, "you are" stays
+noticed (3 fail): of her, "you have" stays
+noticed (1 fail): of her, "you don't" stays
+noticed (1 fail): a schedule that never wakes her says so to her on the page
+noticed (1 fail): a check with no bash tool speaks to her on the page
+noticed (1 fail): a folder Shore can't look in is named as hers to her
+noticed (1 fail): a file in a folder Shore can't look in names the folder as hers to her
+NOT NOTICED: a mistaken file loses what its sentence is made of
+NOT NOTICED: a file Shore can't read loses its folder
+noticed (1 fail): a stop she is yet to be told of is lost over a restart
+noticed (1 fail): a stop kept over a restart loses its schedule
+noticed (1 fail): a stop kept over a restart loses its number
+noticed (1 fail): a stop with no thread is kept over a restart
+noticed (1 fail): a call-off she is yet to be told of is lost over a restart
+NOT NOTICED: a stop does not keep the next round from starting
+NOT NOTICED: a stop before a round is not told as the user's
+noticed (2 fail): a stop does not cut the call in flight
+noticed (2 fail): a call the stop cut off is told as a failure
+noticed (1 fail): a stopped wake leaves no note of its own in its thread
+noticed (2 fail): a call the stop cut off is noted as failed
+noticed (2 fail): the stop is not handed to the wake's loop
+noticed (2 fail): the log says a stopped wake reached its limit
+noticed (2 fail): a stop is logged as a limit
+noticed (2 fail): a stopped wake is not reported as stopped
+noticed (9 fail): every wake is reported as stopped
+noticed (2 fail): the stop is not handed from the runner to the wake
+noticed (1 fail): a message cut short is not marked
+noticed (1 fail): a message of exactly eighty characters is marked as cut
+noticed (1 fail): the log keeps eighty-one characters
+NOT NOTICED: a wake run by hand is not told so
+noticed (2 fail): a message above which a run by hand is named does not say so
+124 of 149 noticed, 0 could not be applied
+missed: ['dormant is never said', 'stopped is never said', 'a view that could not be made is answered with nothing', "a wake that nothing set off counts as the user's", "a wake started by hand with no schedule counts as the user's", 'set-off facts with no thread are read', 'set-off facts with no list of schedules are read', 'schedule names that are no text are kept', 'the number of an asked wake is not read back', 'where a wake was asked is not read back', 'past wakes are listed oldest first', 'the list of past wakes ignores its limit', 'lines not yet saved are left out of the list', 'a thread with a space in its name is cut at the first space', 'a first line that belongs to another wake is taken', 'the wakes left can go below none', 'last woke is the earlier of the two times', "a file Shore can't read loses its folder in the refusal", 'a check with no bash tool is not kept as a sentence of her', "a folder Shore can't look in is not kept as a sentence of her", 'a mistaken file loses what its sentence is made of', "a file Shore can't read loses its folder", 'a stop does not keep the next round from starting', "a stop before a round is not told as the user's", 'a wake run by hand is not told so']
+unapplied: []

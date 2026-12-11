@@ -1,0 +1,240 @@
+noticed (1 fail): a wake with no tool calls has a "Working" part
+noticed (1 fail): a wake's own thread opens the wakes thread
+noticed (1 fail): a wake's working opens its own thread
+noticed (1 fail): a wake's working is offered with no wakes thread
+noticed (1 fail): the space key does not open a past wake
+noticed (1 fail): the enter key does not open a past wake
+noticed (1 fail): a past wake's time is written in full
+noticed (1 fail): a past wake's length is counted backwards
+noticed (1 fail): a past wake does not say whether it is open
+noticed (2 fail): all past wakes are put under one day
+noticed (2 fail): the wakes of a day are listed backwards
+noticed (1 fail): with no past wake the list is just empty
+noticed (2 fail): the user's own change is told as "the user"
+noticed (2 fail): her asking for a wake is not told as hers
+noticed (1 fail): her calling off a wake is not told as hers
+noticed (2 fail): a change is not given its capital
+noticed (2 fail): how a change was found is not said
+noticed (2 fail): a change with no files says nothing was running
+noticed (1 fail): a change to files while nothing ran says nothing
+noticed (1 fail): two things a change happened during are joined by a comma
+noticed (3 fail): the entry seen is kept for all characters as one
+noticed (1 fail): a remote that is behind is said to have everything
+noticed (2 fail): a remote that has everything is said to be behind
+noticed (2 fail): with no remote set, one is said to have everything
+noticed (1 fail): an entry gone from the record raises no alarm
+noticed (1 fail): a rewritten record raises no alarm
+noticed (1 fail): a record that only moved forward is called rewritten
+noticed (1 fail): when Shore noticed the rewrite is not said
+noticed (1 fail): that the entry this browser showed is gone is not said
+noticed (1 fail): a rewritten record does not say where it is kept
+noticed (1 fail): a record Shore can't write is shown as sound
+noticed (1 fail): a record Shore can't write is no alert
+noticed (1 fail): a rewritten record is no alert
+noticed (1 fail): why Shore can't write the record is not said
+noticed (2 fail): a sound record does not say where it is kept
+noticed (1 fail): an entry does not say which thread it is for
+noticed (1 fail): an entry does not say when its wake is due
+noticed (1 fail): an entry does not say until when a pause lasts
+noticed (1 fail): a gap in the record is not shown
+noticed (1 fail): where a change happened is not shown
+noticed (1 fail): an entry's time is not shown
+noticed (1 fail): the entry seen before is not sent
+noticed (1 fail): the newest entry is remembered though one this browser showed is gone
+noticed (1 fail): the newest entry is remembered though the record was rewritten
+noticed (2 fail): the newest entry is not remembered
+noticed (1 fail): the oldest entry is remembered as the newest
+noticed (1 fail): a record that can't be read shows a spinner for ever
+noticed (1 fail): with nothing entered the list is just empty
+noticed (3 fail): the record's banner is not shown
+noticed (1 fail): a running wake in a sealed thread is named
+noticed (2 fail): where the running wake sends is not said
+noticed (1 fail): a running asked wake is not named by its number
+noticed (2 fail): a running schedule's wake is not named by its schedule
+noticed (1 fail): a running wake started by hand is just a wake
+noticed (1 fail): Stop can be pressed again while the wake is stopping
+noticed (1 fail): Stop can be pressed while the daemon can't be reached
+noticed (1 fail): a wake that is stopping still says Stop
+noticed (1 fail): Stop sends nothing
+noticed (1 fail): how long the wake has run is counted from the wrong end
+noticed (1 fail): the running wake is no status for a screen reader
+noticed (1 fail): a stopped Shore is not said in the head
+noticed (1 fail): wakes switched off is not said in the head
+noticed (2 fail): dormant is not said in the head
+noticed (2 fail): a dormant head is not greyed
+noticed (1 fail): with no wakes left the head still counts them
+noticed (1 fail): one wake left is counted as wakes
+NOT NOTICED: the page's clock is only the half-minute one
+NOT NOTICED: a second press goes out while the first is unanswered
+noticed (1 fail): things can be pressed while the daemon can't be reached
+noticed (4 fail): the page does not look again after a press
+noticed (1 fail): what a press answered is not said
+noticed (1 fail): opening a thread stays on the Wakes page
+noticed (1 fail): opening a thread goes to chat but opens nothing
+noticed (2 fail): the running wake is not shown
+noticed (1 fail): with no schedules the list is just empty
+noticed (1 fail): "Not running" is shown with nothing under it
+noticed (1 fail): files that can't run are not listed
+noticed (1 fail): a folder Shore can't look in is named like a file
+noticed (1 fail): a file that can't run is not named
+noticed (1 fail): code in a problem is not set as code
+noticed (2 fail): "Asked for" is shown with nothing under it
+noticed (5 fail): the Changes tab shows the recent wakes
+noticed (1 fail): the tabs do not say which is chosen
+noticed (1 fail): an archived wakes thread is offered as a wake's working
+noticed (1 fail): any thread is offered as a wake's working
+noticed (1 fail): the folders Shore looks in are not named
+noticed (1 fail): the mark's tooltip has no capital
+noticed (1 fail): the mark says nothing to a screen reader
+noticed (1 fail): the row shows the name where the file goes
+noticed (1 fail): what a schedule does has no capital
+noticed (1 fail): code in what a schedule does is not set as code
+noticed (1 fail): a status carries no colour
+noticed (2 fail): a schedule's thread is not shown
+noticed (1 fail): every thread carries the home mark
+noticed (1 fail): the home thread carries no mark
+noticed (1 fail): a thread on a row opens the home thread
+noticed (1 fail): a schedule's name does not say whether it is open
+noticed (7 fail): the row does not carry how the schedule stands
+noticed (1 fail): a schedule that never wakes opens like one that does
+noticed (1 fail): a schedule that never wakes does not say why
+noticed (1 fail): four last wakes are shown
+noticed (1 fail): any wake counts as the schedule's own
+noticed (1 fail): a wake handed to the running one is said to be started
+noticed (1 fail): a schedule with no text shows an empty box
+noticed (1 fail): a schedule with no wake listed shows an empty list
+noticed (1 fail): Run once now can be pressed though it would be refused
+noticed (1 fail): Run once now can be pressed while the daemon can't be reached
+noticed (1 fail): why it can't be run is not shown
+NOT NOTICED: code in why it can't be run is not set as code
+noticed (1 fail): a last wake's length is counted backwards
+noticed (1 fail): a last wake does not say how it ended
+noticed (1 fail): a schedule that never wakes is also shown things
+noticed (1 fail): a schedule with no check is shown what its check printed
+noticed (2 fail): a schedule with a check is not shown what it printed
+noticed (2 fail): a wake is not shown what was said in its thread
+noticed (2 fail): a wake is not shown its thread's prompt
+noticed (1 fail): a paused schedule offers Pause
+NOT NOTICED: Resume can be pressed while the daemon can't be reached
+noticed (1 fail): Resume sends a pause
+noticed (1 fail): a pause for a while is sent with no end
+noticed (1 fail): a pause for an hour lasts a day
+noticed (1 fail): a pause for a day lasts an hour
+noticed (1 fail): a pause until resumed is sent with an end
+noticed (1 fail): Pause can be chosen while the daemon can't be reached
+noticed (1 fail): a pause for an hour can be chosen while the daemon can't be reached
+noticed (1 fail): a pause for a day can be chosen while the daemon can't be reached
+noticed (1 fail): the pause dialog can be opened while the daemon can't be reached
+noticed (1 fail): the dialog's Pause can be pressed with no time given
+noticed (1 fail): the page does not look again after a pause to a time
+noticed (1 fail): the pause dialog sends no end
+noticed (1 fail): the pause dialog does not say what a pause does
+noticed (1 fail): the pause dialog is not named for its schedule
+noticed (3 fail): the Pause button is not named for its schedule
+noticed (1 fail): an asked wake for a sealed thread shows its text
+noticed (1 fail): an asked wake of a schedule shows no words for it
+noticed (1 fail): when an asked wake starts has no capital
+noticed (1 fail): an asked wake with no time shows a time
+noticed (1 fail): how far off an asked wake is reads backwards
+noticed (1 fail): where an asked wake was asked is not said
+noticed (1 fail): Call off can be pressed while the daemon can't be reached
+noticed (1 fail): Call off sends the wrong number
+noticed (2 fail): an asked wake's thread is not shown
+noticed (1 fail): an asked wake does not say when it was asked
+noticed (1 fail): the top bar offers the sidebar while it is open
+noticed (1 fail): the top bar never offers the sidebar
+noticed (1 fail): a phone gets the desktop's sidebar button
+noticed (1 fail): an error is shown as loading
+NOT NOTICED: the page does not look sooner while a wake runs
+noticed (1 fail): with no character the page asks for the view all the same
+noticed (1 fail): the page does not say the daemon can't be reached
+NOT NOTICED: the page does not say Shore is stopped
+noticed (1 fail): the top bar does not name the page
+noticed (1 fail): the page looks every thirty seconds
+noticed (1 fail): while a wake runs it looks every six seconds
+noticed (2 fail): after a press it looks every three seconds
+noticed (1 fail): after a press it hurries for thirty-one seconds
+noticed (1 fail): two looks go out at once
+NOT NOTICED: a look for one character waits on another's
+noticed (2 fail): when it last looked is not kept
+noticed (1 fail): another character's answer is kept as this one's
+noticed (1 fail): a failed look drops the view it had
+NOT NOTICED: a failed look keeps another character's view
+NOT NOTICED: a good look keeps the last error
+NOT NOTICED: a finished look clears whatever look is out
+noticed (7 fail): a finished look is never cleared
+noticed (1 fail): the hurry after a press lasts one moment longer
+noticed (1 fail): after a press a quicker pace of its own is slowed to two seconds
+noticed (1 fail): while a wake runs a quicker pace of its own is slowed
+noticed (2 fail): a running wake does not hurry the looks
+NOT NOTICED: another character's running wake hurries this one's looks
+noticed (3 fail): it looks one moment late
+noticed (1 fail): a press does not hurry the looks
+noticed (3 fail): a look that is due sends nothing
+noticed (3 fail): a look that is due says it sent nothing
+noticed (1 fail): the view is asked for while the daemon can't be reached
+noticed (24 fail): the view is not asked for at once
+NOT NOTICED: the looks go on after the page is left
+NOT NOTICED: the clock that decides a look ticks every ten seconds
+noticed (1 fail): a press is not remembered
+noticed (1 fail): a press does not wait for the look that is out
+noticed (6 fail): a press does not look afresh
+noticed (1 fail): another character's view is shown
+noticed (20 fail): the sidebar and the page each keep a view of their own
+noticed (1 fail): a day is counted in whole days from the hour
+noticed (9 fail): today is written as a weekday
+noticed (5 fail): yesterday is written as a weekday
+noticed (4 fail): tomorrow is written as a weekday
+noticed (1 fail): a week away is written as a weekday
+noticed (1 fail): any day to come is written as a weekday
+noticed (2 fail): any day gone is written as a weekday
+noticed (1 fail): another year's date is written without its year
+noticed (2 fail): this year's date is written with its year
+noticed (7 fail): a time in a line has no clock time
+noticed (3 fail): a day's heading has no capital
+noticed (1 fail): the full time is the clock time only
+noticed (2 fail): a length of one minute reads as under a minute
+noticed (1 fail): a length of sixty minutes reads in minutes
+noticed (1 fail): a length is rounded down
+noticed (1 fail): a whole number of hours still shows its minutes
+noticed (1 fail): exactly a minute off reads as now
+noticed (1 fail): exactly an hour off reads in minutes
+noticed (1 fail): exactly a day off reads in hours
+noticed (2 fail): a time gone by reads as still to come
+noticed (2 fail): one day off is counted as days
+noticed (1 fail): how far off rounds up
+noticed (1 fail): the Wakes row is not current while a wake's working is open
+noticed (1 fail): the Wakes row is not current on the Wakes page
+NOT NOTICED: the Wakes row stays current on a settings page
+noticed (1 fail): the row's dot says nothing to a screen reader
+noticed (1 fail): the row's spinner says nothing to a screen reader
+noticed (1 fail): the row carries no dot
+noticed (1 fail): the row carries no spinner
+noticed (1 fail): the row shows the spinner over the dot
+noticed (1 fail): what the row says to a screen reader is left out
+noticed (1 fail): the space key does not open Wakes
+noticed (1 fail): the enter key does not open Wakes
+noticed (1 fail): the Wakes row is never said to be the current page
+noticed (1 fail): the Wakes row is never drawn as current
+noticed (1 fail): a thread stays marked as shown on the Wakes page
+noticed (1 fail): the row never knows a wake's working is open
+noticed (1 fail): opening Wakes leaves a phone's drawer open
+noticed (1 fail): opening Wakes shuts a desktop's sidebar
+NOT NOTICED: the row's dot asks as often as the page
+noticed (1 fail): the row's dot asks every sixty-one seconds
+noticed (3 fail): the wakes thread is listed in the sidebar as before
+noticed (2 fail): #wakes is not read as the page's address
+noticed (3 fail): the Wakes page has no address of its own
+noticed (1 fail): the tab's title on the Wakes page is the thread's
+noticed (1 fail): the shell shows chat at the Wakes address
+NOT NOTICED: the Wakes page is not told it is on a phone
+NOT NOTICED: the Wakes page is told the sidebar is always open
+NOT NOTICED: Open Wakes is offered with no character
+NOT NOTICED: Open Wakes goes to chat
+NOT NOTICED: Open Wakes does not say what the page is
+noticed (2 fail): Open Wakes is not offered
+noticed (1 fail): Diagnostics' pointer goes to chat
+noticed (1 fail): Diagnostics does not point to the Wakes page
+217 of 237 noticed, 0 could not be applied
+missed: ["the page's clock is only the half-minute one", 'a second press goes out while the first is unanswered', "code in why it can't be run is not set as code", "Resume can be pressed while the daemon can't be reached", 'the page does not look sooner while a wake runs', 'the page does not say Shore is stopped', "a look for one character waits on another's", "a failed look keeps another character's view", 'a good look keeps the last error', 'a finished look clears whatever look is out', "another character's running wake hurries this one's looks", 'the looks go on after the page is left', 'the clock that decides a look ticks every ten seconds', 'the Wakes row stays current on a settings page', "the row's dot asks as often as the page", 'the Wakes page is not told it is on a phone', 'the Wakes page is told the sidebar is always open', 'Open Wakes is offered with no character', 'Open Wakes goes to chat', 'Open Wakes does not say what the page is']
+unapplied: []
