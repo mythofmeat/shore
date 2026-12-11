@@ -291,6 +291,8 @@ test("a tool round is kept as it is made, and a call a stopped reply left unansw
   const durable = raw.trim().split("\n").map((line) => JSON.parse(line) as Message);
   expect(durable.map((message) => message.role)).toEqual(["user", "assistant"]);
   expect(durable[1]?.content_blocks).toEqual(call);
+  const attempt = durable[1]?.attempt ?? "";
+  expect(askedFor({ data: run.dataDir, character: "ada", thread: MAIN_THREAD }, [attempt])).toEqual(new Map([[attempt, "first"]]));
 
   const restarted = await ConversationEngine.load("ada", run.dataDir, undefined);
   expect(await restarted.recoverInterruptedToolLoop("the daemon was restarted")).toBe(1);
@@ -302,6 +304,60 @@ test("a tool round is kept as it is made, and a call a stopped reply left unansw
     content: "the daemon was restarted",
     is_error: true,
   }]);
+});
+
+test("a regenerate stopped after its tools ran keeps the reply it was to replace beside the rounds it had made", async () => {
+  const question: Message = {
+    msg_id: "m_question", role: "user", content: "Leave me a note", images: [],
+    content_blocks: [{ type: "text", text: "Leave me a note" }], timestamp: "2026-01-01T10:00:00-05:00",
+  };
+  const answer: Message = {
+    msg_id: "m_answer", role: "assistant", content: "Done.", images: [],
+    content_blocks: [{ type: "text", text: "Done." }], timestamp: "2026-01-01T10:00:01-05:00", attempt: "at_answer",
+  };
+  const stop = new AbortController();
+  const look: ContentBlock[] = [{ type: "tool_use", id: "tool_look", name: "activity", input: {} }];
+  const seen: ContentBlock[] = [{ type: "tool_result", tool_use_id: "tool_look", content: "quiet" }];
+  const again: ContentBlock[] = [{ type: "tool_use", id: "tool_again", name: "activity", input: {} }];
+  const run = await runTurn({
+    history: [question, answer],
+    regen: true,
+    tools: ["*"],
+    events: [],
+    signal: stop.signal,
+    provider: {
+      async *stream() {
+        yield* [];
+        throw new Error("a tool reply streams with its tools");
+      },
+      generate: () => {
+        throw new Error("no turn here generates");
+      },
+      async *streamWithTools(_request, phase) {
+        yield { type: "start", model: "claude-fixture" };
+        await phase.recordTurn("assistant", look);
+        await phase.recordTurn("user", seen);
+        await phase.recordTurn("assistant", again);
+        stop.abort(new Error("stopped by the user"));
+        throw new Error("stopped");
+      },
+    },
+  });
+
+  expect(run.error).toBeDefined();
+  const raw = readConversation(conversationOf(run.dataDir, "ada", MAIN_THREAD)) ?? "";
+  const durable = raw.trim().split("\n").map((line) => JSON.parse(line) as Message);
+  expect(durable.map((message) => [message.role, message.content_blocks])).toEqual([["user", question.content_blocks], ["assistant", look], ["user", seen], ["assistant", again]]);
+  expect(durable[1]?.alternatives).toBeUndefined();
+  const latest = durable[3];
+  expect([latest?.alt_index, latest?.alt_count]).toEqual([1, 2]);
+  expect(latest?.alternatives?.map((alternative) => [alternative.content, alternative.attempt])).toEqual([["Done.", "at_answer"], ["", latest?.attempt]]);
+  const attempt = latest?.attempt ?? "";
+  expect(askedFor({ data: run.dataDir, character: "ada", thread: MAIN_THREAD }, [attempt])).toEqual(new Map([[attempt, "reroll"]]));
+
+  const restarted = await ConversationEngine.load("ada", run.dataDir, undefined);
+  await restarted.selectAlt(latest?.msg_id ?? "", 0);
+  expect(restarted.messages().map((message) => [message.role, message.content])).toEqual([["user", "Leave me a note"], ["assistant", "Done."]]);
 });
 
 describe("a reply that fails partway", () => {

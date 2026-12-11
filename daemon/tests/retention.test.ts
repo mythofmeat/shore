@@ -117,6 +117,7 @@ test("a write failure while removing events undoes that step and stops before th
 
 const LONG_AGO = new Date("2020-01-01T00:00:00.000Z");
 const BATCH = 256;
+const AGY_LEFT_ALONE = [() => Promise.resolve(), () => Promise.resolve()] as const;
 const recent = new Date(NOW - 60_000);
 
 function noise(seed: string, length: number): string {
@@ -345,7 +346,7 @@ test("the sweep the daemon starts says what it removed, whichever kinds those we
       said.mockClear();
       warned.mockClear();
       const gate = new SnapshotGate();
-      const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000);
+      const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000, ...AGY_LEFT_ALONE);
       await gate.withSnapshot(async () => {});
       await sweeping.stop();
       return [...said.mock.calls, ...warned.mock.calls].map((call) => String(call[0]));
@@ -382,7 +383,7 @@ test("a sweep that comes due while one is still running is skipped", async () =>
     let release = (): void => {};
     const holding = new Promise<void>((resolve) => { release = resolve; });
     const held = gate.withSnapshot(async () => { await holding; });
-    const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 1);
+    const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 1, ...AGY_LEFT_ALONE);
     await Bun.sleep(30);
     release();
     await held;
@@ -398,7 +399,7 @@ test("a sweep that comes due while one is still running is skipped", async () =>
 test("once a sweep is done, the next one runs when it comes due", async () => {
   const data = dataDir();
   const gate = new SnapshotGate();
-  const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 5);
+  const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 5, ...AGY_LEFT_ALONE);
   try {
     await gate.withSnapshot(async () => {});
     withStorage(data, (db) => { insertEvent(db, { character: "ada", kind: "wake", timestamp: LONG_AGO.toISOString(), content: "an old wake" }); });
@@ -417,7 +418,7 @@ test("each sweep has agy tidy the conversations it keeps, once Shore's own old r
   const sweeping = startDiagnosticRetention(data, capturesPath(data), gate, 3_600_000, () => {
     tidied.push(readEvents(data, "ada", "wake").length);
     return Promise.resolve();
-  });
+  }, AGY_LEFT_ALONE[1]);
   try {
     await until(() => tidied.length > 0, "agy's tidying", 3_000);
   } finally {
