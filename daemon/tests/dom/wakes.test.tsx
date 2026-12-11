@@ -730,15 +730,23 @@ describe("Wakes in the rest of the app", () => {
     app.answer((request) => request["name"] === "wakes" ? VIEW : undefined);
     const { Wakes } = await import("../../src/browser/wakes/Wakes.tsx");
     const toggled: string[] = [];
+    const { Icon } = await import("../../src/browser/ui/icons.tsx");
+    const drawn = async (name: "menu" | "panel"): Promise<string | undefined> => {
+      const icon = await mount(<Icon name={name} />);
+      const inner = icon.host.querySelector("svg")?.innerHTML;
+      await icon.unmount();
+      return inner;
+    };
+    const icons = { [String(await drawn("menu"))]: "menu", [String(await drawn("panel"))]: "panel" };
     const bar = async (sidebarOpen: boolean, mobile: boolean) => {
       const view = await mount(<Wakes state={await chrome()} sidebarOpen={sidebarOpen} mobile={mobile} toggleSidebar={() => { toggled.push(mobile ? "phone" : "desk"); }} />);
       const found = view.host.querySelector<HTMLButtonElement>(".topbar > .icon-button");
-      const label = found?.getAttribute("aria-label") ?? null;
+      const shown = found === null ? null : [found.getAttribute("aria-label"), icons[String(found.querySelector("svg")?.innerHTML)]];
       if (found !== null) await click(found);
       await view.unmount();
-      return label;
+      return shown;
     };
-    expect([await bar(true, false), await bar(false, false), await bar(false, true), toggled]).toEqual([null, "Expand sidebar", "Open sidebar", ["desk", "phone"]]);
+    expect([await bar(true, false), await bar(false, false), await bar(false, true), toggled]).toEqual([null, ["Expand sidebar", "panel"], ["Open sidebar", "menu"], ["desk", "phone"]]);
 
     app.answer((request) => request["name"] === "status" ? { character: "ada", keepalive_halts: [], turn_count: 0, active_model: "m", config_dir: "/c", data_dir: "/d", cache_dir: "/k", pending_deferred_edit_count: 0, pending_deferred_edits: [], tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, autonomy: null, activity: null, history_index: null } : undefined);
     const { DiagnosticsPage } = await import("../../src/browser/settings/Diagnostics.tsx");
@@ -823,12 +831,12 @@ describe("the page's own pace and keys", () => {
 
   test("its marks and buttons are drawn at their sizes, under the picture of the character being looked at", async () => {
     const running = { since: local(18, 11, 50), stopping: false, sealed: false, thread: "story", set_off: { schedules: ["lamp"], by_hand: false } };
-    const page = await wakes({ ...VIEW, schedules: [LAMP, { ...LAMP, name: "mail", file: "mail.md", paused: true, state: "paused" }], running, recent: [PAST] }, {
+    const page = await wakes({ ...VIEW, schedules: [LAMP, { ...LAMP, name: "mail", file: "mail.md", paused: true, state: "paused" }], running, recent: [PAST], asked: [{ number: 1, asked_at: local(18, 10, 4), sealed: false, thread: "story", text: "Ask." }] }, {
       state: { characters: [{ name: "bo", avatar: { mime_type: "image/png", data: "Ym8=" } }, { name: "ada", avatar: { mime_type: "image/png", data: "YWRh" } }] },
     });
     await page.open("lamp");
     const width = (selector: string): (string | null)[] => [...page.host.querySelectorAll(selector)].map((each) => each.getAttribute("width"));
-    expect([width(".wk-mark svg"), width(".wk-wake .more svg"), width(".wk-now button svg"), width(".wk-thread svg"), width(".wk-btn.on svg"), width(".wk-btn:not(.on):not(.danger) svg")]).toEqual([["15", "15"], ["14"], ["12"], ["12", "12"], ["13"], ["13"]]);
+    expect([width(".wk-mark svg"), width(".wk-wake .more svg"), width(".wk-now button svg"), width(".wk-thread svg"), width(".wk-btn.on svg"), width(".wk-btn:not(.on):not(.danger) svg")]).toEqual([["15", "15", "15"], ["14"], ["12"], ["12", "12", "12"], ["13"], ["13"]]);
     const avatar = page.host.querySelector<HTMLImageElement>(".topbar .avatar");
     expect([avatar?.getAttribute("src"), avatar?.style.width]).toEqual(["data:image/png;base64,YWRh", "30px"]);
   });

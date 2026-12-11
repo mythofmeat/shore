@@ -58,11 +58,16 @@ export interface Script {
   replyHeldAfterTool?: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   fails?: Error | undefined;
   cutOff?: boolean;
+  cutLate?: PromiseWithResolvers<void> | undefined;
 }
 
 async function heldUntilCut(held: { release: PromiseWithResolvers<void> }, script: Script, signal: AbortSignal | undefined): Promise<void> {
   const cut = Promise.withResolvers<void>();
-  if (script.cutOff === true) signal?.addEventListener("abort", () => { cut.reject(new DOMException("The operation was aborted.", "AbortError")); });
+  if (script.cutOff === true) {
+    signal?.addEventListener("abort", () => {
+      void (script.cutLate?.promise ?? Promise.resolve()).then(() => { cut.reject(new DOMException("The operation was aborted.", "AbortError")); });
+    });
+  }
   await Promise.race([held.release.promise, cut.promise]);
 }
 

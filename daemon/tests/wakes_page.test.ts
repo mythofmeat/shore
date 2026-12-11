@@ -1,5 +1,5 @@
 import { Texts } from "../src/texts/texts.ts";
-import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -622,6 +622,21 @@ test("a schedule run by hand while a wake runs in its thread is handed to that w
   }, named);
 });
 
+test("the page shows the last forty wakes", async () => {
+  await withCharacter(async (h) => {
+    await h.say("hello");
+    const limits: number[] = [];
+    const pastWakes = h.runtime.autonomy.pastWakes.bind(h.runtime.autonomy);
+    const spy = spyOn(h.runtime.autonomy, "pastWakes").mockImplementation((character, limit) => { limits.push(limit); return pastWakes(character, limit); });
+    try {
+      await page(h);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(limits).toEqual([40]);
+  }, named);
+});
+
 test("Stop ends the running wake where it is: what it had sent is delivered, it is not picked up again, it did not fail, and she is told once", async () => {
   await withCharacter(async (h) => {
     const { workspace, say, script, runtime, thread } = h;
@@ -639,10 +654,13 @@ test("Stop ends the running wake where it is: what it had sent is delivered, it 
     expect(view.running).toEqual({ since: iso(10), stopping: false, sealed: false, thread: "main", set_off: { schedules: ["lamp"], by_hand: false } });
     expect([view.schedules[0]?.state, status(view, "lamp")]).toEqual(["running", "running since <10>"]);
 
+    const letGo = Promise.withResolvers<void>();
+    script.cutLate = letGo;
     at(13);
     expect(await asked(h, "wake_stop")).toEqual({ done: true });
     expect((await page(h)).running?.stopping).toBe(true);
     expect(await asked(h, "wake_stop")).toEqual({ done: true });
+    letGo.resolve();
     await running;
 
     view = await page(h);

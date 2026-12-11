@@ -1,7 +1,8 @@
-import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { AskedWakes } from "../src/autonomy/asked_wakes.ts";
 import type { Words } from "../src/autonomy/asked_list.ts";
 import { newUsageBudget, type AppConfig } from "../src/config/app.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
@@ -343,6 +344,40 @@ test("a schedule that comes due waits behind a wake asked for from a wake, once 
     await runtime.triggers.tick();
     expect(await ran(workspace, "lamp.log")).toBe(0);
     expect(await stands(runtime, "lamp")).toStartWith("waiting: another wake is running");
+  }, named);
+});
+
+test("a wake of a schedule she asked for whose model call fails is told once, as that schedule's wake failing, and not again by its number", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, script, workspace, say } = h;
+    await put(workspace, "lamp.md", ["every: 10h"], "Trim the lamp.");
+    await say("hello");
+    expect(await asking(h)("--run", "lamp")).toMatchObject({ failed: false });
+    script.fails = new Error("the provider hung up");
+    at(1);
+    await runtime.autonomy.runDue();
+    script.fails = undefined;
+    at(2);
+    await say("back");
+    expect(shown(script.replies.at(-1))).toEqual(['[The wake of "lamp" at Friday 2026-10-30 · 12:01 PM failed: the provider hung up. It comes due again Friday 2026-10-30 · 10:00 PM.]', "back"]);
+  }, named);
+});
+
+test("with no wake she asked for due, the list of them is left as it is", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, say } = h;
+    await say("hello");
+    await asking(h)("Ask how the interview went", "--when", "10m");
+    const set = spyOn(AskedWakes.prototype, "set");
+    try {
+      at(5);
+      await runtime.autonomy.runDue();
+      await say("still here");
+      expect(set).not.toHaveBeenCalled();
+    } finally {
+      set.mockRestore();
+    }
+    expect(waiting(runtime)).toEqual([[1, "Ask how the interview went", "main", false]]);
   }, named);
 });
 

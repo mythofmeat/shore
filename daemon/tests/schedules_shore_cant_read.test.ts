@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/
 import { dirname, join } from "node:path";
 
 import type { Schedule } from "../src/autonomy/schedule_file.ts";
-import { keptPauses, markOf, paused, renamed, scan, within, type Known, type Scan } from "../src/autonomy/schedule_scan.ts";
+import { keptPauses, markOf, paused, renamed, scan, whyNot, within, type Known, type Scan } from "../src/autonomy/schedule_scan.ts";
 import { list } from "../src/autonomy/schedule_status.ts";
 import { CharacterTriggers } from "../src/autonomy/trigger_loop.ts";
 import type { AppConfig } from "../src/config/app.ts";
@@ -406,6 +406,35 @@ test("the time limit on a look stops counting once the look is over", async () =
   expect(kept?.aborted).toBe(false);
 });
 
+test("the time limit on a look never keeps Shore running on its own", async () => {
+  const made: Timer[] = [];
+  const real = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((handler: () => void, ms?: number) => {
+    const timer = real(handler, ms);
+    made.push(timer);
+    return timer;
+  }) as unknown as typeof setTimeout);
+  let held: boolean[] = [];
+  try {
+    await within(1_000, async () => {
+      held = made.map((timer) => timer.hasRef());
+      return await Promise.resolve();
+    });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(held).toEqual([false]);
+});
+
+test("an error's code counts only when it is a word: one that merely reads as one is told by its message", () => {
+  const texts = new Texts();
+  const denied = texts.always("schedule_file_denied");
+  expect([
+    whyNot(texts, { code: ["EACCES"], message: "the disk said no" }),
+    whyNot(texts, { code: "EACCES", message: "the disk said no" }),
+  ]).toEqual(["the disk said no", denied]);
+});
+
 test("a pause holds the schedule of its name or its file, and follows the file when the name changes", () => {
   const lamp = { name: "lamp", file: "lamp.md" };
   expect([
@@ -573,6 +602,37 @@ test("a schedule Shore can't read is not run by hand either: `--run` is refused 
       expect(runtime.autonomy.askedWakes("ada")).toEqual([]);
     } finally {
       await chmod(join(workspace, "mail.md"), 0o644);
+    }
+  }, named);
+});
+
+test("a schedule whose file is taken away just as it is run from the Wakes page is refused as no schedule of hers", async () => {
+  await withCharacter(async ({ workspace, say, command }) => {
+    await put(workspace, "mail.md", fileOf(["at: 08:00"], "Read the mail."));
+    await say("hello");
+    const firingOf = Object.getOwnPropertyDescriptor(CharacterTriggers.prototype, "firingOf")?.value as (this: CharacterTriggers, name: string) => ReturnType<CharacterTriggers["firingOf"]>;
+    const spy = spyOn(CharacterTriggers.prototype, "firingOf").mockImplementation(async function (this: CharacterTriggers, name: string) {
+      await rm(join(workspace, "mail.md"));
+      return await firingOf.call(this, name);
+    });
+    try {
+      const answer = await command("schedule_run", { name: "mail" });
+      expect(answer.type === "error" ? answer.message : answer).toBe('ada has no schedule "mail".');
+    } finally {
+      spy.mockRestore();
+    }
+  }, named);
+});
+
+test("when Shore can't look for her schedules at all, the Wakes page says so rather than breaking", async () => {
+  await withCharacter(async ({ say, command }) => {
+    await say("hello");
+    const spy = spyOn(CharacterTriggers.prototype, "view").mockResolvedValue({ enabled: true, problems: [], listed: undefined, triggers: [] });
+    try {
+      const answer = await command("wakes", {});
+      expect(answer.type === "error" ? answer.message : answer).toBe("Shore could not look for ada's schedules just now");
+    } finally {
+      spy.mockRestore();
     }
   }, named);
 });

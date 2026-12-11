@@ -639,6 +639,15 @@ test("a schedule renamed in its file while paused is resumed by its new name aft
   expect((await w.triggers.view()).listed?.listing.pauses).toEqual([{ name: "mail", file: "mail.md" }]);
 });
 
+test("a schedule renamed and changed at once keeps its pause under its new name, and a pause that has run out is let go", async () => {
+  const w = await world({ "lamp.md": LAMP, "mail.md": md(["every: 1h"], "Read the mail.") });
+  await w.triggers.pause("lamp");
+  await w.triggers.pause("mail", T0 + MINUTE);
+  w.files["lamp.md"] = md(["every: 2h", "name: light"], "Trim the wick.");
+  await w.at(2);
+  expect((await w.triggers.view()).listed?.listing.pauses).toEqual([{ name: "light", file: "lamp.md" }]);
+});
+
 test("a wake's end is kept for each of its schedules that is still known", async () => {
   const w = await world({ "lamp.md": LAMP });
   await w.at(0);

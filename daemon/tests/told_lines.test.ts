@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { Schedule } from "../src/autonomy/schedule_file.ts";
-import { list, MOST_READ, tell, type Around, type Kept, type Listing, type News, type Told } from "../src/autonomy/schedule_status.ts";
+import { list, tell, type Around, type Kept, type Listing, type News, type Told } from "../src/autonomy/schedule_status.ts";
 import { Texts } from "../src/texts/texts.ts";
 
 const MINUTE = 60_000;
@@ -23,10 +23,10 @@ const read = (name: string): News => ({ about: "read", name, fresh: false });
 
 test("up to the most that are told one by one, each schedule read is told; past that they are counted in one line", () => {
   const names = (count: number): string[] => Array.from({ length: count }, (_, index) => `s${String(index)}`);
-  const most = names(MOST_READ);
-  expect(linesOf({ schedules: most.map((name) => ({ schedule: schedule(name), kept: KEPT })) }, most.map(read))).toHaveLength(MOST_READ);
-  const more = names(MOST_READ + 1);
-  expect(linesOf({ schedules: more.map((name) => ({ schedule: schedule(name), kept: KEPT })) }, more.map(read))).toEqual([`[Shore read ${String(MOST_READ + 1)} schedules of yours that are new or changed. \`shore self schedules\` lists them.]`]);
+  const most = names(20);
+  expect(linesOf({ schedules: most.map((name) => ({ schedule: schedule(name), kept: KEPT })) }, most.map(read))).toHaveLength(20);
+  const more = names(21);
+  expect(linesOf({ schedules: more.map((name) => ({ schedule: schedule(name), kept: KEPT })) }, more.map(read))).toEqual(["[Shore read 21 schedules of yours that are new or changed. `shore self schedules` lists them.]"]);
 });
 
 test("a schedule just read that is paused, or whose check is failing, is told so once, in the line that says it was read", () => {
