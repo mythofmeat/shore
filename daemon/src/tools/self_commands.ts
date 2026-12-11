@@ -9,7 +9,7 @@ import { payloadText } from "./media.ts";
 import type { SelfAnswer, SelfCommand, SelfRun } from "./self_desk.ts";
 import { handleSendMessage } from "./send_message.ts";
 import { handleThreads } from "./threads.ts";
-import { handleWakeInThread, type WakeHandOff } from "./wake_in_thread.ts";
+import { handleWakeInThread, type WakeAsked } from "./wake_in_thread.ts";
 
 async function thread(input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
   return await handleThreads(input, {
@@ -25,11 +25,16 @@ async function thread(input: Record<string, unknown>, ctx: ToolContext): Promise
 
 async function wake(input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
   if (ctx.dryRun === true) throw new ToolIoError(ctx.texts.always("tool_dry_run", { tool: "shore self wake" }));
-  const handOff = ctx.wakeInThread;
+  const ask = ctx.wakeInThread;
   const reach = await reachableThreads(dirname(ctx.historyDbPath), ctx.characterName);
-  return handleWakeInThread(ctx.texts, input, ctx.thread, {
-    handOff: handOff === undefined ? undefined : (request): WakeHandOff => [...reach.open, ...reach.sealed].includes(request.thread) ? handOff(request) : { kind: "no_thread" },
+  return await handleWakeInThread(ctx.texts, input, ctx.thread, {
+    ask: ask === undefined ? undefined : (request, words): WakeAsked => [...reach.open, ...reach.sealed].includes(request.thread) ? ask(request, words) : { kind: "no_thread" },
     callOff: ctx.callOffWake,
+    schedule: async (name) => {
+      const listed = (await ctx.triggers?.())?.listed;
+      const found = listed?.listing.schedules.find(({ schedule }) => schedule.name.toLowerCase() === name.toLowerCase())?.schedule;
+      return found === undefined || listed === undefined ? undefined : { name: found.name, thread: found.thread ?? listed.around.home, limitMs: found.limitMs, wakes: found.wakes };
+    },
   }, ctx.userName);
 }
 

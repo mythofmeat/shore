@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import type { ShoreRuntime } from "../src/runtime.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { MINUTE, T0, at, hold, stored, textOf, turnsOf, withCharacter, withTriggers } from "./support/wakes.ts";
+import { MINUTE, at, hold, stored, textOf, turnsOf, withCharacter, withTriggers } from "./support/wakes.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -123,7 +123,7 @@ test("a reply written while a wake the character asked for is running is told th
     await say("hello");
     const first = hold();
     script.beatHeld = first;
-    expect(runtime.autonomy.requestWake("ada", { name: "", reason: "Check the oven.", at: T0 + 11 * MINUTE, thread: "main", from: "main" }, false)).toMatchObject({ kind: "queued" });
+    expect(runtime.autonomy.requestWake("ada", { text: "Check the oven.", thread: "main", from: "main", fromWake: false, limitMs: 30 * MINUTE }, { user: "User", clock: () => "", length: () => "" })).toMatchObject({ wake: { number: 1 } });
     at(11);
     const waking = runtime.autonomy.runDue();
     await first.started.promise;

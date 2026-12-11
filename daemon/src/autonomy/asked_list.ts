@@ -9,6 +9,8 @@ export interface AskedWake {
   text: string;
   /** The thread it is attached to: the one it was asked from, or the one `--to` named. */
   thread: string;
+  /** The thread it was asked in. A wake's opening and the Wakes page say where it was asked. */
+  from: string;
   /** When it starts. Without `--when` it starts once the turn that asked is over. */
   at?: number | undefined;
   askedAt: number;
@@ -22,6 +24,7 @@ export interface AskedWake {
 export interface Ask {
   text: string;
   thread: string;
+  from: string;
   at?: number | undefined;
   fromWake: boolean;
   schedule?: string | undefined;
@@ -48,7 +51,7 @@ export function ask(waiting: readonly AskedWake[], asked: Ask, now: number, arou
   if (!around.wakesOn) return { refused: `${words.user} has your wakes switched off, so nothing would wake you` };
   if (asked.at !== undefined && asked.at <= now) return { refused: `--when must be a time still to come, and ${words.clock(asked.at)} is not: it is ${words.clock(now)} now` };
   if (waiting.length >= MOST_WAITING) return { refused: `you have ${MOST_WAITING} wakes waiting, which is the most. Call one off first with \`shore self wake --call-off N\`; \`shore self schedules\` lists them` };
-  const wake: AskedWake = { number: nextNumber(waiting), text: asked.text.trim(), thread: asked.thread, at: asked.at, askedAt: now, fromWake: asked.fromWake, schedule: asked.schedule, limitMs: asked.limitMs };
+  const wake: AskedWake = { number: nextNumber(waiting), text: asked.text.trim(), thread: asked.thread, from: asked.from, at: asked.at, askedAt: now, fromWake: asked.fromWake, schedule: asked.schedule, limitMs: asked.limitMs };
   const starts = wake.at === undefined ? "once this turn is over" : words.clock(wake.at);
   const what = wake.schedule === undefined ? "" : `, for your schedule "${wake.schedule}", whether or not its check prints,`;
   const lines = [`Wake ${wake.number} starts ${starts}${what} and may run for ${words.length(wake.limitMs)}. What it sends is posted in "${wake.thread}".`];
@@ -67,9 +70,14 @@ export function callOff(waiting: readonly AskedWake[], number: number, words: Wo
 
 const startsAt = (wake: AskedWake): number => wake.at ?? wake.askedAt;
 
-/** The next asked wake to start, if one's time has come. One asked for from a wake is dropped while the character is dormant; one asked for in a conversation runs. */
-export function due(waiting: readonly AskedWake[], now: number, dormant: boolean): { start?: AskedWake | undefined; dropped: AskedWake[]; waiting: AskedWake[] } {
-  const ready = waiting.filter((each) => startsAt(each) <= now).sort((a, b) => startsAt(a) - startsAt(b) || a.number - b.number);
+/**
+ * The next asked wake to start, if one's time has come. One asked for from a wake is dropped while the character is dormant; one asked
+ * for in a conversation runs. One asked for in a conversation without a time waits while a reply of hers is being written, which is
+ * what "once this turn is over" means: nothing else holds it to the turn that asked.
+ */
+export function due(waiting: readonly AskedWake[], now: number, dormant: boolean, replying = false): { start?: AskedWake | undefined; dropped: AskedWake[]; waiting: AskedWake[] } {
+  const held = (each: AskedWake): boolean => replying && each.at === undefined && !each.fromWake;
+  const ready = waiting.filter((each) => startsAt(each) <= now && !held(each)).sort((a, b) => startsAt(a) - startsAt(b) || a.number - b.number);
   const dropped = dormant ? ready.filter((each) => each.fromWake) : [];
   const start = ready.find((each) => !dropped.includes(each));
   return { start, dropped, waiting: waiting.filter((each) => each !== start && !dropped.includes(each)) };
@@ -82,6 +90,6 @@ export function listed(wake: AskedWake, words: Words): string {
 }
 
 /** At the upgrade: the wakes waiting one per thread get numbers in the order they were asked, and count as asked in a conversation. */
-export function numbered(old: readonly { thread: string; reason: string; at?: number | undefined; askedAt: number; limitMs: number }[]): AskedWake[] {
-  return [...old].sort((a, b) => a.askedAt - b.askedAt).map((each, index) => ({ number: index + 1, text: each.reason, thread: each.thread, at: each.at, askedAt: each.askedAt, fromWake: false, limitMs: each.limitMs }));
+export function numbered(old: readonly { thread: string; from: string; reason: string; at?: number | undefined; askedAt: number; limitMs: number }[]): AskedWake[] {
+  return [...old].sort((a, b) => a.askedAt - b.askedAt).map((each, index) => ({ number: index + 1, text: each.reason, thread: each.thread, from: each.from, at: each.at, askedAt: each.askedAt, fromWake: false, limitMs: each.limitMs }));
 }

@@ -1,1 +1,1 @@
-[Your schedule "{{schedule}}" came due at {{at}}{{#if printed}}, and its check printed: {{printed}}{{/if}}]
+[{{#if asked_from}}You asked for this wake of your schedule "{{schedule}}" from "{{asked_from}}" at {{at}}{{else}}Your schedule "{{schedule}}" came due at {{at}}{{/if}}{{#if printed}}, and its check printed: {{printed}}{{/if}}]

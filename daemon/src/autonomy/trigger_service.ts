@@ -18,7 +18,7 @@ import type { Halt } from "../halt.ts";
 const TRIGGER_TICK_MS = 30_000;
 
 export interface TriggerServiceDeps {
-  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes" | "wakeAhead">;
+  autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes" | "takeAskedNews" | "wakeAhead">;
   config(character: string): LoadedConfig;
   halt?: Pick<Halt, "halted" | "signal">;
   /** The character's home thread, and whether a thread is one a wake could post in. */
@@ -95,6 +95,7 @@ export class TriggerService {
     deps.autonomy.onEvents((character) => ({
       wakeDone: (names, failed) => { void this.#for(character).wakeEnded(names, failed); },
       triggerTimes: async () => await this.#for(character).times(),
+      scheduleFiring: async (name) => await this.#for(character).firingOf(name),
     }));
     deps.autonomy.showTriggersFrom(async (character) => await this.view(character));
   }
@@ -181,6 +182,8 @@ export class TriggerService {
         };
       },
       folders: () => foldersInWords(config().app.triggers.folders),
+      asked: () => autonomy.askedWakes(character),
+      askedNews: () => autonomy.takeAskedNews(character),
     });
     this.#triggers.set(character, made);
     return made;

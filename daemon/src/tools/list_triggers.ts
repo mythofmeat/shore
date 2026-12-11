@@ -1,5 +1,4 @@
-import type { Words } from "../autonomy/asked_list.ts";
-import type { TriggerFiring } from "../autonomy/runner.ts";
+import type { AskedWake, Words } from "../autonomy/asked_list.ts";
 import { list } from "../autonomy/schedule_status.ts";
 import { spanPhrase } from "../autonomy/wake_shape.ts";
 import type { TriggersView, TriggerView } from "../autonomy/trigger_loop.ts";
@@ -99,11 +98,11 @@ export type DescribedAsk = {
   status: string;
 };
 
-export function describeAsked(texts: Texts, firing: TriggerFiring, timeZone: string): DescribedAsk {
+export function describeAsked(texts: Texts, wake: AskedWake, timeZone: string): DescribedAsk {
   return {
-    thread: firing.thread ?? "",
-    does: texts.render("wake_asked_for", { from: firing.from ?? "", at: formatWallClock(texts, firing.at, timeZone), reason: firing.reason }) ?? "",
-    status: texts.render("triggers_starts", { at: firing.startsAt === undefined ? undefined : formatWallClock(texts, firing.startsAt, timeZone) }) ?? "",
+    thread: wake.thread,
+    does: texts.render("wake_asked_for", { from: wake.from, at: formatWallClock(texts, wake.askedAt, timeZone), reason: wake.text }) ?? "",
+    status: texts.render("triggers_starts", { at: wake.at === undefined ? undefined : formatWallClock(texts, wake.at, timeZone) }) ?? "",
   };
 }
 
@@ -117,13 +116,7 @@ export async function handleListTriggers(texts: Texts, pending: Promise<Triggers
   if (view === undefined) throw new ToolIoError(texts.always("triggers_unavailable"));
   if (view.listed !== undefined) {
     const { listing, around } = view.listed;
-    const nothing = listing.schedules.length === 0 && listing.problems.length === 0;
-    return joined([
-      nothing && view.asked.length > 0 ? texts.render("triggers_none") : list(listing, around, wordsFor(texts, userName, timeZone)),
-      view.asked.length === 0 ? undefined : texts.render("triggers_asked", {
-        asked: joined(view.asked.map((firing) => texts.render("triggers_asked_entry", describeAsked(texts, firing, timeZone))), "\n"),
-      }),
-    ], "\n\n");
+    return list(listing, around, wordsFor(texts, userName, timeZone));
   }
   const voice = characterVoice(texts, userName);
   return joined([

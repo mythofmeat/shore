@@ -55,6 +55,8 @@ export interface Script {
   endHeld?: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   beatTool?: { name: string; input: Record<string, unknown> } | undefined;
   replyTool?: { name: string; input: Record<string, unknown> } | undefined;
+  /** Holds a reply once its tool has run, before it writes the rest. */
+  replyHeldAfterTool?: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   fails?: Error | undefined;
 }
 
@@ -76,6 +78,12 @@ export function scriptedProvider(script: Script): SidecarProvider {
       script.calls.push(request.context?.call_type ?? "");
       if (request.context?.call_type.startsWith("wake") !== true) {
         if (request.context?.call_type === "message") script.replies.push(structuredClone(request));
+        const after = script.replyHeldAfterTool;
+        if (after !== undefined && request.messages.at(-1)?.content.some((block) => block.type === "tool_result") === true) {
+          script.replyHeldAfterTool = undefined;
+          after.started.resolve();
+          await after.release.promise;
+        }
         const held = script.held;
         if (held !== undefined) {
           script.held = undefined;

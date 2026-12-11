@@ -16,8 +16,9 @@ import {
   type RestoredIdle,
   type RunningWake,
   type TriggerFiring,
-  type WakeRequest,
 } from "./runner.ts";
+import type { Ask, Asked, AskedWake, CalledOff, Words } from "./asked_list.ts";
+import type { AskedNews } from "./asked_wakes.ts";
 import { loadState, STATE_FILENAME, type PersistedKeepalive } from "./state_file.ts";
 import type { KeepaliveSnapshot } from "../cache/schedule.ts";
 import { required } from "../util/required.ts";
@@ -155,6 +156,7 @@ export class AutonomyService {
       events: {
         wakeDone: (triggers, failed) => { this.#listener?.(character).wakeDone(triggers, failed); },
         triggerTimes: async () => await this.#listener?.(character).triggerTimes?.(),
+        scheduleFiring: async (name) => await this.#listener?.(character).scheduleFiring?.(name),
       },
       now: this.#now,
     });
@@ -230,16 +232,20 @@ export class AutonomyService {
     return undefined;
   }
 
-  askedWakes(character: string): readonly TriggerFiring[] {
+  askedWakes(character: string): readonly AskedWake[] {
     return this.#entries.get(character)?.runner.askedWakes ?? [];
   }
 
-  requestWake(character: string, firing: TriggerFiring, overwrite: boolean): WakeRequest {
-    return required(this.#entries.get(character)).runner.requestWake(firing, overwrite);
+  takeAskedNews(character: string): AskedNews[] {
+    return this.#entries.get(character)?.runner.takeAskedNews() ?? [];
   }
 
-  callOffWake(character: string, thread: string, from: string): TriggerFiring | undefined {
-    return required(this.#entries.get(character)).runner.callOff(thread, from);
+  requestWake(character: string, asked: Ask, words: Words): Asked {
+    return required(this.#entries.get(character)).runner.requestWake(asked, words);
+  }
+
+  callOffWake(character: string, number: number, from: string, words: Words): CalledOff {
+    return required(this.#entries.get(character)).runner.callOff(number, from, words);
   }
 
   userActiveIn(character: string, thread: string): void {

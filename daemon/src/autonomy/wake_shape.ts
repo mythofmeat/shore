@@ -42,7 +42,7 @@ export function setOffLine(texts: Texts, firing: TriggerFiring, timeZone: string
 export function triggerFiredNote(texts: Texts, firing: TriggerFiring, timeZone: string): string | undefined {
   const at = formatWallClock(texts, firing.at, timeZone);
   if (firing.file !== undefined) {
-    const line = texts.render("fired_schedule", { schedule: firing.name, at, printed: firing.printed });
+    const line = texts.render("fired_schedule", { schedule: firing.name, at, printed: firing.printed, asked_from: firing.from });
     const text = firing.reason === "" ? undefined : texts.render("schedule_text", { file: firing.file, text: firing.reason });
     return [line, text].filter((part) => part !== undefined).join("\n\n");
   }

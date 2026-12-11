@@ -13,6 +13,7 @@ import { InProcessAutonomyExecutor } from "./autonomy/in_process.ts";
 import { KeepaliveService, startKeepaliveTimer } from "./cache/keepalive.ts";
 import { LastRequestCache } from "./cache/last_request.ts";
 import { CachedRequestRefresher } from "./cache/refresh.ts";
+import { DEFAULT_WAKE_LIMIT_MS } from "./autonomy/runner.ts";
 import { AutonomyService, startAutonomyTimer } from "./autonomy/service.ts";
 import { startTriggerTimer, TriggerService } from "./autonomy/trigger_service.ts";
 import { CallStore, capturesPath } from "./call_store.ts";
@@ -244,8 +245,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
         ...sharedToolDeps(config, mcp, {
           activityStats: (character, localAt, days) => autonomy.activityStats(character, localAt, days),
           wakesMayRun: (character) => autonomy.wakesMayRun(character),
-          requestWake: (character, firing, overwrite) => autonomy.requestWake(character, firing, overwrite),
-          callOffWake: (character, thread, from) => autonomy.callOffWake(character, thread, from),
+          requestWake: (character, asked, words) => autonomy.requestWake(character, asked, words),
+          callOffWake: (character, number, from, words) => autonomy.callOffWake(character, number, from, words),
         }, {
           registry,
           env: options.env,
@@ -520,17 +521,18 @@ export function sharedToolDeps(
       }, Date.now(), async (delivery, title, body) => { await realSink.ntfy(delivery, title, body); });
     },
     ...(shared.historyIndex === undefined ? {} : { historyUpToDate: async (character: string) => { await shared.historyIndex?.()?.bringUpToDate(character); } }),
-    wakeInThread: (character, from, request) => {
-      if (!autonomy.wakesMayRun(character)) return { kind: "off" };
+    wakeInThread: (character, from, request, words) => {
       const known = [...registry.listThreads(character), ...registry.sealedThreads(character)].some((record) => record.id === request.thread);
       if (!known) return { kind: "no_thread" };
       if (request.thread === registry.wakesThread(character)) return { kind: "wakes_thread" };
       const most = registry.effectiveConfig(character).app.triggers.max_wake_limit.asMillis();
-      const limitMs = request.limitMs === undefined ? undefined : Math.min(request.limitMs, most);
-      const asked = autonomy.requestWake(character, { name: "", from, reason: request.reason, at: Date.now(), thread: request.thread, limitMs, startsAt: request.startsAt }, request.overwrite);
-      return asked.kind === "waiting" ? asked : { kind: "queued", limitMs, replaced: asked.replaced };
+      return autonomy.requestWake(character, {
+        text: request.text, thread: request.thread, from, fromWake: request.fromWake === true, limitMs: Math.min(request.limitMs ?? DEFAULT_WAKE_LIMIT_MS, most),
+        ...(request.startsAt === undefined ? {} : { at: request.startsAt }),
+        ...(request.schedule === undefined ? {} : { schedule: request.schedule }),
+      }, words);
     },
-    callOffWake: (character, from, thread) => autonomy.callOffWake(character, thread, from),
+    callOffWake: (character, from, number, words) => autonomy.callOffWake(character, number, from, words),
     sealThread: async (character, request) => {
       const { sealed, filesDir } = await startSealedThread(registry, character, request);
       return { unsealAt: sealed.unseal_at, filesDir };

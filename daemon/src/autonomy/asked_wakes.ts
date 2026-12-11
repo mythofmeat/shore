@@ -2,66 +2,89 @@ import { join } from "node:path";
 
 import { shoreLog } from "../log.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
-import type { TriggerFiring } from "./runner.ts";
+import { numbered, type AskedWake } from "./asked_list.ts";
+import type { News } from "./schedule_status.ts";
 
 export const ASKED_STATE = "asked_wakes.json";
 
-function askedWake(raw: unknown): TriggerFiring | undefined {
+/** What the character is told once about a wake she asked for that didn't start, or that failed. */
+export type AskedNews = Extract<News, { about: "dropped" | "failed" }>;
+
+function waiting(raw: unknown): AskedWake | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { thread, from, reason, at, startsAt, limitMs } = raw as Record<string, unknown>;
+  const { number, text, thread, from, at, askedAt, fromWake, schedule, limitMs } = raw as Record<string, unknown>;
+  if (typeof number !== "number" || typeof text !== "string" || typeof thread !== "string" || typeof from !== "string") return undefined;
+  if (typeof askedAt !== "number" || typeof fromWake !== "boolean" || typeof limitMs !== "number") return undefined;
+  return { number, text, thread, from, askedAt, fromWake, limitMs, ...(typeof at === "number" ? { at } : {}), ...(typeof schedule === "string" ? { schedule } : {}) };
+}
+
+// A wake as Shore kept it when one could wait per thread: with the thread it was asked in, and no number.
+function before(raw: unknown, limitMs: number): Parameters<typeof numbered>[0][number] | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { thread, from, reason, at, startsAt, limitMs: own } = raw as Record<string, unknown>;
   if (typeof thread !== "string" || typeof from !== "string" || typeof reason !== "string" || typeof at !== "number") return undefined;
-  return { name: "", thread, from, reason, at, ...(typeof startsAt === "number" ? { startsAt } : {}), ...(typeof limitMs === "number" ? { limitMs } : {}) };
+  return { thread, from, reason, askedAt: at, limitMs: typeof own === "number" ? own : limitMs, ...(typeof startsAt === "number" ? { at: startsAt } : {}) };
 }
 
-function saved(firing: TriggerFiring): Record<string, unknown> {
-  return { thread: firing.thread, from: firing.from, reason: firing.reason, at: firing.at, startsAt: firing.startsAt, limitMs: firing.limitMs };
+function told(raw: unknown): AskedNews | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { about, wake: kept, why, at, error } = raw as Record<string, unknown>;
+  const wake = waiting(kept);
+  if (wake === undefined) return undefined;
+  if (about === "dropped" && (why === "dormant" || why === "on hold" || why === "archived")) return { about, wake, why };
+  if (about === "failed" && typeof at === "number" && typeof error === "string") return { about, wake, at, error };
+  return undefined;
 }
 
+// The wakes the character asked for that haven't started, each with its number, and what she has yet to be told about one that
+// didn't run. Both are kept in one document, so they outlive a restart.
 export class AskedWakes {
   readonly #characterDir: string;
-  readonly #waiting = new Map<string, TriggerFiring>();
+  #waiting: AskedWake[] = [];
+  #news: AskedNews[] = [];
 
-  constructor(characterDir: string) {
+  constructor(characterDir: string, limitMs: number) {
     this.#characterDir = characterDir;
     try {
-      const parsed: unknown = JSON.parse(readDocument(join(characterDir, ASKED_STATE)) ?? "[]");
-      for (const raw of Array.isArray(parsed) ? parsed : []) {
-        const firing = askedWake(raw);
-        if (firing !== undefined) this.#waiting.set(firing.thread ?? "", firing);
+      const parsed: unknown = JSON.parse(readDocument(join(characterDir, ASKED_STATE)) ?? "{}");
+      if (Array.isArray(parsed)) {
+        this.#waiting = numbered(parsed.flatMap((raw) => before(raw, limitMs) ?? []));
+      } else if (typeof parsed === "object" && parsed !== null) {
+        const { waiting: kept, news } = parsed as Record<string, unknown>;
+        this.#waiting = (Array.isArray(kept) ? kept : []).flatMap((raw) => waiting(raw) ?? []);
+        this.#news = (Array.isArray(news) ? news : []).flatMap((raw) => told(raw) ?? []);
       }
     } catch (error) {
       shoreLog.error(`shore: could not read the wakes asked for at ${characterDir}: ${String(error)}`);
     }
   }
 
-  list(): TriggerFiring[] {
-    return [...this.#waiting.values()];
+  list(): readonly AskedWake[] {
+    return this.#waiting;
   }
 
-  waitingIn(thread: string): TriggerFiring | undefined {
-    return this.#waiting.get(thread);
-  }
-
-  holds(firing: TriggerFiring): boolean {
-    const kept = this.#waiting.get(firing.thread ?? "");
-    return kept?.at === firing.at && kept.from === firing.from;
-  }
-
-  keep(firing: TriggerFiring): void {
-    this.#waiting.set(firing.thread ?? "", firing);
+  set(waiting: readonly AskedWake[]): void {
+    this.#waiting = [...waiting];
     this.#save();
   }
 
-  gone(firings: readonly TriggerFiring[]): void {
-    for (const firing of firings) {
-      if (this.holds(firing)) this.#waiting.delete(firing.thread ?? "");
-    }
+  tell(news: AskedNews): void {
+    this.#news.push(news);
     this.#save();
+  }
+
+  // What she hasn't been told yet. It is given once.
+  takeNews(): AskedNews[] {
+    const news = this.#news;
+    if (news.length === 0) return [];
+    this.#news = [];
+    this.#save();
+    return news;
   }
 
   #save(): void {
     try {
-      writeDocument(join(this.#characterDir, ASKED_STATE), JSON.stringify(this.list().map(saved)));
+      writeDocument(join(this.#characterDir, ASKED_STATE), JSON.stringify({ waiting: this.#waiting, news: this.#news }));
     } catch (error) {
       shoreLog.error(`shore: could not save the wakes asked for at ${this.#characterDir}: ${String(error)}`);
     }

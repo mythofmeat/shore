@@ -138,7 +138,15 @@ export type News =
   | { about: "read"; name: string; fresh: boolean }
   | { about: "stopped"; schedule?: string | undefined; at: number; ranMs: number }
   | { about: "called off"; wake: AskedWake }
-  | { about: "dropped"; wake: AskedWake };
+  /** A wake she asked for that didn't start at its time: she had asked from a wake and was dormant, or its thread was away. */
+  | { about: "dropped"; wake: AskedWake; why: "dormant" | "on hold" | "archived" }
+  /** A wake she asked for that started and ended without doing its work: its model call failed, a usage budget refused it, or its thread was gone. */
+  | { about: "failed"; wake: AskedWake; at: number; error: string };
+
+/** What an asked wake was for, as the list and the told lines write it. */
+function askedFor(wake: AskedWake): string {
+  return wake.schedule === undefined ? wake.text : `your schedule "${wake.schedule}", once`;
+}
 
 /** What the character was last told, so nothing is told twice: by schedule name, by file for one that can't be used, and under "*" whether the user's switch was on or off. */
 export type Told = Readonly<Record<string, string>>;
@@ -210,7 +218,11 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
   for (const each of news) {
     if (each.about === "stopped") lines.push(`[${words.user} stopped ${each.schedule === undefined ? "a wake you asked for" : `the wake of "${each.schedule}"`} at ${words.clock(each.at)}, after ${words.length(each.ranMs)}. What it had sent was delivered.]`);
     else if (each.about === "called off") lines.push(`[${words.user} called off wake ${each.wake.number}${each.wake.at === undefined ? "" : `, which was to start ${words.clock(each.wake.at)}`}: ${each.wake.text}]`);
-    else if (each.about === "dropped") lines.push(`[Wake ${each.wake.number} was dropped: you asked for it from a wake, and you were dormant at its time, ${words.clock(each.wake.at ?? each.wake.askedAt)}. It was: ${each.wake.text}]`);
+    else if (each.about === "dropped") {
+      const why = each.why === "dormant" ? "you asked for it from a wake, and you were dormant" : `its thread "${each.wake.thread}" was ${each.why}`;
+      lines.push(`[Wake ${each.wake.number} was dropped: ${why} at its time, ${words.clock(each.wake.at ?? each.wake.askedAt)}. It was: ${askedFor(each.wake)}]`);
+    }
+    else if (each.about === "failed") lines.push(`[Wake ${each.wake.number}, which you asked for, failed at ${words.clock(each.at)}: ${each.error}. It isn't tried again. It was: ${askedFor(each.wake)}]`);
   }
   return { lines, told: next };
 }

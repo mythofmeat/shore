@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { shoreLog } from "../log.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
 import type { AskedWake, Words } from "./asked_list.ts";
+import type { AskedNews } from "./asked_wakes.ts";
 import type { TriggerFiring } from "./runner.ts";
 import { inWords } from "./schedule_file.ts";
 import { keptPauses, markOf, renamed, type Pause, type Problem, type Scan } from "./schedule_scan.ts";
@@ -58,6 +59,8 @@ export interface TriggerLoopDeps {
   around?(): Pick<Around, "home" | "stopped" | "running" | "thread" | "budget">;
   folders?(): string;
   asked?(): readonly AskedWake[];
+  /** What she has yet to be told about wakes she asked for. Asking takes it, so it is told once. */
+  askedNews?(): AskedNews[];
 }
 
 export interface TriggerView {
@@ -74,7 +77,7 @@ export interface TriggersView {
   enabled: boolean;
   triggers: TriggerView[];
   problems: string[];
-  asked: readonly TriggerFiring[];
+  asked: readonly AskedWake[];
   listed?: { listing: Listing; around: Around } | undefined;
 }
 
@@ -259,6 +262,27 @@ export class CharacterTriggers {
     });
   }
 
+  // `shore self wake --run`: what sets off one wake of a schedule now. Its check is run for what it prints, and the wake starts
+  // either way. Nothing of the schedule's own record changes: its times, its cooldown and its count stay as they were.
+  async firingOf(name: string): Promise<TriggerFiring | undefined> {
+    let firing: TriggerFiring | undefined;
+    await this.#inTurn(async () => {
+      const settings = this.#deps.settings();
+      const state = this.#state();
+      if (!await this.#load(settings, state)) return;
+      const trigger = this.#parsed.triggers.find((each) => key(each.name) === key(name));
+      if (trigger === undefined || !trigger.wakes) return;
+      const outcome = trigger.check === undefined ? undefined : await this.#deps.runCheck(trigger, settings.checkLimitMs, state.records[key(trigger.name)]?.statusesSeen);
+      firing = {
+        name: trigger.name, reason: trigger.reason ?? "", at: this.#deps.now(), file: trigger.file,
+        ...(outcome?.kind === "fired" && outcome.output !== "" ? { printed: outcome.output } : {}),
+        ...(trigger.thread === undefined ? {} : { thread: trigger.thread }),
+        ...(trigger.limitMs === undefined ? {} : { limitMs: Math.min(trigger.limitMs, settings.maxWakeLimitMs) }),
+      };
+    });
+    return firing;
+  }
+
   // The lines for the top of the user's next message. What they say is remembered, so each is told once.
   async news(words: Words): Promise<string[]> {
     let lines: string[] = [];
@@ -286,7 +310,7 @@ export class CharacterTriggers {
         const was = state.made[key(schedule.name)];
         return was === made[key(schedule.name)] ? [] : [{ about: "read" as const, name: schedule.name, fresh: was === undefined }];
       });
-      const told = tell(listing, reads, state.told, around, words);
+      const told = tell(listing, [...reads, ...(this.#deps.askedNews?.() ?? [])], state.told, around, words);
       state.told = { ...told.told };
       state.made = made;
       this.#save(state);
