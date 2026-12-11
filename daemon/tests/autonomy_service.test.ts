@@ -340,6 +340,25 @@ test("a running wake hears when the user writes to the character in another thre
   expect(heard).toEqual([["user_wrote"], []]);
 });
 
+test("stopping the wake of a character Shore doesn't know stops nothing", async () => {
+  const { service } = await world();
+  expect([service.stopWake("nobody"), service.stopWake("ada")]).toEqual([false, false]);
+});
+
+test("a running wake she asked for hears when the user writes to the character in another thread", async () => {
+  const { service, during } = await world();
+  const heard: string[][] = [];
+  during.run = (_wake, hooks) => {
+    service.userActiveIn("ada", "garden");
+    service.onUserMessage("ada", 1, T0);
+    heard.push(hooks.news(false).map((item) => item.kind));
+    return { events: [] };
+  };
+  service.requestWake("ada", { text: "Look in.", thread: "main", from: "main", fromWake: false, limitMs: MINUTE }, { texts: new Texts(), user: "User", clock: () => "", length: () => "" });
+  await service.runDue();
+  expect(heard).toEqual([["user_wrote"]]);
+});
+
 test("registering a character again saves its keepalive schedule first and hands it back to keepalive", async () => {
   const { service, dataDir } = await world();
   const schedule = { model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE };
@@ -372,7 +391,7 @@ test("while a wake runs, the character counts as having one more wake without th
   expect(service.runningWake("ada")).toBeUndefined();
   service.wakeFor("ada", fired("song", { thread: "ring" }));
   await service.runDue();
-  expect(seen).toEqual([{ startedAt: T0, thread: "ring", news: [], firings: [fired("song", { thread: "ring" })], userTold: false }, [{ character: "ada", startedAt: T0 }], 1, 1, "ring"]);
+  expect(seen).toEqual([{ startedAt: T0, thread: "ring", news: [], firings: [fired("song", { thread: "ring" })], userTold: false, stop: expect.any(AbortController) as AbortController }, [{ character: "ada", startedAt: T0 }], 1, 1, "ring"]);
   expect([service.runningWake("ada"), service.runningWakes()]).toEqual([undefined, []]);
 });
 

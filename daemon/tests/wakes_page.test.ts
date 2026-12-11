@@ -552,6 +552,14 @@ test("a schedule the user runs by hand is not counted among her wakes without th
     expect(script.wakes.filter((request) => !resultsIn(request))).toHaveLength(5);
     view = await page(h);
     expect([view.dormant, view.wakes_left]).toEqual([false, 2]);
+
+    for (const minute of [20, 30]) {
+      at(minute);
+      await runtime.triggers.tick();
+      await runtime.autonomy.runDue();
+    }
+    view = await page(h);
+    expect([view.dormant, view.wakes_left]).toEqual([true, 0]);
   }, named);
 });
 

@@ -749,3 +749,87 @@ describe("Wakes in the rest of the app", () => {
     expect(location.hash).toBe("#wakes");
   });
 });
+
+describe("the page's own pace and keys", () => {
+  test("forgetting the page starts it fresh: its next look is at once, and at its own pace, not a pressed one", async () => {
+    setSystemTime(NOON);
+    const { forgetWakes, lookAgain, useWakes } = await import("../../src/browser/wakes/store.ts");
+    const { renderHook } = await import("./dom.ts");
+    app.answer((request) => request["name"] === "wakes" ? VIEW : undefined);
+    const hook = await renderHook((state: Watched) => useWakes(state, 20_000, 5_000), watched("ada"));
+    await settle();
+    await acting(async () => { await hook.current().refresh(); });
+    const now = NOON.getTime();
+    forgetWakes();
+    expect(lookAgain("ada", 20_000, 5_000, now + 1)).toBe(true);
+    await settle();
+    expect(lookAgain("ada", 20_000, 5_000, now + 3_000)).toBe(false);
+  });
+
+  test("a refresh is over only once its answer is shown", async () => {
+    setSystemTime(NOON);
+    const { useWakes } = await import("../../src/browser/wakes/store.ts");
+    const { renderHook } = await import("./dom.ts");
+    let answer: WakesView = VIEW;
+    app.answer((request) => request["name"] === "wakes" ? answer : undefined);
+    const hook = await renderHook((state: Watched) => useWakes(state, 20_000, 5_000), watched("ada"));
+    await settle();
+    answer = { ...VIEW, wakes_left: 1 };
+    await acting(async () => { await hook.current().refresh(); });
+    expect(hook.current().view?.wakes_left).toBe(1);
+
+    app.answer((request) => request["name"] === "wakes" ? HOLD : undefined);
+    let over = false;
+    const refreshing = hook.current().refresh().then(() => { over = true; });
+    await settle();
+    expect(over).toBe(false);
+    const held = app.socket().sent.findLast((request) => request["name"] === "wakes");
+    await acting(async () => {
+      app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "wakes", data: { ...VIEW, wakes_left: 0 } });
+      app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
+      await refreshing;
+    });
+    expect([over, hook.current().view?.wakes_left]).toEqual([true, 0]);
+  });
+
+  test("while it is shown the page looks again on its own, and once it is gone it stops", async () => {
+    setSystemTime(NOON);
+    const { useWakes } = await import("../../src/browser/wakes/store.ts");
+    const { renderHook } = await import("./dom.ts");
+    let asked = 0;
+    app.answer((request) => { if (request["name"] !== "wakes") return undefined; asked += 1; return VIEW; });
+    const hook = await renderHook((state: Watched) => useWakes(state, 0, 0), watched("ada"));
+    await settle(1_100);
+    const seen = asked;
+    expect(seen).toBeGreaterThanOrEqual(2);
+    await hook.unmount();
+    await settle(1_100);
+    expect(asked).toBe(seen);
+  });
+
+  test("a past wake opens from the keyboard with Enter or space, which does nothing else, and other keys leave it", async () => {
+    const page = await wakes({ ...VIEW, recent: [PAST] });
+    const wake = page.host.querySelector<HTMLElement>(".wk-wake");
+    expect(wake?.tabIndex).toBe(0);
+    const press = async (key: string): Promise<boolean> => {
+      let kept = true;
+      await acting(() => { kept = wake?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })) ?? true; });
+      return kept;
+    };
+    expect([await press("x"), wake?.getAttribute("aria-expanded")]).toEqual([true, "false"]);
+    expect([await press(" "), wake?.getAttribute("aria-expanded")]).toEqual([false, "true"]);
+    expect([await press("Enter"), wake?.getAttribute("aria-expanded")]).toEqual([false, "false"]);
+  });
+
+  test("its marks and buttons are drawn at their sizes, under the picture of the character being looked at", async () => {
+    const running = { since: local(18, 11, 50), stopping: false, sealed: false, thread: "story", set_off: { schedules: ["lamp"], by_hand: false } };
+    const page = await wakes({ ...VIEW, schedules: [LAMP, { ...LAMP, name: "mail", file: "mail.md", paused: true, state: "paused" }], running, recent: [PAST] }, {
+      state: { characters: [{ name: "bo", avatar: { mime_type: "image/png", data: "Ym8=" } }, { name: "ada", avatar: { mime_type: "image/png", data: "YWRh" } }] },
+    });
+    await page.open("lamp");
+    const width = (selector: string): (string | null)[] => [...page.host.querySelectorAll(selector)].map((each) => each.getAttribute("width"));
+    expect([width(".wk-mark svg"), width(".wk-wake .more svg"), width(".wk-now button svg"), width(".wk-thread svg"), width(".wk-btn.on svg"), width(".wk-btn:not(.on):not(.danger) svg")]).toEqual([["15", "15"], ["14"], ["12"], ["12", "12"], ["13"], ["13"]]);
+    const avatar = page.host.querySelector<HTMLImageElement>(".topbar .avatar");
+    expect([avatar?.getAttribute("src"), avatar?.style.width]).toEqual(["data:image/png;base64,YWRh", "30px"]);
+  });
+});

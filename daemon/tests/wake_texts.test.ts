@@ -90,6 +90,8 @@ test("a wake says what set it off: its schedules, the turn that handed it over, 
   expect(setOffLine(new Texts(), { ...show, printed: "high tide" }, "UTC")).toBe('[Your schedule "show" came due at Friday 2026-10-30 · 12:00 PM, and its check printed: high tide]');
   expect(setOffLine(new Texts(), show, "UTC")).toBe('[Your schedule "show" came due at Friday 2026-10-30 · 12:00 PM]');
   expect(setOffLine(new Texts(), handed, "UTC")).toBe('[You asked for this wake from "own-time" at Friday 2026-10-30 · 12:01 PM: Carry on.]');
+  expect(setOffLine(new Texts(), { ...show, byHand: true }, "UTC")).toBe('[Your schedule "show" was started by hand at Friday 2026-10-30 · 12:00 PM, from the Wakes page]');
+  expect(setOffLine(new Texts(), { ...show, from: "main", asked: 2 }, "UTC")).toBe('[You asked for this wake of your schedule "show" from "main" at Friday 2026-10-30 · 12:00 PM]');
 });
 
 test("an asked wake needs its text and a thread's id, is for the thread it is asked in unless --to names another, and takes a limit of a minute or more", () => {

@@ -43,7 +43,6 @@ export interface TriggerFiring {
   readonly asked?: number | undefined;
   readonly seal?: boolean | undefined;
   readonly byHand?: boolean | undefined;
-  readonly startsAt?: number | undefined;
 }
 
 export interface OpenedSeal {
@@ -87,7 +86,7 @@ export function setOffBy(thread: string, firings: readonly TriggerFiring[]): Wak
 }
 
 export function askedFiring(wake: AskedWake): TriggerFiring {
-  return { name: "", asked: wake.number, from: wake.from, reason: wake.text, at: wake.askedAt, thread: wake.thread, limitMs: wake.limitMs, ...(wake.at === undefined ? {} : { startsAt: wake.at }) };
+  return { name: "", asked: wake.number, from: wake.from, reason: wake.text, at: wake.askedAt, thread: wake.thread, limitMs: wake.limitMs };
 }
 
 export type WakeNews =
@@ -127,6 +126,7 @@ interface LiveWake extends RunningWake {
   readonly firings: TriggerFiring[];
   userTold: boolean;
   stopping?: boolean;
+  stop?: AbortController;
 }
 
 
@@ -186,7 +186,6 @@ export class CharacterAutonomy {
   readonly #events: AutonomyEvents | undefined;
   #state: RunnerState;
   #wakeRunning: LiveWake | undefined;
-  #stop: AbortController | undefined;
   readonly #fired: TriggerFiring[] = [];
   readonly #asked: AskedWakes;
   #userLastIn: string | undefined;
@@ -249,10 +248,9 @@ export class CharacterAutonomy {
 
   get wakeAhead(): { since: number; firing: TriggerFiring | undefined } | undefined {
     if (this.#wakeRunning !== undefined) return { since: this.#wakeRunning.startedAt, firing: this.#wakeRunning.firings?.[0] };
-    const now = this.#now();
-    const waiting = this.#fired.find((firing) => firing.startsAt === undefined || firing.startsAt <= now);
+    const waiting = this.#fired[0];
     if (waiting !== undefined) return { since: waiting.at, firing: waiting };
-    const asked = this.wakesMayRun ? due(this.#asked.list(), now, false).start : undefined;
+    const asked = this.wakesMayRun ? due(this.#asked.list(), this.#now(), false).start : undefined;
     return asked === undefined ? undefined : { since: asked.at ?? asked.askedAt, firing: askedFiring(asked) };
   }
 
@@ -330,9 +328,9 @@ export class CharacterAutonomy {
 
   stopWake(): boolean {
     const running = this.#wakeRunning;
-    if (running === undefined || this.#stop === undefined) return false;
+    if (running?.stop === undefined) return false;
     running.stopping = true;
-    this.#stop.abort(new Error("stopped by the user"));
+    running.stop.abort(new Error("stopped by the user"));
     return true;
   }
 
@@ -470,7 +468,7 @@ export class CharacterAutonomy {
     const resting = this.#dormancy.isDormant(now);
     if (resting && !this.#resting) this.note("dormant", `Went dormant (wakes without the user: ${String(this.#dormancy.wakesWithoutUser)})`, now);
     this.#resting = resting;
-    const taken = this.#takeDue(now, resting);
+    const taken = this.#takeDue(resting);
     try {
       for (const thread of new Set(taken.map((firing) => this.#threadOf(firing)))) {
         const here = taken.filter((firing) => this.#threadOf(firing) === thread);
@@ -478,8 +476,8 @@ export class CharacterAutonomy {
         const kept = here;
         if (kept.length === 0) continue;
         const limitMs = Math.max(...kept.map((firing) => firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS));
-        await this.#wake({ startedAt: started, thread, news: [], firings: [...kept], userTold: false }, `Woken in "${thread}" by ${firedBy(kept)}`, async (hooks) =>
-          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, stop: this.#stop?.signal }, hooks)));
+        await this.#wake({ startedAt: started, thread, news: [], firings: [...kept], userTold: false }, `Woken in "${thread}" by ${firedBy(kept)}`, async (hooks, stop) =>
+          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, stop }, hooks)));
       }
 
       await this.#startAsked(foreground);
@@ -502,11 +500,8 @@ export class CharacterAutonomy {
     }
   }
 
-  #takeDue(now: number, resting: boolean): TriggerFiring[] {
-    const later = this.#fired.filter((firing) => firing.startsAt !== undefined && firing.startsAt > now);
-    const ready = this.#fired.filter((firing) => !later.includes(firing));
-    this.#fired.splice(0, this.#fired.length, ...later);
-    return ready.filter((firing) => this.#mayRun(firing, resting));
+  #takeDue(resting: boolean): TriggerFiring[] {
+    return this.#fired.splice(0).filter((firing) => this.#mayRun(firing, resting));
   }
 
   #mayRun(firing: TriggerFiring, resting: boolean): boolean {
@@ -534,8 +529,8 @@ export class CharacterAutonomy {
       }
       const thread = this.#threadOf(firing);
       const limitMs = firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS;
-      const result = await this.#wake({ startedAt: now, thread, news: [], firings: [firing], userTold: false }, `Woken in "${thread}" by ${firedBy([firing])}`, async (hooks) =>
-        await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: [firing], limitMs, stop: this.#stop?.signal }, hooks)));
+      const result = await this.#wake({ startedAt: now, thread, news: [], firings: [firing], userTold: false }, `Woken in "${thread}" by ${firedBy([firing])}`, async (hooks, stop) =>
+        await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: [firing], limitMs, stop }, hooks)));
       const failed = wake.schedule !== undefined && modelCallFailure(result) !== undefined ? undefined : askedWakeFailure(result);
       if (failed !== undefined) this.#asked.tell({ about: "failed", wake, at: this.#now(), error: failed });
     }
@@ -551,9 +546,10 @@ export class CharacterAutonomy {
     return firing === undefined || "cant" in firing ? firing : { ...firing, from: wake.from, asked: wake.number };
   }
 
-  async #wake(running: LiveWake, woken: string, run: (hooks: WakeHooks) => Promise<WakeResult>): Promise<WakeResult | undefined> {
+  async #wake(running: LiveWake, woken: string, run: (hooks: WakeHooks, stop: AbortSignal) => Promise<WakeResult>): Promise<WakeResult | undefined> {
+    const stop = new AbortController();
+    running.stop = stop;
     this.#wakeRunning = running;
-    this.#stop = new AbortController();
     if (!startedByUser(running.firings)) this.#dormancy.wakeStarted();
     this.#state.dirty = true;
     await this.persist();
@@ -570,14 +566,13 @@ export class CharacterAutonomy {
           return told;
         },
         newsHeard: () => { shown.length = 0; },
-      });
+      }, stop.signal);
       const key = result.wake === undefined ? undefined : wakeEventKey(result.wake.thread, result.wake.at);
       fired(key);
       this.#apply(result, key);
       return result;
     } finally {
       this.#wakeRunning = undefined;
-      this.#stop = undefined;
       const stoppedAt = this.#now();
       if (result?.stopped === true) {
         const set = setOffBy(running.thread, running.firings);

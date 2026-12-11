@@ -10,8 +10,7 @@ const full = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: 
 
 function dayStart(instant: number): number {
   const day = new Date(instant);
-  day.setHours(0, 0, 0, 0);
-  return day.getTime();
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
 }
 
 export function daysFrom(now: number, instant: number): number {

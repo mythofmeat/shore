@@ -1,12 +1,14 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { TriggerFiring } from "../src/autonomy/runner.ts";
 import { readScheduleFile } from "../src/autonomy/schedule_file.ts";
-import { settle, type Shut } from "../src/autonomy/schedule_scan.ts";
+import type { AskedNews } from "../src/autonomy/asked_wakes.ts";
+import { settle, type Shut, type Unread } from "../src/autonomy/schedule_scan.ts";
 import type { CheckOutcome } from "../src/autonomy/trigger_check.ts";
 import { CharacterTriggers, type TriggerSettings } from "../src/autonomy/trigger_loop.ts";
+import { shoreLog } from "../src/log.ts";
 import { readDocument, writeDocument } from "../src/storage/documents.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -20,6 +22,10 @@ interface World {
   now: number;
   files: Record<string, string>;
   folders: Shut[];
+  unread: Unread[];
+  askedNews: AskedNews[];
+  lasts: Record<string, unknown>[];
+  onCheck: (() => void | Promise<void>) | undefined;
   unreadable: boolean;
   settings: TriggerSettings;
   dormant: boolean;
@@ -42,6 +48,10 @@ async function world(files: Record<string, string>, dir?: string): Promise<World
     now: T0,
     files,
     folders: [],
+    unread: [],
+    askedNews: [],
+    lasts: [],
+    onCheck: undefined,
     unreadable: false,
     settings: { enabled: true, checks: true, wakeCooldownMs: HOUR, checkLimitMs: 60_000, maxWakeLimitMs: 2 * HOUR, off: [] as string[] },
     dormant: false,
@@ -62,21 +72,24 @@ async function world(files: Record<string, string>, dir?: string): Promise<World
       texts: () => texts,
       dormant: () => w.dormant,
       statuses: () => [...w.statuses],
-      scan: async ({ holders }) => {
+      scan: async ({ holders, last }) => {
         w.heldBy.push({ ...holders });
+        w.lasts.push({ ...last });
         if (w.unreadable) throw new Error("permission denied");
         const reads = Object.keys(w.files).sort().map((path) => readScheduleFile(texts, path, w.files[path] ?? ""));
-        return { ...settle(texts, reads, holders), folders: w.folders, looked: reads.length, unread: [] };
+        return { ...settle(texts, reads, holders), folders: w.folders, looked: reads.length, unread: w.unread };
       },
       runCheck: async (trigger, limitMs, statusesSeen) => {
         w.ran.push([trigger.name, limitMs]);
         w.handed.push([trigger.name, statusesSeen]);
         if (w.duringCheck !== undefined) w.statuses = w.duringCheck;
+        await w.onCheck?.();
         const outcome = w.checks[trigger.name] ?? { kind: "quiet" };
         if (outcome instanceof Error) throw outcome;
         return outcome;
       },
       wake: (firing) => { w.woke.push(firing); },
+      askedNews: () => w.askedNews.splice(0),
     });
   };
   w.restart();
@@ -119,6 +132,7 @@ test("the list shows each schedule as its file has it, with the cooldown a wake 
     "tide.md": TIDE_CHORE,
     "garden/walk.md": md(["at: \"09:30\"", "check: ./walk.sh", "cooldown: 10m", "between: 08:00-20:00", "thread: garden", "limit: 30m"]),
   });
+  expect((await w.triggers.view()).triggers.map((each) => each.fired)).toEqual([0, 0, 0]);
   expect((await w.triggers.view()).triggers.map(({ trigger: { schedule: _read, ...each } }) => each)).toEqual([
     { name: "lamp", file: "lamp.md", folder: ".", when: { kind: "every", everyMs: HOUR }, wakes: true, reason: "Trim the lamp.", check: undefined, cooldownMs: HOUR, between: undefined, thread: undefined, limitMs: undefined },
     { name: "tide", file: "tide.md", folder: ".", when: { kind: "every", everyMs: HOUR }, wakes: false, reason: undefined, check: "tide.sh", cooldownMs: 0, between: undefined, thread: undefined, limitMs: undefined },
@@ -189,6 +203,7 @@ test("a schedule with a check isn't run for a character without the bash tool, w
   expect(w.woke.map((firing) => firing.name)).toEqual(["lamp", "lamp"]);
   expect((await w.triggers.view()).problems).toEqual(["`tide.md`: Its `check` can't run, because you don't have the bash tool."]);
   expect((await w.triggers.view()).triggers.map((each) => each.trigger.name)).toEqual(["lamp"]);
+  expect((await w.triggers.view()).listed?.listing.problems).toEqual([{ file: "tide.md", name: "tide", problem: "Its `check` can't run, because you don't have the bash tool.", made: { of: "no bash" } }]);
 
   w.settings = { ...w.settings, checks: true };
   await w.at(121);
@@ -515,7 +530,13 @@ test("a check that throws doesn't stop the schedules from being looked at again"
   const w = await world({ "tide.md": md(["every: 10m", "check: tide.sh", "cooldown: 1m"]) });
   w.checks["tide"] = new Error("shutting down");
   await w.at(0);
-  await w.at(10);
+  const said = spyOn(shoreLog, "error").mockImplementation(() => {});
+  try {
+    await w.at(10);
+    expect(said.mock.calls.map(([line]) => String(line).replace(/ at \S+ /u, " at … "))).toEqual(["shore: schedules at … failed: Error: shutting down"]);
+  } finally {
+    said.mockRestore();
+  }
   expect(w.woke).toEqual([]);
   w.checks["tide"] = { kind: "fired", output: "The tide is out." };
   await w.at(11);
@@ -537,4 +558,132 @@ test("a schedule's wake says which thread to wake the character in, with the lim
     { name: "show", reason: "The show.", at: T0 + HOUR, file: "show.md", thread: "ring", limitMs: 90 * MINUTE },
     { name: "walk", reason: "A walk.", at: T0 + HOUR, file: "walk.md", thread: "garden" },
   ]);
+});
+
+const WORDS = { texts: new Texts(), user: "User", clock: (instant: number): string => `<${String((instant - T0) / MINUTE)}>`, length: (ms: number): string => `${String(ms / MINUTE)} minutes` };
+
+function quietly<T>(work: () => Promise<T>): Promise<T> {
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  return work().finally(() => { warned.mockRestore(); });
+}
+
+test("what is kept is read back entry by entry: a bad failure, pause or last-read schedule is dropped and the rest kept", async () => {
+  const w = await world({ "lamp.md": LAMP, "mail.md": md(["every: 1h"], "Read the mail.") });
+  await w.at(0);
+  const kept = state(w.dir);
+  writeDocument(join(w.dir, "triggers.json"), JSON.stringify({
+    ...kept,
+    records: { lamp: { since: T0, fired: 0, wakeFailed: { since: T0, at: "noon", error: "overloaded" } }, mail: { since: T0, fired: 0, wakeFailed: { since: "then", at: T0, error: "overloaded" } } },
+    pauses: [null, { name: "lamp" }, { name: "mail", file: "mail.md" }],
+    last: { ...(kept["last"] as Record<string, unknown>), bad: null, half: { name: "half" } },
+  }));
+  w.restart();
+  const view = await w.triggers.view();
+  expect(view.listed?.listing.schedules.map(({ kept: each }) => each.wakeFailed)).toEqual([undefined, undefined]);
+  expect(view.listed?.listing.pauses).toEqual([{ name: "mail", file: "mail.md" }]);
+  expect(Object.keys(w.lasts.at(-1) ?? {}).sort()).toEqual(["lamp", "mail"]);
+});
+
+test("wakes switched off while a check runs stop the rest of that look", async () => {
+  const w = await world({ "a.md": md(["every: 1h", "check: a.sh"]), "b.md": md(["every: 1h", "check: b.sh"]) });
+  await w.at(0);
+  w.onCheck = () => { w.settings = { ...w.settings, enabled: false }; };
+  await w.at(60);
+  expect(w.ran.map(([name]) => name)).toEqual(["a"]);
+});
+
+test("a schedule whose file goes while another's check runs is not run in that look", async () => {
+  const w = await world({ "a.md": md(["every: 1h", "check: a.sh"]), "b.md": md(["every: 1h", "check: b.sh"]) });
+  await w.at(0);
+  w.onCheck = async () => {
+    delete w.files["b.md"];
+    await w.triggers.view();
+  };
+  const said = spyOn(shoreLog, "error").mockImplementation(() => {});
+  try {
+    await w.at(60);
+    expect(said).not.toHaveBeenCalled();
+  } finally {
+    said.mockRestore();
+  }
+  expect(w.ran.map(([name]) => name)).toEqual(["a"]);
+});
+
+test("a pause is made only on a look that works and only for a schedule there is, and pausing one again leaves the others paused", async () => {
+  const w = await world({ "lamp.md": LAMP, "mail.md": md(["every: 1h"], "Read the mail.") });
+  await w.triggers.view();
+  w.unreadable = true;
+  expect(await quietly(async () => await w.triggers.pause("lamp"))).toBeUndefined();
+  w.unreadable = false;
+  const said = spyOn(shoreLog, "error").mockImplementation(() => {});
+  try {
+    expect(await w.triggers.pause("nothing")).toBeUndefined();
+    expect(said).not.toHaveBeenCalled();
+  } finally {
+    said.mockRestore();
+  }
+  await w.triggers.pause("mail");
+  await w.triggers.pause("lamp", T0 + HOUR);
+  await w.triggers.pause("lamp");
+  expect((await w.triggers.view()).listed?.listing.pauses).toEqual([{ name: "mail", file: "mail.md" }, { name: "lamp", file: "lamp.md" }]);
+});
+
+test("a schedule renamed in its file while paused is resumed by its new name after a restart, and resuming it leaves the others paused", async () => {
+  const w = await world({ "lamp.md": LAMP, "mail.md": md(["every: 1h"], "Read the mail.") });
+  await w.triggers.pause("lamp");
+  await w.triggers.pause("mail");
+  w.files["lamp.md"] = md(["every: 1h", "name: light"], "Trim the lamp.");
+  w.restart();
+  expect(await w.triggers.resume("light")).toBe(true);
+  expect(await w.triggers.resume("light")).toBe(false);
+  expect((await w.triggers.view()).listed?.listing.pauses).toEqual([{ name: "mail", file: "mail.md" }]);
+});
+
+test("a wake's end is kept for each of its schedules that is still known", async () => {
+  const w = await world({ "lamp.md": LAMP });
+  await w.at(0);
+  await w.triggers.wakeEnded(["gone", "lamp"], "overloaded");
+  expect((await w.triggers.view()).listed?.listing.schedules[0]?.kept.wakeFailed).toEqual({ since: T0, at: T0, error: "overloaded" });
+});
+
+test("one wake of a schedule is made from a fresh look, only for one that wakes, and not for one Shore can't read, which says why", async () => {
+  const w = await world({ "lamp.md": LAMP, "tide.md": TIDE_CHORE });
+  w.restart();
+  expect(await w.triggers.firingOf("lamp")).toEqual({ name: "lamp", reason: "Trim the lamp.", at: T0, file: "lamp.md" });
+  expect(await w.triggers.firingOf("tide")).toBeUndefined();
+  w.unreadable = true;
+  expect(await quietly(async () => await w.triggers.firingOf("lamp"))).toBeUndefined();
+  w.unreadable = false;
+  w.unread = [{ name: "lamp", file: "lamp.md", why: "it took longer than 5 seconds", folder: "/mnt/slow" }];
+  expect(await w.triggers.firingOf("lamp")).toMatchObject({ unread: { why: "it took longer than 5 seconds", folder: "/mnt/slow" } });
+});
+
+test("what she has yet to be told of wakes she asked for waits while the look fails, and is told once one works", async () => {
+  const w = await world({ "lamp.md": LAMP });
+  await w.triggers.news(WORDS);
+  w.askedNews.push({ about: "stopped", thread: "main", at: T0, ranMs: MINUTE });
+  w.unreadable = true;
+  expect(await quietly(async () => await w.triggers.news(WORDS))).toEqual([]);
+  w.unreadable = false;
+  expect(await w.triggers.news(WORDS)).toEqual(["[User stopped your wake in \"main\" at <0>, after 1 minutes. What it had sent was delivered, and it isn't picked up again.]"]);
+});
+
+test("a schedule that doesn't wake shows when its check last ran, and never when it last woke her", async () => {
+  const w = await world({ "tide.md": TIDE_CHORE });
+  w.checks["tide"] = { kind: "fired", output: "The tide is out." };
+  await w.at(0);
+  await w.at(60);
+  const kept = (await w.triggers.view()).listed?.listing.schedules[0]?.kept;
+  expect([kept?.lastRanAt, kept?.lastWokeAt]).toEqual([T0 + HOUR, undefined]);
+});
+
+test("a schedule renamed in its file keeps what she was told of it, and is not told it again", async () => {
+  const w = await world({ "tide.md": md(["every: 1h", "check: tide.sh", "wake: false"]) });
+  w.checks["tide"] = { kind: "failed", problem: "it exited with 1" };
+  await w.triggers.news(WORDS);
+  await w.at(0);
+  await w.at(60);
+  expect(await w.triggers.news(WORDS)).toHaveLength(1);
+  w.files["tide.md"] = md(["every: 1h", "check: tide.sh", "wake: false", "name: ebb"]);
+  expect(await w.triggers.news(WORDS)).toEqual([]);
 });

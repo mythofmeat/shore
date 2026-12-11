@@ -77,6 +77,20 @@ test("a schedule she adds or changes is told to her once, at the top of your nex
   }, named);
 });
 
+test("a regenerated reply, or one to a message with nothing in it, takes nothing new to tell her, which waits for her next message", async () => {
+  await withCharacter(async ({ workspace, script, say, regenerate }) => {
+    await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
+    await say("hello");
+    await put(workspace, "lamp.md", ["every: 20m", "cooldown: 0s"], "Trim the lamp.");
+    at(1);
+    await regenerate("main");
+    await say("");
+    at(2);
+    await say("again");
+    expect(shown(script.replies.at(-1))).toEqual(['[Shore read your change to "lamp" in lamp.md: every 20m, with no cooldown, posts in "main". Next wake Friday 2026-10-30 · 12:20 PM.]', "again"]);
+  }, named);
+});
+
 test("your pause passes a schedule's times over, she is told once, and resuming it starts nothing at once", async () => {
   await withCharacter(async ({ runtime, script, workspace, say }) => {
     await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
@@ -410,7 +424,7 @@ test("a usage budget that holds wakes back keeps a waking schedule's check from 
   }, (app) => {
     named(app);
     app.usage.timezone = "utc";
-    app.budgets = [{ ...newUsageBudget(), name: "evenings", period: "month", cost_usd: 1, limit_action: "pause_wakes" }];
+    app.budgets = [{ ...newUsageBudget(), name: "evenings", period: "month", cost_usd: 1, limit_action: "pause_wakes", api_key: "default" }];
   });
 });
 

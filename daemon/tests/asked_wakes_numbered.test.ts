@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { Words } from "../src/autonomy/asked_list.ts";
@@ -58,6 +58,8 @@ const waiting = (runtime: ShoreRuntime): [number, string, string, boolean][] => 
 interface Asks {
   (...words: string[]): Promise<{ text: unknown; failed: boolean } | undefined>;
 }
+
+const dropLines = (runtime: ShoreRuntime): string[] => runtime.autonomy.log("ada", 100).filter((event) => event.kind === "wake" && event.detail.includes(" dropped: ")).map((event) => event.detail);
 
 function asking(h: { script: Script; say: (text: string, thread?: string) => Promise<void>; thread: (id: string) => Promise<readonly import("../src/engine/types.ts").Message[]> }, from = "main"): Asks {
   let said = 0;
@@ -183,6 +185,7 @@ test("a wake asked for in a conversation runs though she has gone dormant since,
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(before);
     expect(waiting(runtime)).toEqual([[1, "Ask how the interview went", "main", false]]);
+    expect(dropLines(runtime)).toEqual(["Wake 2 dropped: asked for from a wake, and dormant at its time"]);
     at(6 * 60 + 1);
     await runtime.autonomy.runDue();
     expect(setOffBy(script).at(-1)).toBe('[You asked for this wake from "main" at Friday 2026-10-30 · 12:00 PM: Ask how the interview went]');
@@ -266,6 +269,7 @@ test("a wake she asked for whose thread is on hold at its time is dropped, and s
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(0);
     expect(waiting(runtime)).toEqual([]);
+    expect(dropLines(runtime)).toEqual(['Wake 1 dropped: "garden" is on hold']);
     await say("back");
     expect(shown(script.replies.at(-1))).toEqual(['[Wake 1 was dropped: its thread "garden" was on hold at its time, Friday 2026-10-30 · 12:10 PM. It was: See whether the seed order shipped]', "back"]);
     await say("and again");
@@ -310,6 +314,48 @@ test("a schedule that comes due waits behind a wake she asked for whose time has
     expect(setOffBy(script)).toHaveLength(1);
     await runtime.triggers.tick();
     expect(await ran(workspace, "lamp.log")).toBe(1);
+  }, named);
+});
+
+test("a schedule that comes due waits behind a wake queued to start, not only behind one that is running", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, workspace, command } = h;
+    await put(workspace, "lamp.md", ["every: 10m", "cooldown: 0s", "check: echo ran >> lamp.log; echo the lamp is low"], "Trim the lamp.");
+    await put(workspace, "mail.md", ["every: 1h"], "Read the mail.");
+    await h.say("hello");
+    expect(await command("schedule_run", { name: "mail" })).toMatchObject({ type: "command_output", data: { started: "queued" } });
+    at(10);
+    await runtime.triggers.tick();
+    expect(await ran(workspace, "lamp.log")).toBe(0);
+    expect(await stands(runtime, "lamp")).toStartWith("waiting: another wake is running");
+  }, named);
+});
+
+test("a schedule that comes due waits behind a wake asked for from a wake, once its time has come", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, script, workspace } = h;
+    await put(workspace, "lamp.md", ["every: 10m", "cooldown: 0s", "check: echo ran >> lamp.log; echo the lamp is low"], "Trim the lamp.");
+    await h.say("hello");
+    script.beatTool = shellCall("wake_in_thread", { reason: "Look again.", when: "10m" });
+    await h.wakeNow();
+    expect(runtime.autonomy.askedWakes("ada").map((each) => each.fromWake)).toEqual([true]);
+    at(10);
+    await runtime.triggers.tick();
+    expect(await ran(workspace, "lamp.log")).toBe(0);
+    expect(await stands(runtime, "lamp")).toStartWith("waiting: another wake is running");
+  }, named);
+});
+
+test("a wake of a schedule she asked for, whose file is gone by its time, fails and she is told why", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, script, workspace, say } = h;
+    await put(workspace, "lamp.md", ["every: 10m"], "Trim the lamp.");
+    expect(await asking(h)("--run", "lamp")).toMatchObject({ failed: false });
+    await rm(join(workspace, "lamp.md"));
+    await runtime.autonomy.runDue();
+    expect(script.wakes).toHaveLength(0);
+    await say("back");
+    expect(shown(script.replies.at(-1))[0]).toContain('you have no schedule "lamp" any more');
   }, named);
 });
 

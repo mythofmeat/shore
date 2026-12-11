@@ -127,6 +127,7 @@ describe("writing a message to its file", () => {
       version: "v1", attempt: "a1", timestamp: AT, provider_key: "anthropic", model: "claude-lamp", origin: "autonomous",
       last_elsewhere: { thread: "garden", at: "2026-10-30T11:00:00.000Z" },
       wake_running: { started_at: AT, thread: "ring" },
+      schedules_told: ["[Your schedule \"lamp\" is paused.]"],
       presence: { statuses: [{ status: "asleep", set_at: AT }], changed_at: AT },
       shown_later: "[wake]",
       wake: { at: AT, thread: "ring" },
@@ -136,7 +137,7 @@ describe("writing a message to its file", () => {
       alt_index: 0, alt_count: 1,
       alternatives: [{ content: "The lamp is lit.", images: [{ path: "/pictures/lamp.png" }], content_blocks: said, timestamp: AT, provider_key: "anthropic", model: "claude-lamp", version: "v1", attempt: "a1" }],
       version: "v1", attempt: "a1", timestamp: AT, provider_key: "anthropic", model: "claude-lamp", origin: "autonomous",
-      last_elsewhere: { thread: "garden", at: "2026-10-30T11:00:00.000Z" }, wake_running: { started_at: AT, thread: "ring" }, presence: { statuses: [{ status: "asleep", set_at: AT }], changed_at: AT },
+      last_elsewhere: { thread: "garden", at: "2026-10-30T11:00:00.000Z" }, wake_running: { started_at: AT, thread: "ring" }, schedules_told: ["[Your schedule \"lamp\" is paused.]"], presence: { statuses: [{ status: "asleep", set_at: AT }], changed_at: AT },
       shown_later: "[wake]",
     })}\n`);
   });

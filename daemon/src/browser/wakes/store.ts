@@ -14,7 +14,7 @@ const TICK_MS = 1_000;
 const NOTHING: KeptWakes = { character: null, view: undefined, error: "" };
 let kept = NOTHING;
 let asking: { character: string; done: Promise<void> } | undefined;
-let askedAt = 0;
+let askedAt: number | undefined;
 let pressedAt: number | undefined;
 const listeners = new Set<() => void>();
 
@@ -30,7 +30,7 @@ function subscribe(listener: () => void): () => void {
 
 export function forgetWakes(): void {
   asking = undefined;
-  askedAt = 0;
+  askedAt = undefined;
   pressedAt = undefined;
   keep(NOTHING);
 }
@@ -53,7 +53,7 @@ export function lookEvery(everyMs: number, whileRunningMs: number, running: bool
 
 export function lookAgain(character: string, everyMs: number, whileRunningMs: number, now = Date.now()): boolean {
   const running = kept.character === character && kept.view !== undefined && kept.view.running !== null;
-  if (now - askedAt < lookEvery(everyMs, whileRunningMs, running, pressedAt === undefined ? undefined : now - pressedAt)) return false;
+  if (askedAt !== undefined && now - askedAt < lookEvery(everyMs, whileRunningMs, running, pressedAt === undefined ? undefined : now - pressedAt)) return false;
   void refreshWakes(character, now);
   return true;
 }

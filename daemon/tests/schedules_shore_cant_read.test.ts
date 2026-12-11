@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/
 import { dirname, join } from "node:path";
 
 import type { Schedule } from "../src/autonomy/schedule_file.ts";
-import { scan, type Known, type Scan } from "../src/autonomy/schedule_scan.ts";
+import { keptPauses, markOf, paused, renamed, scan, within, type Known, type Scan } from "../src/autonomy/schedule_scan.ts";
 import { list } from "../src/autonomy/schedule_status.ts";
 import { CharacterTriggers } from "../src/autonomy/trigger_loop.ts";
 import type { AppConfig } from "../src/config/app.ts";
@@ -283,8 +283,9 @@ const never = async (signal?: AbortSignal): Promise<never> => await new Promise(
 type Content = { data: string } | { error: { code?: string; message: string } };
 type Ran = { code: number; stdout: string; stderr: string };
 
-function standIn(parts: { files: Record<string, string | Content>; hung?: string; git?: Record<string, Ran>; walk?: Record<string, { code: number; leavesOut?: string[] }>; silent?: string[]; stuck?: string[] }): { workspace: CharacterWorkspace; looked: string[] } {
+function standIn(parts: { files: Record<string, string | Content>; hung?: string; git?: Record<string, Ran>; walk?: Record<string, { code: number; leavesOut?: string[] }>; silent?: string[]; stuck?: string[]; refuses?: unknown; gitHangs?: boolean }): { workspace: CharacterWorkspace; looked: string[]; reads: string[][] } {
   const looked: string[] = [];
+  const reads: string[][] = [];
   const workspace = {
     dir: "/ws/ada",
     texts: new Texts(),
@@ -293,6 +294,8 @@ function standIn(parts: { files: Record<string, string | Content>; hung?: string
         looked.push(args.path ?? "");
         return args.path === parts.hung ? await never(signal) : [];
       }
+      reads.push(args.paths ?? []);
+      if ("refuses" in parts) throw parts.refuses;
       if ((args.paths ?? []).some((path) => parts.stuck?.includes(path) === true)) return await never(signal);
       if ((args.paths ?? []).some((path) => parts.silent?.includes(path) === true)) return [];
       return (args.paths ?? []).map((path): Content => {
@@ -301,8 +304,9 @@ function standIn(parts: { files: Record<string, string | Content>; hung?: string
         return typeof file === "string" ? { data: Buffer.from(file).toString("base64") } : file;
       });
     },
-    run: async (program: string, args: readonly string[], options: { cwd?: string } = {}): Promise<Ran> => {
+    run: async (program: string, args: readonly string[], options: { cwd?: string; signal?: AbortSignal } = {}): Promise<Ran> => {
       if (program === "git") {
+        if (parts.gitHangs === true) await never(options.signal).catch(() => undefined);
         const folder = args[args.indexOf("-C") + 1] ?? "";
         const said = parts.git?.[folder];
         if (said === undefined) return await Promise.resolve({ code: 128, stdout: "", stderr: "fatal: not a git repository (or any of the parent directories): .git" });
@@ -314,7 +318,7 @@ function standIn(parts: { files: Record<string, string | Content>; hung?: string
       return { code: walk?.code ?? 0, stdout: reached.map((path) => `./${path.slice(folder.length + 1)}\0`).join(""), stderr: "" };
     },
   } as unknown as CharacterWorkspace;
-  return { workspace, looked };
+  return { workspace, looked, reads };
 }
 
 const BOAT: Schedule = { name: "boat", file: "/mnt/slow/boat.md", folder: "/mnt/slow", when: { kind: "every", everyMs: 600_000 }, wakes: false, text: "", check: "echo ran", thread: undefined, limitMs: undefined, cooldownMs: undefined, between: undefined };
@@ -365,6 +369,61 @@ test("a folder on your list that lies inside her workspace gives each of its sch
   const found = await scan(workspace, [".", "notes", "/ws/ada/notes"], { holders: {}, last: {} });
   expect([found.schedules.map((each) => each.file), found.problems, found.looked]).toEqual([["notes/mail.md"], [], 1]);
   expect(looked).toEqual(["/ws/ada", "/ws/ada/notes"]);
+});
+
+test("a read that fails in its own words is told in them: a plain string thrown, or an abort that is not the time limit", async () => {
+  const shut = async (refuses: unknown): Promise<string | undefined> => (await scan(standIn({ files: { "/ws/ada/mail.md": chore("mail.log") }, refuses }).workspace, ["."], KNOWS_MAIL)).folders[0]?.why;
+  expect(await shut("the helper went away")).toBe("the helper went away");
+  expect(await shut(new DOMException("The operation was aborted.", "AbortError"))).toBe("The operation was aborted.");
+});
+
+test("a folder whose repository check runs out of time is given up, not walked instead", async () => {
+  const found = await scan(standIn({ files: { "/ws/ada/mail.md": chore("mail.log") }, gitHangs: true }).workspace, ["."], KNOWS_MAIL, 50);
+  expect(found.folders).toEqual([{ folder: "", why: "it took longer than 0.05 seconds" }]);
+});
+
+test("a look asks the workspace only for files it has to read", async () => {
+  const { workspace, reads } = standIn({ files: { "/ws/ada/notes/mail.md": chore("mail.log") } });
+  await scan(workspace, [".", "notes"], { holders: {}, last: {} });
+  expect(reads).toEqual([["/ws/ada/notes/mail.md"], ["/ws/ada/notes/mail.md"]]);
+});
+
+test("a schedule whose folder was taken off the list ends, even when a folder whose name starts the same can't be looked in", async () => {
+  const slower: Schedule = { ...BOAT, file: "/mnt/slower/boat.md", folder: "/mnt/slower" };
+  const found = await scan(standIn({ hung: "/mnt/slow", files: {} }).workspace, [".", "/mnt/slow"], { holders: { boat: slower.file }, last: { boat: slower } }, 50);
+  expect([found.schedules, found.unread]).toEqual([[], []]);
+});
+
+test("a file that had a mistake, in a folder Shore can't look in now, says the folder it can't look in", async () => {
+  const found = await scan(standIn({ hung: "/mnt/slow", files: {} }).workspace, [".", "/mnt/slow"], { holders: { boat: "/mnt/slow/boat.md" }, last: {} }, 50);
+  expect(found.problems).toEqual([{ file: "/mnt/slow/boat.md", name: "boat", problem: "Shore can't look in /mnt/slow (it took longer than 0.05 seconds).", made: { of: "unread", why: "it took longer than 0.05 seconds", folder: "/mnt/slow" } }]);
+});
+
+test("the time limit on a look stops counting once the look is over", async () => {
+  let kept: AbortSignal | undefined;
+  expect(await within(20, async (signal) => { kept = signal; return await Promise.resolve("done"); })).toBe("done");
+  await Bun.sleep(60);
+  expect(kept?.aborted).toBe(false);
+});
+
+test("a pause holds the schedule of its name or its file, and follows the file when the name changes", () => {
+  const lamp = { name: "lamp", file: "lamp.md" };
+  expect([
+    paused(lamp, [{ name: "mail", file: "mail.md" }], T0),
+    paused(lamp, [{ name: "LAMP", file: "old.md" }], T0)?.name,
+    paused(lamp, [{ name: "light", file: "lamp.md", until: T0 + 1 }], T0)?.name,
+    paused(lamp, [{ name: "lamp", file: "lamp.md", until: T0 }], T0),
+  ]).toEqual([undefined, "LAMP", "light", undefined]);
+  expect(keptPauses([lamp], [{ name: "lamp", file: "lamp.md", until: T0 }, { name: "lamp", file: "lamp.md", until: T0 + 1 }], T0)).toEqual([{ name: "lamp", file: "lamp.md", until: T0 + 1 }]);
+  expect(keptPauses([{ name: "mail", file: "mail.md" }, { name: "light", file: "lamp.md" }], [{ name: "lamp", file: "lamp.md" }], T0)).toEqual([{ name: "light", file: "lamp.md" }]);
+});
+
+test("a schedule that is gone is taken as renamed only when exactly one new schedule is just like it", () => {
+  const lamp: Schedule = { ...MAIL, name: "lamp", file: "lamp.md" };
+  const one = { ...lamp, name: "light", file: "light.md" };
+  const two = { ...lamp, name: "glow", file: "glow.md" };
+  expect([...renamed({ lamp: markOf(lamp) }, [one], { light: "light.md" }).entries()]).toEqual([["lamp", one]]);
+  expect([...renamed({ lamp: markOf(lamp) }, [one, two], { light: "light.md", glow: "glow.md" }).entries()]).toEqual([]);
 });
 
 async function clockWith(look: (known: Known) => Promise<Scan>): Promise<CharacterTriggers> {
@@ -513,6 +572,25 @@ test("a schedule Shore can't read is not run by hand either: `--run` is refused 
       expect(lastToolResult(await thread("main"))).toEqual({ text: 'io: your schedule "mail" can\'t be run while it is waiting: Shore can\'t read its file (permission denied)', failed: true });
       expect(runtime.autonomy.askedWakes("ada")).toEqual([]);
     } finally {
+      await chmod(join(workspace, "mail.md"), 0o644);
+    }
+  }, named);
+});
+
+test("a schedule whose file Shore can no longer read by the time it is run from the Wakes page is refused in the words of its status", async () => {
+  await withCharacter(async ({ workspace, say, command }) => {
+    await put(workspace, "mail.md", fileOf(["at: 08:00"], "Read the mail."));
+    await say("hello");
+    const firingOf = Object.getOwnPropertyDescriptor(CharacterTriggers.prototype, "firingOf")?.value as (this: CharacterTriggers, name: string) => ReturnType<CharacterTriggers["firingOf"]>;
+    const spy = spyOn(CharacterTriggers.prototype, "firingOf").mockImplementation(async function (this: CharacterTriggers, name: string) {
+      await chmod(join(workspace, "mail.md"), 0o000);
+      return await firingOf.call(this, name);
+    });
+    try {
+      const answer = await command("schedule_run", { name: "mail" });
+      expect(answer.type === "error" ? answer.message : answer).toBe("Shore can't read its file (permission denied).");
+    } finally {
+      spy.mockRestore();
       await chmod(join(workspace, "mail.md"), 0o644);
     }
   }, named);

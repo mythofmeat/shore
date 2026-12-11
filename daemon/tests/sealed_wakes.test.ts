@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 
 import { threadActivityNow } from "../src/engine/threads.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
+import type { WakesView } from "../src/protocol/operations.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { required } from "../src/util/required.ts";
@@ -144,6 +145,8 @@ test("a wake inside a sealed thread sends, announces and logs nothing outside it
     at(20);
     await wakeNow();
     expect(lastToolResult(await thread("wakes"))?.failed).toBe(false);
+    const page = await h.command("wakes", {});
+    expect(page.type === "command_output" ? (page.data as WakesView).asked : page).toEqual([{ number: 1, asked_at: "2026-10-30T12:20:00.000Z", at: "2026-10-30T12:21:00.000Z", sealed: true }]);
     const captured = runtime.callStore?.callCount();
     const transcripts = runtime.callStore?.queryTranscripts("wake", "ada", 100).length;
     script.wakes.length = 0;

@@ -59,7 +59,7 @@ export function startsNow(each: Standing, now: number): boolean {
   return each.is === "next" && each.at <= now;
 }
 
-export function away(texts: Texts, thread: string, state: string, many = false, youHave = "you have"): string {
+export function away(texts: Texts, thread: string, state: string, many: boolean, youHave = "you have"): string {
   return texts.render("schedule_thread_away", { missing: state === "missing" ? "yes" : undefined, you_have: youHave, many: many ? "yes" : undefined, thread, state }) ?? "";
 }
 
@@ -124,8 +124,8 @@ export const MOST_READ = 20;
 export const MOST_NAMED = 5;
 
 function ranOut(mark: string | undefined, now: number): boolean {
-  const until = Number(mark?.slice("paused ".length));
-  return until > 0 && until <= now;
+  const until = mark?.slice("paused ".length);
+  return until !== undefined && until !== "" && Number(until) <= now;
 }
 
 function quoted(names: readonly string[]): string {

@@ -85,7 +85,7 @@ export interface TriggersView {
 
 const key = (name: string): string => name.toLowerCase();
 
-function lastWoke(known: TriggerRecord): number | undefined {
+function lastWoke(known: Pick<TriggerRecord, "lastFiredAt" | "wokeAt">): number | undefined {
   if (known.lastFiredAt === undefined || known.wokeAt === undefined) return known.lastFiredAt ?? known.wokeAt;
   return Math.max(known.lastFiredAt, known.wokeAt);
 }
@@ -176,7 +176,7 @@ export class CharacterTriggers {
   async tick(): Promise<void> {
     await this.#oneAtATime(async () => {
       let names: string[] = [];
-      let backOn = false;
+      let backOn: boolean | undefined;
       const fired: TriggerFiring[] = [];
       await this.#inTurn(async () => {
         const settings = this.#deps.settings();
@@ -194,7 +194,7 @@ export class CharacterTriggers {
       });
       try {
         for (const name of names) {
-          const due = await this.#dueNow(name, backOn);
+          const due = await this.#dueNow(name, backOn === true);
           if (due === undefined) continue;
           const seen = due.trigger.check === undefined ? undefined : this.#deps.statuses();
           let outcome: CheckOutcome;
@@ -226,7 +226,7 @@ export class CharacterTriggers {
     await this.#inTurn(async () => {
       const settings = this.#deps.settings();
       const trigger = this.#parsed.triggers.find((each) => key(each.name) === name);
-      if (!settings.enabled || trigger === undefined) return;
+      if (trigger === undefined) return;
       const state = this.#state();
       const now = this.#deps.now();
       const known = state.records[name] ?? { since: now, fired: 0 };
@@ -287,24 +287,23 @@ export class CharacterTriggers {
       const found = this.#parsed.triggers.find((each) => key(each.name) === key(name));
       if (found === undefined) return;
       made = { name: found.name, file: found.file, ...(until === undefined ? {} : { until }) };
-      state.pauses = [...state.pauses.filter((each) => key(each.name) !== key(found.name) && each.file !== found.file), made];
+      state.pauses = [...state.pauses.filter((each) => key(each.name) !== key(found.name)), made];
       this.#save(state);
     });
     return made;
   }
 
   async resume(name: string): Promise<boolean> {
-    let lifted = false;
+    let lifted: boolean | undefined;
     await this.#inTurn(async () => {
       const state = this.#state();
       await this.#load(this.#deps.settings(), state);
-      const file = this.#parsed.triggers.find((each) => key(each.name) === key(name))?.file;
-      const kept = state.pauses.filter((each) => key(each.name) !== key(name) && each.file !== file);
+      const kept = state.pauses.filter((each) => key(each.name) !== key(name));
       lifted = kept.length < state.pauses.length;
       state.pauses = kept;
       this.#save(state);
     });
-    return lifted;
+    return lifted === true;
   }
 
   async wakeEnded(names: readonly string[], failed: string | undefined, startedAt?: number): Promise<void> {
@@ -387,7 +386,7 @@ export class CharacterTriggers {
     return nextFiring(trigger, cooled, this.#deps.timeZone);
   }
 
-  #kept(trigger: Trigger, known: TriggerRecord, now: number): Kept {
+  #kept(trigger: Trigger, known: Omit<TriggerRecord, "fired">, now: number): Kept {
     const unread = this.#parsed.unread.get(key(trigger.name));
     const due = scheduledAt(trigger.when, known.since, this.#deps.timeZone);
     const cooled = known.lastFiredAt === undefined ? due : Math.max(due, known.lastFiredAt + trigger.cooldownMs);
@@ -406,7 +405,7 @@ export class CharacterTriggers {
   #listing(state: TriggerState, now: number): Listing {
     return {
       folders: this.#deps.folders?.() ?? "your workspace",
-      schedules: this.#parsed.triggers.map((trigger) => ({ schedule: trigger.schedule, kept: this.#kept(trigger, state.records[key(trigger.name)] ?? { since: now, fired: 0 }, now) })),
+      schedules: this.#parsed.triggers.map((trigger) => ({ schedule: trigger.schedule, kept: this.#kept(trigger, state.records[key(trigger.name)] ?? { since: now }, now) })),
       problems: this.#parsed.unusable,
       asked: this.#deps.asked?.() ?? [],
       pauses: state.pauses,

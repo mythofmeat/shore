@@ -32,7 +32,7 @@ export function encodeEvent(event: WakeEvent): string {
     timestamp: event.timestamp,
     kind: event.kind,
     detail: event.detail,
-    ...(event.set_off === undefined || event.set_off === null ? {} : { set_off: event.set_off }),
+    set_off: event.set_off,
   });
 }
 
