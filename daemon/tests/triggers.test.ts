@@ -111,7 +111,7 @@ test("[wakes] holds every setting of a character's schedules and wakes, the swit
   expect(read()[0]).toBe(false);
 
   await writeFile(join(root, "config.toml"), "[triggers]\nenabled = true\n");
-  expect(read).toThrow("`triggers` is now called `wakes`");
+  expect(read).toThrow("unknown field `triggers`, expected one of ");
 
   await writeFile(join(root, "config.toml"), "[chat]\ntriggers = true\n");
   expect(read).toThrow("unknown field `chat.triggers`");

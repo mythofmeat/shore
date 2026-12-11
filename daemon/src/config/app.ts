@@ -116,7 +116,6 @@ interface StructSpec<T> {
   fields: { [K in keyof T]?: Reader<T[K]> };
   required?: readonly (keyof T & string)[];
   alsoAccepted?: readonly string[];
-  renamed?: ReadonlyMap<string, string>;
   others?: "read elsewhere" | { into: keyof T & string; read: Reader<unknown> };
   make: () => T;
 }
@@ -132,8 +131,6 @@ function readStruct<T extends object>(spec: StructSpec<T>, value: TomlValue): Pa
   for (const key of sortedKeys(value)) {
     const read = (spec.fields as Record<string, Reader<unknown> | undefined>)[key];
     if (read === undefined) {
-      const now = spec.renamed?.get(key);
-      if (now !== undefined) return { err: `\`${key}\` is now called \`${now}\`` };
       if (elsewhere.has(key) || spec.others === "read elsewhere") continue;
       if (spec.others === undefined) return { err: unknownField(key, known) };
       const other = spec.others.read(value[key]);
@@ -1143,12 +1140,9 @@ export const defaultAppConfig = (): AppConfig => ({
   usage: defaultUsageConfig(),
 });
 
-export const RENAMED_SECTIONS: ReadonlyMap<string, string> = new Map([["triggers", "wakes"]]);
-
 const APP: StructSpec<AppConfig> = {
   name: "AppConfig",
   alsoAccepted: ["providers"],
-  renamed: RENAMED_SECTIONS,
   make: defaultAppConfig,
   fields: {
     daemon: struct(DAEMON),

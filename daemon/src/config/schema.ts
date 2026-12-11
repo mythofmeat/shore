@@ -1,6 +1,5 @@
 import {
   appConfigShape,
-  RENAMED_SECTIONS,
   type ConfigTypeInfo,
   type ConfigValueSource,
   typeWords,
@@ -367,8 +366,6 @@ export function validateConfigSource(input: Record<string, unknown>, source: str
   const visit = (value: unknown, path: (string | number)[]): void => {
     const shown = configPathText(path);
     const info = findSchemaEntry(entries, formatConfigPath(path.map(String)));
-    const now = RENAMED_SECTIONS.get(shown);
-    if (now !== undefined) throw new Error(`${source}: \`${shown}\` is now called \`${now}\``);
     if (info === undefined) {
       const expected = entries.filter((candidate) => parseConfigPath(candidate.key).length === 1).map((candidate) => `\`${candidate.key}\``);
       throw new Error(`${source}: unknown field \`${shown}\`${path.length === 1 ? `, expected one of ${expected.join(", ")}` : ""}`);

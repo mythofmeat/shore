@@ -206,8 +206,10 @@ describe("the config as a whole", () => {
     expect(parseConfigTable({ wakes: { max_idle_wakes: 4_294_967_295 } }, dirs, () => {}).app.wakes.max_idle_wakes).toBe(4_294_967_295);
   });
 
-  test("a config that still has a triggers section is refused with the name the section has now", () => {
-    expect(failure({ triggers: { enabled: true } })).toMatchObject({ kind: "parse_app", message: "`triggers` is now called `wakes`" });
+  test("a config that still has a triggers section is refused like any section Shore doesn't know", () => {
+    const refused = failure({ triggers: { enabled: true } }) as { kind: string; message: string };
+    expect(refused.kind).toBe("parse_app");
+    expect(refused.message).toStartWith("unknown field `triggers`, expected one of ");
     expect(failure({ wakes: { triggers: true } })).toMatchObject({ kind: "parse_app", message: "wakes: unknown field `triggers`, expected one of `enabled`, `model`, `wake_cooldown`, `check_time_limit`, `max_wake_limit`, `max_wrap_up_rounds`, `max_idle_wakes`, `idle_timeout`, `off`, `folders`" });
   });
 
