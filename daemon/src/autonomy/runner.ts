@@ -6,7 +6,6 @@ import { Dormancy, type DormancyConfig } from "./dormancy.ts";
 import { wakeEventKey, WakeLog, type LoggedWake, type WakeEventKind } from "./wake_log.ts";
 import { tickDecision, type CompactionReason, type TickInputs } from "./tick.ts";
 import { saveState, toRfc3339, type AutonomyStateFile, type PersistedKeepalive } from "./state_file.ts";
-import { TRIGGERS_FILE } from "./triggers.ts";
 import { AskedWakes } from "./asked_wakes.ts";
 
 
@@ -512,7 +511,7 @@ export class CharacterAutonomy {
     return firings.filter((firing) => {
       if (firing.from !== undefined && firing.interruptedAt === undefined) return this.#asked.holds(firing);
       const kept = times === undefined || firing.timeAtStop === undefined || (times.get(firing.name) ?? null) === firing.timeAtStop;
-      if (!kept) this.note("wake", `Wake in "${thread}" not picked up again for trigger "${firing.name}": it was taken out of ${TRIGGERS_FILE} or given a new time after the user stopped it`, this.#now());
+      if (!kept) this.note("wake", `Wake in "${thread}" not picked up again for trigger "${firing.name}": its schedule was taken away or given a new time after the user stopped it`, this.#now());
       return kept;
     });
   }

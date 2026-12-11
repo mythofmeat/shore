@@ -1,21 +1,7 @@
-import { parseDayWindow } from "../config/app.ts";
-import { ConfigDuration } from "../config/duration.ts";
-import { isValidThreadId } from "../engine/threads.ts";
 import { asNaive, DAY_MS, naiveInZone, resolveInZone } from "../ledger/zoned.ts";
 import { inDayWindow, type DayWindow } from "./tick.ts";
-import type { Texts } from "../texts/texts.ts";
-
-export const TRIGGERS_FILE = "TRIGGERS.toml";
-
-const TRIGGER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-
-const SETTINGS = ["every", "at", "on", "when", "after", "follows", "check", "wake", "thread", "limit", "reason", "cooldown", "between"];
-
-const EVENTS = ["user_quiet", "status_changed"] as const;
 
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-
-const AT = /^(?:(.*\S)\s+)?(\d{1,2}):(\d{2})$/;
 
 const ON = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/;
 
@@ -23,17 +9,14 @@ const MINUTE_MS = 60_000;
 
 const EVERY_DAY = WEEKDAYS.map((_day, weekday) => weekday);
 
-export type TriggerEvent = (typeof EVENTS)[number];
-
 export type TriggerWhen =
   | { kind: "every"; everyMs: number }
-  | { kind: "at"; weekdays: readonly number[]; minute: number }
-  | { kind: "once"; local: number }
-  | { kind: "event"; event: TriggerEvent; afterMs: number }
-  | { kind: "follows"; trigger: string };
+  | { kind: "at"; weekdays: readonly number[]; minute: number };
 
 export interface Trigger {
   name: string;
+  file: string;
+  folder: string;
   when: TriggerWhen;
   wakes: boolean;
   reason: string | undefined;
@@ -49,143 +32,11 @@ export interface ParsedTriggers {
   problems: string[];
 }
 
-function duration(texts: Texts, value: unknown, setting: string): number {
-  const parsed = ConfigDuration.deserialize(value);
-  if ("err" in parsed) throw new Error(texts.always("trigger_file_length", { setting }));
-  return parsed.ok.asMillis();
-}
-
-function text(texts: Texts, value: unknown, setting: string): string {
-  if (typeof value !== "string" || value.trim() === "") throw new Error(texts.always("trigger_file_text", { setting }));
-  return value.trim();
-}
-
-function atTime(texts: Texts, value: unknown): TriggerWhen {
-  const wrong = new Error(texts.always("trigger_file_at"));
-  const match = typeof value === "string" ? AT.exec(value.trim()) : null;
-  if (match === null) throw wrong;
-  const [, days, hour, minute] = match;
-  if (Number(hour) > 23 || Number(minute) > 59) throw wrong;
-  const named = (days ?? "").split(/[\s,]+/).filter((day) => day !== "").map((day) => WEEKDAYS.indexOf(day.slice(0, 3).toLowerCase()));
-  if (named.includes(-1)) throw wrong;
-  const week = WEEKDAYS.map((_day, weekday) => weekday);
-  return { kind: "at", weekdays: named.length === 0 ? week : week.filter((weekday) => named.includes(weekday)), minute: Number(hour) * 60 + Number(minute) };
-}
-
 export function localDateTime(value: unknown): number | undefined {
   const match = typeof value === "string" ? ON.exec(value.trim()) : null;
   const written = `${match?.[1] ?? ""}T${match?.[2] ?? ""}`;
   const local = Date.parse(`${written}:00Z`);
   return Number.isNaN(local) || new Date(local).toISOString().slice(0, 16) !== written ? undefined : local;
-}
-
-function onDate(texts: Texts, value: unknown): TriggerWhen {
-  const local = localDateTime(value);
-  if (local === undefined) throw new Error(texts.always("trigger_file_on"));
-  return { kind: "once", local };
-}
-
-function whenOf(texts: Texts, raw: Record<string, unknown>): TriggerWhen {
-  const given = ["every", "at", "on", "when", "follows"].filter((setting) => raw[setting] !== undefined);
-  if (given.length !== 1) throw new Error(texts.always("trigger_file_one_when"));
-  if (raw["when"] === undefined && raw["after"] !== undefined) throw new Error(texts.always("trigger_file_after_alone"));
-  if (raw["every"] !== undefined) {
-    const everyMs = duration(texts, raw["every"], "every");
-    if (everyMs < MINUTE_MS) throw new Error(texts.always("trigger_file_every_short"));
-    return { kind: "every", everyMs };
-  }
-  if (raw["at"] !== undefined) return atTime(texts, raw["at"]);
-  if (raw["on"] !== undefined) return onDate(texts, raw["on"]);
-  if (raw["follows"] !== undefined) return { kind: "follows", trigger: text(texts, raw["follows"], "follows") };
-  const event = EVENTS.find((each) => each === raw["when"]);
-  if (event === undefined) throw new Error(texts.always("trigger_file_event", { events: EVENTS.map((each) => `"${each}"`).join(", ") }));
-  const timed = event === "user_quiet";
-  if (timed !== (raw["after"] !== undefined)) throw new Error(texts.always(timed ? "trigger_file_needs_after" : "trigger_file_no_after", { event }));
-  return { kind: "event", event, afterMs: timed ? duration(texts, raw["after"], "after") : 0 };
-}
-
-function trigger(texts: Texts, name: string, raw: unknown, defaultCooldownMs: number, checks: boolean): Trigger {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(texts.always("trigger_file_table", { name }));
-  if (!TRIGGER_NAME.test(name)) throw new Error(texts.always("trigger_file_name"));
-  const settings = raw as Record<string, unknown>;
-  const unknown = Object.keys(settings).filter((setting) => !SETTINGS.includes(setting));
-  const nested = unknown.find((setting) => typeof settings[setting] === "object" && !Array.isArray(settings[setting]));
-  if (nested !== undefined) throw new Error(texts.always("trigger_file_dot", { name, nested }));
-  if (unknown.length > 0) throw new Error(texts.always("trigger_file_unknown", { unknown: unknown.map((setting) => `\`${setting}\``).join(", "), settings: SETTINGS.join(", ") }));
-  const when = whenOf(texts, settings);
-  const wakes = settings["wake"] ?? true;
-  if (typeof wakes !== "boolean") throw new Error(texts.always("trigger_file_wake"));
-  const reason = settings["reason"] === undefined ? undefined : text(texts, settings["reason"], "reason");
-  const check = settings["check"] === undefined ? undefined : text(texts, settings["check"], "check");
-  if (reason === undefined && check === undefined) throw new Error(texts.always("trigger_file_no_reason"));
-  if (!wakes && check === undefined) throw new Error(texts.always("trigger_file_quiet_no_check"));
-  if (check !== undefined && !checks) throw new Error(texts.always("trigger_file_no_bash"));
-  const between = settings["between"] === undefined ? undefined : parseDayWindow(typeof settings["between"] === "string" ? settings["between"] : "");
-  if (settings["between"] !== undefined && between === undefined) throw new Error(texts.always("trigger_file_between"));
-  const wakesAgain = wakes && when.kind !== "once";
-  const cooldownMs = settings["cooldown"] === undefined ? (wakesAgain ? defaultCooldownMs : 0) : duration(texts, settings["cooldown"], "cooldown");
-  const thread = settings["thread"] === undefined ? undefined : text(texts, settings["thread"], "thread");
-  if (thread !== undefined && !wakes) throw new Error(texts.always("trigger_file_thread_no_wake"));
-  if (thread !== undefined && !isValidThreadId(thread)) throw new Error(texts.always("trigger_file_thread_id", { thread: JSON.stringify(thread) }));
-  if (settings["limit"] !== undefined && !wakes) throw new Error(texts.always("trigger_file_limit_no_wake"));
-  const limitMs = settings["limit"] === undefined ? undefined : duration(texts, settings["limit"], "limit");
-  if (limitMs !== undefined && limitMs < MINUTE_MS) throw new Error(texts.always("trigger_file_limit_short"));
-  return { name, when, wakes, reason, check, cooldownMs, between, thread, limitMs };
-}
-
-export function parseTriggers(texts: Texts, content: string, defaultCooldownMs: number, checks = true): ParsedTriggers {
-  let table: Record<string, unknown>;
-  try {
-    table = Bun.TOML.parse(content) as Record<string, unknown>;
-  } catch (error) {
-    return { triggers: [], problems: [texts.always("trigger_file_toml", { file: TRIGGERS_FILE, error: (error as Error).message })] };
-  }
-  const parsed: ParsedTriggers = { triggers: [], problems: [] };
-  for (const [name, raw] of Object.entries(table)) {
-    try {
-      parsed.triggers.push(trigger(texts, name, raw, defaultCooldownMs, checks));
-    } catch (error) {
-      parsed.problems.push(texts.always("trigger_file_not_running", { name, problem: (error as Error).message }));
-    }
-  }
-  return parsed.triggers.reduce((settled) => withoutLostFollowers(texts, settled), parsed);
-}
-
-const TIME_SETTINGS = ["every", "at", "on", "when", "after", "follows"];
-
-export function triggerTimes(content: string): ReadonlyMap<string, string> | undefined {
-  let table: Record<string, unknown>;
-  try {
-    table = Bun.TOML.parse(content) as Record<string, unknown>;
-  } catch {
-    return undefined;
-  }
-  return new Map(Object.entries(table).map(([name, raw]) => [name, JSON.stringify(TIME_SETTINGS.map((setting) => (raw as Record<string, unknown>)[setting]))]));
-}
-
-function withoutLostFollowers(texts: Texts, parsed: ParsedTriggers): ParsedTriggers {
-  const lost = parsed.triggers.flatMap((each) => {
-    const problem = followProblem(texts, each, parsed.triggers);
-    return problem === undefined ? [] : [{ name: each.name, problem }];
-  });
-  return {
-    triggers: parsed.triggers.filter((each) => lost.every((gone) => gone.name !== each.name)),
-    problems: [...parsed.problems, ...lost.map((gone) => texts.always("trigger_file_not_running", { name: gone.name, problem: gone.problem }))],
-  };
-}
-
-function followed(follower: Trigger, all: readonly Trigger[]): Trigger | undefined {
-  const when = follower.when;
-  return when.kind === "follows" ? all.find((other) => other.name === when.trigger) : undefined;
-}
-
-function followProblem(texts: Texts, follower: Trigger, all: readonly Trigger[]): string | undefined {
-  if (follower.when.kind !== "follows") return undefined;
-  const leader = followed(follower, all);
-  if (leader === follower) return texts.always("trigger_file_self");
-  if (leader === undefined) return texts.always("trigger_file_lost", { trigger: follower.when.trigger });
-  const end = all.reduce<Trigger | undefined>((at) => (at === undefined || at === follower ? at : followed(at, all)), leader);
-  return end === follower ? texts.always("trigger_file_loop", { trigger: leader.name }) : undefined;
 }
 
 export function nextAt(when: Extract<TriggerWhen, { kind: "at" }>, after: number, timeZone: string): number {
@@ -198,11 +49,8 @@ export function nextAt(when: Extract<TriggerWhen, { kind: "at" }>, after: number
   return Math.min(...coming.filter((instant) => instant > after));
 }
 
-export function scheduledAt(when: TriggerWhen, since: number, timeZone: string): number | undefined {
-  if (when.kind === "every") return since + when.everyMs;
-  if (when.kind === "at") return nextAt(when, since, timeZone);
-  const once = when.kind === "once" ? resolveInZone(asNaive(when.local), timeZone) : undefined;
-  return once !== undefined && once > since ? once : undefined;
+export function scheduledAt(when: TriggerWhen, since: number, timeZone: string): number {
+  return when.kind === "every" ? since + when.everyMs : nextAt(when, since, timeZone);
 }
 
 export function coolingDown(cooldownMs: number, lastFiredAt: number | undefined, now: number): boolean {

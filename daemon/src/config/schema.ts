@@ -177,6 +177,7 @@ const TRIGGER_DESCRIPTIONS: Record<string, string> = {
   max_idle_wakes: "Wakes in a row with no message from the user before the character goes dormant, so that nothing wakes it until the user writes again. Defaults to 3.",
   idle_timeout: "Time since the user's last message after which the character goes dormant. Defaults to 2d.",
   off: "Names of triggers that are switched off: they don't fire and their checks don't run until the name is taken out again.",
+  folders: "Folders outside the character's workspace that Shore also looks in for markdown files with a `scheduled` section.",
 };
 
 const IMAGE_DESCRIPTIONS: Record<string, string> = {

@@ -1,9 +1,9 @@
 import type { TriggerFiring } from "../autonomy/runner.ts";
 import type { TriggersView, TriggerView } from "../autonomy/trigger_loop.ts";
-import { TRIGGERS_FILE, type TriggerWhen } from "../autonomy/triggers.ts";
+import type { TriggerWhen } from "../autonomy/triggers.ts";
 import { ConfigDuration } from "../config/duration.ts";
 import { formatWallClock } from "../engine/prompt.ts";
-import { asNaive, hostZone, resolveInZone } from "../ledger/zoned.ts";
+import { hostZone } from "../ledger/zoned.ts";
 import { ToolIoError } from "./errors.ts";
 import type { Texts } from "../texts/texts.ts";
 
@@ -45,15 +45,9 @@ export function userVoice(character: string): TriggerVoice {
   };
 }
 
-function whenPhrase(texts: Texts, when: TriggerWhen, voice: TriggerVoice, timeZone: string): string | undefined {
+function whenPhrase(texts: Texts, when: TriggerWhen): string | undefined {
   if (when.kind === "every") return texts.render("triggers_every", { length: length(when.everyMs) });
-  if (when.kind === "at") {
-    return texts.render("triggers_at", { every_day: when.weekdays.length === DAYS.length ? "yes" : undefined, days: when.weekdays.map((day) => DAYS[day]).join(", "), time: clock(when.minute) });
-  }
-  if (when.kind === "once") return texts.render("triggers_once", { at: formatWallClock(texts, resolveInZone(asNaive(when.local), timeZone), timeZone) });
-  if (when.kind === "follows") return texts.render("triggers_follows", { trigger: when.trigger });
-  if (when.event === "status_changed") return voice.statusChanges;
-  return voice.quietFor(length(when.afterMs));
+  return texts.render("triggers_at", { every_day: when.weekdays.length === DAYS.length ? "yes" : undefined, days: when.weekdays.map((day) => DAYS[day]).join(", "), time: clock(when.minute) });
 }
 
 function checkStatus(texts: Texts, each: TriggerView, timeZone: string): (string | undefined)[] {
@@ -77,10 +71,10 @@ function joined(parts: readonly (string | undefined)[], between: string): string
 export function describeTrigger(texts: Texts, each: TriggerView, voice: TriggerVoice, timeZone: string): DescribedTrigger {
   const { trigger } = each;
   const parts = [
-    whenPhrase(texts, trigger.when, voice, timeZone),
+    whenPhrase(texts, trigger.when),
     trigger.check === undefined ? undefined : texts.render(trigger.wakes ? "triggers_if_prints" : "triggers_runs", { check: trigger.check }),
     trigger.wakes ? voice.wakes(trigger.thread) : voice.neverWakes,
-    trigger.reason === undefined ? undefined : texts.render("triggers_reason", { reason: trigger.reason }),
+    `in \`${trigger.file}\``,
     trigger.between === undefined ? undefined : texts.render("triggers_between", { from: clock(trigger.between.startMinute), to: clock(trigger.between.endMinute) }),
     trigger.limitMs === undefined ? undefined : texts.render("triggers_limit", { length: length(trigger.limitMs) }),
     trigger.cooldownMs === 0 ? undefined : texts.render("triggers_cooldown", { length: length(trigger.cooldownMs) }),
@@ -115,7 +109,7 @@ export async function handleListTriggers(texts: Texts, pending: Promise<Triggers
   if (view === undefined) throw new ToolIoError(texts.always("triggers_unavailable"));
   const voice = characterVoice(texts, userName);
   return joined([
-    texts.render("triggers_heading", { file: TRIGGERS_FILE, off: view.enabled ? undefined : "yes", user: userName }),
+    texts.render("triggers_heading", { file: "the markdown files with a `scheduled` section", off: view.enabled ? undefined : "yes", user: userName }),
     view.triggers.length === 0 && view.problems.length === 0 ? texts.render("triggers_none") : undefined,
     ...view.triggers.map((each) => texts.render("triggers_entry", describeTrigger(texts, each, voice, timeZone))),
     view.problems.length === 0 ? undefined : texts.render("triggers_problems", { problems: view.problems.map((problem) => `- ${problem}`).join("\n") }),

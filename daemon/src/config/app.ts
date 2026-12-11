@@ -356,6 +356,7 @@ export interface TriggersConfig {
   max_idle_wakes: number;
   idle_timeout: ConfigDuration;
   off: string[];
+  folders: string[];
 }
 
 export const defaultTriggersConfig = (): TriggersConfig => ({
@@ -368,6 +369,7 @@ export const defaultTriggersConfig = (): TriggersConfig => ({
   max_idle_wakes: 3,
   idle_timeout: ConfigDuration.fromSecs(172_800),
   off: [],
+  folders: [],
 });
 
 export function validateTriggers(triggers: TriggersConfig): string | undefined {
@@ -388,6 +390,7 @@ const TRIGGERS: StructSpec<TriggersConfig> = {
     max_idle_wakes: readU32,
     idle_timeout: readDuration,
     off: readStringSeq,
+    folders: readStringSeq,
   },
 };
 

@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { shoreLog } from "../log.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
 import type { TriggerFiring } from "./runner.ts";
+import type { Scan } from "./schedule_scan.ts";
 import type { CheckOutcome } from "./trigger_check.ts";
-import { coolingDown, inItsHours, nextFiring, parseTriggers, scheduledAt, triggerTimes, TRIGGERS_FILE, type ParsedTriggers, type Trigger } from "./triggers.ts";
-import type { Texts } from "../texts/texts.ts";
+import { coolingDown, inItsHours, nextFiring, scheduledAt, type ParsedTriggers, type Trigger } from "./triggers.ts";
 
 const TRIGGER_STATE = "triggers.json";
 
@@ -13,15 +13,14 @@ export interface TriggerRecord {
   since: number;
   fired: number;
   lastFiredAt?: number;
-  quietFor?: number;
   checkedAt?: number;
   problem?: string;
-  pending?: true;
   statusesSeen?: string[];
 }
 
 interface TriggerState {
   records: Record<string, TriggerRecord>;
+  holders: Record<string, string>;
 }
 
 export interface TriggerSettings {
@@ -39,10 +38,8 @@ export interface TriggerLoopDeps {
   now(): number;
   settings(): TriggerSettings;
   dormant(): boolean;
-  lastUserAt(): number | undefined;
   statuses(): string[];
-  readFile(): Promise<string | undefined>;
-  texts(): Texts;
+  scan(holders: Readonly<Record<string, string>>): Promise<Scan>;
   runCheck(trigger: Trigger, limitMs: number, statusesSeen: readonly string[] | undefined): Promise<CheckOutcome>;
   wake(firing: TriggerFiring): void;
 }
@@ -64,34 +61,38 @@ export interface TriggersView {
   asked: readonly TriggerFiring[];
 }
 
+const key = (name: string): string => name.toLowerCase();
+
 function record(raw: unknown): TriggerRecord | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { since, fired, lastFiredAt, quietFor, checkedAt, problem, pending, statusesSeen } = raw as Record<string, unknown>;
+  const { since, fired, lastFiredAt, checkedAt, problem, statusesSeen } = raw as Record<string, unknown>;
   if (typeof since !== "number" || typeof fired !== "number") return undefined;
   return {
     since,
     fired,
     ...(typeof lastFiredAt === "number" ? { lastFiredAt } : {}),
-    ...(typeof quietFor === "number" ? { quietFor } : {}),
     ...(typeof checkedAt === "number" ? { checkedAt } : {}),
     ...(typeof problem === "string" ? { problem } : {}),
-    ...(pending === true ? { pending } : {}),
     ...(Array.isArray(statusesSeen) ? { statusesSeen: statusesSeen.filter((name) => typeof name === "string") } : {}),
   };
 }
 
-export function wokenWithoutCheckNote(problem: string): string {
-  return `Shore couldn't tell from this one-off's check whether to wake you, because the check failed: ${problem}. A one-off gets no second try, so you are woken anyway.`;
-}
-
-function eventOf(trigger: Trigger): string | undefined {
-  return trigger.when.kind === "event" ? trigger.when.event : undefined;
-}
-
-function dueAt(trigger: Trigger, known: TriggerRecord | undefined, lastUserAt: number | undefined, timeZone: string): number | undefined {
-  const { when } = trigger;
-  if (when.kind !== "event") return known === undefined ? undefined : scheduledAt(when, known.since, timeZone);
-  return when.event === "user_quiet" && lastUserAt !== undefined && known?.quietFor !== lastUserAt ? lastUserAt + when.afterMs : undefined;
+// What a look at the files gives the clock: the schedules that can run, and a line for each that can't.
+export function schedulesOf(found: Scan, settings: Pick<TriggerSettings, "checks" | "wakeCooldownMs">): ParsedTriggers {
+  const parsed: ParsedTriggers = { triggers: [], problems: [...found.folders.map((each) => each.problem), ...found.problems.map((each) => `\`${each.file}\`: ${each.problem}`)] };
+  for (const each of found.schedules) {
+    if (each.check !== undefined && !settings.checks) {
+      parsed.problems.push(`\`${each.file}\`: Its \`check\` can't run, because you don't have the bash tool.`);
+      continue;
+    }
+    parsed.triggers.push({
+      name: each.name, file: each.file, folder: each.folder, when: each.when, wakes: each.wakes,
+      reason: each.text === "" ? undefined : each.text, check: each.check,
+      cooldownMs: each.cooldownMs ?? (each.wakes ? settings.wakeCooldownMs : 0),
+      between: each.between, thread: each.thread, limitMs: each.limitMs,
+    });
+  }
+  return parsed;
 }
 
 export class CharacterTriggers {
@@ -108,58 +109,33 @@ export class CharacterTriggers {
       const settings = this.#deps.settings();
       if (!settings.enabled) return;
       const resting = this.#deps.dormant();
-      await this.#load(settings);
       const state = this.#state();
-      const running = new Set(this.#parsed.triggers.map((trigger) => trigger.name));
-      state.records = Object.fromEntries(Object.entries(state.records).filter(([name]) => running.has(name)));
+      if (!await this.#load(settings, state)) return;
+      state.records = Object.fromEntries(Object.entries(state.records).filter(([name]) => name in state.holders));
       for (const trigger of this.#parsed.triggers) {
         if (settings.off.includes(trigger.name)) continue;
         const now = this.#deps.now();
-        const watching = eventOf(trigger) === "status_changed";
-        const found = state.records[trigger.name] ?? { since: now, fired: 0 };
-        const known = watching && found.statusesSeen === undefined ? { ...found, statusesSeen: this.#deps.statuses() } : found;
-        state.records[trigger.name] = known;
-        if (!this.#due(trigger, known, now) || coolingDown(trigger.cooldownMs, known.lastFiredAt, now)) continue;
-        const last = this.#deps.lastUserAt();
-        const { pending: _was, quietFor: _before, statusesSeen, ...kept } = known;
-        const next: TriggerRecord = { ...kept, since: now, ...(last === undefined ? {} : { quietFor: last }), ...(watching ? { statusesSeen: this.#deps.statuses() } : {}) };
-        state.records[trigger.name] = next;
-        if (!resting && inItsHours(trigger.between, now, this.#deps.timeZone)) await this.#run(trigger, next, settings, state, statusesSeen);
+        const known = state.records[key(trigger.name)] ?? { since: now, fired: 0 };
+        state.records[key(trigger.name)] = known;
+        if (now < scheduledAt(trigger.when, known.since, this.#deps.timeZone) || coolingDown(trigger.cooldownMs, known.lastFiredAt, now)) continue;
+        const next: TriggerRecord = { ...known, since: now };
+        state.records[key(trigger.name)] = next;
+        if (!resting && inItsHours(trigger.between, now, this.#deps.timeZone)) await this.#run(trigger, next, settings, state);
       }
-      this.#save(state);
-    });
-  }
-
-  async finished(names: readonly string[]): Promise<void> {
-    await this.#happened((trigger) => trigger.when.kind === "follows" && names.includes(trigger.when.trigger));
-  }
-
-  async statusChanged(): Promise<void> {
-    await this.#happened((trigger) => eventOf(trigger) === "status_changed");
-  }
-
-  async #happened(follows: (trigger: Trigger) => boolean): Promise<void> {
-    await this.#inTurn(async () => {
-      const settings = this.#deps.settings();
-      if (!settings.enabled) return;
-      await this.#load(settings);
-      const state = this.#state();
-      this.#letFollow(state, follows);
       this.#save(state);
     });
   }
 
   async view(): Promise<Omit<TriggersView, "asked">> {
     const settings = this.#deps.settings();
-    await this.#load(settings);
     const state = this.#state();
-    const lastUserAt = this.#deps.lastUserAt();
+    await this.#load(settings, state);
     return {
       enabled: settings.enabled,
       problems: this.#parsed.problems,
       triggers: this.#parsed.triggers.map((trigger) => {
-        const known = state.records[trigger.name];
-        const due = dueAt(trigger, known, lastUserAt, this.#deps.timeZone);
+        const known = state.records[key(trigger.name)];
+        const due = known === undefined ? undefined : scheduledAt(trigger.when, known.since, this.#deps.timeZone);
         const cooled = known?.lastFiredAt === undefined ? undefined : known.lastFiredAt + trigger.cooldownMs;
         return {
           trigger,
@@ -175,31 +151,29 @@ export class CharacterTriggers {
   }
 
   async times(): Promise<ReadonlyMap<string, string> | undefined> {
-    try {
-      return triggerTimes(await this.#deps.readFile() ?? "");
-    } catch (error) {
-      shoreLog.warn(`shore: could not read ${TRIGGERS_FILE} at ${this.#deps.characterDir}: ${String(error)}`);
-      return undefined;
-    }
+    if (!await this.#load(this.#deps.settings(), this.#state())) return undefined;
+    return new Map(this.#parsed.triggers.map((each) => [each.name, JSON.stringify(each.when)]));
   }
 
   async #inTurn(work: () => Promise<void>): Promise<void> {
     const turn = this.#turn.then(work);
     this.#turn = turn.catch((error: unknown) => {
-      shoreLog.error(`shore: triggers at ${this.#deps.characterDir} failed: ${String(error)}`);
+      shoreLog.error(`shore: schedules at ${this.#deps.characterDir} failed: ${String(error)}`);
     });
     await this.#turn;
   }
 
-  async #load(settings: TriggerSettings): Promise<void> {
-    let content: string | undefined;
+  async #load(settings: TriggerSettings, state: TriggerState): Promise<boolean> {
+    let found: Scan;
     try {
-      content = await this.#deps.readFile();
+      found = await this.#deps.scan(state.holders);
     } catch (error) {
-      shoreLog.warn(`shore: could not read ${TRIGGERS_FILE} at ${this.#deps.characterDir}: ${String(error)}`);
-      return;
+      shoreLog.warn(`shore: could not look for schedules at ${this.#deps.characterDir}: ${String(error)}`);
+      return false;
     }
-    this.#parsed = parseTriggers(this.#deps.texts(), content ?? "", settings.wakeCooldownMs, settings.checks);
+    state.holders = found.holders;
+    this.#parsed = schedulesOf(found, settings);
+    return true;
   }
 
   #state(): TriggerState {
@@ -209,10 +183,11 @@ export class CharacterTriggers {
         const known = record(raw);
         return known === undefined ? [] : [[name, known] as const];
       });
-      return { records: Object.fromEntries(records) };
+      const holders = Object.entries((parsed["holders"] ?? {}) as Record<string, unknown>).flatMap(([name, file]) => typeof file === "string" ? [[name, file] as const] : []);
+      return { records: Object.fromEntries(records), holders: Object.fromEntries(holders) };
     } catch (error) {
-      shoreLog.error(`shore: could not read trigger state at ${this.#deps.characterDir}: ${String(error)}`);
-      return { records: {} };
+      shoreLog.error(`shore: could not read schedule state at ${this.#deps.characterDir}: ${String(error)}`);
+      return { records: {}, holders: {} };
     }
   }
 
@@ -220,45 +195,26 @@ export class CharacterTriggers {
     writeDocument(join(this.#deps.characterDir, TRIGGER_STATE), JSON.stringify(state));
   }
 
-  #due(trigger: Trigger, known: TriggerRecord, now: number): boolean {
-    if (trigger.when.kind === "event" && trigger.when.event === "user_quiet") {
-      const last = this.#deps.lastUserAt();
-      return last !== undefined && now - last >= trigger.when.afterMs && known.quietFor !== last;
-    }
-    const at = scheduledAt(trigger.when, known.since, this.#deps.timeZone);
-    return at === undefined ? known.pending === true : now >= at;
-  }
-
-  async #run(trigger: Trigger, known: TriggerRecord, settings: TriggerSettings, state: TriggerState, statusesSeen: readonly string[] | undefined): Promise<void> {
-    const outcome: CheckOutcome = trigger.check === undefined ? { kind: "fired", output: "" } : await this.#deps.runCheck(trigger, settings.checkLimitMs, statusesSeen);
+  async #run(trigger: Trigger, known: TriggerRecord, settings: TriggerSettings, state: TriggerState): Promise<void> {
+    const id = key(trigger.name);
+    const seen = trigger.check === undefined ? undefined : this.#deps.statuses();
+    const outcome: CheckOutcome = trigger.check === undefined ? { kind: "fired", output: "" } : await this.#deps.runCheck(trigger, settings.checkLimitMs, known.statusesSeen);
     const now = this.#deps.now();
     const { problem: _before, ...before } = known;
-    const sound: TriggerRecord = trigger.check === undefined ? before : { ...before, checkedAt: now };
-    const oneOff = trigger.when.kind === "once";
-    if (outcome.kind === "failed" && !(oneOff && trigger.wakes)) {
-      state.records[trigger.name] = { ...sound, problem: outcome.problem };
+    const sound: TriggerRecord = seen === undefined ? before : { ...before, checkedAt: now };
+    if (outcome.kind === "failed") {
+      state.records[id] = { ...sound, problem: outcome.problem };
       return;
     }
-    state.records[trigger.name] = sound;
+    state.records[id] = seen === undefined ? sound : { ...sound, statusesSeen: seen };
     if (outcome.kind === "quiet") return;
-    const said = outcome.kind === "failed" ? wokenWithoutCheckNote(outcome.problem) : outcome.output;
-    const reason = [trigger.reason ?? "", said].filter((part) => part !== "").join("\n");
-    state.records[trigger.name] = { ...sound, ...(outcome.kind === "failed" ? { problem: outcome.problem } : {}), fired: sound.fired + 1, lastFiredAt: now };
-    if (trigger.wakes) {
-      this.#deps.wake({
-        name: trigger.name, reason, at: now,
-        ...(trigger.thread === undefined ? {} : { thread: trigger.thread }),
-        ...(trigger.limitMs === undefined ? {} : { limitMs: Math.min(trigger.limitMs, settings.maxWakeLimitMs) }),
-      });
-      return;
-    }
-    this.#letFollow(state, (follower) => follower.when.kind === "follows" && follower.when.trigger === trigger.name);
-  }
-
-  #letFollow(state: TriggerState, follows: (trigger: Trigger) => boolean): void {
-    const now = this.#deps.now();
-    for (const follower of this.#parsed.triggers.filter(follows)) {
-      state.records[follower.name] = { ...(state.records[follower.name] ?? { since: now, fired: 0 }), pending: true };
-    }
+    const reason = [trigger.reason ?? "", outcome.output].filter((part) => part !== "").join("\n");
+    state.records[id] = { ...state.records[id] ?? sound, fired: sound.fired + 1, lastFiredAt: now };
+    if (!trigger.wakes) return;
+    this.#deps.wake({
+      name: trigger.name, reason, at: now,
+      ...(trigger.thread === undefined ? {} : { thread: trigger.thread }),
+      ...(trigger.limitMs === undefined ? {} : { limitMs: Math.min(trigger.limitMs, settings.maxWakeLimitMs) }),
+    });
   }
 }
