@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 
 import type { AskedWakeShown, FeedRunShown, PastWakeShown, ScheduledFeed, ScheduleShown, ThreadView, WakesView } from "../../src/protocol/operations.ts";
 import type { Message } from "../../src/protocol/types.ts";
@@ -47,6 +47,11 @@ function run(thread: string, n: number, at: string): FeedRunShown {
 
 const past = (at: string, extra: Partial<PastWakeShown> = {}): PastWakeShown => ({ at, started_at: at, ended_at: at, sealed: false, thread: "lamp", set_off: { schedules: ["lamp"], by_hand: false }, tool_calls: 0, tools: [], sent: [], ended: "finished", ...extra });
 
+beforeEach(async () => {
+  const { forgetWakes } = await import("../../src/browser/wakes/store.ts");
+  forgetWakes();
+});
+
 afterEach(async () => {
   setSystemTime();
   const { navigate } = await import("../../src/browser/app/route.ts");
@@ -90,8 +95,10 @@ async function page(first: WakesView | undefined, over: Over = {}) {
   });
   const { ScheduledPage, SchedulePage } = await import("../../src/browser/wakes/scheduled_page.tsx");
   const { Toasts } = await import("../../src/browser/ui/toast.tsx");
+  const { navigate } = await import("../../src/browser/app/route.ts");
   const state = await chrome(over.state);
   const name = over.name;
+  await acting(() => { navigate(name === undefined ? { view: "scheduled", tab: over.tab ?? "schedules" } : { view: "schedule", name }); });
   const element = (next: ChromeSnapshot) => <>
     {name === undefined ? <ScheduledPage tab={over.tab ?? "schedules"} state={next} sidebarOpen mobile={false} toggleSidebar={() => {}} /> : <SchedulePage name={name} state={next} sidebarOpen mobile={false} toggleSidebar={() => {}} />}
     <Toasts />
@@ -188,7 +195,7 @@ describe("the Scheduled page", () => {
     since = view.asked.length;
     await click(switchOf("water"));
     await settle();
-    expect([view.since(since), location.hash], "the switch doesn't open the page").toEqual([[["schedule_resume", { name: "water" }], ["wakes", {}]], ""]);
+    expect([view.since(since), location.hash], "the switch doesn't open the page").toEqual([[["schedule_resume", { name: "water" }], ["wakes", {}]], "#scheduled"]);
     await click(view.item("lamp").querySelector(".sc-open"));
     expect(location.hash).toBe("#schedule/lamp");
   });
@@ -250,7 +257,7 @@ describe("the Scheduled page", () => {
       ["gone", "Bell1(1 unread message)", "No schedule file has this name any more. Its runs are kept here."],
       ["gone", "One-time wakes", "Every wake asked for once ran here."],
     ]]);
-    expect(rows.map((row) => row.querySelector(".sc-mark svg")?.innerHTML === "" ? null : row.querySelector(".sc-mark")?.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
+    expect(rows.map((row) => [row.querySelector(".sc-mark svg")?.innerHTML === "" ? null : row.querySelector(".sc-mark")?.getAttribute("aria-hidden"), row.querySelector(".sc-mark svg")?.getAttribute("width"), row.querySelector(".sc-chevron svg")?.getAttribute("width")])).toEqual([["true", "16", "16"], ["true", "16", "16"]]);
     const since = view.asked.length;
     await click(rows[1]?.querySelector(".sc-open"));
     await settle();

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import type { FeedRunShown, PastWakeShown, ScheduledFeed, ThreadView, WakesView } from "../../src/protocol/operations.ts";
 import type { Message } from "../../src/protocol/types.ts";
@@ -34,6 +34,11 @@ const PAGE: ScheduledFeed = { runs: [run("lamp", 2, "2026-11-30T10:00:00.000Z", 
 let feed: ScheduledFeed | typeof HOLD | Error = PAGE;
 let earlier: ScheduledFeed | Error | typeof HOLD = { runs: [], more: false };
 let wakes: WakesView = VIEW;
+
+beforeEach(async () => {
+  const { forgetWakes } = await import("../../src/browser/wakes/store.ts");
+  forgetWakes();
+});
 
 afterEach(async () => {
   const { forgetWakes } = await import("../../src/browser/wakes/store.ts");

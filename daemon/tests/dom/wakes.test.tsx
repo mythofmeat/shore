@@ -180,7 +180,7 @@ describe("pausing a schedule", () => {
     expect(button(dialog as HTMLElement, "Pause").disabled).toBe(false);
     await acting(() => { dialog?.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await settle();
-    expect([view.asked.at(-1), view.acted.at(-1), document.body.querySelector("dialog")]).toEqual([["schedule_pause", { name: "lamp", until: local(20, 8, 30) }], "done", null]);
+    expect([view.asked.at(-1), view.acted, document.body.querySelector("dialog") === null], "the page looks again once the pause is in").toEqual([["schedule_pause", { name: "lamp", until: local(20, 8, 30) }], ["done", "done", "done", "done"], true]);
   });
 
   test("a pause to a time the daemon refuses keeps the dialog open with the daemon's sentence, and nothing is pressed while Shore can't be reached", async () => {
