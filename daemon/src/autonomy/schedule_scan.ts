@@ -92,7 +92,37 @@ export function settle(texts: Texts, reads: readonly FileRead[], holders: Readon
       else if (claim.read.kind === "schedule" && others.length === 0) settled.schedules.push(claim.read.schedule);
     }
   }
+  for (let lost = lostFollowers(texts, settled.schedules); lost.length > 0; lost = lostFollowers(texts, settled.schedules)) {
+    settled.schedules = settled.schedules.filter((each) => lost.every((gone) => gone.file !== each.file));
+    settled.problems.push(...lost);
+  }
   return settled;
+}
+
+function led(follower: Schedule, all: readonly Schedule[]): Schedule | undefined {
+  const { when } = follower;
+  return when.kind === "follows" ? all.find((other) => key(other.name) === key(when.schedule)) : undefined;
+}
+
+function lostFollowers(texts: Texts, all: readonly Schedule[]): Problem[] {
+  return all.flatMap((follower) => {
+    if (follower.when.kind !== "follows") return [];
+    const leader = led(follower, all);
+    const named = { name: follower.when.schedule };
+    let problem: string | undefined;
+    if (leader === follower) problem = texts.always("schedule_file_follows_self");
+    else if (leader === undefined) problem = texts.always("schedule_file_follows_lost", named);
+    else {
+      const seen = new Set<Schedule>();
+      let at: Schedule | undefined = leader;
+      while (at !== undefined && at !== follower && !seen.has(at)) {
+        seen.add(at);
+        at = led(at, all);
+      }
+      if (at === follower) problem = texts.always("schedule_file_follows_loop", named);
+    }
+    return problem === undefined ? [] : [{ file: follower.file, name: follower.name, problem }];
+  });
 }
 
 export interface Unread {

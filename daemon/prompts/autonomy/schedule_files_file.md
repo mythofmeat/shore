@@ -1,3 +1,0 @@
-[Its file `{{file}}`:]
-
-{{text}}

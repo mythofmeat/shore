@@ -4,7 +4,7 @@ import { inWords, type Schedule } from "./schedule_file.ts";
 import { folderInWords, paused, type Pause, type Problem } from "./schedule_scan.ts";
 
 export interface Kept {
-  nextAt: number;
+  nextAt?: number | undefined;
   held?: "hours" | "cooldown" | undefined;
   lastWokeAt?: number | undefined;
   lastRanAt?: number | undefined;
@@ -36,7 +36,7 @@ export type Standing =
   | { is: "budget"; name: string; until?: number | undefined }
   | { is: "unread"; why: string; folder?: string | undefined }
   | { is: "behind" }
-  | { is: "next"; at: number; held?: "hours" | "cooldown" | undefined };
+  | { is: "next"; at?: number | undefined; held?: "hours" | "cooldown" | undefined };
 
 export function standing(schedule: Schedule, kept: Kept, pauses: readonly Pause[], around: Around): Standing {
   if (around.stopped) return { is: "stopped" };
@@ -53,7 +53,7 @@ export function standing(schedule: Schedule, kept: Kept, pauses: readonly Pause[
     if (budget !== undefined) return { is: "budget", name: budget.name, until: budget.until };
   }
   if (kept.unread !== undefined) return { is: "unread", why: kept.unread.why, folder: kept.unread.folder };
-  if (schedule.wakes && kept.nextAt <= around.now && around.running !== undefined) return { is: "behind" };
+  if (schedule.wakes && kept.nextAt !== undefined && kept.nextAt <= around.now && around.running !== undefined) return { is: "behind" };
   return { is: "next", at: kept.nextAt, held: kept.held };
 }
 
@@ -93,8 +93,8 @@ export function statusLine(schedule: Schedule, kept: Kept, each: Standing, words
   }
 }
 
-function nextTime(schedule: Schedule, at: number, words: Pick<Words, "texts" | "clock">): string {
-  return words.texts.render("schedule_status_next", { runs: schedule.wakes ? undefined : "yes", checks: schedule.wakes && schedule.check !== undefined ? "yes" : undefined, at: words.clock(at) }) ?? "";
+function nextTime(schedule: Schedule, at: number | undefined, words: Pick<Words, "texts" | "clock">): string {
+  return words.texts.render("schedule_status_next", { runs: schedule.wakes ? undefined : "yes", checks: schedule.wakes && schedule.check !== undefined ? "yes" : undefined, at: at === undefined ? undefined : words.clock(at) }) ?? "";
 }
 
 export interface Listing {
@@ -110,7 +110,7 @@ export function list(listing: Listing, around: Around, words: Words): string {
   if (listing.schedules.length === 0 && listing.problems.length === 0 && listing.asked.length === 0) return texts.render("schedules_none", { folders: listing.folders }) ?? "";
   const parts = [texts.render("schedules_heading", { folders: listing.folders })];
   for (const { schedule, kept } of listing.schedules) {
-    parts.push(texts.render("schedules_entry", { name: schedule.name, file: schedule.file, does: inWords(texts, schedule), status: statusLine(schedule, kept, standing(schedule, kept, listing.pauses, around), words) }));
+    parts.push(texts.render("schedules_entry", { name: schedule.name, file: schedule.file, does: inWords(texts, schedule, "you", words.user), status: statusLine(schedule, kept, standing(schedule, kept, listing.pauses, around), words) }));
   }
   if (listing.problems.length > 0) parts.push(texts.render("schedules_problems", { problems: listing.problems.map((each) => each.folder === true ? `- ${each.problem}` : `- ${each.file}: ${each.problem}`).join("\n") }));
   if (listing.asked.length > 0) parts.push(texts.render("schedules_asked", { asked: listing.asked.map((each) => listed(each, words)).join("\n") }));
@@ -177,7 +177,7 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
     if (read !== undefined) {
       const first = each.is === "next" && kept.checkFailing === undefined;
       push(line("told_read", {
-        fresh: read.fresh ? "yes" : undefined, name, file: schedule.file, does: inWords(texts, schedule),
+        fresh: read.fresh ? "yes" : undefined, name, file: schedule.file, does: inWords(texts, schedule, "you", words.user),
         next: first ? capital(nextTime(schedule, each.at, words)) : undefined, status: first ? undefined : statusLine(schedule, kept, each, words),
       }));
     }
@@ -200,7 +200,7 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
       const mark = `wake ${kept.wakeFailed.since}`;
       if (told[key] !== mark) {
         const before = failed.get(kept.wakeFailed.error);
-        const alone = line("told_wake_failed", { name, at: words.clock(kept.wakeFailed.at), error: kept.wakeFailed.error, next: each.is === "next" ? words.clock(each.at) : undefined });
+        const alone = line("told_wake_failed", { name, at: words.clock(kept.wakeFailed.at), error: kept.wakeFailed.error, next: each.is === "next" && each.at !== undefined ? words.clock(each.at) : undefined });
         failed.set(kept.wakeFailed.error, { names: [...(before?.names ?? []), name], since: Math.min(before?.since ?? Infinity, kept.wakeFailed.since), alone });
       }
       next[key] = mark;

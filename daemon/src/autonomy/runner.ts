@@ -91,17 +91,10 @@ export function askedFiring(wake: AskedWake): TriggerFiring {
   return { name: "", asked: wake.number, from: wake.from, reason: wake.text, at: wake.askedAt, thread: wake.thread, limitMs: wake.limitMs };
 }
 
-export type WakeNews =
-  | { readonly kind: "user_wrote"; readonly at: number }
-  | { readonly kind: "trigger"; readonly firing: TriggerFiring };
-
-function firingsIn(news: readonly WakeNews[]): TriggerFiring[] {
-  return news.flatMap((item) => item.kind === "trigger" ? [item.firing] : []);
-}
+export interface WakeNews { readonly kind: "user_wrote"; readonly at: number }
 
 export interface WakeHooks {
-  news(wrappingUp: boolean): WakeNews[];
-  newsHeard(): void;
+  news(): WakeNews[];
 }
 
 export interface RunningWake {
@@ -293,13 +286,7 @@ export class CharacterAutonomy {
     this.#userLastIn = thread;
   }
 
-  wakeFor(firing: TriggerFiring): "handed" | "queued" {
-    const running = this.#wakeRunning;
-    if (running !== undefined && this.#threadOf(firing) === running.thread && firing.from === undefined) {
-      running.news.push({ kind: "trigger", firing });
-      running.firings.push(firing);
-      return "handed";
-    }
+  wakeFor(firing: TriggerFiring): "queued" {
     this.#queue(firing);
     return "queued";
   }
@@ -557,19 +544,9 @@ export class CharacterAutonomy {
     this.#state.dirty = true;
     await this.persist();
     const fired = this.#log.push("tick_fired", woken, toRfc3339(running.startedAt), undefined, setOffBy(running.thread, running.firings));
-    const shown: TriggerFiring[] = [];
     let result: WakeResult | undefined;
     try {
-      result = await run({
-        news: (wrappingUp) => {
-          const held = running.news.filter((item) => wrappingUp && item.kind === "trigger");
-          const told = running.news.filter((item) => !held.includes(item));
-          running.news.splice(0, running.news.length, ...held);
-          shown.push(...firingsIn(told));
-          return told;
-        },
-        newsHeard: () => { shown.length = 0; },
-      }, stop.signal);
+      result = await run({ news: () => running.news.splice(0) }, stop.signal);
       const key = result.wake === undefined ? undefined : wakeEventKey(result.wake.thread, result.wake.at);
       fired(key);
       this.#apply(result, key);
@@ -581,9 +558,7 @@ export class CharacterAutonomy {
         const set = setOffBy(running.thread, running.firings);
         this.#asked.tell({ about: "stopped", thread: running.thread, at: stoppedAt, ranMs: stoppedAt - running.startedAt, ...(set.schedules[0] === undefined ? {} : { schedule: set.schedules[0] }), ...(set.asked === undefined ? {} : { asked: set.asked }) });
       }
-      const unheard = [...shown, ...firingsIn(running.news)];
-      for (const firing of unheard) this.#queue(firing);
-      this.#events?.wakeDone(running.firings.filter((firing) => !unheard.includes(firing)).map((firing) => firing.name), modelCallFailure(result), running.startedAt);
+      this.#events?.wakeDone(running.firings.map((firing) => firing.name), modelCallFailure(result), running.startedAt);
     }
   }
 

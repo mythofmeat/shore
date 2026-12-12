@@ -1951,3 +1951,93 @@ button.swipe-count:hover:not(:disabled) {
   border-radius: var(--radius);
   box-shadow: 0 0 0 2px var(--accent-line);
 }
+
+.feed-page h1 + .wk-lede {
+  margin-bottom: 18px;
+}
+
+.feed-run {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 12px 16px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+}
+
+.feed-run.unread {
+  border-color: var(--accent-line);
+}
+
+.feed-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.feed-run-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.feed-run-name:hover {
+  text-decoration: underline;
+}
+
+.feed-run-head .button {
+  margin-left: auto;
+}
+
+.feed-running {
+  color: var(--text-2);
+}
+
+.feed-fold > summary {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.feed-fold[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.feed-working {
+  padding-left: 12px;
+  border-left: 2px solid var(--line-2);
+  color: var(--text-2);
+}
+
+.feed-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feed-sent + .feed-sent {
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
+}
+
+.feed-sent-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.feed-quiet {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}

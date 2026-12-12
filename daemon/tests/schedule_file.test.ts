@@ -8,7 +8,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const WEEK = [0, 1, 2, 3, 4, 5, 6];
-const SETTINGS = "every, at, check, files, limit, cooldown, between, wake, name";
+const SETTINGS = "every, at, when, after, follows, check, files, limit, cooldown, between, wake, name";
 
 function file(settings: readonly string[], text = "Trim the lamp."): string {
   return ["---", "scheduled:", ...settings.map((line) => `  ${line}`), "---", text, ""].join("\n");
@@ -84,12 +84,29 @@ test("a schedule is named for its file without .md, a README for its folder, and
   expect(only(["every: 1h", "name: [lamp]"])).toBe("`name` needs a value.");
 });
 
-test("a schedule says when in exactly one way, `every` or `at`", () => {
-  const one = "It needs one of `every` and `at`, and not both.";
+test("a schedule says when in exactly one way: `every`, `at`, `when` or `follows`", () => {
+  const one = "It needs one of `every`, `at`, `when` and `follows`, and only one.";
   expect(whenOf("between: 08:00-23:00")).toBe(one);
   expect(whenOf("every: 1h", "at: 20:00")).toBe(one);
+  expect(whenOf("follows: tide", "when: status_changed")).toBe(one);
+  expect(whenOf("at: 20:00", "follows: tide")).toBe(one);
   expect(whenOf("every: 1h")).toEqual({ kind: "every", everyMs: HOUR });
   expect(whenOf("at: 20:00")).toEqual({ kind: "at", weekdays: WEEK, minute: 20 * 60 });
+  expect(whenOf("follows: ' tide '")).toEqual({ kind: "follows", schedule: "tide" });
+  expect(whenOf("follows: 7")).toEqual({ kind: "follows", schedule: "7" });
+  expect(whenOf("follows: ''")).toBe("`follows` needs a value.");
+  expect(whenOf("when: status_changed")).toEqual({ kind: "event", event: "status_changed", afterMs: 0 });
+  expect(whenOf("when: user_quiet", "after: 3h")).toEqual({ kind: "event", event: "user_quiet", afterMs: 3 * HOUR });
+});
+
+test("`when` is the user's quiet, which needs `after`, or a status change, which takes none, and `after` goes with nothing else", () => {
+  expect(whenOf("when: user_quiet")).toBe("`when: user_quiet` needs `after`, how long the quiet has to last.");
+  expect(whenOf("when: status_changed", "after: 1h")).toBe("`when: status_changed` takes no `after`.");
+  expect(whenOf("when: user_away")).toBe("`when` can be `user_quiet` or `status_changed`, not user_away.");
+  expect(whenOf("when: [user_quiet]", "after: 1h")).toBe('`when` can be `user_quiet` or `status_changed`, not ["user_quiet"].');
+  expect(whenOf("when: user_quiet", "after: soon")).toBe("`after: soon` isn't a length of time. Write one like `30m`, `2h` or `1d`.");
+  expect(whenOf("every: 1h", "after: 1h")).toBe("`after` only goes with `when`.");
+  expect(whenOf("follows: tide", "after: 1h")).toBe("`after` only goes with `when`.");
 });
 
 test("`every` is a length of time of at least a minute, and what it says is shown when it isn't one", () => {
@@ -230,6 +247,22 @@ test("files that claim one name all stop, a broken one included, and each is tol
     { file: "b/lamp.md", name: "lamp", problem: "`every: soon` isn't a length of time. Write one like `30m`, `2h` or `1d`." },
   ]);
   expect(broken.holders).toEqual({ lamp: "b/lamp.md" });
+
+  const follows = (name: string): string => file([`follows: ${name}`]);
+  const chain = settle(texts, reads(["lamp.md", lamp], ["wick.md", follows("LAMP")], ["oil.md", follows("wick")], ["self.md", follows("self")], ["lost.md", follows("gone")]), {});
+  expect(chain.schedules.map((each) => each.name)).toEqual(["lamp", "oil", "wick"]);
+  expect(chain.problems).toEqual([
+    { file: "lost.md", name: "lost", problem: 'It follows "gone", which isn\'t a running schedule.' },
+    { file: "self.md", name: "self", problem: "It can't follow itself." },
+  ]);
+  const ring = settle(texts, reads(["a.md", follows("b")], ["b.md", follows("a")], ["c.md", follows("a")], ["d.md", follows("c")], ["lamp.md", lamp]), {});
+  expect(ring.schedules.map((each) => each.name)).toEqual(["lamp"]);
+  expect(ring.problems).toEqual([
+    { file: "a.md", name: "a", problem: 'It follows "b", which ends up following it, so each would set the other off forever.' },
+    { file: "b.md", name: "b", problem: 'It follows "a", which ends up following it, so each would set the other off forever.' },
+    { file: "c.md", name: "c", problem: 'It follows "a", which isn\'t a running schedule.' },
+    { file: "d.md", name: "d", problem: 'It follows "c", which isn\'t a running schedule.' },
+  ]);
 
   const gone = settle(texts, reads(["a/lamp.md", lamp]), { lamp: "b/lamp.md", tide: "tide.md" });
   expect([gone.schedules.map((each) => each.file), gone.holders]).toEqual([["a/lamp.md"], { lamp: "a/lamp.md" }]);

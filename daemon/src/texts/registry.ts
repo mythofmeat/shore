@@ -29,9 +29,6 @@ import autonomy__stopped_user from "../../prompts/autonomy/stopped_user.md" with
 import autonomy__tool_cut_off from "../../prompts/autonomy/tool_cut_off.md" with { type: "text" };
 import autonomy__feed_replies from "../../prompts/autonomy/feed_replies.md" with { type: "text" };
 import autonomy__feed_reply from "../../prompts/autonomy/feed_reply.md" with { type: "text" };
-import autonomy__schedule_files_file from "../../prompts/autonomy/schedule_files_file.md" with { type: "text" };
-import autonomy__schedule_files_missing from "../../prompts/autonomy/schedule_files_missing.md" with { type: "text" };
-import autonomy__schedule_files_command from "../../prompts/autonomy/schedule_files_command.md" with { type: "text" };
 import autonomy__fired_schedule from "../../prompts/autonomy/fired_schedule.md" with { type: "text" };
 import autonomy__fired_added from "../../prompts/autonomy/fired_added.md" with { type: "text" };
 import autonomy__schedule_text from "../../prompts/autonomy/schedule_text.md" with { type: "text" };
@@ -304,6 +301,7 @@ import t__messages__sending__too_many from "../../prompts/messages/sending/too_m
 import t__messages__sending__problem from "../../prompts/messages/sending/problem.md" with { type: "text" };
 import t__tools__threads__threads__answers__exists from "../../prompts/tools/threads/threads/answers/exists.md" with { type: "text" };
 import t__tools__threads__threads__answers__not_found from "../../prompts/tools/threads/threads/answers/not_found.md" with { type: "text" };
+import t__tools__threads__threads__answers__feed_pins from "../../prompts/tools/threads/threads/answers/feed_pins.md" with { type: "text" };
 import t__tools__threads__threads__answers__home_edit from "../../prompts/tools/threads/threads/answers/home_edit.md" with { type: "text" };
 import t__tools__threads__threads__answers__seal_past from "../../prompts/tools/threads/threads/answers/seal_past.md" with { type: "text" };
 import t__tools__threads__threads__answers__pin_command_empty from "../../prompts/tools/threads/threads/answers/pin_command_empty.md" with { type: "text" };
@@ -388,6 +386,15 @@ import t__tools__autonomy__list_schedules__does__between from "../../prompts/too
 import t__tools__autonomy__list_schedules__does__limit from "../../prompts/tools/autonomy/list_schedules/does/limit.md" with { type: "text" };
 import t__tools__autonomy__list_schedules__does__cooldown from "../../prompts/tools/autonomy/list_schedules/does/cooldown.md" with { type: "text" };
 import t__tools__autonomy__list_schedules__does__posts from "../../prompts/tools/autonomy/list_schedules/does/posts.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__does__follows from "../../prompts/tools/autonomy/list_schedules/does/follows.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__does__event from "../../prompts/tools/autonomy/list_schedules/does/event.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__after_alone from "../../prompts/tools/autonomy/list_schedules/file/after_alone.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__event from "../../prompts/tools/autonomy/list_schedules/file/event.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__needs_after from "../../prompts/tools/autonomy/list_schedules/file/needs_after.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__no_after from "../../prompts/tools/autonomy/list_schedules/file/no_after.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__follows_self from "../../prompts/tools/autonomy/list_schedules/file/follows_self.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__follows_lost from "../../prompts/tools/autonomy/list_schedules/file/follows_lost.md" with { type: "text" };
+import t__tools__autonomy__list_schedules__file__follows_loop from "../../prompts/tools/autonomy/list_schedules/file/follows_loop.md" with { type: "text" };
 import t__tools__autonomy__list_schedules__does__never_wakes from "../../prompts/tools/autonomy/list_schedules/does/never_wakes.md" with { type: "text" };
 import t__tools__autonomy__list_schedules__answers__asked_what from "../../prompts/tools/autonomy/list_schedules/answers/asked_what.md" with { type: "text" };
 import t__tools__autonomy__list_schedules__file__cant_look from "../../prompts/tools/autonomy/list_schedules/file/cant_look.md" with { type: "text" };
@@ -607,9 +614,6 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
   text("fired_schedule", autonomy__fired_schedule, "In a wake's opening, and above a message the wake sent, for the schedule that set it off.", { schedule: "the schedule's name", at: "when it came due", printed: "what its check printed, if it has one", asked_from: "the thread it was asked from, for a wake asked for with --run", by_hand: "set when the user started it from the Wakes page" }),
   text("fired_added", autonomy__fired_added, "In a wake's opening, under schedule_text: the text the character gave when it asked for this run of the schedule with --run.", { text: "the text it gave" }),
   text("schedule_text", autonomy__schedule_text, "In a wake's opening, under fired_schedule: the text of the schedule's file.", { file: "the file, from the folder Shore found it in", text: "the file's text" }),
-  text("schedule_files_file", autonomy__schedule_files_file, "In a wake's opening, under the schedule's text: one of the files its `files` names.", { file: "the file, as `files` names it", text: "what is in it" }),
-  text("schedule_files_missing", autonomy__schedule_files_missing, "In a wake's opening: a file the schedule's `files` names that could not be read.", { file: "the file, as `files` names it" }),
-  text("schedule_files_command", autonomy__schedule_files_command, "In a wake's opening: what a `!` command in the schedule's `files` printed.", { command: "the command", text: "what it printed" }),
   text("feed_replies", autonomy__feed_replies, "In a wake's opening in a scheduled conversation, above the user's answers to its messages since its last wake.", { user: "the user's name", one: "set when there is one answer" }),
   text("feed_reply", autonomy__feed_reply, "In a wake's opening in a scheduled conversation: one answer of the user's to one of its messages, given in a chat thread.", { thread: "the chat thread they answered in", at: `when they answered, ${WHEN}`, user: "the user's name", answered: `when the message they answered was sent, ${WHEN}`, said: "what they said, each line after \"> \"", replied: "the character's reply there, each line after \"> \", when there is one" }),
   text("user_wrote", autonomy__user_wrote, "At a wake's next step, when the user has written in another thread.", { user: "the user's name", at: "when" }),
@@ -837,7 +841,7 @@ export const SCHEDULES_TOOL_TEXTS: readonly TextSpec[] = [
   text("schedule_status_budget", t__tools__autonomy__list_schedules__status__budget, "A schedule's status while a usage budget holds its wake back.", { name: "the budget's name", until: `when it frees up, ${WHEN}; unset when that isn't known` }),
   text("schedule_status_behind", t__tools__autonomy__list_schedules__status__behind, "A schedule's status when it is due behind another wake."),
   text("schedule_status_check_failing", t__tools__autonomy__list_schedules__status__check_failing, "A schedule's status while its check keeps failing.", { since: `when it began failing, ${WHEN}`, how: "what the last try did, like exited with status 2: and what it printed" }),
-  text("schedule_status_next", t__tools__autonomy__list_schedules__status__next, "A schedule's status: when it is next due.", { runs: "set for a schedule that never wakes the character", checks: "set for one that wakes the character if its check prints", at: `when, ${WHEN}` }),
+  text("schedule_status_next", t__tools__autonomy__list_schedules__status__next, "A schedule's status: when it is next due.", { runs: "set for a schedule that never wakes the character", checks: "set for one that wakes the character if its check prints", at: `when, ${WHEN}; not set for a schedule that waits for something to happen` }),
   text("schedule_status_held", t__tools__autonomy__list_schedules__status__held, "After schedule_status_next, when its hours or its cooldown put the time off.", { hours: "set when its hours do, unset for its cooldown" }),
   text("schedule_status_wake_failed", t__tools__autonomy__list_schedules__status__wake_failed, "After schedule_status_next, when its last wake failed.", { at: `when, ${WHEN}`, error: "the error" }),
   text("schedule_status_last_ran", t__tools__autonomy__list_schedules__status__last_ran, "After schedule_status_next, for a schedule that never wakes the character and has run.", { at: `when it last ran, ${WHEN}` }),
@@ -846,6 +850,8 @@ export const SCHEDULES_TOOL_TEXTS: readonly TextSpec[] = [
   text("schedule_unread", t__tools__autonomy__list_schedules__status__unread, "Why a schedule Shore can't read waits, in its status and in a refused --run.", { folder: "the folder Shore can't look in, as schedule_folder_workspace names the workspace; unset when its own file is the trouble", why: "why, in a few words" }),
   text("schedule_folder_workspace", t__tools__autonomy__list_schedules__status__workspace, "How the folders Shore looks in name the character's workspace.", { your: "your, or the character's name with 's" }),
   text("schedule_does_every", t__tools__autonomy__list_schedules__does__every, "In what a schedule does: when it runs every so often.", { length: "a length of time, like 30m or 2h" }),
+  text("schedule_does_follows", t__tools__autonomy__list_schedules__does__follows, "In what a schedule does: when it runs after another one has.", { name: "the schedule it follows" }),
+  text("schedule_does_event", t__tools__autonomy__list_schedules__does__event, "In what a schedule does: when it runs once the user has been quiet a while, or when a status of theirs changes.", { quiet: "for `when: user_quiet`, how long the quiet has to last, like 3h; not set for `when: status_changed`", user: "the user's name, or \"you\" on the user's own page" }),
   text("schedule_does_at", t__tools__autonomy__list_schedules__does__at, "In what a schedule does: when it runs at a time of day.", { every_day: "set when it runs every day", weekdays: "set when it runs Monday to Friday", days: "the days it runs, like Mon and Thu", time: "the time, like 08:30" }),
   text("schedule_does_if_prints", t__tools__autonomy__list_schedules__does__if_prints, "In what a schedule does: the check that decides whether it wakes the character.", { check: "the check" }),
   text("schedule_does_runs", t__tools__autonomy__list_schedules__does__runs, "In what a schedule does: the check of one that never wakes the character.", { check: "the check" }),
@@ -974,6 +980,7 @@ export const NAME_TEXTS: readonly TextSpec[] = [
 export const THREAD_REFUSAL_TEXTS: readonly TextSpec[] = [
   must("threads_exists", t__tools__threads__threads__answers__exists, "shore self thread's error for a name another thread has.", { thread: "the thread's name, in quotes", character: "the character's name" }),
   must("threads_not_found", t__tools__threads__threads__answers__not_found, "The error for a thread the character doesn't have, or has on hold or archived.", { thread: "the thread's name, in quotes", character: "the character's name" }),
+  must("threads_feed_pins", t__tools__threads__threads__answers__feed_pins, "The error for a change to a scheduled conversation's prompt files, which its schedule's `files` set.", { thread: "the scheduled conversation's name" }),
   must("threads_home_edit", t__tools__threads__threads__answers__home_edit, "shore self thread's error for an edit of the home thread.", { thread: "the thread's name, in quotes", character: "the character's name" }),
   must("threads_seal_past", t__tools__threads__threads__answers__seal_past, "shore self thread's error for a sealed thread that would open at a time already gone."),
   must("threads_pin_command_empty", t__tools__threads__threads__answers__pin_command_empty, "shore self thread's error for a prompt file that is only a !."),
@@ -994,7 +1001,14 @@ export const SCHEDULE_FILE_TEXTS: readonly TextSpec[] = [
   must("schedule_file_section", t__tools__autonomy__list_schedules__file__section, "Why a schedule isn't running, in what shore self schedules answers: a `scheduled` with no settings under it."),
   must("schedule_file_unknown", t__tools__autonomy__list_schedules__file__unknown, "Why a schedule isn't running, in what shore self schedules answers: a setting it doesn't know.", { setting: "that setting", settings: "the settings there are, with \", \" between them" }),
   must("schedule_file_name", t__tools__autonomy__list_schedules__file__name, "Why a schedule isn't running, in what shore self schedules answers: a `name` that is too long or more than one line.", { chars: "how many characters a name can have" }),
-  must("schedule_file_one_when", t__tools__autonomy__list_schedules__file__one_when, "Why a schedule isn't running, in what shore self schedules answers: neither or both of `every` and `at`."),
+  must("schedule_file_one_when", t__tools__autonomy__list_schedules__file__one_when, "Why a schedule isn't running, in what shore self schedules answers: none or more than one of `every`, `at`, `when` and `follows`."),
+  must("schedule_file_after_alone", t__tools__autonomy__list_schedules__file__after_alone, "Why a schedule isn't running, in what shore self schedules answers: an `after` without `when`."),
+  must("schedule_file_event", t__tools__autonomy__list_schedules__file__event, "Why a schedule isn't running, in what shore self schedules answers: a `when` it doesn't know.", { value: "what it says" }),
+  must("schedule_file_needs_after", t__tools__autonomy__list_schedules__file__needs_after, "Why a schedule isn't running, in what shore self schedules answers: `when: user_quiet` with no `after`."),
+  must("schedule_file_no_after", t__tools__autonomy__list_schedules__file__no_after, "Why a schedule isn't running, in what shore self schedules answers: `when: status_changed` with an `after`."),
+  must("schedule_file_follows_self", t__tools__autonomy__list_schedules__file__follows_self, "Why a schedule isn't running, in what shore self schedules answers: a schedule that follows itself."),
+  must("schedule_file_follows_lost", t__tools__autonomy__list_schedules__file__follows_lost, "Why a schedule isn't running, in what shore self schedules answers: a schedule that follows one that isn't running.", { name: "the one it follows" }),
+  must("schedule_file_follows_loop", t__tools__autonomy__list_schedules__file__follows_loop, "Why a schedule isn't running, in what shore self schedules answers: schedules that follow each other round in a loop.", { name: "the one it follows" }),
   must("schedule_file_length", t__tools__autonomy__list_schedules__file__length, "Why a schedule isn't running, in what shore self schedules answers: a length of time it can't read.", { setting: "the setting", value: "what it says" }),
   must("schedule_file_every_short", t__tools__autonomy__list_schedules__file__every_short, "Why a schedule isn't running, in what shore self schedules answers: an `every` under a minute."),
   must("schedule_file_at", t__tools__autonomy__list_schedules__file__at, "Why a schedule isn't running, in what shore self schedules answers: an `at` it can't read.", { value: "what it says" }),

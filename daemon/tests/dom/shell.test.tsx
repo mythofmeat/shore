@@ -441,7 +441,7 @@ test("Back pressed while the thread Forward asked for is still on its way opens 
   expect(app.state().workspace.getSnapshot()).toMatchObject({ thread: "story", opening: null, error: "" });
 });
 
-test("the tab title names the thread and character, or settings, counts the unread replies the daemon counts, and goes back to Shore when the shell closes", async () => {
+test("the tab title names the thread and character, the Wakes page, the page of all scheduled runs or settings, counts the unread replies the daemon counts, and goes back to Shore when the shell closes", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   const view = await shell();
   expect(document.title).toBe("story · ada");
@@ -453,6 +453,12 @@ test("the tab title names the thread and character, or settings, counts the unre
   expect(document.title).toBe("main · ada");
   await view.rerender({ character: null, thread: null });
   expect(document.title).toBe("Shore");
+  await view.rerender({ character: "ada", thread: "story" });
+  await acting(() => { navigate({ view: "scheduled" }); });
+  expect([document.title, location.hash, present(view.host.querySelector(".feed-page"))]).toEqual(["All scheduled · ada", "#scheduled", true]);
+  await acting(() => { navigate({ view: "wakes" }); });
+  expect([document.title, location.hash, present(view.host.querySelector(".feed-page"))]).toEqual(["Wakes · ada", "#wakes", false]);
+  await view.rerender({ character: null, thread: null });
   await acting(() => { navigate({ view: "settings", page: "usage" }); });
   expect([document.title, view.host.querySelector(".settings-nav") !== null]).toEqual(["Settings · Shore", true]);
   await acting(() => { navigate({ view: "chat" }); });

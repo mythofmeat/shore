@@ -26,6 +26,8 @@ export interface TriggerRecord {
   wakeFailed?: { since: number; at: number; error: string };
   statusesSeen?: string[];
   printed?: string;
+  quietFor?: number;
+  pending?: true;
 }
 
 interface TriggerState {
@@ -54,6 +56,7 @@ export interface TriggerLoopDeps {
   texts(): Texts;
   dormant(): boolean;
   statuses(): string[];
+  lastUserAt?(): number | undefined;
   scan(known: Known): Promise<Scan>;
   runCheck(trigger: Trigger, limitMs: number, statusesSeen: readonly string[] | undefined): Promise<CheckOutcome>;
   wake(firing: TriggerFiring): void;
@@ -96,7 +99,7 @@ function lastWoke(known: Pick<TriggerRecord, "lastFiredAt" | "wokeAt">): number 
 
 function record(raw: unknown): TriggerRecord | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { since, fired, lastFiredAt, wokeAt, checkedAt, problem, failingSince, wakeFailed, statusesSeen, printed } = raw as Record<string, unknown>;
+  const { since, fired, lastFiredAt, wokeAt, checkedAt, problem, failingSince, wakeFailed, statusesSeen, printed, quietFor, pending } = raw as Record<string, unknown>;
   if (typeof since !== "number" || typeof fired !== "number") return undefined;
   const failed = failure(wakeFailed);
   return {
@@ -110,6 +113,8 @@ function record(raw: unknown): TriggerRecord | undefined {
     ...(failed === undefined ? {} : { wakeFailed: failed }),
     ...(Array.isArray(statusesSeen) ? { statusesSeen: statusesSeen.filter((name) => typeof name === "string") } : {}),
     ...(typeof printed === "string" ? { printed } : {}),
+    ...(typeof quietFor === "number" ? { quietFor } : {}),
+    ...(pending === true ? { pending } : {}),
   };
 }
 
@@ -234,19 +239,46 @@ export class CharacterTriggers {
       if (trigger === undefined) return;
       const state = this.#state();
       const now = this.#deps.now();
-      const known = state.records[name] ?? { since: now, fired: 0 };
+      const found = state.records[name] ?? { since: now, fired: 0 };
+      const watching = trigger.when.kind === "event" && trigger.when.event === "status_changed";
+      const known = watching && found.statusesSeen === undefined ? { ...found, statusesSeen: this.#deps.statuses() } : found;
       state.records[name] = known;
       const each = standing(trigger.schedule, this.#kept(trigger, known, now), state.pauses, this.#around(settings, now));
-      const waits = now < scheduledAt(trigger.when, known.since, this.#deps.timeZone) || coolingDown(trigger.cooldownMs, known.lastFiredAt, now)
+      const dueAt = this.#dueAt(trigger, known);
+      const waits = dueAt === undefined || now < dueAt || coolingDown(trigger.cooldownMs, known.lastFiredAt, now)
         || each.is === "behind" || each.is === "running" || each.is === "stopped" || each.is === "unread";
       if (!waits) {
-        const next: TriggerRecord = { ...known, since: now };
+        const { pending: _was, ...rest } = known;
+        const last = this.#deps.lastUserAt?.();
+        const next: TriggerRecord = { ...rest, since: now, ...(last === undefined ? {} : { quietFor: last }) };
         state.records[name] = next;
         if (each.is === "next" && !backOn && inItsHours(trigger.between, now, this.#deps.timeZone)) due = { trigger, known: next, was: known, settings };
       }
       this.#save(state);
     });
     return due;
+  }
+
+  async statusChanged(): Promise<void> {
+    await this.#inTurn(async () => {
+      const settings = this.#deps.settings();
+      const state = this.#state();
+      if (!settings.enabled) return;
+      await this.#load(settings, state);
+      const now = this.#deps.now();
+      for (const trigger of this.#parsed.triggers) {
+        if (trigger.when.kind === "event" && trigger.when.event === "status_changed") state.records[key(trigger.name)] = { ...state.records[key(trigger.name)] ?? { since: now, fired: 0 }, pending: true };
+      }
+      this.#save(state);
+    });
+  }
+
+  #letFollow(state: TriggerState, names: readonly string[]): void {
+    const now = this.#deps.now();
+    const done = new Set(names.map(key));
+    for (const follower of this.#parsed.triggers) {
+      if (follower.when.kind === "follows" && done.has(key(follower.when.schedule))) state.records[key(follower.name)] = { ...state.records[key(follower.name)] ?? { since: now, fired: 0 }, pending: true };
+    }
   }
 
   async view(): Promise<Omit<TriggersView, "asked">> {
@@ -322,6 +354,7 @@ export class CharacterTriggers {
         const sound = startedAt === undefined ? rest : { ...rest, wokeAt: startedAt };
         state.records[key(name)] = failed === undefined ? sound : { ...sound, wakeFailed: { since: before?.since ?? now, at: now, error: failed } };
       }
+      this.#letFollow(state, names);
       this.#save(state);
     });
   }
@@ -385,20 +418,36 @@ export class CharacterTriggers {
     return { ...(this.#deps.around?.() ?? NOTHING_AROUND), now, wakesOn: settings.enabled, dormant: this.#deps.dormant() };
   }
 
+  #dueAt(trigger: Trigger, known: Omit<TriggerRecord, "fired">): number | undefined {
+    const { when } = trigger;
+    if (when.kind === "every" || when.kind === "at") return scheduledAt(when, known.since, this.#deps.timeZone);
+    if (when.kind === "follows" || when.event === "status_changed") return known.pending === true ? known.since : undefined;
+    const last = this.#deps.lastUserAt?.();
+    return last === undefined || known.quietFor === last ? undefined : last + when.afterMs;
+  }
+
+  #times(trigger: Trigger, known: Omit<TriggerRecord, "fired">): { due: number; cooled: number } | undefined {
+    const due = this.#dueAt(trigger, known);
+    if (due === undefined) return undefined;
+    return { due, cooled: known.lastFiredAt === undefined ? due : Math.max(due, known.lastFiredAt + trigger.cooldownMs) };
+  }
+
   #nextAt(trigger: Trigger, known: TriggerRecord): number | undefined {
-    const due = scheduledAt(trigger.when, known.since, this.#deps.timeZone);
-    const cooled = known.lastFiredAt === undefined ? due : Math.max(due, known.lastFiredAt + trigger.cooldownMs);
-    return nextFiring(trigger, cooled, this.#deps.timeZone);
+    const times = this.#times(trigger, known);
+    return times === undefined ? undefined : nextFiring(trigger, times.cooled, this.#deps.timeZone);
+  }
+
+  #next(trigger: Trigger, known: Omit<TriggerRecord, "fired">): Pick<Kept, "nextAt" | "held"> {
+    const times = this.#times(trigger, known);
+    if (times === undefined) return {};
+    const nextAt = nextFiring(trigger, times.cooled, this.#deps.timeZone) ?? times.cooled;
+    return { nextAt, ...(nextAt > times.cooled ? { held: "hours" as const } : times.cooled > times.due ? { held: "cooldown" as const } : {}) };
   }
 
   #kept(trigger: Trigger, known: Omit<TriggerRecord, "fired">, now: number): Kept {
     const unread = this.#parsed.unread.get(key(trigger.name));
-    const due = scheduledAt(trigger.when, known.since, this.#deps.timeZone);
-    const cooled = known.lastFiredAt === undefined ? due : Math.max(due, known.lastFiredAt + trigger.cooldownMs);
-    const nextAt = nextFiring(trigger, cooled, this.#deps.timeZone) ?? cooled;
     return {
-      nextAt,
-      ...(nextAt > cooled ? { held: "hours" as const } : cooled > due ? { held: "cooldown" as const } : {}),
+      ...this.#next(trigger, known),
       ...(trigger.wakes && lastWoke(known) !== undefined ? { lastWokeAt: lastWoke(known) } : {}),
       ...(known.checkedAt === undefined ? {} : { lastRanAt: known.checkedAt }),
       ...(trigger.wakes || known.printed === undefined ? {} : { printed: known.printed }),
@@ -505,7 +554,10 @@ export class CharacterTriggers {
     state.records[id] = { ...(seen === undefined ? sound : { ...sound, statusesSeen: seen }), ...printed };
     if (outcome.kind === "quiet") return undefined;
     state.records[id] = { ...state.records[id] ?? sound, fired: sound.fired + 1, lastFiredAt: now };
-    if (!trigger.wakes) return undefined;
+    if (!trigger.wakes) {
+      this.#letFollow(state, [trigger.name]);
+      return undefined;
+    }
     return {
       name: trigger.name, reason: trigger.reason ?? "", at: now, file: trigger.file,
       ...(outcome.output === "" ? {} : { printed: outcome.output }),

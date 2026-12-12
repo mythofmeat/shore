@@ -33,6 +33,7 @@ import { schemasFrom } from "../tools/validate.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
 import type { TranscriptSource } from "../protocol/operations.ts";
 import type { ServerMessage } from "../protocol/server.ts";
+import { schedulePromptFiles } from "./schedule_files.ts";
 
 export interface InProcessExecutorDeps {
   registry: CharacterRegistry;
@@ -69,8 +70,11 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
   async #threadFor(character: string, wake: WakeRun): Promise<string> {
     const first = wake.fired[0];
     if (first === undefined || this.#sealed(character, wake.thread) || first.seal === true) return wake.thread;
-    const { thread, created } = await this.#deps.registry.ensureFeedThread(character, first.file === undefined ? undefined : first.name);
-    if (created) this.#deps.emitEvent?.({ type: "threads_changed", character, thread });
+    const { file } = first;
+    const { thread, changed } = file === undefined
+      ? await this.#deps.registry.ensureFeedThread(character, undefined)
+      : await this.#deps.registry.ensureFeedThread(character, first.name, schedulePromptFiles({ file, files: first.files ?? [] }).slice(1));
+    if (changed) this.#deps.emitEvent?.({ type: "threads_changed", character, thread });
     return thread;
   }
 
@@ -92,8 +96,7 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
         rebuild: this.#deps.rebuild,
         stop: wake.stop,
         ...(this.#deps.env === undefined ? {} : { env: this.#deps.env }),
-        news: (wrappingUp) => hooks.news(wrappingUp),
-        newsHeard: () => { hooks.newsHeard(); },
+        news: () => hooks.news(),
         ...(rest.push === undefined ? {} : { push: async (message) => await rest.push?.(character, message) ?? { kind: "not_set_up" } }),
         generate: calls.generate,
         dispatch: async (name, input, toolUseId, tools, conversation) => {

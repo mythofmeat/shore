@@ -106,6 +106,11 @@ export class TriggerService {
     await Promise.all(this.#deps.autonomy.characters().map(async (character) => { await this.#for(character).tick(); }));
   }
 
+  async statusChanged(): Promise<void> {
+    if (this.#halted()) return;
+    await Promise.all(this.#deps.autonomy.characters().map(async (character) => { await this.#for(character).statusChanged(); }));
+  }
+
   async view(character: string): Promise<TriggersView> {
     return { ...await this.#for(character).view(), asked: this.#deps.autonomy.askedWakes(character) };
   }
@@ -135,7 +140,7 @@ export class TriggerService {
     });
   }
 
-  async runOnce(character: string, name: string): Promise<{ started: "handed" | "queued" } | { refused: string }> {
+  async runOnce(character: string, name: string): Promise<{ started: "queued" } | { refused: string }> {
     const her = addressed({ her: character });
     const gone = { refused: `${her.youHave} no schedule "${name}".` };
     const { listed } = await this.view(character);
@@ -197,6 +202,7 @@ export class TriggerService {
       texts: () => characterWorkspace(config(), character).texts,
       dormant: () => autonomy.status(character)?.state !== "Active",
       statuses: () => statusNames(presence(config().dirs.data)?.statuses ?? []),
+      lastUserAt: () => autonomy.status(character)?.last_user_at,
       scan: async (seen) => await scan(characterWorkspace(config(), character), [".", ...config().app.wakes.folders], seen),
       runCheck: async (trigger, limitMs, statusesSeen) => {
         const now = this.#now();

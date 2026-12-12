@@ -620,7 +620,7 @@ test("a schedule the page shows while wakes are switched off is not given its ti
   }, (app) => { named(app); app.wakes.enabled = false; settings = app; });
 });
 
-test("a schedule run by hand while its own wake runs is handed to that wake, and another schedule waits its turn in its own scheduled conversation", async () => {
+test("a schedule run by hand while its own wake runs gets a wake of its own once that one is over, and another schedule waits its turn in its own scheduled conversation", async () => {
   await withCharacter(async (h) => {
     const { workspace, say, script, runtime } = h;
     await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
@@ -632,14 +632,13 @@ test("a schedule run by hand while its own wake runs is handed to that wake, and
     expect(await asked(h, "schedule_run", { name: "lamp" })).toEqual({ started: "queued" });
     const running = runtime.autonomy.runDue();
     await beat.started.promise;
-    expect(await asked(h, "schedule_run", { name: "lamp" })).toEqual({ started: "handed" });
+    expect(await asked(h, "schedule_run", { name: "lamp" })).toEqual({ started: "queued" });
     expect(await asked(h, "schedule_run", { name: "oil" })).toEqual({ started: "queued" });
     beat.release.resolve();
     await running;
     await runtime.autonomy.runDue();
     const openings = script.wakes.map((request) => textOf(request).split("\n").filter((each) => each.startsWith("[Your schedule")).map((each) => each.slice(0, each.indexOf(" was started"))));
-    expect(openings.at(-1)).toEqual(['[Your schedule "oil"']);
-    expect(openings.some((each) => each.filter((opening) => opening === '[Your schedule "lamp"').length === 2)).toBe(true);
+    expect(openings.map((each) => each.join(" + "))).toEqual(["lamp", "lamp", "lamp", "lamp", "oil", "oil"].map((name) => `[Your schedule "${name}"`));
     expect((await page(h)).recent.map((wake) => wake.thread ?? "").sort((a, b) => a.localeCompare(b))).toEqual(["lamp", "oil"]);
   }, named);
 });

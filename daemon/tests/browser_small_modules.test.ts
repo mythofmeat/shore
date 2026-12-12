@@ -179,9 +179,10 @@ describe("small pieces of the page", () => {
     expect(fieldLabel("__")).toBe("__");
   });
 
-  test("the address fragment picks the settings page, defaulting to models, and anything else is the chat", () => {
+  test("the address fragment picks the Wakes page, the page of all scheduled runs or the settings page, defaulting to models, and anything else is the chat", () => {
     expect(parseRoute("")).toEqual({ view: "chat" });
     expect(parseRoute("#chat")).toEqual({ view: "chat" });
+    expect([parseRoute("#wakes"), parseRoute("#scheduled"), parseRoute("#scheduled/x")]).toEqual([{ view: "wakes" }, { view: "scheduled" }, { view: "chat" }]);
     expect(parseRoute("#settings")).toEqual({ view: "settings", page: "models" });
     expect(parseRoute("#settings/usage")).toEqual({ view: "settings", page: "usage" });
     expect(parseRoute("#settings/nowhere")).toEqual({ view: "settings", page: "models" });

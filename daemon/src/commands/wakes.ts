@@ -1,3 +1,4 @@
+import { FEED_PAGE, scheduledFeed, type FeedSource } from "../autonomy/scheduled_feed.ts";
 import type { TriggerService } from "../autonomy/trigger_service.ts";
 import type { OperationInput, OperationResult } from "../operations/contracts.ts";
 import { internalError, invalidRequest, notFound } from "./errors.ts";
@@ -12,6 +13,11 @@ export async function wakesView(ctx: WakesContext): Promise<OperationResult<"wak
   const page = await ctx.triggers.page(ctx.character);
   if (page === undefined) throw internalError(`Shore could not look for ${ctx.character}'s schedules just now`);
   return page;
+}
+
+export async function scheduledFeedPage(source: FeedSource | undefined, character: string, args: OperationInput<"scheduled_feed">): Promise<OperationResult<"scheduled_feed">> {
+  if (source === undefined) throw internalError("the scheduled feed needs a character registry, and this one has none");
+  return await scheduledFeed(source, character, args.before ?? undefined, args.count ?? FEED_PAGE);
 }
 
 export async function schedulePause(ctx: WakesContext, args: OperationInput<"schedule_pause">): Promise<OperationResult<"schedule_pause">> {

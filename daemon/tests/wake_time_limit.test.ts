@@ -317,14 +317,14 @@ test("a wake inside a sealed thread that runs out of rounds is told so in that t
   });
 });
 
-test("a schedule due again while its wake runs out of rounds isn't lost with the wake: it isn't written into its conversation, and it wakes the character there again", async () => {
+test("a schedule due again while its wake runs waits instead of joining it: it isn't written into the running wake, and wakes the character again once that wake has run out of rounds", async () => {
   for (const [wrapUpRounds, lastCall] of [[3, 5], [0, 2]] as const) {
     const seen: SidecarRequest[] = [];
     let ring: ChatWorld | undefined;
     await wokenInRing(
       () => {
         if (seen.length === lastCall) {
-          expect(ring?.runtime.autonomy.wakeFor("ada", { name: "show", reason: "The encore.", at: Date.now(), file: "show.md" })).toBe("handed");
+          expect(ring?.runtime.autonomy.wakeFor("ada", { name: "show", reason: "The encore.", at: Date.now(), file: "show.md" })).toBe("queued");
         }
         return { minutes: 1, blocks: READ_SOUL };
       },
@@ -349,37 +349,6 @@ test("a schedule due again while its wake runs out of rounds isn't lost with the
       { maxToolRounds: 2, wrapUpRounds, started: (world) => { ring = world; } },
     );
   }
-});
-
-test("a schedule due again and shown to its wake in a step that its time limit then cuts off wakes the character there again", async () => {
-  const seen: SidecarRequest[] = [];
-  let ring: ChatWorld | undefined;
-  await wokenInRing(
-    () => {
-      if (seen.length === 1) {
-        expect(ring?.runtime.autonomy.wakeFor("ada", { name: "show", reason: "The encore.", at: Date.now(), file: "show.md" })).toBe("handed");
-        return { minutes: 1, blocks: READ_SOUL };
-      }
-      return seen.length === 2 ? { minutes: 40, blocks: READ_SOUL } : { minutes: 1, blocks: [{ type: "text", text: "Done." }] };
-    },
-    seen,
-    undefined,
-    async (world) => {
-      expect(seen).toHaveLength(2);
-      expect(textOf(required(seen[1]))).toContain("The encore.");
-      expect(world.runtime.autonomy.log("ada", 100).map((event) => event.kind)).toContain("timeout");
-
-      await world.runtime.autonomy.runDue();
-      expect(seen).toHaveLength(3);
-      expect(world.runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").map((event) => event.detail)).toEqual([
-        'Woken in "show" by trigger "show"',
-        'Woken in "show" by trigger "show"',
-      ]);
-      await world.runtime.autonomy.runDue();
-      expect(seen).toHaveLength(3);
-    },
-    { started: (world) => { ring = world; } },
-  );
 });
 
 test("a wake is nudged the moment its wrap-up time begins, and one that uses up its wrap-up rounds, or is allowed none, is stopped as out of time", async () => {
@@ -408,7 +377,7 @@ test("a wake is nudged the moment its wrap-up time begins, and one that uses up 
   );
 });
 
-test("a schedule due again once its wake has been told to wrap up isn't handed to it and gets a wake of its own, once for the last time it came due, while word that the user wrote still reaches it", async () => {
+test("a schedule due again and again while its wake runs is never shown to it and gets one wake of its own afterwards, for the last time it came due, while word that the user wrote still reaches the running wake", async () => {
   const seen: SidecarRequest[] = [];
   let ring: ChatWorld | undefined;
   const fire = (name: string): unknown => ring?.runtime.autonomy.wakeFor("ada", { name: "show", reason: `The ${name}.`, at: Date.now(), file: "show.md" });
@@ -416,9 +385,9 @@ test("a schedule due again once its wake has been told to wrap up isn't handed t
     request?.messages.at(-1)?.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n") ?? "";
   await wokenInRing(
     () => {
-      if (seen.length === 1) expect(fire("overture")).toBe("handed");
-      if (seen.length === 2) expect(fire("encore")).toBe("handed");
-      if (seen.length === 3) expect(fire("curtain")).toBe("handed");
+      if (seen.length === 1) expect(fire("overture")).toBe("queued");
+      if (seen.length === 2) expect(fire("encore")).toBe("queued");
+      if (seen.length === 3) expect(fire("curtain")).toBe("queued");
       if (seen.length === 4) ring?.runtime.autonomy.onUserActivityElsewhere("ada", Date.now());
       return { minutes: 1, blocks: READ_SOUL };
     },
@@ -426,8 +395,8 @@ test("a schedule due again once its wake has been told to wrap up isn't handed t
     undefined,
     async (world) => {
       expect(seen.map(nudged)).toEqual([false, false, true, false, false]);
-      expect(lastTurn(seen[1])).toContain("The overture.");
       const told = seen.map(textOf).join("\n");
+      expect(told).not.toContain("overture");
       expect(told).not.toContain("encore");
       expect(told).not.toContain("curtain");
       expect(lastTurn(seen[3])).not.toContain("has just written to you");

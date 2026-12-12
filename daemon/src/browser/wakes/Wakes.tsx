@@ -106,7 +106,7 @@ export function alsoShown(schedule: ScheduleShown, her: string): string[] {
   ];
 }
 
-function ScheduleDetail({ schedule, her, recent, ready, act, now }: { schedule: ScheduleShown; her: string; recent: readonly PastWakeShown[]; ready: boolean; act: Act; now: number }) {
+function ScheduleDetail({ schedule, her, recent, waits, ready, act, now }: { schedule: ScheduleShown; her: string; recent: readonly PastWakeShown[]; waits: boolean; ready: boolean; act: Act; now: number }) {
   if (!schedule.wakes) {
     return <div className="wk-detail">
       <p className="plain">{schedule.cant_run ?? "It only runs its check."}</p>
@@ -115,8 +115,8 @@ function ScheduleDetail({ schedule, her, recent, ready, act, now }: { schedule: 
   }
   const last = recent.filter((wake) => wake.set_off?.schedules.includes(schedule.name) === true).slice(0, 3);
   const runOnce = async () => {
-    const made = await workspace.actions.run("schedule_run", { name: schedule.name });
-    return made.started === "handed" ? "Handed to the wake that is running in its scheduled conversation" : "Started";
+    await workspace.actions.run("schedule_run", { name: schedule.name });
+    return waits ? "It runs once the wake running now ends" : "Started";
   };
   return <div className="wk-detail">
     <h3>What each wake is told</h3>
@@ -144,7 +144,7 @@ function ScheduleRow({ schedule, view, ready, act, now, openThread, names }: { s
     </div>
     <div className="wk-what-cell"><div className="wk-what"><Ticks text={capital(schedule.does)} /></div><div className={`wk-status ${STATUS_TONE[schedule.state]}`}><Line parts={schedule.status} now={now} /></div></div>
     <div className="wk-side">{schedule.thread === undefined ? null : <ThreadPill thread={schedule.thread} label={names.label(schedule.thread)} feed={names.feed(schedule.thread)} home={view.home} open={openThread} />}<PauseControl schedule={schedule} character={view.character} ready={ready} act={act} now={now} /></div>
-    {open ? <ScheduleDetail schedule={schedule} her={view.character} recent={view.recent} ready={ready} act={act} now={now} /> : null}
+    {open ? <ScheduleDetail schedule={schedule} her={view.character} recent={view.recent} waits={view.running !== null} ready={ready} act={act} now={now} /> : null}
   </div>;
 }
 

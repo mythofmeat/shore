@@ -111,6 +111,24 @@ test("the home thread's settings have prompt files but no purpose, and the Wakes
   await wakes.unmount();
 });
 
+test("a scheduled conversation's settings show its schedule's files as its prompt files, to change in the schedule's file, and keep its purpose", async () => {
+  const FEED: ThreadView = { id: "lamp", label: "lamp", pins: ["notes/wick.md", "!git log -3"], created_at: "2026-11-04T00:00:00Z", compaction: false, home: false, current: false, feed: true };
+  app.answer((request) => request["name"] === "thread_prompt" ? { ...VIEW, thread: "lamp" } : undefined);
+  const hint = "A scheduled conversation’s prompt files are its schedule’s files, read again for every wake. Change them in the schedule’s file.";
+  const feed = await settings(FEED, [HOME, FEED]);
+  expect([field(document.body, "Purpose")?.tagName, field(document.body, "Prompt files"), [...document.body.querySelectorAll(".scheduled-pins li")].map((item) => item.textContent)]).toEqual(["TEXTAREA", undefined, ["notes/wick.md", "!git log -3"]]);
+  expect([...document.body.querySelectorAll("p.form-hint")].map((each) => each.textContent)).toContain(hint);
+  expect(button(document.body, "View prompt…").disabled).toBe(false);
+  await click(button(document.body, "View prompt…"));
+  expect(dialog("Prompt for “lamp”")).toBeDefined();
+  await feed.unmount();
+
+  const { pins: _pins, ...BARE } = FEED;
+  const bare = await settings(BARE, [HOME, BARE]);
+  expect([document.body.querySelector(".scheduled-pins"), [...document.body.querySelectorAll("p.form-hint")].some((each) => each.textContent === `None. ${hint}`)]).toEqual([null, true]);
+  await bare.unmount();
+});
+
 test("saving changed prompt files says what they are, as the daemon stored it, and saving anything else says nothing", async () => {
   const { pins: _saved, ...bare } = SIDE;
   const stored = (pins: string[] | undefined) => ({ character: "ada", threads: [HOME, pins === undefined ? bare : { ...bare, pins }], home: "story", current: "story" });

@@ -117,7 +117,6 @@ test("no page leaves a value unfilled or speaks of triggers, whatever the settin
       expect(page).not.toContain("}}");
       expect(page).not.toContain("undefined");
       expect(page).not.toMatch(/heartbeat|set_next_wake|trigger/i);
-      expect(page).not.toMatch(/user_quiet|status_changed|follows/);
     }
   }
 });
@@ -133,7 +132,7 @@ test("every example in the guide is a schedule file Shore reads as it says, a pr
   expect(week).toMatchObject({ name: "week", when: { kind: "at", weekdays: [0], minute: 10 * 60 }, files: ["plans.md"], text: "Look over the week's plans with eve in mind." });
   expect(lighthouse).toMatchObject({ name: "lighthouse", when: { kind: "at", weekdays: [1, 5], minute: 4 * 60 }, files: ["characters.md", "!git log --oneline -10"], limitMs: HOUR, check: undefined });
   expect(lighthouse?.text).toStartWith("# The lighthouse story\n\n");
-  expect(bed).toMatchObject({ name: "gone-to-bed", when: { kind: "every", everyMs: 5 * MINUTE }, text: "eve has gone to bed." });
+  expect(bed).toMatchObject({ name: "gone-to-bed", when: { kind: "event", event: "status_changed", afterMs: 0 }, text: "eve has gone to bed." });
   expect(bed?.check).toStartWith("if printf ");
 
   const page = await (await guideWith())("schedules");
@@ -194,14 +193,15 @@ test("the guide's example files do what the guide says of them: a check that wak
 
 function aroundSetting(line: string): string {
   const key = line.split(": ")[0] ?? "";
-  const settings = key === "every" || key === "at" ? [line] : key === "wake" ? ["every: 1h", "check: tide.sh", line] : ["every: 1h", line];
+  const alone: Record<string, string[]> = { every: [line], at: [line], follows: [line], when: line === "when: user_quiet" ? [line, "after: 8h"] : [line], after: ["when: user_quiet", line], wake: ["every: 1h", "check: tide.sh", line] };
+  const settings = alone[key] ?? ["every: 1h", line];
   return ["---", "scheduled:", ...settings.map((each) => `  ${each}`), "---", key === "wake" ? "" : "r", ""].join("\n");
 }
 
 test("every setting the guide writes out in passing is one Shore reads in a schedule file", async () => {
   const pages = await everyPage(await guideWith());
   const settings = [...new Set(pages.flatMap((page) => [...page.matchAll(/`([a-z]+: [^`]+)`/g)].map((match) => match[1] ?? "")))];
-  for (const setting of ["every: 1h", "at: 20:00", "at: Sat 20:00", "at: Mon,Thu 09:30", "check: command", 'files: [notes.md, "!git log --oneline -5"]', "limit: 2h", "cooldown: 6h", "between: 10:00-03:00", "wake: false", "name: mail"]) {
+  for (const setting of ["every: 1h", "at: 20:00", "at: Sat 20:00", "at: Mon,Thu 09:30", "when: status_changed", "follows: another", "check: command", 'files: [notes.md, "!git log --oneline -5"]', "limit: 2h", "cooldown: 6h", "between: 10:00-03:00", "wake: false", "name: mail"]) {
     expect(settings).toContain(setting);
   }
   const refused = settings.flatMap((line) => {
@@ -215,9 +215,11 @@ test("the guide is enough to write a check that reacts to one status going on: i
   const page = await (await guideWith())("schedules");
   expect(page).toContain("- `SHORE_USER_STATUSES`: the statuses eve has on, one per line, oldest first, each exactly as they wrote it.");
   expect(page).toContain("- `SHORE_USER_STATUSES_ADDED`: the statuses turned on since this check last ran, one per line.");
-  expect(page).toContain("A variable Shore has nothing for is empty. The last two are empty the first time a check runs. A status turned on and off again between two runs is in neither.");
+  expect(page).toContain("A variable Shore has nothing for is empty. The last two are empty the first time a check runs, except for `when: status_changed`, whose first check is told what changed since Shore first saw the schedule. A status turned on and off again between two runs is in neither.");
   expect(page).toContain("Since any exit but 0 is a failure, write a test as an `if`.");
-  expect(page).toContain("A check on a short `every` is how you wait for something eve does.");
+  expect(page).toContain("A check narrows down what a schedule waits for. This one wakes you only when eve turns one particular status on:");
+  expect(page).toContain("- `when: user_quiet` with `after: 8h`: once each time eve has gone that long without writing to you, in any thread.\n- `when: status_changed`: each time eve turns a status on or off.\n- `follows: another`: after the schedule of that name has run. See below for what it waits for.\n\n`after` goes only with `when: user_quiet`, which needs it.");
+  expect(page).toContain("## `follows`\n\nA follower waits for the schedule it names to run.");
 
   const example = scheduleOf((await examples())[3] as FileRead);
   const dir = await mkdtemp(testTmp("shore-guide-check-"));
@@ -354,7 +356,7 @@ test("the guide says a wake starts fresh in a scheduled conversation, what it is
   const guide = await guideWith(WAKES_ON);
   const wakes = await guide("wakes");
   expect(wakes).toContain("A wake is a turn of your own: Shore starts it, not a message from eve. Schedules set off most wakes: with no schedule of your own, nothing wakes you but a wake you asked for with `shore self wake` and a sealed thread reaching its time. Every wake starts fresh, with none of an earlier one in front of it, and nothing eve writes stops it.");
-  expect(wakes).toContain("- What set it off: the schedule's name, its file's text, what its check printed and its `files`, or the thread you asked from and the text you gave. A wake you asked for from a chat thread also starts with that exchange: eve's message and your reply that asked for it.\n- What eve answered from this conversation since its last wake: each message of yours they answered, what they wrote, and what you replied there.\n- How the last wake there ended, when it was stopped or failed: why, after how many rounds, whether its message was sent, and the last thing it wrote.\n");
+  expect(wakes).toContain("- What set it off: the schedule's name, its file's text and what its check printed, or the thread you asked from and the text you gave. A schedule's `files` aren't here: they are its scheduled conversation's prompt files, in your system prompt. A wake you asked for from a chat thread also starts with that exchange: eve's message and your reply that asked for it.\n- What eve answered from this conversation since its last wake: each message of yours they answered, what they wrote, and what you replied there.\n- How the last wake there ended, when it was stopped or failed: why, after how many rounds, whether its message was sent, and the last thing it wrote.\n");
   expect(wakes).toContain("- Where and how long ago eve last wrote to you.\n- eve's statuses, while any is on.\n- The label and opening time of each sealed thread you have.");
   expect(wakes).toContain("- What earlier wakes did or sent, even in the same conversation. Your chat logs have them, under that conversation.\n- The rest of your chat threads. eve's answers come with what you replied, and the rest is in your chat logs.");
   expect(wakes).toContain("A wake in a sealed thread, or in a thread whose seal just came off, starts with what was said there since your last wake there instead.");
@@ -382,7 +384,8 @@ test("the guide says where a wake runs, and what happens to a wake that comes du
   expect(wakes).not.toContain("--overwrite");
   expect(wakes).toContain("- A wake set off by a wake you asked for can't ask for another, so wakes don't chain.");
   expect(wakes).toContain("- The wake is told once, before its next step, that they wrote and that another turn of you is answering them.");
-  expect(wakes).toContain("A schedule that comes due while a wake is running waits for that wake to end, and its check runs then, so what it prints is fresh. One that comes due again while its own wake is running is handed to that wake before its next step. A wake that has been told to wrap up is handed nothing new, though it is still told if eve writes. A schedule that wasn't handed over, or that was shown in a step the wake never answered, wakes you again once it is over.");
+  expect(wakes).toContain("A schedule that comes due while a wake is running waits for that wake to end, and its check runs then, so what it prints is fresh. That holds for one whose own wake is running too: each run of a schedule is a wake of its own, never added to one already going.");
+  expect(wakes).not.toContain("handed");
   expect(wakes).toContain("- `shore self wake` is refused, with the reason, when `--to` names a chat thread or a thread you don't have, without its text, for a `--when` Shore can't read or that has passed, from a wake set off by one you asked for, with twenty already waiting, or when your wakes are switched off. `--call-off` is refused for a number no waiting wake has, and `--run` for a name no schedule of yours has, for one that never wakes you, and for one that is waiting because Shore can't read it.\n");
   expect(wakes).toContain("- A schedule whose scheduled conversation eve has put on hold or archived waits, and you are told once. A wake you asked for whose conversation or sealed thread has been put on hold or archived by its time is dropped, and you are told once.");
   expect(await guide("schedules")).toContain("- A schedule whose scheduled conversation eve has put on hold or archived waits, and you are told. Its wakes run again once they resume or unarchive it.");

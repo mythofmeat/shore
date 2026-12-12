@@ -6,6 +6,7 @@ import { sortThreads } from "../sidebar/order.ts";
 import { threadLabel } from "../sidebar/Sidebar.tsx";
 import { namedThread } from "../sidebar/thread_names.ts";
 import { Dialog } from "../ui/controls.tsx";
+import { readStored, writeStored } from "../stored.ts";
 import { useWakes } from "../wakes/store.ts";
 
 export interface Responding { feed: string; label: string; msg_id: string; excerpt: string }
@@ -18,10 +19,27 @@ export function excerptOf(text: string): string {
   return line.length <= EXCERPT_CHARS ? line : `${line.slice(0, EXCERPT_CHARS - 1).trimEnd()}…`;
 }
 
-class RespondingStore {
-  #by = new Map<string, Responding>();
+export const RESPONDING_KEY = "shore.responding";
+
+function isResponding(value: unknown): value is Responding {
+  const note = (value ?? {}) as Record<string, unknown>;
+  return ["feed", "label", "msg_id", "excerpt"].every((field) => typeof note[field] === "string");
+}
+
+function storedNotes(): Map<string, Responding> {
+  try {
+    const parsed: unknown = JSON.parse(readStored(RESPONDING_KEY) ?? "{}");
+    return new Map(Object.entries(parsed ?? {}).filter((entry): entry is [string, Responding] => isResponding(entry[1])));
+  } catch {
+    return new Map();
+  }
+}
+
+export class RespondingStore {
+  #kept: Map<string, Responding> | undefined;
   #listeners = new Set<() => void>();
   #key(character: string | null, thread: string | null): string { return JSON.stringify([character, thread]); }
+  get #by(): Map<string, Responding> { return this.#kept ??= storedNotes(); }
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
   of(character: string | null, thread: string | null): Responding | undefined { return this.#by.get(this.#key(character, thread)); }
   set(character: string, thread: string, responding: Responding): void { this.#by.set(this.#key(character, thread), responding); this.#changed(); }
@@ -30,7 +48,10 @@ class RespondingStore {
     if (msgId !== undefined && this.#by.get(key)?.msg_id !== msgId) return;
     if (this.#by.delete(key)) this.#changed();
   }
-  #changed(): void { for (const listener of this.#listeners) listener(); }
+  #changed(): void {
+    writeStored(RESPONDING_KEY, JSON.stringify(Object.fromEntries(this.#by)));
+    for (const listener of this.#listeners) listener();
+  }
 }
 
 export const responding = new RespondingStore();

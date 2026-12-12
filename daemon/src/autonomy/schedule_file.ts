@@ -5,7 +5,11 @@ import { ConfigDuration } from "../config/duration.ts";
 import { MAX_THREAD_PINS } from "../engine/threads.ts";
 import type { Texts } from "../texts/texts.ts";
 
-export const SETTINGS = ["every", "at", "check", "files", "limit", "cooldown", "between", "wake", "name"] as const;
+export const SETTINGS = ["every", "at", "when", "after", "follows", "check", "files", "limit", "cooldown", "between", "wake", "name"] as const;
+
+export const EVENTS = ["user_quiet", "status_changed"] as const;
+
+export type ScheduleEvent = (typeof EVENTS)[number];
 
 export const MOST_FILES = MAX_THREAD_PINS - 1;
 
@@ -18,7 +22,9 @@ export const SECTION = /^(?:scheduled:|\[scheduled\])/m;
 
 export type When =
   | { kind: "every"; everyMs: number }
-  | { kind: "at"; weekdays: readonly number[]; minute: number };
+  | { kind: "at"; weekdays: readonly number[]; minute: number }
+  | { kind: "event"; event: ScheduleEvent; afterMs: number }
+  | { kind: "follows"; schedule: string };
 
 export interface Schedule {
   name: string;
@@ -94,12 +100,16 @@ function length(texts: Texts, settings: Record<string, unknown>, setting: string
 }
 
 function when(texts: Texts, settings: Record<string, unknown>): When {
-  if ((settings["every"] === undefined) === (settings["at"] === undefined)) throw new Problem(texts.always("schedule_file_one_when"));
+  if (["every", "at", "when", "follows"].filter((setting) => settings[setting] !== undefined).length !== 1) throw new Problem(texts.always("schedule_file_one_when"));
+  if (settings["when"] === undefined && settings["after"] !== undefined) throw new Problem(texts.always("schedule_file_after_alone"));
   const everyMs = length(texts, settings, "every");
   if (everyMs !== undefined) {
     if (everyMs < MINUTE_MS) throw new Problem(texts.always("schedule_file_every_short"));
     return { kind: "every", everyMs };
   }
+  const follows = oneLine(texts, settings, "follows");
+  if (follows !== undefined) return { kind: "follows", schedule: follows };
+  if (settings["when"] !== undefined) return onEvent(texts, settings);
   const value = settings["at"];
   const wrong = new Problem(texts.always("schedule_file_at", { value: shown(value) }));
   const match = typeof value === "string" ? AT.exec(value.trim()) : null;
@@ -110,6 +120,15 @@ function when(texts: Texts, settings: Record<string, unknown>): When {
   if (named.includes(-1)) throw wrong;
   const week = WEEKDAYS.map((_day, weekday) => weekday);
   return { kind: "at", weekdays: named.length === 0 ? week : week.filter((weekday) => named.includes(weekday)), minute: Number(hour) * 60 + Number(minute) };
+}
+
+function onEvent(texts: Texts, settings: Record<string, unknown>): When {
+  const event = EVENTS.find((each) => each === settings["when"]);
+  if (event === undefined) throw new Problem(texts.always("schedule_file_event", { value: shown(settings["when"]) }));
+  const afterMs = length(texts, settings, "after");
+  if (event === "status_changed" && afterMs !== undefined) throw new Problem(texts.always("schedule_file_no_after"));
+  if (event === "user_quiet" && afterMs === undefined) throw new Problem(texts.always("schedule_file_needs_after"));
+  return { kind: "event", event, afterMs: afterMs ?? 0 };
 }
 
 function oneLine(texts: Texts, settings: Record<string, unknown>, setting: string): string | undefined {
@@ -200,10 +219,19 @@ function days(texts: Texts, weekdays: readonly number[], time: string): string {
   return texts.render("schedule_does_at", { every_day: weekdays.length === 7 ? "yes" : undefined, weekdays: weekdays.join() === "1,2,3,4,5" ? "yes" : undefined, days: list(fromMonday), time }) ?? "";
 }
 
-export function inWords(texts: Texts, each: Schedule, you = "you"): string {
+function whenInWords(texts: Texts, timing: When, user: string): string | undefined {
+  switch (timing.kind) {
+    case "every": return texts.render("schedule_does_every", { length: span(timing.everyMs) });
+    case "at": return days(texts, timing.weekdays, clock(timing.minute));
+    case "follows": return texts.render("schedule_does_follows", { name: timing.schedule });
+    case "event": return texts.render("schedule_does_event", { quiet: timing.event === "user_quiet" ? span(timing.afterMs) : undefined, user });
+  }
+}
+
+export function inWords(texts: Texts, each: Schedule, you = "you", user = "the user"): string {
   const say = (name: string, values: Record<string, string | undefined> = {}): string | undefined => texts.render(name, values);
   return [
-    each.when.kind === "every" ? say("schedule_does_every", { length: span(each.when.everyMs) }) : days(texts, each.when.weekdays, clock(each.when.minute)),
+    whenInWords(texts, each.when, user),
     each.check === undefined ? undefined : say(each.wakes ? "schedule_does_if_prints" : "schedule_does_runs", { check: each.check }),
     each.between === undefined ? undefined : say("schedule_does_between", { from: clock(each.between.startMinute), to: clock(each.between.endMinute) }),
     each.limitMs === undefined ? undefined : say("schedule_does_limit", { length: span(each.limitMs) }),

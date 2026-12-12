@@ -83,6 +83,10 @@ test("the commands' dependencies hand each command the runtime's parts, with the
     deps.threadsChanged?.("ada", "side");
     expect(emitted).toEqual([{ type: "threads_changed", character: "ada", thread: "side" }]);
 
+    const status = spyOn(runtime.triggers, "statusChanged");
+    await deps.presenceChanged?.();
+    expect(status).toHaveBeenCalledTimes(1);
+
     const noted = spyOn(runtime.historyIndex, "noteMutation");
     deps.historyIndex?.noteMutation?.("ada");
     expect(noted.mock.calls).toEqual([["ada"]]);

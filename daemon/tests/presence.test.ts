@@ -107,19 +107,26 @@ test("the time the user was last seen is the latest one noted", async () => {
   expect(lastSeen(dir)).toBe(T0 + HOUR);
 });
 
-test("the presence command turns statuses on and off by their trimmed names, and shows them with the history", async () => {
+test("the presence command turns statuses on and off by their trimmed names, shows them with the history, and tells of each change", async () => {
   const dir = await data();
-  const ctx = { dataDir: dir };
+  let told = 0;
+  const ctx = { dataDir: dir, changed: async () => { told += 1; } };
   expect(await presenceCommand(ctx, {})).toEqual({ statuses: [], history: [] });
   expect(readDocument(join(dir, "presence.json"))).toBeUndefined();
 
   setSystemTime(new Date(T0));
   expect(await presenceCommand(ctx, { on: ["  home ", "sick"] })).toEqual({ statuses: [{ status: "home", set_at: AT }, { status: "sick", set_at: AT }], history: ["home", "sick"] });
+  expect(told).toBe(1);
   setSystemTime(new Date(T0 + HOUR));
   expect(await presenceCommand(ctx, { off: [" sick"], forget: [" sick "] })).toEqual({ statuses: [{ status: "home", set_at: AT }], history: ["home"] });
+  expect(told).toBe(2);
   expect(await presenceCommand(ctx, { forget: ["home"] })).toEqual({ statuses: [{ status: "home", set_at: AT }], history: [] });
   expect(await presenceCommand(ctx, { on: ["home"] })).toEqual({ statuses: [{ status: "home", set_at: AT }], history: ["home"] });
+  expect(told).toBe(2);
   expect(await presenceCommand(ctx, { clear: true })).toEqual({ statuses: [], history: ["home"] });
+  expect(told).toBe(3);
+  await presenceCommand(ctx, { clear: true });
+  expect(told).toBe(3);
 
   expect(await presenceCommand({ dataDir: dir }, { on: ["🕯".repeat(80)] })).toEqual({ statuses: [{ status: "🕯".repeat(80), set_at: iso(T0 + HOUR) }], history: ["🕯".repeat(80), "home"] });
 });

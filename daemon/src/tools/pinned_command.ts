@@ -21,14 +21,13 @@ function ending(texts: Texts, output: ProcessOutput): string | undefined {
   return output.code === 0 ? undefined : texts.render("pin_exit_status", { code: String(output.code) });
 }
 
-export async function pinnedCommandText(workspace: CharacterWorkspace, character: string, command: string, folder?: string): Promise<string> {
+export async function pinnedCommandText(workspace: CharacterWorkspace, character: string, command: string): Promise<string> {
   const texts = workspace.texts;
   const root = resolve(workspace.dir);
-  const cwd = folder ?? root;
   const limit = AbortSignal.timeout(workspace.tools.checkLimitMs);
   let output: ProcessOutput;
   try {
-    output = await workspace.run("bash", [...BASH_ARGS, command], { cwd, env: bashEnvironment(character, root, cwd, chatLogsEnvironment(workspace.tools.chatLogs)), signal: limit });
+    output = await workspace.run("bash", [...BASH_ARGS, command], { cwd: root, env: bashEnvironment(character, root, root, chatLogsEnvironment(workspace.tools.chatLogs)), signal: limit });
   } catch (error) {
     if (limit.aborted) return texts.render("pin_timed_out", { limit: spanPhrase(texts, workspace.tools.checkLimitMs) }) ?? "";
     return texts.render("pin_not_run", { error: error instanceof Error ? error.message : String(error) }) ?? "";

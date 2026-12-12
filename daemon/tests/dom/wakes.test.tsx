@@ -443,20 +443,20 @@ describe("the Wakes page", () => {
       .toEqual(["Nothing but its name: the file has no text under its settings.", true, "None among the wakes listed below.", true, 'Its thread "garden" is on hold.']);
   });
 
-  test("Run once now starts a wake, says whether it was started or handed to the running one, and the page looks again; a refusal is shown as the daemon worded it", async () => {
-    let started: "queued" | "handed" = "queued";
+  test("Run once now starts a wake, or says it waits for the one running, and the page looks again; a refusal is shown as the daemon worded it", async () => {
     let refusal: string | undefined;
-    const view = await wakes(VIEW, { answer: (name) => { if (name !== "schedule_run") return undefined; if (refusal !== undefined) throw new Error(refusal); return { started }; } });
+    const view = await wakes(VIEW, { answer: (name) => { if (name !== "schedule_run") return undefined; if (refusal !== undefined) throw new Error(refusal); return { started: "queued" }; } });
     await view.open("lamp");
     let since = view.asked.length;
+    view.show({ ...VIEW, running: { since: local(18, 11, 50), stopping: false, sealed: false, thread: "garden", set_off: { schedules: ["oil"], by_hand: false } } });
     await click(button(view.row("lamp"), "Run once now"));
     await settle();
     expect([view.since(since), view.toasts()]).toEqual([[["schedule_run", { name: "lamp" }], ["wakes", {}]], [["toast info", "Started"]]]);
-    started = "handed";
     since = view.asked.length;
     await click(button(view.row("lamp"), "Run once now"));
     await settle();
-    expect([view.since(since), view.toasts().at(-1)]).toEqual([[["schedule_run", { name: "lamp" }], ["wakes", {}]], ["toast info", "Handed to the wake that is running in its scheduled conversation"]]);
+    expect([view.since(since), view.toasts().at(-1)]).toEqual([[["schedule_run", { name: "lamp" }], ["wakes", {}]], ["toast info", "It runs once the wake running now ends"]]);
+    view.show(VIEW);
     refusal = 'The budget "daily" is used up.';
     since = view.asked.length;
     await click(button(view.row("lamp"), "Run once now"));
@@ -708,6 +708,31 @@ describe("Wakes in the rest of the app", () => {
     const phone = await sidebar(VIEW, {}, true);
     await click(phone.row());
     expect([location.hash, phone.closed]).toEqual(["#wakes", ["closed"]]);
+  });
+
+  test("the sidebar's All scheduled row opens its page by click, Enter or space, takes no other key, and closes the drawer on a phone", async () => {
+    const { navigate } = await import("../../src/browser/app/route.ts");
+    const FEED: ThreadView = { id: "lamp", created_at: "2026-11-04T00:00:00Z", compaction: false, home: false, current: false, feed: true, schedule: "lamp" };
+    const view = await sidebar(VIEW, { threads: [HOME, FEED] });
+    const all = () => [...view.host.querySelectorAll<HTMLElement>(".thread-row .sidebar-item")].find((each) => each.querySelector(".sidebar-name")?.textContent === "All scheduled");
+    expect([all()?.getAttribute("role"), all()?.tabIndex, all()?.getAttribute("title")]).toEqual(["button", 0, "Every run of every scheduled conversation, newest first"]);
+    await click(all());
+    expect([location.hash, view.closed]).toEqual(["#scheduled", []]);
+    for (const key of ["Enter", " "]) {
+      await acting(() => { navigate({ view: "chat" }); });
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await acting(() => { all()?.dispatchEvent(event); });
+      expect([location.hash, event.defaultPrevented]).toEqual(["#scheduled", true]);
+    }
+    await acting(() => { navigate({ view: "chat" }); });
+    const other = new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true });
+    await acting(() => { all()?.dispatchEvent(other); });
+    expect([location.hash, other.defaultPrevented]).toEqual(["", false]);
+    await view.unmount();
+
+    const phone = await sidebar(VIEW, { threads: [HOME, FEED] }, true);
+    await click([...phone.host.querySelectorAll<HTMLElement>(".thread-row .sidebar-item")].find((each) => each.querySelector(".sidebar-name")?.textContent === "All scheduled"));
+    expect([location.hash, phone.closed]).toEqual(["#scheduled", ["closed"]]);
   });
 
   test("the row carries a dot when something there needs a look, a spinner while a wake runs, and says each to a screen reader", async () => {

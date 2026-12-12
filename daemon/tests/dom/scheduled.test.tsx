@@ -200,6 +200,32 @@ test("a note being written waits per character and thread, and tells whoever wat
   expect(heard, "clearing nothing says nothing, and once stopped nothing is heard").toEqual(["s_1", "none"]);
 });
 
+test("a note being written waits over a reload: each change is kept in the browser and read back by the next page, and anything stored that isn't a note is left out", async () => {
+  const { RespondingStore, RESPONDING_KEY, responding } = await import("../../src/browser/chat/respond.tsx");
+  const note = { feed: "lamp", label: "lamp", msg_id: "s_1", excerpt: "Hi." };
+  const where = (character: string, thread: string) => JSON.stringify([character, thread]);
+  app.restores.push(() => { localStorage.removeItem(RESPONDING_KEY); });
+  responding.set("ada", "side", note);
+  responding.set("ada", "story", { ...note, msg_id: "s_2" });
+  const reloaded = new RespondingStore();
+  expect([reloaded.of("ada", "side")?.msg_id, reloaded.of("ada", "story")?.msg_id, reloaded.of("bo", "side")]).toEqual(["s_1", "s_2", undefined]);
+  responding.clear("ada", "side");
+  expect([new RespondingStore().of("ada", "side"), new RespondingStore().of("ada", "story")?.msg_id]).toEqual([undefined, "s_2"]);
+  responding.clear("ada", "story");
+  expect(localStorage.getItem(RESPONDING_KEY)).toBe("{}");
+  localStorage.setItem(RESPONDING_KEY, JSON.stringify({ [where("ada", "side")]: note, [where("ada", "story")]: { ...note, excerpt: 3 }, [where("bo", "side")]: null, [where("cy", "side")]: "s_1" }));
+  const mixed = new RespondingStore();
+  expect([mixed.of("ada", "side")?.msg_id, mixed.of("ada", "story"), mixed.of("bo", "side"), mixed.of("cy", "side")]).toEqual(["s_1", undefined, undefined, undefined]);
+  for (const broken of ["not json", "null", "3"]) {
+    localStorage.setItem(RESPONDING_KEY, broken);
+    expect(new RespondingStore().of("ada", "side"), broken).toBeUndefined();
+  }
+  localStorage.removeItem(RESPONDING_KEY);
+  const fresh = new RespondingStore();
+  fresh.set("ada", "side", note);
+  expect([fresh.of("ada", "side")?.msg_id, new RespondingStore().of("ada", "side")?.msg_id]).toEqual(["s_1", "s_1"]);
+});
+
 test("Respond in… quotes the message, offers the chat threads with home marked and a new one, and opens the one chosen with the note waiting there", async () => {
   await open("lamp");
   const view = await row(said("s_1", { content: "The lamp is low.\nShall I buy oil?", origin: "autonomous", wake: { at: AT, thread: "lamp" } }));

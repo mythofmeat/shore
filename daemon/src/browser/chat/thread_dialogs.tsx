@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { conversation, workspace } from "../app/state.ts";
@@ -35,6 +35,15 @@ function SavedPinsField({ prompt }: { prompt: OperationState<"thread_prompt"> })
   return <div className="field"><span>Saved prompt files, as the next message sends them</span><SavedPins pins={prompt.data.pins} /></div>;
 }
 
+function ScheduledPins({ pins, children }: { pins: readonly string[]; children: ReactNode }) {
+  return <div className="field">
+    <span>Prompt files</span>
+    {pins.length === 0 ? null : <ul className="scheduled-pins mono">{pins.map((pin) => <li key={pin}>{pin}</li>)}</ul>}
+    <p className="form-hint">{pins.length === 0 ? "None. " : ""}A scheduled conversation’s prompt files are its schedule’s <code>files</code>, read again for every wake. Change them in the schedule’s file.</p>
+    <div className="pin-actions">{children}</div>
+  </div>;
+}
+
 function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [label, setLabel] = useState(thread.label ?? "");
@@ -46,6 +55,7 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
   const [picking, setPicking] = useState(false);
   const [viewing, setViewing] = useState(false);
   const prompted = thread.wakes !== true;
+  const scheduled = thread.feed === true;
   const prompt = useOperation(state, "thread_prompt", { name: thread.id }, [], prompted);
   const character = state.character ?? "The character";
   return <Form title="Thread settings" close={close} busy={busy} error={error} action="Save" submit={() => run(async () => await saveThreadSettings(thread, { label, purpose, pins: threadPinList(pins), locked, model, compaction }))}>
@@ -53,9 +63,11 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
     <p className="form-hint">Leave empty to show the thread’s name, “{thread.id}”.</p>
     {thread.home || !prompted ? null : <label className="field"><span>Purpose <span className="muted">(optional)</span></span><textarea className="input textarea" rows={2} value={purpose} onChange={(event) => setPurpose(event.target.value)} /></label>}
     {prompted ? <>
-      <PinsField value={pins} change={setPins} note="optional" hint={`The character sees ${thread.home ? "these files" : "the purpose and these files"} in this thread’s prompt. One per line: a workspace path or [[link]], or a shell command after a ! whose output is shown instead.`}>
+      {scheduled ? <ScheduledPins pins={thread.pins ?? []}>
         <button type="button" className="button" disabled={prompt.data === undefined} onClick={() => setViewing(true)}>View prompt…</button>
-      </PinsField>
+      </ScheduledPins> : <PinsField value={pins} change={setPins} note="optional" hint={`The character sees ${thread.home ? "these files" : "the purpose and these files"} in this thread’s prompt. One per line: a workspace path or [[link]], or a shell command after a ! whose output is shown instead.`}>
+        <button type="button" className="button" disabled={prompt.data === undefined} onClick={() => setViewing(true)}>View prompt…</button>
+      </PinsField>}
       <SavedPinsField prompt={prompt} />
     </> : null}
     <div className="field">

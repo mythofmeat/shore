@@ -26,11 +26,16 @@ A schedule says when with exactly one of these:
 
 - `every: 1h`: again and again, that long apart, and at least a minute. The first time is that long after Shore first sees the schedule, and each later one counts from the time before.
 - `at: 20:00`: at that local time, on the 24-hour clock, every day. Days in front limit it: `at: Sat 20:00`, `at: Mon,Thu 09:30`. If Shore wasn't running then, it comes due once, late.
+- `when: user_quiet` with `after: 8h`: once each time {{user}} has gone that long without writing to you, in any thread.
+- `when: status_changed`: each time {{user}} turns a status on or off.
+- `follows: another`: after the schedule of that name has run. See below for what it waits for.
+
+`after` goes only with `when: user_quiet`, which needs it.
 
 The rest are yours to leave out:
 
 - `check: command` is run first, and you are woken only if it prints something. What it printed is shown to the wake under the file's text.
-- `files: [notes.md, "!git log --oneline -5"]` lists files the wake is shown under the file's text, each read again for every wake, at most {{schedule_files}}. A path is taken from the schedule file's folder. One that starts with `!` is a command instead, run by `bash` in that folder, and what it prints is shown in its place; it needs `bash` like a check does. Each is cut at {{thread_pin_size}}. When {{user}} answers this schedule in a new thread, the file and these are that thread's prompt files.
+- `files: [notes.md, "!git log --oneline -5"]` are the prompt files of the schedule's scheduled conversation, as a thread's prompt files are, read again for every wake, at most {{schedule_files}}. A path is taken from the schedule file's folder. One that starts with `!` is a command instead, run by `bash` in that folder, and what it prints is shown in its place; it needs `bash` like a check does. Each is cut at {{thread_pin_size}}. When {{user}} answers this schedule in a new thread, the file and these are that thread's prompt files.
 - `limit: 2h` is how long the wake may run: at least a minute, {{default_wake_limit}} if you leave it out, and never more than {{max_wake_limit}}, which is {{user}}'s ceiling.
 - `cooldown: 6h` is the least time between two runs of this schedule. Without it, that is {{wake_cooldown}} for a schedule that wakes you, which {{user}} chooses, and none for a chore.
 - `between: 10:00-03:00` is the local hours it may come due in. The range may cross midnight.
@@ -93,7 +98,7 @@ A check is handed what Shore knows, in its environment:
 - `SHORE_USER_STATUSES_ADDED`: the statuses turned on since this check last ran, one per line.
 - `SHORE_USER_STATUSES_REMOVED`: the same for the statuses turned off.
 
-A variable Shore has nothing for is empty. The last two are empty the first time a check runs. A status turned on and off again between two runs is in neither.
+A variable Shore has nothing for is empty. The last two are empty the first time a check runs, except for `when: status_changed`, whose first check is told what changed since Shore first saw the schedule. A status turned on and off again between two runs is in neither.
 
 The same facts are on the check's stdin as one line of JSON, with `null` where a variable would be empty and `[]` where a list would be, along with when each status went on and figures on when {{user}} writes:
 
@@ -121,16 +126,20 @@ The same facts are on the check's stdin as one line of JSON, with `null` where a
 
 `messages` is how many of {{user}}'s messages are on record: those from the 90 days before Shore last started, and every one since. `share_of_messages_by_local_hour` is the share of them written in each local hour, from midnight on, and `median_secs_between_sessions` is the middle gap between their recent sittings, or `null` when there aren't two to compare. `activity` is `null` when Shore has no record for you.
 
-A check on a short `every` is how you wait for something {{user}} does. One that reads `SHORE_USER_QUIET_SECS` wakes you once they have been away a while, and this one wakes you when they turn one particular status on:
+A check narrows down what a schedule waits for. This one wakes you only when {{user}} turns one particular status on:
 
 ```markdown
 ---
 scheduled:
-  every: 5m
+  when: status_changed
   check: 'if printf "%s\n" "$SHORE_USER_STATUSES_ADDED" | grep -qxF "asleep"; then echo "They have gone to bed."; fi'
 ---
 {{user}} has gone to bed.
 ```
+
+## `follows`
+
+A follower waits for the schedule it names to run. If that schedule is a chore, the follower's turn comes at Shore's next look, within a minute, once the chore's check has printed something. If it wakes you, the follower's turn comes once that wake is over, whether it ended well or not. A schedule whose check stayed quiet hasn't run, so it sets off no follower. A schedule can't follow itself, one that isn't running, or a ring of schedules that follow each other: `shore self schedules` lists each of those under not running.
 
 ## Names and cooldowns
 

@@ -46,7 +46,6 @@ export interface BackgroundLoopDeps {
   wrapUpGrace: number;
   maxToolRounds: number | undefined;
   news?: (wrappingUp: boolean) => string | undefined;
-  newsHeard?: () => void;
   persist?: (round: LoopRound) => Promise<void>;
   timeLimitMs: number;
   wrapUpMs: number;
@@ -154,7 +153,6 @@ export async function runBackgroundLoop(
       model = turn.model;
     },
     afterTurn: async (response) => {
-      deps.newsHeard?.();
       const recorded = persisted;
       persisted = false;
       result.usage = response.usage;

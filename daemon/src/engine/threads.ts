@@ -467,16 +467,28 @@ export async function ensureFeedThread(
   character: string,
   schedule: string | undefined,
   now: string,
-): Promise<{ index: ThreadsIndex; thread: string; created: boolean }> {
+  files: readonly string[] = [],
+): Promise<{ index: ThreadsIndex; thread: string; changed: boolean }> {
   const index = await ensureThreads(data, character, now);
+  const pins = threadPins(files);
   const kept = feedOf(index, schedule);
-  if (kept !== undefined) return { index, thread: kept, created: false };
+  if (kept !== undefined) {
+    if ((threadRecord(index, kept)?.pins ?? []).join("\n") === pins.join("\n")) return { index, thread: kept, changed: false };
+    const next: ThreadsIndex = { ...index, threads: index.threads.map((each) => each.id === kept ? { ...withoutPins(each), ...(pins.length === 0 ? {} : { pins }) } : each) };
+    await writeThreadsIndex(data, character, next);
+    return { index: next, thread: kept, changed: true };
+  }
   const id = feedIdFor(index, schedule);
-  const record: ThreadRecord = { id, label: schedule ?? ASKED_FEED_LABEL, created_at: now, compaction: false, feed: true, ...(schedule === undefined ? {} : { schedule: scheduleKey(schedule) }) };
+  const record: ThreadRecord = { id, label: schedule ?? ASKED_FEED_LABEL, created_at: now, compaction: false, feed: true, ...(schedule === undefined ? {} : { schedule: scheduleKey(schedule) }), ...(pins.length === 0 ? {} : { pins }) };
   const next: ThreadsIndex = { ...index, ...(schedule === undefined ? { asked: id } : {}), threads: [...index.threads, record] };
   await writeThreadsIndex(data, character, next);
   startReadMarkBefore(data, character, id, Date.parse(now));
-  return { index: next, thread: id, created: true };
+  return { index: next, thread: id, changed: true };
+}
+
+function withoutPins(record: ThreadRecord): ThreadRecord {
+  const { pins: _pins, ...rest } = record;
+  return rest;
 }
 
 function isThreadRecord(raw: unknown): raw is ThreadRecord {
@@ -818,6 +830,7 @@ export async function setThreadPins(
   now: string,
 ): Promise<ThreadsIndex> {
   const valid = threadPins(pins);
+  if (isFeed(await readThreadsIndex(data, character), id)) throw threadRefusal("is_feed", "threads_feed_pins", { thread: id });
   return await setThreadField(data, character, id, "pins", valid.length === 0 ? undefined : valid, now);
 }
 
@@ -944,6 +957,7 @@ export async function editThreadAsCharacter(
   if (edit.label !== undefined) record = withSetting(record, "label", edit.label ?? undefined);
   if (edit.purpose !== undefined) record = withSetting(record, "purpose", edit.purpose ?? undefined);
   if (edit.pins !== undefined) {
+    if (record.feed === true) throw threadRefusal("is_feed", "threads_feed_pins", { thread: id });
     const pins = threadPins(edit.pins);
     if (!runsCommands) refuseCommandPins(pins, record.pins ?? []);
     record = withSetting(record, "pins", pins.length === 0 ? undefined : pins);

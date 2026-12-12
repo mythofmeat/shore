@@ -43,6 +43,7 @@ test("a schedule's wakes run in a scheduled conversation of its own, made at its
     await fires(runtime, 10);
 
     expect(record(h, "lamp")).toMatchObject({ id: "lamp", label: "lamp", feed: true, schedule: "lamp" });
+    expect(record(h, "lamp") !== undefined && "pins" in (record(h, "lamp") ?? {})).toBe(false);
     expect(events.some((event) => event.type === "threads_changed" && event.thread === "lamp")).toBe(true);
     expect(script.wakes.map((request) => request.context?.thread)).toEqual(["lamp", "lamp"]);
     expect(opening(script.wakes[0])).toContain('[This is a wake in your scheduled conversation "lamp", not a message from User.');
@@ -135,7 +136,9 @@ test("a wake that a schedule's wake asks for runs in the one-offs and links back
   });
 });
 
-test("a schedule's files are shown to each of its wakes under its text, read afresh from its folder, with each command run there", async () => {
+const promptOf = (request: SidecarRequest | undefined): string => (request?.system ?? []).map((block) => block.text).join("\n\n");
+
+test("a schedule's files are its scheduled conversation's prompt files, from its folder, read again for every wake, and not put in the wake's opening", async () => {
   await withCharacter(async (h) => {
     const { runtime, workspace, say, script } = h;
     await put(workspace, "garden/README.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n  files: [beds.md, '!cat ../shed.md', gone.md]\n---\nWalk the garden.\n");
@@ -143,28 +146,62 @@ test("a schedule's files are shown to each of its wakes under its text, read afr
     await put(workspace, "shed.md", "The shears are blunt.");
     await say("hello");
     await fires(runtime, 10);
-    const first = opening(script.wakes[0]);
-    expect(first).toContain("[Its file `beds.md`:]\n\nRoses by the wall.");
-    expect(first).toContain("[What `cat ../shed.md` printed:]\n\nThe shears are blunt.");
-    expect(first).toContain("[Its file `gone.md` could not be read.]");
-    expect(first.indexOf("Walk the garden.")).toBeLessThan(first.indexOf("[Its file `beds.md`:]"));
+    expect(record(h, "garden")?.pins).toEqual(["garden/beds.md", "!cd 'garden' && cat ../shed.md", "garden/gone.md"]);
+    const first = script.wakes[0];
+    expect(promptOf(first)).toContain("Roses by the wall.");
+    expect(promptOf(first)).toContain("The shears are blunt.");
+    expect(opening(first)).not.toContain("Roses by the wall.");
+    expect(opening(first)).toContain("Walk the garden.");
     await put(workspace, "garden/beds.md", "Tulips by the wall.");
     await fires(runtime, 20);
-    expect(opening(script.wakes.findLast((request) => request.context?.call_type === "wake"))).toContain("[Its file `beds.md`:]\n\nTulips by the wall.");
+    expect(promptOf(script.wakes.findLast((request) => request.context?.call_type === "wake"))).toContain("Tulips by the wall.");
   });
 });
 
-test("a schedule with one file is shown that file, and one with none is shown no files", async () => {
+test("a schedule's files that change are its scheduled conversation's next prompt files, and none leaves it none, and the browser is told each time they change", async () => {
   await withCharacter(async (h) => {
-    const { runtime, workspace, say, script } = h;
+    const { runtime, workspace, say, script, events } = h;
+    const told = () => events.filter((event) => event.type === "threads_changed" && event.thread === "pond").length;
     await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n  files: [fish.md]\n---\nFeed the fish.\n");
     await put(workspace, "fish.md", "Three koi.");
+    await put(workspace, "weeds.md", "Duckweed everywhere.");
     await say("hello");
     await fires(runtime, 10);
-    expect(opening(script.wakes[0])).toContain("Feed the fish.\n\n[Its file `fish.md`:]\n\nThree koi.");
-    await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n---\nFeed the fish.\n");
+    expect(record(h, "pond")?.pins).toEqual(["fish.md"]);
+    expect(promptOf(script.wakes[0])).toContain("Three koi.");
+    const made = told();
     await fires(runtime, 20);
-    expect(opening(script.wakes.findLast((request) => request.context?.call_type === "wake"))).not.toContain("Its file");
+    expect([made > 0, told()], "a wake with the same files changes nothing").toEqual([true, made]);
+    await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n  files: [weeds.md]\n---\nFeed the fish.\n");
+    await fires(runtime, 30);
+    expect([record(h, "pond")?.pins, told()]).toEqual([["weeds.md"], made + 1]);
+    const second = promptOf(script.wakes.findLast((request) => request.context?.call_type === "wake"));
+    expect([second.includes("Duckweed everywhere."), second.includes("Three koi.")]).toEqual([true, false]);
+    await say("keep going");
+    await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n---\nFeed the fish.\n");
+    await fires(runtime, 40);
+    expect([record(h, "pond")?.pins, told()]).toEqual([undefined, made + 2]);
+    expect(promptOf(script.wakes.findLast((request) => request.context?.call_type === "wake"))).not.toContain("Duckweed everywhere.");
+  });
+});
+
+test("a scheduled conversation's prompt files change only with its schedule's files: the user's and the character's edits are refused, and its purpose can still be set", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, workspace, say, script, command, thread } = h;
+    await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n  files: [fish.md]\n---\nFeed the fish.\n");
+    await put(workspace, "weeds.md", "Duckweed.");
+    await say("hello");
+    await fires(runtime, 10);
+    const refusal = 'Nothing changed: "pond" is a scheduled conversation, so its prompt files are its schedule\'s `files`, read again for every wake. Change them in the schedule\'s file.';
+    const answer = await command("thread_pins", { name: "pond", pins: ["weeds.md"] });
+    expect([answer.type, "message" in answer && answer.message.includes(refusal)]).toEqual(["error", true]);
+    script.replyTool = { name: "bash", input: { command: selfLine("thread", "edit", "pond", "--file", "weeds.md") } };
+    await say("change the pond's files");
+    const told = lastToolResult(await thread("main"));
+    expect([String(told?.text).includes(refusal), told?.failed]).toEqual([true, true]);
+    expect(record(h, "pond")?.pins).toEqual(["fish.md"]);
+    await command("thread_purpose", { name: "pond", purpose: "The koi." });
+    expect(record(h, "pond")?.purpose).toBe("The koi.");
   });
 });
 
@@ -176,7 +213,7 @@ test("a schedule's thread setting is gone: a file with one doesn't run, and says
     await fires(runtime, 10);
     expect(script.wakes).toEqual([]);
     const view = await runtime.triggers.view("ada");
-    expect(view.problems.join("\n")).toContain("`scheduled` has no setting `thread`. Its settings are every, at, check, files, limit, cooldown, between, wake, name.");
+    expect(view.problems.join("\n")).toContain("`scheduled` has no setting `thread`. Its settings are every, at, when, after, follows, check, files, limit, cooldown, between, wake, name.");
   });
 });
 

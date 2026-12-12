@@ -43,7 +43,6 @@ import { type TriggerFiring, type WakeNews, type WakeResult } from "./runner.ts"
 import { sealedListNote, sealedWakeNote } from "./sealed_notes.ts";
 import { askingExchange, threadDigest, type ThreadReader } from "./thread_digest.ts";
 import { answeredIn, responsesNote, takeResponses, type Answered } from "./feed_responses.ts";
-import { scheduleFilesNote } from "./schedule_files.ts";
 import { Outbox, postElsewhere, postMessage, reachableThreads } from "./outbox.ts";
 import { pushRefusal, type PushOutcome } from "./push.ts";
 import { setOffLine, spanPhrase, timeLeftText, triggerFiredNote, wakeNewsNote } from "./wake_shape.ts";
@@ -73,7 +72,7 @@ export interface SealedWake {
   filesDir: string;
 }
 
-export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript" | "newsHeard"> {
+export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript"> {
   rebuild: RebuildDeps;
   generate: (...args: Parameters<BackgroundLoopDeps["generate"]>) => Promise<GenerateResponse>;
   dispatch: (...args: [...Parameters<BackgroundLoopDeps["dispatch"]>, ToolConversation]) => ReturnType<BackgroundLoopDeps["dispatch"]>;
@@ -82,7 +81,7 @@ export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript" | 
   threadChoice(character: string, thread: string): ThreadChoice;
   stop?: AbortSignal | undefined;
   sealed?: (character: string, thread: string) => Promise<SealedWake | undefined>;
-  news?: (wrappingUp: boolean) => WakeNews[];
+  news?: () => WakeNews[];
   emit?: (character: string, revision: number, msg: Message, thread: string) => void;
   notify?: (title: string, body: string, picture?: NotificationPicture) => void;
   push?: (message: string) => Promise<PushOutcome>;
@@ -286,10 +285,9 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const record = wakeRecord(characterDir, thread);
     const status = presence(config.dirs.data);
     const fired = wake.fired.flatMap((firing) => triggerFiredNote(texts, firing, timeZone) ?? []);
-    const files = (await Promise.all(wake.fired.map(async (firing) => await scheduleFilesNote(workspace, character, firing)))).flatMap((shown) => shown ?? []);
     const setOffBy = [...new Set(wake.fired.map((firing) => firing.name).filter((name) => name !== ""))].join(", ");
     const asked = await askedHere(texts, wake, index, deps, character, userName, timeZone);
-    const setOff = [...fired, ...asked, ...files, seal === undefined ? undefined : sealedWakeNote(texts, seal.sealed, seal.filesDir, userName, timeZone), rendered].filter((part) => part !== undefined);
+    const setOff = [...fired, ...asked, seal === undefined ? undefined : sealedWakeNote(texts, seal.sealed, seal.filesDir, userName, timeZone), rendered].filter((part) => part !== undefined);
     const newId = deps.newId ?? (() => `m_${crypto.randomUUID()}`);
     const id = newId();
     const wakeOf = { at: new Date(nowMs).toISOString(), thread };
@@ -372,7 +370,6 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     });
     const loop = await runBackgroundLoop(request, {
       ...(heard.recordTranscript === undefined ? {} : { recordTranscript: heard.recordTranscript }),
-      ...(deps.newsHeard === undefined ? {} : { newsHeard: deps.newsHeard }),
       ...(deps.stop === undefined ? {} : { stop: deps.stop }),
       name: "Wake",
       callTypes: ["wake", "wake_tool_loop"],
@@ -391,7 +388,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       wrapUpMs,
       wrapUpText: (msLeft, rounds) => wakeWrapUpText(texts, msLeft, rounds, userName),
       note: (detail) => note("tool_use", detail),
-      news: (wrappingUp) => wakeNewsNote(texts, deps.news?.(wrappingUp) ?? [], userName, timeZone),
+      news: () => wakeNewsNote(texts, deps.news?.() ?? [], userName, timeZone),
     });
 
     if (signal.aborted) {
