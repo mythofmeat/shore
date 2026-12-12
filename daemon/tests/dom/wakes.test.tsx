@@ -20,7 +20,7 @@ const WORKING: ThreadView = { id: "wakes", created_at: "2026-11-03T00:00:00Z", c
 
 const LAMP: ScheduleShown = {
   name: "lamp", file: "lamp.md", does: 'every 10m, if `echo low` prints, posts in "story"', wakes: true, thread: "story",
-  status: [{ text: "next check " }, { at: local(18, 12, 10) }, { text: ", hasn't woken ada yet" }], state: "next", paused: false, text: "Trim the lamp.",
+  status: [{ text: "next check " }, { at: local(18, 12, 10) }, { text: ", hasn't woken ada yet" }], state: "next", paused: false, text: "Trim the lamp.", prompt_files: ["lamp.md"],
 };
 const VIEW: WakesView = {
   character: "ada", home: "story", wakes_on: true, stopped: false, dormant: false, wakes_left: 3, folders: "ada's workspace", attention: false, running: null,
@@ -170,7 +170,7 @@ describe("how the Wakes page words a wake", () => {
     expect(byDay([], NOON.getTime())).toEqual([]);
   });
 
-  test("the running wake is named by its schedule or its number, where it sends is said, and a sealed thread's is named by nothing", async () => {
+  test("the running wake is named by its schedule or its number, where it runs is said, and a sealed thread's is named by nothing", async () => {
     const { runningWords } = await import("../../src/browser/wakes/Wakes.tsx");
     const words = async (running: NonNullable<WakesView["running"]>) => {
       const { who, rest } = runningWords(running, "ada");
@@ -189,8 +189,8 @@ describe("how the Wakes page words a wake", () => {
       await words({ ...nowhere, set_off: { schedules: [], by_hand: false } }),
       await words({ ...nowhere, sealed: true, set_off: { schedules: ["lamp"], asked: 3, by_hand: false } }),
     ]).toEqual([
-      ["lamp| What it sends will arrive in garden.", "lamp"], ["lamp, mail| What it sends will arrive in garden.", "lamp, mail"], ["Wake 3, which ada asked for,| What it sends will arrive in garden.", null],
-      ["A wake started by hand| What it sends will arrive in garden.", null], ["A wake|", null], ["A wake in a sealed thread|", null],
+      ["lamp| It runs in “garden”.", "lamp"], ["lamp, mail| It runs in “garden”.", "lamp, mail"], ["Wake 3, which ada asked for,| It runs in “garden”.", null],
+      ["A wake started by hand| It runs in “garden”.", null], ["A wake|", null], ["A wake in a sealed thread|", null],
     ]);
   });
 
@@ -205,12 +205,13 @@ describe("how the Wakes page words a wake", () => {
     ]);
   });
 
-  test("a wake of a schedule is also shown what set it off, what its check printed when it has one, and its thread", async () => {
+  test("a wake of a schedule is also shown what set it off, what its check printed when it has one, its files, the user's answers, how the last one ended and when the user last wrote", async () => {
     const { alsoShown } = await import("../../src/browser/wakes/Wakes.tsx");
-    expect(alsoShown(LAMP)).toEqual(["The schedule that set it off, and when", "What its check printed", "What was said in story since its last wake there", "The prompt of story"]);
-    expect(alsoShown({ ...LAMP, does: 'every 1h, posts in "garden"', thread: "garden" })).toEqual(["The schedule that set it off, and when", "What was said in garden since its last wake there", "The prompt of garden"]);
+    const rest = ["What you answered from its conversation since its last wake, and what ada replied", "How its last wake ended, if it was stopped or failed", "When and where you last wrote to ada, and your statuses"];
+    expect(alsoShown(LAMP, "ada")).toEqual(["The schedule that set it off, and when", "What its check printed", ...rest]);
+    expect(alsoShown({ ...LAMP, does: "every 1h", prompt_files: ["lamp.md", "notes/wick.md", "!git log -1"] }, "ada")).toEqual(["The schedule that set it off, and when", "Its files, read again for each wake: notes/wick.md, !git log -1", ...rest]);
     const { thread: _sendsTo, ...quiet } = LAMP;
-    expect(alsoShown({ ...quiet, wakes: false })).toEqual([]);
+    expect(alsoShown({ ...quiet, wakes: false }, "ada")).toEqual([]);
   });
 
   test("code in a sentence from the daemon is set as code, and a sentence with a stray mark is left as it is", async () => {
@@ -348,7 +349,7 @@ describe("the Wakes page", () => {
   });
 
   test("each schedule is a row with a mark for how it stands, its file, what it does with its code set as code, and its status with each time written for this browser", async () => {
-    const quiet: ScheduleShown = { name: "sweep", file: "notes/sweep.md", does: "every 1h, runs `echo swept`, never wakes ada", wakes: false, status: [{ text: "next run " }, { at: local(19, 8, 0) }], state: "next", paused: false, text: "", cant_run: "It never wakes ada, so there is no wake of it to run." };
+    const quiet: ScheduleShown = { name: "sweep", file: "notes/sweep.md", does: "every 1h, runs `echo swept`, never wakes ada", wakes: false, status: [{ text: "next run " }, { at: local(19, 8, 0) }], state: "next", paused: false, text: "", prompt_files: [], cant_run: "It never wakes ada, so there is no wake of it to run." };
     const failing: ScheduleShown = { ...LAMP, name: "tide", file: "tide.md", thread: "garden", state: "failing", status: [{ text: "next wake " }, { at: local(18, 16, 0) }, { text: "; its last wake failed " }, { at: local(18, 10, 0) }, { text: ": Overloaded" }] };
     const paused: ScheduleShown = { ...LAMP, name: "water", file: "water.md", state: "paused", paused: true, paused_until: local(19, 12, 0), status: [{ text: "paused by you until " }, { at: local(19, 12, 0) }] };
     const others: ScheduleShown[] = (["running", "waiting", "off"] as const).map((state) => ({ ...LAMP, name: state, file: `${state}.md`, state, status: [{ text: `it is ${state}` }] }));
@@ -406,13 +407,13 @@ describe("the Wakes page", () => {
     ]);
   });
 
-  test("a schedule's name opens what each of its wakes is told and shown, its last wakes, and Run once now; one that never wakes says only that", async () => {
+  test("a schedule's name opens what each of its wakes is told and shown, its last wakes, and Run once now; one that never wakes says that and what its last check printed", async () => {
     const earlier = { ...PAST, at: local(17, 9, 0), started_at: local(17, 9, 0), ended_at: local(17, 10, 5), ended: "failed" as const, why: "Overloaded", sent: [] };
     const other = { ...PAST, at: local(18, 8, 0), started_at: local(18, 8, 0), set_off: { schedules: ["mail"], by_hand: false } };
     const older = [16, 15, 14].map((day) => ({ ...PAST, at: local(day, 9, 0), started_at: local(day, 9, 0), ended_at: local(day, 9, 1) }));
-    const sweep: ScheduleShown = { name: "sweep", file: "sweep.md", does: "every 1h, runs `echo swept`, never wakes ada", wakes: false, status: [{ text: "next run " }, { at: local(19, 8, 0) }], state: "next", paused: false, text: "", cant_run: "It never wakes ada, so there is no wake of it to run." };
+    const sweep: ScheduleShown = { name: "sweep", file: "sweep.md", does: "every 1h, runs `echo swept`, never wakes ada", wakes: false, status: [{ text: "next run " }, { at: local(19, 8, 0) }], state: "next", paused: false, text: "", prompt_files: [], cant_run: "It never wakes ada, so there is no wake of it to run." };
     const bare: ScheduleShown = { ...LAMP, name: "bare", file: "bare.md", text: "", does: 'every 1h, posts in "garden"', thread: "garden", cant_run: 'Its thread "garden" is on hold.' };
-    const view = await wakes({ ...VIEW, schedules: [LAMP, sweep, bare], recent: [PAST, other, earlier, ...older, { ...SEALED, at: local(13, 9), started_at: local(13, 9), ended_at: local(13, 9, 1) }] });
+    const view = await wakes({ ...VIEW, schedules: [LAMP, sweep, { ...sweep, name: "swept", file: "swept.md", last_printed: "swept\nall clear" }, { name: "hush", file: "hush.md", does: sweep.does, wakes: false, status: sweep.status, state: "next", paused: false, text: "", prompt_files: [], last_printed: "" }, bare], recent: [PAST, other, earlier, ...older, { ...SEALED, at: local(13, 9), started_at: local(13, 9), ended_at: local(13, 9, 1) }] });
     const name = (row: HTMLElement) => row.querySelector(".wk-name");
     expect([name(view.row("lamp"))?.getAttribute("aria-expanded"), view.row("lamp").className, gone(view.row("lamp").querySelector(".wk-detail"))]).toEqual(["false", "wk-row ", true]);
     await view.open("lamp");
@@ -422,7 +423,7 @@ describe("the Wakes page", () => {
     expect(lamp.querySelector(".wk-detail .prose")?.textContent).toBe("Trim the lamp.");
     const lists = [...lamp.querySelectorAll(".wk-detail ul")].map((list) => [...list.querySelectorAll("li")].map((each) => each.textContent));
     expect(lists).toEqual([
-      ["The schedule that set it off, and when", "What its check printed", "What was said in story since its last wake there", "The prompt of story"],
+      ["The schedule that set it off, and when", "What its check printed", "What you answered from its conversation since its last wake, and what ada replied", "How its last wake ended, if it was stopped or failed", "When and where you last wrote to ada, and your statuses"],
       [`today at ${clock(local(18, 9, 0))} · Sent 1 message · 4 min`, `yesterday at ${clock(local(17, 9, 0))} · Failed: Overloaded · 1 h 5 min`, `${weekday(Date.parse(local(16, 9, 0)))} at ${clock(local(16, 9, 0))} · Sent 1 message · 1 min`],
     ]);
     expect([button(lamp, "Run once now").disabled, gone(lamp.querySelector(".wk-why"))]).toEqual([false, true]);
@@ -431,6 +432,11 @@ describe("the Wakes page", () => {
 
     await view.open("sweep");
     expect([view.row("sweep").querySelector(".wk-detail")?.textContent, view.row("sweep").querySelectorAll(".wk-detail button").length]).toEqual(["It never wakes ada, so there is no wake of it to run.", 0]);
+    await view.open("swept");
+    const swept = view.row("swept");
+    expect([swept.querySelector(".wk-detail h3")?.textContent, swept.querySelector(".wk-detail pre")?.textContent]).toEqual(["Its last check printed", "swept\nall clear"]);
+    await view.open("hush");
+    expect([view.row("hush").querySelector(".wk-detail h3")?.textContent, view.row("hush").querySelector(".wk-detail p.muted")?.textContent, gone(view.row("hush").querySelector(".wk-detail pre"))]).toEqual(["Its last check printed", "Nothing, so it stayed quiet.", true]);
     await view.open("bare");
     const bareRow = view.row("bare");
     expect([bareRow.querySelector(".wk-detail p.muted")?.textContent, gone(bareRow.querySelector(".wk-detail .prose")), [...bareRow.querySelectorAll(".wk-detail p.muted")].at(-1)?.textContent, button(bareRow, "Run once now").disabled, bareRow.querySelector(".wk-why")?.textContent])
@@ -450,7 +456,7 @@ describe("the Wakes page", () => {
     since = view.asked.length;
     await click(button(view.row("lamp"), "Run once now"));
     await settle();
-    expect([view.since(since), view.toasts().at(-1)]).toEqual([[["schedule_run", { name: "lamp" }], ["wakes", {}]], ["toast info", "Handed to the wake that is running in its thread"]]);
+    expect([view.since(since), view.toasts().at(-1)]).toEqual([[["schedule_run", { name: "lamp" }], ["wakes", {}]], ["toast info", "Handed to the wake that is running in its scheduled conversation"]]);
     refusal = 'The budget "daily" is used up.';
     since = view.asked.length;
     await click(button(view.row("lamp"), "Run once now"));
@@ -533,7 +539,7 @@ describe("the Wakes page", () => {
     const view = await wakes({ ...VIEW, running });
     const banner = () => view.host.querySelector(".wk-now");
     expect([banner()?.getAttribute("role"), banner()?.querySelector(".grow")?.textContent, banner()?.querySelector("b")?.textContent, button(banner() as HTMLElement, "Stop").disabled, button(banner() as HTMLElement, "Stop").className])
-      .toEqual(["status", "lamp has been running for 40 min. What it sends will arrive in garden.", "lamp", false, "wk-btn danger"]);
+      .toEqual(["status", "lamp has been running for 40 min. It runs in “garden”.", "lamp", false, "wk-btn danger"]);
     const since = view.asked.length;
     view.show({ ...VIEW, running: { ...running, stopping: true } });
     await click(button(banner() as HTMLElement, "Stop"));
@@ -545,7 +551,7 @@ describe("the Wakes page", () => {
     const { forgetWakes } = await import("../../src/browser/wakes/store.ts");
     forgetWakes();
     const early = await wakes({ ...VIEW, running: { ...running, since: local(18, 12, 5) } });
-    expect(early.host.querySelector(".wk-now .grow")?.textContent, "a clock a little behind the daemon's never shows a wake as running for less than no time").toBe("lamp has been running for under a minute. What it sends will arrive in garden.");
+    expect(early.host.querySelector(".wk-now .grow")?.textContent, "a clock a little behind the daemon's never shows a wake as running for less than no time").toBe("lamp has been running for under a minute. It runs in “garden”.");
   });
 
   test("nothing on the page can be pressed while the daemon can't be reached", async () => {
@@ -624,6 +630,27 @@ describe("the Wakes page", () => {
     expect(view.row("lamp").querySelector(".wk-thread")?.getAttribute("title")).toBe("Open story");
     await view.rerender({ threads: [HOME, GARDEN, { ...WORKING, archived: "2026-11-10T00:00:00Z" }] });
     expect([...view.host.querySelectorAll(".wk-opened button")].map((each) => each.textContent), "no wakes thread to read, no link to it").toEqual(["Open story"]);
+  });
+
+  test("a scheduled conversation is shown by its name with a calendar, its wakes open it, and their working is read there, not in the wakes thread", async () => {
+    const FEED: ThreadView = { id: "lamp-feed", label: "lamp", created_at: "2026-11-04T00:00:00Z", compaction: false, home: false, current: false, feed: true, schedule: "lamp" };
+    const UNNAMED: ThreadView = { id: "plain", label: "", created_at: "2026-11-05T00:00:00Z", compaction: false, home: false, current: false };
+    const running = { since: local(18, 11, 50), stopping: false, sealed: false, thread: "lamp-feed", set_off: { schedules: ["lamp"], by_hand: false } };
+    const view = await wakes({ ...VIEW, running, schedules: [{ ...LAMP, thread: "lamp-feed" }, { ...LAMP, name: "mail", thread: "plain" }], recent: [{ ...PAST, thread: "lamp-feed" }] }, { state: { threads: [HOME, GARDEN, WORKING, FEED, UNNAMED] } });
+    const { Icon } = await import("../../src/browser/ui/icons.tsx");
+    const drawn = await mount(<Icon name="calendar" size={12} />);
+    const calendar = drawn.host.innerHTML;
+    await drawn.unmount();
+    const pill = view.row("lamp").querySelector<HTMLElement>(".wk-thread");
+    expect([pill?.textContent, pill?.title, pill?.querySelector("svg")?.outerHTML === calendar]).toEqual(["lamp", "Open lamp", true]);
+    expect([view.row("mail").querySelector(".wk-thread")?.textContent, view.row("mail").querySelector(".wk-thread svg")], "a thread with no label goes by its id, and a chat thread has no calendar").toEqual(["plain", null]);
+    expect(view.host.querySelector(".wk-now .grow")?.textContent).toBe("lamp has been running for 10 min. It runs in “lamp”.");
+    await click(view.host.querySelector(".wk-wake"));
+    expect([[...view.host.querySelectorAll(".wk-opened p")][0]?.textContent, [...view.host.querySelectorAll(".wk-opened button")].map((each) => each.textContent)]).toEqual(["lamp", ["Open lamp"]]);
+    const since = view.asked.length;
+    await click(button(view.host, "Open lamp"));
+    await settle();
+    expect(view.since(since).filter(([name]) => name === "switch_thread").map(([, args]) => (args as { name: string }).name)).toEqual(["lamp-feed"]);
   });
 });
 

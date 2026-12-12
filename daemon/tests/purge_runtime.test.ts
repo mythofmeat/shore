@@ -69,7 +69,7 @@ function chatLog(data: string): string[] {
   }
 }
 
-test("purging a wake takes its working and the message it sent to its thread, with the commit it made, its wake log lines and its place in the chat log, and lists the later reply that looked at its time", async () => {
+test("purging a wake takes its working and the message it sent in its scheduled conversation, with the commit it made, its wake log lines and its place in the chat log, and lists the later reply that looked at its time", async () => {
   await withCharacter(async ({ runtime, script, workspace, data, say, wakeNow, thread, command }) => {
     const { repo, start } = notesRepo(workspace);
     await say("the keeper's name is Mara");
@@ -78,7 +78,7 @@ test("purging a wake takes its working and the message it sent to its thread, wi
     at(10);
     await wakeNow();
     const wakeAt = new Date(T0 + 10 * MINUTE).toISOString();
-    expect([git(repo, ["show", "HEAD:cat.md"]), footprintsOf(data, { character: "ada", thread: "main", turns: [wakeTurn(wakeAt)], kinds: ["commit"] }).length]).toEqual(["Pip", 1]);
+    expect([git(repo, ["show", "HEAD:cat.md"]), footprintsOf(data, { character: "ada", thread: "one-offs", turns: [wakeTurn(wakeAt)], kinds: ["commit"] }).length]).toEqual(["Pip", 1]);
     at(20);
     script.replyTool = { name: "bash", input: { command: "grep -r cat notes # what changed at 2026-10-30 12:10" } };
     await say("what did you find?");
@@ -87,23 +87,23 @@ test("purging a wake takes its working and the message it sent to its thread, wi
     expect(readFileSync(historyIndexPath(join(dirname(data), "cache"), "ada")).includes(required(script.sends).slice(-200, -100))).toBe(true);
     const blobs = blobsWith(data, "Pip");
     expect(blobs.length).toBeGreaterThan(1);
-    const before = { main: (await thread("main")).length, wakes: (await thread("wakes")).length };
+    const before = { main: (await thread("main")).length, feed: (await thread("one-offs")).length };
 
-    const opening = required((await thread("wakes")).find(isWakeOpener));
-    const result = purged(await command("purge", { refs: opening.msg_id }, "wakes"));
-    expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([["main", 1, null], ["wakes", 4, null]]);
+    const opening = required((await thread("one-offs")).find(isWakeOpener));
+    const result = purged(await command("purge", { refs: opening.msg_id }, "one-offs"));
+    expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([["one-offs", 5, null]]);
     expect(result.removed).toMatchObject({ messages: 5, commits: 1 });
     expect(result.removed.wake_log).toBeGreaterThan(0);
     expect([result.pushed, result.moved]).toEqual([[], []]);
     expect(result.readers.map((reader) => [reader.thread, reader.tool, reader.matched])).toEqual([["main", "bash", "time"]]);
-    expect([(await thread("main")).length, (await thread("wakes")).length]).toEqual([before.main - 1, before.wakes - 4]);
+    expect([(await thread("main")).length, (await thread("one-offs")).length]).toEqual([before.main, before.feed - 5]);
     expect([git(repo, ["rev-parse", "main"]), existsSync(join(repo, "cat.md"))]).toEqual([start, false]);
     expect(wakeLines(data).filter((line) => line.includes("Pip"))).toEqual([]);
     expect(chatLog(data).filter((text) => text.includes("Pip"))).toEqual([]);
     const marker = required(script.sends).slice(-200, -100);
     const index = historyIndexPath(join(dirname(data), "cache"), "ada");
     expect([index, `${index}-wal`].filter(existsSync).filter((file) => readFileSync(file).includes(marker))).toEqual([]);
-    expect(footprintsOf(data, { character: "ada", thread: "main", turns: [wakeTurn(wakeAt)] })).toEqual([]);
+    expect(footprintsOf(data, { character: "ada", thread: "one-offs", turns: [wakeTurn(wakeAt)] })).toEqual([]);
     const files = [join(data, "shore.db"), join(data, "shore.db-wal")].filter(existsSync);
     expect(files.map((file) => file.endsWith("-wal") ? statSync(file).size : 0)).toEqual(files.map(() => 0));
     const bytes = files.map((file) => readFileSync(file));

@@ -96,7 +96,8 @@ test("with every text Shore writes pointed at a marker, a reply carrying every k
       held.release.resolve();
       await waking;
       at(150);
-      await say("and then?", "ring");
+      const part = (await thread("show")).find((each) => each.origin === "autonomous" && each.role === "assistant");
+      await say("and then?", "ring", { thread: "show", msg_id: part?.msg_id ?? "" });
       await fires(runtime, 200);
       await runtime.historyIndex.bringUpToDate("ada", 60_000);
 
@@ -109,8 +110,8 @@ test("with every text Shore writes pointed at a marker, a reply carrying every k
       const requests = [...script.replies, ...script.wakes];
       expect(script.wakes.length).toBeGreaterThanOrEqual(3);
       expect(requests.flatMap((request) => requestTexts(request).filter((text) => leftOver(text, theirs) !== ""))).toEqual([]);
-      expect((await thread("wakes")).flatMap((each) => each.role === "user" && each.origin === "autonomous" ? [leftOver(each.content, [])] : [])).toEqual(["", ""]);
-      expect((await thread("ring")).flatMap((each) => each.wake === undefined ? [] : [leftOver(each.wake.set_off ?? "", []), each.content])).toEqual(["", "Part one.", "", "Part one."]);
+      expect((await thread("show")).flatMap((each) => each.role === "user" && each.origin === "autonomous" ? [leftOver(each.content, theirs)] : [])).toEqual(["", ""]);
+      expect((await thread("show")).flatMap((each) => each.role === "assistant" && each.origin === "autonomous" ? [each.content] : [])).toEqual(["Part one.", "Part one."]);
     }, (app) => {
       withTriggers(app);
       app.tools.enabled = enabled;
@@ -126,10 +127,10 @@ test("with every text Shore writes pointed at a marker, a reply carrying every k
 
   const toolTexts = ALL_TOOLS.flatMap((tool) => [toolText(tool.name), ...Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties).map((parameter) => parameterText(tool.name, parameter))]);
   expect([...given.keys()].filter((name) => !toolTexts.includes(name)).sort()).toEqual([
-    "digest_first", "digest_since", "digest_user", "digest_you", "digest_you_wake", "embed_not_sent", "exact_length", "fired_schedule", "last_wrote_here", "last_wrote_home", "length",
+    "embed_not_sent", "exact_length", "feed_replies", "feed_reply", "fired_schedule", "last_wrote_home", "last_wrote_side", "length",
     "opened_by_you", "output_bash", "output_cut", "picture", "picture_gone", "picture_send_problem", "pictures_not_sent", "pinned_file", "read_end", "read_line_cut", "read_lines",
-    "said_meanwhile", "schedule_does_every", "schedule_does_posts", "schedule_file_slow", "schedule_file_unanswered", "schedule_status_next", "schedule_text", "send_queued", "sent_picture", "shell", "status", "status_cleared", "status_item",
-    "thread", "thread_pins", "time", "time_later", "wake", "wake_opener", "wake_opener_kept", "wake_running", "wake_running_here", "wake_running_own_time",
+    "responds_to", "schedule_does_every", "schedule_does_posts", "schedule_file_slow", "schedule_file_unanswered", "schedule_status_next", "schedule_text", "send_queued", "sent_picture", "shell", "status", "status_cleared", "status_item",
+    "thread", "thread_pins", "time", "time_later", "user_wrote", "wake", "wake_opener", "wake_running", "wake_running_own_time",
     "told_read", "wake_status", "wake_turn", "weekday",
   ].sort());
   expect(toolTexts.filter((name) => !given.has(name))).toEqual([]);

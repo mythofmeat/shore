@@ -18,6 +18,7 @@ export interface WakeDeleteContext {
   engine: ConversationEngine;
   characterDir: string;
   wakes: string | undefined;
+  feeds?: readonly string[];
   threads: readonly string[];
   archived: readonly string[];
   engineFor: (thread: string) => Promise<ConversationEngine>;
@@ -92,7 +93,7 @@ async function keptIn(ctx: WakeDeleteContext, opener: Message): Promise<Conversa
 }
 
 async function removeWake(ctx: WakeDeleteContext, engine: ConversationEngine, at: string): Promise<WakeThreadDeleted> {
-  return await withConversation(engine.conversationDir, "rewrite", async () => {
+  return await withConversation(engine.conversationDir, ctx.feeds?.includes(engine.thread) === true ? "update" : "rewrite", async () => {
     const before = [...engine.messages()];
     const opener = openerAt(before, at);
     const deleted = (opener === -1 ? sentBy(before, at) : wakeMessages(before, opener)).map((message) => message.msg_id);

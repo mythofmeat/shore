@@ -21,9 +21,11 @@ export const coreRequests = {
     images: { label: "Original image paths", hint: "Record the original names of images that could not be uploaded. Paths alone do not attach files; use Attach images to upload them." },
     image_data: { label: "Attached images", hint: "Choose files or paste images into the composer." },
     absence_seconds: { label: "Time away in seconds", hint: "Compatibility field. This daemon accepts the value but does not use it to change responses." },
+    responds_to: { label: "Responds to", hint: "A message in one of the character's scheduled conversations that this message answers: its thread and msg_id." },
   } }, (request) => ({ kind: "generation", regen: false, body: {
     rid: request.rid ?? null, text: request.text, stream: request.stream, images: request.images ?? [], image_data: request.image_data ?? [],
     ...(request.absence_seconds === undefined ? {} : { absence_seconds: request.absence_seconds }),
+    ...(request.responds_to === undefined ? {} : { responds_to: request.responds_to }),
   } })),
   regen: register("regen", { label: "Regenerate response", scope: "character", effects: ["history_write", "workspace_write", "provider_call"], fields: {
     stream,

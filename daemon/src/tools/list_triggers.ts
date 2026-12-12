@@ -20,13 +20,13 @@ function clock(minute: number): string {
 }
 
 export interface TriggerVoice {
-  wakes: (thread: string | undefined) => string;
+  wakes: (feed: string) => string;
   neverWakes: string;
 }
 
 export function userVoice(character: string): TriggerVoice {
   return {
-    wakes: (thread) => thread === undefined ? `wakes ${character}` : `wakes ${character} in "${thread}"`,
+    wakes: (feed) => `wakes ${character} in the scheduled conversation "${feed}"`,
     neverWakes: `never wakes ${character}`,
   };
 }
@@ -59,7 +59,7 @@ export function describeTrigger(texts: Texts, each: TriggerView, voice: TriggerV
   const parts = [
     whenPhrase(texts, trigger.when),
     trigger.check === undefined ? undefined : texts.render(trigger.wakes ? "schedules_if_prints" : "schedules_runs", { check: trigger.check }),
-    trigger.wakes ? voice.wakes(trigger.thread) : voice.neverWakes,
+    trigger.wakes ? voice.wakes(trigger.name) : voice.neverWakes,
     texts.render("schedules_file", { file: trigger.file }),
     trigger.between === undefined ? undefined : texts.render("schedules_between", { from: clock(trigger.between.startMinute), to: clock(trigger.between.endMinute) }),
     trigger.limitMs === undefined ? undefined : texts.render("schedules_limit", { length: length(trigger.limitMs) }),

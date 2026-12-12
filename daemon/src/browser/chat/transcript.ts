@@ -3,7 +3,18 @@ import type { ContentBlock, Message, ToolResultContent } from "../../protocol/ty
 
 export type TranscriptItem =
   | { kind: "day"; key: string; label: string }
-  | { kind: "message"; key: string; message: Message; index: number; last: boolean };
+  | { kind: "message"; key: string; message: Message; index: number; last: boolean }
+  | { kind: "working"; key: string; messages: Message[] };
+
+export function isRunWorking(message: Pick<Message, "role" | "origin" | "content_blocks">): boolean {
+  if (message.origin === "autonomous") return message.role === "system";
+  return message.role !== "user" || message.content_blocks.length > 0 && message.content_blocks.every((block) => block.type === "tool_result");
+}
+
+export function workingSummary(messages: readonly Pick<Message, "content_blocks">[]): string {
+  const calls = messages.flatMap((message) => message.content_blocks.filter((block) => block.type === "tool_use")).length;
+  return calls === 0 ? "Working" : calls === 1 ? "Working · 1 tool call" : `Working · ${String(calls)} tool calls`;
+}
 
 function dayKey(date: Date): string {
   return `${String(date.getFullYear())}-${String(date.getMonth())}-${String(date.getDate())}`;
@@ -65,7 +76,7 @@ export function lastTurnIndex(messages: readonly Message[]): number {
   return messages.findLastIndex((message) => message.role !== "system");
 }
 
-export function transcriptItems(messages: readonly Message[], now = new Date()): TranscriptItem[] {
+export function transcriptItems(messages: readonly Message[], now = new Date(), runs = false): TranscriptItem[] {
   const items: TranscriptItem[] = [];
   const lastTurn = lastTurnIndex(messages);
   let previousDay = "";
@@ -74,6 +85,12 @@ export function transcriptItems(messages: readonly Message[], now = new Date()):
     if (!Number.isNaN(date.getTime())) {
       const key = dayKey(date);
       if (key !== previousDay) { items.push({ kind: "day", key: `day:${key}:${message.msg_id}`, label: dayLabel(date, now) }); previousDay = key; }
+    }
+    const before = items.at(-1);
+    if (runs && isRunWorking(message)) {
+      if (before?.kind === "working") before.messages.push(message);
+      else items.push({ kind: "working", key: `working:${message.msg_id}`, messages: [message] });
+      return;
     }
     items.push({ kind: "message", key: message.msg_id, message, index, last: message.role === "system" ? index === messages.length - 1 : index === lastTurn });
   });

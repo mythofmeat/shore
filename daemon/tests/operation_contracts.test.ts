@@ -109,6 +109,8 @@ describe("the conversation requests offered", () => {
     };
     expect(body({ absence_seconds: 30 })).toMatchObject({ absence_seconds: 30 });
     expect(body({})).not.toHaveProperty("absence_seconds");
+    expect(body({ responds_to: { thread: "lamp", msg_id: "m_1" } })).toMatchObject({ responds_to: { thread: "lamp", msg_id: "m_1" } });
+    expect(body({})).not.toHaveProperty("responds_to");
   });
 });
 

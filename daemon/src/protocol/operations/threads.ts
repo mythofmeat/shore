@@ -18,6 +18,7 @@ export const CreateThreadArgs = Type.Object({
   pins: Type.Optional(Nullable(Type.Array(Type.String()))),
   model: Type.Optional(Nullable(Type.String())),
   compaction: Type.Optional(Nullable(Type.Boolean())),
+  from_schedule: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type CreateThreadArgs = Static<typeof CreateThreadArgs>;
 
@@ -86,6 +87,9 @@ export const ThreadView = Type.Object({
   archived_name: Omittable(Type.String()),
   home: Type.Boolean(),
   wakes: Omittable(Type.Boolean()),
+  feed: Omittable(Type.Boolean()),
+  schedule: Omittable(Type.String()),
+  from_schedule: Omittable(Type.String()),
   current: Type.Boolean(),
   turns: Omittable(U64()),
   unread: Omittable(U64()),

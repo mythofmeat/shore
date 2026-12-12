@@ -78,7 +78,11 @@ export function callOff(waiting: readonly AskedWake[], number: number, words: Wo
 }
 
 export function askedFor(texts: Texts, wake: AskedWake): string {
-  return texts.render("schedules_asked_what", { schedule: wake.schedule, text: wake.text }) ?? wake.text;
+  return texts.render("schedules_asked_what", { schedule: wake.schedule, text: wake.text, added: addedTo(wake) }) ?? wake.text;
+}
+
+export function addedTo(wake: Pick<AskedWake, "schedule" | "text">): string | undefined {
+  return wake.schedule === undefined || wake.text === wake.schedule ? undefined : wake.text;
 }
 
 const startsAt = (wake: AskedWake): number => wake.at ?? wake.askedAt;

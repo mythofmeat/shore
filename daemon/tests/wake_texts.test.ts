@@ -16,7 +16,7 @@ const MINUTE = 60_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
 
 function ask(input: Record<string, unknown>): ReturnType<typeof wakeInThreadRequest> {
-  return wakeInThreadRequest(new Texts(), input, "main", T0, "UTC");
+  return wakeInThreadRequest(new Texts(), input, T0, "UTC");
 }
 
 function refusal(run: () => unknown): string {
@@ -87,16 +87,16 @@ test("a wake says what set it off: its schedules, the turn that handed it over, 
   expect(triggerFiredNote(new Texts(), handed, "UTC")).toBe('[You asked for this wake from "own-time" at Friday 2026-10-30 · 12:01 PM: Carry on.]');
   expect(triggerFiredNote(new Texts(), byHand, "UTC")).toBe("[This wake was started by hand at Friday 2026-10-30 · 12:00 PM, from Shore's command line or its settings.]");
   expect(triggerFiredNote(new Texts(), seal, "UTC")).toBe("[The seal on this thread came off at Friday 2026-10-30 · 12:00 PM. It is open.]");
+  expect(triggerFiredNote(new Texts(), { ...show, reason: "", byHand: true }, "UTC")).toBe('[Your schedule "show" was started by hand at Friday 2026-10-30 · 12:00 PM, from the Wakes page]');
+  expect(triggerFiredNote(new Texts(), { ...show, reason: "", from: "main", asked: 2 }, "UTC")).toBe('[You asked for this wake of your schedule "show" from "main" at Friday 2026-10-30 · 12:00 PM]');
   expect(setOffLine(new Texts(), { ...show, printed: "high tide" }, "UTC")).toBe('[Your schedule "show" came due at Friday 2026-10-30 · 12:00 PM, and its check printed: high tide]');
   expect(setOffLine(new Texts(), show, "UTC")).toBe('[Your schedule "show" came due at Friday 2026-10-30 · 12:00 PM]');
   expect(setOffLine(new Texts(), handed, "UTC")).toBe('[You asked for this wake from "own-time" at Friday 2026-10-30 · 12:01 PM: Carry on.]');
-  expect(setOffLine(new Texts(), { ...show, byHand: true }, "UTC")).toBe('[Your schedule "show" was started by hand at Friday 2026-10-30 · 12:00 PM, from the Wakes page]');
-  expect(setOffLine(new Texts(), { ...show, from: "main", asked: 2 }, "UTC")).toBe('[You asked for this wake of your schedule "show" from "main" at Friday 2026-10-30 · 12:00 PM]');
 });
 
 test("an asked wake needs its text and a thread's id, is for the thread it is asked in unless --to names another, and takes a limit of a minute or more", () => {
   expect(ask({ to: " ring ", text: " Carry on. " })).toEqual({ text: "Carry on.", thread: "ring", limitMs: undefined, startsAt: undefined });
-  expect(ask({ text: "r", limit: null })).toEqual({ text: "r", thread: "main", limitMs: undefined, startsAt: undefined });
+  expect(ask({ text: "r", limit: null })).toEqual({ text: "r", thread: undefined, limitMs: undefined, startsAt: undefined });
   expect(ask({ to: "ring", text: "r", limit: "1m" })).toEqual({ text: "r", thread: "ring", limitMs: MINUTE, startsAt: undefined });
   expect(ask({ to: "ring", text: "r", limit: "2h" })).toEqual({ text: "r", thread: "ring", limitMs: 120 * MINUTE, startsAt: undefined });
   expect(ask({ to: "ring", text: "r", limit: "1h30m" })).toEqual({ text: "r", thread: "ring", limitMs: 90 * MINUTE, startsAt: undefined });
@@ -113,7 +113,7 @@ test("an asked wake needs its text and a thread's id, is for the thread it is as
 });
 test("a hand-off's `when` is a local date with a 24-hour or 12-hour time, or a length of time from now, in minutes, hours or days", () => {
   const HOUR = 60 * MINUTE;
-  const startsAt = (when: unknown, timeZone = "UTC"): number | undefined => wakeInThreadRequest(new Texts(), { text: "r", when }, "main", T0, timeZone).startsAt;
+  const startsAt = (when: unknown, timeZone = "UTC"): number | undefined => wakeInThreadRequest(new Texts(), { text: "r", when }, T0, timeZone).startsAt;
   expect([
     "2026-10-30 13:00", "2026-10-30T13:00", " 2026-10-30 13:00 ", "2026-10-31 7:00", "2026-10-30 1:00PM", "2026-10-30 1:00 pm", "2026-10-30 1:05 p.m.",
     "2026-10-30 12:30PM", "2026-10-31 12:00AM", "2026-10-31 12:15 am", "2026-10-31 9:00AM", "2026-10-31 11:59PM",
@@ -157,7 +157,7 @@ test("a dry run doesn't hand a wake over, start a thread or call an outside tool
     },
     triggers: async () => ({ enabled: false, problems: [], triggers: [], asked: [], listed: {
       listing: { folders: "your workspace", schedules: [], problems: [], asked: [], pauses: [] },
-      around: { now: 0, home: "main", stopped: false, wakesOn: false, dormant: false, thread: () => "open", budget: () => undefined },
+      around: { now: 0, home: "main", stopped: false, wakesOn: false, dormant: false, thread: () => "open", feed: () => undefined, budget: () => undefined },
     } }),
   };
   const blocked = async (work: () => Promise<unknown>): Promise<string> => {

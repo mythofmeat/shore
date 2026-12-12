@@ -10,6 +10,7 @@ import type { ShoreRuntime } from "../src/runtime.ts";
 import { readDocument, writeDocument } from "../src/storage/documents.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { handleListTriggers } from "../src/tools/list_triggers.ts";
+import { required } from "../src/util/required.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { openLedger } from "./support/ledger_fixture.ts";
 import { printed, selfLine, shellCall } from "./support/self.ts";
@@ -72,7 +73,7 @@ function asking(h: { script: Script; say: (text: string, thread?: string) => Pro
   };
 }
 
-test("a wake asked for in a reply starts once that reply is over, attached to the thread she is in, and is shown the reply that asked", async () => {
+test("a wake asked for in a reply starts once that reply is over, as a one-off that links to the thread she is in, and is shown the exchange that asked", async () => {
   await withCharacter(async ({ runtime, script, say, thread }) => {
     await say("hello");
     const after = hold();
@@ -80,20 +81,22 @@ test("a wake asked for in a reply starts once that reply is over, attached to th
     script.replyTool = wake("Finish the bed plan and send it");
     const replying = say("can you finish the bed plan while we talk?");
     await after.started.promise;
-    expect(runtime.autonomy.askedWakes("ada").map((each) => [each.number, each.thread, each.from, each.fromWake, each.at])).toEqual([[1, "main", "main", false, undefined]]);
+    expect(runtime.autonomy.askedWakes("ada").map((each) => [each.number, each.thread, each.from, each.fromWake, each.at])).toEqual([[1, "one-offs", "main", false, undefined]]);
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(0);
     expect(waiting(runtime)).toHaveLength(1);
     after.release.resolve();
     await replying;
-    expect(lastToolResult(await thread("main"))).toEqual({ text: 'Wake 1 starts once this turn is over and may run for 30 minutes. What it sends is posted in "main".', failed: false });
+    expect(lastToolResult(await thread("main"))).toEqual({ text: 'Wake 1 starts once this turn is over and may run for 30 minutes. It runs in "one-offs", and what it sends is posted there.', failed: false });
 
     await runtime.autonomy.runDue();
     expect(waiting(runtime)).toEqual([]);
     const opening = textOf(script.wakes[0] as SidecarRequest);
     expect(setOffBy(script)).toEqual(['[You asked for this wake from "main" at Friday 2026-10-30 · 12:00 PM: Finish the bed plan and send it]']);
-    expect(opening).toContain("User · Friday 2026-10-30 · 12:00 PM\ncan you finish the bed plan while we talk?\n\nyou · Friday 2026-10-30 · 12:00 PM\nreply to: can you finish the bed plan while we talk?");
-    expect(stored(await thread("main")).at(-1)).toEqual(["assistant", "autonomous", "I found the keeper's log."]);
+    expect(opening).toContain('[You asked for this wake from "main" at Friday 2026-10-30 · 12:00 PM: Finish the bed plan and send it]\n\n[This is where you asked for it, in "main":]\n\nUser · Friday 2026-10-30 · 12:00 PM\ncan you finish the bed plan while we talk?\n\nyou · Friday 2026-10-30 · 12:00 PM\nreply to: can you finish the bed plan while we talk?\n\n[Current time: ');
+    expect(opening).not.toContain("hello");
+    expect(stored(await thread("main")).at(-1)).toEqual(["assistant", "", "reply to: can you finish the bed plan while we talk?"]);
+    expect(stored(await thread("one-offs")).at(-1)).toEqual(["assistant", "autonomous", "I found the keeper's log."]);
   }, named);
 });
 
@@ -102,16 +105,17 @@ test("three can wait at once, each with its number, calling off the second leave
     const { runtime } = h;
     await runtime.registry.createThread("ada", "garden");
     const asks = asking(h);
-    expect(await asks("Ask how the interview went", "--when", "2026-10-30 18:00")).toEqual({ text: 'Wake 1 starts Friday 2026-10-30 · 6:00 PM and may run for 30 minutes. What it sends is posted in "main".', failed: false });
-    expect(await asks("See whether the seed order shipped", "--when", "2h", "--to", "garden", "--limit", "10m")).toEqual({ text: 'Wake 2 starts Friday 2026-10-30 · 2:00 PM and may run for 10 minutes. What it sends is posted in "garden".', failed: false });
-    expect(await asks("Send the week's notes", "--when", "2026-10-31 09:00")).toEqual({ text: 'Wake 3 starts Saturday 2026-10-31 · 9:00 AM and may run for 30 minutes. What it sends is posted in "main".', failed: false });
+    expect(await asks("Ask how the interview went", "--when", "2026-10-30 18:00")).toEqual({ text: 'Wake 1 starts Friday 2026-10-30 · 6:00 PM and may run for 30 minutes. It runs in "one-offs", and what it sends is posted there.', failed: false });
+    expect(await asks("See whether the seed order shipped", "--when", "2h", "--to", "garden", "--limit", "10m")).toEqual({ text: 'io: Nothing wakes in a chat thread, so a wake can\'t be asked for in "garden". Leave out `--to`: the wake runs in your scheduled conversation for one-offs, and from there `shore self send --to garden` posts in "garden".', failed: true });
+    expect(await asks("See whether the seed order shipped", "--when", "2h", "--limit", "10m")).toEqual({ text: 'Wake 2 starts Friday 2026-10-30 · 2:00 PM and may run for 10 minutes. It runs in "one-offs", and what it sends is posted there.', failed: false });
+    expect(await asks("Send the week's notes", "--when", "2026-10-31 09:00")).toEqual({ text: 'Wake 3 starts Saturday 2026-10-31 · 9:00 AM and may run for 30 minutes. It runs in "one-offs", and what it sends is posted there.', failed: false });
     expect(await listed(runtime)).toEqual([
       "Your schedules, from your workspace.",
       [
         "Wakes you asked for that haven't started:",
-        '1. Friday 2026-10-30 · 6:00 PM, posts in "main": Ask how the interview went',
-        '2. Friday 2026-10-30 · 2:00 PM, posts in "garden": See whether the seed order shipped',
-        '3. Saturday 2026-10-31 · 9:00 AM, posts in "main": Send the week\'s notes',
+        '1. Friday 2026-10-30 · 6:00 PM, runs in "one-offs": Ask how the interview went',
+        '2. Friday 2026-10-30 · 2:00 PM, runs in "one-offs": See whether the seed order shipped',
+        '3. Saturday 2026-10-31 · 9:00 AM, runs in "one-offs": Send the week\'s notes',
       ].join("\n"),
     ]);
 
@@ -119,7 +123,7 @@ test("three can wait at once, each with its number, calling off the second leave
     expect(await asks("--call-off", "2")).toEqual({ text: "io: you have no wake 2 waiting; `shore self schedules` lists the ones that are", failed: true });
     expect(await asks("--call-off", "two")).toEqual({ text: "invalid args: `--call-off` takes the number of a wake that is waiting, like 3; `shore self schedules` lists them", failed: true });
     expect(waiting(runtime).map(([number]) => number)).toEqual([1, 3]);
-    expect((await asks("Water the beds", "--when", "1h", "--limit", "100h"))?.text).toBe('Wake 4 starts Friday 2026-10-30 · 1:00 PM and may run for 2 hours. What it sends is posted in "main".');
+    expect((await asks("Water the beds", "--when", "1h", "--limit", "100h"))?.text).toBe('Wake 4 starts Friday 2026-10-30 · 1:00 PM and may run for 2 hours. It runs in "one-offs", and what it sends is posted there.');
 
     await runtime.autonomy.runDue();
     expect(h.script.wakes).toHaveLength(0);
@@ -135,19 +139,18 @@ test("what she can't ask for is refused with the reason, and nothing waits", asy
     expect((await asks("Look in", "--when", "2026-10-30 11:00"))?.failed).toBe(true);
     expect((await asks("Look in", "--when", "soon"))?.failed).toBe(true);
     expect(await asks("--run", "nothing")).toEqual({ text: 'io: you have no schedule "nothing"; `shore self schedules` lists the ones you have', failed: true });
-    expect(await asks("Look in", "--run", "nothing")).toEqual({ text: "invalid args: `--run` takes no text of its own", failed: true });
     expect(await asks("Look in", "--call-off", "1")).toEqual({ text: "invalid args: `--call-off` takes no text of its own", failed: true });
     expect(waiting(runtime)).toEqual([]);
 
     const words: Words = { texts: new Texts(), user: "User", clock: () => "", length: () => "" };
-    for (let index = 0; index < 20; index += 1) runtime.autonomy.requestWake("ada", { text: `wake ${String(index + 1)}`, thread: "main", from: "main", fromWake: false, limitMs: 30 * MINUTE, at: T0 + (index + 1) * 60 * MINUTE }, words);
+    for (let index = 0; index < 20; index += 1) runtime.autonomy.requestWake("ada", { text: `wake ${String(index + 1)}`, thread: "one-offs", from: "main", fromWake: false, limitMs: 30 * MINUTE, at: T0 + (index + 1) * 60 * MINUTE }, words);
     expect(waiting(runtime)).toHaveLength(20);
     expect(await asks("One more")).toEqual({ text: "io: you have 20 wakes waiting, which is the most. Call one off first with `shore self wake --call-off N`; `shore self schedules` lists them", failed: true });
     expect(waiting(runtime)).toHaveLength(20);
   }, named);
 });
 
-test("two asked for the same thread and the same time are two wakes, one after the other, the lower number first", async () => {
+test("two asked for the same time are two wakes, one after the other, the lower number first", async () => {
   await withCharacter(async (h) => {
     const { runtime, script, thread } = h;
     const asks = asking(h);
@@ -162,7 +165,7 @@ test("two asked for the same thread and the same time are two wakes, one after t
       '[You asked for this wake from "main" at Friday 2026-10-30 · 12:00 PM: Write the second half]',
       '[You asked for this wake from "main" at Friday 2026-10-30 · 12:00 PM: Write the first half]',
     ]);
-    expect(stored(await thread("main")).filter(([, origin]) => origin === "autonomous")).toHaveLength(3);
+    expect(stored(await thread("one-offs")).filter(([role, origin]) => role === "assistant" && origin === "autonomous")).toHaveLength(3);
     expect(waiting(runtime)).toEqual([]);
   }, named);
 });
@@ -177,15 +180,15 @@ test("a wake asked for in a conversation runs though she has gone dormant since,
     at(10);
     await runtime.triggers.tick();
     await runtime.autonomy.runDue();
-    expect(answered(script)).toBe('Wake 2 starts Friday 2026-10-30 · 5:00 PM and may run for 30 minutes. What it sends is posted in "main".\nIf you are dormant then, it is dropped, and you are told.');
-    expect(waiting(runtime)).toEqual([[1, "Ask how the interview went", "main", false], [2, "Look at the lamp again", "main", true]]);
+    expect(answered(script)).toBe('Wake 2 starts Friday 2026-10-30 · 5:00 PM and may run for 30 minutes. It runs in "one-offs", and what it sends is posted there.\nIf you are dormant then, it is dropped, and you are told.');
+    expect(waiting(runtime)).toEqual([[1, "Ask how the interview went", "one-offs", false], [2, "Look at the lamp again", "one-offs", true]]);
 
     runtime.autonomy.forceDormancy("ada", "dormant");
     const before = script.wakes.length;
     at(5 * 60 + 1);
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(before);
-    expect(waiting(runtime)).toEqual([[1, "Ask how the interview went", "main", false]]);
+    expect(waiting(runtime)).toEqual([[1, "Ask how the interview went", "one-offs", false]]);
     expect(dropLines(runtime)).toEqual(["Wake 2 dropped: asked for from a wake, and dormant at its time"]);
     at(6 * 60 + 1);
     await runtime.autonomy.runDue();
@@ -257,22 +260,21 @@ test("a wake she asked for whose model call fails is not tried again, and she is
   }, named);
 });
 
-test("a wake she asked for whose thread is on hold at its time is dropped, and she is told once", async () => {
+test("a wake she asked for whose scheduled conversation is on hold at its time is dropped, and she is told once", async () => {
   await withCharacter(async (h) => {
     const { runtime, script, say, command } = h;
-    await runtime.registry.createThread("ada", "garden");
+    await runtime.registry.ensureFeedThread("ada", undefined);
     const asks = asking(h);
-    await asks("See whether the seed order shipped", "--when", "10m", "--to", "garden");
-    await command("thread_hold", { name: "garden", on_hold: true });
-    expect(await asks("And look again", "--to", "garden")).toEqual({ text: 'io: you have no thread "garden" to be woken in; the `threads` view in your chat logs lists the ones you have', failed: true });
+    await asks("See whether the seed order shipped", "--when", "10m");
+    await command("thread_hold", { name: "one-offs", on_hold: true });
     expect(waiting(runtime).map(([number]) => number)).toEqual([1]);
     at(11);
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(0);
     expect(waiting(runtime)).toEqual([]);
-    expect(dropLines(runtime)).toEqual(['Wake 1 dropped: "garden" is on hold']);
+    expect(dropLines(runtime)).toEqual(['Wake 1 dropped: "one-offs" is on hold']);
     await say("back");
-    expect(shown(script.replies.at(-1))).toEqual(['[Wake 1 was dropped: its thread "garden" was on hold at its time, Friday 2026-10-30 · 12:10 PM. It was: See whether the seed order shipped]', "back"]);
+    expect(shown(script.replies.at(-1))).toEqual(['[Wake 1 was dropped: "one-offs", where it was to run, was on hold at its time, Friday 2026-10-30 · 12:10 PM. It was: See whether the seed order shipped]', "back"]);
     await say("and again");
     expect(shown(script.replies.at(-1))).toEqual(["and again"]);
   }, named);
@@ -286,8 +288,8 @@ test("--run wakes her once for a schedule whether or not its check prints, with 
     await say("hello");
     expect(await asking(h)("--run", "sweep")).toEqual({ text: 'io: your schedule "sweep" never wakes you, so there is no wake of it to run', failed: true });
     expect(await stands(runtime, "mail")).toBe("next check Saturday 2026-10-31 · 8:00 AM, hasn't woken you yet");
-    expect(await asking(h)("--run", "mail")).toEqual({ text: 'Wake 1 starts once this turn is over, for your schedule "mail", whether or not its check prints, and may run for 20 minutes. What it sends is posted in "main".', failed: false });
-    expect((await listed(runtime)).at(-1)).toBe('Wakes you asked for that haven\'t started:\n1. once this turn is over, posts in "main": your schedule "mail", once');
+    expect(await asking(h)("--run", "mail")).toEqual({ text: 'Wake 1 starts once this turn is over, for your schedule "mail", whether or not its check prints, and may run for 20 minutes. It runs in "mail", and what it sends is posted there.', failed: false });
+    expect((await listed(runtime)).at(-1)).toBe('Wakes you asked for that haven\'t started:\n1. once this turn is over, runs in "mail": your schedule "mail", once');
     expect(await ran(workspace, "mail.log")).toBe(0);
 
     script.beatTool = wake("--run", "mail");
@@ -377,7 +379,7 @@ test("with no wake she asked for due, the list of them is left as it is", async 
     } finally {
       set.mockRestore();
     }
-    expect(waiting(runtime)).toEqual([[1, "Ask how the interview went", "main", false]]);
+    expect(waiting(runtime)).toEqual([[1, "Ask how the interview went", "one-offs", false]]);
   }, named);
 });
 
@@ -421,7 +423,7 @@ test("wakes that waited one per thread get numbers in the order they were asked,
     const { runtime, script, say } = h;
     at(22);
     await say("back");
-    expect(waiting(runtime)).toEqual([[2, "The later ask", "garden", false], [3, "A third", "main", false]]);
+    expect(waiting(runtime)).toEqual([[2, "The later ask", "garden", false], [3, "A third", "one-offs", false]]);
     await say("and again");
     expect(script.replies.flatMap(shown).filter((line) => line.startsWith("[Wake "))).toEqual(["[Wake 1, which you asked for, failed at Friday 2026-10-30 · 12:21 PM: the provider hung up. It isn't tried again. It was: The earlier ask]"]);
     at(31);
@@ -438,7 +440,7 @@ test("a wake asked for with --to a sealed thread runs inside it, and what it sen
     script.sends = undefined;
     at(10);
     await wakeNow();
-    expect(await asking(h)("Start on it.", "--to", "gift")).toEqual({ text: 'Wake 1 starts once this turn is over and may run for 30 minutes. What it sends is posted in "gift".', failed: false });
+    expect(await asking(h)("Start on it.", "--to", "gift")).toEqual({ text: 'Wake 1 starts once this turn is over and may run for 30 minutes. It runs in "gift", and what it sends is posted there.', failed: false });
     script.sends = "Happy birthday!";
     at(20);
     await runtime.autonomy.runDue();
@@ -449,11 +451,10 @@ test("a wake asked for with --to a sealed thread runs inside it, and what it sen
   }, named);
 });
 
-test("a wake that a schedule's wake asks for without a time starts when that wake is over, attached to the same thread", async () => {
+test("a wake that a schedule's wake asks for without a time starts when that wake is over, as a one-off", async () => {
   await withCharacter(async (h) => {
     const { runtime, script, workspace, say, thread } = h;
-    await runtime.registry.createThread("ada", "garden");
-    await put(workspace, "beds.md", ["every: 10m", "cooldown: 0s", "thread: garden"], "Look at the beds.");
+    await put(workspace, "beds.md", ["every: 10m", "cooldown: 0s"], "Look at the beds.");
     await say("hello");
     script.beatTool = wake("Look at the cold frame too");
     at(10);
@@ -462,9 +463,11 @@ test("a wake that a schedule's wake asks for without a time starts when that wak
     const started = script.wakes.filter((request) => !resultsIn(request)).map((request) => textOf(request).split("\n").find((line) => line.startsWith("[You") || line.startsWith("[Your schedule")) ?? "");
     expect(started).toEqual([
       '[Your schedule "beds" came due at Friday 2026-10-30 · 12:10 PM]',
-      '[You asked for this wake from "garden" at Friday 2026-10-30 · 12:10 PM: Look at the cold frame too]',
+      '[You asked for this wake from "beds" at Friday 2026-10-30 · 12:10 PM: Look at the cold frame too]',
     ]);
-    expect(stored(await thread("garden")).filter(([, origin]) => origin === "autonomous")).toHaveLength(2);
+    expect(stored(await thread("beds")).filter(([role, origin]) => role === "assistant" && origin === "autonomous")).toHaveLength(1);
+    expect(stored(await thread("one-offs")).filter(([role, origin]) => role === "assistant" && origin === "autonomous")).toHaveLength(1);
+    expect(textOf(required(script.wakes.filter((request) => !resultsIn(request))[1]))).not.toContain("This is where you asked for it");
     expect(waiting(runtime)).toEqual([]);
   }, named);
 });
@@ -491,4 +494,19 @@ test("a wake she asked for that a usage budget refuses is told to her as failed,
     app.usage.timezone = "utc";
     app.budgets = [{ ...newUsageBudget(), name: "evenings", period: "month", cost_usd: 1, limit_action: "pause_wakes" }];
   });
+});
+
+test("a wake asked for from a chat thread archived before its time still runs, without the exchange that asked", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, script, command } = h;
+    await runtime.registry.createThread("ada", "garden");
+    await asking(h, "garden")("See whether the seed order shipped", "--when", "10m");
+    expect(await command("archive_thread", { name: "garden" })).toMatchObject({ type: "command_output" });
+    at(11);
+    await runtime.autonomy.runDue();
+    const opening = textOf(required(script.wakes[0]));
+    expect(setOffBy(script)).toEqual(['[You asked for this wake from "garden" at Friday 2026-10-30 · 12:00 PM: See whether the seed order shipped]']);
+    expect(opening).not.toContain("This is where you asked for it");
+    expect(waiting(runtime)).toEqual([]);
+  }, named);
 });

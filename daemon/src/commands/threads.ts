@@ -224,12 +224,14 @@ export async function newThread(ctx: ThreadContext, args: Args): Promise<ThreadL
   const purpose = optionalText(args["purpose"], "purpose");
   const pins = pinList(args["pins"]);
   const model = optionalText(args["model"], "model");
+  const fromSchedule = optionalText(args["from_schedule"], "from_schedule");
   const options: NewThread = {
     ...(label === undefined ? {} : { label }),
     ...(purpose === undefined ? {} : { purpose }),
     ...(pins === undefined ? {} : { pins }),
     ...(model === undefined ? {} : { chat_model: model }),
     ...(args["compaction"] === true ? { compaction: true } : {}),
+    ...(fromSchedule === undefined ? {} : { from_schedule: fromSchedule }),
   };
   try {
     return listing(ctx, await ctx.registry.createThread(ctx.character, id, options, ctx.signal));

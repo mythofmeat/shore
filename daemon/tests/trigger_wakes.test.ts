@@ -43,15 +43,15 @@ function listSchedules(...words: string[]): { name: string; input: Record<string
   return { name: "bash", input: { command: selfLine("schedules", ...words) } };
 }
 
-test("a schedule that names no thread wakes the character in main with what its file says, shares that wake with whatever else came due, and nothing wakes it in between", async () => {
+test("each schedule wakes the character in its own scheduled conversation with what its file says, two due together wake it once in each, and nothing wakes it in between", async () => {
   await withCharacter(async ({ runtime, script, say, wakeNow }) => {
     const events = (): string[] => runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").map((event) => event.detail);
     await say("hello");
     at(10);
     await wakeNow();
     expect(times(textOf(script.wakes[0] as SidecarRequest), "Your schedule")).toBe(0);
-    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(`in this thread.]\n\n${byHand("12:10 PM")}\n\n[Current time: Friday 2026-10-30 · 12:10 PM]\n\n[This is a wake for your thread "main", not a message from `);
-    expect(events()).toEqual(['Woken in "main" by a start by hand']);
+    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(`[wake]\n\n[User last wrote to you 10 minutes ago, in your home thread "main".]\n\n${byHand("12:10 PM")}\n\n[Current time: Friday 2026-10-30 · 12:10 PM]\n\n[This is a wake in your scheduled conversation "One-offs", not a message from `);
+    expect(events()).toEqual(['Woken in "one-offs" by a start by hand']);
 
     const tide = { name: "tide-table", reason: "The tide is out.", at: T0 + 19 * MINUTE, file: "tide-table.md", printed: "low water" };
     const lamp = { name: "lamp", reason: "", at: T0 + 20 * MINUTE, file: "lamp.md" };
@@ -60,18 +60,15 @@ test("a schedule that names no thread wakes the character in main with what its 
     expect(runtime.autonomy.wakeFor("ada", tide)).toBe("queued");
     expect(runtime.autonomy.wakeFor("ada", lamp)).toBe("queued");
     await runtime.autonomy.runDue();
-    expect(script.wakes).toHaveLength(2);
-    const woken = textOf(script.wakes[0] as SidecarRequest);
-    expect(woken).toContain([
-      "in this thread.]",
+    expect(script.wakes.filter((request) => request.context?.call_type === "wake").map((request) => request.context?.thread)).toEqual(["tide-table", "lamp"]);
+    expect(textOf(script.wakes[0] as SidecarRequest)).toContain([
       '[Your schedule "tide-table" came due at Friday 2026-10-30 · 12:19 PM, and its check printed: low water]',
       "[This is its file, `tide-table.md`:]",
       "The tide is out.",
-      '[Your schedule "lamp" came due at Friday 2026-10-30 · 12:20 PM]',
       "[Current time: ",
     ].join("\n\n"));
-    expect(woken).toContain(`${required(triggerFiredNote(new Texts(), tide, hostZone()))}\n\n${required(triggerFiredNote(new Texts(), lamp, hostZone()))}\n\n[Current time: `);
-    expect(events()).toEqual(['Woken in "main" by a start by hand', 'Woken in "main" by trigger "tide-table", "lamp"']);
+    expect(textOf(script.wakes[2] as SidecarRequest)).toContain(`${required(triggerFiredNote(new Texts(), lamp, hostZone()))}\n\n[Current time: `);
+    expect(events()).toEqual(['Woken in "one-offs" by a start by hand', 'Woken in "tide-table" by trigger "tide-table"', 'Woken in "lamp" by trigger "lamp"']);
 
     script.wakes.length = 0;
     at(21);
@@ -83,9 +80,9 @@ test("a schedule that names no thread wakes the character in main with what its 
     expect(runtime.autonomy.wakeFor("ada", { ...tide, at: T0 + 24 * 60 * MINUTE })).toBe("queued");
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
-    expect(events().at(-1)).toBe('Woken in "main" by trigger "tide-table"');
+    expect(events().at(-1)).toBe('Woken in "tide-table" by trigger "tide-table"');
     expect(runtime.autonomy.wakeFor("nobody", lamp)).toBeUndefined();
-  });
+  }, (app) => { app.wakes.max_idle_wakes = 10; });
 });
 
 test("every wake counts towards going dormant, in a thread or not: after the user's limit nothing runs, what was waiting is dropped, and a message from the user starts it again", async () => {
@@ -205,7 +202,7 @@ test("switching wakes on or off reaches them on the reload that carries it: a sc
     await reload();
     runtime.autonomy.wakeFor("ada", lamp);
     await runtime.autonomy.runDue();
-    expect((await thread("main")).at(-1)).toMatchObject({ role: "assistant", origin: "autonomous", content: "I found the keeper's log." });
+    expect((await thread("lamp")).at(-1)).toMatchObject({ role: "assistant", origin: "autonomous", content: "I found the keeper's log." });
   }, (app) => { app.wakes.enabled = false; });
 
   await withCharacter(async ({ runtime, script, say, reload, wakeNow }) => {
@@ -219,37 +216,39 @@ test("switching wakes on or off reaches them on the reload that carries it: a sc
   });
 });
 
-test("a schedule that comes due during a wake in its thread is handed to that wake at its next step, along with word that the user wrote elsewhere", async () => {
-  await withCharacter(async ({ runtime, script, say, wakeNow }) => {
+test("a schedule that comes due again while its wake runs is handed to that wake at its next step, along with word that the user wrote, and another schedule waits for a wake of its own", async () => {
+  await withCharacter(async ({ runtime, script, say }) => {
     await runtime.registry.createThread("ada", "garden");
     await say("hello");
     const held = hold();
     script.beatHeld = held;
     script.again = 1;
+    const tide = { name: "tide-table", reason: "The tide is out.", at: T0 + 10 * MINUTE, file: "tide-table.md" };
     at(10);
-    const ticking = wakeNow();
+    expect(runtime.autonomy.wakeFor("ada", tide)).toBe("queued");
+    const ticking = runtime.autonomy.runDue();
     await held.started.promise;
-    const tide = { name: "tide-table", reason: "The tide is out.", at: T0 + 11 * MINUTE, file: "tide-table.md" };
+    const again = { ...tide, reason: "The tide is in.", at: T0 + 11 * MINUTE };
     const lamp = { name: "lamp", reason: "The lamp is low.", at: T0 + 13 * MINUTE, file: "lamp.md" };
     at(11);
-    expect(runtime.autonomy.wakeFor("ada", tide)).toBe("handed");
+    expect(runtime.autonomy.wakeFor("ada", again)).toBe("handed");
     at(12);
     await say("are you there?", "garden");
     at(13);
-    expect(runtime.autonomy.wakeFor("ada", lamp)).toBe("handed");
+    expect(runtime.autonomy.wakeFor("ada", lamp)).toBe("queued");
     held.release.resolve();
     await ticking;
 
-    expect(script.wakes).toHaveLength(3);
+    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["tide-table", "tide-table", "tide-table"]);
     expect(textOf(script.wakes[1] as SidecarRequest)).toEndWith(
-      `${required(triggerFiredNote(new Texts(), tide, hostZone()))}\n\n${required(userWroteNote(new Texts(), T0 + 12 * MINUTE, "User", hostZone()))}\n\n${required(triggerFiredNote(new Texts(), lamp, hostZone()))}`,
+      `${required(triggerFiredNote(new Texts(), again, hostZone()))}\n\n${required(userWroteNote(new Texts(), T0 + 12 * MINUTE, "User", hostZone()))}`,
     );
-    expect(times(textOf(script.wakes[2] as SidecarRequest), "Your schedule")).toBe(2);
 
     script.wakes.length = 0;
     at(14);
     await runtime.autonomy.runDue();
-    expect(script.wakes).toHaveLength(0);
+    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["lamp", "lamp"]);
+    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(required(triggerFiredNote(new Texts(), lamp, hostZone())));
   });
 });
 
@@ -362,7 +361,7 @@ test("a schedule that comes due while a wake is writing its last words isn't los
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
     expect(textOf(script.wakes[0] as SidecarRequest)).toContain('[Your schedule "lamp" came due at Friday 2026-10-30 · 12:11 PM]\n\n[This is its file, `lamp.md`:]\n\nTrim the lamp.');
-    expect(runtime.autonomy.log("ada", 100).map((event) => event.detail)).toContain('Woken in "main" by trigger "lamp"');
+    expect(runtime.autonomy.log("ada", 100).map((event) => event.detail)).toContain('Woken in "lamp" by trigger "lamp"');
 
     script.wakes.length = 0;
     at(13);
@@ -646,7 +645,7 @@ test("the character can list its schedules from a conversation, and is told when
     script.replyTool = listSchedules();
     await say("and now?");
     expect(lastToolResult(await thread("main"))).toEqual({
-      text: 'Your schedules, from your workspace.\n\nlamp (lamp.md): every 1h, posts in "main"\n  next wake Friday 2026-10-30 · 1:01 PM, hasn\'t woken you yet',
+      text: 'Your schedules, from your workspace.\n\nlamp (lamp.md): every 1h, posts in its own scheduled conversation, "lamp"\n  next wake Friday 2026-10-30 · 1:01 PM, hasn\'t woken you yet',
       failed: false,
     });
 
@@ -662,7 +661,7 @@ test("the character can list its schedules from a conversation, and is told when
     script.replyTool = listSchedules();
     await say("what have you set up?");
     expect(lastToolResult(await thread("main"))).toEqual({
-      text: 'Your schedules, from your workspace.\n\nlamp (lamp.md): every 1h, posts in "main"\n  switched off by peggy, with all your wakes',
+      text: 'Your schedules, from your workspace.\n\nlamp (lamp.md): every 1h, posts in its own scheduled conversation, "lamp"\n  switched off by peggy, with all your wakes',
       failed: false,
     });
   }, (app) => { app.wakes.enabled = false; });
@@ -678,7 +677,7 @@ test("the user's status lists the character's schedules as their files have them
     expect(shown.data.triggers).toEqual({
       enabled: true,
       next_wake: { trigger: "lamp", at: "2026-10-30T13:00:00+00:00" },
-      triggers: [{ name: "lamp", does: "every 1h, wakes ada, in `lamp.md`, at most every 1h", status: "next Friday 2026-10-30 · 1:00 PM · hasn't run yet" }],
+      triggers: [{ name: "lamp", does: 'every 1h, wakes ada in the scheduled conversation "lamp", in `lamp.md`, at most every 1h', status: "next Friday 2026-10-30 · 1:00 PM · hasn't run yet" }],
       not_running: [],
       asked: [],
     });

@@ -159,18 +159,18 @@ test("a wake's message with a push reaches the user's phone when the wake ends, 
       script.beatTool = shellCall("send_message", { text: "The lamp is lit.", push: true });
       at(10);
       await wakeNow();
-      expect(lastToolResult(await thread("wakes"))).toEqual({ text: "It will be posted in this thread when this wake ends. It goes to User's phone then too.", failed: false });
-      expect((await thread("main")).at(-1)?.content).toBe("The lamp is lit.");
+      expect(lastToolResult(await thread("one-offs"))).toEqual({ text: "It will be posted in this thread when this wake ends. It goes to User's phone then too.", failed: false });
+      expect((await thread("one-offs")).at(-1)?.content).toBe("The lamp is lit.");
       expect(pushed).toEqual(["The lamp is lit."]);
 
       script.beatTool = shellCall("send_message", { text: "Still lit.", push: true });
       at(40);
       await wakeNow();
-      expect(lastToolResult(await thread("wakes"))).toEqual({
+      expect(lastToolResult(await thread("one-offs"))).toEqual({
         text: "io: not sent: your last push was Friday 2026-10-30 · 12:10 PM, and the next one is allowed from Saturday 2026-10-31 · 12:10 PM. Send it again without `--push` to post it all the same.",
         failed: true,
       });
-      expect((await thread("main")).filter((message) => message.role === "assistant" && message.origin === "autonomous").map((message) => message.content)).toEqual(["The lamp is lit."]);
+      expect((await thread("one-offs")).filter((message) => message.role === "assistant" && message.origin === "autonomous").map((message) => message.content)).toEqual(["The lamp is lit."]);
       expect(pushed).toHaveLength(1);
     }, (app) => {
       app.notifications.push_topic = "phone";

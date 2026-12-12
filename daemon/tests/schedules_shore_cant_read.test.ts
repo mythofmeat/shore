@@ -213,7 +213,7 @@ test("a file that is deleted, that git now ignores or whose folder became a repo
   }, named);
 });
 
-test("a copy can't take the name of a schedule whose file Shore can't read, and a file with a mistake keeps its name too", async () => {
+test("a copy with the name of a schedule whose file Shore can't read stops them both, as does a copy of a file with a mistake", async () => {
   await withCharacter(async ({ runtime, workspace, say }) => {
     await put(workspace, "mail.md", chore("mail.log"));
     await put(workspace, "wrong.md", fileOf(["every: soon"], "Text."));
@@ -227,8 +227,11 @@ test("a copy can't take the name of a schedule whose file Shore can't read, and 
       await ticks(runtime, 11);
       expect((await listed(runtime)).at(-1)).toBe([
         "Not running:",
-        "- a/mail.md: `mail` is already the name of `mail.md`, which keeps it. Give this one another `name`.",
-        "- a/wrong.md: `wrong` is already the name of `wrong.md`, which keeps it. Give this one another `name`.",
+        "- a/mail.md: `mail` is also the name of `mail.md`, so neither of them runs. Give each its own `name`.",
+        "- mail.md: `mail` is also the name of `a/mail.md`, so neither of them runs. Give each its own `name`.",
+        "- mail.md: Shore can't read it (permission denied).",
+        "- a/wrong.md: `wrong` is also the name of `wrong.md`, so neither of them runs. Give each its own `name`.",
+        "- wrong.md: `wrong` is also the name of `a/wrong.md`, so neither of them runs. Give each its own `name`.",
         "- wrong.md: Shore can't read it (permission denied).",
       ].join("\n"));
       expect(await runs(join(workspace, "a", "copy.log"))).toBe(0);
@@ -321,7 +324,7 @@ function standIn(parts: { files: Record<string, string | Content>; hung?: string
   return { workspace, looked, reads };
 }
 
-const BOAT: Schedule = { name: "boat", file: "/mnt/slow/boat.md", folder: "/mnt/slow", when: { kind: "every", everyMs: 600_000 }, wakes: false, text: "", check: "echo ran", thread: undefined, limitMs: undefined, cooldownMs: undefined, between: undefined };
+const BOAT: Schedule = { name: "boat", file: "/mnt/slow/boat.md", folder: "/mnt/slow", when: { kind: "every", everyMs: 600_000 }, wakes: false, text: "", check: "echo ran", files: [], limitMs: undefined, cooldownMs: undefined, between: undefined };
 const MAIL: Schedule = { ...BOAT, name: "mail", file: "mail.md", folder: "." };
 const KNOWS_MAIL: Known = { holders: { mail: "mail.md" }, last: { mail: MAIL } };
 

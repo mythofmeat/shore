@@ -36,6 +36,7 @@ interface World {
   handed: [name: string, statusesSeen: readonly string[] | undefined][];
   heldBy: Readonly<Record<string, string>>[];
   woke: TriggerFiring[];
+  moved: [string, readonly string[], readonly string[]][];
   triggers: CharacterTriggers;
   at: (minutes: number) => Promise<void>;
   restart: () => void;
@@ -62,6 +63,7 @@ async function world(files: Record<string, string>, dir?: string): Promise<World
     handed: [],
     heldBy: [],
     woke: [],
+    moved: [],
   } as unknown as World;
   w.restart = () => {
     w.triggers = new CharacterTriggers({
@@ -90,6 +92,7 @@ async function world(files: Record<string, string>, dir?: string): Promise<World
       },
       wake: (firing) => { w.woke.push(firing); },
       askedNews: () => w.askedNews.splice(0),
+      filesMoved: async (schedule, from, to) => { w.moved.push([schedule, from, to]); },
     });
   };
   w.restart();
@@ -130,13 +133,13 @@ test("the list shows each schedule as its file has it, with the cooldown a wake 
   const w = await world({
     "lamp.md": LAMP,
     "tide.md": TIDE_CHORE,
-    "garden/walk.md": md(["at: \"09:30\"", "check: ./walk.sh", "cooldown: 10m", "between: 08:00-20:00", "thread: garden", "limit: 30m"]),
+    "garden/walk.md": md(["at: \"09:30\"", "check: ./walk.sh", "cooldown: 10m", "between: 08:00-20:00", "files: [notes.md]", "limit: 30m"]),
   });
   expect((await w.triggers.view()).triggers.map((each) => each.fired)).toEqual([0, 0, 0]);
   expect((await w.triggers.view()).triggers.map(({ trigger: { schedule: _read, ...each } }) => each)).toEqual([
-    { name: "lamp", file: "lamp.md", folder: ".", when: { kind: "every", everyMs: HOUR }, wakes: true, reason: "Trim the lamp.", check: undefined, cooldownMs: HOUR, between: undefined, thread: undefined, limitMs: undefined },
-    { name: "tide", file: "tide.md", folder: ".", when: { kind: "every", everyMs: HOUR }, wakes: false, reason: undefined, check: "tide.sh", cooldownMs: 0, between: undefined, thread: undefined, limitMs: undefined },
-    { name: "walk", file: "garden/walk.md", folder: "garden", when: { kind: "at", weekdays: [0, 1, 2, 3, 4, 5, 6], minute: 9 * 60 + 30 }, wakes: true, reason: undefined, check: "./walk.sh", cooldownMs: 10 * MINUTE, between: { startMinute: 8 * 60, endMinute: 20 * 60 }, thread: "garden", limitMs: 30 * MINUTE },
+    { name: "lamp", file: "lamp.md", folder: ".", when: { kind: "every", everyMs: HOUR }, wakes: true, reason: "Trim the lamp.", check: undefined, cooldownMs: HOUR, between: undefined, files: [], limitMs: undefined },
+    { name: "tide", file: "tide.md", folder: ".", when: { kind: "every", everyMs: HOUR }, wakes: false, reason: undefined, check: "tide.sh", cooldownMs: 0, between: undefined, files: [], limitMs: undefined },
+    { name: "walk", file: "garden/walk.md", folder: "garden", when: { kind: "at", weekdays: [0, 1, 2, 3, 4, 5, 6], minute: 9 * 60 + 30 }, wakes: true, reason: undefined, check: "./walk.sh", cooldownMs: 10 * MINUTE, between: { startMinute: 8 * 60, endMinute: 20 * 60 }, files: ["notes.md"], limitMs: 30 * MINUTE },
   ]);
   w.settings = { ...w.settings, wakeCooldownMs: 3 * HOUR };
   expect((await w.triggers.view()).triggers.map((each) => each.trigger.cooldownMs)).toEqual([3 * HOUR, 0, 10 * MINUTE]);
@@ -398,13 +401,14 @@ test("schedule files that don't make sense are listed as not running, after fold
     "Shore can't look in /srv/notes: there is no such folder.",
     "`ferry.md`: `at: noon` isn't a time of day. Write one like `08:00`, or `Mon,Thu 09:30` to keep it to those days.",
     "`lamp.md`: It has nothing to tell a wake. Write text under the frontmatter, or give it a `check`.",
-    "`b/tide.md`: `tide` is already the name of `a/tide.md`, which keeps it. Give this one another `name`.",
+    "`a/tide.md`: `tide` is also the name of `b/tide.md`, so neither of them runs. Give each its own `name`.",
+    "`b/tide.md`: `tide` is also the name of `a/tide.md`, so neither of them runs. Give each its own `name`.",
   ]);
-  expect((await w.triggers.view()).triggers.map((each) => each.trigger.file)).toEqual(["a/tide.md"]);
+  expect((await w.triggers.view()).triggers.map((each) => each.trigger.file)).toEqual([]);
   expect(w.woke).toEqual([]);
 });
 
-test("a name stays with the file that had it first, through a restart, and passes to another file once that one is gone, with what is known about it", async () => {
+test("a name two files share stops both, through a restart, and once one is gone the other goes on with what is known about the schedule", async () => {
   const w = await world({ "b/lamp.md": LAMP });
   await w.at(0);
   await w.at(60);
@@ -414,19 +418,22 @@ test("a name stays with the file that had it first, through a restart, and passe
   await w.at(61);
   w.restart();
   await w.at(120);
-  expect(w.woke.map((firing) => firing.file)).toEqual(["b/lamp.md", "b/lamp.md"]);
-  expect((await w.triggers.view()).problems).toEqual(["`a/lamp.md`: `lamp` is already the name of `b/lamp.md`, which keeps it. Give this one another `name`."]);
+  expect(w.woke.map((firing) => firing.file)).toEqual(["b/lamp.md"]);
+  expect((await w.triggers.view()).problems).toEqual([
+    "`a/lamp.md`: `lamp` is also the name of `b/lamp.md`, so neither of them runs. Give each its own `name`.",
+    "`b/lamp.md`: `lamp` is also the name of `a/lamp.md`, so neither of them runs. Give each its own `name`.",
+  ]);
   expect(w.heldBy.at(-1)).toEqual({ lamp: "b/lamp.md" });
 
   writeDocument(join(w.dir, "triggers.json"), JSON.stringify({ ...state(w.dir), holders: { lamp: "b/lamp.md", tide: 7 } }));
-  expect((await w.triggers.view()).triggers.map((each) => each.trigger.file)).toEqual(["b/lamp.md"]);
+  expect((await w.triggers.view()).triggers).toEqual([]);
   expect(w.heldBy.at(-1)).toEqual({ lamp: "b/lamp.md" });
 
   w.files = { "a/lamp.md": md(["every: 1h"], "Another lamp.") };
   await w.at(121);
-  expect((await w.triggers.view()).triggers[0]).toMatchObject({ trigger: { file: "a/lamp.md", reason: "Another lamp." }, fired: 2, lastFiredAt: T0 + 2 * HOUR, nextAt: T0 + 3 * HOUR });
-  await w.at(180);
-  expect(w.woke.map((firing) => firing.file)).toEqual(["b/lamp.md", "b/lamp.md", "a/lamp.md"]);
+  expect((await w.triggers.view()).triggers[0]).toMatchObject({ trigger: { file: "a/lamp.md", reason: "Another lamp." }, fired: 2, lastFiredAt: T0 + 121 * MINUTE, nextAt: T0 + 181 * MINUTE });
+  await w.at(181);
+  expect(w.woke.map((firing) => [firing.file, (firing.at - T0) / MINUTE])).toEqual([["b/lamp.md", 60], ["a/lamp.md", 121], ["a/lamp.md", 181]]);
   expect(state(w.dir)["holders"]).toEqual({ lamp: "a/lamp.md" });
 });
 
@@ -543,20 +550,20 @@ test("a check that throws doesn't stop the schedules from being looked at again"
   expect(w.woke).toEqual([{ name: "tide", reason: "", at: T0 + 11 * MINUTE, file: "tide.md", printed: "The tide is out." }]);
 });
 
-test("a schedule's wake says which thread to wake the character in, with the limit it asked for held to the user's ceiling", async () => {
+test("a schedule's wake carries its name, file and files, with the limit it asked for held to the user's ceiling", async () => {
   const w = await world({
-    "show.md": md(["every: 1h", "thread: ring", "limit: 90m"], "The show."),
-    "long.md": md(["every: 1h", "thread: bench", "limit: 6h"], "A long sit."),
-    "walk.md": md(["every: 1h", "thread: garden"], "A walk."),
+    "show.md": md(["every: 1h", "limit: 90m"], "The show."),
+    "long.md": md(["every: 1h", "limit: 6h"], "A long sit."),
+    "walk/README.md": md(["every: 1h", "files: [map.md]"], "A walk."),
     "lamp.md": LAMP,
   });
   await w.at(0);
   await w.at(60);
   expect(w.woke).toEqual([
     { name: "lamp", reason: "Trim the lamp.", at: T0 + HOUR, file: "lamp.md" },
-    { name: "long", reason: "A long sit.", at: T0 + HOUR, file: "long.md", thread: "bench", limitMs: 2 * HOUR },
-    { name: "show", reason: "The show.", at: T0 + HOUR, file: "show.md", thread: "ring", limitMs: 90 * MINUTE },
-    { name: "walk", reason: "A walk.", at: T0 + HOUR, file: "walk.md", thread: "garden" },
+    { name: "long", reason: "A long sit.", at: T0 + HOUR, file: "long.md", limitMs: 2 * HOUR },
+    { name: "show", reason: "The show.", at: T0 + HOUR, file: "show.md", limitMs: 90 * MINUTE },
+    { name: "walk", reason: "A walk.", at: T0 + HOUR, file: "walk/README.md", files: ["map.md"] },
   ]);
 });
 
@@ -684,6 +691,22 @@ test("a schedule that doesn't wake shows when its check last ran, and never when
   await w.at(60);
   const kept = (await w.triggers.view()).listed?.listing.schedules[0]?.kept;
   expect([kept?.lastRanAt, kept?.lastWokeAt]).toEqual([T0 + HOUR, undefined]);
+});
+
+test("a schedule whose file moves, is renamed or names other files says once what files it had and has, and one kept by an older Shore without files had none", async () => {
+  const w = await world({ "lamp.md": md(["every: 1h", "files: [wick.md]"], "Trim it."), "tide.md": md(["every: 1h"], "Read it.") });
+  await w.at(0);
+  expect(w.moved).toEqual([]);
+  w.files = { "shed/lamp.md": md(["every: 1h", "files: [wick.md]"], "Trim it."), "ebb.md": md(["every: 1h"], "Read it.") };
+  await w.at(1);
+  await w.at(2);
+  expect(w.moved).toEqual([["ebb", ["tide.md"], ["ebb.md"]], ["lamp", ["lamp.md", "wick.md"], ["shed/lamp.md", "shed/wick.md"]]]);
+
+  const kept = state(w.dir) as { last: Record<string, Record<string, unknown>> };
+  writeDocument(join(w.dir, "triggers.json"), JSON.stringify({ ...kept, last: { ...kept.last, lamp: { ...kept.last["lamp"], files: undefined } } }));
+  w.restart();
+  await w.at(3);
+  expect(w.moved.slice(2)).toEqual([["lamp", ["shed/lamp.md"], ["shed/lamp.md", "shed/wick.md"]]]);
 });
 
 test("a schedule renamed in its file keeps what she was told of it, and is not told it again", async () => {

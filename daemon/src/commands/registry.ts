@@ -87,6 +87,7 @@ function wakeDeleteContext(context: CommandOperationContext): WakeDeleteContext 
     engine,
     characterDir: characterDataDir(context.session.dataDir, character),
     wakes: registry.wakesThread(character),
+    feeds: records.filter((record) => record.feed === true).map((record) => record.id),
     threads: records.filter((record) => record.archived === undefined).map((record) => record.id),
     archived: records.filter((record) => record.archived !== undefined).map((record) => record.id),
     engineFor: async (thread) => await registry.getOrCreate(character, thread),
@@ -526,6 +527,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       purpose: { label: "Purpose", multiline: true, hint: "What the thread is for; the character sees it in this thread" },
       pins: { label: "Prompt files", hint: "Workspace paths, [[links]] or !commands kept in this thread's prompt" },
       model: { label: "Chat model", choices: "models" }, compaction: { label: "Enable scheduled compaction" },
+      from_schedule: { label: "Opened from", hint: "The scheduled conversation this thread answers, by ID" },
     },
   }, async (context, args) => newThread(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   archive_thread: register("archive_thread", {

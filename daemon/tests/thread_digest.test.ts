@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { saidMeanwhile, threadDigest, type ThreadReader } from "../src/autonomy/thread_digest.ts";
+import { askingExchange, threadDigest, type ThreadReader } from "../src/autonomy/thread_digest.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -187,14 +187,22 @@ test("a message of Shore's own in the thread is never shown as said, whoever it 
   expect(shown).not.toContain("a note Shore left");
 });
 
-test("what was said while a wake ran is shown to it once, after a line saying where, and with that line switched off on its own", () => {
-  const said = [user(1, "hello"), user(3, "still there?")];
-  const seen = new Set<string>();
-  const lines = `eve · ${at("12:01 PM")}\nhello\n\neve · ${at("12:03 PM")}\nstill there?`;
-  expect(saidMeanwhile(new Texts(), thread(said), seen, { thread: "ring", user: "eve" }, "UTC")).toBe(
-    '[While this wake has been running, this was said in "ring". Another turn of you is answering eve there, and it knows this wake is running. ' +
-    `What you send will be posted under it.]\n\n${lines}`,
-  );
-  expect(saidMeanwhile(new Texts(), thread(said), seen, { thread: "ring", user: "eve" }, "UTC")).toBeUndefined();
-  expect(saidMeanwhile(new Texts({ said_meanwhile: false }, ""), thread(said), new Set(), { thread: "ring", user: "eve" }, "UTC")).toBe(lines);
+test("a wake asked for in a chat thread is shown the exchange that asked: the user's last message by then and every reply to it, up to their next one", () => {
+  const said = [
+    user(1, "how is the lamp?"), reply(2, "burning"),
+    user(3, "can you look again tonight?"), working(4, "I'll ask for a wake."), result(4), reply(5, "I'll look at nine."),
+    user(6, "thanks"), reply(7, "any time"),
+  ];
+  expect(askingExchange(new Texts(), said, "main", T0 + 4 * MINUTE, "eve", "UTC")).toBe([
+    '[This is where you asked for it, in "main":]',
+    `eve · ${at("12:03 PM")}\ncan you look again tonight?`,
+    `you · ${at("12:04 PM")}\nI'll ask for a wake.`,
+    `you · ${at("12:05 PM")}\nI'll look at nine.`,
+  ].join("\n\n"));
+  expect(askingExchange(new Texts(), said, "main", T0 + 3 * MINUTE, "eve", "UTC")).toStartWith(`[This is where you asked for it, in "main":]\n\neve · ${at("12:03 PM")}\n`);
+  expect(askingExchange(new Texts(), said, "main", T0 + 9 * MINUTE, "eve", "UTC")).toBe(`[This is where you asked for it, in "main":]\n\neve · ${at("12:06 PM")}\nthanks\n\nyou · ${at("12:07 PM")}\nany time`);
+  expect(askingExchange(new Texts(), [opener(1), sent(2, "the lamp is lit"), user(3, "lovely")], "main", T0 + 2 * MINUTE, "eve", "UTC")).toBeUndefined();
+  expect(askingExchange(new Texts(), [], "main", T0, "eve", "UTC")).toBeUndefined();
+  expect(askingExchange(new Texts(), said, "main", T0 + 2 * MINUTE, "eve", "UTC"), "the asking can be the first thing said").toBe(`[This is where you asked for it, in "main":]\n\neve · ${at("12:01 PM")}\nhow is the lamp?\n\nyou · ${at("12:02 PM")}\nburning`);
+  expect(askingExchange(new Texts({ asked_exchange: false }), said, "main", T0 + 9 * MINUTE, "eve", "UTC"), "a heading turned off leaves only the exchange").toBe(`eve · ${at("12:06 PM")}\nthanks\n\nyou · ${at("12:07 PM")}\nany time`);
 });

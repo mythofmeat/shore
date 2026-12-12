@@ -1,0 +1,1 @@
+Nothing wakes in a chat thread, so a wake can't be asked for in "{{thread}}". Leave out `--to`: the wake runs in your scheduled conversation for one-offs, and from there `shore self send --to {{thread}}` posts in "{{thread}}".

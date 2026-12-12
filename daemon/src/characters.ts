@@ -26,7 +26,8 @@ import {
   createThread,
   editThreadAsCharacter,
   ensureThreads,
-  ensureWakesThread,
+  ensureFeedThread,
+  feedIdFor,
   homeThread,
   wakesThread,
   refuseCommandPins,
@@ -57,7 +58,6 @@ import {
   resetActivePromptSnapshotIfEmpty,
 } from "./memory/deferred_edits.ts";
 import { characterWorkspace } from "./tools/character_workspace.ts";
-import { required } from "./util/required.ts";
 import { Texts } from "./texts/texts.ts";
 
 export interface RuntimeReloadSummary {
@@ -210,10 +210,15 @@ export class CharacterRegistry {
     return wakesThread(this.#threads.get(name));
   }
 
-  async ensureWakesThread(name: string): Promise<{ thread: string; created: boolean }> {
+  feedThread(name: string, schedule: string | undefined): string {
+    return feedIdFor(this.#threads.get(name), schedule);
+  }
+
+  async ensureFeedThread(name: string, schedule: string | undefined): Promise<{ thread: string; created: boolean }> {
     return await this.#withThreadIndex(name, async () => {
-      const { index, created } = await ensureWakesThread(this.#dataDir, name, new Date().toISOString());
-      return { thread: required(wakesThread(this.#remember(name, index))), created };
+      const { index, thread, created } = await ensureFeedThread(this.#dataDir, name, schedule, new Date().toISOString());
+      this.#remember(name, index);
+      return { thread, created };
     });
   }
 

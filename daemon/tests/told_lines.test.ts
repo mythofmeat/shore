@@ -9,11 +9,11 @@ const HOUR = 60 * MINUTE;
 const T0 = Date.UTC(2026, 9, 30, 12);
 
 const WORDS = { texts: new Texts(), user: "User", clock: (instant: number): string => `<${String((instant - T0) / MINUTE)}>`, length: (ms: number): string => `${String(ms / MINUTE)} minutes` };
-const AROUND: Around = { now: T0, home: "main", stopped: false, wakesOn: true, dormant: false, thread: () => "open", budget: () => undefined };
+const AROUND: Around = { now: T0, home: "main", stopped: false, wakesOn: true, dormant: false, thread: () => "open", feed: () => undefined, budget: () => undefined };
 const LISTING: Listing = { folders: "your workspace", schedules: [], problems: [], asked: [], pauses: [] };
 const KEPT: Kept = { nextAt: T0 + HOUR };
 
-const schedule = (name: string): Schedule => ({ name, file: `${name}.md`, folder: ".", when: { kind: "every", everyMs: HOUR }, wakes: true, text: "", check: undefined, thread: undefined, limitMs: undefined, cooldownMs: undefined, between: undefined });
+const schedule = (name: string): Schedule => ({ name, file: `${name}.md`, folder: ".", when: { kind: "every", everyMs: HOUR }, wakes: true, text: "", check: undefined, files: [], limitMs: undefined, cooldownMs: undefined, between: undefined });
 
 function linesOf(listing: Partial<Listing>, news: readonly News[] = [], told?: Told): string[] {
   return tell({ ...LISTING, ...listing }, news, told ?? { "*": "on" }, AROUND, WORDS).lines;
@@ -52,13 +52,12 @@ test("a file with a mistake is told as not running, and a folder Shore can't loo
   ]);
 });
 
-test("schedules waiting on the same thread are told in one line, as many when there are two or more", () => {
-  const ring = (name: string): { schedule: Schedule; kept: Kept } => ({ schedule: { ...schedule(name), thread: "ring" }, kept: KEPT });
-  const around: Around = { ...AROUND, thread: (id) => id === "ring" ? "on hold" : "open" };
-  const said = (names: readonly string[]): string[] => tell({ ...LISTING, schedules: names.map(ring) }, [], { "*": "on" }, around, WORDS).lines;
-  expect([said(["a"]), said(["a", "b"])]).toEqual([
-    ['[Your schedule "a" is waiting: its thread "ring" is on hold.]'],
-    ['[Your schedules "a" and "b" are waiting: their thread "ring" is on hold.]'],
+test("a schedule whose scheduled conversation is on hold or archived is told as waiting, and one that hasn't run yet has none to wait on", () => {
+  const around: Around = { ...AROUND, feed: (name) => name === "d" ? undefined : `${name}-feed`, thread: (id) => id === "a-feed" ? "on hold" : id === "b-feed" ? "archived" : "open" };
+  const said = tell({ ...LISTING, schedules: ["a", "b", "c", "d"].map((name) => ({ schedule: schedule(name), kept: KEPT })) }, [], { "*": "on" }, around, WORDS).lines;
+  expect(said).toEqual([
+    '[Your schedule "a" is waiting: its scheduled conversation "a-feed" is on hold.]',
+    '[Your schedule "b" is waiting: its scheduled conversation "b-feed" is archived.]',
   ]);
 });
 

@@ -177,3 +177,22 @@ describe("editing a setting", () => {
     expect(() => { assertSettingsCoverage([entry("d.<index>.e", "boolean", { settable: false }), entry("m", "map", { settable: false }), entry("l", "list", { settable: false })], new Set()); }).not.toThrow();
   });
 });
+
+test("scheduled conversations are listed apart, schedules by name and one-offs last, never among chat threads, read only, and archived ones only with the archived", () => {
+  const threads = [
+    thread("main", { home: true }),
+    thread("chat", { last_active: local(20, 9) }),
+    thread("one-offs", { feed: true, last_active: local(20, 14) }),
+    thread("tide", { feed: true, schedule: "tide", label: "Tide" }),
+    thread("lamp", { feed: true, schedule: "lamp" }),
+    thread("beacon", { feed: true, schedule: "beacon", label: "beacon" }),
+    thread("old", { feed: true, schedule: "old", archived: "2026-11-03T00:00:00Z" }),
+    thread("wakes", { wakes: true }),
+    thread("gone", { archived: "2026-11-04T00:00:00Z" }),
+  ];
+  const sections = threadSections(threads, NO_FILTER, null, NOW);
+  expect([ids(sections.scheduled), sections.groups.flatMap((group) => ids(group.threads)), ids(sections.favorites), ids(sections.archived)]).toEqual([["beacon", "lamp", "tide", "one-offs"], ["chat"], [], ["gone", "old"]]);
+  expect(ids(threadsOnScreen(threads, NO_FILTER, false, null, NOW))).toEqual(["main", "chat", "beacon", "lamp", "tide", "one-offs", "wakes"]);
+  expect(ids(sortThreads(threads))).toEqual(["main", "chat", "beacon", "lamp", "tide", "one-offs", "wakes", "gone", "old"]);
+  expect([readOnlyThread(thread("lamp", { feed: true })), readOnlyThread(thread("chat")), readOnlyThread(undefined)]).toEqual([true, false, false]);
+});

@@ -4,7 +4,7 @@ import type { LoopToolResult, TranscriptRound } from "./background_loop.ts";
 import { runIdleCompaction } from "./idle_compaction.ts";
 import { runDeepIdleArchive } from "./deep_archive.ts";
 import type { LastRequestCache } from "../cache/last_request.ts";
-import type { AutonomyActionResult, AutonomyExecutor, OpenedSeal, WakeHooks, WakeResult, WakeRun } from "./runner.ts";
+import type { AutonomyActionResult, AutonomyExecutor, OpenedSeal, TriggerFiring, WakeHooks, WakeResult, WakeRun } from "./runner.ts";
 import { runWake } from "./wake.ts";
 import { threadAway, threadChoiceOf } from "../engine/threads.ts";
 import { sealedFilesDir } from "../handler/sealed_thread.ts";
@@ -57,8 +57,21 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
     this.#deps = deps;
   }
 
-  homeThread(character: string): string {
-    return this.#deps.registry.homeThread(character);
+  wakeThread(character: string, firing: TriggerFiring): string {
+    if (firing.thread !== undefined && (firing.seal === true || this.#sealed(character, firing.thread))) return firing.thread;
+    return this.#deps.registry.feedThread(character, firing.file === undefined ? undefined : firing.name);
+  }
+
+  #sealed(character: string, thread: string): boolean {
+    return this.#deps.registry.sealedThreads(character).some((each) => each.id === thread);
+  }
+
+  async #threadFor(character: string, wake: WakeRun): Promise<string> {
+    const first = wake.fired[0];
+    if (first === undefined || this.#sealed(character, wake.thread) || first.seal === true) return wake.thread;
+    const { thread, created } = await this.#deps.registry.ensureFeedThread(character, first.file === undefined ? undefined : first.name);
+    if (created) this.#deps.emitEvent?.({ type: "threads_changed", character, thread });
+    return thread;
   }
 
   away(character: string, thread: string | undefined): "archived" | "on hold" | undefined {
@@ -68,13 +81,14 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
   async runWake(character: string, wake: WakeRun, hooks: WakeHooks): Promise<WakeResult> {
     return await this.#withForeground(async () => {
       const config = this.#deps.registry.effectiveConfig(character);
+      const ranIn = await this.#threadFor(character, wake);
       const calls = this.#loopCalls(config, character, "wake", ["wake", "wake_tool_loop"]);
       const { wakeInThread, ...rest } = this.#deps.tools ?? {};
       const handsOn: Pick<ToolContextDeps, "wakeInThread"> = wakeInThread === undefined || wake.fired.some((firing) => firing.from !== undefined)
         ? {}
         : { wakeInThread: (name, from, request, words) => wakeInThread(name, from, { ...request, fromWake: true }, words) };
       let toolCtx: ReturnType<typeof buildToolContext> | undefined;
-      return await runWake(character, config, { thread: wake.thread, fired: wake.fired, limitMs: wake.limitMs }, {
+      return await runWake(character, config, { thread: ranIn, fired: wake.fired, limitMs: wake.limitMs }, {
         rebuild: this.#deps.rebuild,
         stop: wake.stop,
         ...(this.#deps.env === undefined ? {} : { env: this.#deps.env }),
@@ -97,12 +111,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
         sealed: async (name, thread) => {
           const sealed = this.#deps.registry.sealedThreads(name).find((each) => each.id === thread);
           return sealed === undefined ? undefined : { sealed, filesDir: await sealedFilesDir(config, name, thread) };
-        },
-        workingLog: async (name) => {
-          const { thread, created } = await this.#deps.registry.ensureWakesThread(name);
-          if (created) this.#deps.emitEvent?.({ type: "threads_changed", character: name, thread });
-          const label = this.#deps.registry.listThreads(name).find((record) => record.id === thread)?.label ?? thread;
-          return { engine: await this.#deps.registry.getOrCreate(name, thread), label };
         },
         threadChoice: (name, thread) => threadChoiceOf(this.#deps.registry.listThreads(name), thread),
         ...(this.#deps.emit === undefined ? {} : { emit: this.#deps.emit }),

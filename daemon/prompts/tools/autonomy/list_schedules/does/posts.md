@@ -1,1 +1,1 @@
-posts in "{{thread}}"
+posts in its own scheduled conversation, "{{name}}"

@@ -68,6 +68,23 @@ export const MessageAlternative = Type.Object({
 });
 export type MessageAlternative = Static<typeof MessageAlternative>;
 
+export const RespondedTo = Type.Object({
+  thread: Type.String(),
+  msg_id: Type.String(),
+  feed: Type.String(),
+  at: Type.String(),
+  text: Type.String(),
+});
+export type RespondedTo = Static<typeof RespondedTo>;
+
+export const MessageWake = Type.Object({
+  at: Type.String(),
+  thread: Type.String(),
+  set_off: Type.Optional(Type.String()),
+  asked: Type.Optional(Type.Object({ thread: Type.String(), at: Type.String() })),
+});
+export type MessageWake = Static<typeof MessageWake>;
+
 export const Message = Type.Object({
   msg_id: Type.String(),
   role: Ref(Role),
@@ -83,6 +100,8 @@ export const Message = Type.Object({
   origin: Type.Optional(Nullable(Ref(MessageOrigin))),
   notes: Type.Optional(Type.Array(Ref(MessageNote))),
   failed: Type.Optional(Type.String()),
+  responds_to: Type.Optional(Ref(RespondedTo)),
+  wake: Type.Optional(Ref(MessageWake)),
 });
 export type Message = Static<typeof Message>;
 

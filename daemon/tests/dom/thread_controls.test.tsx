@@ -56,6 +56,30 @@ test("every thread shows an icon: home, the Wakes thread, archived, on hold, a f
   expect(await row({ ...SIDE, created_by: "character" }), "who started a thread isn't worth a mark of its own").toEqual(await icon(null, null));
 });
 
+test("a scheduled conversation shows a calendar, a dot while unread and a pause on hold, and offers no fork, favorite, tags or home", async () => {
+  const { ThreadRow, threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
+  const { Icon } = await import("../../src/browser/ui/icons.tsx");
+  const FEED: ThreadView = { ...SIDE, id: "lamp", feed: true, schedule: "lamp" };
+  const offered = (thread: ThreadView) => threadMenuItems(thread, true).flatMap((item) => item === "separator" ? [] : [item.label]);
+  expect([offered(FEED), offered({ ...FEED, on_hold: true })]).toEqual([["Thread settings…", "Mark as read", "Put on hold", "Archive…"], ["Thread settings…", "Mark as read", "Resume", "Archive…"]]);
+  const icon = async (name: "calendar" | "dot" | "pause" | "archive", says: string) => {
+    const drawn = await mount(<Icon name={name} size={14} />);
+    const html = drawn.host.innerHTML;
+    await drawn.unmount();
+    return [html, says];
+  };
+  const row = async (thread: ThreadView, unread = 0) => {
+    const view = await mount(<ThreadRow thread={thread} label={thread.id} filter={{ show: [], hide: [] }} current={false} unread={unread} drafted={false} replying={false} opening={false} ready select={() => {}} />);
+    const shown = [view.host.querySelector(".sidebar-item .sidebar-icon")?.innerHTML, view.host.querySelector(".sidebar-item")?.getAttribute("aria-description") ?? null];
+    await view.unmount();
+    return shown;
+  };
+  expect(await row(FEED)).toEqual(await icon("calendar", "a scheduled conversation"));
+  expect(await row(FEED, 2)).toEqual(await icon("dot", "a scheduled conversation"));
+  expect(await row({ ...FEED, on_hold: true }, 2)).toEqual(await icon("pause", "a scheduled conversation, on hold"));
+  expect(await row({ ...FEED, archived: "2026-11-27T10:00:00Z" })).toEqual(await icon("archive", "archived"));
+});
+
 test("a side thread's options put it on hold and a thread on hold's resume it, once the daemon is ready, while home and the wakes thread offer neither", async () => {
   app.answer(answered("thread_hold"));
   const { holdItem } = await import("../../src/browser/sidebar/ThreadRow.tsx");

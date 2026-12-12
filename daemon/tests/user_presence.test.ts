@@ -83,7 +83,7 @@ test("a wake starts with the user's statuses and how long each has been on while
     at(122);
     await runtime.triggers.tick();
     await runtime.autonomy.runDue();
-    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(`in this thread.]\n\n[User's status: "home" for 2 hours, "asleep" for 57 minutes]\n\n[Your schedule "status" came due at Friday 2026-10-30 · 2:02 PM, and its check printed: on: home\nasleep; added: asleep; removed: on the couch]\n\n[Current time: `);
+    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(`in your home thread "main".]\n\n[User's status: "home" for 2 hours, "asleep" for 57 minutes]\n\n[Your schedule "status" came due at Friday 2026-10-30 · 2:02 PM, and its check printed: on: home\nasleep; added: asleep; removed: on the couch]\n\n[Current time: `);
 
     changePresence(data, { clear: true }, T0 + 130 * MINUTE);
     script.wakes.length = 0;
@@ -164,7 +164,7 @@ test("the activity record a start rebuilds holds the user's messages of the last
     await runtime.autonomy.runDue();
     const asked = async (id: string): Promise<(string | undefined)[]> => (await thread(id)).filter((message) => message.role === "user").map((message) => message.origin === "autonomous" ? "wake" : message.content_blocks[0]?.type);
     expect(await asked("main")).toEqual(["text", "text", "tool_result"]);
-    expect(await asked("wakes")).toEqual(["wake", "tool_result"]);
+    expect(await asked("one-offs")).toEqual(["wake", "tool_result"]);
     expect(counted(runtime)).toBe(2);
   });
 

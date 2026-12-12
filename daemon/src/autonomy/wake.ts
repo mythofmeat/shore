@@ -5,14 +5,14 @@ import { characterDataDir, threadDataDir } from "../config/dirs.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { applyBackgroundSettings, configView, resolveChatModelForCharacter, threadSampler, type ThreadChoice } from "../config/preferences.ts";
-import { outsideConversation, withConversation } from "../engine/lifecycle.ts";
+import { withConversation } from "../engine/lifecycle.ts";
 import { deriveContentFromBlocks } from "../engine/message_store.ts";
 import { formatWallClock, lengthPhrase, nearMessageBudget, statusesText } from "../engine/prompt.ts";
 import { Texts } from "../texts/texts.ts";
 import { sealedThreads, type SealedThread } from "../engine/sealed_list.ts";
 import { NO_PRIOR_CONTEXT } from "../engine/segments.ts";
 import { homeThread, readThreadsIndex, threadActivities, threadActivityNow, threadAway, threadsTheCharacterSees, type ThreadsIndex } from "../engine/threads.ts";
-import type { Message, MessageNote } from "../engine/types.ts";
+import type { Message } from "../engine/types.ts";
 import { buildChatShapeRequestFromDisk } from "../handler/context.ts";
 import { inReadingOrder, type SentMessage } from "../handler/wire_messages.ts";
 import { required } from "../util/required.ts";
@@ -41,7 +41,9 @@ import { runBackgroundLoop, type BackgroundLoopDeps, type BackgroundLoopResult, 
 import { presence } from "./presence.ts";
 import { type TriggerFiring, type WakeNews, type WakeResult } from "./runner.ts";
 import { sealedListNote, sealedWakeNote } from "./sealed_notes.ts";
-import { saidMeanwhile, threadDigest, type ThreadReader } from "./thread_digest.ts";
+import { askingExchange, threadDigest, type ThreadReader } from "./thread_digest.ts";
+import { answeredIn, responsesNote, takeResponses, type Answered } from "./feed_responses.ts";
+import { scheduleFilesNote } from "./schedule_files.ts";
 import { Outbox, postElsewhere, postMessage, reachableThreads } from "./outbox.ts";
 import { pushRefusal, type PushOutcome } from "./push.ts";
 import { setOffLine, spanPhrase, timeLeftText, triggerFiredNote, wakeNewsNote } from "./wake_shape.ts";
@@ -71,11 +73,6 @@ export interface SealedWake {
   filesDir: string;
 }
 
-export interface WorkingLog {
-  engine: Pick<WakeEngine, "thread" | "appendMessage" | "messages" | "reload" | "recoverInterruptedToolLoop" | "saveNotes">;
-  label: string;
-}
-
 export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript" | "newsHeard"> {
   rebuild: RebuildDeps;
   generate: (...args: Parameters<BackgroundLoopDeps["generate"]>) => Promise<GenerateResponse>;
@@ -85,7 +82,6 @@ export interface WakeDeps extends Pick<BackgroundLoopDeps, "recordTranscript" | 
   threadChoice(character: string, thread: string): ThreadChoice;
   stop?: AbortSignal | undefined;
   sealed?: (character: string, thread: string) => Promise<SealedWake | undefined>;
-  workingLog?: (character: string) => Promise<WorkingLog | undefined>;
   news?: (wrappingUp: boolean) => WakeNews[];
   emit?: (character: string, revision: number, msg: Message, thread: string) => void;
   notify?: (title: string, body: string, picture?: NotificationPicture) => void;
@@ -180,13 +176,35 @@ export function roundMessage(round: LoopRound, request: SidecarRequest, deps: Pi
   };
 }
 
-async function keepWorking(log: WorkingLog, message: Message, notes?: MessageNote[]): Promise<void> {
-  try {
-    await log.engine.appendMessage(message);
-    if (notes !== undefined) await log.engine.saveNotes([{ msg_id: message.msg_id, notes }]);
-  } catch (error) {
-    shoreLog.warn(`shore: could not keep a wake's working in "${log.engine.thread}": ${String(error)}`);
+
+function chatThread(index: ThreadsIndex | undefined, id: string | undefined): id is string {
+  return index?.threads.some((each) => each.id === id && each.feed !== true) === true;
+}
+
+function askedFrom(wake: Wake, index: ThreadsIndex | undefined): { thread: string; at: string } | undefined {
+  const firing = wake.fired.find((each) => chatThread(index, each.from));
+  return firing?.from === undefined ? undefined : { thread: firing.from, at: new Date(firing.at).toISOString() };
+}
+
+async function askedHere(texts: Texts, wake: Wake, index: ThreadsIndex | undefined, deps: Pick<WakeDeps, "engine">, character: string, userName: string, timeZone: string): Promise<string[]> {
+  const shown: string[] = [];
+  const asked = wake.fired.flatMap((firing) => chatThread(index, firing.from) ? [{ from: firing.from, at: firing.at }] : []);
+  for (const { from, at } of asked) {
+    const where = await deps.engine(character, from).catch(() => undefined);
+    const exchange = where === undefined ? undefined : askingExchange(texts, where.messages(), from, at, userName, timeZone);
+    if (exchange !== undefined) shown.push(exchange);
   }
+  return shown;
+}
+
+async function repliesSince(texts: Texts, characterDir: string, feed: string, deps: Pick<WakeDeps, "engine">, character: string, userName: string, timeZone: string): Promise<string | undefined> {
+  const answered: Answered[] = [];
+  for (const response of takeResponses(characterDir, feed)) {
+    const where = await deps.engine(character, response.thread).catch(() => undefined);
+    const found = where === undefined ? undefined : answeredIn(response.thread, where.messages(), response.msg_id);
+    if (found !== undefined) answered.push(found);
+  }
+  return responsesNote(texts, answered, userName, timeZone);
 }
 
 export async function runWake(character: string, config: LoadedConfig, wake: Wake, deps: WakeDeps): Promise<WakeResult> {
@@ -199,11 +217,6 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
   }
   const seal = await deps.sealed?.(character, wake.thread);
   const thread = engine.thread;
-  const log = seal === undefined ? await deps.workingLog?.(character) : undefined;
-  if (log?.engine.thread === thread) {
-    events.push({ kind: "call_failed", detail: `Wake skipped: "${thread}" keeps the working from wakes` });
-    return { events };
-  }
   const { recordTranscript: _recorded, emit: _emitted, notify: _announced, ...unheard } = deps;
   const heard: WakeDeps = seal === undefined ? deps : unheard;
   const note: Note = (kind, detail) => {
@@ -215,10 +228,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
   let opened: WakeResult["wake"];
   let stoppedByUser = false;
   const threadDir = threadDataDir(config.dirs.data, character, thread);
-  const holding = async (run: (signal: AbortSignal) => Promise<WakeResult>): Promise<WakeResult> => log === undefined
-    ? await withConversation(threadDir, "turn", run)
-    : await outsideConversation(async () => await run(new AbortController().signal));
-  const result = await holding(async (signal): Promise<WakeResult> => {
+  const result = await withConversation(threadDir, "turn", async (signal): Promise<WakeResult> => {
     const index = await readThreadsIndex(config.dirs.data, character);
     const home = homeThread(index);
     const unseen = threadAway(index?.threads.find((each) => each.id === thread));
@@ -260,6 +270,8 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
         shoreLog.warn(`shore: could not refresh the prompt files of ${character}/${thread} before a wake: ${String(error)}`);
       }
     }
+    const kept = index?.threads.find((each) => each.id === thread);
+    const feed = kept?.feed === true ? kept.label ?? kept.id : undefined;
     const rendered = texts.render("wake", {
       now: formatWallClock(texts, nowMs, timeZone),
       user: userName,
@@ -268,19 +280,20 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       time_limit: spanPhrase(texts, wake.limitMs),
       wrap_up_after: spanPhrase(texts, wake.limitMs - wrapUpMs),
       max_rounds: maxToolRounds === undefined ? undefined : String(maxToolRounds),
-      working_thread: log?.engine.thread,
-      working_here: log === undefined ? "yes" : undefined,
+      feed,
       send_message: toolEnabled(config.app.tools, "bash") ? "yes" : undefined,
     });
     const record = wakeRecord(characterDir, thread);
     const status = presence(config.dirs.data);
     const fired = wake.fired.flatMap((firing) => triggerFiredNote(texts, firing, timeZone) ?? []);
-    const setOffLines = wake.fired.flatMap((firing) => setOffLine(texts, firing, timeZone) ?? []);
+    const files = (await Promise.all(wake.fired.map(async (firing) => await scheduleFilesNote(workspace, character, firing)))).flatMap((shown) => shown ?? []);
     const setOffBy = [...new Set(wake.fired.map((firing) => firing.name).filter((name) => name !== ""))].join(", ");
-    const setOff = [...fired, seal === undefined ? undefined : sealedWakeNote(texts, seal.sealed, seal.filesDir, userName, timeZone), rendered].filter((part) => part !== undefined);
+    const asked = await askedHere(texts, wake, index, deps, character, userName, timeZone);
+    const setOff = [...fired, ...asked, ...files, seal === undefined ? undefined : sealedWakeNote(texts, seal.sealed, seal.filesDir, userName, timeZone), rendered].filter((part) => part !== undefined);
     const newId = deps.newId ?? (() => `m_${crypto.randomUUID()}`);
     const id = newId();
     const wakeOf = { at: new Date(nowMs).toISOString(), thread };
+    const askedIn = askedFrom(wake, index);
     const ours = (message: Message): Message => ({ ...message, wake: wakeOf });
     const opener = (text: string): Message => ({
       msg_id: id,
@@ -291,12 +304,11 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       content_blocks: [{ type: "text", text }],
       alternatives: [],
       timestamp: wakeOf.at,
-      wake: wakeOf,
+      wake: askedIn === undefined ? wakeOf : { ...wakeOf, asked: askedIn },
     });
-    const seen = new Set(engine.messages().map((message) => message.msg_id));
     const shown = opener([
       texts.always("wake_opener"),
-      await threadDigest(texts, engine, record.through, userName, timeZone),
+      feed === undefined ? await threadDigest(texts, engine, record.through, userName, timeZone) : await repliesSince(texts, characterDir, thread, deps, character, userName, timeZone),
       record.stopped === undefined ? undefined : wakeStopNote(texts, record.stopped, userName, timeZone),
       await lastWroteNote(texts, config.dirs.data, character, index, thread, userName, nowMs).catch(() => undefined),
       status === undefined || status.statuses.length === 0 ? undefined : texts.render("wake_status", { user: userName, statuses: statusesText(texts, status, nowMs) }),
@@ -338,18 +350,14 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
 
     const later = [texts.always("wake_opener"), ...fired].join("\n\n");
     const read = inReadingOrder([...required(built.sent.find((sent) => sent.msg_id === id)).notes, { place: "instead", text: shown.content }]);
-    if (log === undefined) {
-      await engine.appendMessage({ ...opener([texts.always("wake_opener"), ...setOff].join("\n\n")), shown_later: later });
-      await engine.saveNotes([{ msg_id: id, notes: read }]);
-    } else {
-      await keepWorking(log, { ...opener([texts.always("wake_opener_kept", { thread }), ...setOff].join("\n\n")), msg_id: newId() }, read);
-    }
+    await engine.appendMessage({ ...opener([texts.always("wake_opener"), ...setOff].join("\n\n")), shown_later: later });
+    await engine.saveNotes([{ msg_id: id, notes: read }]);
     opened = wakeOf;
     const conversation = { thread };
     const pictures: PictureSender = { workspace, dir: sentPicturesDir(config.dirs.data, character) };
     const workspaceTurns = workspaceTurnsFor(config.dirs, character, workspace);
     const recorder = new WorkspaceRecorder(workspaceTurns);
-    const known = new Set([...replyVersions(engine.messages()), ...replyVersions(log?.engine.messages() ?? [])]);
+    const known = new Set(replyVersions(engine.messages()));
     const words = new WakeWords();
     const outbox = new Outbox({
       turn: "wake",
@@ -374,12 +382,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       persist: async (round) => {
         signal.throwIfAborted();
         words.heard(round);
-        const message = ours(roundMessage(round, request, deps));
-        if (log === undefined) {
-          await engine.appendMessage(message);
-          return;
-        }
-        await keepWorking(log, message);
+        await engine.appendMessage(ours(roundMessage(round, request, deps)));
       },
       character,
       wrapUpGrace: config.app.wakes.max_wrap_up_rounds,
@@ -388,18 +391,14 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       wrapUpMs,
       wrapUpText: (msLeft, rounds) => wakeWrapUpText(texts, msLeft, rounds, userName),
       note: (detail) => note("tool_use", detail),
-      news: (wrappingUp) => {
-        const said = log === undefined ? undefined : saidMeanwhile(texts, engine, seen, { thread, user: userName }, timeZone);
-        const told = [wakeNewsNote(texts, deps.news?.(wrappingUp) ?? [], userName, timeZone), said].filter((part) => part !== undefined);
-        return told.length === 0 ? undefined : told.join("\n\n");
-      },
+      news: (wrappingUp) => wakeNewsNote(texts, deps.news?.(wrappingUp) ?? [], userName, timeZone),
     });
 
     if (signal.aborted) {
       note("call_failed", `Wake in "${thread}" stopped: the thread was changed while it ran`);
       return { events };
     }
-    if (loop.failedRound !== undefined) await (log?.engine ?? engine).recoverInterruptedToolLoop(texts.always("tool_cut_off"));
+    if (loop.failedRound !== undefined) await engine.recoverInterruptedToolLoop(texts.always("tool_cut_off"));
     const ending = stopOf(loop);
     if (ending !== undefined) {
       if (ending.why !== "failed") {
@@ -408,9 +407,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       }
       const stoppedNote = wakeStoppedNote(texts, ending, wake.limitMs, userName);
       if (stoppedNote !== undefined) {
-        const why = ours(roundMessage({ role: "system", blocks: [{ type: "text", text: stoppedNote }] }, request, deps));
-        if (log === undefined) await engine.appendMessage(why);
-        else await keepWorking(log, why);
+        await engine.appendMessage(ours(roundMessage({ role: "system", blocks: [{ type: "text", text: stoppedNote }] }, request, deps)));
       }
     }
     const waiting = outbox.waiting;
@@ -418,21 +415,16 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const away = waiting.filter((each) => each.thread !== thread);
     noteOutcome(character, loop, here.length === 0 && away.length === 0, note);
     let sent: Message | undefined;
-    if (log === undefined) for (const sending of here) sent = await postMessage(character, request, sending, heard, note, { thread, engine, wake: wakeOf }, pictures) ?? sent;
+    for (const sending of here) sent = await postMessage(character, request, sending, heard, note, { thread, engine, wake: wakeOf }, pictures) ?? sent;
     afterwards = async () => {
-      if (log !== undefined && here.length > 0) {
-        const still = await deps.engine(character, thread);
-        if (still === undefined) note("call_failed", `A message for the thread "${thread}" was not sent: that thread was gone by the time its wake ended`);
-        else for (const sending of here) await postMessage(character, request, sending, heard, note, { thread, engine: still, wake: { ...wakeOf, ...(setOffLines.length === 0 ? {} : { set_off: setOffLines.join("\n\n") }) } }, pictures);
-      }
-      await postElsewhere(away, { character, from: thread, turn: "wake", footprint: { data: config.dirs.data, turn: wakeTurn(wakeOf.at) }, engine: async (name) => await deps.engine(character, name) }, request, heard, note, pictures);
+      const setOffLines = wake.fired.flatMap((firing) => setOffLine(texts, firing, timeZone) ?? []);
+      await postElsewhere(away, { character, from: thread, turn: "wake", wake: setOffLines.length === 0 ? wakeOf : { ...wakeOf, set_off: setOffLines.join("\n\n") }, footprint: { data: config.dirs.data, turn: wakeTurn(wakeOf.at) }, engine: async (name) => await deps.engine(character, name) }, request, heard, note, pictures);
     };
     if (recorder.used) await noteTurnCommits(workspaceTurns, config.dirs.data, { character, thread, turn: wakeTurn(wakeOf.at) }, nowMs);
-    const keptIn = log === undefined ? engine : log.engine;
-    const newest = replyVersions(keptIn.messages()).filter((version) => !known.has(version)).at(-1);
+    const newest = replyVersions(engine.messages()).filter((version) => !known.has(version)).at(-1);
     if (newest !== undefined) {
-      await recorder.settle(keptIn.thread, newest);
-      await pruneTurns(workspaceTurns, keptIn.thread, keptIn.messages());
+      await recorder.settle(engine.thread, newest);
+      await pruneTurns(workspaceTurns, engine.thread, engine.messages());
     }
 
     const endedAt = deps.now?.() ?? Date.now();
@@ -441,11 +433,12 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
 
     const settings = config.app.compaction;
     const tier = imageTierForModel((override ?? resolved).modelId);
-    if (log !== undefined) {
-      const logged = log.engine.messages();
+    const trimmed = feed === undefined ? undefined : engine;
+    if (trimmed !== undefined) {
+      const logged = trimmed.messages();
       const keepWakes = Math.max(1, settings.keep_recent_turns);
       if (nearMessageBudget(logged, built.messageBudget, tier) && canArchiveTurns(logged, keepWakes)) {
-        await archiveTrimmedTurns(config.dirs.data, log.engine, character, workspace, keepWakes, () => new Date().toISOString(), { applyDeferredEdits: async () => {} });
+        await archiveTrimmedTurns(config.dirs.data, trimmed, character, workspace, keepWakes, () => new Date().toISOString(), { applyDeferredEdits: async () => {} });
       }
     }
     return { events };

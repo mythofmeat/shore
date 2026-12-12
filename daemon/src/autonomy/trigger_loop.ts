@@ -5,7 +5,8 @@ import { readDocument, writeDocument } from "../storage/documents.ts";
 import type { AskedWake, Words } from "./asked_list.ts";
 import type { AskedNews } from "./asked_wakes.ts";
 import type { TriggerFiring } from "./runner.ts";
-import { inWords, type Schedule } from "./schedule_file.ts";
+import { inWords, isCommandFile, type Schedule } from "./schedule_file.ts";
+import { schedulePromptFiles } from "./schedule_files.ts";
 import { keptPauses, markOf, problemInWords, renamed, shutProblem, type Known, type Pause, type Problem, type Scan, type Unread } from "./schedule_scan.ts";
 import { standing, tell, unreadInWords, type Around, type Kept, type Listing, type News } from "./schedule_status.ts";
 import type { CheckOutcome } from "./trigger_check.ts";
@@ -24,6 +25,7 @@ export interface TriggerRecord {
   failingSince?: number;
   wakeFailed?: { since: number; at: number; error: string };
   statusesSeen?: string[];
+  printed?: string;
 }
 
 interface TriggerState {
@@ -55,10 +57,12 @@ export interface TriggerLoopDeps {
   scan(known: Known): Promise<Scan>;
   runCheck(trigger: Trigger, limitMs: number, statusesSeen: readonly string[] | undefined): Promise<CheckOutcome>;
   wake(firing: TriggerFiring): void;
-  around?(): Pick<Around, "home" | "stopped" | "running" | "thread" | "budget">;
+  around?(): Pick<Around, "home" | "stopped" | "running" | "thread" | "feed" | "budget">;
   folders?(): string;
   asked?(): readonly AskedWake[];
   askedNews?(): AskedNews[];
+  renamed?(was: string, is: string): Promise<void>;
+  filesMoved?(schedule: string, from: readonly string[], to: readonly string[]): Promise<void>;
 }
 
 export interface TriggerView {
@@ -92,7 +96,7 @@ function lastWoke(known: Pick<TriggerRecord, "lastFiredAt" | "wokeAt">): number 
 
 function record(raw: unknown): TriggerRecord | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { since, fired, lastFiredAt, wokeAt, checkedAt, problem, failingSince, wakeFailed, statusesSeen } = raw as Record<string, unknown>;
+  const { since, fired, lastFiredAt, wokeAt, checkedAt, problem, failingSince, wakeFailed, statusesSeen, printed } = raw as Record<string, unknown>;
   if (typeof since !== "number" || typeof fired !== "number") return undefined;
   const failed = failure(wakeFailed);
   return {
@@ -105,6 +109,7 @@ function record(raw: unknown): TriggerRecord | undefined {
     ...(typeof failingSince === "number" ? { failingSince } : {}),
     ...(failed === undefined ? {} : { wakeFailed: failed }),
     ...(Array.isArray(statusesSeen) ? { statusesSeen: statusesSeen.filter((name) => typeof name === "string") } : {}),
+    ...(typeof printed === "string" ? { printed } : {}),
   };
 }
 
@@ -143,7 +148,7 @@ export function schedulesOf(texts: Texts, found: Scan, settings: Pick<TriggerSet
     unread: new Map(found.unread.map((each) => [each.name, each])),
   };
   for (const each of found.schedules) {
-    if (each.check !== undefined && !settings.checks) {
+    if ((each.check !== undefined || each.files.some(isCommandFile)) && !settings.checks) {
       const made = { of: "no bash" } as const;
       const problem = problemInWords(texts, made);
       parsed.problems.push(notRunning(each.file, problem));
@@ -154,13 +159,13 @@ export function schedulesOf(texts: Texts, found: Scan, settings: Pick<TriggerSet
       name: each.name, file: each.file, folder: each.folder, schedule: each, when: each.when, wakes: each.wakes,
       reason: each.text === "" ? undefined : each.text, check: each.check,
       cooldownMs: each.cooldownMs ?? (each.wakes ? settings.wakeCooldownMs : 0),
-      between: each.between, thread: each.thread, limitMs: each.limitMs,
+      between: each.between, files: each.files, limitMs: each.limitMs,
     });
   }
   return parsed;
 }
 
-const NOTHING_AROUND: Pick<Around, "home" | "stopped" | "running" | "thread" | "budget"> = { home: "main", stopped: false, thread: () => "open", budget: () => undefined };
+const NOTHING_AROUND: Pick<Around, "home" | "stopped" | "running" | "thread" | "feed" | "budget"> = { home: "main", stopped: false, thread: () => "open", feed: () => undefined, budget: () => undefined };
 
 export class CharacterTriggers {
   readonly #deps: TriggerLoopDeps;
@@ -338,7 +343,7 @@ export class CharacterTriggers {
     return {
       name: trigger.name, reason: trigger.reason ?? "", at: this.#deps.now(), file: trigger.file,
       ...(outcome?.kind === "fired" && outcome.output !== "" ? { printed: outcome.output } : {}),
-      ...(trigger.thread === undefined ? {} : { thread: trigger.thread }),
+      ...(trigger.files.length === 0 ? {} : { files: trigger.files }),
       ...(trigger.limitMs === undefined ? {} : { limitMs: Math.min(trigger.limitMs, settings.maxWakeLimitMs) }),
     };
   }
@@ -362,7 +367,7 @@ export class CharacterTriggers {
       for (const trigger of this.#parsed.triggers) state.records[key(trigger.name)] ??= { since: now, fired: 0 };
       const listing = this.#listing(state, now);
       const around = this.#around(settings, now);
-      const made = Object.fromEntries(listing.schedules.map(({ schedule }) => [key(schedule.name), `${schedule.file}: ${inWords(this.#deps.texts(), schedule, around.home)}`]));
+      const made = Object.fromEntries(listing.schedules.map(({ schedule }) => [key(schedule.name), `${schedule.file}: ${inWords(this.#deps.texts(), schedule)}`]));
       const reads: News[] = listing.schedules.flatMap(({ schedule }) => {
         const was = state.made[key(schedule.name)];
         return was === made[key(schedule.name)] ? [] : [{ about: "read" as const, name: schedule.name, fresh: was === undefined }];
@@ -396,6 +401,7 @@ export class CharacterTriggers {
       ...(nextAt > cooled ? { held: "hours" as const } : cooled > due ? { held: "cooldown" as const } : {}),
       ...(trigger.wakes && lastWoke(known) !== undefined ? { lastWokeAt: lastWoke(known) } : {}),
       ...(known.checkedAt === undefined ? {} : { lastRanAt: known.checkedAt }),
+      ...(trigger.wakes || known.printed === undefined ? {} : { printed: known.printed }),
       ...(known.problem === undefined ? {} : { checkFailing: { since: known.failingSince ?? known.checkedAt ?? now, how: known.problem.replace(/^it /u, "") } }),
       ...(known.wakeFailed === undefined ? {} : { wakeFailed: known.wakeFailed }),
       ...(unread === undefined ? {} : { unread: { why: unread.why, ...(unread.folder === undefined ? {} : { folder: unread.folder }) } }),
@@ -436,13 +442,28 @@ export class CharacterTriggers {
       shoreLog.warn(`shore: could not look for schedules at ${this.#deps.characterDir}: ${String(error)}`);
       return false;
     }
-    for (const [was, is] of renamed(state.marks, found.schedules, found.holders)) {
+    const moves = renamed(state.marks, found.schedules, found.holders);
+    for (const [was, is] of moves) {
       const now = key(is.name);
       const known = state.records[was];
       if (known !== undefined) state.records[now] = known;
       if (state.told[`s:${was}`] !== undefined) state.told[`s:${now}`] = state.told[`s:${was}`] ?? "";
       if (state.made[was] !== undefined) state.made[now] = state.made[was] ?? "";
       state.pauses = state.pauses.map((each) => key(each.name) === was ? { ...each, name: is.name, file: is.file } : each);
+      await this.#deps.renamed?.(was, is.name).catch((error: unknown) => {
+        shoreLog.warn(`shore: could not move the scheduled conversation of "${was}" to "${is.name}": ${String(error)}`);
+      });
+    }
+    const movedFrom = new Map([...moves].map(([was, is]) => [key(is.name), was]));
+    for (const schedule of found.schedules) {
+      const before = state.last[movedFrom.get(key(schedule.name)) ?? key(schedule.name)];
+      if (before === undefined) continue;
+      const from = schedulePromptFiles({ file: before.file, files: Array.isArray(before.files) ? before.files : [] });
+      const to = schedulePromptFiles(schedule);
+      if (from.join("\n") === to.join("\n")) continue;
+      await this.#deps.filesMoved?.(schedule.name, from, to).catch((error: unknown) => {
+        shoreLog.warn(`shore: could not move the prompt files of the threads answering "${schedule.name}": ${String(error)}`);
+      });
     }
     state.holders = found.holders;
     state.marks = Object.fromEntries(found.schedules.map((each) => [key(each.name), markOf(each)]));
@@ -480,14 +501,15 @@ export class CharacterTriggers {
       state.records[id] = { ...sound, problem: outcome.problem, failingSince: failingSince ?? now };
       return undefined;
     }
-    state.records[id] = seen === undefined ? sound : { ...sound, statusesSeen: seen };
+    const printed = trigger.wakes ? {} : { printed: outcome.kind === "fired" ? outcome.output : "" };
+    state.records[id] = { ...(seen === undefined ? sound : { ...sound, statusesSeen: seen }), ...printed };
     if (outcome.kind === "quiet") return undefined;
     state.records[id] = { ...state.records[id] ?? sound, fired: sound.fired + 1, lastFiredAt: now };
     if (!trigger.wakes) return undefined;
     return {
       name: trigger.name, reason: trigger.reason ?? "", at: now, file: trigger.file,
       ...(outcome.output === "" ? {} : { printed: outcome.output }),
-      ...(trigger.thread === undefined ? {} : { thread: trigger.thread }),
+      ...(trigger.files.length === 0 ? {} : { files: trigger.files }),
       ...(trigger.limitMs === undefined ? {} : { limitMs: Math.min(trigger.limitMs, settings.maxWakeLimitMs) }),
     };
   }

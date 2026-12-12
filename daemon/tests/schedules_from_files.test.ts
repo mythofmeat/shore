@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 import { changePresence } from "../src/autonomy/presence.ts";
@@ -38,7 +38,7 @@ const CHORE = schedule(["every: 10m", "wake: false", "check: echo ran"]);
 
 test("a schedule in a markdown file wakes the character with the file's text and what its check printed, and the check runs in the file's folder with the schedule's name", async () => {
   await withCharacter(async ({ runtime, script, workspace, say }) => {
-    await put(workspace, "garden/garden-check.md", schedule(["every: 10m", "thread: main", 'check: printf "%s|%s|" "$SHORE_SCHEDULE" "$(basename "$PWD")"; ls'], "Look at the beds."));
+    await put(workspace, "garden/garden-check.md", schedule(["every: 10m", 'check: printf "%s|%s|" "$SHORE_SCHEDULE" "$(basename "$PWD")"; ls'], "Look at the beds."));
     await say("hello");
     at(1);
     await runtime.triggers.tick();
@@ -50,7 +50,8 @@ test("a schedule in a markdown file wakes the character with the file's text and
     const woken = textOf(script.wakes[0] as SidecarRequest);
     expect(woken).toContain('[Your schedule "garden-check" came due at Friday 2026-10-30 · ');
     expect(woken).toContain(" PM, and its check printed: garden-check|garden|garden-check.md]\n\n[This is its file, `garden/garden-check.md`:]\n\nLook at the beds.");
-    expect(await runtime.triggers.view("ada")).toMatchObject({ enabled: true, problems: [], triggers: [{ fired: 1, lastFiredAt: T0 + 11 * MINUTE, trigger: { name: "garden-check", file: "garden/garden-check.md", thread: "main" } }] });
+    expect(await runtime.triggers.view("ada")).toMatchObject({ enabled: true, problems: [], triggers: [{ fired: 1, lastFiredAt: T0 + 11 * MINUTE, trigger: { name: "garden-check", file: "garden/garden-check.md" } }] });
+    expect(script.wakes[0]?.context?.thread).toBe("garden-check");
   }, withTriggers);
 });
 
@@ -91,7 +92,7 @@ test("a file with a mistake is named with what is wrong, and the other schedules
   }, withTriggers);
 });
 
-test("a copy of a schedule's file doesn't stop the original, even one that sorts before it, and capital letters don't make another name", async () => {
+test("files that share a name, capital letters aside, all stop and each names the others, and the schedule goes on with its count once one is left", async () => {
   await withCharacter(async ({ runtime, workspace, say }) => {
     await put(workspace, "mail.md", CHORE);
     await say("hello");
@@ -106,13 +107,21 @@ test("a copy of a schedule's file doesn't stop the original, even one that sorts
     at(21);
     await runtime.triggers.tick();
     expect(await listed(runtime)).toEqual({
-      names: ["mail"],
-      files: ["mail.md"],
+      names: [],
+      files: [],
       problems: [
-        "`a/mail.md`: `mail` is already the name of `mail.md`, which keeps it. Give this one another `name`.",
-        "`b/Mail.md`: `Mail` is already the name of `mail.md`, which keeps it. Give this one another `name`.",
+        "`a/mail.md`: `mail` is also the name of `b/Mail.md` and `mail.md`, so none of them runs. Give each its own `name`.",
+        "`b/Mail.md`: `Mail` is also the name of `a/mail.md` and `mail.md`, so none of them runs. Give each its own `name`.",
+        "`mail.md`: `mail` is also the name of `a/mail.md` and `b/Mail.md`, so none of them runs. Give each its own `name`.",
       ],
     });
+    expect(await firedOf(runtime, "mail")).toBeUndefined();
+
+    await rm(join(workspace, "a"), { recursive: true });
+    await rm(join(workspace, "b"), { recursive: true });
+    at(31);
+    await runtime.triggers.tick();
+    expect(await listed(runtime)).toEqual({ names: ["mail"], files: ["mail.md"], problems: [] });
     expect(await firedOf(runtime, "mail")).toBe(2);
   }, withTriggers);
 });

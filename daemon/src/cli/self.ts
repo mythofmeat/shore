@@ -122,16 +122,16 @@ const THREAD: CommandSpec = {
 const WAKE: CommandSpec = {
   name: "wake",
   about: "Ask for one wake, or call one off",
-  more: "The wake is told TEXT and nothing else, so say what it is for. Without --when it starts once this turn is over. What it sends is posted in this thread, or in the one --to names.",
-  examples: ["shore self wake 'Finish the chapter and send it'", "shore self wake 'Ask how the interview went' --when '2026-12-11 18:00'", "shore self wake 'Draft the next scene' --to lighthouse --limit 1h", "shore self wake --call-off 3"],
+  more: "The wake is told TEXT and nothing else, so say what it is for. Without --when it starts once this turn is over. It runs in your scheduled conversation for one-offs, apart from your chat threads, and what it sends is posted there. Asked for in a sealed thread, or with --to naming one, it runs in that sealed thread.",
+  examples: ["shore self wake 'Finish the chapter and send it'", "shore self wake 'Ask how the interview went' --when '2026-12-11 18:00'", "shore self wake 'Draft the next scene' --limit 1h", "shore self wake --call-off 3"],
   args: [
     { name: "TEXT", help: "What the wake is for", optional: true, hyphens: true },
   ],
   options: [
     { long: "when", value: "TIME", help: "Start it at this local time, like '2026-12-11 18:00', or after a length like 2h" },
-    { long: "to", value: "THREAD", help: "The thread it is attached to, if not this one" },
+    { long: "to", value: "THREAD", help: "A sealed thread to run it in" },
     { long: "limit", value: "DURATION", help: "How long it may run, like 20m" },
-    { long: "run", value: "SCHEDULE", help: "Wake once now for this schedule instead, whether or not its check prints", conflicts: ["when", "to", "limit"] },
+    { long: "run", value: "SCHEDULE", help: "Wake once now for this schedule instead, whether or not its check prints. TEXT, if given, is added to what the wake is told", conflicts: ["when", "to", "limit"] },
     { long: "call-off", value: "N", help: "Call off the waiting wake with this number instead", conflicts: ["when", "to", "limit", "run"] },
   ],
   run: async (invocation) => await ask(invocation, "wake", {

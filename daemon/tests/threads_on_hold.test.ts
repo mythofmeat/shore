@@ -13,6 +13,7 @@ import { restoreTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { MINUTE, SHOW, T0, at, fires, handOff, lastToolResult, repliedAt, textOf, withCharacter, withTriggers } from "./support/wakes.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
+import { withWakesThread } from "./support/wakes_thread.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -24,7 +25,7 @@ function listedThread(output: ServerMessage, id: string): ThreadListing["threads
 test("the user puts any thread but home and the wakes thread on hold and resumes it with its tags, and making a thread on hold home resumes it", async () => {
   await withCharacter(async ({ runtime, command }) => {
     await runtime.registry.createThread("ada", "garden");
-    await runtime.registry.ensureWakesThread("ada");
+    await runtime.registry.changeThreads("ada", (index) => withWakesThread(index, "2026-10-30T12:00:00.000Z"));
     await command("thread_tags", { name: "garden", tags: ["Outside"] });
 
     expect(listedThread(await command("thread_hold", { name: "garden", on_hold: true }), "garden")).toMatchObject({ on_hold: true, tags: ["Outside"] });
@@ -275,23 +276,25 @@ test("coming back home, the note on where the user was in between passes over a 
   });
 });
 
-test("a schedule that names a thread on hold wakes nobody and doesn't count toward going dormant, and the character is told why, until the thread is resumed", async () => {
+test("a schedule whose scheduled conversation is on hold wakes nobody and doesn't count toward going dormant, and the character is told why, until it is resumed", async () => {
   await withCharacter(async ({ runtime, script, workspace, command, say }) => {
-    await runtime.registry.createThread("ada", "ring");
     await writeFile(join(workspace, "show.md"), SHOW);
     await say("hello");
-    await command("thread_hold", { name: "ring", on_hold: true });
     script.sends = undefined; script.closing = "Done.";
-    await runtime.triggers.tick();
-    await fires(runtime, 11);
+    await fires(runtime, 10);
+    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["show", "show"]);
+    script.wakes.length = 0;
+    await command("thread_hold", { name: "show", on_hold: true });
+    const dormantAfter = runtime.autonomy.status("ada")?.wakes_without_user;
+    await fires(runtime, 21);
     await fires(runtime, 80);
     expect(script.wakes).toEqual([]);
-    expect(runtime.autonomy.status("ada")).toMatchObject({ state: "Active", wakes_without_user: 0 });
+    expect(runtime.autonomy.status("ada")).toMatchObject({ state: "Active", wakes_without_user: dormantAfter });
     expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind === "call_failed")).toEqual([]);
     await say("still there?");
-    expect(textOf(script.replies.at(-1) as SidecarRequest)).toContain('[Your schedule "show" is waiting: its thread "ring" is on hold.]');
-    await command("thread_hold", { name: "ring", on_hold: false });
+    expect(textOf(script.replies.at(-1) as SidecarRequest)).toContain('[Your schedule "show" is waiting: its scheduled conversation "show" is on hold.]');
+    await command("thread_hold", { name: "show", on_hold: false });
     await fires(runtime, 150);
-    expect([...new Set(script.wakes.map((request) => request.context?.thread))]).toEqual(["ring"]);
+    expect([...new Set(script.wakes.map((request) => request.context?.thread))]).toEqual(["show"]);
   }, withTriggers);
 });

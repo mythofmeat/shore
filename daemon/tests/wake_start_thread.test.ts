@@ -70,7 +70,7 @@ test("a thread started and edited on a wake opens with her message, takes the ed
     ]);
     expect(events.filter((event) => event.type === "new_message" && event.thread === "lighthouse")).toHaveLength(1);
     expect(events.filter((event) => event.type === "threads_changed")).toEqual([
-      { type: "threads_changed", character: "ada", thread: "wakes" },
+      { type: "threads_changed", character: "ada", thread: "one-offs" },
       { type: "threads_changed", character: "ada", thread: "lighthouse" },
       { type: "threads_changed", character: "ada", thread: "lighthouse" },
     ]);
@@ -105,13 +105,13 @@ test("a thread started with tags carries them in the user's thread list, spelled
     expect(said[2]).not.toContain("Started");
     expect(said[3]).toContain("It's in peggy's thread list, and peggy decides");
     const index = await readThreadsIndex(config.dirs.data, "ada");
-    expect(index?.threads.map((thread) => [thread.id, thread.tags])).toEqual([["main", undefined], ["wakes", undefined], ["lighthouse", ["Projects", "sea"]], ["harbor", ["Projects"]], ["pier", undefined]]);
+    expect(index?.threads.map((thread) => [thread.id, thread.tags])).toEqual([["main", undefined], ["one-offs", undefined], ["lighthouse", ["Projects", "sea"]], ["harbor", ["Projects"]], ["pier", undefined]]);
     expect(await chatLogRows(config.dirs.data, "ada", "SELECT id, tags, kind FROM threads ORDER BY id")).toEqual([
       { id: "harbor", tags: '["Projects"]', kind: null },
       { id: "lighthouse", tags: '["Projects","sea"]', kind: null },
       { id: "main", tags: "[]", kind: "home" },
+      { id: "one-offs", tags: "[]", kind: "scheduled" },
       { id: "pier", tags: "[]", kind: null },
-      { id: "wakes", tags: "[]", kind: "wakes" },
     ]);
   });
 });

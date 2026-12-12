@@ -320,6 +320,18 @@ test("Wakes sits below the line, ahead of the archived group, where the wakes th
   expect(view.layout(), "the row is there before any wake has run").toEqual(["story", "(No other threads yet.)", "—", "Wakes"]);
 });
 
+test("scheduled conversations sit below the line under Scheduled, schedules by name and the one-offs last, an archived one with the archived, and none means no group", async () => {
+  const feed = (id: string, extra: Partial<ThreadView> = {}) => thread(id, { feed: true, last_active: daysAgo(0), ...extra });
+  const threads = [HOME, thread("side"), feed("one-offs", { label: "One-offs" }), feed("tide", { schedule: "tide" }), feed("lamp", { label: "Lamp", schedule: "lamp" }), feed("bell", { schedule: "bell", archived: "2026-11-02T00:00:00Z" })];
+  const view = await sidebar({ threads });
+  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "# Scheduled", "Lamp", "tide", "One-offs", "Wakes", "Archived"]);
+  const group = view.host.querySelector(".sidebar-list [role=group]:has(> .thread-group-name)");
+  const heading = [...view.host.querySelectorAll(".thread-group-name")].find((each) => each.textContent === "Scheduled");
+  expect([heading?.id !== "" && heading?.id !== undefined, view.host.querySelector(`[aria-labelledby="${heading?.id ?? ""}"]`)?.querySelectorAll(".thread-row").length, present(group)]).toEqual([true, 3, true]);
+  await view.rerender({ threads: [HOME, thread("side")] });
+  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "Wakes"]);
+});
+
 test("archived threads sit last in a group that starts shut and counts them, shut still shows the open one, and opened lists them latest first", async () => {
   const threads = [HOME, thread("side"), thread("gone", { archived: "2026-11-02T00:00:00Z" }), thread("long-gone", { archived: "2026-11-01T00:00:00Z" })];
   const view = await sidebar({ threads });

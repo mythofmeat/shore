@@ -48,7 +48,8 @@ async function looks(runtime: ShoreRuntime, minutes: number): Promise<void> {
 }
 
 const LAMP = ["every: 10m", "cooldown: 0s", "check: echo ran >> lamp.log; echo the lamp is low"];
-const LAMP_DOES = 'every 10m, if `echo ran >> lamp.log; echo the lamp is low` prints, with no cooldown, posts in "main"';
+const lampDoes = (name = "lamp"): string => `every 10m, if \`echo ran >> lamp.log; echo the lamp is low\` prints, with no cooldown, posts in its own scheduled conversation, "${name}"`;
+const LAMP_DOES = lampDoes();
 
 test("a schedule she adds or changes is told to her once, at the top of your next message, with what Shore made of it and when it is next due, and the list says the same", async () => {
   await withCharacter(async ({ runtime, script, workspace, say, thread }) => {
@@ -64,11 +65,11 @@ test("a schedule she adds or changes is told to her once, at the top of your nex
     expect(shown(script.replies[1])).toEqual(["again"]);
     expect(turnsOf(script.replies[1]).filter(([, text]) => text.startsWith(read))).toHaveLength(1);
 
-    await put(workspace, "lamp.md", ["every: 20m", "cooldown: 0s", "check: echo ran >> lamp.log; echo the lamp is low", "thread: tower"], "Trim the lamp.");
+    await put(workspace, "lamp.md", ["every: 20m", "cooldown: 0s", "check: echo ran >> lamp.log; echo the lamp is low", "limit: 1m"], "Trim the lamp.");
     at(2);
     await say("changed?");
     expect(shown(script.replies[2])).toEqual([
-      '[Shore read your change to "lamp" in lamp.md: every 20m, if `echo ran >> lamp.log; echo the lamp is low` prints, with no cooldown, posts in "tower". It is waiting: you have no thread "tower".]',
+      '[Shore read your change to "lamp" in lamp.md: every 20m, if `echo ran >> lamp.log; echo the lamp is low` prints, up to 1m, with no cooldown, posts in its own scheduled conversation, "lamp". Next check Friday 2026-10-30 · 12:20 PM.]',
       "changed?",
     ]);
     at(3);
@@ -87,7 +88,7 @@ test("a regenerated reply, or one to a message with nothing in it, takes nothing
     await say("");
     at(2);
     await say("again");
-    expect(shown(script.replies.at(-1))).toEqual(['[Shore read your change to "lamp" in lamp.md: every 20m, with no cooldown, posts in "main". Next wake Friday 2026-10-30 · 12:20 PM.]', "again"]);
+    expect(shown(script.replies.at(-1))).toEqual(['[Shore read your change to "lamp" in lamp.md: every 20m, with no cooldown, posts in its own scheduled conversation, "lamp". Next wake Friday 2026-10-30 · 12:20 PM.]', "again"]);
   }, named);
 });
 
@@ -145,7 +146,7 @@ test("a pause with an end lifts at its time, starts nothing then, and is not tol
   }, named);
 });
 
-test("a pause holds when the file moves and when it is renamed, and the schedule keeps its record under its new name", async () => {
+test("a pause holds when the file moves and when it is renamed, and the schedule keeps its record and its scheduled conversation under its new name", async () => {
   await withCharacter(async ({ runtime, script, workspace, say }) => {
     await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
     await say("hello");
@@ -162,38 +163,38 @@ test("a pause holds when the file moves and when it is renamed, and the schedule
 
     await rename(join(workspace, "tower/lamp.md"), join(workspace, "tower/lantern.md"));
     await looks(runtime, 32);
-    expect(await listed(runtime)).toEqual([`lantern (tower/lantern.md): ${LAMP_DOES}\n  paused by User`]);
+    expect(await listed(runtime)).toEqual([`lantern (tower/lantern.md): ${lampDoes("lantern")}\n  paused by User`]);
     expect([await ran(workspace, "lamp.log"), await ran(workspace, "tower/lamp.log")]).toEqual([1, 0]);
     await say("two");
-    expect(shown(script.replies.at(-1))).toEqual([`[Shore read your change to "lantern" in tower/lantern.md: ${LAMP_DOES}. It is paused by User.]`, "two"]);
+    expect(shown(script.replies.at(-1))).toEqual([`[Shore read your change to "lantern" in tower/lantern.md: ${lampDoes("lantern")}. It is paused by User.]`, "two"]);
 
     expect(await runtime.triggers.resume("ada", "lantern")).toBe(true);
     expect(await stands(runtime, "lantern")).toBe("next check Friday 2026-10-30 · 12:42 PM, last woke you Friday 2026-10-30 · 12:10 PM");
     expect((await runtime.triggers.view("ada")).triggers.map((each) => [each.trigger.name, each.fired])).toEqual([["lantern", 1]]);
+    expect(runtime.registry.listThreads("ada").filter((record) => record.feed === true).map((record) => [record.id, record.label, record.schedule])).toEqual([["lamp", "lantern", "lantern"]]);
+    expect(runtime.registry.feedThread("ada", "lantern")).toBe("lamp");
   }, named);
 });
 
-test("a schedule whose thread is on hold runs no check and says why, she is told once, and it goes on from its next time when the thread is back", async () => {
+test("a schedule whose scheduled conversation is on hold runs no check and says why, she is told once, and it goes on from its next time when it is back", async () => {
   await withCharacter(async ({ runtime, script, workspace, say, command }) => {
-    await put(workspace, "garden/beds.md", ["every: 10m", "cooldown: 0s", "check: echo ran >> ran.log; echo two beds are dry", "thread: garden"], "Look at the beds.");
+    await put(workspace, "garden/beds.md", ["every: 10m", "cooldown: 0s", "check: echo ran >> ran.log; echo two beds are dry"], "Look at the beds.");
     await say("hello");
-    expect(shown(script.replies.at(-1))[0]).toEndWith('posts in "garden". It is waiting: you have no thread "garden".]');
-    expect(await stands(runtime, "beds")).toBe('waiting: you have no thread "garden"');
-    await looks(runtime, 11);
-    expect(await ran(workspace, "garden/ran.log")).toBe(0);
+    expect(shown(script.replies.at(-1))[0]).toEndWith('posts in its own scheduled conversation, "beds". Next check Friday 2026-10-30 · 12:10 PM.]');
 
-    await runtime.registry.createThread("ada", "garden");
-    await command("thread_hold", { name: "garden", on_hold: true });
-    expect(await stands(runtime, "beds")).toBe('waiting: its thread "garden" is on hold');
+    expect(await runtime.registry.ensureFeedThread("ada", "beds")).toEqual({ thread: "beds", created: true });
+    await command("thread_hold", { name: "beds", on_hold: true });
+    expect(await stands(runtime, "beds")).toBe('waiting: its scheduled conversation "beds" is on hold');
+    await looks(runtime, 11);
     await looks(runtime, 22);
     expect([await ran(workspace, "garden/ran.log"), script.wakes.length]).toEqual([0, 0]);
     await say("one");
-    expect(shown(script.replies.at(-1))).toEqual(['[Your schedule "beds" is waiting: its thread "garden" is on hold.]', "one"]);
+    expect(shown(script.replies.at(-1))).toEqual(['[Your schedule "beds" is waiting: its scheduled conversation "beds" is on hold.]', "one"]);
     at(23);
     await say("two");
     expect(shown(script.replies.at(-1))).toEqual(["two"]);
 
-    await command("thread_hold", { name: "garden", on_hold: false });
+    await command("thread_hold", { name: "beds", on_hold: false });
     await looks(runtime, 24);
     expect(await ran(workspace, "garden/ran.log")).toBe(0);
     expect(await stands(runtime, "beds")).toBe("next check Friday 2026-10-30 · 12:32 PM, hasn't woken you yet");
@@ -327,7 +328,7 @@ test("a check that fails is told once with when it began, and one mended before 
   }, named);
 });
 
-test("two schedules that come due together share one wake, and while it runs what comes due waits behind it, its check running once that wake is over", async () => {
+test("two schedules that come due together each get a wake of their own, one after the other, and while one runs what comes due waits behind it, its check running once the wakes are over", async () => {
   await withCharacter(async ({ runtime, script, workspace, say }) => {
     await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
     await put(workspace, "tide.md", ["every: 10m", "cooldown: 0s", "check: echo ran >> tide.log; echo the tide is out"], "Read the tide table.");
@@ -343,7 +344,6 @@ test("two schedules that come due together share one wake, and while it runs wha
     await beat.started.promise;
     expect(setOffBy(turnsOf(script.wakes[0]).at(-1)?.[1])).toEqual([
       '[Your schedule "lamp" came due at Friday 2026-10-30 · 12:10 PM, and its check printed: the lamp is low]', "[This is its file, `lamp.md`:]",
-      '[Your schedule "tide" came due at Friday 2026-10-30 · 12:10 PM, and its check printed: the tide is out]', "[This is its file, `tide.md`:]",
     ]);
     at(20);
     await runtime.triggers.tick();
@@ -351,15 +351,29 @@ test("two schedules that come due together share one wake, and while it runs wha
     expect([await stands(runtime, "lamp"), await stands(runtime, "tide")]).toEqual(["running since Friday 2026-10-30 · 12:10 PM", "waiting: another wake is running"]);
     beat.release.resolve();
     await due;
+    const started = script.wakes.filter((request) => request.context?.call_type === "wake");
+    expect(started.map((request) => [request.context?.thread, setOffBy(turnsOf(request).at(-1)?.[1])[0]])).toEqual([
+      ["lamp", '[Your schedule "lamp" came due at Friday 2026-10-30 · 12:10 PM, and its check printed: the lamp is low]'],
+      ["tide", '[Your schedule "tide" came due at Friday 2026-10-30 · 12:10 PM, and its check printed: the tide is out]'],
+    ]);
 
     at(21);
     await runtime.triggers.tick();
     expect([await ran(workspace, "lamp.log"), await ran(workspace, "tide.log")]).toEqual([2, 2]);
     await runtime.autonomy.runDue();
     await runtime.triggers.tick();
-    expect(await stands(runtime, "tide")).toBe("next check Friday 2026-10-30 · 12:31 PM, last woke you Friday 2026-10-30 · 12:21 PM");
-  }, named);
+    expect([await stands(runtime, "lamp"), await stands(runtime, "tide")]).toEqual([
+      "next check Friday 2026-10-30 · 12:31 PM, last woke you Friday 2026-10-30 · 12:21 PM",
+      "next check Friday 2026-10-30 · 12:31 PM, last woke you Friday 2026-10-30 · 12:21 PM",
+    ]);
+    await looks(runtime, 31);
+    expect([await ran(workspace, "lamp.log"), await ran(workspace, "tide.log")]).toEqual([3, 3]);
+  }, (app) => {
+    named(app);
+    app.wakes.max_idle_wakes = 10;
+  });
 });
+
 
 
 test("a wake that fails is told once for a run of failures, and the status shows it until a wake works", async () => {
@@ -443,7 +457,7 @@ test("a pause made while the schedule's wake runs lets the wake finish and is to
     at(11);
     await say("one");
     expect(shown(script.replies.at(-1))).toEqual([
-      '[A wake of yours for "lamp" has been running since Friday 2026-10-30 · 12:10 PM. It is attached to this thread: it is shown what is said here, and what it sends will be posted here when it ends.]',
+      '[A wake of yours for "lamp" in "lamp" has been running since Friday 2026-10-30 · 12:10 PM. It can\'t see this conversation. It is only told that a message arrived.]',
       '[User paused your schedule "lamp".]',
       "one",
     ]);

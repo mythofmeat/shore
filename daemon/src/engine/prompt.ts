@@ -289,6 +289,15 @@ export function presenceText(texts: Texts, presence: NonNullable<Message["presen
   return texts.render("status", { statuses: statusesText(texts, presence, at) });
 }
 
+export function quoted(text: string): string {
+  return text.split("\n").map((line) => line.trim() === "" ? ">" : `> ${line}`).join("\n");
+}
+
+export function respondsToText(texts: Texts, responds: NonNullable<Message["responds_to"]>, timeZone: string): string | undefined {
+  const at = Date.parse(responds.at);
+  return texts.render("responds_to", { feed: responds.feed, at: Number.isNaN(at) ? responds.at : formatWallClock(texts, at, timeZone), quote: quoted(responds.text) });
+}
+
 export function wakeRunningText(texts: Texts, running: NonNullable<Message["wake_running"]>, timeZone: string): string | undefined {
   const since = formatWallClock(texts, Date.parse(running.started_at), timeZone);
   const what = { schedule: running.schedule, asked: running.asked === true ? "yes" : undefined };
@@ -334,7 +343,7 @@ function trimMessages(
   timeZone: string,
   imageTier: ImageTier,
 ): { pm: PromptMessage; source: PromptSource }[] {
-  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"]; running: Message["wake_running"]; told: Message["schedules_told"]; presence: Message["presence"] }[] = [];
+  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"]; running: Message["wake_running"]; told: Message["schedules_told"]; presence: Message["presence"]; responds: Message["responds_to"] }[] = [];
   let usedTokens = 0;
 
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -360,6 +369,7 @@ function trimMessages(
       running: msg.wake_running,
       told: msg.schedules_told,
       presence: msg.presence,
+      responds: msg.responds_to,
     });
   }
   selected.reverse();
@@ -386,13 +396,20 @@ function trimMessages(
     return pm;
   };
 
-  for (const { pm, id, ts, wake, setOff, failed, elsewhere, running, told, presence } of selected) {
+  for (const { pm, id, ts, wake, setOff, failed, elsewhere, running, told, presence, responds } of selected) {
     const currentMs = parseRfc3339(ts);
     const notes: MessageNote[] = [];
 
     if (wake) result.push(addedTurn(noticed(syntheticUserTurn(wakeMarker(texts, currentMs, mode, timeZone, setOff)), [])));
     const written = pm.role === "user" && !isToolLoopMessage(pm.role, pm.content_blocks);
     if (written) noticed(pm, notes);
+    const lead = (text: string | undefined): void => {
+      if (text === undefined) return;
+      pm.content = `${text}\n\n${pm.content}`;
+      pm.content_blocks = [{ type: "text", text }, ...pm.content_blocks];
+      notes.unshift({ place: "start", text });
+    };
+    lead(written && responds !== undefined ? respondsToText(texts, responds, timeZone) : undefined);
 
     const first = pm.content_blocks[0];
     if (written && currentMs !== undefined && first?.type === "text") {
@@ -412,12 +429,6 @@ function trimMessages(
       }
     }
 
-    const lead = (text: string | undefined): void => {
-      if (text === undefined) return;
-      pm.content = `${text}\n\n${pm.content}`;
-      pm.content_blocks = [{ type: "text", text }, ...pm.content_blocks];
-      notes.unshift({ place: "start", text });
-    };
     lead(told === undefined || told.length === 0 ? undefined : told.join("\n"));
     lead(presence === undefined || currentMs === undefined ? undefined : presenceText(texts, presence, currentMs));
     lead(running === undefined ? undefined : wakeRunningText(texts, running, timeZone));

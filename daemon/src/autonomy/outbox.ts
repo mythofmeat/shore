@@ -22,6 +22,7 @@ export interface Outgoing {
 
 export interface ReachableThreads {
   open: readonly string[];
+  feeds: readonly string[];
   wakes: string | undefined;
   sealed: readonly string[];
 }
@@ -72,6 +73,7 @@ export class Outbox {
     if (sealed) throw new ToolIoError(texts.always("send_out_of_seal"));
     const known = await this.#setup.threads();
     if (thread === known.wakes) throw new ToolIoError(texts.always("send_to_wakes", { thread }));
+    if (known.feeds.includes(thread)) throw new ToolIoError(texts.always("send_to_feed", { thread }));
     if (known.sealed.includes(thread)) throw new ToolIoError(texts.always("send_to_sealed", { thread }));
     if (!known.open.includes(thread)) throw new ToolIoError(texts.always("send_no_thread", { thread }));
     return thread;
@@ -91,7 +93,8 @@ export class Outbox {
 export async function reachableThreads(dataDir: string, character: string): Promise<ReachableThreads> {
   const index = await readThreadsIndex(dataDir, character);
   return {
-    open: index === undefined ? [homeThread(index)] : threadsTheCharacterSees(index.threads).map((each) => each.id),
+    open: index === undefined ? [homeThread(index)] : threadsTheCharacterSees(index.threads).filter((each) => each.feed !== true).map((each) => each.id),
+    feeds: index === undefined ? [] : index.threads.filter((each) => each.feed === true).map((each) => each.id),
     wakes: wakesThread(index),
     sealed: sealedThreads(characterDataDir(dataDir, character)).map((each) => each.id),
   };
@@ -179,6 +182,7 @@ export interface Elsewhere {
   character: string;
   from: string;
   turn: "wake" | "turn";
+  wake?: Message["wake"];
   engine: (thread: string) => Promise<PostTo["engine"] | undefined>;
   footprint?: { data: string; turn: string | undefined };
 }
@@ -197,7 +201,7 @@ export async function postElsewhere(
       note("call_failed", `A message for the thread "${each.thread}" was not sent: that thread was gone by the time the ${where.turn} in "${where.from}" ended`);
       continue;
     }
-    const posted = await postMessage(where.character, request, each, deps, note, { thread: each.thread, engine }, pictures);
+    const posted = await postMessage(where.character, request, each, deps, note, { thread: each.thread, engine, ...(where.wake === undefined ? {} : { wake: where.wake }) }, pictures);
     if (posted !== undefined && where.footprint !== undefined) {
       noteFootprint(where.footprint.data, { character: where.character, thread: where.from, turn: where.footprint.turn }, "message", messageFootprint(each.thread, posted.msg_id));
     }

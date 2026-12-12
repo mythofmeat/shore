@@ -1,0 +1,3 @@
+[What `{{command}}` printed:]
+
+{{text}}
