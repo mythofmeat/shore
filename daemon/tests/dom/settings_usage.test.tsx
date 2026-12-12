@@ -140,12 +140,12 @@ describe("the usage page", () => {
       empty: null,
     });
     expect(view.options("Split by")).toEqual([
-      ["model", "By model"], ["provider", "By provider"], ["call_type", "By what it was for"], ["kind", "By kind of call"], ["api_key", "By API key"], ["trigger", "By wake trigger"], ["cost_source", "By where the price came from"],
+      ["model", "By model"], ["provider", "By provider"], ["call_type", "By what it was for"], ["kind", "By kind of call"], ["api_key", "By API key"], ["schedule", "By schedule"], ["cost_source", "By where the price came from"],
     ]);
-    await type(view.host.querySelector("select[aria-label='Split by']"), "trigger");
+    await type(view.host.querySelector("select[aria-label='Split by']"), "schedule");
     await settle();
     const split = table(view.section("Spending"));
-    expect([split.head[0], split.rows, split.empty]).toEqual([["Wake trigger", ""], [], "No usage recorded for this period."]);
+    expect([split.head[0], split.rows, split.empty]).toEqual([["Schedule", ""], [], "No usage recorded for this period."]);
     const quiet = await (async () => { await view.unmount(); serve(); return await page(); })();
     expect([quiet.stats(), quiet.section("Spending")?.querySelector(":scope > .settings-description")]).toEqual([[["Spent", format.cost(0)], ["Calls", "0"]], null]);
   });

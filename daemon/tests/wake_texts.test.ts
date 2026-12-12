@@ -74,13 +74,13 @@ test("a wake says what set it off: its schedules, the turn that handed it over, 
   const byHand = { name: "", reason: "", at: T0, byHand: true };
   const seal = { name: "", reason: "It is open.", at: T0, thread: "gift", seal: true };
   const asked = { name: "", reason: "As asked.", at: T0, thread: "ring", from: "main" };
-  expect(firedBy([show])).toBe('trigger "show"');
-  expect(firedBy([show, lamp])).toBe('trigger "show", "lamp"');
+  expect(firedBy([show])).toBe('schedule "show"');
+  expect(firedBy([show, lamp])).toBe('schedules "show", "lamp"');
   expect(firedBy([handed])).toBe('a hand-off from "own-time"');
-  expect(firedBy([handed, show, asked])).toBe('trigger "show" and a hand-off from "own-time", "main"');
+  expect(firedBy([handed, show, asked])).toBe('schedule "show" and a hand-off from "own-time", "main"');
   expect(firedBy([byHand])).toBe("a start by hand");
   expect(firedBy([seal])).toBe("its seal coming off");
-  expect(firedBy([lamp, byHand, seal, asked])).toBe('trigger "lamp" and a start by hand and a hand-off from "main" and its seal coming off');
+  expect(firedBy([lamp, byHand, seal, asked])).toBe('schedule "lamp" and a start by hand and a hand-off from "main" and its seal coming off');
   expect(triggerFiredNote(new Texts(), show, "UTC")).toBe('[Your schedule "show" came due at Friday 2026-10-30 · 12:00 PM]\n\n[This is its file, `stories/show.md`:]\n\nThe show.');
   expect(triggerFiredNote(new Texts(), { ...show, printed: "high tide" }, "UTC")).toBe('[Your schedule "show" came due at Friday 2026-10-30 · 12:00 PM, and its check printed: high tide]\n\n[This is its file, `stories/show.md`:]\n\nThe show.');
   expect(triggerFiredNote(new Texts(), { ...show, reason: "", printed: "high tide" }, "UTC")).toBe('[Your schedule "show" came due at Friday 2026-10-30 · 12:00 PM, and its check printed: high tide]');

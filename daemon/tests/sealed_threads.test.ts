@@ -119,7 +119,7 @@ test("the character's other turns are told of a sealed thread only its name, its
   expect(triggerFiredNote(new Texts(), opened, "UTC")).toBe("[The seal on this thread came off at Friday 2026-10-30 · 12:00 PM. eve can see it now.]");
   expect(firedBy([opened])).toBe("its seal coming off");
   expect(firedBy([{ name: "show", reason: "r", at: T0, thread: "gift" }, { name: "", reason: "r", at: T0, thread: "gift", from: "main" }, opened])).toBe(
-    'trigger "show" and a hand-off from "main" and its seal coming off',
+    'schedule "show" and a hand-off from "main" and its seal coming off',
   );
 });
 

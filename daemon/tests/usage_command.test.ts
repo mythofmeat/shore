@@ -48,7 +48,7 @@ test("the usage report shows the rate limits the providers' last replies carried
 
 test("a grouping the report doesn't know is the caller's mistake, and a ledger it can't open is the daemon's, each saying why", async () => {
   expect(await refusal(usage({ ledger: ledger(), usage: {} }, { group_by: "colour" })))
-    .toEqual(["invalid_request", "unknown usage dimension 'colour' (expected one of model, provider, call_type, kind, api_key, cost_source, trigger)"]);
+    .toEqual(["invalid_request", "unknown usage dimension 'colour' (expected one of model, provider, call_type, kind, api_key, cost_source, schedule)"]);
   const folder = join(ledger(), "..", "a-folder");
   mkdirSync(folder);
   expect(await refusal(usage({ ledger: folder, usage: {} }, {}))).toEqual(["internal_error", `cannot open ledger at ${folder}`]);

@@ -65,7 +65,7 @@ export function firedBy(firings: readonly TriggerFiring[]): string {
   const triggers = firings.filter(byTrigger).map((firing) => `"${firing.name}"`);
   const handed = firings.flatMap((firing) => firing.from === undefined ? [] : [`"${firing.from}"`]);
   return [
-    ...(triggers.length === 0 ? [] : [`trigger ${triggers.join(", ")}`]),
+    ...(triggers.length === 0 ? [] : [`${triggers.length === 1 ? "schedule" : "schedules"} ${triggers.join(", ")}`]),
     ...(firings.some((firing) => firing.byHand === true) ? ["a start by hand"] : []),
     ...(handed.length === 0 ? [] : [`a hand-off from ${handed.join(", ")}`]),
     ...(firings.some((firing) => firing.seal === true) ? ["its seal coming off"] : []),

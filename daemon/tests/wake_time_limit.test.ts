@@ -264,7 +264,7 @@ test("a scheduled wake still busy at its limit is stopped, and its working and t
         ["system", "autonomous", "[This wake reached i"],
       ]);
       expect(world.runtime.autonomy.log("ada", 100).filter((event) => event.kind !== "tool_use").map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
-        ["tick_fired", 'Woken in "show" by trigger "show"'],
+        ["tick_fired", 'Woken in "show" by schedule "show"'],
         ["timeout", 'Wake in "show" reached its limit of 2 hours and was stopped'],
       ]);
       expect(wakeRecord(join(world.config.dirs.data, "ada"), "show").stopped).toMatchObject({ why: "time", sent: false });
@@ -342,8 +342,8 @@ test("a schedule due again while its wake runs waits instead of joining it: it i
         expect(seen.length).toBeGreaterThan(lastCall);
         expect(textOf(required(seen[lastCall]))).toContain("The encore.");
         expect(world.runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").map((event) => event.detail)).toEqual([
-          'Woken in "show" by trigger "show"',
-          'Woken in "show" by trigger "show"',
+          'Woken in "show" by schedule "show"',
+          'Woken in "show" by schedule "show"',
         ]);
       },
       { maxToolRounds: 2, wrapUpRounds, started: (world) => { ring = world; } },
@@ -412,8 +412,8 @@ test("a schedule due again and again while its wake runs is never shown to it an
       expect(opener).not.toContain("encore");
       expect(opener).not.toContain("overture");
       expect(world.runtime.autonomy.log("ada", 100).filter((event) => event.kind === "tick_fired").map((event) => event.detail)).toEqual([
-        'Woken in "show" by trigger "show"',
-        'Woken in "show" by trigger "show"',
+        'Woken in "show" by schedule "show"',
+        'Woken in "show" by schedule "show"',
       ]);
     },
     { maxToolRounds: 2, started: (world) => { ring = world; } },
