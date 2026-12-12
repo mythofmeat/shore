@@ -396,6 +396,7 @@ test("favorites sit under home whatever tag is shown, showing a tag narrows the 
 
   await threads.getByRole("button", { name: "main", exact: true }).click();
   await expect(page.locator(".topbar-thread")).toHaveText("main");
+  await expect(page.locator(".topbar-thread")).toBeEnabled();
   await filter.click();
   const stories = panel.getByRole("button", { name: /^Stories/ });
   await stories.click();

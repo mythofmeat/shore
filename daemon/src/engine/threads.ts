@@ -472,7 +472,6 @@ export async function ensureFeedThread(
   const kept = feedOf(index, schedule);
   if (kept !== undefined) return { index, thread: kept, created: false };
   const id = feedIdFor(index, schedule);
-  await mkdir(threadDataDir(data, character, id), { recursive: true });
   const record: ThreadRecord = { id, label: schedule ?? ASKED_FEED_LABEL, created_at: now, compaction: false, feed: true, ...(schedule === undefined ? {} : { schedule: scheduleKey(schedule) }) };
   const next: ThreadsIndex = { ...index, ...(schedule === undefined ? { asked: id } : {}), threads: [...index.threads, record] };
   await writeThreadsIndex(data, character, next);
