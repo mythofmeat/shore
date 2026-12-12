@@ -28,7 +28,7 @@ import { archiveWithSignal, threadContext, threadListingContext } from "./thread
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
 import { deleteWake, type WakeDeleteContext } from "./delete_wake.ts";
-import { schedulePause, scheduleResume, scheduleRun, wakeCallOff, wakeStop, wakesView, type WakesContext } from "./wakes.ts";
+import { scheduledFeedPage, schedulePause, scheduleResume, scheduleRun, wakeCallOff, wakeStop, wakesView, type WakesContext } from "./wakes.ts";
 import { purge, type PurgeContext } from "./purge.ts";
 import { refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../memory/history_index.ts";
 import { claudeConfigDirs } from "../ledger/plan_limits.ts";
@@ -297,6 +297,10 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   } }, (context, args) => callLog({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
   transcript: register("transcript", { ...diagnosticPresentation, label: "Read transcripts", fields: { source: { label: "Transcript source", hint: "wake" }, count: storedDiagnosticCount } },
     (context, args) => transcript({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
+  scheduled_feed: register("scheduled_feed", {
+    ...threadPresentation, label: "Read the runs of every scheduled conversation, newest first",
+    fields: { before: { label: "Before", hint: "The opener of the last run already shown; omit for the newest" }, count: { label: "Runs", hint: "At most 100; 20 when omitted" } },
+  }, async (context, args) => await scheduledFeedPage(context.deps.feed, engineOf(context).characterName, args)),
   wakes: register("wakes", { ...schedulePresentation, label: "Schedules and wakes", effects: ["read"], fields: {} },
     async (context) => await wakesView(wakesContext(context))),
   schedule_pause: register("schedule_pause", { ...schedulePresentation, label: "Pause a schedule", fields: { name: scheduleName, until: { label: "Until", hint: "A time, like 2026-12-13T08:00:00Z; omit to pause until it is resumed" } } },

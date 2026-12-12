@@ -123,7 +123,8 @@ test("a scheduled conversation's settings show its schedule's files as its promp
   expect(dialog("Prompt for “lamp”")).toBeDefined();
   await feed.unmount();
 
-  const bare = await settings({ ...FEED, pins: undefined }, [HOME, { ...FEED, pins: undefined }]);
+  const { pins: _pins, ...BARE } = FEED;
+  const bare = await settings(BARE, [HOME, BARE]);
   expect([document.body.querySelector(".scheduled-pins"), [...document.body.querySelectorAll("p.form-hint")].some((each) => each.textContent === `None. ${hint}`)]).toEqual([null, true]);
   await bare.unmount();
 });

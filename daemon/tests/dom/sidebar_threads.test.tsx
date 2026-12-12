@@ -324,12 +324,27 @@ test("scheduled conversations sit below the line under Scheduled, schedules by n
   const feed = (id: string, extra: Partial<ThreadView> = {}) => thread(id, { feed: true, last_active: daysAgo(0), ...extra });
   const threads = [HOME, thread("side"), feed("one-offs", { label: "One-offs" }), feed("tide", { schedule: "tide" }), feed("lamp", { label: "Lamp", schedule: "lamp" }), feed("bell", { schedule: "bell", archived: "2026-11-02T00:00:00Z" })];
   const view = await sidebar({ threads });
-  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "# Scheduled", "Lamp", "tide", "One-offs", "Wakes", "Archived"]);
+  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "# Scheduled", "All scheduled", "Lamp", "tide", "One-offs", "Wakes", "Archived"]);
   const group = view.host.querySelector(".sidebar-list [role=group]:has(> .thread-group-name)");
   const heading = [...view.host.querySelectorAll(".thread-group-name")].find((each) => each.textContent === "Scheduled");
-  expect([heading?.id !== "" && heading?.id !== undefined, view.host.querySelector(`[aria-labelledby="${heading?.id ?? ""}"]`)?.querySelectorAll(".thread-row").length, present(group)]).toEqual([true, 3, true]);
+  expect([heading?.id !== "" && heading?.id !== undefined, view.host.querySelector(`[aria-labelledby="${heading?.id ?? ""}"]`)?.querySelectorAll(".thread-row").length, present(group)]).toEqual([true, 4, true]);
   await view.rerender({ threads: [HOME, thread("side")] });
   expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "Wakes"]);
+});
+
+test("All scheduled heads the Scheduled group, counts the unread runs of the conversations under it, and opens the page of all their runs, where no thread row is marked open", async () => {
+  const feed = (id: string, extra: Partial<ThreadView> = {}) => thread(id, { feed: true, schedule: id, last_active: daysAgo(0), ...extra });
+  const view = await sidebar({ threads: [HOME, feed("lamp", { unread: 2 }), feed("oil", { unread: 1 }), feed("bell", { unread: 4, archived: "2026-11-02T00:00:00Z" })] });
+  const all = () => view.named("All scheduled")?.querySelector<HTMLElement>(".sidebar-item");
+  expect([all()?.textContent, all()?.getAttribute("aria-current"), all()?.querySelector("svg")?.getAttribute("width")]).toEqual(["All scheduled3(3 unread messages)", null, "14"]);
+  expect(view.named("story")?.querySelector(".sidebar-item")?.getAttribute("aria-current")).toBe("page");
+  await click(all());
+  expect([location.hash, all()?.getAttribute("aria-current"), all()?.classList.contains("on"), view.named("story")?.querySelector(".sidebar-item")?.getAttribute("aria-current") ?? null]).toEqual(["#scheduled", "page", true, null]);
+  await acting(() => { all()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(location.hash).toBe("#scheduled");
+  history.replaceState(null, "", location.pathname);
+  await view.rerender({ threads: [HOME, feed("lamp"), feed("oil")], thread: "lamp" });
+  expect(view.named("All scheduled")?.querySelector(".sidebar-unread")).toBeNull();
 });
 
 test("archived threads sit last in a group that starts shut and counts them, shut still shows the open one, and opened lists them latest first", async () => {

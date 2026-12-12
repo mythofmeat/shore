@@ -18,7 +18,7 @@ export function useRoute(): Route {
 }
 
 export function navigate(route: Route): void {
-  const hash = route.view === "chat" ? "" : route.view === "wakes" ? "#wakes" : `#settings/${route.page}`;
+  const hash = route.view === "settings" ? `#settings/${route.page}` : route.view === "chat" ? "" : `#${route.view}`;
   if (route.view === "settings") writeStored(LAST_PAGE_KEY, route.page);
   if (location.hash === hash || (hash === "" && location.hash === "")) return;
   if (hash === "") history.pushState(null, "", location.pathname + location.search);

@@ -1,5 +1,6 @@
 import { Type, type Static } from "typebox";
 import { Enum, Nullable, Omittable, Ref, U32 } from "../schema.ts";
+import { Message } from "../types.ts";
 
 export const LinePart = Type.Object({ text: Omittable(Type.String()), at: Omittable(Type.String()) });
 export type LinePart = Static<typeof LinePart>;
@@ -91,6 +92,22 @@ export const WakesView = Type.Object({
   recent: Type.Array(Ref(PastWakeShown)),
 });
 export type WakesView = Static<typeof WakesView>;
+
+export const ScheduledFeedArgs = Type.Object({ before: Type.Optional(Nullable(Type.String())), count: Type.Optional(Nullable(U32({ minimum: 1, maximum: 100 }))) }, { additionalProperties: false });
+export type ScheduledFeedArgs = Static<typeof ScheduledFeedArgs>;
+
+export const FeedRunShown = Type.Object({
+  thread: Type.String(),
+  at: Type.String(),
+  opener: Ref(Message),
+  working: Type.Array(Ref(Message)),
+  sent: Type.Array(Ref(Message)),
+  unread: Type.Boolean(),
+});
+export type FeedRunShown = Static<typeof FeedRunShown>;
+
+export const ScheduledFeed = Type.Object({ runs: Type.Array(Ref(FeedRunShown)), more: Type.Boolean() });
+export type ScheduledFeed = Static<typeof ScheduledFeed>;
 
 export const SchedulePauseArgs = Type.Object({ name: Type.String(), until: Type.Optional(Nullable(Type.String())) }, { additionalProperties: false });
 export type SchedulePauseArgs = Static<typeof SchedulePauseArgs>;

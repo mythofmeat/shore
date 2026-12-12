@@ -24,6 +24,11 @@ import { excerptOf, RespondDialog } from "./respond.tsx";
 
 const OPENER = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]/;
 
+export function openingText(content: string): string {
+  const opener = OPENER.exec(content);
+  return opener === null ? content : content.slice(opener[0].length).trim();
+}
+
 function truncatedLine(text: string): string {
   const line = Array.from(text.trim().split("\n")[0] ?? "");
   return line.length <= 80 ? line.join("") : `${line.slice(0, 79).join("")}…`;

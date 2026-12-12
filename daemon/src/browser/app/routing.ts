@@ -16,10 +16,11 @@ export const SETTINGS_PAGES = [
   { id: "debug", label: "Debug", group: "Advanced" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];
-export type Route = { view: "chat" } | { view: "wakes" } | { view: "settings"; page: SettingsPage };
+export type Route = { view: "chat" } | { view: "wakes" } | { view: "scheduled" } | { view: "settings"; page: SettingsPage };
 
 export function parseRoute(hash: string): Route {
   if (hash === "#wakes") return { view: "wakes" };
+  if (hash === "#scheduled") return { view: "scheduled" };
   const match = /^#settings(?:\/([a-z]+))?$/.exec(hash);
   if (match === null) return { view: "chat" };
   const page = SETTINGS_PAGES.find((item) => item.id === match[1])?.id ?? "models";

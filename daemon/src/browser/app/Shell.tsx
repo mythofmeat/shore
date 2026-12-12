@@ -6,6 +6,7 @@ import { Chat } from "../chat/Chat.tsx";
 import { PurgeDialogs } from "../chat/purge.tsx";
 import { Settings } from "../settings/Settings.tsx";
 import { Wakes } from "../wakes/Wakes.tsx";
+import { ScheduledFeed } from "../chat/ScheduledFeed.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog, NewThreadDialog } from "../sidebar/dialogs.tsx";
 import { Toasts, toasts } from "../ui/toast.tsx";
@@ -48,7 +49,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const shownThread = state.threads.find((thread) => thread.id === state.thread);
   const place = shownThread === undefined ? state.thread ?? "main" : threadLabel(shownThread);
   useEffect(() => {
-    const title = route.view === "settings" ? "Settings · Shore" : state.character === null ? "Shore" : `${route.view === "wakes" ? "Wakes" : place} · ${state.character}`;
+    const title = route.view === "settings" ? "Settings · Shore" : state.character === null ? "Shore" : `${route.view === "wakes" ? "Wakes" : route.view === "scheduled" ? "All scheduled" : place} · ${state.character}`;
     document.title = unread > 0 ? `(${String(unread)}) ${title}` : title;
     return () => { document.title = "Shore"; };
   }, [route.view, state.character, place, unread]);
@@ -93,6 +94,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     <div className="main">
       {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} />
         : route.view === "wakes" ? <Wakes state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />
+        : route.view === "scheduled" ? <ScheduledFeed state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />
         : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />}
     </div>
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}

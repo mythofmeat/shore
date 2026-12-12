@@ -16,7 +16,7 @@ import { ARCHIVED_GROUP, filterOptions, filtering, matches, shownFilter, shownUn
 import { useNow } from "./row_time.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
 import { ActiveFilters, ThreadFilterButton } from "./ThreadFilter.tsx";
-import { ThreadRow } from "./ThreadRow.tsx";
+import { ThreadRow, UnreadBadge } from "./ThreadRow.tsx";
 import { useWakes } from "../wakes/store.ts";
 
 export function threadLabel(thread: Pick<ThreadView, "id" | "label">): string {
@@ -68,7 +68,18 @@ function WakesRow({ state, working, open }: { state: ChromeSnapshot; working: bo
   </div>;
 }
 
-function ThreadList({ state, shownThread, ready, select, openWakes }: { state: ChromeSnapshot; shownThread: string | null; ready: boolean; select: (name: string) => void; openWakes: () => void }) {
+function AllScheduledRow({ unread, open }: { unread: number; open: () => void }) {
+  const current = useRoute().view === "scheduled";
+  return <div className="thread-row">
+    <div role="button" tabIndex={0} className={`sidebar-item thread system ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} title="Every run of every scheduled conversation, newest first" onClick={open}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
+      <span className="sidebar-icon" aria-hidden="true"><Icon name="calendar" size={14} /></span><span className="sidebar-name">All scheduled</span>
+      {unread === 0 ? null : <UnreadBadge count={unread} />}
+    </div>
+  </div>;
+}
+
+function ThreadList({ state, shownThread, ready, select, openWakes, openScheduled }: { state: ChromeSnapshot; shownThread: string | null; ready: boolean; select: (name: string) => void; openWakes: () => void; openScheduled: () => void }) {
   const character = state.character ?? "";
   const groupId = useId();
   const open = useOpenGroups(character);
@@ -76,7 +87,8 @@ function ThreadList({ state, shownThread, ready, select, openWakes }: { state: C
   const unsent = useUnsentDrafts();
   const focused = useWindowFocused();
   const now = useNow();
-  const chatShown = useRoute().view !== "wakes";
+  const view = useRoute().view;
+  const chatShown = view !== "wakes" && view !== "scheduled";
   const sections = threadSections(state.threads, filter, shownThread, now);
   const unreadOf = (thread: ThreadView) => shownUnread(thread, state.thread, focused);
   const replyingIn = (thread: ThreadView) => thread.id !== state.thread && conversation.activeIn({ character: state.character, thread: thread.id });
@@ -97,6 +109,7 @@ function ThreadList({ state, shownThread, ready, select, openWakes }: { state: C
       <hr className="sidebar-divider" />
       {sections.scheduled.length === 0 ? null : <div className="thread-group" role="group" aria-labelledby={`${groupId}-scheduled`}>
         <h3 className="thread-group-name" id={`${groupId}-scheduled`}>Scheduled</h3>
+        <AllScheduledRow unread={sections.scheduled.reduce((sum, thread) => sum + unreadOf(thread), 0)} open={openScheduled} />
         {sections.scheduled.map(row)}
       </div>}
       <WakesRow state={state} working={sections.wakes.some((thread) => thread.id === shownThread)} open={openWakes} />
@@ -186,7 +199,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
       <p className="sidebar-empty">No characters yet.</p>
       <button type="button" className="sidebar-item" onClick={newCharacter}><Icon name="plus" /><span className="sidebar-name">New character</span></button>
     </> : null}</div>
-      : <ThreadList state={state} shownThread={shownThread} ready={ready} select={selectThread} openWakes={() => { navigate({ view: "wakes" }); if (mobile) close(); }} />}
+      : <ThreadList state={state} shownThread={shownThread} ready={ready} select={selectThread} openWakes={() => { navigate({ view: "wakes" }); if (mobile) close(); }} openScheduled={() => { navigate({ view: "scheduled" }); if (mobile) close(); }} />}
     <div className="sidebar-footer">
       <StatusPicker ready={ready} store={presence} />
       <button type="button" className="sidebar-item" onClick={() => { openSettings(); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>

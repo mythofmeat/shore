@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { HISTORY_DB_FILE } from "../engine/history_store.ts";
+import { firstUnreadReply } from "../engine/threads.ts";
 import { onSegmentArchive } from "../memory/compaction/archive.ts";
 import { SegmentLabels } from "../memory/compaction/label.ts";
 import { shoreLog } from "../log.ts";
@@ -630,6 +631,11 @@ function commandDeps(a: CommandAssembly): CommandDeps {
     threads: runtime.registry,
     ...(a.reads === undefined ? {} : { reads: a.reads }),
     presenceChanged: async () => { await runtime.triggers.statusChanged(); },
+    feed: {
+      threads: (character) => runtime.registry.listThreads(character),
+      messages: async (character, thread) => (await runtime.registry.getOrCreate(character, thread)).messages(),
+      firstUnread: (character, thread, messages) => firstUnreadReply(runtime.config.dirs.data, character, thread, messages),
+    },
     halt: runtime.halt,
     autonomy: runtime.autonomy,
     triggers: runtime.triggers,

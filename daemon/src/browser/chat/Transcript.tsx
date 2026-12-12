@@ -18,7 +18,7 @@ const FIRST_ROWS = 24;
 const FOCUS_MS = 2400;
 const MORE_ROWS = 32;
 
-function Lightbox({ image, close }: { image: { source: string; caption: string }; close: () => void }) {
+export function Lightbox({ image, close }: { image: { source: string; caption: string }; close: () => void }) {
   return <Dialog title={image.caption} close={close} wide>
     <FullPicture source={image.source} caption={image.caption} />
     <div className="dialog-footer"><a className="button" href={image.source} download={image.caption}>Download</a></div>
