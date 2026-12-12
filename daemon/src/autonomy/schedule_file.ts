@@ -219,12 +219,12 @@ function days(texts: Texts, weekdays: readonly number[], time: string): string {
   return texts.render("schedule_does_at", { every_day: weekdays.length === 7 ? "yes" : undefined, weekdays: weekdays.join() === "1,2,3,4,5" ? "yes" : undefined, days: list(fromMonday), time }) ?? "";
 }
 
-function whenInWords(texts: Texts, when: When, user: string): string | undefined {
-  switch (when.kind) {
-    case "every": return texts.render("schedule_does_every", { length: span(when.everyMs) });
-    case "at": return days(texts, when.weekdays, clock(when.minute));
-    case "follows": return texts.render("schedule_does_follows", { name: when.schedule });
-    case "event": return texts.render("schedule_does_event", { quiet: when.event === "user_quiet" ? span(when.afterMs) : undefined, user });
+function whenInWords(texts: Texts, timing: When, user: string): string | undefined {
+  switch (timing.kind) {
+    case "every": return texts.render("schedule_does_every", { length: span(timing.everyMs) });
+    case "at": return days(texts, timing.weekdays, clock(timing.minute));
+    case "follows": return texts.render("schedule_does_follows", { name: timing.schedule });
+    case "event": return texts.render("schedule_does_event", { quiet: timing.event === "user_quiet" ? span(timing.afterMs) : undefined, user });
   }
 }
 

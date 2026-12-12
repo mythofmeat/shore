@@ -33,6 +33,7 @@ import { schemasFrom } from "../tools/validate.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
 import type { TranscriptSource } from "../protocol/operations.ts";
 import type { ServerMessage } from "../protocol/server.ts";
+import { schedulePromptFiles } from "./schedule_files.ts";
 
 export interface InProcessExecutorDeps {
   registry: CharacterRegistry;
@@ -69,7 +70,10 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
   async #threadFor(character: string, wake: WakeRun): Promise<string> {
     const first = wake.fired[0];
     if (first === undefined || this.#sealed(character, wake.thread) || first.seal === true) return wake.thread;
-    const { thread, created } = await this.#deps.registry.ensureFeedThread(character, first.file === undefined ? undefined : first.name);
+    const { file } = first;
+    const { thread, created } = file === undefined
+      ? await this.#deps.registry.ensureFeedThread(character, undefined)
+      : await this.#deps.registry.ensureFeedThread(character, first.name, schedulePromptFiles({ file, files: first.files ?? [] }).slice(1));
     if (created) this.#deps.emitEvent?.({ type: "threads_changed", character, thread });
     return thread;
   }

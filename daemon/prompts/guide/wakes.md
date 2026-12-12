@@ -43,7 +43,7 @@ The `threads` view in your chat logs marks each scheduled conversation `schedule
 
 ## What a wake starts with
 
-- What set it off: the schedule's name, its file's text, what its check printed and its `files`, or the thread you asked from and the text you gave. A wake you asked for from a chat thread also starts with that exchange: {{user}}'s message and your reply that asked for it.
+- What set it off: the schedule's name, its file's text and what its check printed, or the thread you asked from and the text you gave. A schedule's `files` aren't here: they are its scheduled conversation's prompt files, in your system prompt. A wake you asked for from a chat thread also starts with that exchange: {{user}}'s message and your reply that asked for it.
 - What {{user}} answered from this conversation since its last wake: each message of yours they answered, what they wrote, and what you replied there.
 - How the last wake there ended, when it was stopped or failed: why, after how many rounds, whether its message was sent, and the last thing it wrote.
 - Where and how long ago {{user}} last wrote to you.

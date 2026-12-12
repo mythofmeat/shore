@@ -1,3 +1,0 @@
-[What `{{command}}` printed:]
-
-{{text}}

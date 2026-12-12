@@ -29,9 +29,6 @@ import autonomy__stopped_user from "../../prompts/autonomy/stopped_user.md" with
 import autonomy__tool_cut_off from "../../prompts/autonomy/tool_cut_off.md" with { type: "text" };
 import autonomy__feed_replies from "../../prompts/autonomy/feed_replies.md" with { type: "text" };
 import autonomy__feed_reply from "../../prompts/autonomy/feed_reply.md" with { type: "text" };
-import autonomy__schedule_files_file from "../../prompts/autonomy/schedule_files_file.md" with { type: "text" };
-import autonomy__schedule_files_missing from "../../prompts/autonomy/schedule_files_missing.md" with { type: "text" };
-import autonomy__schedule_files_command from "../../prompts/autonomy/schedule_files_command.md" with { type: "text" };
 import autonomy__fired_schedule from "../../prompts/autonomy/fired_schedule.md" with { type: "text" };
 import autonomy__fired_added from "../../prompts/autonomy/fired_added.md" with { type: "text" };
 import autonomy__schedule_text from "../../prompts/autonomy/schedule_text.md" with { type: "text" };
@@ -304,6 +301,7 @@ import t__messages__sending__too_many from "../../prompts/messages/sending/too_m
 import t__messages__sending__problem from "../../prompts/messages/sending/problem.md" with { type: "text" };
 import t__tools__threads__threads__answers__exists from "../../prompts/tools/threads/threads/answers/exists.md" with { type: "text" };
 import t__tools__threads__threads__answers__not_found from "../../prompts/tools/threads/threads/answers/not_found.md" with { type: "text" };
+import t__tools__threads__threads__answers__feed_pins from "../../prompts/tools/threads/threads/answers/feed_pins.md" with { type: "text" };
 import t__tools__threads__threads__answers__home_edit from "../../prompts/tools/threads/threads/answers/home_edit.md" with { type: "text" };
 import t__tools__threads__threads__answers__seal_past from "../../prompts/tools/threads/threads/answers/seal_past.md" with { type: "text" };
 import t__tools__threads__threads__answers__pin_command_empty from "../../prompts/tools/threads/threads/answers/pin_command_empty.md" with { type: "text" };
@@ -616,9 +614,6 @@ export const WAKE_TEXTS: readonly TextSpec[] = [
   text("fired_schedule", autonomy__fired_schedule, "In a wake's opening, and above a message the wake sent, for the schedule that set it off.", { schedule: "the schedule's name", at: "when it came due", printed: "what its check printed, if it has one", asked_from: "the thread it was asked from, for a wake asked for with --run", by_hand: "set when the user started it from the Wakes page" }),
   text("fired_added", autonomy__fired_added, "In a wake's opening, under schedule_text: the text the character gave when it asked for this run of the schedule with --run.", { text: "the text it gave" }),
   text("schedule_text", autonomy__schedule_text, "In a wake's opening, under fired_schedule: the text of the schedule's file.", { file: "the file, from the folder Shore found it in", text: "the file's text" }),
-  text("schedule_files_file", autonomy__schedule_files_file, "In a wake's opening, under the schedule's text: one of the files its `files` names.", { file: "the file, as `files` names it", text: "what is in it" }),
-  text("schedule_files_missing", autonomy__schedule_files_missing, "In a wake's opening: a file the schedule's `files` names that could not be read.", { file: "the file, as `files` names it" }),
-  text("schedule_files_command", autonomy__schedule_files_command, "In a wake's opening: what a `!` command in the schedule's `files` printed.", { command: "the command", text: "what it printed" }),
   text("feed_replies", autonomy__feed_replies, "In a wake's opening in a scheduled conversation, above the user's answers to its messages since its last wake.", { user: "the user's name", one: "set when there is one answer" }),
   text("feed_reply", autonomy__feed_reply, "In a wake's opening in a scheduled conversation: one answer of the user's to one of its messages, given in a chat thread.", { thread: "the chat thread they answered in", at: `when they answered, ${WHEN}`, user: "the user's name", answered: `when the message they answered was sent, ${WHEN}`, said: "what they said, each line after \"> \"", replied: "the character's reply there, each line after \"> \", when there is one" }),
   text("user_wrote", autonomy__user_wrote, "At a wake's next step, when the user has written in another thread.", { user: "the user's name", at: "when" }),
@@ -985,6 +980,7 @@ export const NAME_TEXTS: readonly TextSpec[] = [
 export const THREAD_REFUSAL_TEXTS: readonly TextSpec[] = [
   must("threads_exists", t__tools__threads__threads__answers__exists, "shore self thread's error for a name another thread has.", { thread: "the thread's name, in quotes", character: "the character's name" }),
   must("threads_not_found", t__tools__threads__threads__answers__not_found, "The error for a thread the character doesn't have, or has on hold or archived.", { thread: "the thread's name, in quotes", character: "the character's name" }),
+  must("threads_feed_pins", t__tools__threads__threads__answers__feed_pins, "The error for a change to a scheduled conversation's prompt files, which its schedule's `files` set.", { thread: "the scheduled conversation's name" }),
   must("threads_home_edit", t__tools__threads__threads__answers__home_edit, "shore self thread's error for an edit of the home thread.", { thread: "the thread's name, in quotes", character: "the character's name" }),
   must("threads_seal_past", t__tools__threads__threads__answers__seal_past, "shore self thread's error for a sealed thread that would open at a time already gone."),
   must("threads_pin_command_empty", t__tools__threads__threads__answers__pin_command_empty, "shore self thread's error for a prompt file that is only a !."),

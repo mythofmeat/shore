@@ -35,7 +35,7 @@ A schedule says when with exactly one of these:
 The rest are yours to leave out:
 
 - `check: command` is run first, and you are woken only if it prints something. What it printed is shown to the wake under the file's text.
-- `files: [notes.md, "!git log --oneline -5"]` lists files the wake is shown under the file's text, each read again for every wake, at most {{schedule_files}}. A path is taken from the schedule file's folder. One that starts with `!` is a command instead, run by `bash` in that folder, and what it prints is shown in its place; it needs `bash` like a check does. Each is cut at {{thread_pin_size}}. When {{user}} answers this schedule in a new thread, the file and these are that thread's prompt files.
+- `files: [notes.md, "!git log --oneline -5"]` are the prompt files of the schedule's scheduled conversation, as a thread's prompt files are, read again for every wake, at most {{schedule_files}}. A path is taken from the schedule file's folder. One that starts with `!` is a command instead, run by `bash` in that folder, and what it prints is shown in its place; it needs `bash` like a check does. Each is cut at {{thread_pin_size}}. When {{user}} answers this schedule in a new thread, the file and these are that thread's prompt files.
 - `limit: 2h` is how long the wake may run: at least a minute, {{default_wake_limit}} if you leave it out, and never more than {{max_wake_limit}}, which is {{user}}'s ceiling.
 - `cooldown: 6h` is the least time between two runs of this schedule. Without it, that is {{wake_cooldown}} for a schedule that wakes you, which {{user}} chooses, and none for a chore.
 - `between: 10:00-03:00` is the local hours it may come due in. The range may cross midnight.
