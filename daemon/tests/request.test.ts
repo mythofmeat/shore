@@ -144,7 +144,9 @@ describe("what a built request carries", () => {
 
 describe("a duration written in settings", () => {
   test("is read in milliseconds, seconds, minutes, hours or days, and anything else is no duration", () => {
-    expect(["250ms", "1.5s", "5m", "2h", "1d", "5", "5w", "soon", "off", ""].map(parseDurationMs)).toStrictEqual([250, 1500, 300_000, 7_200_000, 86_400_000, undefined, undefined, undefined, undefined, undefined]);
+    expect(["250ms", "1.5s", "5m", "2h", "1d", "1h30m", "1h 30m", "5", "5w", "1h30", "soon", "off", ""].map(parseDurationMs)).toStrictEqual([
+      250, 1500, 300_000, 7_200_000, 86_400_000, 5_400_000, 5_400_000, undefined, undefined, undefined, undefined, undefined, undefined,
+    ]);
   });
 
   test("sets how often a model's cache is kept warm, and off, nothing or nonsense keeps nothing warm", () => {

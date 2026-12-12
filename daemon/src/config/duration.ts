@@ -18,6 +18,8 @@ function parseU64(digits: string): bigint | undefined {
   return value > U64_MAX ? undefined : value;
 }
 
+const BETWEEN_PARTS = /\p{White_Space}+|(?<=[^0-9.])(?=[0-9.])/u;
+
 export class ConfigDuration {
   private constructor(private readonly millis: bigint) {}
 
@@ -26,18 +28,14 @@ export class ConfigDuration {
     if (s === "") return { err: "duration string is empty" };
     if (s.startsWith("-")) return { err: "duration cannot be negative" };
 
-    const digitEnd = s.search(/[^0-9.]/);
-    if (digitEnd < 0) return { err: `invalid duration: ${s}` };
-
-    const numStr = s.slice(0, digitEnd);
-    const suffix = s.slice(digitEnd);
-
-    const unit = unitMillis(suffix);
-    if (unit === undefined) return { err: `invalid duration suffix: ${suffix}` };
-
-    const millis = millisFromDecimalUnit(numStr, unit, s);
-    if ("err" in millis) return millis;
-    return { ok: new ConfigDuration(millis.ok) };
+    let total = 0n;
+    for (const part of s.split(BETWEEN_PARTS)) {
+      const millis = partMillis(part, s);
+      if ("err" in millis) return millis;
+      total += millis.ok;
+    }
+    if (total > U64_MAX) return { err: `duration too large: ${s}` };
+    return { ok: new ConfigDuration(total) };
   }
 
   static deserialize(value: unknown): ParseResult<ConfigDuration> {
@@ -95,6 +93,17 @@ function unitMillis(suffix: string): bigint | undefined {
     default:
       return undefined;
   }
+}
+
+function partMillis(part: string, raw: string): ParseResult<bigint> {
+  const digitEnd = part.search(/[^0-9.]/);
+  if (digitEnd < 0) return { err: `invalid duration: ${raw}` };
+
+  const suffix = part.slice(digitEnd);
+  const unit = unitMillis(suffix);
+  if (unit === undefined) return { err: `invalid duration suffix: ${suffix}` };
+
+  return millisFromDecimalUnit(part.slice(0, digitEnd), unit, raw);
 }
 
 function millisFromDecimalUnit(

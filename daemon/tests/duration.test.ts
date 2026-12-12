@@ -16,6 +16,26 @@ describe("a duration", () => {
     expect(["1.5m", ".5s", "1.s", "  2h ", "3d", "250ms"].map(parsed)).toEqual([90_000n, 500n, 1_000n, 7_200_000n, 259_200_000n, 250n]);
   });
 
+  test("may be several numbers and units one after another, with or without spaces between them, and is their sum", () => {
+    expect(["1h30m", "1h 30m", " 1h  30m ", "1d2h3m4s5ms", "1.5h30m", "1h.5m", "30m30m"].map(parsed)).toEqual([
+      5_400_000n, 5_400_000n, 5_400_000n, 93_784_005n, 7_200_000n, 3_630_000n, 3_600_000n,
+    ]);
+    const ninety = ConfigDuration.parse("1h 30m");
+    expect("err" in ninety ? ninety.err : ninety.ok.toString()).toBe("90m");
+  });
+
+  test("of several parts is refused when any part is, saying which", () => {
+    expect(["1h30", "1h 30", "1 h", "1h30x", "1h-30m", "1h.s", "1h 1.2.3s"].map(parsed)).toEqual([
+      "invalid duration: 1h30",
+      "invalid duration: 1h 30",
+      "invalid duration: 1 h",
+      "invalid duration suffix: x",
+      "invalid duration suffix: h-",
+      "invalid number in duration: 1h.s",
+      "invalid number in duration: 1h 1.2.3s",
+    ]);
+  });
+
   test("that is empty, negative, without a unit or a number, or with two points is refused saying which", () => {
     expect(["", "  ", "-5s", "30", "5x", "s", ".s", "1.2.3s"].map(parsed)).toEqual([
       "duration string is empty",
@@ -36,6 +56,11 @@ describe("a duration", () => {
       "duration too large: 18446744073709551.616s",
       "duration too large: 18446744073709551616ms",
       "duration too large: 18446744073709552s",
+    ]);
+    expect(["18446744073709551614ms 1ms", "18446744073709551615ms 1ms", "18446744073709551s 1s"].map(parsed)).toEqual([
+      18_446_744_073_709_551_615n,
+      "duration too large: 18446744073709551615ms 1ms",
+      "duration too large: 18446744073709551s 1s",
     ]);
   });
 

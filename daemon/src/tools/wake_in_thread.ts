@@ -41,7 +41,7 @@ const MINUTE_MS = 60_000;
 
 const DATE_TIME = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})\s*([ap]\.?m\.?)?$/i;
 
-const LENGTH = /^(?:in\s+)?(\d+(?:\.\d+)?)\s*(?:(m)(?:ins?|inutes?)?|(h)(?:rs?|ours?)?|(d)(?:ays?)?)$/i;
+const LENGTH = /^(?:in\s+)?((?:\d+(?:\.\d+)?\s*(?:m(?:ins?|inutes?)?|h(?:rs?|ours?)?|d(?:ays?)?)\s*)+)$/i;
 
 function hour24(hour: string, meridiem: string | undefined): string {
   if (meridiem === undefined) return hour.padStart(2, "0");
@@ -59,8 +59,7 @@ function atDateTime(text: string, timeZone: string): number | undefined {
 function afterLength(text: string, now: number): number | undefined {
   const match = LENGTH.exec(text);
   if (match === null) return undefined;
-  const [, amount, minutes, hours, days] = match;
-  const parsed = ConfigDuration.parse(`${amount ?? ""}${(minutes ?? hours ?? days ?? "").toLowerCase()}`);
+  const parsed = ConfigDuration.parse((match[1] ?? "").toLowerCase().replace(/\s*([mhd])[a-z]*/g, "$1"));
   const at = "err" in parsed ? Number.NaN : now + parsed.ok.asMillis();
   return Number.isNaN(new Date(at).getTime()) ? undefined : at;
 }

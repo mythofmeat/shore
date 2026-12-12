@@ -92,6 +92,8 @@ test("a schedule says when in exactly one way, `every` or `at`", () => {
 test("`every` is a length of time of at least a minute, and what it says is shown when it isn't one", () => {
   expect(whenOf("every: 1m")).toEqual({ kind: "every", everyMs: MINUTE });
   expect(whenOf("every: 2d")).toEqual({ kind: "every", everyMs: 2 * DAY });
+  expect(whenOf("every: 1d12h")).toEqual({ kind: "every", everyMs: DAY + 12 * HOUR });
+  expect(whenOf("every: 1h30")).toBe("`every: 1h30` isn't a length of time. Write one like `30m`, `2h` or `1d`.");
   expect(whenOf("every: 59s")).toBe("`every` can't be shorter than a minute.");
   expect(whenOf("every: soon")).toBe("`every: soon` isn't a length of time. Write one like `30m`, `2h` or `1d`.");
   expect(whenOf("every: 90")).toBe("`every: 90` isn't a length of time. Write one like `30m`, `2h` or `1d`.");
@@ -129,6 +131,7 @@ test("a schedule's cooldown is a length of time, and `between` is a range of loc
   expect(only(["every: 1h"])).toMatchObject({ cooldownMs: undefined, between: undefined });
   expect(only(["every: 1h", "cooldown: 10m", "between: 22:30-06:00"])).toMatchObject({ cooldownMs: 10 * MINUTE, between: { startMinute: 22 * 60 + 30, endMinute: 6 * 60 } });
   expect(only(["every: 1h", "cooldown: 0s"])).toMatchObject({ cooldownMs: 0 });
+  expect(only(["every: 1h", "cooldown: 2h 30m"])).toMatchObject({ cooldownMs: 150 * MINUTE });
   expect(only(["every: 1h", "cooldown: 6"])).toBe("`cooldown: 6` isn't a length of time. Write one like `30m`, `2h` or `1d`.");
   for (const wrong of ["25:00-03:00", "08:00-08:00", "8"]) {
     expect(only(["every: 1h", `between: ${wrong}`]), wrong).toBe(`\`between: ${wrong}\` isn't a range of hours. Write one like \`08:00-23:00\`.`);
@@ -145,6 +148,8 @@ test("a schedule can name the thread its wake is for, and how long its wake may 
   expect(where("thread: 2026")).toEqual({ thread: "2026", limitMs: undefined });
   expect(where("thread: garden", "limit: 2h")).toEqual({ thread: "garden", limitMs: 2 * HOUR });
   expect(where("limit: 1m")).toEqual({ thread: undefined, limitMs: MINUTE });
+  expect(where("limit: 1h30m")).toEqual({ thread: undefined, limitMs: 90 * MINUTE });
+  expect(where("limit: 1h 30m")).toEqual({ thread: undefined, limitMs: 90 * MINUTE });
   expect(where("limit: 59s")).toBe("`limit` can't be shorter than a minute.");
   expect(where("limit: 2")).toBe("`limit: 2` isn't a length of time. Write one like `30m`, `2h` or `1d`.");
   expect(where("thread: the garden")).toBe("`thread: the garden` isn't a thread's name.");
