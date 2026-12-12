@@ -1,6 +1,7 @@
 import type { Words } from "../autonomy/asked_list.ts";
 import { hostZone } from "../ledger/zoned.ts";
 import { wordsFor } from "../tools/list_triggers.ts";
+import { noteResponse } from "../autonomy/feed_responses.ts";
 import { noteTurnCommits } from "../tools/turn_commits.ts";
 import { turnOf } from "../storage/footprints.ts";
 import { withLogFields } from "../log.ts";
@@ -26,7 +27,7 @@ import {
 } from "../llm/image_support.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { SegmentRecord } from "../engine/segments.ts";
-import type { ContentBlock, Message } from "../engine/types.ts";
+import type { ContentBlock, Message, RespondsTo } from "../engine/types.ts";
 import type { FallbackEvent } from "../llm/fallback.ts";
 import { describeError } from "../llm/errors.ts";
 import { runGeneration as runModelGeneration } from "../llm/generate.ts";
@@ -55,6 +56,8 @@ import {
   ImagesUnsupportedError,
   resolveGenerationModel,
   ArchivedThreadError,
+  FeedThreadError,
+  RespondsToError,
   WakesThreadError,
   WakeTurnError,
   type SetupEngine,
@@ -213,6 +216,7 @@ export async function runGeneration(
     params.charName, liveThread(deps.registry, params.charName, params.meta.session.selectedThread),
   );
   if (engine.thread === deps.registry.wakesThread?.(params.charName)) throw new WakesThreadError(params.charName, engine.thread);
+  if (deps.registry.listThreads(params.charName).some((thread) => thread.id === engine.thread && thread.feed === true)) throw new FeedThreadError(params.charName, engine.thread);
   if (deps.registry.listThreads(params.charName).some((thread) => thread.id === engine.thread && thread.archived !== undefined)) throw new ArchivedThreadError(params.charName, engine.thread);
   if (deps.registry.listThreads(params.charName).some((thread) => thread.id === engine.thread && thread.on_hold === true)) {
     await deps.registry.resumeThread?.(params.charName, engine.thread);
@@ -343,13 +347,18 @@ async function runGenerationCore(
     const running = wakeNotTold(deps.runningWake?.(charName), engine.thread, engine.messages());
     const status = unshownPresence(presence(deps.dataDir), engine.messages());
     const news = regen || !bodyHasContent(body) ? [] : await deps.scheduleNews?.(charName, wordsFor(Texts.of(config), resolveDisplayName(config.app.chat), hostZone())) ?? [];
+    const wanted = params.body.responds_to;
+    const responds = regen || wanted === undefined ? undefined : await respondedTo(deps.registry, charName, wanted);
     await ensureAndBackfillAutonomy(turnCtx, engine, charName, config);
     const regenAlt = await appendUserTurn(turnCtx, engine, config.dirs.cache, charName, body, regen, Texts.of(config), params.rid, imageSettingsFor(config.app.images, "upload"), {
       ...arrival.annotations,
       ...(running === undefined ? {} : { wake_running: running }),
       ...(news.length === 0 ? {} : { schedules_told: news }),
       ...(status === undefined ? {} : { presence: status }),
+      ...(responds === undefined ? {} : { responds_to: responds }),
     });
+    const said = responds === undefined ? undefined : engine.messages().findLast((each) => each.role === "user" && each.responds_to?.msg_id === responds.msg_id);
+    if (responds !== undefined && said !== undefined) noteResponse(characterDataDir(deps.dataDir, charName), responds.thread, { thread: engine.thread, msg_id: said.msg_id });
     if (arrival.cold) {
       try {
         await deps.compaction.applyDeferredEdits(characterDataDir(deps.dataDir, charName), workspace, engine.thread);
@@ -514,13 +523,25 @@ async function runGenerationCore(
   );
 }
 
+const QUOTED_CHARS = 4000;
+
+async function respondedTo(registry: GenerationRegistry, character: string, wanted: { thread: string; msg_id: string }): Promise<RespondsTo> {
+  const record = registry.listThreads(character).find((each) => each.id === wanted.thread);
+  if (record?.feed !== true) throw new RespondsToError(`"${wanted.thread}" isn't one of ${character}'s scheduled conversations, so there is nothing there to respond to.`);
+  const message = (await registry.getOrCreate(character, wanted.thread)).messages().find((each) => each.msg_id === wanted.msg_id);
+  if (message === undefined) throw new RespondsToError(`The message you are responding to is no longer in "${record.label ?? record.id}".`);
+  const letters = Array.from(message.content.trim());
+  const text = letters.length > QUOTED_CHARS ? `${letters.slice(0, QUOTED_CHARS).join("")}…` : letters.join("");
+  return { thread: record.id, msg_id: message.msg_id, feed: record.label ?? record.id, at: message.timestamp, text };
+}
+
 function wakeNotTold(running: RunningWake | undefined, here: string, active: readonly Message[]): Message["wake_running"] {
-  if (running === undefined) return undefined;
+  if (running === undefined || running.thread === here) return undefined;
   const startedAt = new Date(running.startedAt).toISOString();
   if (active.some((message) => message.wake_running?.started_at === startedAt)) return undefined;
   const first = running.firings?.[0];
   const what = first?.from !== undefined ? { asked: true as const } : first?.file !== undefined ? { schedule: first.name } : {};
-  return { started_at: startedAt, thread: running.thread, ...(running.thread === here ? { here: true as const } : {}), ...what };
+  return { started_at: startedAt, thread: running.thread, ...what };
 }
 
 const MARKED_GAP_SECS = 1_800;

@@ -170,6 +170,7 @@ function serializeForStorage(msg: Message): string {
   if (msg.shown_later !== undefined) ordered.push(["shown_later", msg.shown_later]);
   if (msg.notes !== undefined) ordered.push(["notes", msg.notes]);
   if (msg.wake !== undefined) ordered.push(["wake", msg.wake]);
+  if (msg.responds_to !== undefined) ordered.push(["responds_to", msg.responds_to]);
 
   const contentAt = 2;
   ordered[contentAt] = required(ordered.pop());

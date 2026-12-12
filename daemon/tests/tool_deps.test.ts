@@ -23,24 +23,32 @@ async function world(data?: (root: string) => Promise<string>, toml = ""): Promi
   } as unknown as Parameters<typeof sharedToolDeps>[2];
   const registry = {
     effectiveConfig: () => config,
-    listThreads: () => [{ id: "main" }, { id: "ring" }],
+    listThreads: () => [{ id: "main" }, { id: "ring" }, { id: "wakes" }],
     sealedThreads: () => [{ id: "vault" }],
     wakesThread: () => "wakes",
+    feedThread: (_character: string, schedule: string | undefined) => schedule === undefined ? "one-offs" : `${schedule}-feed`,
     sealThread: () => { throw new Error("no call expected"); },
   } as unknown as SharedToolDeps["registry"];
   const mcp = { callView: () => ({ call: async () => "unused" }), current: { toolDefsFiltered: () => [], namesMatching: () => [] } } as unknown as McpHolder;
   return { root, config, asked, deps: (more = {}) => sharedToolDeps(config, mcp, autonomy, { registry, ...more }) };
 }
 
-test("a wake asked for in a thread the character has no such thread of is refused, and one in an open or sealed thread is queued", async () => {
+test("a wake asked for in no thread of the character's, in a chat thread or in the wakes thread is refused, and one in a sealed thread, for a schedule or for none is queued in its place", async () => {
   const { asked, deps } = await world();
   const wake = deps().wakeInThread;
   if (wake === undefined) throw new Error("the deps offer no wakeInThread");
   const words = { texts: new Texts(), user: "User", clock: () => "", length: () => "" };
-  expect(wake("ada", "main", { thread: "nosuch", text: "look", limitMs: undefined, startsAt: undefined }, words)).toEqual({ kind: "no_thread" });
-  expect(wake("ada", "main", { thread: "vault", text: "look", limitMs: undefined, startsAt: undefined }, words)).toEqual({ answer: "queued" });
-  expect(wake("ada", "main", { thread: "ring", text: "again", limitMs: undefined, startsAt: 1_800_000_000_000 }, words)).toEqual({ answer: "queued" });
-  expect(asked.map((each) => [each.thread, each.text, each.at])).toEqual([["vault", "look", undefined], ["ring", "again", 1_800_000_000_000]]);
+  const asking = (from: string, request: { thread?: string; schedule?: string; text: string; startsAt?: number }): unknown =>
+    wake("ada", from, { thread: request.thread, text: request.text, limitMs: undefined, startsAt: request.startsAt, ...(request.schedule === undefined ? {} : { schedule: request.schedule }) }, words);
+  expect(asking("main", { thread: "nosuch", text: "look" })).toEqual({ kind: "no_thread" });
+  expect(asking("main", { thread: "ring", text: "look" })).toEqual({ kind: "chat_thread" });
+  expect(asking("main", { thread: "wakes", text: "look" })).toEqual({ kind: "wakes_thread" });
+  expect(asked).toEqual([]);
+  expect(asking("main", { thread: "vault", text: "look" })).toEqual({ answer: "queued" });
+  expect(asking("main", { text: "again", startsAt: 1_800_000_000_000 })).toEqual({ answer: "queued" });
+  expect(asking("vault", { text: "inside" })).toEqual({ answer: "queued" });
+  expect(asking("main", { text: "lamp", schedule: "lamp" })).toEqual({ answer: "queued" });
+  expect(asked.map((each) => [each.thread, each.text, each.at])).toEqual([["vault", "look", undefined], ["one-offs", "again", 1_800_000_000_000], ["vault", "inside", undefined], ["lamp-feed", "lamp", undefined]]);
 });
 
 test("a turn's signal and thread go to its tools, and tools made outside a turn have neither", async () => {

@@ -28,6 +28,7 @@ import { resolveRef, rewindDeleted } from "./conversation.ts";
 import { announcePurge } from "./purge_listeners.ts";
 import { findReaders, type PurgedSpan, type ThreadMessages } from "./purge_readers.ts";
 import { engineError, invalidRequest, notFound } from "./errors.ts";
+import { withConversation } from "../engine/lifecycle.ts";
 
 export interface PurgeContext {
   engine: ConversationEngine;
@@ -35,6 +36,7 @@ export interface PurgeContext {
   character: string;
   characterDir: string;
   wakes: string | undefined;
+  feeds?: readonly string[];
   threads: readonly string[];
   archived: readonly string[];
   engineFor: (thread: string) => Promise<ConversationEngine>;
@@ -209,7 +211,7 @@ async function removeTaken(ctx: PurgeContext, store: HistoryStore, taken: Taken)
   const before = [...engine.messages()];
   const present = ids.filter((id) => before.some((message) => message.msg_id === id));
   try {
-    await engine.deleteMessages(present);
+    await withConversation(engine.conversationDir, ctx.feeds?.includes(engine.thread) === true ? "update" : "rewrite", async () => { await engine.deleteMessages(present); });
   } catch (error) {
     throw engineError(error);
   }

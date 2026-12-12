@@ -13,12 +13,14 @@ import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { conversation, errorText, perform, replyMarks, streamReplies, useWorkspaceValue, workspace } from "../app/state.ts";
 import { openConversationDialog } from "../app/intents.ts";
+import { openMessage } from "./focus.ts";
 import { markScope, MarkChips, MarkEditor, MarkToggles, RowMarkEditor, usePhraseHighlights, useReplyMarks } from "./marks.tsx";
 import { shownAttempt } from "./reply_marks.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../engine/interrupted_note.ts";
 import { activityHeadline, blockViews, bodyItems, chatLogMessageId, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
 import { showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
+import { excerptOf, RespondDialog } from "./respond.tsx";
 
 const OPENER = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]/;
 
@@ -299,6 +301,14 @@ function Notes({ notes, places }: { notes: readonly MessageNote[]; places: reado
   </div>;
 }
 
+function RespondedQuote({ responds }: { responds: NonNullable<Message["responds_to"]> }) {
+  const open = () => { openMessage({ thread: responds.thread, msgId: responds.msg_id }); };
+  return <button type="button" className="responded-quote" title={`Open “${responds.feed}”`} onClick={open}>
+    <span className="responded-head"><Icon name="reply" size={12} />{`Responding to “${responds.feed}”`}{timeLabel(responds.at) === "" ? null : <time dateTime={responds.at}>{timeLabel(responds.at)}</time>}</span>
+    <span className="responded-text">{excerptOf(responds.text)}</span>
+  </button>;
+}
+
 function SystemNote({ text, carryOn, busy, notes }: { text: string; carryOn: boolean; busy: boolean; notes: readonly MessageNote[] }) {
   const resume = () => { void conversation.continueReply(streamReplies()).catch((error: unknown) => toasts.show(errorText(error), "error")); };
   return <div className="system-note">
@@ -312,8 +322,10 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   message: Message; character: string; avatar: CharacterAvatar | null | undefined; last: boolean; lastUser?: boolean; metadata: StreamMetadata | undefined;
   display: ViewValues; busy: boolean; mobile: boolean; openImage: OpenImage; readOnly?: boolean;
 }) {
-  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
+  const [mode, setMode] = useState<"view" | "edit" | "delete" | "respond">("view");
   const scope = useWorkspaceValue((live) => markScope(live.character, live.thread));
+  const feed = useWorkspaceValue((live) => live.threads.find((thread) => thread.id === live.thread && thread.feed === true));
+  const ranIn = useWorkspaceValue((live) => message.wake === undefined || message.wake.thread === live.thread ? undefined : live.threads.find((thread) => thread.id === message.wake?.thread && thread.feed === true));
   useReplyMarks();
   const body = useRef<HTMLDivElement>(null);
   const shown = message.role === "assistant" ? shownAttempt(replyMarks.attempts(message)) : undefined;
@@ -337,8 +349,10 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
     const when = timeLabel(message.timestamp);
     const wake = opener?.[1] === undefined ? "Wake" : `Wake in ${opener[1]}`;
     const summary = opener === undefined ? truncatedLine(message.content) : when === "" ? wake : `${wake} · ${when}`;
-    return <details className="system-note wake-note">
+    const asked = message.wake?.asked;
+    return <details className="system-note wake-note" data-msg-id={message.msg_id}>
       <summary>{summary}</summary>
+      {asked === undefined ? null : <p><button type="button" className="tag tag-link" title={`Open “${asked.thread}” where it was asked for`} onClick={() => openMessage({ thread: asked.thread, askedAt: asked.at })}>{`asked for in “${asked.thread}”`}</button></p>}
       <Markdown text={opener === undefined ? message.content : message.content.slice(opener[0].length).trim()} />
       <Notes notes={notes} places={EVERY_PLACE} />
       {opener === undefined || readOnly ? null : mode === "delete"
@@ -347,7 +361,9 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
     </details>;
   }
   if (message.role === "system") return <SystemNote text={message.content} carryOn={last && !readOnly && message.content === INTERRUPTED_REPLY_NOTE} busy={busy} notes={notes} />;
-  const actions: MenuItem[] = readOnly ? [{ label: "Copy", icon: "copy", onSelect: copy }] : [
+  const respondable = feed !== undefined && assistant && message.content.trim() !== "";
+  const respond: MenuItem[] = respondable ? [{ label: "Respond in…", icon: "reply", onSelect: () => setMode("respond") }] : [];
+  const actions: MenuItem[] = readOnly ? [{ label: "Copy", icon: "copy", onSelect: copy }, ...respond] : [
     { label: "Copy", icon: "copy", onSelect: copy },
     { label: "Edit", icon: "edit", onSelect: () => setMode("edit") },
     ...(answer ? [{ label: "Generate reply", icon: "send" as const, onSelect: reply, disabled: busy }] : []),
@@ -360,6 +376,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
     data-msg-id={message.msg_id} data-alt-index={message.alt_index ?? 0} data-alt-count={message.alt_count ?? 1}>
     {mode === "view" && !mobile ? <div className="message-actions" role="toolbar" aria-label="Message actions">
       <IconButton icon="copy" label="Copy" onClick={copy} />
+      {respondable ? <IconButton icon="reply" label="Respond in…" onClick={() => setMode("respond")} /> : null}
       {readOnly ? null : <>
         <IconButton icon="edit" label="Edit" onClick={() => setMode("edit")} />
         {answer ? <IconButton icon="send" label="Generate reply" disabled={busy} onClick={reply} /> : null}
@@ -372,11 +389,13 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       <Notes notes={notes} places={["before"]} />
       <div className="message-meta">
         <span className="message-name">{assistant ? character : "You"}</span>
-        {message.origin === "autonomous" ? <span className="tag" title="Written in a wake, without a message from you">wake</span> : null}
+        {message.origin === "autonomous" ? ranIn === undefined ? <span className="tag" title="Written in a wake, without a message from you">wake</span>
+          : <button type="button" className="tag tag-link" title={`Open the run in “${ranIn.label ?? ranIn.id}”`} onClick={() => openMessage({ thread: ranIn.id, wakeAt: message.wake?.at ?? "" })}>{`from a run of “${ranIn.label ?? ranIn.id}”`}</button> : null}
         {time === "" ? null : <time dateTime={message.timestamp}>{time}</time>}
         {mobile && mode === "view" ? <span className="message-menu"><Menu label="Message actions" items={actions} /></span> : null}
       </div>
       <Notes notes={notes} places={["start", "instead"]} />
+      {message.responds_to === undefined ? null : <RespondedQuote responds={message.responds_to} />}
       {mode === "edit" ? <EditBox message={message} done={() => setMode("view")} /> : <div className="message-body" ref={body}><MessageBody message={message} display={display} openImage={openImage} embeds={assistant} /></div>}
       {message.failed !== undefined ? <p className="reply-failed" role="note">This reply failed partway through: {message.failed}</p> : null}
       <Notes notes={notes} places={["end", "after"]} />
@@ -390,6 +409,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
         <RowMarkEditor message={message} scope={scope} attempt={shown} position={position} />
       </> : null}
       {mode === "delete" ? <DeleteConfirm message={message} done={() => setMode("view")} /> : null}
+      {mode === "respond" && feed !== undefined ? <RespondDialog message={message} feed={feed} character={character} close={() => setMode("view")} /> : null}
     </div>
   </article>;
 });

@@ -343,6 +343,80 @@ test("the replies shown are the ones whose marks are asked for", async () => {
   expect(app.sent(since).filter((request) => request["name"] === "marks").map((request) => request["args"])).toEqual([{ refs: ["k_2", "k_4"] }]);
 });
 
+test("while another thread opens, the replies still shown aren't asked about there, and the new thread's are once it has opened", async () => {
+  await history([message("k_1", "user"), message("k_2")]);
+  const since = app.socket().sent.length;
+  const asked = () => app.sent(since).filter((request) => request["name"] === "marks").map((request) => request["args"]);
+  await acting(() => { void app.state().workspace.openThread("side").catch(() => undefined); });
+  await transcript();
+  await settle(20);
+  expect(asked()).toEqual([]);
+  const switching = app.sent(since).find((request) => request["name"] === "switch_thread");
+  await frame({ type: "command_output", rid: switching?.["rid"], name: "switch_thread", data: { character: "ada", thread: "side", changed: true, selected_thread: "side" } });
+  await frame({ type: "history", messages: [message("s_1", "user"), message("s_2")], config: {}, revision: revision += 1, selected_character: "ada", selected_thread: "side" });
+  await frame({ type: "request_finished", rid: switching?.["rid"], outcome: "completed" });
+  await settle(20);
+  expect(asked()).toEqual([{ refs: ["s_2"] }]);
+});
+
+test("a link to a message opens its thread and, once it has opened, brings that message into view and lights it for a moment", async () => {
+  const scrolled: unknown[][] = [];
+  const had = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value(this: HTMLElement, options?: ScrollIntoViewOptions) { scrolled.push([this.dataset["msgId"], options]); } });
+  app.restores.push(() => { if (had === undefined) Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView"); else Object.defineProperty(HTMLElement.prototype, "scrollIntoView", had); });
+  const later: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  replace(app.restores, globalThis, "setTimeout", (callback: () => void, delay?: number, ...rest: unknown[]) => {
+    if (delay !== 2400) return real(callback, delay, ...rest);
+    later.push(callback);
+    return 0;
+  });
+  await history([message("k_1", "user"), message("k_2"), message("k_3", "user"), message("k_4")]);
+  const view = await transcript();
+  const since = app.socket().sent.length;
+  const { openMessage } = await import("../../src/browser/chat/focus.ts");
+  await acting(() => { openMessage({ thread: "story", msgId: "k_2" }); });
+  await settle();
+  expect(scrolled).toEqual([]);
+  const switching = app.sent(since).find((request) => request["name"] === "switch_thread");
+  expect(switching?.["args"]).toEqual({ name: "story", resync: true });
+  await frame({ type: "command_output", rid: switching?.["rid"], name: "switch_thread", data: { character: "ada", thread: "story", changed: false, selected_thread: "story" } });
+  await frame({ type: "request_finished", rid: switching?.["rid"], outcome: "completed" });
+  await settle();
+  const lit = () => [...view.host.querySelectorAll(".focused")].map((each) => each.getAttribute("data-msg-id"));
+  expect([scrolled, lit()]).toEqual([[["k_2", { block: "center" }]], ["k_2"]]);
+  const jump = () => view.host.querySelector(".jump")?.textContent ?? null;
+  const size = measure(view.log(), { height: 2000, client: 500, top: 600 });
+  expect(jump(), "the newest is out of view, so a way back to it shows").toBe("Latest");
+  await history([message("k_1", "user"), message("k_2"), message("k_3", "user"), message("k_4"), message("k_5", "user")]);
+  expect([scrolled, size.size.top], "it is brought into view once, and what comes after doesn't pull the view away from it").toEqual([[["k_2", { block: "center" }]], 600]);
+  await acting(() => { for (const each of later.splice(0)) each(); });
+  expect(lit()).toEqual([]);
+
+  await acting(() => { openMessage({ thread: "story", msgId: "gone" }); });
+  const again = app.sent(since).filter((request) => request["name"] === "switch_thread").at(-1);
+  await frame({ type: "command_output", rid: again?.["rid"], name: "switch_thread", data: { character: "ada", thread: "story", changed: false, selected_thread: "story" } });
+  await frame({ type: "request_finished", rid: again?.["rid"], outcome: "completed" });
+  await settle();
+  const { pendingFocus } = await import("../../src/browser/chat/focus.ts");
+  expect([pendingFocus("story"), scrolled.length, lit()], "a message that isn't there is given up on, not waited for").toEqual([undefined, 1, []]);
+});
+
+test("a link finds its message by id, a run by when it woke, and an asking by the user's last message by then, and nothing that isn't there", async () => {
+  const { focusedId } = await import("../../src/browser/chat/focus.ts");
+  const at = (minute: number) => new Date(Date.parse(AT) + minute * 60_000).toISOString();
+  const said = [
+    message("u_1", "user", { timestamp: at(0) }), message("a_1", "assistant", { timestamp: at(1) }),
+    message("o_1", "user", { timestamp: at(2), origin: "autonomous", wake: { at: at(2), thread: "story" } }), message("s_1", "assistant", { timestamp: at(2), origin: "autonomous", wake: { at: at(2), thread: "story" } }),
+    message("u_2", "user", { timestamp: at(5) }),
+  ];
+  expect([
+    focusedId({ thread: "story", msgId: "a_1" }, said), focusedId({ thread: "story", msgId: "gone" }, said),
+    focusedId({ thread: "story", wakeAt: at(2) }, said), focusedId({ thread: "story", wakeAt: at(3) }, said),
+    focusedId({ thread: "story", askedAt: at(4) }, said), focusedId({ thread: "story", askedAt: at(5) }, said), focusedId({ thread: "story", askedAt: at(-1) }, said),
+  ]).toEqual(["a_1", undefined, "o_1", undefined, "u_1", "u_2", undefined]);
+});
+
 test("each reply carries the avatar of the character it is from", async () => {
   app.answer((request) => request["name"] === "list_characters" ? { characters: [{ name: "bo" }, { name: "ada", avatar: { mime_type: "image/png", data: "QUJD" } }] } : undefined);
   await acting(async () => { await app.state().workspace.refreshNavigation(); });

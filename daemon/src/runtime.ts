@@ -32,7 +32,7 @@ import { mcpBearerToken, type McpServerConfig } from "./config/app.ts";
 import type { LoadedConfig } from "./config/loader.ts";
 import type { HistoryListener } from "./engine/conversation.ts";
 import type { Message } from "./engine/types.ts";
-import { threadAway, threadChoiceOf } from "./engine/threads.ts";
+import { feedOf, feedRenamed, scheduleFilesFollowed, threadAway, threadChoiceOf } from "./engine/threads.ts";
 import { wakeBudgetBlock } from "./autonomy/wake_budget.ts";
 import type { ServerMessage } from "./protocol/server.ts";
 import type { ToolTurn } from "./handler/generation.ts";
@@ -292,6 +292,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
         return record === undefined ? "missing" : threadAway(record) ?? "open";
       },
       sealed: (id) => registry.sealedThreads(character).some((each) => each.id === id),
+      feed: (schedule) => feedOf(registry.threads(character), schedule),
+      renameFeed: async (was, is) => { await registry.changeThreads(character, (index) => feedRenamed(index, was, is)); },
+      followFiles: async (schedule, from, to) => { await registry.changeThreads(character, (index) => scheduleFilesFollowed(index, schedule, from, to)); },
     }),
     budget: (character, thread) => {
       const blocked = wakeBudgetBlock(registry.effectiveConfig(character), character, thread, threadChoiceOf(registry.listThreads(character), thread), options.env, Date.now());
@@ -495,7 +498,7 @@ async function refreshMcpPromptCaches(
 }
 
 export interface SharedToolDeps {
-  registry: Pick<CharacterRegistry, "effectiveConfig" | "listThreads" | "sealThread" | "sealedThreads" | "wakesThread">;
+  registry: Pick<CharacterRegistry, "effectiveConfig" | "listThreads" | "sealThread" | "sealedThreads" | "wakesThread" | "feedThread">;
   historyIndex?: (() => Pick<HistoryIndexService, "bringUpToDate"> | undefined) | undefined;
   env?: NodeJS.ProcessEnv | undefined;
   turn?: ToolTurn | undefined;
@@ -523,12 +526,17 @@ export function sharedToolDeps(
     },
     ...(shared.historyIndex === undefined ? {} : { historyUpToDate: async (character: string) => { await shared.historyIndex?.()?.bringUpToDate(character); } }),
     wakeInThread: (character, from, request, words) => {
-      const known = [...registry.listThreads(character), ...registry.sealedThreads(character)].some((record) => record.id === request.thread);
-      if (!known) return { kind: "no_thread" };
-      if (request.thread === registry.wakesThread(character)) return { kind: "wakes_thread" };
+      const sealed = registry.sealedThreads(character).map((each) => each.id);
+      const named = request.thread;
+      if (named !== undefined) {
+        if (!registry.listThreads(character).some((record) => record.id === named) && !sealed.includes(named)) return { kind: "no_thread" };
+        if (named === registry.wakesThread(character)) return { kind: "wakes_thread" };
+        if (!sealed.includes(named)) return { kind: "chat_thread" };
+      }
+      const thread = request.schedule !== undefined ? registry.feedThread(character, request.schedule) : named ?? (sealed.includes(from) ? from : registry.feedThread(character, undefined));
       const most = registry.effectiveConfig(character).app.wakes.max_wake_limit.asMillis();
       return autonomy.requestWake(character, {
-        text: request.text, thread: request.thread, from, fromWake: request.fromWake === true, limitMs: Math.min(request.limitMs ?? DEFAULT_WAKE_LIMIT_MS, most),
+        text: request.text, thread, from, fromWake: request.fromWake === true, limitMs: Math.min(request.limitMs ?? DEFAULT_WAKE_LIMIT_MS, most),
         ...(request.startsAt === undefined ? {} : { at: request.startsAt }),
         ...(request.schedule === undefined ? {} : { schedule: request.schedule }),
       }, words);

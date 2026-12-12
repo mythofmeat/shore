@@ -53,9 +53,12 @@ const STATUS_TONE: Record<ScheduleState, string> = { next: "", running: "wait", 
 
 type Act = (work: () => Promise<unknown>) => Promise<boolean>;
 
-function ThreadPill({ thread, home, open }: { thread: string; home: string; open: (thread: string) => void }) {
-  return <button type="button" className="wk-thread" title={`Open ${thread}`} onClick={() => open(thread)}>{thread === home ? <Icon name="home" size={12} /> : null}{thread}</button>;
+function ThreadPill({ thread, home, open, label = thread, feed = false }: { thread: string; home: string; open: (thread: string) => void; label?: string; feed?: boolean }) {
+  const mark = thread === home ? <Icon name="home" size={12} /> : feed ? <Icon name="calendar" size={12} /> : null;
+  return <button type="button" className="wk-thread" title={`Open ${label}`} onClick={() => open(thread)}>{mark}{label}</button>;
 }
+
+export interface ThreadNames { label: (thread: string) => string; feed: (thread: string) => boolean }
 
 function PauseUntil({ schedule, character, close, act }: { schedule: ScheduleShown; character: string; close: () => void; act: Act }) {
   const [value, setValue] = useState("");
@@ -90,29 +93,36 @@ function PauseControl({ schedule, character, ready, act, now }: { schedule: Sche
   </>;
 }
 
-export function alsoShown(schedule: ScheduleShown): string[] {
+export function alsoShown(schedule: ScheduleShown, her: string): string[] {
   if (!schedule.wakes) return [];
-  const thread = schedule.thread ?? "";
+  const files = schedule.prompt_files.slice(1);
   return [
     "The schedule that set it off, and when",
     ...(schedule.does.includes(" prints") ? ["What its check printed"] : []),
-    `What was said in ${thread} since its last wake there`,
-    `The prompt of ${thread}`,
+    ...(files.length === 0 ? [] : [`Its files, read again for each wake: ${files.join(", ")}`]),
+    `What you answered from its conversation since its last wake, and what ${her} replied`,
+    "How its last wake ended, if it was stopped or failed",
+    `When and where you last wrote to ${her}, and your statuses`,
   ];
 }
 
-function ScheduleDetail({ schedule, recent, ready, act, now }: { schedule: ScheduleShown; recent: readonly PastWakeShown[]; ready: boolean; act: Act; now: number }) {
-  if (!schedule.wakes) return <div className="wk-detail"><p className="plain">{schedule.cant_run ?? "It only runs its check."}</p></div>;
+function ScheduleDetail({ schedule, her, recent, ready, act, now }: { schedule: ScheduleShown; her: string; recent: readonly PastWakeShown[]; ready: boolean; act: Act; now: number }) {
+  if (!schedule.wakes) {
+    return <div className="wk-detail">
+      <p className="plain">{schedule.cant_run ?? "It only runs its check."}</p>
+      {schedule.last_printed === undefined ? null : <><h3>Its last check printed</h3>{schedule.last_printed === "" ? <p className="plain muted">Nothing, so it stayed quiet.</p> : <pre>{schedule.last_printed}</pre>}</>}
+    </div>;
+  }
   const last = recent.filter((wake) => wake.set_off?.schedules.includes(schedule.name) === true).slice(0, 3);
   const runOnce = async () => {
     const made = await workspace.actions.run("schedule_run", { name: schedule.name });
-    return made.started === "handed" ? "Handed to the wake that is running in its thread" : "Started";
+    return made.started === "handed" ? "Handed to the wake that is running in its scheduled conversation" : "Started";
   };
   return <div className="wk-detail">
     <h3>What each wake is told</h3>
     {schedule.text === "" ? <p className="plain muted">Nothing but its name: the file has no text under its settings.</p> : <div className="prose">{schedule.text}</div>}
     <h3>It is also shown</h3>
-    <ul>{alsoShown(schedule).map((each) => <li key={each}>{each}</li>)}</ul>
+    <ul>{alsoShown(schedule, her).map((each) => <li key={each}>{each}</li>)}</ul>
     <h3>Last wakes</h3>
     {last.length === 0 ? <p className="plain muted">None among the wakes listed below.</p>
       : <ul>{last.map((wake) => <li key={wake.at}><At at={wake.started_at} now={now} /> · {outcome(wake).text} · {lengthOf(Date.parse(wake.ended_at) - Date.parse(wake.started_at))}</li>)}</ul>}
@@ -123,7 +133,7 @@ function ScheduleDetail({ schedule, recent, ready, act, now }: { schedule: Sched
   </div>;
 }
 
-function ScheduleRow({ schedule, view, ready, act, now, openThread }: { schedule: ScheduleShown; view: WakesView; ready: boolean; act: Act; now: number; openThread: (thread: string) => void }) {
+function ScheduleRow({ schedule, view, ready, act, now, openThread, names }: { schedule: ScheduleShown; view: WakesView; ready: boolean; act: Act; now: number; openThread: (thread: string) => void; names: ThreadNames }) {
   const [open, setOpen] = useState(false);
   const mark = MARK[schedule.state];
   return <div className={`wk-row ${open ? "open" : ""}`} data-state={schedule.state}>
@@ -133,12 +143,12 @@ function ScheduleRow({ schedule, view, ready, act, now, openThread }: { schedule
       <div className="wk-file" title={schedule.file}>{schedule.file}</div>
     </div>
     <div className="wk-what-cell"><div className="wk-what"><Ticks text={capital(schedule.does)} /></div><div className={`wk-status ${STATUS_TONE[schedule.state]}`}><Line parts={schedule.status} now={now} /></div></div>
-    <div className="wk-side">{schedule.thread === undefined ? null : <ThreadPill thread={schedule.thread} home={view.home} open={openThread} />}<PauseControl schedule={schedule} character={view.character} ready={ready} act={act} now={now} /></div>
-    {open ? <ScheduleDetail schedule={schedule} recent={view.recent} ready={ready} act={act} now={now} /> : null}
+    <div className="wk-side">{schedule.thread === undefined ? null : <ThreadPill thread={schedule.thread} label={names.label(schedule.thread)} feed={names.feed(schedule.thread)} home={view.home} open={openThread} />}<PauseControl schedule={schedule} character={view.character} ready={ready} act={act} now={now} /></div>
+    {open ? <ScheduleDetail schedule={schedule} her={view.character} recent={view.recent} ready={ready} act={act} now={now} /> : null}
   </div>;
 }
 
-function AskedRow({ wake, view, ready, act, now, openThread }: { wake: AskedWakeShown; view: WakesView; ready: boolean; act: Act; now: number; openThread: (thread: string) => void }) {
+function AskedRow({ wake, view, ready, act, now, openThread, names }: { wake: AskedWakeShown; view: WakesView; ready: boolean; act: Act; now: number; openThread: (thread: string) => void; names: ThreadNames }) {
   const due = wake.at === undefined ? undefined : Date.parse(wake.at);
   const what = wake.sealed ? "For a sealed thread. What it is for stays there until the thread opens." : wake.schedule !== undefined ? `One wake of ${wake.schedule}, whether or not its check prints` : wake.text ?? "";
   return <div className="wk-row" data-wake={wake.number}>
@@ -149,7 +159,7 @@ function AskedRow({ wake, view, ready, act, now, openThread }: { wake: AskedWake
     </div>
     <div className="wk-what-cell"><div className="wk-what">{what}</div>
       <div className="wk-status">Wake {String(wake.number)} · {view.character} asked <At at={wake.asked_at} now={now} />{wake.from === undefined ? "" : `, in ${wake.from}`}</div></div>
-    <div className="wk-side">{wake.thread === undefined ? null : <ThreadPill thread={wake.thread} home={view.home} open={openThread} />}
+    <div className="wk-side">{wake.thread === undefined ? null : <ThreadPill thread={wake.thread} label={names.label(wake.thread)} feed={names.feed(wake.thread)} home={view.home} open={openThread} />}
       <button type="button" className="wk-btn" disabled={!ready} onClick={() => void act(async () => { await workspace.actions.run("wake_call_off", { number: wake.number }); })}>Call off</button></div>
   </div>;
 }
@@ -182,7 +192,9 @@ export function toolsUsed(wake: Pick<PastWakeShown, "tool_calls" | "tools">): st
   return wake.tool_calls > wake.tools.length ? `${calls}, beginning with ${wake.tools.join(", ")}` : `${calls}: ${wake.tools.join(", ")}`;
 }
 
-function WakeRow({ wake, working, openThread }: { wake: PastWakeShown; working: string | undefined; openThread: (thread: string) => void }) {
+function WakeRow({ wake, working, openThread, names }: { wake: PastWakeShown; working: string | undefined; openThread: (thread: string) => void; names: ThreadNames }) {
+  const ranIn = wake.thread === undefined ? undefined : names.label(wake.thread);
+  const workingThere = wake.thread !== undefined && names.feed(wake.thread);
   const [open, setOpen] = useState(false);
   const { by, small } = setOffWords(wake);
   const result = outcome(wake);
@@ -199,13 +211,13 @@ function WakeRow({ wake, working, openThread }: { wake: PastWakeShown; working: 
     </div>
     {open ? <div className="wk-opened"><div className="wk-detail">
       {wake.sealed ? <p className="plain">It ran in a sealed thread. What it did stays there until the thread opens.</p> : <>
-        <h3>Ran in</h3><p className="plain">{wake.thread}</p>
+        <h3>Ran in</h3><p className="plain">{ranIn}</p>
         {wake.ended === "limit" && wake.why !== undefined ? <><h3>How it ended</h3><p className="plain">{wake.why}</p></> : null}
         {told.length === 0 ? null : <><h3>It sent</h3>{told.map((text, index) => <p key={index} className="quote">{text}</p>)}</>}
         {wake.tool_calls === 0 ? null : <><h3>Working</h3><p className="plain">{toolsUsed(wake)}</p></>}
         <div className="foot">
-          {wake.thread === undefined ? null : <button type="button" className="wk-btn" onClick={() => openThread(wake.thread ?? "")}>Open {wake.thread}</button>}
-          {working === undefined ? null : <button type="button" className="wk-btn" onClick={() => openThread(working)}>See its working in the wakes thread</button>}
+          {wake.thread === undefined ? null : <button type="button" className="wk-btn" onClick={() => openThread(wake.thread ?? "")}>Open {ranIn}</button>}
+          {working === undefined || workingThere ? null : <button type="button" className="wk-btn" onClick={() => openThread(working)}>See its working in the wakes thread</button>}
         </div>
       </>}
     </div></div> : null}
@@ -224,25 +236,25 @@ export function byDay(wakes: readonly PastWakeShown[], now: number): { day: stri
   return [...days.values()];
 }
 
-function Recent({ view, now, working, openThread }: { view: WakesView; now: number; working: string | undefined; openThread: (thread: string) => void }) {
+function Recent({ view, now, working, openThread, names }: { view: WakesView; now: number; working: string | undefined; openThread: (thread: string) => void; names: ThreadNames }) {
   if (view.recent.length === 0) return <p className="wk-none">No wake has run yet.</p>;
   return <>{byDay(view.recent, now).map(({ day, wakes }) => <div key={day}>
     <div className="wk-day">{day}</div>
-    <div className="wk-log">{wakes.map((wake) => <WakeRow key={`${wake.thread ?? ""} ${wake.at}`} wake={wake} working={working} openThread={openThread} />)}</div>
+    <div className="wk-log">{wakes.map((wake) => <WakeRow key={`${wake.thread ?? ""} ${wake.at}`} wake={wake} working={working} openThread={openThread} names={names} />)}</div>
   </div>)}</>;
 }
 
-export function runningWords(running: RunningWakeShown, character: string): { who: ReactNode; rest: string } {
+export function runningWords(running: RunningWakeShown, character: string, label: (thread: string) => string = (thread) => thread): { who: ReactNode; rest: string } {
   if (running.sealed) return { who: "A wake in a sealed thread", rest: "" };
   const setOff = running.set_off;
-  const where = running.thread === undefined ? "" : ` What it sends will arrive in ${running.thread}.`;
+  const where = running.thread === undefined ? "" : ` It runs in “${label(running.thread)}”.`;
   if (setOff.asked !== undefined) return { who: <>Wake {String(setOff.asked)}, which {character} asked for,</>, rest: where };
   if (setOff.schedules.length > 0) return { who: <b>{setOff.schedules.join(", ")}</b>, rest: where };
   return { who: setOff.by_hand ? "A wake started by hand" : "A wake", rest: where };
 }
 
-function Running({ running, character, ready, act, now }: { running: RunningWakeShown; character: string; ready: boolean; act: Act; now: number }) {
-  const { who, rest } = runningWords(running, character);
+function Running({ running, character, ready, act, now, names }: { running: RunningWakeShown; character: string; ready: boolean; act: Act; now: number; names: ThreadNames }) {
+  const { who, rest } = runningWords(running, character, names.label);
   return <div className="wk-now" role="status">
     <span className="spinner" aria-hidden="true" />
     <span className="grow">{who} has been running for {lengthOf(Math.max(0, now - Date.parse(running.since)))}.{rest}</span>
@@ -269,17 +281,21 @@ function Page({ state, view, refresh }: { state: ChromeSnapshot; view: WakesView
   });
   const openThread = (thread: string) => { navigate({ view: "chat" }); perform(() => workspace.openThread(thread)); };
   const standing = standingWords(view);
+  const names: ThreadNames = {
+    label: (thread) => { const found = state.threads.find((each) => each.id === thread); return found?.label !== undefined && found.label !== "" ? found.label : thread; },
+    feed: (thread) => state.threads.some((each) => each.id === thread && each.feed === true),
+  };
   return <div className="wk-page">
     <div className="wk-head">
       <div><h1>Wakes</h1><p className="wk-lede">What {view.character} does without you: the schedules, the wakes asked for once, and what each wake did.</p></div>
       <span className={`wk-awake ${standing.tone}`}><i />{standing.text}</span>
     </div>
-    {view.running === null ? null : <Running running={view.running} character={view.character} ready={ready} act={act} now={now} />}
+    {view.running === null ? null : <Running running={view.running} character={view.character} ready={ready} act={act} now={now} names={names} />}
     <section className="settings-section">
       <div className="settings-section-head"><div><h2>Schedules</h2>
         <p className="settings-description">Markdown files with a <code>scheduled</code> section, in {view.folders}. {view.character} writes them. You can pause one, or run it once.</p></div></div>
       {view.schedules.length === 0 ? <p className="wk-none">No schedules yet.</p> : <div className="wk-list">
-        {view.schedules.map((schedule) => <ScheduleRow key={schedule.name} schedule={schedule} view={view} ready={ready} act={act} now={now} openThread={openThread} />)}
+        {view.schedules.map((schedule) => <ScheduleRow key={schedule.name} schedule={schedule} view={view} ready={ready} act={act} now={now} openThread={openThread} names={names} />)}
       </div>}
       {view.problems.length === 0 ? null : <div className="wk-problems" role="group" aria-label="Not running">
         <h3>Not running</h3>
@@ -288,11 +304,11 @@ function Page({ state, view, refresh }: { state: ChromeSnapshot; view: WakesView
     </section>
     {view.asked.length === 0 ? null : <section className="settings-section">
       <div className="settings-section-head"><div><h2>Asked for</h2><p className="settings-description">Wakes {view.character} asked for once, with <code>shore self wake</code>.</p></div></div>
-      <div className="wk-list">{view.asked.map((wake) => <AskedRow key={wake.number} wake={wake} view={view} ready={ready} act={act} now={now} openThread={openThread} />)}</div>
+      <div className="wk-list">{view.asked.map((wake) => <AskedRow key={wake.number} wake={wake} view={view} ready={ready} act={act} now={now} openThread={openThread} names={names} />)}</div>
     </section>}
     <section className="settings-section">
       <div className="settings-section-head"><div><h2>Recent wakes</h2></div></div>
-      <Recent view={view} now={now} working={state.threads.find((thread) => thread.wakes === true && thread.archived === undefined)?.id} openThread={openThread} />
+      <Recent view={view} now={now} working={state.threads.find((thread) => thread.wakes === true && thread.archived === undefined)?.id} openThread={openThread} names={names} />
     </section>
   </div>;
 }

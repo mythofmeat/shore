@@ -5,10 +5,9 @@ import { GIT_SAFETY_FLAGS } from "../tools/workspace.ts";
 import type { FileRead as FileContent } from "../tools/workspace_ops.ts";
 import type { Texts } from "../texts/texts.ts";
 import { addressed, type Addressed } from "./asked_list.ts";
-import { nameFromPath, readScheduleFile, type FileRead, type Schedule, type Speaks } from "./schedule_file.ts";
+import { list, nameFromPath, readScheduleFile, SECTION, type FileRead, type Schedule, type Speaks } from "./schedule_file.ts";
 
 const GIT = [...GIT_SAFETY_FLAGS, "-c", "safe.directory=*", "-c", "core.quotePath=false"];
-const MARK = /^scheduled:/m;
 
 const WALK = ["-mindepth", "1", "(", "-name", ".*", "-prune", ")", "-o", "(", "-type", "d", "-exec", "test", "-e", "{}/.git", ";", "-prune", ")", "-o", "(", "-type", "f", "-name", "*.md", "-print0", ")"];
 
@@ -33,7 +32,7 @@ export async function lookIn(workspace: CharacterWorkspace, folder: string, sign
   const inside = await workspace.run("git", [...GIT, "-C", folder, "rev-parse", "--is-inside-work-tree"], { signal }).catch(() => undefined);
   signal?.throwIfAborted();
   if (inside?.code === 0 && inside.stdout.trim() === "true") {
-    const listed = await workspace.run("git", [...GIT, "-C", folder, "grep", "--untracked", "-l", "-z", "-I", "-e", "^scheduled:", "--", "*.md"], { signal });
+    const listed = await workspace.run("git", [...GIT, "-C", folder, "grep", "--untracked", "-l", "-z", "-I", "-e", "^scheduled:", "-e", "^\\[scheduled\\]", "--", "*.md"], { signal });
     if (listed.code !== 0 && listed.code !== 1) return { cant: texts.always("schedule_file_git", { error: lastLine(listed.stderr) }) };
     return { how: "git", files: names(listed.stdout), partial: false };
   }
@@ -87,9 +86,10 @@ export function settle(texts: Texts, reads: readonly FileRead[], holders: Readon
     const holder = claiming.find((claim) => claim.file === holders[name]) ?? first;
     settled.holders[name] = holder.file;
     for (const claim of claiming) {
+      const others = claiming.filter((other) => other !== claim).map((other) => `\`${other.file}\``);
+      if (others.length > 0) settled.problems.push({ file: claim.file, name: claim.name, problem: texts.always("schedule_file_taken", { name: claim.name, others: list(others), one: others.length === 1 ? "yes" : undefined }) });
       if (claim.read.kind === "problem") settled.problems.push({ file: claim.file, name: claim.name, problem: claim.read.problem, ...(claim.read.made === undefined ? {} : { made: claim.read.made }) });
-      else if (claim.read.kind === "schedule" && claim === holder) settled.schedules.push(claim.read.schedule);
-      else settled.problems.push({ file: claim.file, name: claim.name, problem: texts.always("schedule_file_taken", { name: claim.name, holder: holder.file }) });
+      else if (claim.read.kind === "schedule" && others.length === 0) settled.schedules.push(claim.read.schedule);
     }
   }
   return settled;
@@ -204,7 +204,7 @@ export async function scan(workspace: CharacterWorkspace, folders: readonly stri
   for (const [path, each] of read) {
     if (!("data" in each)) continue;
     const content = Buffer.from(each.data, "base64").toString("utf8");
-    if (!MARK.test(content)) continue;
+    if (!SECTION.test(content)) continue;
     reads.push(readScheduleFile(texts, shown(path), content, nameFromPath(path)));
   }
   for (const each of unread) {
@@ -234,7 +234,7 @@ export function keptPauses(schedules: readonly Pick<Schedule, "name" | "file">[]
 }
 
 export function markOf(each: Schedule): string {
-  return JSON.stringify([each.when, each.wakes, each.check ?? null, each.thread ?? null, each.limitMs ?? null, each.cooldownMs ?? null, each.between ?? null, each.text]);
+  return JSON.stringify([each.when, each.wakes, each.check ?? null, each.files, each.limitMs ?? null, each.cooldownMs ?? null, each.between ?? null, each.text]);
 }
 
 export function renamed(before: Readonly<Record<string, string>>, schedules: readonly Schedule[], holders: Readonly<Record<string, string>>): Map<string, Schedule> {

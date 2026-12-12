@@ -1,4 +1,5 @@
 import type { AskedWakeShown, LinePart, PastWakeShown, RunningWakeShown, ScheduleProblemShown, ScheduleShown, ScheduleState, WakeSetOffShown, WakesView } from "../protocol/operations.ts";
+import { schedulePromptFiles } from "./schedule_files.ts";
 import { addressed, type Addressed, type AskedWake, type Words } from "./asked_list.ts";
 import { setOffBy, type RunningWake } from "./runner.ts";
 import { inWords, type Schedule } from "./schedule_file.ts";
@@ -38,9 +39,9 @@ export function cantRun(texts: Texts, schedule: Schedule, kept: Kept, around: Ar
   if (around.stopped) return "Shore is stopped.";
   if (!around.wakesOn) return `${her.your} wakes are switched off.`;
   if (kept.unread !== undefined) return `${unreadInWords(texts, kept.unread, her)}.`;
-  const thread = schedule.thread ?? around.home;
-  const state = around.thread(thread);
-  if (state !== "open") return `${away(texts, thread, state, false, her.youHave).replace(/^i/u, "I")}.`;
+  const thread = around.feed(schedule.name);
+  const state = thread === undefined ? "open" : around.thread(thread);
+  if (thread !== undefined && state !== "open") return `${away(texts, thread, state, false, her.youHave).replace(/^i/u, "I")}.`;
   const budget = around.budget(schedule);
   return budget === undefined ? undefined : `The budget "${budget.name}" is used up.`;
 }
@@ -49,18 +50,21 @@ function scheduleShown(texts: Texts, schedule: Schedule, kept: Kept, listing: Li
   const each = standing(schedule, kept, listing.pauses, around);
   const pause = paused(schedule, listing.pauses, around.now);
   const refused = cantRun(texts, schedule, kept, around, addressed({ her }));
+  const feed = schedule.wakes ? around.feed(schedule.name) : undefined;
   return {
     name: schedule.name,
     file: schedule.file,
-    does: inWords(texts, schedule, around.home, her),
+    does: inWords(texts, schedule, her),
     wakes: schedule.wakes,
-    ...(schedule.wakes ? { thread: schedule.thread ?? around.home } : {}),
+    ...(feed === undefined ? {} : { thread: feed }),
     status: inParts((clock) => statusLine(schedule, kept, each, userWords(texts, her, clock))),
     state: shownState(each, kept),
     paused: pause !== undefined,
     ...(pause?.until === undefined ? {} : { paused_until: iso(pause.until) }),
     text: schedule.text,
+    prompt_files: schedule.wakes ? schedulePromptFiles(schedule) : [],
     ...(refused === undefined ? {} : { cant_run: refused }),
+    ...(kept.printed === undefined ? {} : { last_printed: kept.printed }),
   };
 }
 

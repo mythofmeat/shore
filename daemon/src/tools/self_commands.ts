@@ -28,15 +28,15 @@ async function wake(input: Record<string, unknown>, ctx: ToolContext): Promise<s
   if (ctx.dryRun === true) throw new ToolIoError(ctx.texts.always("tool_dry_run", { tool: "shore self wake" }));
   const ask = ctx.wakeInThread;
   const reach = await reachableThreads(dirname(ctx.historyDbPath), ctx.characterName);
-  return await handleWakeInThread(ctx.texts, input, ctx.thread, {
-    ask: ask === undefined ? undefined : (request, words): WakeAsked => [...reach.open, ...reach.sealed].includes(request.thread) ? ask(request, words) : { kind: "no_thread" },
+  return await handleWakeInThread(ctx.texts, input, {
+    ask: ask === undefined ? undefined : (request, words): WakeAsked => request.thread === undefined || [...reach.open, ...reach.sealed].includes(request.thread) ? ask(request, words) : { kind: "no_thread" },
     callOff: ctx.callOffWake,
     schedule: async (name) => {
       const listed = (await ctx.triggers?.())?.listed;
       const held = listed?.listing.schedules.find(({ schedule }) => schedule.name.toLowerCase() === name.toLowerCase());
       if (held === undefined || listed === undefined) return undefined;
       const { schedule: found, kept } = held;
-      return { name: found.name, thread: found.thread ?? listed.around.home, limitMs: found.limitMs, wakes: found.wakes, ...(kept.unread === undefined ? {} : { waiting: unreadInWords(ctx.texts, kept.unread) }) };
+      return { name: found.name, limitMs: found.limitMs, wakes: found.wakes, ...(kept.unread === undefined ? {} : { waiting: unreadInWords(ctx.texts, kept.unread) }) };
     },
   }, ctx.userName);
 }

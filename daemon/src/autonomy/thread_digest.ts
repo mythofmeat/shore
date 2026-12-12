@@ -75,20 +75,6 @@ function entry(texts: Texts, message: Message, userName: string, timeZone: strin
   return texts.render(speaker, { user: userName, at: Number.isNaN(at) ? undefined : formatWallClock(texts, at, timeZone), text: cut(texts, spoken(message, texts) ?? "") });
 }
 
-export function saidMeanwhile(
-  texts: Texts,
-  thread: ThreadReader,
-  shown: Set<string>,
-  values: { thread: string; user: string },
-  timeZone: string,
-): string | undefined {
-  const fresh = thread.messages().filter((message) => !shown.has(message.msg_id));
-  for (const message of fresh) shown.add(message.msg_id);
-  const entries = fresh.flatMap((message) => spoken(message, texts) === undefined ? [] : entry(texts, message, values.user, timeZone) ?? []);
-  if (entries.length === 0) return undefined;
-  return [texts.render("said_meanwhile", values), ...entries.slice(-DIGEST_MAX_MESSAGES)].filter((part) => part !== undefined).join("\n\n");
-}
-
 export async function threadDigest(
   texts: Texts,
   thread: ThreadReader,
@@ -110,4 +96,13 @@ export async function threadDigest(
   const omitted = left === 0 ? undefined : texts.render("digest_left_out", { count: String(left), one: left === 1 ? "yes" : undefined });
   const parts = [texts.render(since === undefined ? "digest_first" : "digest_since"), omitted, ...shown].filter((part) => part !== undefined && part !== "");
   return parts.length === 0 ? undefined : parts.join("\n\n");
+}
+
+export function askingExchange(texts: Texts, messages: readonly Message[], from: string, askedAt: number, userName: string, timeZone: string): string | undefined {
+  const said = messages.filter((message) => spoken(message, texts) !== undefined);
+  const asked = said.findLastIndex((message) => message.role === "user" && message.origin !== "autonomous" && timeOf(message) <= askedAt);
+  if (asked < 0) return undefined;
+  const next = said.findIndex((message, index) => index > asked && message.role === "user");
+  const exchange = said.slice(asked, next < 0 ? undefined : next);
+  return [texts.render("asked_exchange", { from }), ...exchange.map((message) => entry(texts, message, userName, timeZone))].filter((part) => part !== undefined && part !== "").join("\n\n");
 }

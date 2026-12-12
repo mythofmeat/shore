@@ -48,6 +48,7 @@ export interface Script {
   held: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   closing: string;
   sends?: string | undefined;
+  sendsTo?: string | undefined;
   finishes?: (string | undefined)[];
   aside?: string | undefined;
   again?: number;
@@ -132,7 +133,7 @@ export function scriptedProvider(script: Script): SidecarProvider {
         end.started.resolve();
         await heldUntilCut(end, script, signal);
       }
-      const sending: GenerateResponse["content_blocks"] = script.sends === undefined ? [] : [selfCall(`send-${String(script.wakes.length)}`, "send", script.sends)];
+      const sending: GenerateResponse["content_blocks"] = script.sends === undefined ? [] : [selfCall(`send-${String(script.wakes.length)}`, "send", ...(script.sendsTo === undefined ? [] : ["--to", script.sendsTo]), script.sends)];
       const beatTool = resultsIn ? undefined : script.beatTool;
       if (beatTool !== undefined) {
         script.beatTool = undefined;
@@ -164,7 +165,7 @@ export interface Harness {
   data: string;
   workspace: string;
   emitted: Emitted[];
-  say: (text: string, thread?: string) => Promise<void>;
+  say: (text: string, thread?: string, respondsTo?: { thread: string; msg_id: string }) => Promise<void>;
   regenerate: (thread: string) => Promise<void>;
   wakeNow: () => Promise<void>;
   reload: () => Promise<void>;
@@ -238,7 +239,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
         waiting.push({ thread, match, resolve });
         await promise;
       },
-      say: async (text, thread = "main") => {
+      say: async (text, thread = "main", respondsTo) => {
         const end = runtime.autonomy.beginForeground("ada");
         try {
           await reply({
@@ -246,7 +247,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
               session: { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: thread },
               rid: text, kind: "message",
             },
-            body: { rid: text, text, stream: true, images: [], image_data: [] },
+            body: { rid: text, text, stream: true, images: [], image_data: [], ...(respondsTo === undefined ? {} : { responds_to: respondsTo }) },
             charName: "ada", regen: false, rid: text, signal: new AbortController().signal, send: async () => {},
           });
         } finally {
@@ -333,25 +334,22 @@ export function lastToolResult(messages: readonly Message[]): { text: unknown; f
   return block?.type === "tool_result" ? { text: typeof block.content === "string" ? printed(block.content) : block.content, failed: block.is_error === true } : undefined;
 }
 
-export const SHOW = "---\nscheduled:\n  every: 10m\n  thread: ring\n---\nTell the next part.\n";
+export const SHOW = "---\nscheduled:\n  every: 10m\n---\nTell the next part.\n";
 
-export function wakeShown(now: string, shown: readonly string[], lines: readonly string[], limit = "30 minutes", nudgeAfter = "25 minutes", thread = "ring", working: string | null = "wakes"): string {
+export function wakeShown(now: string, shown: readonly string[], lines: readonly string[], limit = "30 minutes", nudgeAfter = "25 minutes", thread = "show", kind: "feed" | "thread" = "feed"): string {
+  const feed = kind === "feed";
   return [
     "[wake]",
     ...shown,
     ...lines,
     `[Current time: Friday 2026-10-30 · ${now}]`,
-    `[This is a wake ${working === null ? "in" : "for"} your thread "${thread}", not a message from User. What set it off is written just above this, and that says what this wake is for. You are free to use your tools as you wish.`,
+    `[This is a wake in your ${feed ? "scheduled conversation" : "thread"} "${thread}", not a message from User. What set it off is written just above this, and that says what this wake is for. You are free to use your tools as you wish.`,
     "A wake starts fresh. None of your earlier wakes' working is in front of you, only what is above, and none of this wake's working will be in front of the next one. What a later wake will need has to be in a file before you stop.",
-    `Nothing from a wake reaches User unless you send it with \`shore self send\` from your shell: the message is posted in "${thread}" when the wake ends, or in another thread if you name one with \`--to\`. ` + (working === null
-      ? "Everything you do in this wake stays in this thread as your working: User can read it if they look, but nothing tells them it is there. Your later turns here are shown how much of it there was, not the working itself."
-      : `This wake runs apart from your conversations. Everything you do in it is kept as your working in "${working}", the thread Shore keeps for it, where User can read it. "${thread}" gets only what you send, under a line saying what set this wake off, and your later turns there are shown none of the working.`),
-    `This wake can run for up to ${limit}. After ${nudgeAfter}, you will get a nudge to wrap up, with a few more rounds to finish, and at the limit the wake is stopped wherever it is. If User writes while you are working, in any thread, the wake goes on and another turn of you answers them. ${working === null ? "" : `When they write in "${thread}", you are shown before your next step what they wrote and what that turn replied, because what you send will be posted under it. `}That turn can change your workspace too, so when you commit, stage only the files you changed.]`,
+    (feed ? `"${thread}" is apart from your chat threads, and nothing wakes in those. User reads it in its own place and doesn't write in it: to answer a message here they respond to it from a chat thread, where another turn of you answers them, and the next wake here is told what they said and what you answered. ` : "") +
+      `Nothing from a wake reaches User unless you send it with \`shore self send\` from your shell: the message is posted in "${thread}", or in ${feed ? "a chat thread" : "another thread"} if you name one with \`--to\`. ` +
+      `Everything you do in this wake stays in ${feed ? `"${thread}"` : "this thread"} as your working: User can read it if they look, but nothing tells them it is there.${feed ? "" : " Your later turns here are shown how much of it there was, not the working itself."}`,
+    `This wake can run for up to ${limit}. After ${nudgeAfter}, you will get a nudge to wrap up, with a few more rounds to finish, and at the limit the wake is stopped wherever it is. If User writes while you are working, in any thread, the wake goes on and another turn of you answers them. That turn can change your workspace too, so when you commit, stage only the files you changed.]`,
   ].join("\n\n");
-}
-
-export function wakeSeenLater(...setOff: string[]): string {
-  return ["[wake]", ...setOff].join("\n\n");
 }
 
 export function setOffBy(opener: string | undefined): string[] {

@@ -10,6 +10,13 @@ export class WireError extends Error {
   override readonly name = "WireError";
 }
 
+function respondsTo(value: unknown): { thread: string; msg_id: string } | undefined {
+  if (value === undefined || value === null) return undefined;
+  const { thread, msg_id: msgId } = (typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  if (typeof thread !== "string" || typeof msgId !== "string") throw new WireError("Frame field \"responds_to\" needs a thread and a msg_id");
+  return { thread, msg_id: msgId };
+}
+
 export function decodeClientMessage(value: unknown): ClientMessage {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new WireError("Frame is not a JSON object");
@@ -98,6 +105,7 @@ export function decodeClientMessage(value: unknown): ClientMessage {
         images: strArr("images"),
         image_data: uploads(),
         ...opt("absence_seconds", numberOrUndefined(raw.absence_seconds, "absence_seconds")),
+        ...opt("responds_to", respondsTo(raw.responds_to)),
       };
     case "regen":
       return {

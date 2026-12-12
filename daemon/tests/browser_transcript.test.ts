@@ -25,6 +25,7 @@ import {
   toolSummary,
   transcriptItems,
   visibleStreams,
+  workingSummary,
   type StepView,
 } from "../src/browser/chat/transcript.ts";
 
@@ -82,7 +83,7 @@ describe("dates and times", () => {
       message("m_5", "system", [], "2026-11-10T09:00:00"),
     ];
     const items = transcriptItems(messages, new Date(2026, 10, 10, 12));
-    expect(items.map((item) => item.kind === "day" ? `day ${item.label}` : `${item.message.msg_id}${item.last ? " last" : ""}`)).toEqual([
+    expect(items.map((item) => item.kind === "day" ? `day ${item.label}` : item.kind === "working" ? "working" : `${item.message.msg_id}${item.last ? " last" : ""}`)).toEqual([
       "day Yesterday", "m_1", "m_2", "day Today", "m_3", "m_4 last", "m_5 last",
     ]);
     expect(transcriptItems([...messages, message("m_6", "user", [], "2026-11-10T10:00:00")], new Date(2026, 10, 10, 12)).flatMap((item) => item.kind === "message" && item.last ? [item.message.msg_id] : [])).toEqual(["m_6"]);
@@ -272,4 +273,22 @@ describe("a reply still arriving", () => {
 
 test("an archive is told in a sentence", () => {
   expect(compactionSummary({ status: "rotated", character: "ada", compacted_turns: 4, retained_turns: 1, dry_run: false })).toBe("Compacted 4 turns and kept the last 1.");
+});
+
+test("in a scheduled conversation a wake's working folds into one item between its opening and what it sent, and the summary counts its tool calls", () => {
+  const own = (each: Message): Message => ({ ...each, origin: "autonomous" });
+  const opening = own(message("o_1", "user", [text("[wake]")]));
+  const called = message("a_1", "assistant", [thinking("hm"), toolUse("t_1"), toolUse("t_2")]);
+  const results = message("r_1", "user", [toolResult("t_1", "one"), toolResult("t_2", "two")]);
+  const done = message("a_2", "assistant", [text("Done.")]);
+  const note = own(message("n_1", "system", [text("[stopped]")]));
+  const sent = own(message("s_1", "assistant", [text("The lamp is low.")]));
+  const empty = message("u_0", "user", []);
+  const said = message("u_1", "user", [text("hello")]);
+  const shape = (runs: boolean) => transcriptItems([opening, called, results, done, note, sent, empty, said], new Date(2026, 10, 10, 12), runs)
+    .flatMap((item) => item.kind === "day" ? [] : item.kind === "working" ? [`working ${item.messages.map((each) => each.msg_id).join(" ")}`] : [item.message.msg_id]);
+  expect(shape(true)).toEqual(["o_1", "working a_1 r_1 a_2 n_1", "s_1", "u_0", "u_1"]);
+  expect(shape(false)).toEqual(["o_1", "a_1", "r_1", "a_2", "n_1", "s_1", "u_0", "u_1"]);
+  expect([workingSummary([]), workingSummary([done]), workingSummary([called, results, message("a_3", "assistant", [toolUse("t_3")])]), workingSummary([message("a_4", "assistant", [toolUse("t_4")])])])
+    .toEqual(["Working", "Working", "Working · 3 tool calls", "Working · 1 tool call"]);
 });

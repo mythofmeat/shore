@@ -25,7 +25,7 @@ export interface Trigger {
   check: string | undefined;
   cooldownMs: number;
   between: DayWindow | undefined;
-  thread: string | undefined;
+  files: readonly string[];
   limitMs: number | undefined;
 }
 

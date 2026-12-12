@@ -18,7 +18,9 @@ export const ScheduleShown = Type.Object({
   paused: Type.Boolean(),
   paused_until: Omittable(Type.String()),
   text: Type.String(),
+  prompt_files: Type.Array(Type.String()),
   cant_run: Omittable(Type.String()),
+  last_printed: Omittable(Type.String()),
 });
 export type ScheduleShown = Static<typeof ScheduleShown>;
 

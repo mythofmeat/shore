@@ -2,15 +2,19 @@ import { basename, dirname, resolve } from "node:path";
 
 import { parseDayWindow } from "../config/app.ts";
 import { ConfigDuration } from "../config/duration.ts";
-import { isValidThreadId } from "../engine/threads.ts";
+import { MAX_THREAD_PINS } from "../engine/threads.ts";
 import type { Texts } from "../texts/texts.ts";
 
-export const SETTINGS = ["every", "at", "check", "thread", "limit", "cooldown", "between", "wake", "name"] as const;
+export const SETTINGS = ["every", "at", "check", "files", "limit", "cooldown", "between", "wake", "name"] as const;
+
+export const MOST_FILES = MAX_THREAD_PINS - 1;
 
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const AT = /^(?:(.*\S)\s+)?(\d{1,2}):(\d{2})$/;
 const MINUTE_MS = 60_000;
 const NAME_CHARS = 64;
+
+export const SECTION = /^(?:scheduled:|\[scheduled\])/m;
 
 export type When =
   | { kind: "every"; everyMs: number }
@@ -24,7 +28,7 @@ export interface Schedule {
   wakes: boolean;
   text: string;
   check: string | undefined;
-  thread: string | undefined;
+  files: readonly string[];
   limitMs: number | undefined;
   cooldownMs: number | undefined;
   between: { startMinute: number; endMinute: number } | undefined;
@@ -41,6 +45,7 @@ export type FileRead =
   | { kind: "schedule"; schedule: Schedule };
 
 interface Frontmatter {
+  toml: boolean;
   yaml: string;
   text: string;
 }
@@ -48,10 +53,11 @@ interface Frontmatter {
 export function frontmatterOf(content: string): Frontmatter | undefined {
   const text = content.startsWith("﻿") ? content.slice(1) : content;
   const lines = text.split(/\r?\n/);
-  if (lines[0]?.trimEnd() !== "---") return undefined;
-  const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === "---");
+  const fence = lines[0]?.trimEnd();
+  if (fence !== "---" && fence !== "+++") return undefined;
+  const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === fence);
   if (end === -1) return undefined;
-  return { yaml: lines.slice(1, end).join("\n"), text: lines.slice(end + 1).join("\n").trim() };
+  return { toml: fence === "+++", yaml: lines.slice(1, end).join("\n"), text: lines.slice(end + 1).join("\n").trim() };
 }
 
 function parses(yaml: string): boolean {
@@ -114,6 +120,19 @@ function oneLine(texts: Texts, settings: Record<string, unknown>, setting: strin
   return text.trim();
 }
 
+function fileList(texts: Texts, value: unknown): string[] {
+  if (value === undefined) return [];
+  const listed = typeof value === "string" ? [value] : value;
+  if (!Array.isArray(listed) || listed.some((each) => typeof each !== "string" || each.trim() === "" || each.includes("\n"))) throw new Problem(texts.always("schedule_file_files"));
+  const files = [...new Set(listed.map((each: string) => each.trim()))];
+  if (files.length > MOST_FILES) throw new Problem(texts.always("schedule_file_files_many", { most: String(MOST_FILES) }));
+  return files;
+}
+
+export function isCommandFile(entry: string): boolean {
+  return entry.startsWith("!");
+}
+
 function schedule(texts: Texts, file: string, settings: Record<string, unknown>, text: string, fallbackName: string): Schedule {
   const unknown = Object.keys(settings).filter((setting) => !(SETTINGS as readonly string[]).includes(setting));
   if (unknown.length > 0) throw new Problem(texts.always("schedule_file_unknown", { setting: unknown[0] ?? "", settings: SETTINGS.join(", ") }));
@@ -126,16 +145,15 @@ function schedule(texts: Texts, file: string, settings: Record<string, unknown>,
   if (check !== undefined && (typeof check !== "string" || check.trim() === "")) throw new Problem(texts.always("schedule_file_check"));
   if (!wakes && check === undefined) throw new Problem(texts.always("schedule_file_quiet_no_check"));
   if (wakes && check === undefined && text === "") throw new Problem(texts.always("schedule_file_nothing"));
-  const thread = oneLine(texts, settings, "thread");
-  if (thread !== undefined && !wakes) throw new Problem(texts.always("schedule_file_thread_no_wake"));
-  if (thread !== undefined && !isValidThreadId(thread)) throw new Problem(texts.always("schedule_file_thread_id", { thread }));
+  const files = fileList(texts, settings["files"]);
+  if (files.length > 0 && !wakes) throw new Problem(texts.always("schedule_file_files_no_wake"));
   const limitMs = length(texts, settings, "limit");
   if (limitMs !== undefined && !wakes) throw new Problem(texts.always("schedule_file_limit_no_wake"));
   if (limitMs !== undefined && limitMs < MINUTE_MS) throw new Problem(texts.always("schedule_file_limit_short"));
   const cooldownMs = length(texts, settings, "cooldown");
   const between = settings["between"] === undefined ? undefined : parseDayWindow(typeof settings["between"] === "string" ? settings["between"] : "");
   if (settings["between"] !== undefined && between === undefined) throw new Problem(texts.always("schedule_file_between", { value: shown(settings["between"]) }));
-  return { name, file, folder: dirname(file), when: timed, wakes, text, check: typeof check === "string" ? check.trim() : undefined, thread, limitMs, cooldownMs, between };
+  return { name, file, folder: dirname(file), when: timed, wakes, text, check: typeof check === "string" ? check.trim() : undefined, files, limitMs, cooldownMs, between };
 }
 
 export function readScheduleFile(texts: Texts, file: string, content: string, fallbackName: string = nameFromPath(file)): FileRead {
@@ -144,9 +162,10 @@ export function readScheduleFile(texts: Texts, file: string, content: string, fa
   const problem = (said: string, name = fallbackName): FileRead => ({ kind: "problem", file, name, problem: said });
   let parsed: unknown;
   try {
-    parsed = Bun.YAML.parse(parts.yaml);
+    parsed = parts.toml ? Bun.TOML.parse(parts.yaml) : Bun.YAML.parse(parts.yaml);
   } catch (error) {
-    if (!/^scheduled:/m.test(parts.yaml)) return { kind: "none" };
+    if (!SECTION.test(parts.yaml)) return { kind: "none" };
+    if (parts.toml) return problem(texts.always("schedule_file_toml", { error: (error as Error).message }));
     const said = (error as Error).message.replace(/^YAML Parse error: /, "");
     return problem(texts.always("schedule_file_yaml", { line: String(firstBadLine(parts.yaml)), error: said }));
   }
@@ -162,7 +181,7 @@ export function readScheduleFile(texts: Texts, file: string, content: string, fa
   }
 }
 
-function list(names: readonly string[]): string {
+export function list(names: readonly string[]): string {
   return names.length === 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1] ?? ""}`;
 }
 
@@ -181,7 +200,7 @@ function days(texts: Texts, weekdays: readonly number[], time: string): string {
   return texts.render("schedule_does_at", { every_day: weekdays.length === 7 ? "yes" : undefined, weekdays: weekdays.join() === "1,2,3,4,5" ? "yes" : undefined, days: list(fromMonday), time }) ?? "";
 }
 
-export function inWords(texts: Texts, each: Schedule, home: string, you = "you"): string {
+export function inWords(texts: Texts, each: Schedule, you = "you"): string {
   const say = (name: string, values: Record<string, string | undefined> = {}): string | undefined => texts.render(name, values);
   return [
     each.when.kind === "every" ? say("schedule_does_every", { length: span(each.when.everyMs) }) : days(texts, each.when.weekdays, clock(each.when.minute)),
@@ -189,6 +208,6 @@ export function inWords(texts: Texts, each: Schedule, home: string, you = "you")
     each.between === undefined ? undefined : say("schedule_does_between", { from: clock(each.between.startMinute), to: clock(each.between.endMinute) }),
     each.limitMs === undefined ? undefined : say("schedule_does_limit", { length: span(each.limitMs) }),
     each.cooldownMs === undefined ? undefined : say("schedule_does_cooldown", { length: each.cooldownMs === 0 ? undefined : span(each.cooldownMs) }),
-    each.wakes ? say("schedule_does_posts", { thread: each.thread ?? home }) : say("schedule_does_never_wakes", { you }),
+    each.wakes ? say("schedule_does_posts", { name: each.name }) : say("schedule_does_never_wakes", { you }),
   ].filter((part) => part !== undefined && part !== "").join(", ");
 }

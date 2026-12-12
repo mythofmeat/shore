@@ -1839,3 +1839,115 @@ button.swipe-count:hover:not(:disabled) {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+.responding {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(var(--content-width), calc(100% - 2 * var(--gutter)));
+  margin: 0 auto 6px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.shell[data-layout="mobile"] .responding {
+  width: 100%;
+}
+
+.responding-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.responding-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.responding-excerpt,
+.responded-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.responded-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+  margin: 2px 0 6px;
+  padding: 4px 10px;
+  border: 0;
+  border-left: 2px solid var(--accent-line);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.responded-quote:hover {
+  background: var(--hover);
+}
+
+.responded-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+}
+
+.respond-quote {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line-3);
+  color: var(--text-2);
+}
+
+.working-fold > summary {
+  color: var(--text-3);
+}
+
+.working-fold[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tag-link {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tag-link:hover {
+  color: var(--text);
+}
+
+.feed-head .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.feed-head code {
+  font-size: var(--text-sm);
+}
+
+.feed-head.running .spinner {
+  flex: none;
+}
+
+.message.focused,
+.wake-note.focused {
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 2px var(--accent-line);
+}

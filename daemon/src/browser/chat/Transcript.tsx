@@ -11,9 +11,11 @@ import { conversation, perform, replyMarks, useActiveRequests, useDisplay, useWo
 import { markScope } from "./marks.tsx";
 import { navigate } from "../app/route.ts";
 import { ImageThumb, MessageBody, MessageRow, type OpenImage } from "./Message.tsx";
-import { regenReplaces, replyBlocks, savedPart, segmentDetail, segmentName, transcriptItems, visibleStreams } from "./transcript.ts";
+import { regenReplaces, replyBlocks, savedPart, segmentDetail, segmentName, transcriptItems, visibleStreams, workingSummary } from "./transcript.ts";
+import { focusDone, focusedId, pendingFocus } from "./focus.ts";
 
 const FIRST_ROWS = 24;
+const FOCUS_MS = 2400;
 const MORE_ROWS = 32;
 
 function Lightbox({ image, close }: { image: { source: string; caption: string }; close: () => void }) {
@@ -101,6 +103,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   const anchor = useRef<{ height: number; top: number; messages: readonly Message[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const live = view === null;
+  const runs = state.threads.some((thread) => thread.id === state.thread && thread.feed === true);
   const streams = live ? visibleStreams(state.streams, state.messages, active) : [];
   const scope = { character: state.character, thread: state.thread };
   const replaced = live ? regenReplaces(state.messages, streams, conversation.pendingRegens(scope).length > 0).join("\n") : "";
@@ -113,8 +116,8 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   const streaming = savedParts.flatMap((message) => message === undefined ? [] : [message.msg_id]).join("\n");
   const items = useMemo(() => {
     const merged = new Set(streaming.split("\n"));
-    return transcriptItems(shown.filter((message) => !merged.has(message.msg_id)));
-  }, [shown, streaming]);
+    return transcriptItems(shown.filter((message) => !merged.has(message.msg_id)), new Date(), runs);
+  }, [shown, streaming, runs]);
   const [rowLimit, setRowLimit] = useState(FIRST_ROWS);
   useEffect(() => {
     if (items.length <= rowLimit) { setRowLimit(Infinity); return; }
@@ -123,7 +126,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   }, [rowLimit, items.length]);
   const rows = items.slice(-rowLimit);
   const markable = rows.flatMap((item) => item.kind === "message" && item.message.role === "assistant" ? [item.message] : []);
-  useEffect(() => { replyMarks.want(markScope(state.character, state.thread), markable); });
+  useEffect(() => { if (state.opening === null) replyMarks.want(markScope(state.character, state.thread), markable); });
   const lastUser = live ? state.messages.findLast((message) => message.role === "user")?.msg_id : undefined;
   const waiting = live && streams.length === 0 ? conversation.awaitingStream(scope) : undefined;
   const info = state.characters.find((item) => item.name === character);
@@ -143,6 +146,20 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
       anchor.current = null;
     } else if (node !== null && follow.current) node.scrollTop = node.scrollHeight;
   }, [visibleMessages, state.streams, state.media, rows.length]);
+  useEffect(() => {
+    const target = state.opening === null ? pendingFocus(state.thread) : undefined;
+    if (target === undefined) return;
+    const id = focusedId(target, shown);
+    if (id === undefined) focusDone();
+    const node = id === undefined ? null : scroller.current?.querySelector<HTMLElement>(`[data-msg-id=${JSON.stringify(id)}]`) ?? null;
+    if (node === null) return;
+    focusDone();
+    follow.current = false;
+    setAway(true);
+    node.scrollIntoView({ block: "center" });
+    node.classList.add("focused");
+    setTimeout(() => { node.classList.remove("focused"); }, FOCUS_MS);
+  });
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const node = event.currentTarget;
     const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
@@ -166,6 +183,10 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
         {rows.map((item) => {
           switch (item.kind) {
             case "day": return <div key={item.key} className="divider" role="separator">{item.label}</div>;
+            case "working": return <details key={item.key} className="system-note working-fold">
+              <summary>{workingSummary(item.messages)}</summary>
+              {item.messages.map((message) => <MessageRow key={message.msg_id} message={message} character={character} avatar={info?.avatar} last={false} metadata={state.metadata[message.msg_id]} display={display} busy={busy} mobile={mobile} openImage={openImage} readOnly />)}
+            </details>;
             case "message": return <MessageRow key={item.key} message={item.message} character={character} avatar={info?.avatar} last={live && item.last && streams.length === 0 && waiting === undefined} lastUser={item.message.msg_id === lastUser}
               metadata={state.metadata[item.message.msg_id]} display={display} busy={busy} mobile={mobile} openImage={openImage} readOnly={!live || readOnly} />;
           }

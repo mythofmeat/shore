@@ -63,6 +63,24 @@ export class WakesThreadError extends Error {
   }
 }
 
+export class FeedThreadError extends Error {
+  readonly code: ErrorCode = "invalid_request";
+
+  constructor(character: string, thread: string) {
+    super(`"${thread}" is one of ${character}'s scheduled conversations, so you can read it but not write there. To answer one of its messages, respond to it in a chat thread.`);
+    this.name = "FeedThreadError";
+  }
+}
+
+export class RespondsToError extends Error {
+  readonly code: ErrorCode = "invalid_request";
+
+  constructor(why: string) {
+    super(why);
+    this.name = "RespondsToError";
+  }
+}
+
 export class ArchivedThreadError extends Error {
   readonly code: ErrorCode = "invalid_request";
 

@@ -18,6 +18,7 @@ import { EffortChip } from "./effort.tsx";
 import { ModelChip } from "./models.tsx";
 import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote } from "./quote.ts";
 import { droppedNotice } from "./sending.ts";
+import { responding, useResponding } from "./respond.tsx";
 import type { default as VimEditorView, VimInput } from "./VimEditor.tsx";
 
 const IMAGE_TYPES: readonly (string | null | undefined)[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -70,6 +71,7 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
   const request = state.requests.find((item) => item.name === "message");
   const halted = state.halt?.halted === true;
   const ready = state.status === "ready" && request?.available !== false && !halted;
+  const answering = useResponding(state.character, state.thread);
 
   const change = async (next: DraftContent): Promise<void> => {
     current.current = next; setDraft(next);
@@ -151,6 +153,7 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
     try { checkAttachments(submitted.images); } catch (error) { toasts.show(errorText(error), "error"); return; }
     workspace.closeSegment();
     const rid = randomUUID();
+    const answered = answering;
     let kept = true;
     let accepted = false;
     const restore = async (notice?: string) => {
@@ -163,7 +166,12 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
     try {
       await store.send(rid, submitted).catch((error: unknown) => { kept = false; setUnsaved(true); workspace.report(error); });
       if (!unchanged()) { await restore("The thread changed before sending. Your draft was kept."); return; }
-      finished = conversation.submit("message", { stream: streamReplies(), text: submitted.text, image_data: submitted.images }, { rid, accepted: () => { accepted = true; void forgetSending(rid).catch(() => {}); } });
+      const respondsTo = answered === undefined ? {} : { responds_to: { thread: answered.feed, msg_id: answered.msg_id } };
+      finished = conversation.submit("message", { stream: streamReplies(), text: submitted.text, image_data: submitted.images, ...respondsTo }, { rid, accepted: () => {
+        accepted = true;
+        if (answered !== undefined) responding.clear(state.character, state.thread, answered.msg_id);
+        void forgetSending(rid).catch(() => {});
+      } });
     } finally { submitting.current = false; }
     try {
       const result = await finished;
@@ -205,6 +213,11 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
   };
   const empty = draft.text.trim() === "" && draft.images.length === 0;
   return <div className="composer-wrap">
+    {answering === undefined ? null : <div className="responding" role="note">
+      <Icon name="reply" size={14} />
+      <span className="responding-text"><span className="responding-label">{`Responding to “${answering.label}”`}</span><span className="responding-excerpt">{answering.excerpt}</span></span>
+      <IconButton icon="close" size={14} label="Don’t respond to it" onClick={() => responding.clear(state.character, state.thread)} />
+    </div>}
     <div className={`composer ${dragging ? "dragging" : ""}`} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       {draft.images.length === 0 ? null : <div className="attachments">
         {draft.images.map((image, index) => <div key={index} className="attachment">

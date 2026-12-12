@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { Outbox, postElsewhere, reachableThreads, type OutboxSetup } from "../src/autonomy/outbox.ts";
 import type { PushRefusal } from "../src/autonomy/push.ts";
-import { createThread } from "../src/engine/threads.ts";
+import { createThread, ensureFeedThread } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { footprintParts, footprintsOf } from "../src/storage/footprints.ts";
@@ -24,7 +24,7 @@ function outbox(over: Partial<OutboxSetup> = {}): Outbox {
     sealed: false,
     userName: "eve",
     timeZone: "UTC",
-    threads: async () => ({ open: ["main", "garden", "wakes"], wakes: "wakes", sealed: ["gift"] }),
+    threads: async () => ({ open: ["main", "garden", "wakes"], wakes: "wakes", sealed: ["gift"], feeds: ["mail"] }),
     pictureProblems: async () => [],
     pushRefusal: () => undefined,
     texts: new Texts(),
@@ -62,11 +62,12 @@ test("a reply's message has to name another thread, since the reply is the messa
   expect(box.waiting).toEqual([{ text: "Hello.", thread: "garden", push: false }]);
 });
 
-test("a message is refused for a thread that isn't there, for the wakes thread and for a sealed thread, and nothing waits", async () => {
+test("a message is refused for a thread that isn't there, for the wakes thread, for a sealed thread and for a scheduled conversation, and nothing waits", async () => {
   const box = outbox();
   expect(await refused(box.send({ text: "Hello.", thread: "nowhere", push: false }))).toBe('io: you have no thread "nowhere" to send it in; the `threads` view in your chat logs lists the ones you have');
   expect(await refused(box.send({ text: "Hello.", thread: "wakes", push: false }))).toBe('io: "wakes" is where Shore keeps the working from your wakes, and nothing is sent there');
   expect(await refused(box.send({ text: "Hello.", thread: "gift", push: false }))).toBe('io: "gift" is sealed, so only a wake inside it can leave a message there');
+  expect(await refused(box.send({ text: "Hello.", thread: "mail", push: false }))).toBe('io: "mail" is one of your scheduled conversations. Only its own wakes post there; send to a chat thread instead.');
   expect(box.waiting).toEqual([]);
 });
 
@@ -122,11 +123,12 @@ function scratch(): { data: string; workspace: string } {
   return { data, workspace: root };
 }
 
-test("the threads a message can go to are the character's own, with its wakes thread and its sealed ones told apart", async () => {
+test("the threads a message can go to are the character's own, with its wakes thread, its sealed ones and its scheduled conversations told apart", async () => {
   const { data } = scratch();
-  expect(await reachableThreads(data, "ada")).toEqual({ open: ["main"], wakes: undefined, sealed: [] });
+  expect(await reachableThreads(data, "ada")).toEqual({ open: ["main"], wakes: undefined, sealed: [], feeds: [] });
   await createThread(data, "ada", "garden", "2026-11-01T00:00:00Z");
-  expect(await reachableThreads(data, "ada")).toEqual({ open: ["main", "garden"], wakes: undefined, sealed: [] });
+  await ensureFeedThread(data, "ada", "Mail", "2026-11-01T00:00:00Z");
+  expect(await reachableThreads(data, "ada")).toEqual({ open: ["main", "garden"], wakes: undefined, sealed: [], feeds: ["mail"] });
 });
 
 test("messages for other threads are posted in the order they were sent, and one whose thread has gone is recorded as not sent", async () => {

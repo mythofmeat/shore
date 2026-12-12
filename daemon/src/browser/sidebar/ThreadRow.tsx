@@ -13,7 +13,7 @@ export function holdItem(thread: ThreadView, ready: boolean): MenuItem[] {
 }
 
 export function listedItems(thread: ThreadView, ready: boolean): MenuItem[] {
-  if (thread.home || thread.wakes === true || thread.archived !== undefined) return [];
+  if (thread.home || thread.wakes === true || thread.feed === true || thread.archived !== undefined) return [];
   const favorite = thread.favorite === undefined;
   return [
     { label: favorite ? "Add to favorites" : "Remove from favorites", icon: "star", onSelect: () => void favoriteThread(thread, favorite), disabled: !ready },
@@ -23,10 +23,10 @@ export function listedItems(thread: ThreadView, ready: boolean): MenuItem[] {
 
 export function threadMenuItems(thread: ThreadView, ready: boolean): MenuItem[] {
   if (thread.archived !== undefined) return [{ label: "Unarchive", icon: "archive", onSelect: () => void unarchiveThread(thread), disabled: !ready }];
-  const homeable = !thread.home && thread.wakes !== true;
+  const homeable = !thread.home && thread.wakes !== true && thread.feed !== true;
   return [
     { label: "Thread settings…", icon: "settings", onSelect: () => openThreadDialog("settings", thread.id), disabled: !ready },
-    { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", thread.id), disabled: !ready },
+    ...(thread.feed === true ? [] : [{ label: "Fork…", icon: "branch" as const, onSelect: () => openThreadDialog("fork", thread.id), disabled: !ready }]),
     { label: "Mark as read", icon: "check", onSelect: () => void markRead(thread), disabled: !ready || (thread.unread ?? 0) === 0 },
     ...listedItems(thread, ready),
     ...holdItem(thread, ready),
@@ -50,6 +50,7 @@ export function UnreadBadge({ count }: { count: number }) {
 export function rowIcon(thread: ThreadView, unread: boolean): { name: IconName | null; says: string | undefined } {
   if (thread.home) return { name: "home", says: "home" };
   if (thread.wakes === true) return { name: "clock", says: "where wakes are kept" };
+  if (thread.feed === true && thread.archived === undefined) return { name: thread.on_hold === true ? "pause" : unread ? "dot" : "calendar", says: thread.on_hold === true ? "a scheduled conversation, on hold" : "a scheduled conversation" };
   if (thread.archived !== undefined) return { name: "archive", says: "archived" };
   if (thread.on_hold === true) return { name: "pause", says: "on hold" };
   if (thread.favorite !== undefined) return { name: "star", says: "a favorite" };

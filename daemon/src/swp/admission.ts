@@ -52,6 +52,7 @@ export function admitClientMessage(value: unknown): ClientMessage {
         images,
         image_data: imageData,
         ...optionalFiniteNumber(raw, "absence_seconds"),
+        ...admittedResponse(raw.responds_to),
       };
     }
 
@@ -131,6 +132,18 @@ function uploadArray(value: unknown): ImageUpload[] {
       ...(mimeType === undefined ? {} : { mime_type: mimeType }),
     };
   });
+}
+
+const MOST_ID_BYTES = 256;
+
+function admittedResponse(value: unknown): { responds_to?: { thread: string; msg_id: string } } {
+  if (value === undefined || value === null) return {};
+  const raw = record(value, "request field \"responds_to\"");
+  const thread = stringField(raw, "thread");
+  const msgId = stringField(raw, "msg_id");
+  byteLimit(thread, "responds_to thread", MOST_ID_BYTES);
+  byteLimit(msgId, "responds_to msg_id", MOST_ID_BYTES);
+  return { responds_to: { thread, msg_id: msgId } };
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {

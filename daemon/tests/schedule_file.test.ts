@@ -8,7 +8,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const WEEK = [0, 1, 2, 3, 4, 5, 6];
-const SETTINGS = "every, at, check, thread, limit, cooldown, between, wake, name";
+const SETTINGS = "every, at, check, files, limit, cooldown, between, wake, name";
 
 function file(settings: readonly string[], text = "Trim the lamp."): string {
   return ["---", "scheduled:", ...settings.map((line) => `  ${line}`), "---", text, ""].join("\n");
@@ -32,7 +32,7 @@ function whenOf(...settings: string[]): Schedule["when"] | string {
 function schedule(over: Partial<Schedule>): Schedule {
   return {
     name: "lamp", file: "notes/lamp.md", folder: "notes", when: { kind: "every", everyMs: HOUR }, wakes: true, text: "Trim the lamp.",
-    check: undefined, thread: undefined, limitMs: undefined, cooldownMs: undefined, between: undefined, ...over,
+    check: undefined, files: [], limitMs: undefined, cooldownMs: undefined, between: undefined, ...over,
   };
 }
 
@@ -40,11 +40,11 @@ test("a schedule is a markdown file with a scheduled section in its frontmatter,
   expect(read("---\nscheduled:\n  every: 1h\n---\nTrim the lamp.\n\nThe wick is short.\n")).toEqual({ kind: "schedule", schedule: schedule({ text: "Trim the lamp.\n\nThe wick is short." }) });
   expect(read("---\nscheduled:\n  every: 1h\n---\n\n\n  Trim the lamp.  \n\n")).toEqual({ kind: "schedule", schedule: schedule({}) });
   expect(read("﻿---\r\nscheduled:\r\n  every: 1h\r\n--- \r\nTrim the lamp.\r\n")).toEqual({ kind: "schedule", schedule: schedule({}) });
-  expect(read(file(["every: 1h", "check: './mail.sh  '", "thread: ring", "limit: 2h", "cooldown: 6h", "between: 08:00-23:00", "name: '  mail '"], ""), "mail/README.md")).toEqual({
+  expect(read(file(["every: 1h", "check: './mail.sh  '", "files: [inbox.md, '!ls new']", "limit: 2h", "cooldown: 6h", "between: 08:00-23:00", "name: '  mail '"], ""), "mail/README.md")).toEqual({
     kind: "schedule",
     schedule: {
       name: "mail", file: "mail/README.md", folder: "mail", when: { kind: "every", everyMs: HOUR }, wakes: true, text: "",
-      check: "./mail.sh", thread: "ring", limitMs: 2 * HOUR, cooldownMs: 6 * HOUR, between: { startMinute: 8 * 60, endMinute: 23 * 60 },
+      check: "./mail.sh", files: ["inbox.md", "!ls new"], limitMs: 2 * HOUR, cooldownMs: 6 * HOUR, between: { startMinute: 8 * 60, endMinute: 23 * 60 },
     },
   });
 });
@@ -57,9 +57,11 @@ test("a file without frontmatter, or with frontmatter that has no scheduled sect
   ]) {
     expect(read(content), content).toEqual({ kind: "none" });
   }
-  expect(frontmatterOf("---\na: 1\n---\nFirst.\n\nSecond.\n")).toEqual({ yaml: "a: 1", text: "First.\n\nSecond." });
-  expect(frontmatterOf("---\na: 1\nb: 2\n---")).toEqual({ yaml: "a: 1\nb: 2", text: "" });
-  expect(frontmatterOf("---\n---\n")).toEqual({ yaml: "", text: "" });
+  expect(frontmatterOf("---\na: 1\n---\nFirst.\n\nSecond.\n")).toEqual({ toml: false, yaml: "a: 1", text: "First.\n\nSecond." });
+  expect(frontmatterOf("---\na: 1\nb: 2\n---")).toEqual({ toml: false, yaml: "a: 1\nb: 2", text: "" });
+  expect(frontmatterOf("---\n---\n")).toEqual({ toml: false, yaml: "", text: "" });
+  expect(frontmatterOf("+++\na = 1\n+++\nFirst.\n")).toEqual({ toml: true, yaml: "a = 1", text: "First." });
+  expect(frontmatterOf("+++\na = 1\n---\n")).toBeUndefined();
   expect(frontmatterOf("--\na: 1\n---\n")).toBeUndefined();
 });
 
@@ -138,24 +140,36 @@ test("a schedule's cooldown is a length of time, and `between` is a range of loc
   }
 });
 
-test("a schedule can name the thread its wake is for, and how long its wake may run, but only if it wakes", () => {
-  const where = (...settings: string[]): Pick<Schedule, "thread" | "limitMs"> | string => {
+test("a schedule can list the files its wake is shown, and how long its wake may run, but only if it wakes", () => {
+  const where = (...settings: string[]): Pick<Schedule, "files" | "limitMs"> | string => {
     const got = only(["every: 1h", ...settings]);
-    return typeof got === "string" ? got : { thread: got.thread, limitMs: got.limitMs };
+    return typeof got === "string" ? got : { files: got.files, limitMs: got.limitMs };
   };
-  expect(where()).toEqual({ thread: undefined, limitMs: undefined });
-  expect(where("thread: ' garden '")).toEqual({ thread: "garden", limitMs: undefined });
-  expect(where("thread: 2026")).toEqual({ thread: "2026", limitMs: undefined });
-  expect(where("thread: garden", "limit: 2h")).toEqual({ thread: "garden", limitMs: 2 * HOUR });
-  expect(where("limit: 1m")).toEqual({ thread: undefined, limitMs: MINUTE });
-  expect(where("limit: 1h30m")).toEqual({ thread: undefined, limitMs: 90 * MINUTE });
-  expect(where("limit: 1h 30m")).toEqual({ thread: undefined, limitMs: 90 * MINUTE });
+  expect(where()).toEqual({ files: [], limitMs: undefined });
+  expect(where("files: ' notes.md '")).toEqual({ files: ["notes.md"], limitMs: undefined });
+  expect(where("files: [notes.md, ' ../plans.md', notes.md, '!git log -3']")).toEqual({ files: ["notes.md", "../plans.md", "!git log -3"], limitMs: undefined });
+  expect(where("files: notes.md", "limit: 2h")).toEqual({ files: ["notes.md"], limitMs: 2 * HOUR });
+  expect(where("limit: 1m")).toEqual({ files: [], limitMs: MINUTE });
+  expect(where("limit: 1h30m")).toEqual({ files: [], limitMs: 90 * MINUTE });
+  expect(where("limit: 1h 30m")).toEqual({ files: [], limitMs: 90 * MINUTE });
   expect(where("limit: 59s")).toBe("`limit` can't be shorter than a minute.");
   expect(where("limit: 2")).toBe("`limit: 2` isn't a length of time. Write one like `30m`, `2h` or `1d`.");
-  expect(where("thread: the garden")).toBe("`thread: the garden` isn't a thread's name.");
-  expect(where("thread: ''")).toBe("`thread` needs a value.");
-  expect(where("thread: garden", "wake: false", "check: tide.sh")).toBe("With `wake: false` nothing is sent, so it takes no `thread`.");
+  for (const bad of ["files: 5", "files: [notes.md, 5]", "files: ['']", "files: {a: b}", "files: ['  ']"]) expect(where(bad), bad).toBe("`files` must be a list of files, or of commands that start with `!`.");
+  expect(where(`files: [${Array.from({ length: 20 }, (_, index) => `f${String(index)}.md`).join(", ")}]`)).toBe("`files` can name at most 19.");
+  expect(where(`files: [${Array.from({ length: 19 }, (_, index) => `f${String(index)}.md`).join(", ")}]`)).toEqual({ files: Array.from({ length: 19 }, (_, index) => `f${String(index)}.md`), limitMs: undefined });
+  expect(where("files: notes.md", "wake: false", "check: tide.sh")).toBe("With `wake: false` there is no wake to show them to, so it takes no `files`.");
   expect(where("limit: 2h", "wake: false", "check: tide.sh")).toBe("With `wake: false` there is no wake, so it takes no `limit`.");
+});
+
+test("TOML frontmatter between +++ lines works the way YAML does, with the settings under a [scheduled] table", () => {
+  expect(read("+++\n[scheduled]\nevery = \"1h\"\n+++\nTrim the lamp.\n")).toEqual({ kind: "schedule", schedule: schedule({}) });
+  expect(read("+++\ntitle = \"Lamp\"\n[scheduled]\nat = \"Sat 20:00\"\nfiles = [\"wick.md\"]\nlimit = \"2h\"\n+++\nTrim the lamp.\n")).toEqual({
+    kind: "schedule", schedule: schedule({ when: { kind: "at", weekdays: [6], minute: 20 * 60 }, files: ["wick.md"], limitMs: 2 * HOUR }),
+  });
+  expect(read("+++\ntitle = \"Lamp\"\n+++\nscheduled = 1\n")).toEqual({ kind: "none" });
+  const broken = read("+++\n[scheduled]\nevery = 1h\n+++\nTrim the lamp.\n");
+  expect(broken.kind).toBe("problem");
+  expect(broken.kind === "problem" ? broken.problem : "").toStartWith("Its frontmatter isn't valid TOML: ");
 });
 
 test("a setting that isn't one is named with the list of those that are, and a scheduled section with no settings under it says so", () => {
@@ -187,25 +201,31 @@ test("a schedule that can't run is named by its own name where it gives a sound 
   expect(nameOf("every: soon")).toBe("lamp");
 });
 
-test("of the files that claim one name, the one that had it keeps it, a broken one included, the first by path when none had it, and capital letters don't make another name", () => {
+test("files that claim one name all stop, a broken one included, and each is told the others; capital letters don't make another name, and what Shore keeps goes with the file that had it", () => {
   const texts = new Texts();
   const reads = (...files: [string, string][]): FileRead[] => files.map(([path, content]) => readScheduleFile(texts, path, content));
   const lamp = file(["every: 1h"]);
-  const taken = (path: string, name: string, holder: string): Problem => ({ file: path, name, problem: `\`${name}\` is already the name of \`${holder}\`, which keeps it. Give this one another \`name\`.` });
+  const taken = (path: string, name: string, others: string): Problem => ({ file: path, name, problem: `\`${name}\` is also the name of ${others}, so neither of them runs. Give each its own \`name\`.` });
 
   const fresh = settle(texts, reads(["b/lamp.md", lamp], ["a/Lamp.md", lamp], ["tide.md", file(["every: 2h"])], ["notes.md", "# Notes\n"]), {});
-  expect(fresh.schedules.map((each) => each.file)).toEqual(["a/Lamp.md", "tide.md"]);
-  expect(fresh.problems).toEqual([taken("b/lamp.md", "lamp", "a/Lamp.md")]);
+  expect(fresh.schedules.map((each) => each.file)).toEqual(["tide.md"]);
+  expect(fresh.problems).toEqual([taken("a/Lamp.md", "Lamp", "`b/lamp.md`"), taken("b/lamp.md", "lamp", "`a/Lamp.md`")]);
   expect(fresh.holders).toEqual({ lamp: "a/Lamp.md", tide: "tide.md" });
 
-  const kept = settle(texts, reads(["a/Lamp.md", lamp], ["b/lamp.md", lamp]), { lamp: "b/lamp.md" });
-  expect(kept.schedules.map((each) => each.file)).toEqual(["b/lamp.md"]);
-  expect(kept.problems).toEqual([taken("a/Lamp.md", "Lamp", "b/lamp.md")]);
+  const three = settle(texts, reads(["a/lamp.md", lamp], ["b/lamp.md", lamp], ["c/lamp.md", lamp]), { lamp: "b/lamp.md" });
+  expect(three.schedules).toEqual([]);
+  expect(three.problems.map((each) => each.problem)).toEqual([
+    "`lamp` is also the name of `b/lamp.md` and `c/lamp.md`, so none of them runs. Give each its own `name`.",
+    "`lamp` is also the name of `a/lamp.md` and `c/lamp.md`, so none of them runs. Give each its own `name`.",
+    "`lamp` is also the name of `a/lamp.md` and `b/lamp.md`, so none of them runs. Give each its own `name`.",
+  ]);
+  expect(three.holders).toEqual({ lamp: "b/lamp.md" });
 
   const broken = settle(texts, reads(["a/lamp.md", lamp], ["b/lamp.md", file(["every: soon"])]), { lamp: "b/lamp.md" });
   expect(broken.schedules).toEqual([]);
   expect(broken.problems).toEqual([
-    taken("a/lamp.md", "lamp", "b/lamp.md"),
+    taken("a/lamp.md", "lamp", "`b/lamp.md`"),
+    taken("b/lamp.md", "lamp", "`a/lamp.md`"),
     { file: "b/lamp.md", name: "lamp", problem: "`every: soon` isn't a length of time. Write one like `30m`, `2h` or `1d`." },
   ]);
   expect(broken.holders).toEqual({ lamp: "b/lamp.md" });

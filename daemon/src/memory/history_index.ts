@@ -22,7 +22,7 @@ import { letOthersRun } from "../util/let_others_run.ts";
 import { required } from "../util/required.ts";
 
 export const HISTORY_INDEX_FILE = CHAT_LOGS_FILE;
-const SCHEMA_VERSION = "11";
+const SCHEMA_VERSION = "12";
 const READABLE = 0o644;
 
 const PICTURE_TEXTS = ["picture", "embed_sent", "embed_not_sent"];
@@ -59,7 +59,9 @@ CREATE TABLE entries (
   result       TEXT,
   failed       INTEGER,
   call         TEXT,
-  key          TEXT
+  key          TEXT,
+  answers_thread     TEXT,
+  answers_message_id TEXT
 );
 CREATE INDEX entries_thread ON entries (thread, conversation);
 CREATE INDEX entries_instant ON entries (instant);
@@ -162,7 +164,7 @@ CREATE TABLE wake_events (
   detail TEXT NOT NULL
 );
 CREATE VIEW messages AS
-  SELECT id, thread, conversation, at, speaker, wake, model, text, message_id FROM entries WHERE kind = 'message';
+  SELECT id, thread, conversation, at, speaker, wake, model, text, message_id, answers_thread, answers_message_id FROM entries WHERE kind = 'message';
 CREATE VIEW thinking AS
   SELECT id, thread, conversation, at, wake, model, text, message_id FROM entries WHERE kind = 'thinking';
 CREATE VIEW tool_calls AS
@@ -193,8 +195,8 @@ CREATE VIEW marks AS
   ORDER BY m.id;
 `;
 
-const ADD_ENTRY = `INSERT INTO entries (thread, conversation, at, instant, kind, message_id, speaker, wake, model, text, tool, input, call, key)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`;
+const ADD_ENTRY = `INSERT INTO entries (thread, conversation, at, instant, kind, message_id, speaker, wake, model, text, tool, input, call, key, answers_thread, answers_message_id)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`;
 
 const ADD_ATTEMPT = `INSERT INTO attempt_list (entry, thread, conversation, message_id, attempt, position, shown, at, model, failed, text)
   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`;
@@ -320,7 +322,7 @@ function rowsOf(message: Message, texts: Texts): Row[] {
 }
 
 function pieceOf(message: Message, rows: Row[], attempts: IndexedAttempt[]): Piece {
-  const told = [message.msg_id, message.timestamp, message.role, message.origin, message.model, rows, attempts];
+  const told = [message.msg_id, message.timestamp, message.role, message.origin, message.model, rows, attempts, message.responds_to?.msg_id];
   return { message, rows, attempts, key: createHash("sha256").update(JSON.stringify(told)).digest("base64url") };
 }
 
@@ -377,7 +379,8 @@ class ThreadWriter {
     const speaker = isAutonomousNote(message) ? null : speakerOf(message.role);
     const ids = rows.map((each, index) => {
       const id = Number(this.#db.query(ADD_ENTRY).run(this.#thread, conversation, this.#at, this.#instant, each.kind, message.msg_id, speaker,
-        message.origin === "autonomous" ? 1 : 0, message.model ?? null, each.text, each.tool, each.input, each.call, index === 0 ? key : null).lastInsertRowid);
+        message.origin === "autonomous" ? 1 : 0, message.model ?? null, each.text, each.tool, each.input, each.call, index === 0 ? key : null,
+        each.kind === "message" ? message.responds_to?.thread ?? null : null, each.kind === "message" ? message.responds_to?.msg_id ?? null : null).lastInsertRowid);
       if (each.call !== null) this.calls.set(each.call, id);
       return id;
     });
@@ -490,7 +493,7 @@ function listThreads(db: Database, index: ThreadsIndex | undefined, sealed: Retu
   const seen = index === undefined ? [] : threadsTheCharacterSees(index.threads);
   const rows = index === undefined ? [] : [...seen.filter((record) => record.id === home), ...seen.filter((record) => record.id !== home)].map((record) => [
     record.id, record.label ?? null, record.purpose ?? null, JSON.stringify(record.pins ?? []), JSON.stringify(record.tags ?? []),
-    record.id === home ? "home" : record.id === wakesThread(index) ? "wakes" : null,
+    record.id === home ? "home" : record.id === wakesThread(index) ? "wakes" : record.feed === true ? "scheduled" : null,
     record.locked === true ? 1 : 0, localTime(record.created_at, zone), record.created_by ?? null,
   ]);
   const seals = sealed.map((thread) => [thread.id, thread.label, localTime(thread.unseal_at, zone), localTime(thread.created_at, zone)]);

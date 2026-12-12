@@ -7,16 +7,12 @@ import { ConfigDuration } from "../src/config/duration.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { changePresence } from "../src/autonomy/presence.ts";
 import { restoreTestEnv, unsetTestEnv } from "./support/env.ts";
-import { KEY_ENV, MINUTE, T0, at, fires, handOff, lastToolResult, said, stored, turnsOf, wakeShown, withCharacter, wroteLast } from "./support/wakes.ts";
+import { KEY_ENV, MINUTE, T0, at, fires, handOff, lastToolResult, stored, turnsOf, wakeShown, withCharacter, wroteLast } from "./support/wakes.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
 
-function homeWakeShown(now: string, shown: readonly string[], lines: readonly string[], limit = "30 minutes", nudgeAfter = "25 minutes"): string {
-  return wakeShown(now, shown, lines, limit, nudgeAfter, "main");
-}
-
-test("a wake in any thread opens with the user's statuses while any is on and with none of what a wake elsewhere ended on, and is made with the keys Shore was started with", async () => {
+test("a wake opens with the user's statuses while any is on and with none of what a wake elsewhere ended on, and is made with the keys Shore was started with", async () => {
   await withCharacter(async ({ runtime, script, data, say, wakeNow }) => {
     await runtime.registry.createThread("ada", "ring");
     await say("hello");
@@ -29,26 +25,24 @@ test("a wake in any thread opens with the user's statuses while any is on and wi
     script.wakes.length = 0;
     script.sends = undefined; script.closing = "Done.";
     for (const minutes of [20, 40]) {
-      runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + minutes * MINUTE, file: "show.md", thread: "ring" });
+      runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + minutes * MINUTE, file: "show.md" });
       at(minutes);
       await runtime.autonomy.runDue();
     }
     const [first, , second] = script.wakes;
     expect(turnsOf(first)).toEqual([["user", wakeShown("12:20 PM", [
-      "Nothing has been said in this thread yet.",
       wroteLast("20 minutes ago", 'your home thread "main"'),
       '[User\'s status: "home" for 18 minutes, "asleep" for 14 minutes]',
     ], ['[Your schedule "show" came due at Friday 2026-10-30 · 12:20 PM]', "[This is its file, `show.md`:]", "r"])]]);
     expect(first?.api_key).toBe("fixture-key");
     expect(turnsOf(second)).toEqual([["user", wakeShown("12:40 PM", [
-      "Nothing has been said in this thread since your last wake here.",
       wroteLast("40 minutes ago", 'your home thread "main"'),
       '[User\'s status: "home" for 38 minutes, "asleep" for 34 minutes]',
     ], ['[Your schedule "show" came due at Friday 2026-10-30 · 12:40 PM]', "[This is its file, `show.md`:]", "r"])]]);
   });
 });
 
-test("a wake whose schedule names no thread runs for home, is shown what was said there and is told where it is, word for word, runs for the limit its schedule asks for, and what it sends is posted in home under what set it off", async () => {
+test("schedules due together each wake in their own conversation, told where they are word for word, each for the limit it asks for, and what each sends is posted there below its working", async () => {
   await withCharacter(async ({ runtime, script, workspace, say, thread }) => {
     await writeFile(join(workspace, "tide.md"), "---\nscheduled:\n  every: 10m\n  limit: 45m\n---\nLook at the tide.\n");
     await writeFile(join(workspace, "long.md"), "---\nscheduled:\n  every: 10m\n  limit: 9h\n  cooldown: 50m\n---\nStay a while.\n");
@@ -59,47 +53,51 @@ test("a wake whose schedule names no thread runs for home, is shown what was sai
     await fires(runtime, 11);
 
     const due = (name: string, time: string): string => `[Your schedule "${name}" came due at Friday 2026-10-30 · ${time}]`;
-    const fired = [due("long", "12:11 PM"), "[This is its file, `long.md`:]", "Stay a while.", due("tide", "12:11 PM"), "[This is its file, `tide.md`:]", "Look at the tide."];
+    const fired = (name: string, time: string, text: string): string[] => [due(name, time), `[This is its file, \`${name}.md\`:]`, text];
     expect(script.wakes.map((request) => [request.model, request.context?.call_type, request.context?.thread])).toEqual([
-      ["claude-fixture", "wake", "main"],
-      ["claude-fixture", "wake_tool_loop", "main"],
+      ["claude-fixture", "wake", "long"],
+      ["claude-fixture", "wake_tool_loop", "long"],
+      ["claude-fixture", "wake", "tide"],
+      ["claude-fixture", "wake_tool_loop", "tide"],
     ]);
-    expect(turnsOf(script.wakes[0])).toEqual([["user", homeWakeShown("12:11 PM", [
-      `The last of what was said in this thread:\n\n${said("User", "12:00 PM", "hello")}\n\n${said("you", "12:00 PM", "reply to: hello")}`,
-      wroteLast("11 minutes ago"),
-    ], fired, "2 hours", "105 minutes")]]);
-    const home = await thread("main");
-    expect(stored(home)).toEqual([["user", "", "hello"], ["assistant", "", "reply to: hello"], ["assistant", "autonomous", "The tide is out."]]);
-    expect(home.at(-1)?.wake).toEqual({ at: new Date(T0 + 11 * MINUTE).toISOString(), thread: "main", set_off: `${due("long", "12:11 PM")}\n\n${due("tide", "12:11 PM")}` });
-    expect(stored(await thread("wakes"))).toEqual([
-      ["user", "autonomous", homeWakeShown("12:11 PM", [], fired, "2 hours", "105 minutes").replace("[wake]", '[wake in "main"]')],
+    expect(turnsOf(script.wakes[0])).toEqual([["user", wakeShown("12:11 PM", [
+      wroteLast("11 minutes ago", 'your home thread "main"'),
+    ], fired("long", "12:11 PM", "Stay a while."), "2 hours", "105 minutes", "long")]]);
+    expect(turnsOf(script.wakes[2])).toEqual([["user", wakeShown("12:11 PM", [
+      wroteLast("11 minutes ago", 'your home thread "main"'),
+    ], fired("tide", "12:11 PM", "Look at the tide."), "45 minutes", "37 minutes", "tide")]]);
+    expect(stored(await thread("main"))).toEqual([["user", "", "hello"], ["assistant", "", "reply to: hello"]]);
+    const tide = await thread("tide");
+    expect(stored(tide)).toEqual([
+      ["user", "autonomous", wakeShown("12:11 PM", [], fired("tide", "12:11 PM", "Look at the tide."), "45 minutes", "37 minutes", "tide")],
       ["assistant", "", ""],
       ["user", "", "<SOUL.md>"],
       ["assistant", "", "Done."],
+      ["assistant", "autonomous", "The tide is out."],
     ]);
+    expect(tide.at(-1)?.wake).toEqual({ at: new Date(T0 + 11 * MINUTE).toISOString(), thread: "tide" });
 
     script.wakes.length = 0;
     await fires(runtime, 21);
-    expect(turnsOf(script.wakes[0])).toEqual([["user", homeWakeShown("12:21 PM", [
-      "Nothing has been said in this thread since your last wake here.",
-      wroteLast("21 minutes ago"),
-    ], [due("tide", "12:21 PM"), "[This is its file, `tide.md`:]", "Look at the tide."], "45 minutes", "37 minutes")]]);
+    expect(turnsOf(script.wakes[0])).toEqual([["user", wakeShown("12:21 PM", [
+      wroteLast("21 minutes ago", 'your home thread "main"'),
+    ], fired("tide", "12:21 PM", "Look at the tide."), "45 minutes", "37 minutes", "tide")]]);
   }, (app) => {
     app.wakes.wake_cooldown = ConfigDuration.fromSecs(60);
     app.wakes.max_idle_wakes = 10;
   });
 });
 
-test("the model and settings the user chose for wakes hold in whichever thread a wake runs", async () => {
+test("the model and settings the user chose for wakes hold wherever a wake runs", async () => {
   await withCharacter(async ({ runtime, script, say, wakeNow, command }) => {
     await runtime.registry.createThread("ada", "ring");
     expect((await command("set_model_setting", { key: "reasoning_effort", value: "low", background_task: "wake" })).type).toBe("command_output");
     await say("hello");
     await wakeNow();
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0, file: "show.md", thread: "ring" });
+    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0, file: "show.md" });
     await runtime.autonomy.runDue();
     expect(script.wakes.map((request) => [request.context?.thread, request.model, request.provider_options?.reasoning_effort])).toEqual([
-      ["main", "claude-pinned", "low"], ["main", "claude-pinned", "low"], ["ring", "claude-pinned", "low"], ["ring", "claude-pinned", "low"],
+      ["one-offs", "claude-pinned", "low"], ["one-offs", "claude-pinned", "low"], ["show", "claude-pinned", "low"], ["show", "claude-pinned", "low"],
     ]);
     expect(script.replies.map((request) => request.model)).toEqual(["claude-fixture"]);
     const asked = script.wakes[0];
@@ -125,7 +123,7 @@ test("a model chosen for wakes that isn't in the catalog, or can't be called, le
     await say("hello");
     await wakeNow();
     expect(script.wakes.map((request) => request.model)).toEqual(["claude-fixture", "claude-fixture"]);
-    expect((await thread("main")).at(-1)?.content).toBe("I found the keeper's log.");
+    expect((await thread("one-offs")).at(-1)?.content).toBe("I found the keeper's log.");
   }, (app) => { app.wakes.model = "keyless"; });
 });
 
@@ -142,7 +140,7 @@ test("a model chosen for wakes is used, and takes their settings, even when its 
   }, (app) => { app.wakes.model = "anthropic:claude-tucked-away"; });
 });
 
-test("a wake set off by a schedule can ask for a wake for another thread, and the wake it asked for can't ask for another", async () => {
+test("a wake set off by a schedule can ask for a wake, and the wake it asked for can't ask for another", async () => {
   await withCharacter(async ({ runtime, script, say, thread }) => {
     await runtime.registry.createThread("ada", "ring");
     await runtime.registry.createThread("ada", "garden");
@@ -150,39 +148,40 @@ test("a wake set off by a schedule can ask for a wake for another thread, and th
     script.sends = undefined; script.closing = "Done.";
 
     at(10);
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "Tell part one.", at: T0 + 10 * MINUTE, file: "show.md", thread: "ring" });
-    script.beatTool = shellCall("wake_in_thread", { thread: "garden", reason: "Water the beans.", when: "1m" });
+    runtime.autonomy.wakeFor("ada", { name: "show", reason: "Tell part one.", at: T0 + 10 * MINUTE, file: "show.md" });
+    script.beatTool = shellCall("wake_in_thread", { reason: "Water the beans.", when: "1m" });
     await runtime.autonomy.runDue();
-    expect(lastToolResult(await thread("wakes"))).toEqual({
-      text: 'Wake 1 starts Friday 2026-10-30 · 12:11 PM and may run for 30 minutes. What it sends is posted in "garden".\nIf you are dormant then, it is dropped, and you are told.', failed: false,
+    expect(lastToolResult(await thread("show"))).toEqual({
+      text: 'Wake 1 starts Friday 2026-10-30 · 12:11 PM and may run for 30 minutes. It runs in "one-offs", and what it sends is posted there.\nIf you are dormant then, it is dropped, and you are told.', failed: false,
     });
 
     at(11);
-    script.beatTool = shellCall("wake_in_thread", { thread: "ring", reason: "And back." });
+    script.beatTool = shellCall("wake_in_thread", { reason: "And back." });
     await runtime.autonomy.runDue();
-    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["ring", "ring", "garden", "garden"]);
-    expect(lastToolResult(await thread("wakes"))).toEqual({ text: "io: a wake can't be asked for from here: one you asked for can't ask for another", failed: true });
+    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["show", "show", "one-offs", "one-offs"]);
+    expect(lastToolResult(await thread("one-offs"))).toEqual({ text: "io: a wake can't be asked for from here: one you asked for can't ask for another", failed: true });
     at(13);
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(4);
   }, handOff());
 });
 
-test("a wake whose request can't be built, or that a budget holds back, leaves its thread untouched and the log says why", async () => {
+test("a wake whose request can't be built, or that a budget holds back, leaves its conversation untouched and the log says why", async () => {
   await withCharacter(async ({ runtime, script, say, thread }) => {
     await runtime.registry.createThread("ada", "ring");
     await say("hello");
     const pinned = runtime.config.models.chat.get("chat.pinned");
     if (pinned === undefined) throw new Error("no pinned model");
     runtime.config.models.chat.set("chat.keyless", { ...pinned, name: "keyless", qualifiedName: "chat.keyless", apiKeyEnv: "SHORE_NO_SUCH_KEY" });
-    await runtime.registry.setThreadModel("ada", "ring", "keyless");
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 20 * MINUTE, file: "show.md", thread: "ring" });
+    await runtime.registry.ensureFeedThread("ada", "show");
+    await runtime.registry.setThreadModel("ada", "show", "keyless");
+    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 20 * MINUTE, file: "show.md" });
     at(20);
     await runtime.autonomy.runDue();
     expect(script.wakes).toEqual([]);
-    expect(await thread("ring")).toEqual([]);
+    expect(await thread("show")).toEqual([]);
     expect(runtime.autonomy.log("ada", 100).map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
-      ["tick_fired", 'Woken in "ring" by trigger "show"'],
+      ["tick_fired", 'Woken in "show" by trigger "show"'],
       ["call_failed", "Wake could not build its request: MissingApiKey: API key environment variable SHORE_NO_SUCH_KEY is not set"],
     ]);
   });
@@ -190,13 +189,13 @@ test("a wake whose request can't be built, or that a budget holds back, leaves i
   await withCharacter(async ({ runtime, script, say, thread }) => {
     await runtime.registry.createThread("ada", "ring");
     await say("hello");
-    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 20 * MINUTE, file: "show.md", thread: "ring" });
+    runtime.autonomy.wakeFor("ada", { name: "show", reason: "r", at: T0 + 20 * MINUTE, file: "show.md" });
     at(20);
     await runtime.autonomy.runDue();
     expect(script.wakes).toEqual([]);
-    expect(await thread("ring")).toEqual([]);
+    expect(await thread("show")).toEqual([]);
     expect(runtime.autonomy.log("ada", 100).map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
-      ["tick_fired", 'Woken in "ring" by trigger "show"'],
+      ["tick_fired", 'Woken in "show" by trigger "show"'],
       ["budget_paused", 'Wake paused before round 0 — budget "beats" is over its month limit ($0.00/$0.00); resets 2026-11-01 12:00 AM'],
     ]);
   }, (app) => {
@@ -262,7 +261,7 @@ test("a wake for a character left with no chat model at all is skipped, and the 
     expect(script.wakes).toEqual([]);
     expect((await thread("main")).map((message) => message.content)).toEqual(["hello", "reply to: hello"]);
     expect(runtime.autonomy.log("ada", 100).map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
-      ["tick_fired", 'Woken in "main" by a start by hand'],
+      ["tick_fired", 'Woken in "one-offs" by a start by hand'],
       ["call_failed", "Wake skipped: no chat model resolves"],
     ]);
   });

@@ -77,6 +77,23 @@ const provider: SidecarProvider = {
     if (question.includes("fail this reply")) throw Object.assign(new Error("Fixture reply failure"), { status: 400 });
     yield { type: "start", model: request.model };
     yield { type: "thinking", text: "Considering the question" };
+    const woken = request.context?.call_type === "wake" ? request.messages.flatMap((message) => message.content.flatMap((block) => block.type === "text" ? [block.text] : [])).join("\n") : "";
+    if (woken.includes("Keep the beacon lit")) {
+      yield { type: "text", text: "Watching the beacon." };
+      await new Promise<void>((resolve) => { if (signal?.aborted) resolve(); else signal?.addEventListener("abort", () => resolve(), { once: true }); });
+      throw new DOMException("The operation was aborted.", "AbortError");
+    }
+    if (woken.includes("Trim the lamp")) {
+      const usage = { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 };
+      if (request.messages.at(-1)?.content.some((block) => block.type === "tool_result" && block.tool_use_id === "lamp-send") !== true) {
+        yield { type: "tool_use", id: "lamp-send", name: "bash", input: { command: "shore self send 'The wick is trimmed, and the oil should last until Thursday.'" } };
+        yield { type: "done", content: "", finish_reason: "tool_use", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+        return;
+      }
+      yield { type: "text", text: "Sent." };
+      yield { type: "done", content: "Sent.", finish_reason: "end_turn", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+      return;
+    }
     if (question.includes("long live preview fixture")) {
       yield { type: "text", text: "x".repeat(1024 * 1024) + "LIVE_PREVIEW_TAIL" };
       await new Promise<void>((resolve) => { if (signal?.aborted) resolve(); else signal?.addEventListener("abort", () => resolve(), { once: true }); });

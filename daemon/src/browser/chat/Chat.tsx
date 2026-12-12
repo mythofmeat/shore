@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { CONVERSATION_DIALOG_EVENT, openThreadDialog } from "../app/intents.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
+import type { ThreadView } from "../../protocol/operations.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
 import { threadLabel } from "../sidebar/Sidebar.tsx";
-import { readMarks, useConversationActive, workspace } from "../app/state.ts";
+import { perform, readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { holdThread, makeHome, unarchiveThread } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import { readOnlyThread } from "../sidebar/order.ts";
@@ -17,6 +18,12 @@ import { Composer } from "./Composer.tsx";
 import { ConversationDialogs, type ConversationDialog } from "./dialogs.tsx";
 import { QuoteButton } from "./QuoteButton.tsx";
 import { Transcript } from "./Transcript.tsx";
+import { navigate } from "../app/route.ts";
+import { useNow } from "../sidebar/row_time.ts";
+import { Line } from "../wakes/Wakes.tsx";
+import { lengthOf } from "../wakes/time.ts";
+import { Icon } from "../ui/icons.tsx";
+import { useWakes } from "../wakes/store.ts";
 
 export function unreadElsewhere(state: Pick<ChromeSnapshot, "threads" | "thread">): boolean {
   return state.threads.some((thread) => thread.id !== state.thread && (thread.unread ?? 0) > 0);
@@ -50,7 +57,7 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chro
     { label: "Thread settings…", icon: "settings", onSelect: () => openThreadDialog("settings", threadId), disabled: !ready },
     { label: "Images…", icon: "image", onSelect: () => setDialog("gallery") },
     { label: "Compact context…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
-    { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", threadId), disabled: !ready },
+    ...(thread?.feed === true ? [] : [{ label: "Fork…", icon: "branch" as const, onSelect: () => openThreadDialog("fork", threadId), disabled: !ready }]),
     { label: "Roll back…", icon: "clock", onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
     "separator",
     ...(thread === undefined ? [] : listedItems(thread, ready)),
@@ -74,11 +81,41 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chro
   </header>;
 }
 
+function FeedHead({ state, feed }: { state: ChromeSnapshot; feed: ThreadView }) {
+  const { view, refresh } = useWakes(state);
+  const now = useNow();
+  const schedule = view?.schedules.find((each) => each.thread === feed.id);
+  const pages = <button type="button" className="button" onClick={() => navigate({ view: "wakes" })}>Schedules and wakes</button>;
+  const running = view?.running?.thread === feed.id ? view.running : null;
+  if (running !== null) {
+    const stop = () => { perform(async () => { await workspace.actions.run("wake_stop", {}); await refresh(); }); };
+    return <div className="banner feed-head running" role="status">
+      <span className="spinner" aria-hidden="true" />
+      <span className="grow">{`A wake is running here, for ${lengthOf(now - Date.parse(running.since))} so far.`}</span>
+      <button type="button" className="button danger-outline" disabled={state.status !== "ready" || running.stopping} onClick={stop}><Icon name="stop" size={12} />{running.stopping ? "Stopping…" : "Stop this wake"}</button>
+      {pages}
+    </div>;
+  }
+  if (feed.schedule === undefined) return <div className="banner feed-head" role="note"><span className="grow">{`The wakes ${state.character ?? ""} asks for once, with shore self wake, run here.`}</span>{pages}</div>;
+  if (view === undefined) return null;
+  if (schedule === undefined) return <div className="banner feed-head" role="note"><span className="grow">{`No schedule file is named “${threadLabel(feed)}” any more, so nothing new runs here.`}</span>{pages}</div>;
+  return <div className="banner feed-head" role="note">
+    <span className="grow"><code>{schedule.file}</code> · <Line parts={schedule.status} now={now} /></span>{pages}
+  </div>;
+}
+
 function NoCharacter({ state }: { state: ChromeSnapshot }) {
   return <div className="empty">
     <p className="empty-title">{state.characters.length === 0 ? "No characters yet" : "Choose a character"}</p>
     <p className="empty-text">{state.characters.length === 0 ? "Make one with New character in the sidebar." : "Pick a character from the menu at the top of the sidebar to open their threads."}</p>
   </div>;
+}
+
+export function keptNote(open: Pick<ThreadView, "wakes" | "feed" | "archived" | "schedule"> | undefined, character: string): string {
+  if (open?.archived !== undefined) return `This thread is archived, to read. Unarchive it to write to ${character} here.`;
+  if (open?.wakes === true) return `Shore keeps the working from ${character}'s wakes here, to read. Write to ${character} in another thread.`;
+  const runs = open?.schedule === undefined ? `${character} writes here in the wakes they ask for.` : `${character} writes here when this schedule wakes them.`;
+  return `A scheduled conversation. ${runs} To answer something here, choose Respond in… on that message and write in a chat thread.`;
 }
 
 export function Chat({ state, sidebarOpen, toggleSidebar, mobile }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean }) {
@@ -99,14 +136,15 @@ export function Chat({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chr
     <ChatTopbar state={state} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} />
     <ConnectionBanner state={state} />
     <HaltBanner state={state} />
-    {open?.on_hold === true ? <div className="banner" role="status">{`On hold. ${state.character ?? ""} doesn't see this thread, and no wake runs in it. Writing here resumes it.`}
+    {open?.on_hold === true ? <div className="banner" role="status">{open.feed === true ? `On hold. ${state.character ?? ""} doesn't see this scheduled conversation, and its schedule doesn't wake them until it is resumed.` : `On hold. ${state.character ?? ""} doesn't see this thread, and no wake runs in it. Writing here resumes it.`}
       <button type="button" className="button" disabled={state.status !== "ready"} onClick={() => void holdThread(open, false)}>Resume</button></div> : null}
+    {open?.feed === true && open.archived === undefined && open.on_hold !== true ? <FeedHead state={state} feed={open} /> : null}
     {open?.archived === undefined ? null : <div className="banner" role="status">{`Archived. ${state.character ?? ""} doesn't see this thread, and nothing more can be written here until it is unarchived.`}
       <button type="button" className="button" disabled={state.status !== "ready"} onClick={() => void unarchiveThread(open)}>Unarchive</button></div>}
     {state.character === null ? <NoCharacter state={state} /> : <>
       <Transcript key={`${state.character}/${state.thread ?? ""}/${String(state.segmentView?.segment.index ?? "current")}`} character={state.character} mobile={mobile} readOnly={kept} />
       {kept
-        ? <div className="composer-wrap"><p className="composer composer-note" role="note">{open?.wakes === true ? `Shore keeps the working from ${state.character}'s wakes here, to read. Write to ${state.character} in another thread.` : `This thread is archived, to read. Unarchive it to write to ${state.character} here.`}</p></div>
+        ? <div className="composer-wrap"><p className="composer composer-note" role="note">{keptNote(open, state.character)}</p></div>
         : <Composer key={JSON.stringify([state.character, state.thread])} state={state} character={state.character} mobile={mobile} />}
       <QuoteButton />
     </>}

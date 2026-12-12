@@ -49,6 +49,8 @@ const ICONS = {
   lock: stroke(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>),
   info: stroke(<><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 8v.01" /></>),
   expand: stroke(<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />),
+  calendar: stroke(<><rect x="4" y="5.5" width="16" height="14.5" rx="2.5" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></>),
+  reply: stroke(<path d="M10 7.5L5 12.5l5 5M5.5 12.5H14a5 5 0 0 1 5 5V19" />),
   clock: stroke(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>),
   dot: { children: <circle cx="12" cy="12" r="4.5" />, width: 0, fill: true },
   flag: stroke(<path d="M6 21V4M6 4.5h11l-2.5 4 2.5 4H6" />),

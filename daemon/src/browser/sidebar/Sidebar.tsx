@@ -95,6 +95,10 @@ function ThreadList({ state, shownThread, ready, select, openWakes }: { state: C
       </div>)}
       {sections.groups.length === 0 && !sections.favorites.some((thread) => matches(thread, filter)) ? <p className="sidebar-empty">{emptyFor(filter)}</p> : null}
       <hr className="sidebar-divider" />
+      {sections.scheduled.length === 0 ? null : <div className="thread-group" role="group" aria-labelledby={`${groupId}-scheduled`}>
+        <h3 className="thread-group-name" id={`${groupId}-scheduled`}>Scheduled</h3>
+        {sections.scheduled.map(row)}
+      </div>}
       <WakesRow state={state} working={sections.wakes.some((thread) => thread.id === shownThread)} open={openWakes} />
       {sections.archived.length === 0 ? null : <div className="thread-group" role="group" aria-label="Archived">
         <button type="button" className="sidebar-item thread system" aria-expanded={archivedOpen} onClick={() => openGroups.toggle(character, ARCHIVED_GROUP)}>

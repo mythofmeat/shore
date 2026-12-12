@@ -44,7 +44,8 @@ export function triggerFiredNote(texts: Texts, firing: TriggerFiring, timeZone: 
   if (firing.file !== undefined) {
     const line = texts.render("fired_schedule", { schedule: firing.name, at, printed: firing.printed, asked_from: firing.from, by_hand: firing.byHand === true ? "yes" : undefined });
     const text = firing.reason === "" ? undefined : texts.render("schedule_text", { file: firing.file, text: firing.reason });
-    return [line, text].filter((part) => part !== undefined).join("\n\n");
+    const added = firing.added === undefined ? undefined : texts.render("fired_added", { text: firing.added });
+    return [line, text, added].filter((part) => part !== undefined).join("\n\n");
   }
   if (firing.byHand === true) return texts.render("fired_by_hand", { at });
   if (firing.seal === true) return texts.render("fired_seal", { at, reason: firing.reason });

@@ -8,6 +8,7 @@ export interface Kept {
   held?: "hours" | "cooldown" | undefined;
   lastWokeAt?: number | undefined;
   lastRanAt?: number | undefined;
+  printed?: string | undefined;
   checkFailing?: { since: number; how: string };
   wakeFailed?: { since: number; at: number; error: string };
   unread?: { why: string; folder?: string };
@@ -21,6 +22,7 @@ export interface Around {
   dormant: boolean;
   running?: { schedule?: string | undefined; since: number };
   thread(id: string): "open" | "on hold" | "archived" | "missing";
+  feed(schedule: string): string | undefined;
   budget(schedule: Schedule): { name: string; until?: number | undefined } | undefined;
 }
 
@@ -44,9 +46,9 @@ export function standing(schedule: Schedule, kept: Kept, pauses: readonly Pause[
   if (pause !== undefined) return { is: "paused", until: pause.until };
   if (around.dormant) return { is: "dormant" };
   if (schedule.wakes) {
-    const thread = schedule.thread ?? around.home;
-    const state = around.thread(thread);
-    if (state !== "open") return { is: "thread", thread, state };
+    const thread = around.feed(schedule.name);
+    const state = thread === undefined ? "open" : around.thread(thread);
+    if (thread !== undefined && state !== "open") return { is: "thread", thread, state };
     const budget = around.budget(schedule);
     if (budget !== undefined) return { is: "budget", name: budget.name, until: budget.until };
   }
@@ -108,7 +110,7 @@ export function list(listing: Listing, around: Around, words: Words): string {
   if (listing.schedules.length === 0 && listing.problems.length === 0 && listing.asked.length === 0) return texts.render("schedules_none", { folders: listing.folders }) ?? "";
   const parts = [texts.render("schedules_heading", { folders: listing.folders })];
   for (const { schedule, kept } of listing.schedules) {
-    parts.push(texts.render("schedules_entry", { name: schedule.name, file: schedule.file, does: inWords(texts, schedule, around.home), status: statusLine(schedule, kept, standing(schedule, kept, listing.pauses, around), words) }));
+    parts.push(texts.render("schedules_entry", { name: schedule.name, file: schedule.file, does: inWords(texts, schedule), status: statusLine(schedule, kept, standing(schedule, kept, listing.pauses, around), words) }));
   }
   if (listing.problems.length > 0) parts.push(texts.render("schedules_problems", { problems: listing.problems.map((each) => each.folder === true ? `- ${each.problem}` : `- ${each.file}: ${each.problem}`).join("\n") }));
   if (listing.asked.length > 0) parts.push(texts.render("schedules_asked", { asked: listing.asked.map((each) => listed(each, words)).join("\n") }));
@@ -175,7 +177,7 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
     if (read !== undefined) {
       const first = each.is === "next" && kept.checkFailing === undefined;
       push(line("told_read", {
-        fresh: read.fresh ? "yes" : undefined, name, file: schedule.file, does: inWords(texts, schedule, around.home),
+        fresh: read.fresh ? "yes" : undefined, name, file: schedule.file, does: inWords(texts, schedule),
         next: first ? capital(nextTime(schedule, each.at, words)) : undefined, status: first ? undefined : statusLine(schedule, kept, each, words),
       }));
     }

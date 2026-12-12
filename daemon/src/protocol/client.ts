@@ -17,6 +17,12 @@ export const ImageUpload = Type.Object({
 });
 export type ImageUpload = Static<typeof ImageUpload>;
 
+export const RespondsTo = Type.Object({
+  thread: Type.String(),
+  msg_id: Type.String(),
+});
+export type RespondsTo = Static<typeof RespondsTo>;
+
 export const ClientMessageBody = Type.Object({
   rid: Type.Optional(Nullable(Type.String())),
   text: Type.String(),
@@ -24,6 +30,7 @@ export const ClientMessageBody = Type.Object({
   images: Defaulted(Type.Array(Type.String(), { default: [] })),
   image_data: Type.Optional(Type.Array(Ref(ImageUpload))),
   absence_seconds: Omittable(U64()),
+  responds_to: Type.Optional(Ref(RespondsTo)),
 });
 export type ClientMessageBody = Static<typeof ClientMessageBody>;
 

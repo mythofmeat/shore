@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { deleteTag, renameTag } from "../src/engine/thread_tags.ts";
-import { MAX_THREAD_ID_LENGTH, noteContextTokens, setThreadFavorite, setThreadOnHold, setThreadTags, threadContextTokens, threadTags, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, ensureWakesThread, wakesThread, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, setThreadEffort, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, threadPins, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
+import { MAX_THREAD_ID_LENGTH, noteContextTokens, setThreadFavorite, setThreadOnHold, setThreadTags, threadContextTokens, threadTags, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, feedRenamed, scheduleFilesFollowed, wakesThread, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, setThreadEffort, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, threadPins, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
 import { readFileSync, readFile } from "./support/stored_files.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +31,7 @@ import { appendConversationLine, conversationOf, forgetThreadState, readConversa
 import { asConversation } from "./support/storage.ts";
 import * as conversations from "../src/storage/conversations.ts";
 import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/storage.ts";
+import { oldWakesThread } from "./support/wakes_thread.ts";
 
 describe("pinned file paths", () => {
   test("lose empty and dot parts, and one that names nothing is refused", () => {
@@ -913,28 +914,22 @@ describe("the wakes thread", () => {
     expect(wakesThread(index("wakes", ["main", "wakes"], "wakes"))).toBeUndefined();
   });
 
-  test("is made once, next to threads of the same name, including archived ones, and stays when another thread is archived but not when it is", async () => {
+  test("one an older Shore made stays the wakes thread when another thread is archived, and not once it is archived itself", async () => {
     const data = mkdtempSync(testTmp("shore-wakes-thread-"));
     const now = "2026-11-15T00:00:00.000Z";
     await createThread(data, "ada", "wakes", now);
-    await createThread(data, "ada", "wakes-2", now);
-    const made = await ensureWakesThread(data, "ada", now);
-    expect([made.created, made.index.wakes, made.index.threads.at(-1)]).toEqual([true, "wakes-3", { id: "wakes-3", label: "Wakes", created_at: now, compaction: false }]);
-    expect(await readThreadsIndex(data, "ada")).toEqual(made.index);
-    expect(await ensureWakesThread(data, "ada", now)).toEqual({ index: made.index, created: false });
-
+    await oldWakesThread(data, "ada", now, "wakes-2");
     await archiveThread(data, "ada", "wakes");
-    expect(wakesThread(await readThreadsIndex(data, "ada"))).toBe("wakes-3");
-    await archiveThread(data, "ada", "wakes-3");
+    expect(wakesThread(await readThreadsIndex(data, "ada"))).toBe("wakes-2");
+    await archiveThread(data, "ada", "wakes-2");
     expect((await readThreadsIndex(data, "ada"))?.wakes).toBeUndefined();
     expect(wakesThread(await readThreadsIndex(data, "ada"))).toBeUndefined();
-    expect((await ensureWakesThread(data, "ada", now)).index.wakes).toBe("wakes-4");
   });
 
   test("can't be made home, nor set to compact", async () => {
     const data = mkdtempSync(testTmp("shore-wakes-thread-"));
     const now = "2026-11-15T00:00:00.000Z";
-    await ensureWakesThread(data, "ada", now);
+    await oldWakesThread(data, "ada", now);
     expect(await outcomeOf(setHomeThread(data, "ada", "wakes", now))).toThrow('thread "wakes" is where Shore keeps ada\'s working from wakes, so it can\'t be home');
     expect(await outcomeOf(setThreadCompaction(data, "ada", "wakes", true, now))).toThrow('thread "wakes" is where Shore keeps ada\'s working from wakes, and it is never compacted');
     await setThreadCompaction(data, "ada", "wakes", false, now);
@@ -943,4 +938,29 @@ describe("the wakes thread", () => {
     await setHomeThread(data, "ada", "side", now);
     expect((await readThreadsIndex(data, "ada"))?.threads.map((thread) => [thread.id, thread.compaction])).toEqual([["main", true], ["wakes", false], ["side", true]]);
   });
+});
+
+test("a schedule renamed with nothing else changed takes its scheduled conversation along, unless the new name has one already, and a label the user chose stays", () => {
+  const now = "2026-10-30T12:00:00.000Z";
+  const feed = (id: string, schedule: string, label: string | undefined = schedule): ThreadRecord => ({ id, created_at: now, compaction: false, feed: true, schedule, ...(label === undefined ? {} : { label }) });
+  const index = (threads: ThreadRecord[]): ThreadsIndex => ({ version: 1, home: "main", threads: [{ id: "main", created_at: now, compaction: true }, ...threads] });
+  expect(feedRenamed(index([feed("lamp", "lamp")]), "lamp", "Lantern").threads.at(-1)).toEqual(feed("lamp", "lantern", "Lantern"));
+  expect(feedRenamed(index([feed("lamp", "lamp", "Night light")]), "LAMP", "lantern").threads.at(-1)).toEqual(feed("lamp", "lantern", "Night light"));
+  expect(feedRenamed(index([feed("lamp", "lamp", undefined)]), "lamp", "lantern").threads.at(-1)).toEqual(feed("lamp", "lantern", "lantern"));
+  const taken = index([feed("lamp", "lamp"), feed("lantern", "lantern")]);
+  expect(feedRenamed(taken, "lamp", "lantern")).toBe(taken);
+  const same = index([feed("lamp", "lamp")]);
+  expect(feedRenamed(same, "lamp", "Lamp")).toBe(same);
+  expect(feedRenamed(index([feed("tide", "tide")]), "lamp", "lantern").threads.at(-1)).toEqual(feed("tide", "tide"));
+});
+
+test("a thread answering a schedule takes its files where they are now, once each, and a schedule with no conversation yet changes no thread", () => {
+  const now = "2026-10-30T12:00:00.000Z";
+  const thread = (id: string, pins: string[], from?: string): ThreadRecord => ({ id, created_at: now, compaction: true, pins, ...(from === undefined ? {} : { from_schedule: from }) });
+  const feed: ThreadRecord = { id: "lamp-run", created_at: now, compaction: false, feed: true, schedule: "lamp", label: "lamp" };
+  const index = (threads: ThreadRecord[]): ThreadsIndex => ({ version: 1, home: "main", threads: [{ id: "main", created_at: now, compaction: true }, ...threads] });
+  const moved = scheduleFilesFollowed(index([feed, thread("oil", ["shed/wick.md", "lamp.md", "wick.md"], "lamp-run")]), "Lamp", ["lamp.md", "wick.md"], ["shed/lamp.md", "shed/wick.md"]);
+  expect(moved.threads.at(-1)?.pins).toEqual(["shed/wick.md", "shed/lamp.md"]);
+  const unwoken = index([thread("oil", ["lamp.md"])]);
+  expect(scheduleFilesFollowed(unwoken, "lamp", ["lamp.md"], ["shed/lamp.md"])).toBe(unwoken);
 });

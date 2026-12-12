@@ -7,7 +7,7 @@ import type { CantFire } from "./trigger_loop.ts";
 import { BUDGET_PAUSED, CALL_FAILED, wakeEventKey, WakeLog, type LoggedWake, type WakeEventKind, type WakeSetOff } from "./wake_log.ts";
 import { tickDecision, type CompactionReason, type TickInputs } from "./tick.ts";
 import { saveState, toRfc3339, type AutonomyStateFile, type PersistedKeepalive } from "./state_file.ts";
-import { ask, callOff, due, type Ask, type Asked, type AskedWake, type CalledOff, type Words } from "./asked_list.ts";
+import { addedTo, ask, callOff, due, type Ask, type Asked, type AskedWake, type CalledOff, type Words } from "./asked_list.ts";
 import { AskedWakes, type AskedNews } from "./asked_wakes.ts";
 
 
@@ -37,12 +37,14 @@ export interface TriggerFiring {
   readonly at: number;
   readonly file?: string | undefined;
   readonly printed?: string | undefined;
+  readonly files?: readonly string[] | undefined;
   readonly thread?: string | undefined;
   readonly limitMs?: number | undefined;
   readonly from?: string | undefined;
   readonly asked?: number | undefined;
   readonly seal?: boolean | undefined;
   readonly byHand?: boolean | undefined;
+  readonly added?: string | undefined;
 }
 
 export interface OpenedSeal {
@@ -151,7 +153,7 @@ export interface AutonomyEvents {
 }
 
 export interface AutonomyExecutor {
-  homeThread(character: string): string;
+  wakeThread(character: string, firing: TriggerFiring): string;
   away?(character: string, thread: string | undefined): "archived" | "on hold" | undefined;
   runWake(character: string, wake: WakeRun, hooks: WakeHooks): Promise<WakeResult>;
   runCompaction(character: string, reason: CompactionReason): Promise<AutonomyActionResult>;
@@ -335,7 +337,7 @@ export class CharacterAutonomy {
   }
 
   #threadOf(firing: TriggerFiring): string {
-    return firing.thread ?? this.#executor.homeThread(this.#character);
+    return this.#executor.wakeThread(this.#character, firing);
   }
 
   #queue(firing: TriggerFiring): void {
@@ -517,17 +519,17 @@ export class CharacterAutonomy {
       for (const wake of next.dropped) this.#dropAsked(wake, "dormant", now);
       const wake = next.start;
       if (wake === undefined) return;
-      const away = this.#executor.away?.(this.#character, wake.thread);
-      if (away !== undefined) {
-        this.#dropAsked(wake, away, now);
-        continue;
-      }
       const firing = wake.schedule === undefined ? askedFiring(wake) : await this.#scheduleFiring(wake);
       if (firing === undefined || "cant" in firing) {
         this.#asked.tell({ about: "failed", wake, at: now, error: firing === undefined ? `you have no schedule "${wake.schedule ?? ""}" any more` : firing.cant });
         continue;
       }
       const thread = this.#threadOf(firing);
+      const away = this.#executor.away?.(this.#character, thread);
+      if (away !== undefined) {
+        this.#dropAsked({ ...wake, thread }, away, now);
+        continue;
+      }
       const limitMs = firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS;
       const result = await this.#wake({ startedAt: now, thread, news: [], firings: [firing], userTold: false }, `Woken in "${thread}" by ${firedBy([firing])}`, async (hooks, stop) =>
         await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: [firing], limitMs, stop }, hooks)));
@@ -543,7 +545,8 @@ export class CharacterAutonomy {
 
   async #scheduleFiring(wake: AskedWake): Promise<TriggerFiring | { cant: string } | undefined> {
     const firing = await this.#events?.scheduleFiring?.(wake.schedule ?? "");
-    return firing === undefined || "cant" in firing ? firing : { ...firing, from: wake.from, asked: wake.number };
+    const added = addedTo(wake);
+    return firing === undefined || "cant" in firing ? firing : { ...firing, from: wake.from, asked: wake.number, ...(added === undefined ? {} : { added }) };
   }
 
   async #wake(running: LiveWake, woken: string, run: (hooks: WakeHooks, stop: AbortSignal) => Promise<WakeResult>): Promise<WakeResult | undefined> {

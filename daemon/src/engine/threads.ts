@@ -36,7 +36,7 @@ const RESERVED_TAGS: readonly string[] = ["all", "on hold"];
 
 const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-export type ThreadErrorKind = "invalid_id" | "invalid_pins" | "invalid_tag" | "invalid_seal" | "exists" | "not_found" | "is_home" | "is_wakes" | "is_pinned" | "locked" | "on_hold" | "archived" | "not_archived";
+export type ThreadErrorKind = "invalid_id" | "invalid_pins" | "invalid_tag" | "invalid_seal" | "exists" | "not_found" | "is_home" | "is_wakes" | "is_feed" | "is_pinned" | "locked" | "on_hold" | "archived" | "not_archived";
 
 export interface ThreadErrorText {
   name: string;
@@ -100,18 +100,22 @@ export interface ThreadRecord {
   archived?: string;
   archived_name?: string;
   forked_from?: ThreadForkOrigin;
+  feed?: true;
+  schedule?: string;
+  from_schedule?: string;
 }
 
 export interface ThreadsIndex {
   version: 1;
   home: string;
   wakes?: string;
+  asked?: string;
   threads: ThreadRecord[];
 }
 
-const WAKES_THREAD = "wakes";
+export const ASKED_FEED = "one-offs";
 
-const WAKES_THREAD_LABEL = "Wakes";
+const ASKED_FEED_LABEL = "One-offs";
 
 export function defaultThreadsIndex(now: string): ThreadsIndex {
   return {
@@ -407,6 +411,76 @@ export function wakesThread(index: ThreadsIndex | undefined): string | undefined
   return index.wakes === homeThread(index) ? undefined : index.wakes;
 }
 
+export function scheduleKey(name: string): string {
+  return name.toLowerCase();
+}
+
+export function feedOf(index: ThreadsIndex | undefined, schedule: string | undefined): string | undefined {
+  if (index === undefined) return undefined;
+  if (schedule === undefined) return index.asked !== undefined && threadRecord(index, index.asked) !== undefined ? index.asked : undefined;
+  const key = scheduleKey(schedule);
+  return index.threads.find((record) => record.schedule === key)?.id;
+}
+
+export function isFeed(index: ThreadsIndex | undefined, id: string): boolean {
+  return (index === undefined ? undefined : threadRecord(index, id))?.feed === true;
+}
+
+export function scheduleFilesFollowed(index: ThreadsIndex, schedule: string, from: readonly string[], to: readonly string[]): ThreadsIndex {
+  const feed = feedOf(index, schedule);
+  if (feed === undefined) return index;
+  const gone = new Set(from);
+  return {
+    ...index,
+    threads: index.threads.map((record) => {
+      const pins = record.pins ?? [];
+      const at = pins.findIndex((pin) => gone.has(pin));
+      if (record.from_schedule !== feed || at < 0) return record;
+      const kept = pins.filter((pin) => !gone.has(pin));
+      return { ...record, pins: [...kept.slice(0, at), ...to.filter((pin) => !kept.includes(pin)), ...kept.slice(at)] };
+    }),
+  };
+}
+
+export function feedRenamed(index: ThreadsIndex, was: string, is: string): ThreadsIndex {
+  const from = scheduleKey(was);
+  const to = scheduleKey(is);
+  if (from === to || index.threads.some((record) => record.schedule === to)) return index;
+  return { ...index, threads: index.threads.map((record) => record.schedule !== from ? record : { ...record, schedule: to, ...(record.label === undefined || scheduleKey(record.label) === from ? { label: is } : {}) }) };
+}
+
+function feedSlug(name: string): string {
+  const slug = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "").replace(/-+$/, "").slice(0, MAX_THREAD_ID_LENGTH - 4);
+  return slug === "" ? "scheduled" : slug;
+}
+
+export function feedIdFor(index: ThreadsIndex | undefined, schedule: string | undefined): string {
+  const kept = feedOf(index, schedule);
+  if (kept !== undefined) return kept;
+  const base = schedule === undefined ? ASKED_FEED : feedSlug(schedule);
+  let id = base;
+  for (let n = 2; index !== undefined && threadRecord(index, id) !== undefined; n += 1) id = `${base}-${String(n)}`;
+  return id;
+}
+
+export async function ensureFeedThread(
+  data: string,
+  character: string,
+  schedule: string | undefined,
+  now: string,
+): Promise<{ index: ThreadsIndex; thread: string; created: boolean }> {
+  const index = await ensureThreads(data, character, now);
+  const kept = feedOf(index, schedule);
+  if (kept !== undefined) return { index, thread: kept, created: false };
+  const id = feedIdFor(index, schedule);
+  await mkdir(threadDataDir(data, character, id), { recursive: true });
+  const record: ThreadRecord = { id, label: schedule ?? ASKED_FEED_LABEL, created_at: now, compaction: false, feed: true, ...(schedule === undefined ? {} : { schedule: scheduleKey(schedule) }) };
+  const next: ThreadsIndex = { ...index, ...(schedule === undefined ? { asked: id } : {}), threads: [...index.threads, record] };
+  await writeThreadsIndex(data, character, next);
+  markThreadRead(data, character, id, Date.parse(now) - 1);
+  return { index: next, thread: id, created: true };
+}
+
 function isThreadRecord(raw: unknown): raw is ThreadRecord {
   if (typeof raw !== "object" || raw === null) return false;
   const record = raw as Record<string, unknown>;
@@ -519,6 +593,7 @@ export interface NewThread {
   compaction?: boolean;
   created_by?: "character";
   tags?: readonly string[];
+  from_schedule?: string;
 }
 
 export function cleanTag(raw: string): string {
@@ -637,6 +712,7 @@ export async function createThread(
   requireNameFree(listed, character, id);
   const pins = options.pins === undefined ? [] : threadPins(options.pins);
   const tags = options.tags === undefined ? [] : threadTags(listed, options.tags);
+  if (options.from_schedule !== undefined && !isFeed(listed, options.from_schedule)) throw new ThreadError("not_found", `thread ${JSON.stringify(options.from_schedule)} isn't one of ${character}'s scheduled conversations`);
   const index = await moveArchivedAside(data, character, listed, id);
   await mkdir(threadDataDir(data, character, id), { recursive: true });
   const record: ThreadRecord = {
@@ -649,28 +725,11 @@ export async function createThread(
     ...(pins.length === 0 ? {} : { pins }),
     ...(options.chat_model === undefined ? {} : { chat_model: options.chat_model }),
     ...(tags.length === 0 ? {} : { tags }),
+    ...(options.from_schedule === undefined ? {} : { from_schedule: options.from_schedule }),
   };
   const next: ThreadsIndex = { ...index, threads: [...index.threads, record] };
   await writeThreadsIndex(data, character, next);
   return next;
-}
-
-export async function ensureWakesThread(
-  data: string,
-  character: string,
-  now: string,
-): Promise<{ index: ThreadsIndex; created: boolean }> {
-  const index = await ensureThreads(data, character, now);
-  if (wakesThread(index) !== undefined) return { index, created: false };
-  let id = WAKES_THREAD;
-  for (let n = 2; threadRecord(index, id) !== undefined; n += 1) id = `${WAKES_THREAD}-${String(n)}`;
-  const next: ThreadsIndex = {
-    ...index,
-    wakes: id,
-    threads: [...index.threads, { id, label: WAKES_THREAD_LABEL, created_at: now, compaction: false }],
-  };
-  await writeThreadsIndex(data, character, next);
-  return { index: next, created: true };
 }
 
 function requireThread(index: ThreadsIndex, character: string, id: string): ThreadRecord {
@@ -695,6 +754,9 @@ export async function setHomeThread(
   const record = requireThread(index, character, id);
   if (id === wakesThread(index)) {
     throw new ThreadError("is_wakes", `thread ${JSON.stringify(id)} is where Shore keeps ${character}'s working from wakes, so it can't be home`);
+  }
+  if (isFeed(index, id)) {
+    throw new ThreadError("is_feed", `thread ${JSON.stringify(id)} is one of ${character}'s scheduled conversations, so it can't be home`);
   }
   requireNotArchived(record, character, "be home");
   const next: ThreadsIndex = { ...replaceThread(index, withSetting(record, "on_hold", undefined)), home: id };

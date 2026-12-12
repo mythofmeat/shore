@@ -10,7 +10,7 @@ import type { Texts } from "../texts/texts.ts";
 
 export interface WakeInThreadRequest {
   text: string;
-  thread: string;
+  thread: string | undefined;
   limitMs: number | undefined;
   startsAt: number | undefined;
   schedule?: string | undefined;
@@ -21,11 +21,11 @@ export type WakeAsked =
   | { answer: string }
   | { refused: string }
   | { kind: "no_thread" }
-  | { kind: "wakes_thread" };
+  | { kind: "wakes_thread" }
+  | { kind: "chat_thread" };
 
 export interface ScheduleToRun {
   name: string;
-  thread: string;
   limitMs: number | undefined;
   wakes: boolean;
   waiting?: string | undefined;
@@ -82,8 +82,8 @@ function given(value: unknown): boolean {
   return value !== undefined && value !== null;
 }
 
-export function wakeInThreadRequest(texts: Texts, input: Record<string, unknown>, here: string | undefined, now: number, timeZone: string): WakeInThreadRequest {
-  const thread = threadIn(texts, given(input["to"]) ? input["to"] : here);
+export function wakeInThreadRequest(texts: Texts, input: Record<string, unknown>, now: number, timeZone: string): WakeInThreadRequest {
+  const thread = given(input["to"]) ? threadIn(texts, input["to"]) : undefined;
   const text = typeof input["text"] === "string" ? input["text"].trim() : "";
   if (text === "") throw new InvalidArgs(texts.always("wake_no_reason"));
   const when = input["when"];
@@ -102,7 +102,8 @@ async function runRequest(texts: Texts, input: Record<string, unknown>, schedule
   if (found === undefined) throw new ToolIoError(texts.always("wake_run_no_schedule", { name }));
   if (!found.wakes) throw new ToolIoError(texts.always("wake_run_never_wakes", { name: found.name }));
   if (found.waiting !== undefined) throw new ToolIoError(texts.always("wake_run_waiting", { name: found.name, why: found.waiting }));
-  return { text: found.name, thread: found.thread, limitMs: found.limitMs, startsAt: undefined, schedule: found.name };
+  const added = typeof input["text"] === "string" ? input["text"].trim() : "";
+  return { text: added === "" ? found.name : added, thread: undefined, limitMs: found.limitMs, startsAt: undefined, schedule: found.name };
 }
 
 function callOffWake(texts: Texts, input: Record<string, unknown>, callOff: WakeAsking["callOff"], words: Words): string {
@@ -117,21 +118,22 @@ function callOffWake(texts: Texts, input: Record<string, unknown>, callOff: Wake
 export async function handleWakeInThread(
   texts: Texts,
   input: Record<string, unknown>,
-  here: string | undefined,
   wakes: WakeAsking,
   userName: string,
   timeZone: string = hostZone(),
   now: number = Date.now(),
 ): Promise<string> {
   const words = wordsFor(texts, userName, timeZone);
-  if ((given(input["run"]) || given(input["call_off"])) && given(input["text"])) throw new InvalidArgs(texts.always("wake_no_text_with", { option: given(input["run"]) ? "--run" : "--call-off" }));
+  if (given(input["call_off"]) && given(input["text"])) throw new InvalidArgs(texts.always("wake_no_text_with", { option: "--call-off" }));
   if (given(input["call_off"])) return callOffWake(texts, input, wakes.callOff, words);
   const ask = wakes.ask;
   if (ask === undefined) throw new ToolIoError(texts.always("wake_unavailable"));
-  const request = given(input["run"]) ? await runRequest(texts, input, wakes.schedule) : wakeInThreadRequest(texts, input, here, now, timeZone);
+  const request = given(input["run"]) ? await runRequest(texts, input, wakes.schedule) : wakeInThreadRequest(texts, input, now, timeZone);
   const outcome = ask(request, words);
   if ("answer" in outcome) return outcome.answer;
   if ("refused" in outcome) throw new ToolIoError(outcome.refused);
-  if (outcome.kind === "no_thread") throw new ToolIoError(texts.always("wake_no_thread", { thread: request.thread }));
-  throw new ToolIoError(texts.always("wake_in_wakes", { thread: request.thread }));
+  const thread = request.thread ?? "";
+  if (outcome.kind === "no_thread") throw new ToolIoError(texts.always("wake_no_thread", { thread }));
+  if (outcome.kind === "chat_thread") throw new ToolIoError(texts.always("wake_to_chat", { thread }));
+  throw new ToolIoError(texts.always("wake_in_wakes", { thread }));
 }

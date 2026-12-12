@@ -67,7 +67,7 @@ async function world({ idleCompactionSecs = 0, archiveAfterSecs = 0, compaction 
   const seals: OpenedSeal[] = [];
   const during: World["during"] = {};
   const executor: AutonomyExecutor = {
-    homeThread: () => "main",
+    wakeThread: (_character, firing) => firing.thread ?? "main",
     runWake: async (_character, wake, hooks) => {
       ran.push({ thread: wake.thread, fired: wake.fired.map((firing) => firing.name), limitMs: wake.limitMs });
       return await during.run?.(wake, hooks) ?? { events: [] };

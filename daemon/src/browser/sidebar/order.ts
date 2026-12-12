@@ -11,10 +11,10 @@ export const NO_FILTER: ThreadFilter = { show: [], hide: [] };
 export interface FilterOption { key: string; count: number; unread: boolean }
 
 export interface ThreadGroup { name: string; threads: ThreadView[] }
-export interface ThreadSections { home: ThreadView[]; favorites: ThreadView[]; groups: ThreadGroup[]; wakes: ThreadView[]; archived: ThreadView[] }
+export interface ThreadSections { home: ThreadView[]; favorites: ThreadView[]; groups: ThreadGroup[]; scheduled: ThreadView[]; wakes: ThreadView[]; archived: ThreadView[] }
 
-export function readOnlyThread(thread: Pick<ThreadView, "wakes" | "archived"> | undefined): boolean {
-  return thread?.wakes === true || thread?.archived !== undefined;
+export function readOnlyThread(thread: Pick<ThreadView, "wakes" | "feed" | "archived"> | undefined): boolean {
+  return thread?.wakes === true || thread?.feed === true || thread?.archived !== undefined;
 }
 
 export function shownUnread(thread: ThreadView, open: string | null, focused: boolean): number {
@@ -43,7 +43,7 @@ export function unreadEverywhere(state: Parameters<typeof threadsByCharacter>[0]
 }
 
 function listed(thread: ThreadView): boolean {
-  return !thread.home && thread.wakes !== true && thread.archived === undefined;
+  return !thread.home && thread.wakes !== true && thread.feed !== true && thread.archived === undefined;
 }
 
 function recency(thread: ThreadView): string {
@@ -140,6 +140,13 @@ function othersOf(threads: readonly ThreadView[], keep: (thread: ThreadView) => 
   return threads.filter((thread) => listed(thread) && thread.favorite === undefined && keep(thread)).sort(newestFirst);
 }
 
+function scheduledOf(threads: readonly ThreadView[]): ThreadView[] {
+  const feeds = threads.filter((thread) => thread.feed === true && thread.archived === undefined);
+  const name = (thread: ThreadView) => thread.label ?? thread.id;
+  const schedules = feeds.filter((thread) => thread.schedule !== undefined).sort((a, b) => name(a).localeCompare(name(b), undefined, { sensitivity: "base" }));
+  return [...schedules, ...feeds.filter((thread) => thread.schedule === undefined)];
+}
+
 function wakesOf(threads: readonly ThreadView[]): ThreadView[] {
   return threads.filter((thread) => thread.wakes === true && !thread.home && thread.archived === undefined);
 }
@@ -161,6 +168,7 @@ export function threadSections(threads: readonly ThreadView[], filter: ThreadFil
     home: threads.filter((thread) => thread.home),
     favorites: favoritesOf(threads).filter((thread) => inList(thread, filter, open)),
     groups: grouped(othersOf(threads, (thread) => inList(thread, filter, open)), now),
+    scheduled: scheduledOf(threads),
     wakes: wakesOf(threads),
     archived: archivedOf(threads),
   };
@@ -169,9 +177,9 @@ export function threadSections(threads: readonly ThreadView[], filter: ThreadFil
 export function threadsOnScreen(threads: readonly ThreadView[], filter: ThreadFilter, archivedOpen: boolean, open: string | null, now: number): ThreadView[] {
   const sections = threadSections(threads, filter, open, now);
   const archived = archivedOpen ? sections.archived : sections.archived.filter((thread) => thread.id === open);
-  return [...sections.home, ...sections.favorites, ...sections.groups.flatMap((group) => group.threads), ...sections.wakes, ...archived];
+  return [...sections.home, ...sections.favorites, ...sections.groups.flatMap((group) => group.threads), ...sections.scheduled, ...sections.wakes, ...archived];
 }
 
 export function sortThreads(threads: readonly ThreadView[]): ThreadView[] {
-  return [...threads.filter((thread) => thread.home), ...favoritesOf(threads), ...othersOf(threads, () => true), ...wakesOf(threads), ...archivedOf(threads)];
+  return [...threads.filter((thread) => thread.home), ...favoritesOf(threads), ...othersOf(threads, () => true), ...scheduledOf(threads), ...wakesOf(threads), ...archivedOf(threads)];
 }

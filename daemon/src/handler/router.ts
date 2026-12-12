@@ -8,7 +8,7 @@ import type { ClientMessage, Command } from "../protocol/client.ts";
 import type { Error as ProtocolError, RequestOutcome, ServerMessage } from "../protocol/server.ts";
 import type { ErrorCode } from "../protocol/types.ts";
 import { sanitiseRid } from "../swp/admission.ts";
-import { ArchivedThreadError, ImagesUnsupportedError, NoModelError, WakesThreadError, WakeTurnError } from "./setup.ts";
+import { ArchivedThreadError, FeedThreadError, ImagesUnsupportedError, NoModelError, RespondsToError, WakesThreadError, WakeTurnError } from "./setup.ts";
 import { CommandError } from "../commands/errors.ts";
 import {
   isControlRoutedMessage,
@@ -44,6 +44,8 @@ function generationErrorCode(error: unknown): ErrorCode {
     error instanceof ImagesUnsupportedError ||
     error instanceof WakeTurnError ||
     error instanceof WakesThreadError ||
+    error instanceof FeedThreadError ||
+    error instanceof RespondsToError ||
     error instanceof ArchivedThreadError ||
     error instanceof CommandError
   ) {
@@ -111,6 +113,7 @@ export interface EngineBody {
   readonly images: readonly string[];
   readonly image_data: readonly unknown[];
   readonly absence_seconds?: number | null;
+  readonly responds_to?: { readonly thread: string; readonly msg_id: string };
   readonly regen?: RegenChoice;
 }
 

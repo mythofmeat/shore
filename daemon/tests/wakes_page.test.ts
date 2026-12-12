@@ -20,7 +20,7 @@ import { writeDocument } from "../src/storage/documents.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
 import { selfLine } from "./support/self.ts";
-import { MINUTE, T0, at, hold, stored, textOf, turnsOf, withCharacter, withTriggers, type Harness } from "./support/wakes.ts";
+import { MINUTE, T0, at, fires, hold, stored, textOf, turnsOf, withCharacter, withTriggers, type Harness } from "./support/wakes.ts";
 
 const TEXTS = new Texts();
 
@@ -63,8 +63,8 @@ const resultsIn = (request: SidecarRequest): boolean => request.messages.at(-1)?
 
 const LAMP = ["every: 10m", "cooldown: 0s", "check: echo the lamp is low"];
 
-const SCHEDULE: Schedule = { name: "mail", file: "notes/mail.md", folder: "notes", when: { kind: "every", everyMs: 30 * MINUTE }, wakes: true, text: "Read the mail.", check: "./new-mail.sh", thread: "garden", limitMs: undefined, cooldownMs: undefined, between: undefined };
-const QUIET: Schedule = { ...SCHEDULE, name: "backups", wakes: false, thread: undefined };
+const SCHEDULE: Schedule = { name: "mail", file: "notes/mail.md", folder: "notes", when: { kind: "every", everyMs: 30 * MINUTE }, wakes: true, text: "Read the mail.", check: "./new-mail.sh", files: [], limitMs: undefined, cooldownMs: undefined, between: undefined };
+const QUIET: Schedule = { ...SCHEDULE, name: "backups", wakes: false };
 const PLAIN: Schedule = { ...SCHEDULE, check: undefined };
 const KEPT: Kept = { nextAt: T0 + 30 * MINUTE };
 
@@ -96,8 +96,8 @@ test("every status reads to the user as it reads to her, with her named where sh
     "paused by you",
     "paused by you until <90>",
     "passing over its times while Mira is dormant",
-    'waiting: its thread "garden" is on hold',
-    'waiting: its thread "garden" is archived',
+    'waiting: its scheduled conversation "garden" is on hold',
+    'waiting: its scheduled conversation "garden" is archived',
     'waiting: Mira has no thread "garden"',
     'waiting: the budget "daily" is used up',
     'waiting: the budget "daily" is used up until <600>',
@@ -152,7 +152,7 @@ test("the page marks a schedule by the one thing it is doing, and as failing onl
   expect(states(failed)).toEqual(["failing", "running", "paused", "off", "waiting", "waiting", "waiting", "waiting", "waiting", "waiting"]);
 });
 
-const AROUND: PageFacts["around"] = { now: T0, home: "main", stopped: false, wakesOn: true, dormant: false, thread: () => "open", budget: () => undefined };
+const AROUND: PageFacts["around"] = { now: T0, home: "main", stopped: false, wakesOn: true, dormant: false, thread: () => "open", feed: (name) => name === "mail" ? "mail" : undefined, budget: () => undefined };
 
 test("Run once now is refused for the reasons a wake could not start, each as a sentence of its own, and for no other reason", () => {
   const mira = addressed({ her: "Mira" });
@@ -165,9 +165,9 @@ test("Run once now is refused for the reasons a wake could not start, each as a 
     why(SCHEDULE, KEPT, { wakesOn: false }),
     why(SCHEDULE, { ...KEPT, unread: { why: "permission denied" } }, {}),
     why(SCHEDULE, { ...KEPT, unread: { why: "permission denied", folder: "" } }, {}),
-    why(SCHEDULE, KEPT, { thread: (id) => id === "garden" ? "on hold" : "open" }),
-    why(SCHEDULE, KEPT, { thread: () => "missing" }),
-    why({ ...SCHEDULE, thread: undefined }, KEPT, { thread: (id) => id === "main" ? "archived" : "open" }),
+    why(SCHEDULE, KEPT, { thread: (id) => id === "mail" ? "on hold" : "open" }),
+    why(SCHEDULE, KEPT, { thread: (id) => id === "mail" ? "archived" : "open" }),
+    why({ ...SCHEDULE, name: "fresh" }, KEPT, { thread: () => "archived" }),
     why(SCHEDULE, KEPT, { budget: (schedule) => schedule.name === "mail" ? { name: "daily" } : undefined }),
   ]).toEqual([
     "It never wakes Mira, so there is no wake of it to run.",
@@ -175,16 +175,16 @@ test("Run once now is refused for the reasons a wake could not start, each as a 
     "Mira's wakes are switched off.",
     "Shore can't read its file (permission denied).",
     "Shore can't look in Mira's workspace (permission denied).",
-    'Its thread "garden" is on hold.',
-    'Mira has no thread "garden".',
-    'Its thread "main" is archived.',
+    'Its scheduled conversation "mail" is on hold.',
+    'Its scheduled conversation "mail" is archived.',
+    undefined,
     'The budget "daily" is used up.',
   ]);
   expect(why(QUIET, { ...KEPT, unread: { why: "x" } }, { stopped: true, wakesOn: false })).toBe("It never wakes Mira, so there is no wake of it to run.");
   expect(why(SCHEDULE, { ...KEPT, unread: { why: "x" } }, { stopped: true, wakesOn: false })).toBe("Shore is stopped.");
   expect(why(SCHEDULE, { ...KEPT, unread: { why: "x" } }, { wakesOn: false, thread: () => "on hold" })).toBe("Mira's wakes are switched off.");
   expect(why(SCHEDULE, { ...KEPT, unread: { why: "x" } }, { thread: () => "on hold" })).toBe("Shore can't read its file (x).");
-  expect(why(SCHEDULE, KEPT, { thread: () => "on hold", budget: () => ({ name: "daily" }) })).toBe('Its thread "garden" is on hold.');
+  expect(why(SCHEDULE, KEPT, { thread: () => "on hold", budget: () => ({ name: "daily" }) })).toBe('Its scheduled conversation "mail" is on hold.');
 });
 
 test("a problem that speaks of her is written of her by name on the page, and her workspace is hers there", () => {
@@ -326,9 +326,17 @@ test("of a sealed thread the page shows that a wake was asked for, is running or
   expect(wakesPage(FACTS).running).toBeNull();
 });
 
-test("the page gives a schedule that wakes her its own thread, or her home thread when it names none, and a chore none", () => {
-  const view = wakesPage({ ...FACTS, listing: { ...FACTS.listing, schedules: [{ schedule: SCHEDULE, kept: KEPT }, { schedule: { ...SCHEDULE, name: "home", thread: undefined }, kept: KEPT }, { schedule: QUIET, kept: KEPT }] } });
-  expect(view.schedules.map((each) => [each.name, each.thread ?? null])).toEqual([["mail", "garden"], ["home", "main"], ["backups", null]]);
+test("the page gives a schedule that wakes her its own scheduled conversation once it has one, and a chore none", () => {
+  const view = wakesPage({ ...FACTS, listing: { ...FACTS.listing, schedules: [{ schedule: SCHEDULE, kept: KEPT }, { schedule: { ...SCHEDULE, name: "fresh" }, kept: KEPT }, { schedule: QUIET, kept: KEPT }] } });
+  expect(view.schedules.map((each) => [each.name, each.thread ?? null])).toEqual([["mail", "mail"], ["fresh", null], ["backups", null]]);
+});
+
+test("the page gives each schedule the prompt files a thread that answers it starts with: its file, then its files from its folder", () => {
+  const view = wakesPage({ ...FACTS, listing: { ...FACTS.listing, schedules: [{ schedule: { ...SCHEDULE, files: ["inbox.md", "../plans/week.md", "../../outside.md", "!ls new", "!echo 'it''s'"] }, kept: KEPT }, { schedule: { ...SCHEDULE, name: "top", file: "top.md", folder: ".", files: ["a.md", "!ls"] }, kept: KEPT }] } });
+  expect(view.schedules.map((each) => each.prompt_files)).toEqual([
+    ["notes/mail.md", "notes/inbox.md", "plans/week.md", "!cd 'notes' && ls new", "!cd 'notes' && echo 'it''s'"],
+    ["top.md", "a.md", "!ls"],
+  ]);
 });
 
 test("a file or folder that can't run is shown as it reads of her by name, and a folder is marked as one", () => {
@@ -404,6 +412,21 @@ test("what she has yet to be told of a stopped or called-off wake outlives a res
   expect(new AskedWakes(dir, 30 * MINUTE).takeNews()).toEqual([{ about: "stopped", thread: "ring", at: T0, ranMs: MINUTE }]);
 });
 
+test("a chore shows what its last check printed, nothing when it stayed quiet, and a schedule that wakes her shows none", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, workspace, say } = h;
+    await put(workspace, "sweep.md", ["every: 1h", "check: echo swept", "wake: false"], "");
+    await put(workspace, "hush.md", ["every: 1h", "check: \"true\"", "wake: false"], "");
+    await put(workspace, "lamp.md", ["every: 1h", "cooldown: 0s", "check: echo low"], "Trim the lamp.");
+    await say("hello");
+    const before = await page(h);
+    expect(before.schedules.map((each) => [each.name, each.last_printed])).toEqual([["hush", undefined], ["lamp", undefined], ["sweep", undefined]]);
+    await fires(runtime, 60);
+    const after = await page(h);
+    expect(after.schedules.map((each) => [each.name, each.last_printed])).toEqual([["hush", ""], ["lamp", undefined], ["sweep", "swept"]]);
+  }, named);
+});
+
 test("the page lists her schedules with what each does and how it stands, the files that can't run, and the folders Shore looks in", async () => {
   await withCharacter(async (h) => {
     const { workspace, say } = h;
@@ -416,12 +439,12 @@ test("the page lists her schedules with what each does and how it stands, the fi
       character: "ada", home: "main", wakes_on: true, stopped: false, dormant: false, wakes_left: 3, folders: "ada's workspace", attention: true, running: null,
       schedules: [
         {
-          name: "lamp", file: "lamp.md", does: 'every 10m, if `echo the lamp is low` prints, with no cooldown, posts in "main"', wakes: true, thread: "main",
-          status: [{ text: "next check " }, { at: iso(10) }, { text: ", hasn't woken ada yet" }], state: "next", paused: false, text: "Trim the lamp.",
+          name: "lamp", file: "lamp.md", does: 'every 10m, if `echo the lamp is low` prints, with no cooldown, posts in its own scheduled conversation, "lamp"', wakes: true,
+          status: [{ text: "next check " }, { at: iso(10) }, { text: ", hasn't woken ada yet" }], state: "next", paused: false, text: "Trim the lamp.", prompt_files: ["lamp.md"],
         },
         {
           name: "sweep", file: "notes/sweep.md", does: "every 1h, runs `echo swept`, never wakes ada", wakes: false,
-          status: [{ text: "next run " }, { at: iso(60) }], state: "next", paused: false, text: "", cant_run: "It never wakes ada, so there is no wake of it to run.",
+          status: [{ text: "next run " }, { at: iso(60) }], state: "next", paused: false, text: "", prompt_files: [], cant_run: "It never wakes ada, so there is no wake of it to run.",
         },
       ],
       problems: [{ file: "broken.md", problem: "`every: soon` isn't a length of time. Write one like `30m`, `2h` or `1d`.", folder: false }],
@@ -466,13 +489,13 @@ test("a wake she asked for is listed with its number, and calling it off from th
     await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
     script.replyTool = { name: "bash", input: { command: selfLine("wake", "--when", "2026-10-30 14:00", "Ask how the interview went.") } };
     await say("hello");
-    script.replyTool = { name: "bash", input: { command: selfLine("wake", "--when", "2026-10-30 15:00", "--to", "main", "See to the lamp.") } };
+    script.replyTool = { name: "bash", input: { command: selfLine("wake", "--when", "2026-10-30 15:00", "See to the lamp.") } };
     at(1);
     await say("and the lamp");
     const view = await page(h);
     expect(view.asked).toEqual([
-      { number: 1, asked_at: iso(0), at: iso(120), sealed: false, thread: "main", from: "main", text: "Ask how the interview went." },
-      { number: 2, asked_at: iso(1), at: iso(180), sealed: false, thread: "main", from: "main", text: "See to the lamp." },
+      { number: 1, asked_at: iso(0), at: iso(120), sealed: false, thread: "one-offs", from: "main", text: "Ask how the interview went." },
+      { number: 2, asked_at: iso(1), at: iso(180), sealed: false, thread: "one-offs", from: "main", text: "See to the lamp." },
     ]);
 
     expect(await asked(h, "wake_call_off", { number: 1 })).toEqual({ done: true });
@@ -503,12 +526,11 @@ test("Run once now starts one wake of the schedule whether or not it is due, pau
     const { workspace, say, script, runtime, command } = h;
     await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
     await put(workspace, "notes/sweep.md", ["every: 1h", "check: echo swept", "wake: false"], "");
-    await put(workspace, "tower.md", ["every: 1h", "thread: tower"], "Climb the tower.");
     await say("hello");
     await command("schedule_pause", { name: "lamp" });
     await command("set_dormant", {});
     at(1);
-    expect((await page(h)).schedules.map((each) => [each.name, each.cant_run])).toEqual([["lamp", undefined], ["sweep", "It never wakes ada, so there is no wake of it to run."], ["tower", 'ada has no thread "tower".']]);
+    expect((await page(h)).schedules.map((each) => [each.name, each.cant_run])).toEqual([["lamp", undefined], ["sweep", "It never wakes ada, so there is no wake of it to run."]]);
     expect(await asked(h, "schedule_run", { name: "Lamp" })).toEqual({ started: "queued" });
     await runtime.autonomy.runDue();
     expect(script.wakes.filter((request) => !resultsIn(request)).map((request) => textOf(request).split("\n").filter((each) => each.startsWith("[Your schedule")))).toEqual([
@@ -516,14 +538,13 @@ test("Run once now starts one wake of the schedule whether or not it is due, pau
     ]);
     expect(textOf(script.wakes[0] as SidecarRequest)).toContain("Trim the lamp.");
     const view = await page(h);
-    expect(view.recent.map((wake) => [wake.thread, wake.set_off, wake.ended, wake.sent.length, wake.tool_calls])).toEqual([["main", { schedules: ["lamp"], by_hand: true }, "finished", 1, 2]]);
+    expect(view.recent.map((wake) => [wake.thread, wake.set_off, wake.ended, wake.sent.length, wake.tool_calls])).toEqual([["lamp", { schedules: ["lamp"], by_hand: true }, "finished", 1, 2]]);
     expect(view.schedules[0]?.paused).toBe(true);
     at(2);
     await runtime.autonomy.runDue();
     expect(script.wakes.filter((request) => !resultsIn(request))).toHaveLength(1);
 
     expect(await refused(h, "schedule_run", { name: "sweep" })).toEqual(["invalid_request", "It never wakes ada, so there is no wake of it to run."]);
-    expect(await refused(h, "schedule_run", { name: "tower" })).toEqual(["invalid_request", 'ada has no thread "tower".']);
     expect(await refused(h, "schedule_run", { name: "lantern" })).toEqual(["invalid_request", 'ada has no schedule "lantern".']);
     await runtime.autonomy.runDue();
     expect(script.wakes.filter((request) => !resultsIn(request))).toHaveLength(1);
@@ -597,28 +618,27 @@ test("a schedule the page shows while wakes are switched off is not given its ti
   }, (app) => { named(app); app.wakes.enabled = false; settings = app; });
 });
 
-test("a schedule run by hand while a wake runs in its thread is handed to that wake, and one for another thread waits its turn", async () => {
+test("a schedule run by hand while its own wake runs is handed to that wake, and another schedule waits its turn in its own scheduled conversation", async () => {
   await withCharacter(async (h) => {
-    const { workspace, say, script, runtime, command } = h;
+    const { workspace, say, script, runtime } = h;
     await put(workspace, "lamp.md", LAMP, "Trim the lamp.");
     await put(workspace, "oil.md", ["every: 1h"], "Fetch the oil.");
     await say("hello");
-    await command("create_thread", { name: "ring" });
-    await put(workspace, "bell.md", ["every: 1h", "thread: ring"], "Ring the bell.");
     const beat = hold();
     script.beatHeld = beat;
     at(1);
     expect(await asked(h, "schedule_run", { name: "lamp" })).toEqual({ started: "queued" });
     const running = runtime.autonomy.runDue();
     await beat.started.promise;
-    expect(await asked(h, "schedule_run", { name: "oil" })).toEqual({ started: "handed" });
-    expect(await asked(h, "schedule_run", { name: "bell" })).toEqual({ started: "queued" });
+    expect(await asked(h, "schedule_run", { name: "lamp" })).toEqual({ started: "handed" });
+    expect(await asked(h, "schedule_run", { name: "oil" })).toEqual({ started: "queued" });
     beat.release.resolve();
     await running;
     await runtime.autonomy.runDue();
     const openings = script.wakes.map((request) => textOf(request).split("\n").filter((each) => each.startsWith("[Your schedule")).map((each) => each.slice(0, each.indexOf(" was started"))));
-    expect(openings.at(-1)).toEqual(['[Your schedule "bell"']);
-    expect(openings.some((each) => each.includes('[Your schedule "oil"') && each.includes('[Your schedule "lamp"'))).toBe(true);
+    expect(openings.at(-1)).toEqual(['[Your schedule "oil"']);
+    expect(openings.some((each) => each.filter((opening) => opening === '[Your schedule "lamp"').length === 2)).toBe(true);
+    expect((await page(h)).recent.map((wake) => wake.thread ?? "").sort((a, b) => a.localeCompare(b))).toEqual(["lamp", "oil"]);
   }, named);
 });
 
@@ -672,7 +692,7 @@ test("Stop ends the running wake where it is: what it had sent is delivered, it 
     const running = runtime.autonomy.runDue();
     await end.started.promise;
     let view = await page(h);
-    expect(view.running).toEqual({ since: iso(10), stopping: false, sealed: false, thread: "main", set_off: { schedules: ["lamp"], by_hand: false } });
+    expect(view.running).toEqual({ since: iso(10), stopping: false, sealed: false, thread: "lamp", set_off: { schedules: ["lamp"], by_hand: false } });
     expect([view.schedules[0]?.state, status(view, "lamp")]).toEqual(["running", "running since <10>"]);
 
     const letGo = Promise.withResolvers<void>();
@@ -686,15 +706,16 @@ test("Stop ends the running wake where it is: what it had sent is delivered, it 
 
     view = await page(h);
     expect(view.running).toBeNull();
-    expect(view.recent.map((wake) => [wake.thread, wake.set_off, wake.ended, wake.why, wake.sent])).toEqual([["main", { schedules: ["lamp"], by_hand: false }, "stopped", undefined, ["I found the keeper's log."]]]);
+    expect(view.recent.map((wake) => [wake.thread, wake.set_off, wake.ended, wake.why, wake.sent])).toEqual([["lamp", { schedules: ["lamp"], by_hand: false }, "stopped", undefined, ["I found the keeper's log."]]]);
     expect([view.schedules[0]?.state, view.attention]).toEqual(["next", false]);
     expect(status(view, "lamp")).not.toContain("failed");
     const log = runtime.autonomy.log("ada", 20).map((each) => [each.kind, each.detail]);
-    expect(log).toContainEqual(["wake", 'Wake in "main" stopped by User']);
+    expect(log).toContainEqual(["wake", 'Wake in "lamp" stopped by User']);
     expect(log.filter(([kind]) => kind === "call_failed")).toEqual([]);
-    expect(stored(await thread("main")).filter(([role, , content]) => role === "assistant" && content === "I found the keeper's log.")).toHaveLength(1);
-    const working = stored(await thread("wakes")).map(([, , content]) => content);
-    expect(working.at(-1)).toBe("[User stopped this wake here. What it had already sent was delivered, and Shore does not pick it up again.]");
+    const feed = stored(await thread("lamp")).map(([, , content]) => content);
+    expect(feed.filter((content) => content === "I found the keeper's log.")).toHaveLength(1);
+    expect(feed).toContain("[User stopped this wake here. What it had already sent was delivered, and Shore does not pick it up again.]");
+    expect(stored(await thread("main")).map(([, , content]) => content)).not.toContain("I found the keeper's log.");
 
     const before = script.wakes.length;
     at(14);

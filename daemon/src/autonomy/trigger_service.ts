@@ -27,7 +27,7 @@ export interface TriggerServiceDeps {
   autonomy: Pick<AutonomyService, "characters" | "status" | "wakeFor" | "activityStats" | "onEvents" | "showTriggersFrom" | "askedWakes" | "takeAskedNews" | "wakeAhead" | "runningWake" | "pastWakes" | "callOffForUser" | "stopWake">;
   config(character: string): LoadedConfig;
   halt?: Pick<Halt, "halted" | "signal">;
-  threads?(character: string): { home: string; state(id: string): "open" | "on hold" | "archived" | "missing"; sealed?(id: string): boolean };
+  threads?(character: string): { home: string; state(id: string): "open" | "on hold" | "archived" | "missing"; sealed?(id: string): boolean; feed?(schedule: string): string | undefined; renameFeed?(was: string, is: string): Promise<void>; followFiles?(schedule: string, from: readonly string[], to: readonly string[]): Promise<void> };
   budget?(character: string, thread: string): { name: string; until?: number | undefined } | undefined;
 }
 
@@ -148,7 +148,7 @@ export class TriggerService {
     if (firing === undefined) return gone;
     if ("cant" in firing) return { refused: `${unreadInWords(texts, firing.unread, her)}.` };
     const started = this.#deps.autonomy.wakeFor(character, { ...firing, byHand: true });
-    return started === undefined ? { refused: `Its thread "${firing.thread ?? listed.around.home}" is away.` } : { started };
+    return started === undefined ? { refused: `Its scheduled conversation "${listed.around.feed(found.schedule.name) ?? found.schedule.name}" is away.` } : { started };
   }
 
   callOff(character: string, number: number): boolean {
@@ -227,12 +227,15 @@ export class TriggerService {
           stopped: this.#halted(),
           ...(ahead === undefined ? {} : { running: { since: ahead.since, ...(ahead.firing?.file === undefined ? {} : { schedule: ahead.firing.name }) } }),
           thread: (id) => threads?.state(id) ?? "open",
-          budget: (schedule) => this.#deps.budget?.(character, schedule.thread ?? home),
+          feed: (schedule) => threads?.feed?.(schedule),
+          budget: (schedule) => this.#deps.budget?.(character, threads?.feed?.(schedule.name) ?? home),
         };
       },
       folders: () => foldersInWords(config().app.wakes.folders),
       asked: () => autonomy.askedWakes(character),
       askedNews: () => autonomy.takeAskedNews(character),
+      renamed: async (was, is) => { await this.#deps.threads?.(character).renameFeed?.(was, is); },
+      filesMoved: async (schedule, from, to) => { await this.#deps.threads?.(character).followFiles?.(schedule, from, to); },
     });
     this.#triggers.set(character, made);
     return made;
