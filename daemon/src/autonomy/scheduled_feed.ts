@@ -47,7 +47,7 @@ export function runsIn(thread: string, messages: readonly Message[], firstUnread
       return;
     }
     run.sent.push(message);
-    if (firstUnread !== undefined && index >= firstUnread) run.unread = true;
+    if (index >= (firstUnread ?? Infinity)) run.unread = true;
   });
   return runs;
 }

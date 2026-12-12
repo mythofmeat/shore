@@ -93,7 +93,7 @@ export const WakesView = Type.Object({
 });
 export type WakesView = Static<typeof WakesView>;
 
-export const ScheduledFeedArgs = Type.Object({ before: Type.Optional(Nullable(Type.String())), count: Type.Optional(Nullable(U32({ minimum: 1, maximum: 100 }))) }, { additionalProperties: false });
+export const ScheduledFeedArgs = Type.Object({ before: Type.Optional(Nullable(Type.String())), count: Type.Optional(Nullable(U32({ minimum: 1 }))) }, { additionalProperties: false });
 export type ScheduledFeedArgs = Static<typeof ScheduledFeedArgs>;
 
 export const FeedRunShown = Type.Object({

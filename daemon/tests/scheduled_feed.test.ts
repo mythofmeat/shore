@@ -101,4 +101,5 @@ test("runs at the same moment are kept in order by their conversation's name and
   expect(await order(undefined, 2)).toEqual(["lamp-1", "oil-2"]);
   expect(await order("oil-2", 2)).toEqual(["oil-1"]);
   expect(await order("lamp-1", 1)).toEqual(["oil-2"]);
+  expect([(await scheduledFeed(source, "ada", undefined, 3)).more, (await scheduledFeed(source, "ada", undefined, 2)).more], "a page that holds the last run says there are no more").toEqual([false, true]);
 });

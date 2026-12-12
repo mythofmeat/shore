@@ -12,7 +12,7 @@ const KEPT_MS = 15_000;
 
 let pending: { target: FocusTarget; until: number } | null = null;
 let seeking = false;
-let looked = 0;
+let lastLook: object = {};
 const lookers = new Set<() => void>();
 
 export function subscribeLooks(listener: () => void): () => void {
@@ -20,8 +20,8 @@ export function subscribeLooks(listener: () => void): () => void {
   return () => { lookers.delete(listener); };
 }
 
-export function looks(): number {
-  return looked;
+export function looks(): object {
+  return lastLook;
 }
 
 export function focusedId(target: FocusTarget, messages: readonly Message[]): string | undefined {
@@ -70,7 +70,7 @@ export function lookFurther(target: FocusTarget, view: SegmentView | null): void
       throw error;
     } finally {
       seeking = false;
-      looked += 1;
+      lastLook = {};
       for (const listener of lookers) listener();
     }
   });

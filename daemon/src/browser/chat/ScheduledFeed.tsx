@@ -19,7 +19,6 @@ import { timeLabel, workingSummary } from "./transcript.ts";
 import { Lightbox } from "./Transcript.tsx";
 
 export const FEED_RUNS = 20;
-const MOST_RUNS = 100;
 
 function feedsOf(threads: readonly ThreadView[]): ThreadView[] {
   return threads.filter((thread) => thread.feed === true && thread.archived === undefined);
@@ -86,7 +85,7 @@ export function ScheduledFeed({ state, sidebarOpen, toggleSidebar, mobile }: { s
   const ready = state.status === "ready";
   const character = state.character;
   const load = useCallback(async () => {
-    const page = await workspace.actions.run("scheduled_feed", { count: Math.min(shown.current, MOST_RUNS) });
+    const page = await workspace.actions.run("scheduled_feed", { count: shown.current });
     setRuns(page.runs);
     setMore(page.more);
     setError("");
@@ -105,10 +104,8 @@ export function ScheduledFeed({ state, sidebarOpen, toggleSidebar, mobile }: { s
     }
   }, [focused, runs]);
   const earlier = () => {
-    const last = runs?.at(-1);
-    if (last === undefined || loading) return;
     setLoading(true);
-    workspace.actions.run("scheduled_feed", { before: last.opener.msg_id, count: FEED_RUNS })
+    workspace.actions.run("scheduled_feed", { before: runs?.at(-1)?.opener.msg_id ?? null, count: FEED_RUNS })
       .then((page) => { setRuns((now) => [...now ?? [], ...page.runs]); setMore(page.more); shown.current += page.runs.length; })
       .catch((failure: unknown) => { setError(errorText(failure)); })
       .finally(() => { setLoading(false); });

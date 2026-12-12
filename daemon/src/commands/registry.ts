@@ -299,7 +299,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     (context, args) => transcript({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
   scheduled_feed: register("scheduled_feed", {
     ...threadPresentation, label: "Read the runs of every scheduled conversation, newest first",
-    fields: { before: { label: "Before", hint: "The opener of the last run already shown; omit for the newest" }, count: { label: "Runs", hint: "At most 100; 20 when omitted" } },
+    fields: { before: { label: "Before", hint: "The opener of the last run already shown; omit for the newest" }, count: { label: "Runs", hint: "20 when omitted" } },
   }, async (context, args) => await scheduledFeedPage(context.deps.feed, engineOf(context).characterName, args)),
   wakes: register("wakes", { ...schedulePresentation, label: "Schedules and wakes", effects: ["read"], fields: {} },
     async (context) => await wakesView(wakesContext(context))),

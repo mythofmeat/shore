@@ -151,8 +151,8 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
     const target = state.opening === null ? pendingFocus(state.thread) : undefined;
     if (target === undefined) return;
     const id = focusedId(target, shown);
-    if (id === undefined) { lookFurther(target, view); return; }
-    const node = scroller.current?.querySelector<HTMLElement>(`[data-msg-id=${JSON.stringify(id)}]`) ?? null;
+    if (id === undefined) lookFurther(target, view);
+    const node = id === undefined ? null : scroller.current?.querySelector<HTMLElement>(`[data-msg-id=${JSON.stringify(id)}]`) ?? null;
     if (node === null) return;
     focusDone();
     follow.current = false;

@@ -32,7 +32,7 @@ function run(thread: string, n: number, at: string, extra: Partial<FeedRunShown>
 const PAGE: ScheduledFeed = { runs: [run("lamp", 2, "2026-11-30T10:00:00.000Z", { unread: true }), run("oil", 1, "2026-11-30T09:00:00.000Z", { sent: [] }), run("lamp", 1, "2026-11-30T08:00:00.000Z")], more: false };
 
 let feed: ScheduledFeed | typeof HOLD | Error = PAGE;
-let earlier: ScheduledFeed = { runs: [], more: false };
+let earlier: ScheduledFeed | Error = { runs: [], more: false };
 let wakes: WakesView = VIEW;
 
 afterEach(async () => {
@@ -53,7 +53,7 @@ async function page(over: Partial<ChromeSnapshot> = {}) {
   app.answer((request) => {
     const args = request["args"] as Record<string, unknown>;
     switch (request["name"]) {
-      case "scheduled_feed": if (feed instanceof Error) throw feed; return args["before"] === undefined ? feed : earlier;
+      case "scheduled_feed": if (feed instanceof Error) throw feed; if (args["before"] === undefined) return feed; if (earlier instanceof Error) throw earlier; return earlier;
       case "wakes": return wakes;
       case "wake_stop": return { done: true };
       case "mark_thread_read": return { character: "ada", thread: args["name"], unread: 0 };
@@ -89,12 +89,32 @@ test("All scheduled lists each run newest first with its conversation and time, 
   expect(view.run(0)?.querySelector("time")?.getAttribute("dateTime")).toBe("2026-11-30T10:00:00.000Z");
 });
 
-test("a new run is marked new and its conversation is marked read once the page is seen, and one already read is left alone", async () => {
+test("a new run is marked new and its conversation is marked read once the page is seen, once for each newest run, and one already read is left alone", async () => {
   const view = await page();
   expect(view.runs().map((each) => [each.classList.contains("unread"), each.querySelector(".feed-new")?.textContent ?? null])).toEqual([[true, "new"], [false, null], [false, null]]);
   expect(asked(view.since, "mark_thread_read")).toEqual([{ name: "lamp" }]);
-  await view.rerender({});
-  expect(asked(view.since, "mark_thread_read")).toEqual([{ name: "lamp" }]);
+  await view.rerender({ threads: [HOME, { ...LAMP, last_active: "2026-11-30T10:30:00.000Z" }, OIL] });
+  expect([asked(view.since, "scheduled_feed").length, asked(view.since, "mark_thread_read")], "looked again, the same newest run isn't marked twice").toEqual([2, [{ name: "lamp" }]]);
+  feed = { runs: [run("lamp", 3, "2026-11-30T11:00:00.000Z", { unread: true }), ...PAGE.runs], more: false };
+  await view.rerender({ threads: [HOME, { ...LAMP, last_active: "2026-11-30T11:00:00.000Z" }, OIL] });
+  expect(asked(view.since, "mark_thread_read")).toEqual([{ name: "lamp" }, { name: "lamp" }]);
+});
+
+test("nothing is asked for before Shore is ready or with no character, the runs show loading until they come, and a picture in one opens full size", async () => {
+  const idle = await page({ status: "connecting" });
+  const none = await page({ character: null });
+  expect([asked(idle.since, "scheduled_feed"), asked(none.since, "scheduled_feed")]).toEqual([[], []]);
+  await idle.unmount();
+  await none.unmount();
+  feed = HOLD;
+  const waiting = await page();
+  expect(waiting.host.querySelector(".wk-none .spinner")?.getAttribute("aria-label")).toBe("Loading the runs");
+  await waiting.unmount();
+  feed = { runs: [run("lamp", 1, "2026-11-30T08:00:00.000Z", { sent: [said("pic", "assistant", "The flame.", "2026-11-30T08:00:00.000Z", { origin: "autonomous", images: [{ path: "flame.png", data: "iVBORw0KGgo=" }] })] })], more: false };
+  const view = await page();
+  expect(document.body.querySelector("dialog")).toBeNull();
+  await click(view.host.querySelector(".feed-sent .image-thumb"));
+  expect(document.body.querySelector("dialog h2")?.textContent).toBe("flame.png");
 });
 
 test("Respond in… on a run's message opens the dialog for its conversation, and a message with no words has none", async () => {
@@ -105,14 +125,28 @@ test("Respond in… on a run's message opens the dialog for its conversation, an
   expect([document.body.querySelector("dialog h2")?.textContent, document.body.querySelector(".respond-quote")?.textContent]).toEqual(["Respond in…", "Trimmed."]);
 });
 
-test("Earlier runs asks for the runs before the last one shown and adds them, and an error is shown as the daemon worded it", async () => {
+test("Earlier runs asks for the runs before the last one shown and adds them, looks again for as many, and an error is shown as the daemon worded it", async () => {
   feed = { ...PAGE, more: true };
-  earlier = { runs: [run("oil", 0, "2026-11-29T09:00:00.000Z")], more: false };
+  earlier = { runs: [run("oil", 0, "2026-11-29T09:00:00.000Z")], more: true };
   const view = await page();
   await click(button(view.host, "Earlier runs"));
   await settle();
   expect(asked(view.since, "scheduled_feed")).toEqual([{ count: 20 }, { before: "lamp-1-open", count: 20 }]);
-  expect([view.runs().length, view.host.querySelector(".load-earlier")]).toEqual([4, null]);
+  expect([view.runs().length, button(view.host, "Earlier runs").disabled]).toEqual([4, false]);
+  earlier = { runs: [run("oil", -1, "2026-11-28T09:00:00.000Z")], more: false };
+  await click(button(view.host, "Earlier runs"));
+  await settle();
+  expect([asked(view.since, "scheduled_feed").at(-1), view.runs().length, view.host.querySelector(".load-earlier")]).toEqual([{ before: "oil-0-open", count: 20 }, 5, null]);
+  await view.rerender({ threads: [HOME, { ...LAMP, last_active: "2026-11-30T12:00:00.000Z" }, OIL] });
+  expect(asked(view.since, "scheduled_feed").at(-1), "looking again keeps as many runs as were shown").toEqual({ count: 22 });
+  await view.unmount();
+  feed = { ...PAGE, more: true };
+  earlier = new Error("Shore could not read the earlier runs");
+  const stuck = await page();
+  await click(button(stuck.host, "Earlier runs"));
+  await settle();
+  expect(stuck.host.querySelector("[role=alert]")?.textContent).toBe("Shore could not read the earlier runs");
+  await stuck.unmount();
   await view.unmount();
   feed = new Error("Shore could not read the scheduled conversations");
   const failed = await page();
@@ -127,7 +161,20 @@ test("the newest run of the conversation a wake is running in can be stopped fro
   const since = app.socket().sent.length;
   await click(button(view.run(0) ?? view.host, "Stop this wake"));
   await settle();
-  expect(asked(since, "wake_stop")).toEqual([{}]);
+  expect([asked(since, "wake_stop"), asked(since, "wakes").length > 0]).toEqual([[{}], true]);
+  await view.unmount();
+  const { forgetWakes } = await import("../../src/browser/wakes/store.ts");
+  forgetWakes();
+  wakes = { ...VIEW, running: { since: "2026-11-30T10:00:00.000Z", stopping: true, sealed: false, thread: "lamp", set_off: { schedules: ["lamp"], by_hand: false } } };
+  const stopping = await page();
+  await settle(20);
+  expect([button(stopping.run(0) ?? stopping.host, "Stopping…").disabled, button(stopping.run(0) ?? stopping.host, "Stopping…").textContent]).toEqual([true, "Stopping…"]);
+  await stopping.unmount();
+  forgetWakes();
+  wakes = { ...VIEW, running: { since: "2026-11-30T10:00:00.000Z", stopping: false, sealed: false, thread: "lamp", set_off: { schedules: ["lamp"], by_hand: false } } };
+  const offline = await page({ status: "connecting" });
+  await settle(20);
+  expect(offline.runs().length === 0 || button(offline.run(0) ?? offline.host, "Stop this wake").disabled).toBe(true);
 });
 
 test("a run's conversation name opens that conversation at the run, and the page looks again when a scheduled conversation has something new", async () => {

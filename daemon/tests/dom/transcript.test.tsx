@@ -451,7 +451,7 @@ test("a link to a run or an asking looks in the latest earlier part that began b
     if (request["name"] !== "history_page") return undefined;
     return { messages: [message("w_1", "user")], cursor: 0, next_before: 7, has_more_before: false, total_turns: 9, segment: segment((request["args"] as { segment: number }).segment), previous_segment: null, next_segment: null };
   });
-  const run = await linked({ thread: "story", wakeAt: "2026-11-12T10:00:00.000Z" });
+  const run = await linked({ thread: "story", wakeAt: "2026-11-10T10:00:00.000Z" });
   await settle(20);
   expect([run.asked("segments"), run.asked("history_page"), run.segment(), run.scrolled, run.pending()]).toEqual([[{ thread: "story" }], [{ segment: 3, turns: 32 }], 3, [], undefined]);
   await run.view.unmount();

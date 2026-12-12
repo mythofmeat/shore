@@ -473,8 +473,6 @@ export async function ensureFeedThread(
   const pins = threadPins(files);
   const kept = feedOf(index, schedule);
   if (kept !== undefined) {
-    const record = threadRecord(index, kept);
-    if ((record?.pins ?? []).join("\n") === pins.join("\n")) return { index, thread: kept, created: false };
     const next: ThreadsIndex = { ...index, threads: index.threads.map((each) => each.id === kept ? { ...withoutPins(each), ...(pins.length === 0 ? {} : { pins }) } : each) };
     await writeThreadsIndex(data, character, next);
     return { index: next, thread: kept, created: false };

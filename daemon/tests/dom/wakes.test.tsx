@@ -710,6 +710,31 @@ describe("Wakes in the rest of the app", () => {
     expect([location.hash, phone.closed]).toEqual(["#wakes", ["closed"]]);
   });
 
+  test("the sidebar's All scheduled row opens its page by click, Enter or space, takes no other key, and closes the drawer on a phone", async () => {
+    const { navigate } = await import("../../src/browser/app/route.ts");
+    const FEED: ThreadView = { id: "lamp", created_at: "2026-11-04T00:00:00Z", compaction: false, home: false, current: false, feed: true, schedule: "lamp" };
+    const view = await sidebar(VIEW, { threads: [HOME, FEED] });
+    const all = () => [...view.host.querySelectorAll<HTMLElement>(".thread-row .sidebar-item")].find((each) => each.querySelector(".sidebar-name")?.textContent === "All scheduled");
+    expect([all()?.getAttribute("role"), all()?.tabIndex, all()?.getAttribute("title")]).toEqual(["button", 0, "Every run of every scheduled conversation, newest first"]);
+    await click(all());
+    expect([location.hash, view.closed]).toEqual(["#scheduled", []]);
+    for (const key of ["Enter", " "]) {
+      await acting(() => { navigate({ view: "chat" }); });
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await acting(() => { all()?.dispatchEvent(event); });
+      expect([location.hash, event.defaultPrevented]).toEqual(["#scheduled", true]);
+    }
+    await acting(() => { navigate({ view: "chat" }); });
+    const other = new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true });
+    await acting(() => { all()?.dispatchEvent(other); });
+    expect([location.hash, other.defaultPrevented]).toEqual(["", false]);
+    await view.unmount();
+
+    const phone = await sidebar(VIEW, { threads: [HOME, FEED] }, true);
+    await click([...phone.host.querySelectorAll<HTMLElement>(".thread-row .sidebar-item")].find((each) => each.querySelector(".sidebar-name")?.textContent === "All scheduled"));
+    expect([location.hash, phone.closed]).toEqual(["#scheduled", ["closed"]]);
+  });
+
   test("the row carries a dot when something there needs a look, a spinner while a wake runs, and says each to a screen reader", async () => {
     const marks = async (view: WakesView | undefined) => {
       const { forgetWakes } = await import("../../src/browser/wakes/store.ts");
