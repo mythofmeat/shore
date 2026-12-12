@@ -263,7 +263,8 @@ export class CharacterTriggers {
     await this.#inTurn(async () => {
       const settings = this.#deps.settings();
       const state = this.#state();
-      if (!settings.enabled || !await this.#load(settings, state)) return;
+      if (!settings.enabled) return;
+      await this.#load(settings, state);
       const now = this.#deps.now();
       for (const trigger of this.#parsed.triggers) {
         if (trigger.when.kind === "event" && trigger.when.event === "status_changed") state.records[key(trigger.name)] = { ...state.records[key(trigger.name)] ?? { since: now, fired: 0 }, pending: true };

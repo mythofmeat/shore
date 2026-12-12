@@ -443,14 +443,20 @@ describe("the Wakes page", () => {
       .toEqual(["Nothing but its name: the file has no text under its settings.", true, "None among the wakes listed below.", true, 'Its thread "garden" is on hold.']);
   });
 
-  test("Run once now starts a wake and the page looks again; a refusal is shown as the daemon worded it", async () => {
+  test("Run once now starts a wake, or says it waits for the one running, and the page looks again; a refusal is shown as the daemon worded it", async () => {
     let refusal: string | undefined;
     const view = await wakes(VIEW, { answer: (name) => { if (name !== "schedule_run") return undefined; if (refusal !== undefined) throw new Error(refusal); return { started: "queued" }; } });
     await view.open("lamp");
     let since = view.asked.length;
+    view.show({ ...VIEW, running: { since: local(18, 11, 50), stopping: false, sealed: false, thread: "garden", set_off: { schedules: ["oil"], by_hand: false } } });
     await click(button(view.row("lamp"), "Run once now"));
     await settle();
     expect([view.since(since), view.toasts()]).toEqual([[["schedule_run", { name: "lamp" }], ["wakes", {}]], [["toast info", "Started"]]]);
+    since = view.asked.length;
+    await click(button(view.row("lamp"), "Run once now"));
+    await settle();
+    expect([view.since(since), view.toasts().at(-1)]).toEqual([[["schedule_run", { name: "lamp" }], ["wakes", {}]], ["toast info", "It runs once the wake running now ends"]]);
+    view.show(VIEW);
     refusal = 'The budget "daily" is used up.';
     since = view.asked.length;
     await click(button(view.row("lamp"), "Run once now"));

@@ -113,8 +113,12 @@ function lostFollowers(texts: Texts, all: readonly Schedule[]): Problem[] {
     if (leader === follower) problem = texts.always("schedule_file_follows_self");
     else if (leader === undefined) problem = texts.always("schedule_file_follows_lost", named);
     else {
+      const seen = new Set<Schedule>();
       let at: Schedule | undefined = leader;
-      for (let step = 0; at !== undefined && at !== follower && step < all.length; step += 1) at = led(at, all);
+      while (at !== undefined && at !== follower && !seen.has(at)) {
+        seen.add(at);
+        at = led(at, all);
+      }
       if (at === follower) problem = texts.always("schedule_file_follows_loop", named);
     }
     return problem === undefined ? [] : [{ file: follower.file, name: follower.name, problem }];
