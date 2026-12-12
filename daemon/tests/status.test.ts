@@ -124,6 +124,19 @@ test("status lists the character's schedules as the user reads them, and names t
   expect((await status(await context(true, undefined, "Active", later))).triggers?.next_wake).toEqual({ trigger: "bell", at: "2026-11-18T18:00:00+00:00" });
 });
 
+test("status says how a schedule's check stands: failing, with when it was last tried if it has been, quiet since it last went off, or nothing more when its last check set it off", async () => {
+  const tide = async (over: Partial<TriggerView>): Promise<string | undefined> => {
+    const view = triggers();
+    view.triggers = view.triggers.map((each) => each.trigger.name === "tide" ? { ...each, nextAt: undefined, ...over } : each);
+    return (await status(await context(true, undefined, "Active", view))).triggers?.triggers.find((each) => each.name === "tide")?.status;
+  };
+  const ran = { fired: 1, lastFiredAt: NOW - HOUR };
+  expect(await tide({ problem: "it exited with status 2", checkedAt: NOW - HOUR / 6 })).toBe("hasn't run yet · its check failed when last tried, Wednesday 2026-11-18 · 11:50 AM: it exited with status 2");
+  expect(await tide({ problem: "it exited with status 2" })).toBe("hasn't run yet · its check is failing: it exited with status 2");
+  expect(await tide({ ...ran, checkedAt: NOW - HOUR / 6 })).toBe("ran 1 time, last Wednesday 2026-11-18 · 11:00 AM · last checked Wednesday 2026-11-18 · 11:50 AM, printed nothing");
+  expect(await tide({ ...ran, checkedAt: NOW - HOUR })).toBe("ran 1 time, last Wednesday 2026-11-18 · 11:00 AM");
+});
+
 test("status lists the wakes the character asked for that haven't started, and names one as next when it starts before any schedule", async () => {
   const asked = (number: number, from: string, text: string, askedAt: number, thread: string, at?: number): AskedWake => ({ number, text, thread, from, at, askedAt, fromWake: false, limitMs: 30 * 60_000 });
   const ring = asked(1, "main", "Tell part two.", NOW - HOUR, "ring", NOW + 30 * 60_000);

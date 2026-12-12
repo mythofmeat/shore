@@ -41,7 +41,7 @@ export function cantRun(texts: Texts, schedule: Schedule, kept: Kept, around: Ar
   if (kept.unread !== undefined) return `${unreadInWords(texts, kept.unread, her)}.`;
   const thread = around.feed(schedule.name);
   const state = thread === undefined ? "open" : around.thread(thread);
-  if (thread !== undefined && state !== "open") return `${away(texts, thread, state, false, her.youHave).replace(/^i/u, "I")}.`;
+  if (thread !== undefined && state !== "open") return `${away(texts, thread, state, her.youHave).replace(/^i/u, "I")}.`;
   const budget = around.budget(schedule);
   return budget === undefined ? undefined : `The budget "${budget.name}" is used up.`;
 }

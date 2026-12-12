@@ -493,13 +493,13 @@ test("an edited file is picked up at the next look, a schedule taken out and put
   expect((await w.triggers.view()).triggers[0]).toMatchObject({ fired: 1, lastFiredAt: T0 + 141 * MINUTE, nextAt: T0 + 321 * MINUTE });
 });
 
-test("the list is read from the files whenever it is asked for, with wakes switched off too, and a look that fails leaves the list it had", async () => {
+test("the list is read from the files whenever it is asked for, with wakes switched off too, where a schedule Shore hasn't started counting has run no times and has no next time, and a look that fails leaves the list it had", async () => {
   const w = await world({});
   w.settings = { ...w.settings, enabled: false };
   const off = await w.triggers.view();
   expect([off.enabled, off.triggers, off.problems]).toEqual([false, [], []]);
   w.files = { "lamp.md": LAMP };
-  expect((await w.triggers.view()).triggers.map((each) => each.trigger.name)).toEqual(["lamp"]);
+  expect((await w.triggers.view()).triggers.map((each) => [each.trigger.name, each.fired, each.nextAt])).toEqual([["lamp", 0, undefined]]);
   w.unreadable = true;
   expect((await w.triggers.view()).triggers.map((each) => each.trigger.name)).toEqual(["lamp"]);
   w.unreadable = false;

@@ -85,7 +85,7 @@ test("each schedule wakes the character in its own scheduled conversation with w
   }, (app) => { app.wakes.max_idle_wakes = 10; });
 });
 
-test("every wake counts towards going dormant, in a thread or not: after the user's limit nothing runs, what was waiting is dropped, and a message from the user starts it again", async () => {
+test("every wake counts towards going dormant, in a thread or not: after the user's limit nothing runs, what was waiting is dropped, and a message from the user in any thread starts it again", async () => {
   let root = "";
   const dormant = (runtime: ShoreRuntime): string[] => runtime.autonomy.log("ada", 100).filter((event) => event.kind === "dormant" || event.kind === "wake").map((event) => event.detail);
   const twoWakes = (app: AppConfig): void => { app.wakes.max_idle_wakes = 2; };
@@ -112,17 +112,21 @@ test("every wake counts towards going dormant, in a thread or not: after the use
 
     await wakeIn(20, "ring");
     expect(runtime.autonomy.status("ada")).toMatchObject({ state: "Active", wakes_without_user: 1 });
-    await wakeIn(21);
+    await say("over here", "garden");
+    expect(runtime.autonomy.status("ada")).toMatchObject({ state: "Active", wakes_without_user: 0 });
+    expect(log()).toEqual(["User returned — idle counter reset", "User active in another thread — idle counter reset"]);
+    await wakeIn(21, "ring");
+    await wakeIn(22);
     expect(runtime.autonomy.status("ada")).toMatchObject({ state: "Dormant", wakes_without_user: 2 });
-    expect(log()).toHaveLength(1);
+    expect(log()).toHaveLength(2);
 
     script.wakes.length = 0;
-    await wakeIn(22);
-    await wakeIn(23, "ring");
+    await wakeIn(23);
+    await wakeIn(24, "ring");
     at(200);
     await runtime.autonomy.runDue();
     expect(script.wakes).toEqual([]);
-    expect(log()).toEqual(["User returned — idle counter reset", "Went dormant (wakes without the user: 2)"]);
+    expect(log()).toEqual(["User returned — idle counter reset", "User active in another thread — idle counter reset", "Went dormant (wakes without the user: 2)"]);
   }, twoWakes);
 
   at(210);
