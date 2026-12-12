@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type UIEvent } from "react";
 import type { SegmentSummary } from "../../protocol/operations.ts";
 import type { Message } from "../../protocol/types.ts";
 import { liveTurn, type LiveTurn, type SegmentView, type WorkspaceSnapshot } from "../workspace.ts";
@@ -12,7 +12,7 @@ import { markScope } from "./marks.tsx";
 import { navigate } from "../app/route.ts";
 import { ImageThumb, MessageBody, MessageRow, type OpenImage } from "./Message.tsx";
 import { regenReplaces, replyBlocks, savedPart, segmentDetail, segmentName, transcriptItems, visibleStreams, workingSummary } from "./transcript.ts";
-import { focusDone, focusedId, pendingFocus } from "./focus.ts";
+import { focusDone, focusedId, lookFurther, looks, pendingFocus, subscribeLooks } from "./focus.ts";
 
 const FIRST_ROWS = 24;
 const FOCUS_MS = 2400;
@@ -93,6 +93,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   const state = useWorkspace();
   const display = useDisplay();
   const active = useActiveRequests();
+  useSyncExternalStore(subscribeLooks, looks);
   const view = state.segmentView;
   const ready = state.status === "ready";
   const busy = conversation.activeIn({ character: state.character, thread: state.thread }) || state.streams.some((stream) => !stream.final);
@@ -150,8 +151,8 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
     const target = state.opening === null ? pendingFocus(state.thread) : undefined;
     if (target === undefined) return;
     const id = focusedId(target, shown);
-    if (id === undefined) focusDone();
-    const node = id === undefined ? null : scroller.current?.querySelector<HTMLElement>(`[data-msg-id=${JSON.stringify(id)}]`) ?? null;
+    if (id === undefined) { lookFurther(target, view); return; }
+    const node = scroller.current?.querySelector<HTMLElement>(`[data-msg-id=${JSON.stringify(id)}]`) ?? null;
     if (node === null) return;
     focusDone();
     follow.current = false;

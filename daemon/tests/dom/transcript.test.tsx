@@ -393,13 +393,79 @@ test("a link to a message opens its thread and, once it has opened, brings that 
   await acting(() => { for (const each of later.splice(0)) each(); });
   expect(lit()).toEqual([]);
 
+  app.answer((request) => request["name"] === "segments" ? { character: "ada", found: [{ msg_id: "gone", copies: [{ thread: "side", segment: 2, excluded: false }] }] } : undefined);
   await acting(() => { openMessage({ thread: "story", msgId: "gone" }); });
   const again = app.sent(since).filter((request) => request["name"] === "switch_thread").at(-1);
   await frame({ type: "command_output", rid: again?.["rid"], name: "switch_thread", data: { character: "ada", thread: "story", changed: false, selected_thread: "story" } });
   await frame({ type: "request_finished", rid: again?.["rid"], outcome: "completed" });
   await settle();
   const { pendingFocus } = await import("../../src/browser/chat/focus.ts");
-  expect([pendingFocus("story"), scrolled.length, lit()], "a message that isn't there is given up on, not waited for").toEqual([undefined, 1, []]);
+  expect([pendingFocus("story"), scrolled.length, lit(), app.state().workspace.getSnapshot().segmentView], "a message in no earlier part of this thread is given up on, not waited for").toEqual([undefined, 1, [], null]);
+});
+
+async function linked(target: Parameters<typeof import("../../src/browser/chat/focus.ts").openMessage>[0]) {
+  const scrolled: string[] = [];
+  const had = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value(this: HTMLElement) { scrolled.push(this.dataset["msgId"] ?? ""); } });
+  app.restores.push(() => { if (had === undefined) Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView"); else Object.defineProperty(HTMLElement.prototype, "scrollIntoView", had); });
+  const { focusDone, openMessage, pendingFocus } = await import("../../src/browser/chat/focus.ts");
+  app.restores.push(focusDone);
+  await history([message("k_8", "user"), message("k_9")]);
+  const view = await transcript();
+  const since = app.socket().sent.length;
+  await acting(() => { openMessage(target); });
+  const switching = app.sent(since).find((request) => request["name"] === "switch_thread");
+  await frame({ type: "command_output", rid: switching?.["rid"], name: "switch_thread", data: { character: "ada", thread: "story", changed: false, selected_thread: "story" } });
+  await frame({ type: "request_finished", rid: switching?.["rid"], outcome: "completed" });
+  await settle(20);
+  return {
+    view,
+    scrolled,
+    asked: (name: string) => app.sent(since).filter((request) => request["name"] === name).map((request) => request["args"]),
+    pending: () => pendingFocus("story"),
+    segment: () => app.state().workspace.getSnapshot().segmentView?.segment.index,
+  };
+}
+
+test("a link to a message in a compacted part of its thread opens that part and loads earlier pages of it until the message is there", async () => {
+  pages({ first: { messages: [message("k_5", "user"), message("k_6")], segment: segment(4), more: true }, 7: { messages: [message("k_2"), message("k_3", "user")], segment: segment(4) } });
+  const answer = app.answer;
+  answer((request) => {
+    if (request["name"] === "segments") return { character: "ada", found: [{ msg_id: "k_2", copies: [{ thread: "side", segment: 1, excluded: false }, { thread: "story", segment: null, excluded: false }, { thread: "story", segment: 4, excluded: false }] }] };
+    if (request["name"] !== "history_page") return undefined;
+    const args = request["args"] as { before?: number };
+    return { messages: args.before === undefined ? [message("k_5", "user"), message("k_6")] : [message("k_2"), message("k_3", "user")], cursor: 0, next_before: 7, has_more_before: args.before === undefined, total_turns: 9, segment: segment(4), previous_segment: null, next_segment: null };
+  });
+  const link = await linked({ thread: "story", msgId: "k_2" });
+  await settle(20);
+  expect(link.asked("segments")).toEqual([{ action: "find", msg_ids: ["k_2"] }]);
+  expect(link.asked("history_page")).toEqual([{ segment: 4, turns: 32 }, { segment: 4, before: 7, turns: 32 }]);
+  expect([link.segment(), link.scrolled, link.pending()]).toEqual([4, ["k_2"], undefined]);
+});
+
+test("a link to a run or an asking looks in the latest earlier part that began by then, and gives up once that part has no more pages or the lookup fails", async () => {
+  const began = (index: number, first: string | null): SegmentSummary => ({ ...segment(index), first_message_at: first });
+  let listed: unknown = { character: "ada", thread: "story", count: 4, segments: [began(1, "2026-11-01T10:00:00.000Z"), began(3, "2026-11-10T10:00:00.000Z"), began(2, "2026-11-05T10:00:00.000Z"), began(5, null), began(4, "2026-11-20T10:00:00.000Z")] };
+  app.answer((request) => {
+    if (request["name"] === "segments") { if (listed instanceof Error) throw listed; return listed; }
+    if (request["name"] !== "history_page") return undefined;
+    return { messages: [message("w_1", "user")], cursor: 0, next_before: 7, has_more_before: false, total_turns: 9, segment: segment((request["args"] as { segment: number }).segment), previous_segment: null, next_segment: null };
+  });
+  const run = await linked({ thread: "story", wakeAt: "2026-11-12T10:00:00.000Z" });
+  await settle(20);
+  expect([run.asked("segments"), run.asked("history_page"), run.segment(), run.scrolled, run.pending()]).toEqual([[{ thread: "story" }], [{ segment: 3, turns: 32 }], 3, [], undefined]);
+  await run.view.unmount();
+  app.state().workspace.closeSegment();
+
+  const early = await linked({ thread: "story", askedAt: "2026-10-01T10:00:00.000Z" });
+  await settle(20);
+  expect([early.asked("history_page"), early.segment(), early.pending()]).toEqual([[], undefined, undefined]);
+  await early.view.unmount();
+
+  listed = new Error("the history is busy");
+  const failed = await linked({ thread: "story", askedAt: "2026-11-12T10:00:00.000Z" });
+  await settle(20);
+  expect([failed.asked("history_page"), failed.pending()]).toEqual([[], undefined]);
 });
 
 test("a link finds its message by id, a run by when it woke, and an asking by the user's last message by then, and nothing that isn't there", async () => {
