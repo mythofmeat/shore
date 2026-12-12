@@ -145,7 +145,7 @@ async function withWorld(check: (w: World) => Promise<void>, configure: (app: Ap
 }
 
 async function wake(executor: InProcessAutonomyExecutor): Promise<WakeResult> {
-  return await executor.runWake("ada", { thread: "main", fired: [{ name: "lamp", reason: "Trim the lamp.", at: Date.now() }], limitMs: 60_000 }, { news: () => [], newsHeard: () => {} });
+  return await executor.runWake("ada", { thread: "main", fired: [{ name: "lamp", reason: "Trim the lamp.", at: Date.now() }], limitMs: 60_000 }, { news: () => [] });
 }
 
 test("a wake's calls are on the ledger as the character's wake, with the cache time its model asks for", async () => {

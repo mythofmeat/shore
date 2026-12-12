@@ -87,7 +87,7 @@ In any thread you answer them in a conversation as always, and the wake goes on.
 - The wake is told once, before its next step, that they wrote and that another turn of you is answering them.
 - The conversation is told that a wake is running, where, what set it off, and since when. Neither sees the other's working, and both can change your workspace, so when you commit, stage only the files you changed.
 
-A schedule that comes due while a wake is running waits for that wake to end, and its check runs then, so what it prints is fresh. One that comes due again while its own wake is running is handed to that wake before its next step. A wake that has been told to wrap up is handed nothing new, though it is still told if {{user}} writes. A schedule that wasn't handed over, or that was shown in a step the wake never answered, wakes you again once it is over.
+A schedule that comes due while a wake is running waits for that wake to end, and its check runs then, so what it prints is fresh. That holds for one whose own wake is running too: each run of a schedule is a wake of its own, never added to one already going.
 
 ## Going dormant
 

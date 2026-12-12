@@ -54,7 +54,7 @@ function scheduleShown(texts: Texts, schedule: Schedule, kept: Kept, listing: Li
   return {
     name: schedule.name,
     file: schedule.file,
-    does: inWords(texts, schedule, her),
+    does: inWords(texts, schedule, her, "you"),
     wakes: schedule.wakes,
     ...(feed === undefined ? {} : { thread: feed }),
     status: inParts((clock) => statusLine(schedule, kept, each, userWords(texts, her, clock))),

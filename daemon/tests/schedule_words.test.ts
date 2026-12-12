@@ -5,11 +5,25 @@ import { Texts } from "../src/texts/texts.ts";
 
 const TEXTS = new Texts();
 
-function does(settings: readonly string[]): string {
+function does(settings: readonly string[], ...who: [you?: string, user?: string]): string {
   const read = readScheduleFile(TEXTS, "lamp.md", ["---", "scheduled:", ...settings.map((line) => `  ${line}`), "---", "Trim the lamp.", ""].join("\n"));
   if (read.kind !== "schedule") throw new Error(`not a schedule: ${JSON.stringify(read)}`);
-  return inWords(TEXTS, read.schedule);
+  return inWords(TEXTS, read.schedule, ...who);
 }
+
+test("a schedule that waits for something says what: another schedule's run, the user's quiet or a status change", () => {
+  expect([
+    does(["follows: tide"]),
+    does(["when: user_quiet", "after: 3h"], "you", "Eva"),
+    does(["when: user_quiet", "after: 90m"]),
+    does(["when: status_changed", "wake: false", "check: ./note.sh"], "Ada", "you"),
+  ]).toEqual([
+    'each time "tide" has run, posts in its own scheduled conversation, "lamp"',
+    'after 3h with no message from Eva, posts in its own scheduled conversation, "lamp"',
+    'after 90m with no message from the user, posts in its own scheduled conversation, "lamp"',
+    "when a status is turned on or off, runs `./note.sh`, never wakes Ada",
+  ]);
+});
 
 test("a time of day is written on the 24-hour clock with two digits each side, and its days from Monday on, joined as a list", () => {
   expect([

@@ -71,6 +71,9 @@ const FILES: Record<string, string> = {
   "gong.md": file(['at: "18:00"'], "Strike it."),
   "late.md": file(['at: "Sat 20:00"'], "r"),
   "broken.md": file(["every: 1h"]),
+  "quiet.md": file(["when: user_quiet", "after: 3h"], "Look in."),
+  "status.md": file(["when: status_changed"], "See what changed."),
+  "wick.md": file(["follows: lamp"], "Check the wick."),
 };
 
 function triggers(enabled = true): TriggersView {
@@ -106,7 +109,10 @@ test("status lists the character's schedules as the user reads them, and names t
       { name: "gong", does: 'every day at 18:00, wakes ada in the scheduled conversation "gong", in `gong.md`, at most every 1h', status: "next Wednesday 2026-11-18 · 6:00 PM · hasn't run yet" },
       { name: "lamp", does: 'every 1h, wakes ada in the scheduled conversation "lamp", in `lamp.md`, at most every 1h', status: "next Wednesday 2026-11-18 · 1:00 PM · ran 2 times, last Wednesday 2026-11-18 · 11:00 AM" },
       { name: "late", does: 'Sat at 20:00, wakes ada in the scheduled conversation "late", in `late.md`, at most every 1h', status: "next Thursday 2026-11-19 · 6:00 PM · hasn't run yet" },
+      { name: "quiet", does: 'after 3h with no message from you, wakes ada in the scheduled conversation "quiet", in `quiet.md`, at most every 1h', status: "hasn't run yet" },
+      { name: "status", does: 'when a status is turned on or off, wakes ada in the scheduled conversation "status", in `status.md`, at most every 1h', status: "hasn't run yet" },
       { name: "tide", does: "every 10m, runs `tide.sh`, never wakes ada, in `tide.md`", status: "next Wednesday 2026-11-18 · 12:10 PM · hasn't run yet · its check hasn't run yet" },
+      { name: "wick", does: 'each time "lamp" has run, wakes ada in the scheduled conversation "wick", in `wick.md`, at most every 1h', status: "hasn't run yet" },
     ],
     not_running: ["`broken.md`: It has nothing to tell a wake. Write text under the frontmatter, or give it a `check`."],
     asked: [],
@@ -142,7 +148,7 @@ test("status names no schedule as next while wakes are switched off, or the char
   const dormant = await status(await context(true, undefined, "Dormant", triggers()));
   const unstarted = await status(await context(false, undefined, "Active", triggers()));
   expect([off, dormant, unstarted].map((report) => [report.triggers?.enabled, report.triggers?.next_wake, report.triggers?.triggers.length])).toEqual([
-    [false, undefined, 6], [true, undefined, 6], [true, undefined, 6],
+    [false, undefined, 9], [true, undefined, 9], [true, undefined, 9],
   ]);
 });
 

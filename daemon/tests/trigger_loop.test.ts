@@ -32,6 +32,7 @@ interface World {
   checks: Record<string, CheckOutcome | Error>;
   ran: [name: string, limitMs: number][];
   statuses: string[];
+  lastUserAt: number | undefined;
   duringCheck: string[] | undefined;
   handed: [name: string, statusesSeen: readonly string[] | undefined][];
   heldBy: Readonly<Record<string, string>>[];
@@ -74,6 +75,7 @@ async function world(files: Record<string, string>, dir?: string): Promise<World
       texts: () => texts,
       dormant: () => w.dormant,
       statuses: () => [...w.statuses],
+      lastUserAt: () => w.lastUserAt,
       scan: async ({ holders, last }) => {
         w.heldBy.push({ ...holders });
         w.lasts.push({ ...last });
@@ -387,7 +389,7 @@ test("schedule files that don't make sense are listed as not running, after fold
   const w = await world({ "lamp.md": md(["cooldown: 1h"], "Trim the lamp."), "tide.md": md(["every: 1h"], "Look.") });
   await w.at(0);
   await w.at(1);
-  expect((await w.triggers.view()).problems).toEqual(["`lamp.md`: It needs one of `every` and `at`, and not both."]);
+  expect((await w.triggers.view()).problems).toEqual(["`lamp.md`: It needs one of `every`, `at`, `when` and `follows`, and only one."]);
   expect((await w.triggers.view()).triggers.map((each) => each.trigger.name)).toEqual(["tide"]);
 
   w.files = { "lamp.md": LAMP };
@@ -718,4 +720,123 @@ test("a schedule renamed in its file keeps what she was told of it, and is not t
   expect(await w.triggers.news(WORDS)).toHaveLength(1);
   w.files["tide.md"] = md(["every: 1h", "check: tide.sh", "wake: false", "name: ebb"]);
   expect(await w.triggers.news(WORDS)).toEqual([]);
+});
+
+const QUIET = md(["when: user_quiet", "after: 2h"], "They have gone quiet.");
+const STATUS = md(["when: status_changed"], "A status changed.");
+const AFTER_LAMP = md(["follows: LAMP"], "The lamp is done.");
+
+function records(dir: string): Record<string, Record<string, unknown>> {
+  return state(dir)["records"] as Record<string, Record<string, unknown>>;
+}
+
+test("a schedule for the user's quiet runs once each time they have gone that long without writing, through a restart, and never before they have written", async () => {
+  const w = await world({ "quiet.md": QUIET });
+  await w.at(0);
+  await w.at(500);
+  expect(w.woke).toEqual([]);
+  expect((await w.triggers.view()).triggers[0]?.nextAt).toBeUndefined();
+  w.lastUserAt = T0 + 600 * MINUTE;
+  expect((await w.triggers.view()).triggers[0]?.nextAt).toBe(T0 + 720 * MINUTE);
+  await w.at(719);
+  expect(w.woke).toEqual([]);
+  await w.at(720);
+  expect(w.woke).toEqual([{ name: "quiet", reason: "They have gone quiet.", at: T0 + 720 * MINUTE, file: "quiet.md" }]);
+  expect(records(w.dir)["quiet"]?.["quietFor"]).toBe(T0 + 600 * MINUTE);
+  expect((await w.triggers.view()).triggers[0]?.nextAt).toBeUndefined();
+  w.restart();
+  await w.at(900);
+  expect(w.woke).toHaveLength(1);
+  w.lastUserAt = T0 + 1000 * MINUTE;
+  await w.at(1119);
+  expect(w.woke).toHaveLength(1);
+  await w.at(1120);
+  expect(w.woke).toHaveLength(2);
+  await w.at(1121);
+  expect(w.woke).toHaveLength(2);
+});
+
+test("a schedule for status changes runs once after each change, waits out its cooldown with the change kept, and is set off by no other kind of schedule's news", async () => {
+  const w = await world({ "status.md": md(["when: status_changed", "cooldown: 1h"], "A status changed."), "quiet.md": QUIET, "lamp.md": LAMP, "after.md": AFTER_LAMP });
+  w.lastUserAt = T0;
+  await w.triggers.statusChanged();
+  expect(records(w.dir)["status"]?.["pending"]).toBe(true);
+  expect([records(w.dir)["quiet"]?.["pending"], records(w.dir)["lamp"]?.["pending"], records(w.dir)["after"]?.["pending"]]).toEqual([undefined, undefined, undefined]);
+  w.restart();
+  await w.at(1);
+  expect(w.woke.map((each) => [each.name, each.at])).toEqual([["status", T0 + MINUTE]]);
+  expect(records(w.dir)["status"]?.["pending"]).toBeUndefined();
+  await w.at(2);
+  expect(w.woke).toHaveLength(1);
+  await w.triggers.statusChanged();
+  await w.at(30);
+  expect(w.woke).toHaveLength(1);
+  expect((await w.triggers.view()).triggers.find((each) => each.trigger.name === "status")?.nextAt).toBe(T0 + 61 * MINUTE);
+  await w.at(61);
+  expect(w.woke.filter((each) => each.name === "status").map((each) => each.at)).toEqual([T0 + MINUTE, T0 + 61 * MINUTE]);
+  await w.triggers.wakeEnded(["quiet"], undefined);
+  await w.at(62);
+  expect(w.woke.map((each) => each.name)).toEqual(["status", "lamp", "status"]);
+});
+
+test("a status change is kept for a schedule Shore hasn't looked at yet, not while wakes are off, and is passed over while the character is dormant", async () => {
+  const off = await world({ "status.md": STATUS });
+  off.settings = { ...off.settings, enabled: false };
+  await off.triggers.statusChanged();
+  off.settings = { ...off.settings, enabled: true };
+  await off.at(1);
+  expect(off.woke).toEqual([]);
+
+  const asleep = await world({ "status.md": STATUS });
+  asleep.dormant = true;
+  await asleep.triggers.statusChanged();
+  await asleep.at(1);
+  asleep.dormant = false;
+  await asleep.at(2);
+  expect(asleep.woke).toEqual([]);
+  await asleep.triggers.statusChanged();
+  await asleep.at(3);
+  expect(asleep.woke).toHaveLength(1);
+});
+
+test("a schedule that follows another runs once that one's wake is over, or once a chore's check has printed, and not for a chore that stayed quiet", async () => {
+  const w = await world({ "lamp.md": LAMP, "after.md": AFTER_LAMP, "tide.md": TIDE_CHORE, "ebb.md": md(["follows: tide"], "The tide has turned.") });
+  await w.at(0);
+  await w.at(60);
+  expect(w.woke.map((each) => each.name)).toEqual(["lamp"]);
+  expect(w.ran).toEqual([["tide", 60_000]]);
+  await w.at(61);
+  expect(w.woke.map((each) => each.name)).toEqual(["lamp"]);
+  expect((await w.triggers.view()).listed?.listing.schedules.find(({ schedule }) => schedule.name === "after")?.kept.nextAt).toBeUndefined();
+  await w.triggers.wakeEnded(["lamp"], "overloaded");
+  await w.at(62);
+  expect(w.woke.map((each) => each.name)).toEqual(["lamp", "after"]);
+  await w.at(63);
+  expect(w.woke).toHaveLength(2);
+
+  w.checks["tide"] = { kind: "fired", output: "The tide is out." };
+  await w.at(120);
+  await w.at(121);
+  expect(w.woke.map((each) => each.name)).toEqual(["lamp", "after", "lamp", "ebb"]);
+});
+
+test("the list says a schedule that waits for something has its next run when that happens", async () => {
+  const w = await world({ "after.md": AFTER_LAMP, "lamp.md": LAMP });
+  await w.at(0);
+  const { listed } = await w.triggers.view();
+  const after = listed?.listing.schedules.find(({ schedule }) => schedule.name === "after");
+  expect(after?.kept).toEqual({});
+});
+
+test("a schedule for status changes keeps the statuses on when Shore first sees it, so its first check is told what changed since", async () => {
+  const w = await world({ "status.md": md(["when: status_changed", "check: status.sh"]), "tide.md": md(["every: 1h", "check: tide.sh"]) });
+  w.statuses = ["home"];
+  await w.at(0);
+  expect([records(w.dir)["status"]?.["statusesSeen"], records(w.dir)["tide"]?.["statusesSeen"]]).toEqual([["home"], undefined]);
+  w.statuses = ["home", "asleep"];
+  await w.at(1);
+  expect(records(w.dir)["status"]?.["statusesSeen"]).toEqual(["home"]);
+  await w.triggers.statusChanged();
+  await w.at(2);
+  expect(w.handed).toEqual([["status", ["home"]]]);
 });

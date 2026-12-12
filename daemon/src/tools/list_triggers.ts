@@ -33,6 +33,8 @@ export function userVoice(character: string): TriggerVoice {
 
 function whenPhrase(texts: Texts, when: TriggerWhen): string | undefined {
   if (when.kind === "every") return texts.render("schedules_every", { length: length(when.everyMs) });
+  if (when.kind === "follows") return texts.render("schedule_does_follows", { name: when.schedule });
+  if (when.kind === "event") return texts.render("schedule_does_event", { quiet: when.event === "user_quiet" ? length(when.afterMs) : undefined, user: "you" });
   return texts.render("schedules_at", { every_day: when.weekdays.length === DAYS.length ? "yes" : undefined, days: when.weekdays.map((day) => DAYS[day]).join(", "), time: clock(when.minute) });
 }
 

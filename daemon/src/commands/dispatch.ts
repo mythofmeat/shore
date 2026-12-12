@@ -47,6 +47,7 @@ export interface CommandSession {
 export interface CommandDeps {
   threads?: ThreadRegistry;
   reads?: ThreadReads;
+  presenceChanged?: () => Promise<void>;
   halt?: Pick<Halt, "halted" | "set" | "state">;
   autonomy: AutonomyService;
   triggers?: Pick<TriggerService, "page" | "pause" | "resume" | "runOnce" | "callOff" | "stopWake">;

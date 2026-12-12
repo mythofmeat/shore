@@ -330,7 +330,7 @@ test("a running wake hears when the user writes to the character in another thre
   during.run = (wake, hooks) => {
     service.userActiveIn("ada", wake.thread === "main" ? "garden" : wake.thread);
     service.onUserMessage("ada", 1, T0);
-    heard.push(hooks.news(false).map((item) => item.kind));
+    heard.push(hooks.news().map((item) => item.kind));
     return { events: [] };
   };
   service.wakeFor("ada", fired("lamp"));
@@ -351,7 +351,7 @@ test("a running wake she asked for hears when the user writes to the character i
   during.run = (_wake, hooks) => {
     service.userActiveIn("ada", "garden");
     service.onUserMessage("ada", 1, T0);
-    heard.push(hooks.news(false).map((item) => item.kind));
+    heard.push(hooks.news().map((item) => item.kind));
     return { events: [] };
   };
   service.requestWake("ada", { text: "Look in.", thread: "main", from: "main", fromWake: false, limitMs: MINUTE }, { texts: new Texts(), user: "User", clock: () => "", length: () => "" });

@@ -360,7 +360,7 @@ describe("schedules", () => {
   test("the row warns when nothing can wake the character or some schedules are not running", () => {
     expect(row({ enabled: false, triggers: [{ name: "lamp" }], not_running: [] })).toEqual(["switched off · nothing runs", "warn"]);
     expect(row({ enabled: true, triggers: [], not_running: [] })).toEqual(["none · nothing wakes ada", "warn"]);
-    expect(row({ enabled: true, triggers: [], not_running: ["`lamp.md`: It needs one of `every` and `at`, and not both."] })).toEqual(["0 · none due · 1 not running", "warn"]);
+    expect(row({ enabled: true, triggers: [], not_running: ["`lamp.md`: It needs one of `every`, `at`, `when` and `follows`, and only one."] })).toEqual(["0 · none due · 1 not running", "warn"]);
     expect(row({ triggers: [{ name: "lamp" }] })).toEqual(["1 · none due", "plain"]);
   });
 
@@ -375,7 +375,7 @@ describe("schedules", () => {
     const [header, ...body] = shown({
       enabled: true,
       triggers: [{ name: "lamp", does: "every 1h, wakes ada", status: "hasn't run yet" }, { name: "ferry", does: "every 2h, wakes ada in \"garden\"", status: "next soon" }],
-      not_running: ["`tide.md`: It needs one of `every` and `at`, and not both.", 7],
+      not_running: ["`tide.md`: It needs one of `every`, `at`, `when` and `follows`, and only one.", 7],
     }, false);
     expect(header).toStartWith("── schedules · ada's files with a scheduled section ─");
     expect(body).toEqual([
@@ -383,7 +383,7 @@ describe("schedules", () => {
       "         hasn't run yet",
       "  ferry  every 2h, wakes ada in \"garden\"",
       "         next soon",
-      "  ! `tide.md`: It needs one of `every` and `at`, and not both.",
+      "  ! `tide.md`: It needs one of `every`, `at`, `when` and `follows`, and only one.",
       "  !",
     ]);
     expect(triggersSection(COLOURED, { triggers: [{ name: "lamp", does: "d", status: "s" }] }, "ada", false)).toContain(toned("muted", "s"));

@@ -200,7 +200,7 @@ test("stopping cuts off a call already under way through the signal its provider
   expect(seen.signals[1]?.aborted).toBe(false);
 });
 
-test("while stopped the schedule clock looks at no character's schedules", async () => {
+test("while stopped the schedule clock looks at no character's schedules and a status change sets off none", async () => {
   const halt = new Halt();
   let looked = 0;
   const schedules = new TriggerService({
@@ -213,11 +213,13 @@ test("while stopped the schedule clock looks at no character's schedules", async
     halt,
   });
   await schedules.tick();
-  expect(looked).toBe(1);
+  await schedules.statusChanged();
+  expect(looked).toBe(2);
   halt.set(true);
   await schedules.tick();
-  expect(looked).toBe(1);
+  await schedules.statusChanged();
+  expect(looked).toBe(2);
   halt.set(false);
   await schedules.tick();
-  expect(looked).toBe(2);
+  expect(looked).toBe(3);
 });

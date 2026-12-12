@@ -1,4 +1,4 @@
-import type { Schedule } from "./schedule_file.ts";
+import type { Schedule, When } from "./schedule_file.ts";
 import { asNaive, DAY_MS, naiveInZone, resolveInZone } from "../ledger/zoned.ts";
 import { inDayWindow, type DayWindow } from "./tick.ts";
 
@@ -10,9 +10,9 @@ const MINUTE_MS = 60_000;
 
 const EVERY_DAY = WEEKDAYS.map((_day, weekday) => weekday);
 
-export type TriggerWhen =
-  | { kind: "every"; everyMs: number }
-  | { kind: "at"; weekdays: readonly number[]; minute: number };
+export type TriggerWhen = When;
+
+export type Timed = Extract<When, { kind: "every" | "at" }>;
 
 export interface Trigger {
   name: string;
@@ -41,7 +41,7 @@ export function localDateTime(value: unknown): number | undefined {
   return Number.isNaN(local) || new Date(local).toISOString().slice(0, 16) !== written ? undefined : local;
 }
 
-export function nextAt(when: Extract<TriggerWhen, { kind: "at" }>, after: number, timeZone: string): number {
+export function nextAt(when: Extract<When, { kind: "at" }>, after: number, timeZone: string): number {
   const local = naiveInZone(after, timeZone);
   const midnight = local - (local % DAY_MS);
   const coming = [...WEEKDAYS.keys(), WEEKDAYS.length]
@@ -51,7 +51,7 @@ export function nextAt(when: Extract<TriggerWhen, { kind: "at" }>, after: number
   return Math.min(...coming.filter((instant) => instant > after));
 }
 
-export function scheduledAt(when: TriggerWhen, since: number, timeZone: string): number {
+export function scheduledAt(when: Timed, since: number, timeZone: string): number {
   return when.kind === "every" ? since + when.everyMs : nextAt(when, since, timeZone);
 }
 

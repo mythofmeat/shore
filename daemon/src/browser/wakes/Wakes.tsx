@@ -115,8 +115,8 @@ function ScheduleDetail({ schedule, her, recent, ready, act, now }: { schedule: 
   }
   const last = recent.filter((wake) => wake.set_off?.schedules.includes(schedule.name) === true).slice(0, 3);
   const runOnce = async () => {
-    const made = await workspace.actions.run("schedule_run", { name: schedule.name });
-    return made.started === "handed" ? "Handed to the wake that is running in its scheduled conversation" : "Started";
+    await workspace.actions.run("schedule_run", { name: schedule.name });
+    return "Started";
   };
   return <div className="wk-detail">
     <h3>What each wake is told</h3>

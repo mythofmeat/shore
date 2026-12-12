@@ -101,7 +101,7 @@ export type ScheduleNameArgs = Static<typeof ScheduleNameArgs>;
 export const WakeNumberArgs = Type.Object({ number: U32() }, { additionalProperties: false });
 export type WakeNumberArgs = Static<typeof WakeNumberArgs>;
 
-export const ScheduleRunStarted = Enum(["queued", "handed"]);
+export const ScheduleRunStarted = Enum(["queued"]);
 export type ScheduleRunStarted = Static<typeof ScheduleRunStarted>;
 
 export const ScheduleRunResult = Type.Object({ started: Ref(ScheduleRunStarted) });

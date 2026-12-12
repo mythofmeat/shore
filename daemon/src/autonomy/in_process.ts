@@ -92,8 +92,7 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
         rebuild: this.#deps.rebuild,
         stop: wake.stop,
         ...(this.#deps.env === undefined ? {} : { env: this.#deps.env }),
-        news: (wrappingUp) => hooks.news(wrappingUp),
-        newsHeard: () => { hooks.newsHeard(); },
+        news: () => hooks.news(),
         ...(rest.push === undefined ? {} : { push: async (message) => await rest.push?.(character, message) ?? { kind: "not_set_up" } }),
         generate: calls.generate,
         dispatch: async (name, input, toolUseId, tools, conversation) => {

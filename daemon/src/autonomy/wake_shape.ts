@@ -53,7 +53,7 @@ export function triggerFiredNote(texts: Texts, firing: TriggerFiring, timeZone: 
 }
 
 export function wakeNewsNote(texts: Texts, news: readonly WakeNews[], userName: string, timeZone: string): string | undefined {
-  const notes = news.flatMap((item) => (item.kind === "trigger" ? triggerFiredNote(texts, item.firing, timeZone) : userWroteNote(texts, item.at, userName, timeZone)) ?? []);
+  const notes = news.flatMap((item) => userWroteNote(texts, item.at, userName, timeZone) ?? []);
   return notes.length === 0 ? undefined : notes.join("\n\n");
 }
 

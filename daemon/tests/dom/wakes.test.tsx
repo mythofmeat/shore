@@ -443,20 +443,14 @@ describe("the Wakes page", () => {
       .toEqual(["Nothing but its name: the file has no text under its settings.", true, "None among the wakes listed below.", true, 'Its thread "garden" is on hold.']);
   });
 
-  test("Run once now starts a wake, says whether it was started or handed to the running one, and the page looks again; a refusal is shown as the daemon worded it", async () => {
-    let started: "queued" | "handed" = "queued";
+  test("Run once now starts a wake and the page looks again; a refusal is shown as the daemon worded it", async () => {
     let refusal: string | undefined;
-    const view = await wakes(VIEW, { answer: (name) => { if (name !== "schedule_run") return undefined; if (refusal !== undefined) throw new Error(refusal); return { started }; } });
+    const view = await wakes(VIEW, { answer: (name) => { if (name !== "schedule_run") return undefined; if (refusal !== undefined) throw new Error(refusal); return { started: "queued" }; } });
     await view.open("lamp");
     let since = view.asked.length;
     await click(button(view.row("lamp"), "Run once now"));
     await settle();
     expect([view.since(since), view.toasts()]).toEqual([[["schedule_run", { name: "lamp" }], ["wakes", {}]], [["toast info", "Started"]]]);
-    started = "handed";
-    since = view.asked.length;
-    await click(button(view.row("lamp"), "Run once now"));
-    await settle();
-    expect([view.since(since), view.toasts().at(-1)]).toEqual([[["schedule_run", { name: "lamp" }], ["wakes", {}]], ["toast info", "Handed to the wake that is running in its scheduled conversation"]]);
     refusal = 'The budget "daily" is used up.';
     since = view.asked.length;
     await click(button(view.row("lamp"), "Run once now"));

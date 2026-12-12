@@ -84,7 +84,7 @@ test("a file with a mistake is named with what is wrong, and the other schedules
     const found = await listed(runtime);
     expect(found.names).toEqual(["right"]);
     expect(found.problems).toEqual([
-      "`both.md`: It needs one of `every` and `at`, and not both.",
+      "`both.md`: It needs one of `every`, `at`, `when` and `follows`, and only one.",
       "`unquoted.md`: Its frontmatter isn't valid YAML at line 4: Unexpected token. A value with `: ` or ` #` in it needs quotes.",
       "`wrong.md`: `every: soon` isn't a length of time. Write one like `30m`, `2h` or `1d`.",
     ]);

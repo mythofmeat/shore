@@ -216,7 +216,7 @@ test("switching wakes on or off reaches them on the reload that carries it: a sc
   });
 });
 
-test("a schedule that comes due again while its wake runs is handed to that wake at its next step, along with word that the user wrote, and another schedule waits for a wake of its own", async () => {
+test("a schedule that comes due again while its wake runs waits for a wake of its own, as another schedule does, and the running wake is told only that the user wrote", async () => {
   await withCharacter(async ({ runtime, script, say }) => {
     await runtime.registry.createThread("ada", "garden");
     await say("hello");
@@ -231,7 +231,7 @@ test("a schedule that comes due again while its wake runs is handed to that wake
     const again = { ...tide, reason: "The tide is in.", at: T0 + 11 * MINUTE };
     const lamp = { name: "lamp", reason: "The lamp is low.", at: T0 + 13 * MINUTE, file: "lamp.md" };
     at(11);
-    expect(runtime.autonomy.wakeFor("ada", again)).toBe("handed");
+    expect(runtime.autonomy.wakeFor("ada", again)).toBe("queued");
     at(12);
     await say("are you there?", "garden");
     at(13);
@@ -239,16 +239,16 @@ test("a schedule that comes due again while its wake runs is handed to that wake
     held.release.resolve();
     await ticking;
 
-    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["tide-table", "tide-table", "tide-table"]);
-    expect(textOf(script.wakes[1] as SidecarRequest)).toEndWith(
-      `${required(triggerFiredNote(new Texts(), again, hostZone()))}\n\n${required(userWroteNote(new Texts(), T0 + 12 * MINUTE, "User", hostZone()))}`,
-    );
+    expect(script.wakes.every((request) => request.context?.thread === "tide-table")).toBe(true);
+    expect(textOf(script.wakes.at(-1) as SidecarRequest)).toEndWith(required(userWroteNote(new Texts(), T0 + 12 * MINUTE, "User", hostZone())));
+    expect(script.wakes.map(textOf).join("\n")).not.toContain("The tide is in.");
 
     script.wakes.length = 0;
     at(14);
     await runtime.autonomy.runDue();
-    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["lamp", "lamp"]);
-    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(required(triggerFiredNote(new Texts(), lamp, hostZone())));
+    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["tide-table", "tide-table", "lamp", "lamp"]);
+    expect(textOf(script.wakes[0] as SidecarRequest)).toContain(required(triggerFiredNote(new Texts(), again, hostZone())));
+    expect(textOf(script.wakes[2] as SidecarRequest)).toContain(required(triggerFiredNote(new Texts(), lamp, hostZone())));
   });
 });
 
@@ -260,9 +260,7 @@ test("what set a wake off is told in these words, and nothing new means no note"
   expect(required(triggerFiredNote(new Texts(), { name: "", from: "main", reason: "Tell part two.", at: T0, thread: "ring" }, "UTC"))).toBe('[You asked for this wake from "main" at Friday 2026-10-30 · 12:00 PM: Tell part two.]');
   expect(required(triggerFiredNote(new Texts(), { name: "", seal: true, reason: "It is open.", at: T0, thread: "gift" }, "UTC"))).toBe("[The seal on this thread came off at Friday 2026-10-30 · 12:00 PM. It is open.]");
   expect(wakeNewsNote(new Texts(), [], "eve", "UTC")).toBeUndefined();
-  expect(required(wakeNewsNote(new Texts(), [{ kind: "user_wrote", at: T0 }, { kind: "trigger", firing: tide }], "eve", "UTC"))).toBe(
-    `${required(userWroteNote(new Texts(), T0, "eve", "UTC"))}\n\n${required(triggerFiredNote(new Texts(), tide, "UTC"))}`,
-  );
+  expect(required(wakeNewsNote(new Texts(), [{ kind: "user_wrote", at: T0 }], "eve", "UTC"))).toBe(required(userWroteNote(new Texts(), T0, "eve", "UTC")));
 });
 
 test("a schedule file in the character's workspace wakes it when its check prints, and the check is handed what Shore knows", async () => {

@@ -223,7 +223,7 @@ export class AutonomyService {
     });
   }
 
-  wakeFor(character: string, firing: TriggerFiring): "handed" | "queued" | undefined {
+  wakeFor(character: string, firing: TriggerFiring): "queued" | undefined {
     const runner = this.#entries.get(character)?.runner;
     const away = this.#executor.away?.(character, firing.thread);
     if (away === undefined) return runner?.wakeFor(firing);

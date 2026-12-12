@@ -4,6 +4,7 @@ import { invalidRequest } from "./errors.ts";
 
 export interface PresenceContext {
   dataDir: string;
+  changed?: () => Promise<void>;
 }
 
 function trimmed(given: readonly string[] | undefined): string[] {
@@ -23,5 +24,7 @@ export async function presenceCommand(ctx: PresenceContext, args: PresenceArgs):
   const both = on.find((status) => off.includes(status));
   if (both !== undefined) throw invalidRequest(`${JSON.stringify(both)} can't be turned on and off at once`);
   if (on.length + off.length + forget.length === 0 && args.clear !== true) return shown(presenceState(ctx.dataDir));
-  return shown(changePresence(ctx.dataDir, { on, off, clear: args.clear, forget }, Date.now()));
+  const result = changePresence(ctx.dataDir, { on, off, clear: args.clear, forget }, Date.now());
+  if (result.changed) await ctx.changed?.();
+  return shown(result);
 }
