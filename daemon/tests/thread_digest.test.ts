@@ -203,4 +203,6 @@ test("a wake asked for in a chat thread is shown the exchange that asked: the us
   expect(askingExchange(new Texts(), said, "main", T0 + 9 * MINUTE, "eve", "UTC")).toBe(`[This is where you asked for it, in "main":]\n\neve · ${at("12:06 PM")}\nthanks\n\nyou · ${at("12:07 PM")}\nany time`);
   expect(askingExchange(new Texts(), [opener(1), sent(2, "the lamp is lit"), user(3, "lovely")], "main", T0 + 2 * MINUTE, "eve", "UTC")).toBeUndefined();
   expect(askingExchange(new Texts(), [], "main", T0, "eve", "UTC")).toBeUndefined();
+  expect(askingExchange(new Texts(), said, "main", T0 + 2 * MINUTE, "eve", "UTC"), "the asking can be the first thing said").toBe(`[This is where you asked for it, in "main":]\n\neve · ${at("12:01 PM")}\nhow is the lamp?\n\nyou · ${at("12:02 PM")}\nburning`);
+  expect(askingExchange(new Texts({ asked_exchange: false }), said, "main", T0 + 9 * MINUTE, "eve", "UTC"), "a heading turned off leaves only the exchange").toBe(`eve · ${at("12:06 PM")}\nthanks\n\nyou · ${at("12:07 PM")}\nany time`);
 });

@@ -81,7 +81,7 @@ export function RespondDialog({ message, feed, character, close }: { message: Pi
         </select>
       </label>
       {opening ? <label className="field"><span>Name of the new thread</span><input className="input" placeholder="e.g. About the morning check" value={name} onChange={(event) => setName(event.target.value)} /></label> : null}
-      {opening && schedule !== undefined && schedule.prompt_files.length > 0 ? <p className="muted">{`It keeps ${schedule.prompt_files.length === 1 ? "the schedule’s file" : "the schedule’s file and the files it names"} in its prompt: ${schedule.prompt_files.join(", ")}`}</p> : null}
+      {opening && schedule !== undefined ? <p className="muted">{`It keeps ${schedule.prompt_files.length === 1 ? "the schedule’s file" : "the schedule’s file and the files it names"} in its prompt: ${schedule.prompt_files.join(", ")}`}</p> : null}
       {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
       <div className="form-actions"><button type="button" className="button" onClick={close}>Cancel</button><button type="submit" className="button primary" disabled={busy || (opening && name.trim() === "")}>{busy ? "Opening…" : opening ? "Create and respond" : "Respond"}</button></div>
     </form>

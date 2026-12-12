@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { deleteTag, renameTag } from "../src/engine/thread_tags.ts";
-import { MAX_THREAD_ID_LENGTH, noteContextTokens, setThreadFavorite, setThreadOnHold, setThreadTags, threadContextTokens, threadTags, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, feedRenamed, scheduleFilesFollowed, wakesThread, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, setThreadEffort, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, threadPins, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
+import { MAX_THREAD_ID_LENGTH, noteContextTokens, setThreadFavorite, setThreadOnHold, setThreadTags, threadContextTokens, threadTags, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, feedRenamed, scheduleFilesFollowed, feedIdFor, feedOf, ensureFeedThread, wakesThread, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, setThreadEffort, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, threadPins, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
 import { readFileSync, readFile } from "./support/stored_files.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -963,4 +963,26 @@ test("a thread answering a schedule takes its files where they are now, once eac
   expect(moved.threads.at(-1)?.pins).toEqual(["shed/wick.md", "shed/lamp.md"]);
   const unwoken = index([thread("oil", ["lamp.md"])]);
   expect(scheduleFilesFollowed(unwoken, "lamp", ["lamp.md"], ["shed/lamp.md"])).toBe(unwoken);
+  const first = scheduleFilesFollowed(index([feed, thread("wick", ["lamp.md", "notes.md"], "lamp-run"), thread("own", ["notes.md"], "lamp-run")]), "lamp", ["lamp.md"], ["shed/lamp.md"]);
+  expect(first.threads.slice(-2).map((record) => record.pins)).toEqual([["shed/lamp.md", "notes.md"], ["notes.md"]]);
+});
+
+test("a schedule's conversation is named for it, made safe and short, numbered past a name already taken, and the one-offs' only while their thread is there", () => {
+  const now = "2026-10-30T12:00:00.000Z";
+  const record = (id: string): ThreadRecord => ({ id, created_at: now, compaction: true });
+  const index = (threads: ThreadRecord[], asked?: string): ThreadsIndex => ({ version: 1, home: "main", threads: [record("main"), ...threads], ...(asked === undefined ? {} : { asked }) });
+  expect([feedIdFor(undefined, "Lamp Post!"), feedIdFor(undefined, undefined), feedIdFor(undefined, "!!!"), feedIdFor(index([record("lamp"), record("lamp-2")]), "lamp")]).toEqual(["lamp-post", "one-offs", "scheduled", "lamp-3"]);
+  const long = feedIdFor(undefined, "x".repeat(100));
+  expect([long.length, isValidThreadId(`${long}-99`)]).toEqual([MAX_THREAD_ID_LENGTH - 4, true]);
+  expect([feedOf(undefined, "lamp"), feedOf(undefined, undefined), feedOf(index([], "one-offs"), undefined), feedOf(index([record("one-offs")], "one-offs"), undefined)]).toEqual([undefined, undefined, undefined, "one-offs"]);
+});
+
+test("a schedule's conversation is made with its folder, even over one an earlier thread left, and starts with nothing read", async () => {
+  const data = join(mkdtempSync(testTmp("shore-feed-thread-")), "data");
+  const now = "2026-10-30T12:00:00.000Z";
+  mkdirSync(threadDataDir(data, "ada", "lamp"), { recursive: true });
+  const made = await ensureFeedThread(data, "ada", "lamp", now);
+  const asked = await ensureFeedThread(data, "ada", undefined, now);
+  expect([made.thread, made.created, asked.thread, existsSync(threadDataDir(data, "ada", "one-offs")), threadReadMark(data, "ada", "lamp")]).toEqual(["lamp", true, "one-offs", true, Date.parse(now) - 1]);
+  expect((await ensureFeedThread(data, "ada", "Lamp", now)).created).toBe(false);
 });

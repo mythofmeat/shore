@@ -132,6 +132,7 @@ test("while a wake runs in the conversation its bar says for how long and stops 
   await open("lamp");
   const view = await chat();
   expect([view.head()?.getAttribute("role"), view.head()?.querySelector(".grow")?.textContent, button(view.host, "Stop this wake").disabled]).toEqual(["status", "A wake is running here, for 3 min so far.", false]);
+  expect(button(view.host, "Stop this wake").querySelector("svg")?.getAttribute("width")).toBe("12");
   await view.rerender({ status: "reconnecting" });
   expect(button(view.host, "Stop this wake").disabled).toBe(true);
   await view.rerender();
@@ -206,6 +207,7 @@ test("Respond in… quotes the message, offers the chat threads with home marked
   const dialog = () => document.body.querySelector("dialog");
   expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector(".respond-quote")?.textContent]).toEqual(["Respond in…", "The lamp is low. Shall I buy oil?"]);
   expect([...(dialog()?.querySelectorAll("option") ?? [])].map((option) => [option.value, option.textContent])).toEqual([["story", "story (home)"], ["side", "By the lamp"], ["\u0000new", "A new thread…"]]);
+  expect(dialog()?.querySelector("select")?.value, "home is chosen first").toBe("story");
   const since = app.socket().sent.length;
   await acting(() => {
     const select = dialog()?.querySelector("select");
@@ -248,6 +250,12 @@ test("Respond in… a new thread names it, gives it the schedule's files and the
   expect([asked(since, "create_thread").length, asked(since, "switch_thread"), responding.of("ada", "about-the-oil")?.msg_id, dialog()]).toEqual([1, [{ name: "about-the-oil", resync: true }], "s_1", null]);
 
   await click(view.host.querySelector("button[aria-label='Respond in…']"));
+  const submitted = new Event("submit", { bubbles: true, cancelable: true });
+  await acting(() => { dialog()?.querySelector("form")?.dispatchEvent(submitted); });
+  expect(submitted.defaultPrevented, "the form is answered here, not sent off the page").toBe(true);
+  await settle(20);
+  app.restores.push(() => { responding.clear("ada", "story"); });
+  await click(view.host.querySelector("button[aria-label='Respond in…']"));
   await click(button(dialog() ?? document.body, "Cancel"));
   expect(dialog()).toBeNull();
 });
@@ -280,6 +288,7 @@ test("in a chat thread, a message from a run links to its run, an answer shows w
   const quote = answer.host.querySelector<HTMLButtonElement>(".responded-quote");
   expect([quote?.title, quote?.querySelector(".responded-head")?.textContent?.startsWith("Responding to “lamp”"), quote?.querySelector("time")?.getAttribute("datetime"), quote?.querySelector(".responded-text")?.textContent])
     .toEqual(["Open “lamp”", true, AT, "The lamp is low. Shall I buy oil?"]);
+  expect(quote?.querySelector(".responded-head svg")?.getAttribute("width")).toBe("12");
   const undated = await row(said("u_2", { role: "user", content: "Later.", responds_to: { thread: "lamp", msg_id: "s_1", feed: "lamp", at: "never", text: "Hi." } }));
   expect(undated.host.querySelector(".responded-quote time")).toBeNull();
   since = app.socket().sent.length;
@@ -320,6 +329,7 @@ test("a quoted message is one line, cut with an ellipsis past 160 characters, an
   const long = `${"word ".repeat(40)}end`;
   expect([excerptOf("  The lamp\n\n is   low.  "), excerptOf("x".repeat(160)), excerptOf(long), excerptOf(long).length]).toEqual(["The lamp is low.", "x".repeat(160), `${"word ".repeat(31)}word…`, 160]);
   expect(excerptOf(`${"y".repeat(159)} more`)).toBe(`${"y".repeat(159)}…`);
+  expect(excerptOf("x".repeat(161))).toBe(`${"x".repeat(159)}…`);
 
   await open("lamp");
   const view = await row(said("s_1", { origin: "autonomous", wake: { at: AT, thread: "lamp" } }));
@@ -340,6 +350,11 @@ test("answering a one-off in a new thread gives it no files, and the button says
   });
   expect(dialog()?.querySelectorAll("p.muted").length, "no files to keep, so nothing said about them").toBe(1);
   await type(dialog()?.querySelector("input"), "oil");
+  refused = "The disk is full";
+  await click(button(dialog() ?? document.body, "Create and respond"));
+  await settle(20);
+  expect(dialog()?.querySelector("[role=alert]")?.textContent).toBe("The disk is full");
+  refused = undefined;
   app.answer((request) => {
     if (request["name"] === "create_thread") return HOLD;
     if (request["name"] === "switch_thread") return { character: "ada", thread: "oil", changed: true };
@@ -348,7 +363,7 @@ test("answering a one-off in a new thread gives it no files, and the button says
   const since = app.socket().sent.length;
   await click(button(dialog() ?? document.body, "Create and respond"));
   await settle(20);
-  expect([button(dialog() ?? document.body, "Opening…").disabled, asked(since, "create_thread")]).toEqual([true, [{ name: "oil", from_schedule: "one-offs" }]]);
+  expect([button(dialog() ?? document.body, "Opening…").disabled, asked(since, "create_thread"), dialog()?.querySelector("[role=alert]") ?? null], "an earlier failure is cleared on trying again").toEqual([true, [{ name: "oil", from_schedule: "one-offs" }], null]);
   const rid = app.sent(since).find((request) => request["name"] === "create_thread")?.["rid"];
   await acting(async () => {
     app.socket().receive({ type: "command_output", rid, name: "create_thread", data: { character: "ada", threads, home: "story", current: "one-offs" } });
@@ -376,6 +391,7 @@ test("in a scheduled conversation a wake's working is folded under how many tool
   const fold = feed.host.querySelector("details.working-fold");
   expect([fold?.querySelector("summary")?.textContent, [...(fold?.querySelectorAll("[data-msg-id]") ?? [])].map((each) => each.getAttribute("data-msg-id")), feed.host.querySelector("article[data-msg-id='s_1']")?.closest("details")])
     .toEqual(["Working · 1 tool call", ["a_1", "r_1", "a_2"], null]);
+  expect(fold?.querySelectorAll(".last").length, "nothing folded away is the newest reply").toBe(0);
   await feed.unmount();
   await open("story", messages);
   const chatThread = await mount(<Transcript character="ada" mobile={false} readOnly={false} />);

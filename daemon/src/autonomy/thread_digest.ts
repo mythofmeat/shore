@@ -101,8 +101,12 @@ export async function threadDigest(
 export function askingExchange(texts: Texts, messages: readonly Message[], from: string, askedAt: number, userName: string, timeZone: string): string | undefined {
   const said = messages.filter((message) => spoken(message, texts) !== undefined);
   const asked = said.findLastIndex((message) => message.role === "user" && message.origin !== "autonomous" && timeOf(message) <= askedAt);
-  if (asked < 0) return undefined;
-  const next = said.findIndex((message, index) => index > asked && message.role === "user");
-  const exchange = said.slice(asked, next < 0 ? undefined : next);
+  const first = said[asked];
+  if (first === undefined) return undefined;
+  const exchange = [first];
+  for (const message of said.slice(asked + 1)) {
+    if (message.role === "user") break;
+    exchange.push(message);
+  }
   return [texts.render("asked_exchange", { from }), ...exchange.map((message) => entry(texts, message, userName, timeZone))].filter((part) => part !== undefined && part !== "").join("\n\n");
 }

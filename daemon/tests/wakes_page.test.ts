@@ -424,6 +424,8 @@ test("a chore shows what its last check printed, nothing when it stayed quiet, a
     await fires(runtime, 60);
     const after = await page(h);
     expect(after.schedules.map((each) => [each.name, each.last_printed])).toEqual([["hush", ""], ["lamp", undefined], ["sweep", "swept"]]);
+    await put(workspace, "sweep.md", ["every: 1h", "check: echo swept"], "Sweep up.");
+    expect((await page(h)).schedules.find((each) => each.name === "sweep")?.last_printed, "once it wakes her, what it printed as a chore isn't shown").toBeUndefined();
   }, named);
 });
 

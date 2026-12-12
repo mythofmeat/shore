@@ -53,7 +53,7 @@ const STATUS_TONE: Record<ScheduleState, string> = { next: "", running: "wait", 
 
 type Act = (work: () => Promise<unknown>) => Promise<boolean>;
 
-function ThreadPill({ thread, home, open, label = thread, feed = false }: { thread: string; home: string; open: (thread: string) => void; label?: string; feed?: boolean }) {
+function ThreadPill({ thread, home, open, label, feed }: { thread: string; home: string; open: (thread: string) => void; label: string; feed: boolean }) {
   const mark = thread === home ? <Icon name="home" size={12} /> : feed ? <Icon name="calendar" size={12} /> : null;
   return <button type="button" className="wk-thread" title={`Open ${label}`} onClick={() => open(thread)}>{mark}{label}</button>;
 }

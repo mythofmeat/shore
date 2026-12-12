@@ -28,7 +28,6 @@ import {
   ensureThreads,
   ensureFeedThread,
   feedIdFor,
-  isFeed,
   homeThread,
   wakesThread,
   refuseCommandPins,
@@ -213,10 +212,6 @@ export class CharacterRegistry {
 
   feedThread(name: string, schedule: string | undefined): string {
     return feedIdFor(this.#threads.get(name), schedule);
-  }
-
-  isFeed(name: string, thread: string): boolean {
-    return isFeed(this.#threads.get(name), thread);
   }
 
   async ensureFeedThread(name: string, schedule: string | undefined): Promise<{ thread: string; created: boolean }> {

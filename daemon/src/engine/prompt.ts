@@ -403,12 +403,13 @@ function trimMessages(
     if (wake) result.push(addedTurn(noticed(syntheticUserTurn(wakeMarker(texts, currentMs, mode, timeZone, setOff)), [])));
     const written = pm.role === "user" && !isToolLoopMessage(pm.role, pm.content_blocks);
     if (written) noticed(pm, notes);
-    const answering = written && responds !== undefined ? respondsToText(texts, responds, timeZone) : undefined;
-    if (answering !== undefined) {
-      pm.content = `${answering}\n\n${pm.content}`;
-      pm.content_blocks = [{ type: "text", text: answering }, ...pm.content_blocks];
-      notes.unshift({ place: "start", text: answering });
-    }
+    const lead = (text: string | undefined): void => {
+      if (text === undefined) return;
+      pm.content = `${text}\n\n${pm.content}`;
+      pm.content_blocks = [{ type: "text", text }, ...pm.content_blocks];
+      notes.unshift({ place: "start", text });
+    };
+    lead(written && responds !== undefined ? respondsToText(texts, responds, timeZone) : undefined);
 
     const first = pm.content_blocks[0];
     if (written && currentMs !== undefined && first?.type === "text") {
@@ -428,12 +429,6 @@ function trimMessages(
       }
     }
 
-    const lead = (text: string | undefined): void => {
-      if (text === undefined) return;
-      pm.content = `${text}\n\n${pm.content}`;
-      pm.content_blocks = [{ type: "text", text }, ...pm.content_blocks];
-      notes.unshift({ place: "start", text });
-    };
     lead(told === undefined || told.length === 0 ? undefined : told.join("\n"));
     lead(presence === undefined || currentMs === undefined ? undefined : presenceText(texts, presence, currentMs));
     lead(running === undefined ? undefined : wakeRunningText(texts, running, timeZone));

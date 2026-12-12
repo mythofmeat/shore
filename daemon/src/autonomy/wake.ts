@@ -178,7 +178,7 @@ export function roundMessage(round: LoopRound, request: SidecarRequest, deps: Pi
 
 
 function chatThread(index: ThreadsIndex | undefined, id: string | undefined): id is string {
-  return id !== undefined && index?.threads.some((each) => each.id === id && each.feed !== true) === true;
+  return index?.threads.some((each) => each.id === id && each.feed !== true) === true;
 }
 
 function askedFrom(wake: Wake, index: ThreadsIndex | undefined): { thread: string; at: string } | undefined {
@@ -188,11 +188,10 @@ function askedFrom(wake: Wake, index: ThreadsIndex | undefined): { thread: strin
 
 async function askedHere(texts: Texts, wake: Wake, index: ThreadsIndex | undefined, deps: Pick<WakeDeps, "engine">, character: string, userName: string, timeZone: string): Promise<string[]> {
   const shown: string[] = [];
-  for (const firing of wake.fired) {
-    const from = firing.from;
-    if (!chatThread(index, from)) continue;
+  const asked = wake.fired.flatMap((firing) => chatThread(index, firing.from) ? [{ from: firing.from, at: firing.at }] : []);
+  for (const { from, at } of asked) {
     const where = await deps.engine(character, from).catch(() => undefined);
-    const exchange = where === undefined ? undefined : askingExchange(texts, where.messages(), from, firing.at, userName, timeZone);
+    const exchange = where === undefined ? undefined : askingExchange(texts, where.messages(), from, at, userName, timeZone);
     if (exchange !== undefined) shown.push(exchange);
   }
   return shown;

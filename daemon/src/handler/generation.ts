@@ -1,7 +1,7 @@
 import type { Words } from "../autonomy/asked_list.ts";
 import { hostZone } from "../ledger/zoned.ts";
 import { wordsFor } from "../tools/list_triggers.ts";
-import { noteResponse } from "../autonomy/feed_responses.ts";
+import { noteResponse, quotedPart } from "../autonomy/feed_responses.ts";
 import { noteTurnCommits } from "../tools/turn_commits.ts";
 import { turnOf } from "../storage/footprints.ts";
 import { withLogFields } from "../log.ts";
@@ -357,8 +357,8 @@ async function runGenerationCore(
       ...(status === undefined ? {} : { presence: status }),
       ...(responds === undefined ? {} : { responds_to: responds }),
     });
-    const said = responds === undefined ? undefined : engine.messages().findLast((each) => each.role === "user" && each.responds_to?.msg_id === responds.msg_id);
-    if (responds !== undefined && said !== undefined) noteResponse(characterDataDir(deps.dataDir, charName), responds.thread, { thread: engine.thread, msg_id: said.msg_id });
+    const said = responds === undefined ? undefined : engine.messages().findLast((each) => each.responds_to?.msg_id === responds.msg_id);
+    if (said?.responds_to !== undefined) noteResponse(characterDataDir(deps.dataDir, charName), said.responds_to.thread, { thread: engine.thread, msg_id: said.msg_id });
     if (arrival.cold) {
       try {
         await deps.compaction.applyDeferredEdits(characterDataDir(deps.dataDir, charName), workspace, engine.thread);
@@ -523,16 +523,12 @@ async function runGenerationCore(
   );
 }
 
-const QUOTED_CHARS = 4000;
-
 async function respondedTo(registry: GenerationRegistry, character: string, wanted: { thread: string; msg_id: string }): Promise<RespondsTo> {
   const record = registry.listThreads(character).find((each) => each.id === wanted.thread);
   if (record?.feed !== true) throw new RespondsToError(`"${wanted.thread}" isn't one of ${character}'s scheduled conversations, so there is nothing there to respond to.`);
   const message = (await registry.getOrCreate(character, wanted.thread)).messages().find((each) => each.msg_id === wanted.msg_id);
   if (message === undefined) throw new RespondsToError(`The message you are responding to is no longer in "${record.label ?? record.id}".`);
-  const letters = Array.from(message.content.trim());
-  const text = letters.length > QUOTED_CHARS ? `${letters.slice(0, QUOTED_CHARS).join("")}…` : letters.join("");
-  return { thread: record.id, msg_id: message.msg_id, feed: record.label ?? record.id, at: message.timestamp, text };
+  return { thread: record.id, msg_id: message.msg_id, feed: record.label ?? record.id, at: message.timestamp, text: quotedPart(message.content.trim()) };
 }
 
 function wakeNotTold(running: RunningWake | undefined, here: string, active: readonly Message[]): Message["wake_running"] {

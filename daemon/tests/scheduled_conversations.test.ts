@@ -118,6 +118,23 @@ test("a wake asked for with shore self wake runs in the scheduled conversation f
   });
 });
 
+test("a wake that a schedule's wake asks for runs in the one-offs and links back to no chat thread", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, workspace, say, script, thread } = h;
+    await put(workspace, "lamp.md", LAMP);
+    await say("hello");
+    script.beatTool = { name: "bash", input: { command: selfLine("wake", "Look at the lamp again.") } };
+    await fires(runtime, 10);
+    script.beatTool = undefined;
+    at(11);
+    await runtime.autonomy.runDue();
+    const opener = (await thread(ASKED_FEED)).find((message) => message.role === "user" && message.origin === "autonomous");
+    expect([opener?.wake?.thread, opener?.wake?.asked]).toEqual([ASKED_FEED, undefined]);
+    expect(opening(script.wakes.at(-1))).toContain("Look at the lamp again.");
+    expect(opening(script.wakes.at(-1))).not.toContain("This is where you asked for it");
+  });
+});
+
 test("a schedule's files are shown to each of its wakes under its text, read afresh from its folder, with each command run there", async () => {
   await withCharacter(async (h) => {
     const { runtime, workspace, say, script } = h;
@@ -134,6 +151,20 @@ test("a schedule's files are shown to each of its wakes under its text, read afr
     await put(workspace, "garden/beds.md", "Tulips by the wall.");
     await fires(runtime, 20);
     expect(opening(script.wakes.findLast((request) => request.context?.call_type === "wake"))).toContain("[Its file `beds.md`:]\n\nTulips by the wall.");
+  });
+});
+
+test("a schedule with one file is shown that file, and one with none is shown no files", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, workspace, say, script } = h;
+    await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n  files: [fish.md]\n---\nFeed the fish.\n");
+    await put(workspace, "fish.md", "Three koi.");
+    await say("hello");
+    await fires(runtime, 10);
+    expect(opening(script.wakes[0])).toContain("Feed the fish.\n\n[Its file `fish.md`:]\n\nThree koi.");
+    await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n---\nFeed the fish.\n");
+    await fires(runtime, 20);
+    expect(opening(script.wakes.findLast((request) => request.context?.call_type === "wake"))).not.toContain("Its file");
   });
 });
 
@@ -174,6 +205,24 @@ test("an answer to a message from a scheduled conversation shows the character t
 
     await fires(runtime, 30);
     expect(opening(script.wakes.findLast((request) => request.context?.call_type === "wake"))).not.toContain("answered your message");
+  });
+});
+
+test("the message an answer quotes is kept whole up to 4000 characters and cut with an ellipsis past that, counting characters, not code units", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, workspace, say, script, thread } = h;
+    await put(workspace, "lamp.md", LAMP);
+    await say("hello");
+    const quoted = async (minute: number, sent: string) => {
+      script.sends = sent;
+      await fires(runtime, minute);
+      const asked = (await thread("lamp")).findLast((message) => message.origin === "autonomous" && message.role === "assistant");
+      at(minute + 1);
+      await say(`Seen at ${String(minute)}.`, "main", { thread: "lamp", msg_id: asked?.msg_id ?? "" });
+      return (await thread("main")).find((message) => message.content === `Seen at ${String(minute)}.`)?.responds_to?.text;
+    };
+    expect(await quoted(10, `a${"🕯".repeat(3999)}`)).toBe(`a${"🕯".repeat(3999)}`);
+    expect(await quoted(20, `b${"🕯".repeat(4000)}`)).toBe(`b${"🕯".repeat(3999)}…`);
   });
 });
 
@@ -300,6 +349,27 @@ test("a reply written while a wake runs in a scheduled conversation is told wher
     await waking;
     expect(textOf(script.replies.at(-2) as SidecarRequest)).toContain('[A wake of yours that you asked for in "one-offs" has been running since Friday 2026-10-30 · 12:01 PM. It can\'t see this conversation. It is only told that a message arrived.]');
     expect((await thread("main")).filter((message) => message.wake_running !== undefined).map((message) => message.content)).toEqual(["is it done?"]);
+  });
+});
+
+test("purging a message in a scheduled conversation while a wake runs there waits for the wake to end and leaves it alone", async () => {
+  await withCharacter(async ({ runtime, script, workspace, say, thread, command }) => {
+    await put(workspace, "lamp.md", LAMP);
+    await say("hello");
+    script.sends = "Part one.";
+    await fires(runtime, 10);
+    const sent = (await thread("lamp")).find((message) => message.content === "Part one.");
+    script.sends = "Part two.";
+    const first = hold();
+    script.beatHeld = first;
+    const waking = fires(runtime, 20);
+    await first.started.promise;
+    const purging = command("purge", { refs: [sent?.msg_id ?? ""] }, "lamp");
+    first.release.resolve();
+    await waking;
+    expect((await purging).type).toBe("command_output");
+    expect(sentIn(await thread("lamp"))).toEqual(["Part two."]);
+    expect(runtime.autonomy.log("ada", 100).filter((event) => /stopped|changed while it ran/.test(event.detail))).toEqual([]);
   });
 });
 

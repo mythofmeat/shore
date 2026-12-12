@@ -778,6 +778,7 @@ test("a message written while responding to one from a scheduled conversation ca
   const view = await composer();
   const note = () => view.host.querySelector(".responding");
   expect([note()?.querySelector(".responding-label")?.textContent, note()?.querySelector(".responding-excerpt")?.textContent]).toEqual(["Responding to “Lamp”", "The lamp is low."]);
+  expect([...(note()?.querySelectorAll("svg") ?? [])].map((icon) => icon.getAttribute("width"))).toEqual(["14", "14"]);
   await view.type("Buy oil.");
   let since = app.socket().sent.length;
   await view.press("Enter");

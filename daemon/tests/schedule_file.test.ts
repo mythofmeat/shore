@@ -63,6 +63,7 @@ test("a file without frontmatter, or with frontmatter that has no scheduled sect
   expect(frontmatterOf("+++\na = 1\n+++\nFirst.\n")).toEqual({ toml: true, yaml: "a = 1", text: "First." });
   expect(frontmatterOf("+++\na = 1\n---\n")).toBeUndefined();
   expect(frontmatterOf("--\na: 1\n---\n")).toBeUndefined();
+  expect(frontmatterOf("# Notes\nscheduled:\n  every: 1h\n# Notes\n"), "a first line repeated later isn't a fence").toBeUndefined();
 });
 
 test("a schedule is named for its file without .md, a README for its folder, and a name of its own takes their place", () => {

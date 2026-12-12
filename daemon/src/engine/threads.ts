@@ -416,10 +416,9 @@ export function scheduleKey(name: string): string {
 }
 
 export function feedOf(index: ThreadsIndex | undefined, schedule: string | undefined): string | undefined {
-  if (index === undefined) return undefined;
-  if (schedule === undefined) return index.asked !== undefined && threadRecord(index, index.asked) !== undefined ? index.asked : undefined;
+  if (schedule === undefined) return index?.asked !== undefined && threadRecord(index, index.asked) !== undefined ? index.asked : undefined;
   const key = scheduleKey(schedule);
-  return index.threads.find((record) => record.schedule === key)?.id;
+  return index?.threads.find((record) => record.schedule === key)?.id;
 }
 
 export function isFeed(index: ThreadsIndex | undefined, id: string): boolean {
@@ -477,7 +476,7 @@ export async function ensureFeedThread(
   const record: ThreadRecord = { id, label: schedule ?? ASKED_FEED_LABEL, created_at: now, compaction: false, feed: true, ...(schedule === undefined ? {} : { schedule: scheduleKey(schedule) }) };
   const next: ThreadsIndex = { ...index, ...(schedule === undefined ? { asked: id } : {}), threads: [...index.threads, record] };
   await writeThreadsIndex(data, character, next);
-  markThreadRead(data, character, id, Date.parse(now) - 1);
+  startReadMarkBefore(data, character, id, Date.parse(now));
   return { index: next, thread: id, created: true };
 }
 

@@ -142,6 +142,30 @@ describe("what a client may send", () => {
   });
 });
 
+describe("a message that answers one from a scheduled conversation", () => {
+  const answering = (respondsTo: unknown) => ({ type: "message", text: "Buy oil.", stream: false, images: [], image_data: [], responds_to: respondsTo });
+
+  test("the wire keeps the link when it names a thread and a message, leaves it out when there is none, and refuses anything else", () => {
+    const link = { thread: "lamp", msg_id: "m_1" };
+    const decoded = (value: unknown) => { const each = decodeClientMessage(answering(value)); return each.type === "message" ? each.responds_to ?? "none" : "other"; };
+    expect([decoded(link), decoded(null), decoded(undefined)]).toEqual([link, "none", "none"]);
+    const shaped = Object.assign([], link);
+    for (const bad of ["lamp", shaped, { thread: "lamp" }, { msg_id: "m_1" }, { thread: 1, msg_id: "m_1" }, { thread: "lamp", msg_id: 2 }]) {
+      expect(() => decodeClientMessage(answering(bad))).toThrow('Frame field "responds_to" needs a thread and a msg_id');
+    }
+  });
+
+  test("admission keeps a link of ids up to 256 bytes each, leaves out none, and refuses longer ones or a link that isn't one", () => {
+    const admitted = (respondsTo: unknown) => admitClientMessage(answering(respondsTo));
+    const longest = "a".repeat(256);
+    expect([admitted({ thread: longest, msg_id: longest }), admitted(null), admitted(undefined)].map((each) => each.type === "message" ? each.responds_to ?? "none" : "other"))
+      .toEqual([{ thread: longest, msg_id: longest }, "none", "none"]);
+    for (const bad of [{ thread: `${longest}a`, msg_id: "m_1" }, { thread: "lamp", msg_id: `${longest}a` }, { thread: "lamp" }, "lamp"]) {
+      expect(() => admitted(bad)).toThrow(AdmissionError);
+    }
+  });
+});
+
 describe("which events a session receives", () => {
   const history = (character: string, thread: string | null) => ({ type: "history", selected_character: character, selected_thread: thread, messages: [], revision: 1 }) as unknown as ServerMessage;
   const newMessage = (character: string, thread?: string) => ({ type: "new_message", character, ...(thread === undefined ? {} : { thread }), message: {} }) as unknown as ServerMessage;
