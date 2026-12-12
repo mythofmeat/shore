@@ -106,7 +106,7 @@ test("a thread with nothing said says so, in words for home or for the thread th
   expect(required(await threadDigest(new Texts(), thread([user(1, "hello")]), T0, "eve", "UTC"))).toBe(`What was said in this thread since your last wake here:\n\neve · ${at("12:01 PM")}\nhello`);
 });
 
-test("what was archived is read back only as far as it is needed, newest first, and no further than three archives", async () => {
+test("what was archived is read back only as far as it is needed, newest first, and no further than three archives, down to the first when there are fewer", async () => {
   const older = [[user(1, "one")], [user(2, "two")], [user(3, "three")], [user(4, "four"), opener(4.5), reply(4.6, "A note.")]];
   const ten = Array.from({ length: 10 }, (_unused, n) => user(10 + n, `said ${String(n)}`));
 
@@ -123,6 +123,11 @@ test("what was archived is read back only as far as it is needed, newest first, 
   const few = required(await threadDigest(new Texts(), thread([user(20, "late")], older, reads), undefined, "eve", "UTC"));
   expect(reads).toEqual([3, 2, 1]);
   expect(few.split("\n\n").slice(1).map((entry) => entry.split("\n")[1])).toEqual(["two", "three", "four", "late"]);
+
+  reads = [];
+  const two = required(await threadDigest(new Texts(), thread([user(20, "late")], older.slice(0, 2), reads), undefined, "eve", "UTC"));
+  expect(reads).toEqual([1, 0]);
+  expect(two.split("\n\n").slice(1).map((entry) => entry.split("\n")[1])).toEqual(["one", "two", "late"]);
 
   reads = [];
   const since = required(await threadDigest(new Texts(), thread([user(20, "late")], older, reads), T0 + 3.5 * MINUTE, "eve", "UTC"));

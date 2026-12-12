@@ -57,8 +57,8 @@ export function standing(schedule: Schedule, kept: Kept, pauses: readonly Pause[
   return { is: "next", at: kept.nextAt, held: kept.held };
 }
 
-export function away(texts: Texts, thread: string, state: string, many: boolean, youHave = "you have"): string {
-  return texts.render("schedule_thread_away", { missing: state === "missing" ? "yes" : undefined, you_have: youHave, many: many ? "yes" : undefined, thread, state }) ?? "";
+export function away(texts: Texts, thread: string, state: string, youHave = "you have"): string {
+  return texts.render("schedule_thread_away", { missing: state === "missing" ? "yes" : undefined, you_have: youHave, thread, state }) ?? "";
 }
 
 export function unreadInWords(texts: Texts, unread: { why: string; folder?: string | undefined }, her = addressed({})): string {
@@ -78,7 +78,7 @@ export function statusLine(schedule: Schedule, kept: Kept, each: Standing, words
     case "off": return say("schedule_status_off", { user: words.user, your: her.your });
     case "paused": return say("schedule_status_paused", { user: words.user, until: until(each.until) });
     case "dormant": return say("schedule_status_dormant", { you_are: her.youAre });
-    case "thread": return say("schedule_status_waiting", { why: away(texts, each.thread, each.state, false, her.youHave) });
+    case "thread": return say("schedule_status_waiting", { why: away(texts, each.thread, each.state, her.youHave) });
     case "budget": return say("schedule_status_budget", { name: each.name, until: until(each.until) });
     case "unread": return say("schedule_status_waiting", { why: unreadInWords(texts, each, her) });
     case "behind": return say("schedule_status_behind");
@@ -159,7 +159,7 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
   };
   if (told["*"] === "off") push(line("told_wakes_on", { user: words.user }));
   const budgets = new Map<string, number | undefined>();
-  const held = new Map<string, { thread: string; state: string; names: string[] }>();
+  const held: (string | undefined)[] = [];
   const failed = new Map<string, { names: string[]; since: number; alone: string | undefined }>();
   const reads = new Map(news.flatMap((each) => (each.about === "read" ? [[each.name.toLowerCase(), each] as const] : [])));
   const many = listing.schedules.filter(({ schedule }) => reads.has(schedule.name.toLowerCase())).length;
@@ -189,7 +189,7 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
     }
     else if (each.is === "thread") {
       const mark = `thread ${each.thread} ${each.state}`;
-      if (told[key] !== mark && read === undefined) held.set(mark, { thread: each.thread, state: each.state, names: [...(held.get(mark)?.names ?? []), name] });
+      if (told[key] !== mark && read === undefined) held.push(line("told_thread_away", { name, why: away(texts, each.thread, each.state) }));
       next[key] = mark;
     }
     else if (kept.checkFailing !== undefined) {
@@ -207,7 +207,7 @@ export function tell(listing: Listing, news: readonly News[], told: Told, asOf: 
     }
     if (each.is === "budget") budgets.set(each.name, each.until);
   }
-  for (const { thread, state, names } of held.values()) push(line("told_thread_away", { many: names.length > 1 ? "yes" : undefined, names: quoted(names), why: away(texts, thread, state, names.length > 1) }));
+  for (const said of held) push(said);
   for (const [error, { names, since, alone }] of failed) push(names.length === 1 ? alone : line("told_wakes_failed", { names: quoted(names), since: words.clock(since), error }));
   for (const [name, until] of budgets) say(`*budget ${name}`, "held", () => line("told_budget", { name, until: until === undefined ? undefined : words.clock(until) }));
   for (const each of listing.problems) {

@@ -298,3 +298,31 @@ test("a schedule whose scheduled conversation is on hold wakes nobody and doesn'
     expect([...new Set(script.wakes.map((request) => request.context?.thread))]).toEqual(["show"]);
   }, withTriggers);
 });
+
+test("a wake already waiting when its scheduled conversation is put on hold or archived doesn't run, and the log says why", async () => {
+  await withCharacter(async ({ runtime, script, command, say }) => {
+    const last = (): [string, string] | undefined => runtime.autonomy.log("ada", 100).map((event): [string, string] => [event.kind, event.detail]).at(-1);
+    const lamp = { name: "lamp", reason: "Trim it.", at: T0, file: "lamp.md" };
+    await say("hello");
+    script.sends = undefined; script.closing = "Done.";
+    at(10);
+    expect(runtime.autonomy.wakeFor("ada", lamp)).toBe("queued");
+    await runtime.autonomy.runDue();
+    expect(script.wakes.map((request) => request.context?.thread)).toEqual(["lamp", "lamp"]);
+    script.wakes.length = 0;
+
+    expect(runtime.autonomy.wakeFor("ada", lamp)).toBe("queued");
+    expect(await command("thread_hold", { name: "lamp", on_hold: true })).toMatchObject({ type: "command_output" });
+    at(20);
+    await runtime.autonomy.runDue();
+    expect(last()).toEqual(["call_failed", 'Wake skipped: "lamp" is on hold']);
+
+    expect(await command("thread_hold", { name: "lamp", on_hold: false })).toMatchObject({ type: "command_output" });
+    expect(runtime.autonomy.wakeFor("ada", lamp)).toBe("queued");
+    expect(await command("archive_thread", { name: "lamp" })).toMatchObject({ type: "command_output" });
+    at(30);
+    await runtime.autonomy.runDue();
+    expect(last()).toEqual(["call_failed", 'Wake skipped: no thread "lamp"']);
+    expect(script.wakes).toEqual([]);
+  }, handOff());
+});

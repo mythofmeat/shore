@@ -556,13 +556,16 @@ test("starting a wake by hand answers that it is queued, and making a character 
   });
 });
 
-test("each side is told about the other in these words, with the thread the wake is in, and a note kept from when there was an own-time thread still reads as it did", () => {
+test("each side is told about the other in these words, with the thread the wake is in, and a note kept from when there was an own-time thread, or from when a wake ran attached to the thread written in, still reads as it did", () => {
   const started = new Date(T0).toISOString();
   expect(required(wakeRunningText(new Texts(), { started_at: started }, "UTC"))).toBe(
     "[A wake of yours in your own-time thread has been running since Friday 2026-10-30 · 12:00 PM. It can't see this conversation. It is only told that a message arrived.]",
   );
   expect(required(wakeRunningText(new Texts(), { started_at: started, thread: "ring" }, "UTC"))).toBe(
     '[A wake of yours in "ring" has been running since Friday 2026-10-30 · 12:00 PM. It can\'t see this conversation. It is only told that a message arrived.]',
+  );
+  expect(required(wakeRunningText(new Texts(), { started_at: started, thread: "ring", here: true, schedule: "lamp" }, "UTC"))).toBe(
+    '[A wake of yours for "lamp" has been running since Friday 2026-10-30 · 12:00 PM. It is attached to this thread: it is shown what is said here, and what it sends will be posted here when it ends.]',
   );
   expect(required(userWroteNote(new Texts(), T0 + MINUTE, "eve", "UTC"))).toBe(
     "[eve has just written to you, at Friday 2026-10-30 · 12:01 PM, while this wake is running. " +

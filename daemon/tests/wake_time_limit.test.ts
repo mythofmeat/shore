@@ -126,11 +126,11 @@ test("a wake still busy at 25 minutes is told how long it has left, and its wrap
   );
 });
 
-test("a wake stopped at its 30-minute limit says so in its working and the log and leaves the chat threads as they were, and the next wake in its conversation is told, until one finishes", async () => {
+test("a wake stopped at its 30-minute limit says so in its working and the log and leaves the chat threads as they were, and the next wake in its conversation is told, with the last thing it wrote, until one finishes", async () => {
   const seen: SidecarRequest[] = [];
   await afterOneChat(
     (_request, wake) => wake === 1
-      ? { minutes: 7, blocks: READ_SOUL }
+      ? { minutes: 7, blocks: [{ type: "text", text: "Still reading the log." }, ...READ_SOUL] }
       : { minutes: 0, blocks: [{ type: "text", text: "Done." }] },
     seen,
     async ({ run, log, messages }) => {
@@ -146,7 +146,7 @@ test("a wake stopped at its 30-minute limit says so in its working and the log a
       expect(opening).toHaveLength(3);
       expect(opening[0]).toStartWith("[wake]\n\n[User last wrote to you ");
       expect(opening[1]).toStartWith("[wake]\n\n[Your last wake here reached its limit of 30 minutes and was stopped at ");
-      expect(opening[1]).toContain(", after 4 rounds, before it had finished. Nothing from it was sent to User. Whatever it had already changed with its tools is still in place.]\n\n[User last wrote to you ");
+      expect(opening[1]).toContain(', after 4 rounds, before it had finished. Nothing from it was sent to User. The last thing it wrote: "Still reading the log." Whatever it had already changed with its tools is still in place.]\n\n[User last wrote to you ');
       expect(opening[2]).not.toContain("was stopped");
       expect(opening[2]).toStartWith("[wake]\n\n[User last wrote to you ");
     },

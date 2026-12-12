@@ -132,9 +132,7 @@ function millisFromDecimalUnit(
     fractionalMillis = frac.ok;
   }
 
-  const total = wholeMillis + fractionalMillis;
-  if (total > U64_MAX) return { err: `duration too large: ${raw}` };
-  return { ok: total };
+  return { ok: wholeMillis + fractionalMillis };
 }
 
 function decimalParts(

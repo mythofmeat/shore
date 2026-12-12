@@ -6,6 +6,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { ThreadListing } from "../src/protocol/operations.ts";
+import { ASKED_FEED } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import { shoreLog } from "../src/log.ts";
 import * as execute from "../src/tools/execute.ts";
@@ -181,6 +182,45 @@ test("a wake posting in a chat thread the user edits while it runs goes on, and 
     expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind !== "tool_use").map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
       ["tick_fired", 'Woken in "show" by trigger "show"'],
       ["message_sent", "Autonomous message sent: Part one."],
+    ]);
+  });
+});
+
+test("a wake whose own conversation the user changes while it runs writes nothing more there, and the log says that is why it stopped", async () => {
+  await withCharacter(async ({ runtime, script, say, wakeNow, thread, command }) => {
+    await say("hello");
+    script.sends = undefined;
+    at(10);
+    await wakeNow();
+    const before = await thread(ASKED_FEED);
+    script.wakes.length = 0;
+    const tool = hold();
+    const run = execute.runToolUse;
+    const held = spyOn(execute, "runToolUse").mockImplementationOnce(async (...args) => {
+      tool.started.resolve();
+      await tool.release.promise;
+      return await run(...args);
+    });
+    try {
+      at(20);
+      expect(runtime.autonomy.wakeNow("ada")).toBeDefined();
+      const waking = runtime.autonomy.runDue();
+      await tool.started.promise;
+      const deleting = command("delete", { refs: required(before.at(-1)).msg_id }, ASKED_FEED);
+      tool.release.resolve();
+      await waking;
+      expect(await deleting).toMatchObject({ type: "command_output" });
+    } finally {
+      held.mockRestore();
+    }
+    const known = new Set(before.map((message) => message.msg_id));
+    const after = await thread(ASKED_FEED);
+    expect(after.length).toBeLessThan(before.length);
+    expect(after.filter((message) => !known.has(message.msg_id))).toEqual([]);
+    expect(script.wakes).toHaveLength(1);
+    expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind !== "tool_use").map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
+      ["tick_fired", 'Woken in "one-offs" by a start by hand'],
+      ["call_failed", 'Wake in "one-offs" stopped: the thread was changed while it ran'],
     ]);
   });
 });

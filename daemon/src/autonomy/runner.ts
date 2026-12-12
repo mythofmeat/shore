@@ -183,7 +183,6 @@ export class CharacterAutonomy {
   #wakeRunning: LiveWake | undefined;
   readonly #fired: TriggerFiring[] = [];
   readonly #asked: AskedWakes;
-  #userLastIn: string | undefined;
   #resting: boolean;
 
   constructor(opts: {
@@ -277,13 +276,9 @@ export class CharacterAutonomy {
 
   #tellWakeUserWrote(now: number): void {
     const running = this.#wakeRunning;
-    if (running === undefined || running.userTold || running.thread === this.#userLastIn) return;
+    if (running === undefined || running.userTold) return;
     running.userTold = true;
     running.news.push({ kind: "user_wrote", at: now });
-  }
-
-  userActiveIn(thread: string, _now: number): void {
-    this.#userLastIn = thread;
   }
 
   wakeFor(firing: TriggerFiring): "queued" {
@@ -328,8 +323,7 @@ export class CharacterAutonomy {
   }
 
   #queue(firing: TriggerFiring): void {
-    const same = (other: TriggerFiring): boolean =>
-      other.name === firing.name && other.thread === firing.thread && other.from === firing.from && (firing.from === undefined || other.reason === firing.reason);
+    const same = (other: TriggerFiring): boolean => other.name === firing.name && other.thread === firing.thread;
     const kept = this.#fired.filter((other) => !same(other));
     this.#fired.splice(0, this.#fired.length, ...kept, firing);
   }
@@ -462,11 +456,9 @@ export class CharacterAutonomy {
       for (const thread of new Set(taken.map((firing) => this.#threadOf(firing)))) {
         const here = taken.filter((firing) => this.#threadOf(firing) === thread);
         const started = this.#now();
-        const kept = here;
-        if (kept.length === 0) continue;
-        const limitMs = Math.max(...kept.map((firing) => firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS));
-        await this.#wake({ startedAt: started, thread, news: [], firings: [...kept], userTold: false }, `Woken in "${thread}" by ${firedBy(kept)}`, async (hooks, stop) =>
-          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: kept, limitMs, stop }, hooks)));
+        const limitMs = Math.max(...here.map((firing) => firing.limitMs ?? DEFAULT_WAKE_LIMIT_MS));
+        await this.#wake({ startedAt: started, thread, news: [], firings: [...here], userTold: false }, `Woken in "${thread}" by ${firedBy(here)}`, async (hooks, stop) =>
+          await withLogFields({ character: this.#character, thread }, async () => await this.#executor.runWake(this.#character, { thread, fired: here, limitMs, stop }, hooks)));
       }
 
       await this.#startAsked(foreground);
