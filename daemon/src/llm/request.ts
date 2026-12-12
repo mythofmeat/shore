@@ -19,6 +19,7 @@ import type {
 import type { ContentBlock } from "../engine/types";
 import { zaiBaseUrl, ZAI_API_PROVIDER, ZAI_SUB_PROVIDER } from "./providers/zai_config";
 import { NANOGPT_BASE_URL, NANOGPT_PROVIDER, nanogptTransportError } from "./providers/nanogpt_config";
+import { ConfigDuration } from "../config/duration.ts";
 import { DEFAULT_KEEPALIVE_PINGS } from "../config/keepalive.ts";
 import { DEFAULT_MAX_OUTPUT_TOKENS } from "../config/model_defaults.ts";
 import type { Texts } from "../texts/texts.ts";
@@ -179,23 +180,8 @@ function keepaliveIntervalMs(setting: string | undefined): number | undefined {
 }
 
 export function parseDurationMs(raw: string): number | undefined {
-  const m = /^(\d+(?:\.\d+)?)(ms|s|m|h|d)$/.exec(raw);
-  if (m === null) return undefined;
-  const value = Number(m[1]);
-  switch (m[2]) {
-    case "ms":
-      return value;
-    case "s":
-      return value * 1000;
-    case "m":
-      return value * 60_000;
-    case "h":
-      return value * 3_600_000;
-    case "d":
-      return value * 86_400_000;
-    default:
-      return undefined;
-  }
+  const parsed = ConfigDuration.parse(raw);
+  return "err" in parsed ? undefined : parsed.ok.asMillis();
 }
 
 const DEFAULT_CACHE_TTL_SECS = 3_600;

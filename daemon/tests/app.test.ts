@@ -152,6 +152,9 @@ describe("settings read by the rest of the daemon", () => {
     const result = parseAppConfig(parseToml('[tools]\ntimeout = "0s"\n[tools.bash]\ntimeout = "1m"\n'));
     if ("err" in result) throw new Error(result.err);
     expect([timeoutFor(result.ok.tools, "bash")?.toString(), timeoutFor(result.ok.tools, "read")]).toEqual(["1m", undefined]);
+    const twoParts = parseAppConfig(parseToml('[tools]\ntimeout = "1m 30s"\n[tools.bash]\ntimeout = "1h30m"\n'));
+    if ("err" in twoParts) throw new Error(twoParts.err);
+    expect([timeoutFor(twoParts.ok.tools, "bash")?.toString(), timeoutFor(twoParts.ok.tools, "read")?.toString()]).toEqual(["90m", "90s"]);
   });
 
   test("a daily window is read as minutes from midnight, and one that doesn't parse or starts where it ends is none", () => {

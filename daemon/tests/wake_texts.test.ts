@@ -99,6 +99,8 @@ test("an asked wake needs its text and a thread's id, is for the thread it is as
   expect(ask({ text: "r", limit: null })).toEqual({ text: "r", thread: "main", limitMs: undefined, startsAt: undefined });
   expect(ask({ to: "ring", text: "r", limit: "1m" })).toEqual({ text: "r", thread: "ring", limitMs: MINUTE, startsAt: undefined });
   expect(ask({ to: "ring", text: "r", limit: "2h" })).toEqual({ text: "r", thread: "ring", limitMs: 120 * MINUTE, startsAt: undefined });
+  expect(ask({ to: "ring", text: "r", limit: "1h30m" })).toEqual({ text: "r", thread: "ring", limitMs: 90 * MINUTE, startsAt: undefined });
+  expect(ask({ to: "ring", text: "r", limit: "1h 30m" })).toEqual({ text: "r", thread: "ring", limitMs: 90 * MINUTE, startsAt: undefined });
   const thread = "invalid args: a thread is named by its id, as the `threads` view in your chat logs lists it";
   expect(refusal(() => ask({ to: 5, text: "r" }))).toContain(thread);
   expect(refusal(() => ask({ to: "the ring", text: "r" }))).toContain(thread);
@@ -119,13 +121,16 @@ test("a hand-off's `when` is a local date with a 24-hour or 12-hour time, or a l
   expect(["in 5 hours", "5h", "in 1 hour", "In 3 Hrs", "2 hr", "90m", "in 90 minutes", "45 mins", "1 min", "in 1.5 hours", "in 2 days", "1d", "in 1 day"].map((when) => ((startsAt(when) ?? 0) - T0) / MINUTE)).toEqual([
     300, 300, 60, 180, 120, 90, 90, 45, 1, 90, 2880, 1440, 1440,
   ]);
+  expect(["in 1h30m", "1h 30m", "in 1 hour 30 minutes", "In 2 Days 3 Hrs", "1d1h1m", "1.5h 30m"].map((when) => ((startsAt(when) ?? 0) - T0) / MINUTE)).toEqual([
+    90, 90, 90, 2 * 1440 + 180, 1440 + 61, 120,
+  ]);
   expect(startsAt("2026-10-31 09:00", "Australia/Sydney")).toBe(T0 + 10 * HOUR);
   expect(startsAt("in 2 hours", "Australia/Sydney")).toBe(T0 + 2 * HOUR);
   expect(startsAt(undefined)).toBeUndefined();
   expect(startsAt(null)).toBeUndefined();
 
   const unreadable = 'invalid args: --when must be a local date and time, like "2026-11-19 13:00" or "2026-11-19 1:00PM", or a length of time from now, like "in 5 hours" or "90m"';
-  for (const when of ["soon", "tomorrow", "", 5, true, "in 5 weeks", "30s", "in 999999999 days", "in 99999999999999999999 days", "in five hours", "2026-10-30 0:30AM", "2026-10-30 13:00PM", "2026-10-30 24:00", "2026-02-30 10:00", "2026-10-30 9:5", "2026-10-30", "13:00"]) {
+  for (const when of ["soon", "tomorrow", "", 5, true, "in 5 weeks", "30s", "in 999999999 days", "in 99999999999999999999 days", "in five hours", "in 1h30", "1h 30s", "in 1 hour and 30 minutes", "in 2 days 999999999 days", "2026-10-30 0:30AM", "2026-10-30 13:00PM", "2026-10-30 24:00", "2026-02-30 10:00", "2026-10-30 9:5", "2026-10-30", "13:00"]) {
     expect(refusal(() => startsAt(when))).toBe(`InvalidArgs: ${unreadable}`);
   }
   expect(refusal(() => startsAt("2026-10-30 12:00"))).toBe("InvalidArgs: invalid args: --when must be a time still to come, and Friday 2026-10-30 · 12:00 PM is not: it is Friday 2026-10-30 · 12:00 PM now");
