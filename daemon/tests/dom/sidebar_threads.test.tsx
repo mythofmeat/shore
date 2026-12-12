@@ -333,6 +333,8 @@ test("scheduled conversations sit below the line under Scheduled, schedules by n
 });
 
 test("All scheduled heads the Scheduled group, counts the unread runs of the conversations under it, and opens the page of all their runs, where no thread row is marked open", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); });
   const feed = (id: string, extra: Partial<ThreadView> = {}) => thread(id, { feed: true, schedule: id, last_active: daysAgo(0), ...extra });
   const view = await sidebar({ threads: [HOME, feed("lamp", { unread: 2 }), feed("oil", { unread: 1 }), feed("bell", { unread: 4, archived: "2026-11-02T00:00:00Z" })] });
   const all = () => view.named("All scheduled")?.querySelector<HTMLElement>(".sidebar-item");
@@ -342,7 +344,7 @@ test("All scheduled heads the Scheduled group, counts the unread runs of the con
   expect([location.hash, all()?.getAttribute("aria-current"), all()?.classList.contains("on"), view.named("story")?.querySelector(".sidebar-item")?.getAttribute("aria-current") ?? null]).toEqual(["#scheduled", "page", true, null]);
   await acting(() => { all()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(location.hash).toBe("#scheduled");
-  history.replaceState(null, "", location.pathname);
+  await acting(() => { navigate({ view: "chat" }); });
   await view.rerender({ threads: [HOME, feed("lamp"), feed("oil")], thread: "lamp" });
   expect(view.named("All scheduled")?.querySelector(".sidebar-unread")).toBeNull();
 });

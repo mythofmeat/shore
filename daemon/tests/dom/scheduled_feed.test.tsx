@@ -41,7 +41,10 @@ afterEach(async () => {
   feed = PAGE;
   earlier = { runs: [], more: false };
   wakes = VIEW;
-  if (location.hash !== "") history.replaceState(null, "", location.pathname);
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  await acting(() => { navigate({ view: "chat" }); });
+  const { focusDone } = await import("../../src/browser/chat/focus.ts");
+  focusDone();
 });
 
 const asked = (since: number, name: string) => app.sent(since).filter((request) => request["name"] === name).map((request) => request["args"]);
@@ -54,7 +57,7 @@ async function page(over: Partial<ChromeSnapshot> = {}) {
       case "wakes": return wakes;
       case "wake_stop": return { done: true };
       case "mark_thread_read": return { character: "ada", thread: args["name"], unread: 0 };
-      case "switch_thread": return HOLD;
+      case "switch_thread": return { character: "ada", thread: "x", changed: true };
       default: return undefined;
     }
   });
