@@ -2,7 +2,7 @@ import type { AskedWakeShown, LinePart, PastWakeShown, RunningWakeShown, Schedul
 import { schedulePromptFiles } from "./schedule_files.ts";
 import { addressed, type Addressed, type AskedWake, type Words } from "./asked_list.ts";
 import { setOffBy, type RunningWake } from "./runner.ts";
-import { inWords, type Schedule } from "./schedule_file.ts";
+import { inWords, runsInWords, type Schedule } from "./schedule_file.ts";
 import type { Texts } from "../texts/texts.ts";
 import { paused, problemInWords, type Problem } from "./schedule_scan.ts";
 import { away, standing, statusLine, unreadInWords, type Around, type Kept, type Listing, type Standing } from "./schedule_status.ts";
@@ -54,6 +54,7 @@ function scheduleShown(texts: Texts, schedule: Schedule, kept: Kept, listing: Li
   return {
     name: schedule.name,
     file: schedule.file,
+    when: runsInWords(texts, schedule, "you"),
     does: inWords(texts, schedule, her, "you"),
     wakes: schedule.wakes,
     ...(feed === undefined ? {} : { thread: feed }),

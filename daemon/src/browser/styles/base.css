@@ -10,6 +10,11 @@ body,
   height: 100%;
 }
 
+html:has(.shell) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   background: var(--bg);

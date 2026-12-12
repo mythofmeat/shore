@@ -20,7 +20,7 @@ import { QuoteButton } from "./QuoteButton.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { navigate } from "../app/route.ts";
 import { useNow } from "../sidebar/row_time.ts";
-import { Line } from "../wakes/Wakes.tsx";
+import { Line } from "../wakes/wakes.tsx";
 import { lengthOf } from "../wakes/time.ts";
 import { Icon } from "../ui/icons.tsx";
 import { useWakes } from "../wakes/store.ts";
@@ -72,6 +72,7 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chro
       <Avatar name={state.character} avatar={character?.avatar} size={30} />
       <div className="topbar-title">
         <span className="topbar-name">{state.opening?.character ?? state.character}</span>
+        {shownThread?.feed === true ? <><span className="topbar-separator">/</span><button type="button" className="topbar-crumb" onClick={() => navigate({ view: "scheduled", tab: "schedules" })}>Scheduled</button></> : null}
         {state.thread === null || (state.opening !== null && state.opening.thread === null) ? null : <><span className="topbar-separator">/</span><button type="button" className="topbar-thread" title="Thread settings" aria-label={`${shownThread === undefined ? state.thread : threadLabel(shownThread)}. Thread settings`} disabled={!ready || state.opening !== null} onClick={() => openThreadDialog("settings", threadId)}>{shownThread === undefined ? state.thread : threadLabel(shownThread)}</button></>}
       </div>
       {mobile ? null : <><ContextChip state={state} open={() => setDialog("compact")} /><BudgetChip state={state} /></>}
@@ -85,7 +86,10 @@ function FeedHead({ state, feed }: { state: ChromeSnapshot; feed: ThreadView }) 
   const { view, refresh } = useWakes(state);
   const now = useNow();
   const schedule = view?.schedules.find((each) => each.thread === feed.id);
-  const pages = <button type="button" className="button" onClick={() => navigate({ view: "wakes" })}>Schedules and wakes</button>;
+  const scheduleName = feed.schedule;
+  const pages = scheduleName === undefined
+    ? <button type="button" className="button" onClick={() => navigate({ view: "scheduled", tab: "schedules" })}>All schedules</button>
+    : <button type="button" className="button" onClick={() => navigate({ view: "schedule", name: scheduleName })}>Schedule</button>;
   const running = view?.running?.thread === feed.id ? view.running : null;
   if (running !== null) {
     const stop = () => { perform(async () => { await workspace.actions.run("wake_stop", {}); await refresh(); }); };

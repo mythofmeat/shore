@@ -228,7 +228,7 @@ function whenInWords(texts: Texts, timing: When, user: string): string | undefin
   }
 }
 
-export function inWords(texts: Texts, each: Schedule, you = "you", user = "the user"): string {
+function howItRuns(texts: Texts, each: Schedule, user: string): (string | undefined)[] {
   const say = (name: string, values: Record<string, string | undefined> = {}): string | undefined => texts.render(name, values);
   return [
     whenInWords(texts, each.when, user),
@@ -236,6 +236,17 @@ export function inWords(texts: Texts, each: Schedule, you = "you", user = "the u
     each.between === undefined ? undefined : say("schedule_does_between", { from: clock(each.between.startMinute), to: clock(each.between.endMinute) }),
     each.limitMs === undefined ? undefined : say("schedule_does_limit", { length: span(each.limitMs) }),
     each.cooldownMs === undefined ? undefined : say("schedule_does_cooldown", { length: each.cooldownMs === 0 ? undefined : span(each.cooldownMs) }),
-    each.wakes ? say("schedule_does_posts", { name: each.name }) : say("schedule_does_never_wakes", { you }),
-  ].filter((part) => part !== undefined && part !== "").join(", ");
+  ];
+}
+
+function joined(parts: readonly (string | undefined)[]): string {
+  return parts.filter((part) => part !== undefined && part !== "").join(", ");
+}
+
+export function runsInWords(texts: Texts, each: Schedule, user = "the user"): string {
+  return joined(howItRuns(texts, each, user));
+}
+
+export function inWords(texts: Texts, each: Schedule, you = "you", user = "the user"): string {
+  return joined([...howItRuns(texts, each, user), each.wakes ? texts.render("schedule_does_posts", { name: each.name }) : texts.render("schedule_does_never_wakes", { you })]);
 }

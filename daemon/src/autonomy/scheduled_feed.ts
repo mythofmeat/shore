@@ -62,8 +62,8 @@ function newestFirst(a: FeedRun, b: FeedRun): number {
   return Date.parse(b.at) - Date.parse(a.at) || a.thread.localeCompare(b.thread);
 }
 
-export async function scheduledFeed(source: FeedSource, character: string, before: string | undefined, count: number): Promise<FeedPage> {
-  const feeds = source.threads(character).filter((record) => record.feed === true && record.archived === undefined);
+export async function scheduledFeed(source: FeedSource, character: string, before: string | undefined, count: number, thread?: string): Promise<FeedPage> {
+  const feeds = source.threads(character).filter((record) => record.feed === true && record.archived === undefined && (thread === undefined || record.id === thread));
   const all = (await Promise.all(feeds.map(async ({ id }) => {
     const messages = mergeToolLoopMessages([...await source.messages(character, id)]);
     return runsIn(id, messages, source.firstUnread(character, id, messages)).reverse();

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import type { FeedRunShown, ScheduledFeed, ThreadView, WakesView } from "../../src/protocol/operations.ts";
+import type { FeedRunShown, PastWakeShown, ScheduledFeed, ThreadView, WakesView } from "../../src/protocol/operations.ts";
 import type { Message } from "../../src/protocol/types.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
@@ -48,10 +48,10 @@ afterEach(async () => {
 });
 
 const asked = (since: number, name: string) => app.sent(since).filter((request) => request["name"] === name).map((request) => request["args"]);
+const clock = (iso: string): string => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+const dayOf = async (iso: string): Promise<string> => { const { dayHeading } = await import("../../src/browser/wakes/time.ts"); return dayHeading(Date.parse(iso), Date.now()); };
 
-const OPEN_ON_DESK = { sidebarOpen: true, mobile: false };
-
-async function page(over: Partial<ChromeSnapshot> = {}, chrome: { sidebarOpen: boolean; mobile: boolean; toggled?: string[] } = OPEN_ON_DESK) {
+async function page(over: Partial<ChromeSnapshot> = {}, list: { thread?: string; named?: boolean; empty?: string } = {}) {
   app.answer((request) => {
     const args = request["args"] as Record<string, unknown>;
     switch (request["name"]) {
@@ -63,12 +63,12 @@ async function page(over: Partial<ChromeSnapshot> = {}, chrome: { sidebarOpen: b
       default: return undefined;
     }
   });
-  const { ScheduledFeed: Page } = await import("../../src/browser/chat/ScheduledFeed.tsx");
+  const { RunList } = await import("../../src/browser/wakes/runs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = async (next: Partial<ChromeSnapshot>): Promise<ChromeSnapshot> => ({ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME, LAMP, OIL], ...over, ...next });
   const since = app.socket().sent.length;
-  const toggle = () => { chrome.toggled?.push(chrome.mobile ? "phone" : "desk"); };
-  const view = await mount(<Page state={await state({})} sidebarOpen={chrome.sidebarOpen} toggleSidebar={toggle} mobile={chrome.mobile} />);
+  const element = (shown: ChromeSnapshot) => <RunList state={shown} named={list.named ?? true} empty={list.empty ?? "No schedule has run yet."} {...(list.thread === undefined ? {} : { thread: list.thread })} />;
+  const view = await mount(element(await state({})));
   await settle(20);
   const runs = () => [...view.host.querySelectorAll(".feed-run")];
   return {
@@ -76,20 +76,62 @@ async function page(over: Partial<ChromeSnapshot> = {}, chrome: { sidebarOpen: b
     since,
     runs,
     run: (index: number) => runs()[index],
-    rerender: async (next: Partial<ChromeSnapshot>) => { await view.update(<Page state={await state(next)} sidebarOpen={chrome.sidebarOpen} toggleSidebar={toggle} mobile={chrome.mobile} />); await settle(20); },
+    rerender: async (next: Partial<ChromeSnapshot>) => { await view.update(element(await state(next))); await settle(20); },
   };
 }
 
-test("All scheduled lists each run newest first with its conversation and time, what set it off and its working folded, what it sent, and says when a run sent nothing", async () => {
+test("every run is listed newest first under its day with its conversation and time, what set it off and its working folded, what it sent, and says when a run sent nothing", async () => {
   const view = await page();
   expect(asked(view.since, "scheduled_feed")).toEqual([{ count: 20 }]);
-  expect(view.host.querySelector("h1")?.textContent).toBe("All scheduled");
-  expect(view.runs().map((each) => each.querySelector(".feed-run-name")?.textContent)).toEqual(["Lamp", "oil", "Lamp"]);
+  expect(view.runs().map((each) => [each.querySelector(".feed-run-name")?.textContent, each.querySelector(".feed-run-head > time")?.textContent, each.getAttribute("aria-label"), (each as HTMLElement).dataset["thread"]])).toEqual([
+    ["Lamp", clock("2026-11-30T10:00:00.000Z"), `Lamp, ${clock("2026-11-30T10:00:00.000Z")}`, "lamp"], ["oil", clock("2026-11-30T09:00:00.000Z"), `oil, ${clock("2026-11-30T09:00:00.000Z")}`, "oil"], ["Lamp", clock("2026-11-30T08:00:00.000Z"), `Lamp, ${clock("2026-11-30T08:00:00.000Z")}`, "lamp"],
+  ]);
+  expect([...view.host.querySelectorAll(".run-day")].map((day) => [day.getAttribute("aria-label"), day.querySelector("h3.wk-day")?.textContent, day.querySelectorAll(".feed-run").length])).toEqual([[await dayOf("2026-11-30T10:00:00.000Z"), await dayOf("2026-11-30T10:00:00.000Z"), 3]]);
   const first = view.run(0);
   expect([...first?.querySelectorAll(".feed-fold > summary") ?? []].map((each) => each.textContent)).toEqual(["What set it off", "Working · 1 tool call"]);
   expect([first?.querySelector(".feed-fold .prose")?.textContent?.trim(), first?.querySelector(".feed-sent")?.textContent]).toEqual(["Trim the lamp.", "The lamp is done (2).Respond in…"]);
   expect([view.run(1)?.querySelector(".feed-quiet")?.textContent, view.run(1)?.querySelector(".feed-sent")]).toEqual(["It sent nothing.", null]);
   expect(view.run(0)?.querySelector("time")?.getAttribute("dateTime")).toBe("2026-11-30T10:00:00.000Z");
+});
+
+test("one conversation's runs are asked for by it, and its time opens each run; how a run ended shows when it didn't just finish, and a run started by hand says so", async () => {
+  const past = (at: string, extra: Partial<PastWakeShown>): PastWakeShown => ({ at, started_at: at, ended_at: at, sealed: false, thread: "lamp", set_off: { schedules: ["lamp"], by_hand: false }, tool_calls: 0, tools: [], sent: [], ended: "finished", ...extra });
+  wakes = { ...VIEW, recent: [past("2026-11-30T10:00:00.000Z", { set_off: { schedules: ["lamp"], by_hand: true }, sent: ["x"] }), past("2026-11-30T08:00:00.000Z", { ended: "failed", why: "Overloaded" }), past("2026-11-30T09:00:00.000Z", { thread: "elsewhere", ended: "stopped" })] };
+  feed = { runs: [PAGE.runs[0] as FeedRunShown, PAGE.runs[2] as FeedRunShown], more: false };
+  const view = await page({}, { thread: "lamp", named: false });
+  await settle(20);
+  expect(asked(view.since, "scheduled_feed")).toEqual([{ count: 20, thread: "lamp" }]);
+  expect(view.runs().map((each) => [each.querySelector(".feed-run-name")?.textContent, each.querySelector(".feed-run-name")?.getAttribute("title"), each.querySelector(".feed-run-note")?.textContent ?? null, each.querySelector(".feed-run-ended")?.className ?? null, each.querySelector(".feed-run-ended")?.textContent ?? null])).toEqual([
+    [clock("2026-11-30T10:00:00.000Z"), "Open this run in its conversation", "run by hand", null, null],
+    [clock("2026-11-30T08:00:00.000Z"), "Open this run in its conversation", null, "feed-run-ended bad", "Failed: Overloaded"],
+  ]);
+  expect(view.run(0)?.querySelector(".feed-run-name time")?.getAttribute("dateTime"), "the time is the button").toBe("2026-11-30T10:00:00.000Z");
+  location.hash = "#schedule/lamp";
+  const since = app.socket().sent.length;
+  await click(view.run(1)?.querySelector(".feed-run-name"));
+  expect([asked(since, "switch_thread"), location.hash]).toEqual([[{ name: "lamp", resync: true }], ""]);
+  const { pendingFocus } = await import("../../src/browser/chat/focus.ts");
+  expect(pendingFocus("lamp")).toEqual({ thread: "lamp", wakeAt: "2026-11-30T08:00:00.000Z" });
+  feed = { ...feed, more: true };
+  earlier = { runs: [], more: false };
+  await view.rerender({ threads: [HOME, { ...LAMP, last_active: "2026-11-30T11:00:00.000Z" }, OIL] });
+  await click(button(view.host, "Earlier runs"));
+  await settle();
+  expect(asked(view.since, "scheduled_feed").slice(1), "paging back stays in the conversation").toEqual([{ count: 20, thread: "lamp" }, { before: "lamp-1-open", count: 20, thread: "lamp" }]);
+});
+
+test("runs are grouped by the day each started, newest day first as they are given, a day being one group even when its runs are apart", async () => {
+  const { runDays } = await import("../../src/browser/wakes/runs.tsx");
+  const now = new Date(2026, 10, 18, 12).getTime();
+  const at = (day: number, hour: number) => run("lamp", day * 100 + hour, new Date(2026, 10, day, hour).toISOString());
+  const days = (runs: FeedRunShown[]) => runDays(runs, now).map((each) => [each.day, each.runs.map((one) => one.at)]);
+  const iso = (day: number, hour: number) => new Date(2026, 10, day, hour).toISOString();
+  expect(days([at(18, 11), at(18, 0), at(17, 23), at(14, 8), at(1, 8)])).toEqual([
+    ["Today", [iso(18, 11), iso(18, 0)]], ["Yesterday", [iso(17, 23)]], [new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(new Date(2026, 10, 14, 8)), [iso(14, 8)]],
+    [new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(2026, 10, 1, 8)), [iso(1, 8)]],
+  ]);
+  expect(days([at(18, 11), at(17, 23), at(18, 0)])).toEqual([["Today", [iso(18, 11), iso(18, 0)]], ["Yesterday", [iso(17, 23)]]]);
+  expect(runDays([], now)).toEqual([]);
 });
 
 test("a new run is marked new and its conversation is marked read once the page is seen, once for each newest run, and one already read is left alone", async () => {
@@ -106,7 +148,7 @@ test("a new run is marked new and its conversation is marked read once the page 
 test("nothing is asked for before Shore is ready or with no character, the runs show loading until they come, and a picture in one opens full size", async () => {
   const idle = await page({ status: "connecting" });
   const none = await page({ character: null });
-  expect([asked(idle.since, "scheduled_feed"), asked(none.since, "scheduled_feed")]).toEqual([[], []]);
+  expect([asked(idle.since, "scheduled_feed"), asked(none.since, "scheduled_feed"), none.host.innerHTML]).toEqual([[], [], ""]);
   await idle.unmount();
   await none.unmount();
   feed = HOLD;
@@ -193,52 +235,24 @@ test("the newest run of the conversation a wake is running in can be stopped fro
   expect([offline.runs().length, button(offline.run(0) ?? offline.host, "Stop this wake").disabled]).toEqual([3, true]);
 });
 
-test("a run's conversation name opens that conversation at the run, and the page looks again when a scheduled conversation has something new", async () => {
+test("a run's conversation name opens that conversation at the run, and the list looks again when a scheduled conversation has something new", async () => {
   const view = await page();
   await view.rerender({ threads: [HOME, { ...LAMP, last_active: "2026-11-30T11:00:00.000Z" }, OIL] });
   expect(asked(view.since, "scheduled_feed")).toEqual([{ count: 20 }, { count: 20 }]);
-  location.hash = "#scheduled";
+  expect(view.run(1)?.querySelector(".feed-run-name")?.getAttribute("title")).toBe("Open this run in “oil”");
+  location.hash = "#scheduled/runs";
   const since = app.socket().sent.length;
   await click(view.run(1)?.querySelector(".feed-run-name"));
   expect([asked(since, "switch_thread"), location.hash]).toEqual([[{ name: "oil", resync: true }], ""]);
 });
 
-test("with no run yet the page says so, and with no character it says to choose one", async () => {
+test("with no run yet the list says what it is given to say", async () => {
   feed = { runs: [], more: false };
-  const view = await page();
-  expect(view.host.querySelector(".wk-none")?.textContent).toBe("No schedule has run yet.");
-  await view.rerender({ character: null });
-  expect(view.host.querySelector(".wk-none")?.textContent).toBe("Choose a character in the sidebar first: scheduled conversations belong to a character.");
+  const view = await page({}, { empty: "It hasn't run yet." });
+  expect(view.host.querySelector(".wk-none")?.textContent).toBe("It hasn't run yet.");
 });
 
-test("the page's top bar shows the character at its size and opens the sidebar when it is shut, with the phone's own button", async () => {
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const drawn = async (name: "menu" | "panel"): Promise<string | undefined> => {
-    const icon = await mount(<Icon name={name} />);
-    const inner = icon.host.querySelector("svg")?.innerHTML;
-    await icon.unmount();
-    return inner;
-  };
-  const icons = { [String(await drawn("menu"))]: "menu", [String(await drawn("panel"))]: "panel" };
-  const toggled: string[] = [];
-  const bar = async (sidebarOpen: boolean, mobile: boolean) => {
-    const view = await page({}, { sidebarOpen, mobile, toggled });
-    const found = view.host.querySelector<HTMLButtonElement>(".topbar > .icon-button");
-    const avatar = view.host.querySelector<HTMLElement>(".topbar .avatar");
-    const shown = [avatar?.style.width ?? null, found === null ? null : [found.getAttribute("aria-label"), icons[String(found.querySelector("svg")?.innerHTML)]]];
-    if (found !== null) await click(found);
-    await view.unmount();
-    return shown;
-  };
-  expect([await bar(true, false), await bar(false, false), await bar(false, true), toggled]).toEqual([["30px", null], ["30px", ["Expand sidebar", "panel"]], ["30px", ["Open sidebar", "menu"]], ["desk", "phone"]]);
-});
-
-test("the top bar shows the open character's own avatar, not another's", async () => {
-  const view = await page({ characters: [{ name: "bea", avatar: { mime_type: "image/png", data: "iVBORw0KGgo=" } }, { name: "ada", avatar: null }] as ChromeSnapshot["characters"] });
-  expect([view.host.querySelector(".topbar .avatar")?.tagName, view.host.querySelector(".topbar .avatar")?.textContent]).toEqual(["SPAN", "A"]);
-});
-
-test("the feed is asked again when a scheduled conversation moves on, not when a chat thread or an archived one does", async () => {
+test("the runs are asked again when a scheduled conversation moves on, not when a chat thread or an archived one does, and for one conversation only when it does", async () => {
   const GONE: ThreadView = { ...OIL, id: "gone", schedule: "gone", archived: "2026-11-29T00:00:00.000Z", last_active: "2026-11-29T00:00:00.000Z" };
   const view = await page({ threads: [HOME, LAMP, OIL, GONE] });
   const asks = () => asked(view.since, "scheduled_feed").length;
@@ -246,4 +260,11 @@ test("the feed is asked again when a scheduled conversation moves on, not when a
   expect(asks()).toBe(1);
   await view.rerender({ threads: [HOME, LAMP, { ...OIL, last_active: "2026-11-30T12:00:00.000Z" }, GONE] });
   expect(asks()).toBe(2);
+  await view.unmount();
+  const one = await page({}, { thread: "lamp", named: false });
+  const its = () => asked(one.since, "scheduled_feed").length;
+  await one.rerender({ threads: [HOME, LAMP, { ...OIL, last_active: "2026-11-30T12:00:00.000Z" }] });
+  expect(its(), "another conversation moving on changes nothing here").toBe(1);
+  await one.rerender({ threads: [HOME, { ...LAMP, last_active: "2026-11-30T12:00:00.000Z" }, OIL] });
+  expect(its()).toBe(2);
 });

@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { parseRoute, SETTINGS_PAGES, type Route } from "./routing.ts";
+import { parseRoute, routeHash, SETTINGS_PAGES, type Route } from "./routing.ts";
 import { readStored, writeStored } from "../stored.ts";
 
-export { SETTINGS_PAGES, type Route, type SettingsPage } from "./routing.ts";
+export { SETTINGS_PAGES, type Route, type ScheduledTab, type SettingsPage } from "./routing.ts";
 
 let current = parseRoute(location.hash);
 const listeners = new Set<() => void>();
@@ -18,7 +18,7 @@ export function useRoute(): Route {
 }
 
 export function navigate(route: Route): void {
-  const hash = route.view === "settings" ? `#settings/${route.page}` : route.view === "chat" ? "" : `#${route.view}`;
+  const hash = routeHash(route);
   if (route.view === "settings") writeStored(LAST_PAGE_KEY, route.page);
   if (location.hash === hash || (hash === "" && location.hash === "")) return;
   if (hash === "") history.pushState(null, "", location.pathname + location.search);

@@ -49,7 +49,7 @@ export function Palette({ state, close, newThread, newCharacter, openCharacters,
       })),
       { id: "effort", label: "Change reasoning effort", icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(openEffortMenu); }) },
     ];
-    const wakes = state.character === null ? [] : [{ id: "wakes", label: "Open Wakes", detail: `${state.character} · schedules and what each wake did`, icon: "clock" as const, group: "Threads", run: run(() => navigate({ view: "wakes" })) }];
+    const wakes = state.character === null ? [] : [{ id: "scheduled", label: "Open Scheduled", detail: `${state.character} · schedules and what each run did`, icon: "calendar" as const, group: "Threads", run: run(() => navigate({ view: "scheduled", tab: "schedules" })) }];
     return [
       ...threads,
       ...wakes,

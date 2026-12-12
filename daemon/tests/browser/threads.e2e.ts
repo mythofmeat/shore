@@ -296,6 +296,33 @@ test("with nothing chosen threads on hold show among the rest, drawn dimmer; the
   await finish();
 });
 
+test("with more threads than the sidebar holds and archived ones below them, wheeling over the list or the chat scrolls only what is under the pointer, and the window itself never moves", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "ada");
+  for (const name of ["one", "two", "three", "four", "five", "six", "gone"]) await createThread(page, "ada", name);
+  await rowAction(page, "gone", "Archive…");
+  const archive = page.getByRole("dialog", { name: "Archive “gone”?" });
+  await archive.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(archive).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 420 });
+  const list = page.getByRole("navigation", { name: "ada threads" });
+  await expect(list.getByRole("group", { name: "Archived" }).locator("button.system")).toHaveAttribute("aria-expanded", "false");
+  expect(await list.evaluate((nav: { scrollHeight: number; clientHeight: number }) => nav.scrollHeight > nav.clientHeight), "the list is longer than the room it has").toBe(true);
+  const window = async () => await page.evaluate("[document.scrollingElement.scrollHeight, innerHeight, scrollX, scrollY]");
+  expect(await window(), "nothing in the page reaches past the window").toEqual([420, 420, 0, 0]);
+  for (const over of [list, page.getByRole("log")]) {
+    const box = await edgesOf(over);
+    await page.mouse.move((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    for (let turn = 0; turn < 12; turn += 1) await page.mouse.wheel(0, 400);
+    await expect.poll(async () => await window()).toEqual([420, 420, 0, 0]);
+  }
+  expect(await list.evaluate((nav: { scrollTop: number }) => nav.scrollTop), "the list scrolled itself").toBeGreaterThan(0);
+  await page.evaluate("document.scrollingElement.scrollTo(0, 500); document.querySelector('.sidebar-list .sr-only')?.scrollIntoView()");
+  expect(await window(), "nor does anything scroll it on purpose").toEqual([420, 420, 0, 0]);
+  await finish();
+});
+
 test.describe("on a touch screen", () => {
   test.use({ isMobile: true, hasTouch: true, viewport: { width: 1000, height: 700 } });
 

@@ -171,7 +171,7 @@ const diagnosticCount = { label: "Recent entries", hint: "Zero returns an empty 
 const storedDiagnosticCount = { ...diagnosticCount, hint: "Zero returns all stored entries; omit for the command's default" } as const;
 const wakePresentation = { ...diagnosticPresentation, prerequisites: ["autonomy"], effects: ["runtime_write"] } as const;
 const schedulePresentation = { category: "Wakes", scope: "character", prerequisites: ["autonomy", "schedules"], effects: ["runtime_write"], confirmation: "none" } as const;
-const scheduleName = { label: "Schedule", hint: "Its name, as the Wakes page lists it" } as const;
+const scheduleName = { label: "Schedule", hint: "Its name, as the Scheduled page lists it" } as const;
 const modelPresentation = { category: "Models", scope: "optional_character", prerequisites: [], effects: ["read"], confirmation: "none" } as const;
 const modelTargetFields = {
   name: { label: "Model", choices: "models", hint: "Omit for the active model; do not combine with role selectors" },
@@ -298,8 +298,8 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   transcript: register("transcript", { ...diagnosticPresentation, label: "Read transcripts", fields: { source: { label: "Transcript source", hint: "wake" }, count: storedDiagnosticCount } },
     (context, args) => transcript({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
   scheduled_feed: register("scheduled_feed", {
-    ...threadPresentation, label: "Read the runs of every scheduled conversation, newest first",
-    fields: { before: { label: "Before", hint: "The opener of the last run already shown; omit for the newest" }, count: { label: "Runs", hint: "20 when omitted" } },
+    ...threadPresentation, label: "Read the runs of scheduled conversations, newest first",
+    fields: { before: { label: "Before", hint: "The opener of the last run already shown; omit for the newest" }, count: { label: "Runs", hint: "20 when omitted" }, thread: { label: "Conversation", hint: "Only this scheduled conversation's runs; omit for every one" } },
   }, async (context, args) => await scheduledFeedPage(context.deps.feed, engineOf(context).characterName, args)),
   wakes: register("wakes", { ...schedulePresentation, label: "Schedules and wakes", effects: ["read"], fields: {} },
     async (context) => await wakesView(wakesContext(context))),

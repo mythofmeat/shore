@@ -441,11 +441,11 @@ test("the page lists her schedules with what each does and how it stands, the fi
       character: "ada", home: "main", wakes_on: true, stopped: false, dormant: false, wakes_left: 3, folders: "ada's workspace", attention: true, running: null,
       schedules: [
         {
-          name: "lamp", file: "lamp.md", does: 'every 10m, if `echo the lamp is low` prints, with no cooldown, posts in its own scheduled conversation, "lamp"', wakes: true,
+          name: "lamp", file: "lamp.md", when: "every 10m, if `echo the lamp is low` prints, with no cooldown", does: 'every 10m, if `echo the lamp is low` prints, with no cooldown, posts in its own scheduled conversation, "lamp"', wakes: true,
           status: [{ text: "next check " }, { at: iso(10) }, { text: ", hasn't woken ada yet" }], state: "next", paused: false, text: "Trim the lamp.", prompt_files: ["lamp.md"],
         },
         {
-          name: "sweep", file: "notes/sweep.md", does: "every 1h, runs `echo swept`, never wakes ada", wakes: false,
+          name: "sweep", file: "notes/sweep.md", when: "every 1h, runs `echo swept`", does: "every 1h, runs `echo swept`, never wakes ada", wakes: false,
           status: [{ text: "next run " }, { at: iso(60) }], state: "next", paused: false, text: "", prompt_files: [], cant_run: "It never wakes ada, so there is no wake of it to run.",
         },
       ],
@@ -536,7 +536,7 @@ test("Run once now starts one wake of the schedule whether or not it is due, pau
     expect(await asked(h, "schedule_run", { name: "Lamp" })).toEqual({ started: "queued" });
     await runtime.autonomy.runDue();
     expect(script.wakes.filter((request) => !resultsIn(request)).map((request) => textOf(request).split("\n").filter((each) => each.startsWith("[Your schedule")))).toEqual([
-      ['[Your schedule "lamp" was started by hand at Friday 2026-10-30 · 12:01 PM, from the Wakes page, and its check printed: the lamp is low]'],
+      ['[Your schedule "lamp" was started by hand at Friday 2026-10-30 · 12:01 PM, from the Scheduled page, and its check printed: the lamp is low]'],
     ]);
     expect(textOf(script.wakes[0] as SidecarRequest)).toContain("Trim the lamp.");
     const view = await page(h);

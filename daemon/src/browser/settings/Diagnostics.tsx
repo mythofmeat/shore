@@ -151,7 +151,7 @@ export function DiagnosticsPage({ state }: { state: ChromeSnapshot }) {
   return <>
     <div className="settings-section-head"><p className="settings-description">What {state.character} is doing, and how its recent calls to the model went.</p>
       <button type="button" className="button" onClick={refresh}>Refresh</button></div>
-    <p className="settings-description wakes-pointer">Its schedules, and what each wake did, are on <button type="button" className="link-button" onClick={() => navigate({ view: "wakes" })}>the Wakes page</button>.</p>
+    <p className="settings-description wakes-pointer">Its schedules, and what each run did, are on <button type="button" className="link-button" onClick={() => navigate({ view: "scheduled", tab: "schedules" })}>the Scheduled page</button>.</p>
     <Loading error={status.error} ready={status.data !== undefined}>{status.data === undefined ? null : <>
       <Now report={status.data} />
     </>}</Loading>

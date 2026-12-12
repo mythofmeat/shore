@@ -38,7 +38,7 @@ The `threads` view in your chat logs marks each scheduled conversation `schedule
 - A wake you asked for starts once the turn that asked is over. One you gave a `--when` starts at that time instead, by the host's clock, or as soon as Shore is running again if it wasn't then. Either way it starts as a wake of its own, after any wake that is running.
 - You can have up to twenty wakes waiting. A wake you asked for that hasn't started is kept when Shore restarts.
 - To take one back before it starts, run `shore self wake --call-off N` with its number. It works from any thread, from a wake, and with your wakes switched off. A wake that has started can't be called off.
-- {{user}} can call off a wake you asked for, stop the wake that is running, pause a schedule and run one once, all from their Wakes page. You are told of each once, at the top of their next message.
+- {{user}} can call off a wake you asked for, stop the wake that is running, pause a schedule and run one once, all from their Scheduled page. You are told of each once, at the top of their next message.
 - A wake set off by a wake you asked for can't ask for another, so wakes don't chain.
 
 ## What a wake starts with

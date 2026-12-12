@@ -4,7 +4,7 @@ import { conversationCharacter, droppedNotice, sentFate } from "../src/browser/c
 import { QUOTE_EVENT, quoteText, withQuote } from "../src/browser/chat/quote.ts";
 import { ReadMarks } from "../src/browser/chat/read_marks.ts";
 import { workspaceNote } from "../src/browser/chat/workspace_note.ts";
-import { SETTINGS_PAGES, parseRoute } from "../src/browser/app/routing.ts";
+import { SETTINGS_PAGES, parseRoute, routeHash } from "../src/browser/app/routing.ts";
 import { DEFAULT_FONT_SIZE, FONT_SIZE_STORAGE_KEY, FontSizeStore, isFontSizeId, storedFontSize } from "../src/browser/font_size.ts";
 import { accumulateMetadata, metadataLabel } from "../src/browser/metadata.ts";
 import { assertModelSettingsCoverage, modelSettingControl } from "../src/browser/model_forms.ts";
@@ -179,10 +179,16 @@ describe("small pieces of the page", () => {
     expect(fieldLabel("__")).toBe("__");
   });
 
-  test("the address fragment picks the Wakes page, the page of all scheduled runs or the settings page, defaulting to models, and anything else is the chat", () => {
+  test("the address fragment picks the Scheduled page or its tab of every run, one schedule by its name, or the settings page, defaulting to models, and anything else is the chat", () => {
     expect(parseRoute("")).toEqual({ view: "chat" });
     expect(parseRoute("#chat")).toEqual({ view: "chat" });
-    expect([parseRoute("#wakes"), parseRoute("#scheduled"), parseRoute("#scheduled/x")]).toEqual([{ view: "wakes" }, { view: "scheduled" }, { view: "chat" }]);
+    expect([parseRoute("#wakes"), parseRoute("#scheduled"), parseRoute("#scheduled/runs"), parseRoute("#scheduled/x")]).toEqual([{ view: "chat" }, { view: "scheduled", tab: "schedules" }, { view: "scheduled", tab: "runs" }, { view: "chat" }]);
+    expect([parseRoute("#schedule/lamp"), parseRoute("#schedule/book%20club%2F2"), parseRoute("#schedule/"), parseRoute("#schedule/50%"), parseRoute("x#schedule/lamp")]).toEqual([
+      { view: "schedule", name: "lamp" }, { view: "schedule", name: "book club/2" }, { view: "chat" }, { view: "schedule", name: "50%" }, { view: "chat" },
+    ]);
+    const routes = [{ view: "chat" }, { view: "scheduled", tab: "schedules" }, { view: "scheduled", tab: "runs" }, { view: "schedule", name: "book club/2" }, { view: "settings", page: "usage" }] as const;
+    expect(routes.map((route) => routeHash(route))).toEqual(["", "#scheduled", "#scheduled/runs", "#schedule/book%20club%2F2", "#settings/usage"]);
+    expect(routes.map((route) => parseRoute(routeHash(route)))).toEqual(routes.map((route) => route.view === "chat" ? { view: "chat" } : route));
     expect(parseRoute("#settings")).toEqual({ view: "settings", page: "models" });
     expect(parseRoute("#settings/usage")).toEqual({ view: "settings", page: "usage" });
     expect(parseRoute("#settings/nowhere")).toEqual({ view: "settings", page: "models" });

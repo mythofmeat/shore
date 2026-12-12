@@ -276,7 +276,7 @@ test("the guide states each thing a character could otherwise only learn by tryi
   expect(schedules).toContain("- A schedule that can't run doesn't stop the others. You are told which file and why, and `shore self schedules` lists it under not running.");
   expect(schedules).toContain("What goes wrong is told to you once, at the top of eve's next message, and told again only once it has righted itself and gone wrong anew.");
   expect(schedules).toContain("- A file or folder Shore can't read, because of its permissions, a disk that isn't there or a repository git can't list, ends no schedule. Each one last read there stands as it was and waits: it neither wakes you nor runs its check, and what comes due meanwhile runs once Shore can read it again. Only a file that is gone, or that no longer has a `scheduled` section, ends its schedule.");
-  expect(schedules).toContain("- eve can pause a schedule from their Wakes page, until they resume it or until a time. It neither wakes you nor runs its check meanwhile, and what comes due is passed over.");
+  expect(schedules).toContain("- eve can pause a schedule from their Scheduled page, until they resume it or until a time. It neither wakes you nor runs its check meanwhile, and what comes due is passed over.");
   expect(schedules).toContain("- `wake: false` makes it a chore: its check runs, and you are never woken, whatever the check prints. It costs no model call at all.");
   expect(schedules).toContain("A schedule needs text under the frontmatter, a check, or both. A chore needs a check, and takes no `files` or `limit`.");
   expect(schedules).toContain("Those are all the settings. Any other key under `scheduled` stops that schedule, so that a typo can't turn a quiet check into a wake.");
@@ -381,7 +381,7 @@ test("the guide says where a wake runs, and what happens to a wake that comes du
   expect(wakes).toContain("- To take one back before it starts, run `shore self wake --call-off N` with its number. It works from any thread, from a wake, and with your wakes switched off. A wake that has started can't be called off.");
   expect(wakes).not.toContain("Nothing calls off");
   expect(wakes).not.toContain("interrupted");
-  expect(wakes).toContain("- eve can call off a wake you asked for, stop the wake that is running, pause a schedule and run one once, all from their Wakes page. You are told of each once, at the top of their next message.");
+  expect(wakes).toContain("- eve can call off a wake you asked for, stop the wake that is running, pause a schedule and run one once, all from their Scheduled page. You are told of each once, at the top of their next message.");
   expect(wakes).not.toContain("--overwrite");
   expect(wakes).toContain("- A wake set off by a wake you asked for can't ask for another, so wakes don't chain.");
   expect(wakes).toContain("- The wake is told once, before its next step, that they wrote and that another turn of you is answering them.");

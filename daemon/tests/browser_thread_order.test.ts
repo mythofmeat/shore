@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ConfigSchemaEntry, ThreadView } from "../src/protocol/operations.ts";
-import { filterKeys, filterOptions, filtering, hasTag, matches, NO_FILTER, ON_HOLD, readOnlyThread, shownFilter, sortThreads, tagsOf, threadSections, threadsOnScreen, toggled, unreadHidden } from "../src/browser/sidebar/order.ts";
+import { filterKeys, filterOptions, filtering, hasTag, matches, NO_FILTER, ON_HOLD, readOnlyThread, scheduledConversations, shownFilter, sortThreads, tagsOf, threadSections, threadsOnScreen, toggled, unreadHidden } from "../src/browser/sidebar/order.ts";
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 
 function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
@@ -42,15 +42,14 @@ describe("the sidebar's thread order", () => {
       ["This week", ["yesterday", "week"]],
       ["Earlier", ["older", "ancient"]],
     ]);
-    expect(ids(sections.wakes)).toEqual(["wakes"]);
     expect(ids(sections.archived), "latest archived first").toEqual(["gone", "long-gone"]);
     expect(threadSections(threads.filter((each) => ["main", "fresh"].includes(each.id)), NO_FILTER, null, NOW).groups.map((group) => group.name), "an empty group is left out").toEqual(["Today"]);
   });
 
-  test("a tag shown shows every thread with it, on hold or not, whatever the tag's case, and home, the favorites, wakes and the archived threads stay", () => {
+  test("a tag shown shows every thread with it, on hold or not, whatever the tag's case, and home, the favorites and the archived threads stay", () => {
     const sections = threadSections(threads, only("WORK"), null, NOW);
-    expect([ids(sections.home), ids(sections.favorites), groups(sections), ids(sections.wakes), ids(sections.archived)]).toEqual([
-      ["main"], ["star1", "star2"], [["Today", ["paused", "fresh"]], ["This week", ["yesterday"]]], ["wakes"], ["gone", "long-gone"],
+    expect([ids(sections.home), ids(sections.favorites), groups(sections), ids(sections.archived)]).toEqual([
+      ["main"], ["star1", "star2"], [["Today", ["paused", "fresh"]], ["This week", ["yesterday"]]], ["gone", "long-gone"],
     ]);
     expect(groups(threadSections(threads, only("fiction"), null, NOW))).toEqual([["This week", ["yesterday"]], ["Earlier", ["older"]]]);
     expect(groups(threadSections(threads, only("fiction", ON_HOLD), null, NOW)), "several shown, a thread with any of them").toEqual([["Today", ["paused"]], ["This week", ["yesterday"]], ["Earlier", ["older"]]]);
@@ -107,15 +106,15 @@ describe("the sidebar's thread order", () => {
   });
 
   test("Alt and the arrows go through the threads in the order the sidebar draws them, reaching the archived ones only while their group is open", () => {
-    expect(ids(threadsOnScreen(threads, NO_FILTER, false, null, NOW))).toEqual(["main", "star1", "star2", "paused", "fresh", "midnight", "yesterday", "week", "older", "ancient", "wakes"]);
-    expect(ids(threadsOnScreen(threads, only("work"), false, "long-gone", NOW))).toEqual(["main", "star1", "star2", "paused", "fresh", "yesterday", "wakes", "long-gone"]);
-    expect(ids(threadsOnScreen(threads, only(ON_HOLD), true, null, NOW)).slice(3)).toEqual(["paused", "wakes", "gone", "long-gone"]);
+    expect(ids(threadsOnScreen(threads, NO_FILTER, false, null, NOW))).toEqual(["main", "star1", "star2", "paused", "fresh", "midnight", "yesterday", "week", "older", "ancient"]);
+    expect(ids(threadsOnScreen(threads, only("work"), false, "long-gone", NOW))).toEqual(["main", "star1", "star2", "paused", "fresh", "yesterday", "long-gone"]);
+    expect(ids(threadsOnScreen(threads, only(ON_HOLD), true, null, NOW)).slice(3)).toEqual(["paused", "gone", "long-gone"]);
   });
 
   test("the next unread thread is looked for in every thread, filter or not: home, favorites, then the rest newest first, wakes and the archived last", () => {
     expect(ids(sortThreads(threads))).toEqual(["main", "star1", "star2", "paused", "fresh", "midnight", "yesterday", "week", "older", "ancient", "wakes", "gone", "long-gone"]);
-    expect(ids(threadSections([thread("main", { home: true, wakes: true })], NO_FILTER, null, NOW).wakes), "home stays home").toEqual([]);
-    expect(ids(threadSections([thread("wakes", { wakes: true, archived: "2026-11-02T00:00:00Z" })], NO_FILTER, null, NOW).wakes), "an archived one is archived").toEqual([]);
+    expect(ids(sortThreads([thread("main", { home: true, wakes: true })])), "home stays home").toEqual(["main"]);
+    expect(ids(sortThreads([thread("wakes", { wakes: true, archived: "2026-11-02T00:00:00Z" })])), "an archived one is archived").toEqual(["wakes"]);
     expect([readOnlyThread(undefined), readOnlyThread(thread("x")), readOnlyThread(thread("x", { wakes: true })), readOnlyThread(thread("x", { archived: "2026-11-02T00:00:00Z" }))]).toEqual([false, false, true, true]);
   });
 });
@@ -178,7 +177,7 @@ describe("editing a setting", () => {
   });
 });
 
-test("scheduled conversations are listed apart, schedules by name and one-offs last, never among chat threads, read only, and archived ones only with the archived", () => {
+test("scheduled conversations are kept out of the sidebar's list, schedules by name and one-offs last for the Scheduled page, read only, and archived ones only with the archived", () => {
   const threads = [
     thread("main", { home: true }),
     thread("chat", { last_active: local(20, 9) }),
@@ -191,8 +190,8 @@ test("scheduled conversations are listed apart, schedules by name and one-offs l
     thread("gone", { archived: "2026-11-04T00:00:00Z" }),
   ];
   const sections = threadSections(threads, NO_FILTER, null, NOW);
-  expect([ids(sections.scheduled), sections.groups.flatMap((group) => ids(group.threads)), ids(sections.favorites), ids(sections.archived)]).toEqual([["beacon", "lamp", "tide", "one-offs"], ["chat"], [], ["gone", "old"]]);
-  expect(ids(threadsOnScreen(threads, NO_FILTER, false, null, NOW))).toEqual(["main", "chat", "beacon", "lamp", "tide", "one-offs", "wakes"]);
+  expect([ids(scheduledConversations(threads)), sections.groups.flatMap((group) => ids(group.threads)), ids(sections.favorites), ids(sections.archived)]).toEqual([["beacon", "lamp", "tide", "one-offs"], ["chat"], [], ["gone", "old"]]);
+  expect(ids(threadsOnScreen(threads, NO_FILTER, false, null, NOW))).toEqual(["main", "chat"]);
   expect(ids(sortThreads(threads))).toEqual(["main", "chat", "beacon", "lamp", "tide", "one-offs", "wakes", "gone", "old"]);
   expect([readOnlyThread(thread("lamp", { feed: true })), readOnlyThread(thread("chat")), readOnlyThread(undefined)]).toEqual([true, false, false]);
 });

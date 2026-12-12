@@ -269,5 +269,5 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/browser/wakes/store.ts:subscribe: return () => { 「listeners.delete(listener); → {}」 };",
   "src/browser/wakes/time.ts:fromNow: return away > 「0 → 1」 ? `in ${span}` : `${span} ago`;",
   "src/browser/wakes/time.ts:fromNow: return away 「> → >=」 0 ? `in ${span}` : `${span} ag…",
-  "src/browser/wakes/Wakes.tsx:Running: …running for {lengthOf(Math.max(「0 → 1」, now - Date.parse(running.sinc…",
+  "src/browser/wakes/scheduled_page.tsx:RunningNow: …running for {lengthOf(Math.max(「0 → 1」, now - Date.parse(running.sinc…",
 ];

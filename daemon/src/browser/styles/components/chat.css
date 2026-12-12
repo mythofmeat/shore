@@ -1952,10 +1952,6 @@ button.swipe-count:hover:not(:disabled) {
   box-shadow: 0 0 0 2px var(--accent-line);
 }
 
-.feed-page h1 + .wk-lede {
-  margin-bottom: 18px;
-}
-
 .feed-run {
   display: flex;
   flex-direction: column;

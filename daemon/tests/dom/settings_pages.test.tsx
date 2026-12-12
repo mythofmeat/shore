@@ -51,6 +51,8 @@ describe("the appearance page", () => {
   test("switches streaming and each part of a thread's display, and shows a display setting that could not be saved", async () => {
     const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
     const state = app.state();
+    const original = state.display.storage;
+    app.restores.push(() => { Object.defineProperty(state.display, "storage", { configurable: true, value: original }); state.display.reset(); state.kept.setItem(state.STREAM_KEY, "true"); });
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     const labels = [...view.host.querySelectorAll("[role=switch]")].map((item) => item.getAttribute("aria-label"));
     expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Notes for the model", "Notify when unfocused", "Push to this browser"]);
@@ -64,9 +66,7 @@ describe("the appearance page", () => {
     expect([localStorage.getItem(state.STREAM_KEY), state.display.getSnapshot().values.metadata, state.display.getSnapshot().values.timestamps]).toEqual(["false", "on", "off"]);
     expect([checked(view.host, "Stream replies"), checked(view.host, "Message metadata")]).toEqual(["false", "true"]);
     expect(view.host.querySelector(".settings-section:nth-of-type(3) [role=alert]")).toBeNull();
-    const original = state.display.storage;
     Object.defineProperty(state.display, "storage", { configurable: true, value: { getItem: () => null, setItem: () => { throw new Error("quota"); } } });
-    app.restores.push(() => { Object.defineProperty(state.display, "storage", { configurable: true, value: original }); state.display.save(); });
     await click(view.host.querySelector("[aria-label='Inline images']"));
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("Display preferences are not saved. Keep this tab open and retry saving.");
     await view.unmount();
