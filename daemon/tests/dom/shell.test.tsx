@@ -441,7 +441,7 @@ test("Back pressed while the thread Forward asked for is still on its way opens 
   expect(app.state().workspace.getSnapshot()).toMatchObject({ thread: "story", opening: null, error: "" });
 });
 
-test("the tab title names the thread and character, the Wakes page, the page of all scheduled runs or settings, counts the unread replies the daemon counts, and goes back to Shore when the shell closes", async () => {
+test("the tab title names the thread and character, the Scheduled page, a schedule's page or settings, counts the unread replies the daemon counts, and goes back to Shore when the shell closes", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   const view = await shell();
   expect(document.title).toBe("story · ada");
@@ -454,10 +454,12 @@ test("the tab title names the thread and character, the Wakes page, the page of 
   await view.rerender({ character: null, thread: null });
   expect(document.title).toBe("Shore");
   await view.rerender({ character: "ada", thread: "story" });
-  await acting(() => { navigate({ view: "scheduled" }); });
-  expect([document.title, location.hash, present(view.host.querySelector(".feed-page"))]).toEqual(["All scheduled · ada", "#scheduled", true]);
-  await acting(() => { navigate({ view: "wakes" }); });
-  expect([document.title, location.hash, present(view.host.querySelector(".feed-page"))]).toEqual(["Wakes · ada", "#wakes", false]);
+  await acting(() => { navigate({ view: "scheduled", tab: "runs" }); });
+  expect([document.title, location.hash, present(view.host.querySelector(".wakes [role=tabpanel]"))]).toEqual(["Scheduled · ada", "#scheduled/runs", true]);
+  await acting(() => { navigate({ view: "schedule", name: "lamp" }); });
+  expect([document.title, location.hash, present(view.host.querySelector(".wakes .sc-back"))]).toEqual(["lamp · ada", "#schedule/lamp", true]);
+  await acting(() => { navigate({ view: "schedule", name: "tide" }); });
+  expect(document.title, "the title follows from one schedule to another").toBe("tide · ada");
   await view.rerender({ character: null, thread: null });
   await acting(() => { navigate({ view: "settings", page: "usage" }); });
   expect([document.title, view.host.querySelector(".settings-nav") !== null]).toEqual(["Settings · Shore", true]);

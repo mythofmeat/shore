@@ -162,5 +162,5 @@ What goes wrong is told to you once, at the top of {{user}}'s next message, and 
 - A check that fails is tried again each time the schedule comes due. You are told that it stopped running, with its exit status and the first {{check_error_chars}} characters of what it wrote on stderr, or that it ran out of time.
 - A schedule whose scheduled conversation {{user}} has put on hold or archived waits, and you are told. Its wakes run again once they resume or unarchive it.
 - A file or folder Shore can't read, because of its permissions, a disk that isn't there or a repository git can't list, ends no schedule. Each one last read there stands as it was and waits: it neither wakes you nor runs its check, and what comes due meanwhile runs once Shore can read it again. Only a file that is gone, or that no longer has a `scheduled` section, ends its schedule.
-- {{user}} can pause a schedule from their Wakes page, until they resume it or until a time. It neither wakes you nor runs its check meanwhile, and what comes due is passed over.
+- {{user}} can pause a schedule from their Scheduled page, until they resume it or until a time. It neither wakes you nor runs its check meanwhile, and what comes due is passed over.
 - While a usage budget of {{user}}'s holds your wakes back, the schedules that wake you wait and their checks don't run.

@@ -16,7 +16,7 @@ const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-1
 const WORKING: ThreadView = { id: "wakes", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false, wakes: true };
 const LAMP: ThreadView = { id: "lamp", label: "lamp", created_at: "2026-11-03T00:00:00Z", compaction: false, home: false, current: true, feed: true, schedule: "lamp" };
 const ONE_OFFS: ThreadView = { id: "one-offs", label: "One-offs", created_at: "2026-11-04T00:00:00Z", compaction: false, home: false, current: false, feed: true };
-const SHOWN: ScheduleShown = { name: "lamp", file: "notes/lamp.md", does: "every 6h", wakes: true, thread: "lamp", status: [{ text: "next wake soon" }], state: "next", paused: false, text: "Trim it.", prompt_files: ["notes/lamp.md", "notes/wick.md"] };
+const SHOWN: ScheduleShown = { name: "lamp", file: "notes/lamp.md", when: "every 6h", does: "every 6h", wakes: true, thread: "lamp", status: [{ text: "next wake soon" }], state: "next", paused: false, text: "Trim it.", prompt_files: ["notes/lamp.md", "notes/wick.md"] };
 const VIEW: WakesView = { character: "ada", home: "story", wakes_on: true, stopped: false, dormant: false, wakes_left: 3, folders: "ada's workspace", attention: false, running: null, schedules: [SHOWN], problems: [], asked: [], recent: [] };
 const THREADS = [HOME, SIDE, WORKING, LAMP, ONE_OFFS];
 
@@ -75,27 +75,33 @@ const asked = (since: number, name: string) => app.sent(since).filter((request) 
 test("a schedule's conversation has a bar with its file and how it stands, a note instead of a message box, and no fork", async () => {
   await open("lamp");
   const view = await chat();
-  expect([view.head()?.querySelector("code")?.textContent, view.head()?.textContent]).toEqual(["notes/lamp.md", "notes/lamp.md · Next wake soonSchedules and wakes"]);
+  expect([view.head()?.querySelector("code")?.textContent, view.head()?.textContent]).toEqual(["notes/lamp.md", "notes/lamp.md · Next wake soonSchedule"]);
   expect([view.note(), view.host.querySelector("textarea")]).toEqual(["A scheduled conversation. ada writes here when this schedule wakes them. To answer something here, choose Respond in… on that message and write in a chat thread.", null]);
   await click(button(view.host, "Thread options"));
   const items = [...view.host.querySelectorAll(".topbar [role=menuitem]")].map((item) => item.textContent ?? "");
   expect(items.filter((label) => label.startsWith("Fork") || label === "Make home")).toEqual([]);
   await click(button(view.host, "Thread options"));
-  await click(button(view.host, "Schedules and wakes"));
-  expect(location.hash).toBe("#wakes");
+  await click(button(view.host, "Schedule"));
+  expect(location.hash).toBe("#schedule/lamp");
+  const crumb = view.host.querySelector<HTMLButtonElement>(".topbar-title .topbar-crumb");
+  expect([view.host.querySelector(".topbar-title")?.textContent, crumb?.textContent]).toEqual(["ada/Scheduled/lamp", "Scheduled"]);
+  await click(crumb);
+  expect(location.hash, "the top bar's Scheduled goes to the list").toBe("#scheduled");
   await view.unmount();
   await open("story");
   const chatThread = await chat();
-  expect([chatThread.head(), chatThread.note(), chatThread.host.querySelector("textarea") !== null]).toEqual([null, undefined, true]);
+  expect([chatThread.head(), chatThread.note(), chatThread.host.querySelector("textarea") !== null, chatThread.host.querySelector(".topbar-crumb")]).toEqual([null, undefined, true, null]);
 });
 
 test("the one-offs conversation says what runs there, a schedule no file names any more says nothing new runs, and nothing is said before the page has looked", async () => {
   await open("one-offs");
   const oneOffs = await chat();
   expect([oneOffs.head()?.textContent, oneOffs.note()]).toEqual([
-    "The wakes ada asks for once, with shore self wake, run here.Schedules and wakes",
+    "The wakes ada asks for once, with shore self wake, run here.All schedules",
     "A scheduled conversation. ada writes here in the wakes they ask for. To answer something here, choose Respond in… on that message and write in a chat thread.",
   ]);
+  await click(button(oneOffs.host, "All schedules"));
+  expect(location.hash).toBe("#scheduled");
   await oneOffs.unmount();
 
   const { forgetWakes } = await import("../../src/browser/wakes/store.ts");
@@ -110,7 +116,7 @@ test("the one-offs conversation says what runs there, a schedule no file names a
   wakes = { ...VIEW, schedules: [] };
   await open("lamp");
   const gone = await chat();
-  expect(gone.head()?.textContent).toBe("No schedule file is named “lamp” any more, so nothing new runs here.Schedules and wakes");
+  expect(gone.head()?.textContent).toBe("No schedule file is named “lamp” any more, so nothing new runs here.Schedule");
 });
 
 test("a scheduled conversation on hold says its schedule waits, and an archived one says so, neither with a bar", async () => {
@@ -338,7 +344,7 @@ test("a link waits for its thread for fifteen seconds, only in that thread, unti
   const { focusDone, openMessage, pendingFocus } = await import("../../src/browser/chat/focus.ts");
   app.restores.push(focusDone);
   await open("story");
-  history.pushState(null, "", "#wakes");
+  history.pushState(null, "", "#scheduled");
   const since = app.socket().sent.length;
   await acting(() => { openMessage({ thread: "lamp", msgId: "s_1" }, 1_000); });
   await settle(20);

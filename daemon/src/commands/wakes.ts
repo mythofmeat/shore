@@ -17,7 +17,7 @@ export async function wakesView(ctx: WakesContext): Promise<OperationResult<"wak
 
 export async function scheduledFeedPage(source: FeedSource | undefined, character: string, args: OperationInput<"scheduled_feed">): Promise<OperationResult<"scheduled_feed">> {
   if (source === undefined) throw internalError("the scheduled feed needs a character registry, and this one has none");
-  return await scheduledFeed(source, character, args.before ?? undefined, args.count ?? FEED_PAGE);
+  return await scheduledFeed(source, character, args.before ?? undefined, args.count ?? FEED_PAGE, args.thread ?? undefined);
 }
 
 export async function schedulePause(ctx: WakesContext, args: OperationInput<"schedule_pause">): Promise<OperationResult<"schedule_pause">> {

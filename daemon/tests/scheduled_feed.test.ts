@@ -41,12 +41,19 @@ test("the feed lists the runs of every scheduled conversation newest first, each
 
     const page = await feed(h);
     expect([said(page), page.more]).toEqual([["lamp: Three.", "oil: Two.", "lamp: One."], false]);
-    const [newest] = page.runs;
-    expect(newest?.opener.content).toContain("Trim the lamp.");
-    expect([newest?.opener.role, newest?.opener.origin]).toEqual(["user", "autonomous"]);
-    expect(newest?.working.map((message) => [message.role, message.content_blocks.some((block) => block.type === "tool_use")])).toEqual([["assistant", true]]);
-    expect(newest?.sent.map((message) => [message.role, message.origin])).toEqual([["assistant", "autonomous"]]);
+    const [latest] = page.runs;
+    expect(latest?.opener.content).toContain("Trim the lamp.");
+    expect([latest?.opener.role, latest?.opener.origin]).toEqual(["user", "autonomous"]);
+    expect(latest?.working.map((message) => [message.role, message.content_blocks.some((block) => block.type === "tool_use")])).toEqual([["assistant", true]]);
+    expect(latest?.sent.map((message) => [message.role, message.origin])).toEqual([["assistant", "autonomous"]]);
     expect(page.runs.map((run) => run.unread)).toEqual([true, true, true]);
+
+    const lamp = await feed(h, { thread: "lamp" });
+    expect([said(lamp), lamp.more], "asked for one conversation, only its runs").toEqual([["lamp: Three.", "lamp: One."], false]);
+    const newest = await feed(h, { thread: "lamp", count: 1 });
+    expect([said(newest), newest.more]).toEqual([["lamp: Three."], true]);
+    expect(said(await feed(h, { thread: "lamp", before: newest.runs[0]?.opener.msg_id })), "and it pages back within it").toEqual(["lamp: One."]);
+    expect(said(await feed(h, { thread: "main" })), "a chat thread has no runs").toEqual([]);
 
     const first = await feed(h, { count: 2 });
     expect([said(first), first.more]).toEqual([["lamp: Three.", "oil: Two."], true]);

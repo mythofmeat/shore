@@ -1,9 +1,9 @@
-import { expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 
-import type { ThreadView } from "../../src/protocol/operations.ts";
+import type { ThreadView, WakesView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
-import { useApp } from "./app.ts";
+import { HOLD, useApp } from "./app.ts";
 import { acting, click, mount } from "./dom.ts";
 import { replace } from "./daemon.ts";
 
@@ -90,7 +90,7 @@ test("home comes first, then the favorites in the order they were made, then the
       thread("week", { last_active: daysAgo(3) }),
     ],
   });
-  expect(view.layout()).toEqual(["story", "first", "pinned", "# Today", "side", "# This week", "week", "# Earlier", "old", "—", "Wakes"]);
+  expect(view.layout()).toEqual(["story", "first", "pinned", "# Today", "side", "# This week", "week", "# Earlier", "old"]);
   const labelled = [...view.host.querySelectorAll(".sidebar-list [role=group][aria-labelledby]")].map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent);
   expect([labelled, view.host.querySelector(".sidebar-list [role=group]")?.getAttribute("aria-label")], "each group is named by its heading, and the favorites have a name of their own").toEqual([["Today", "This week", "Earlier"], "Favorites"]);
   expect([view.unread("story"), view.unread("side"), view.unread("pinned"), view.unread("old")]).toEqual([null, "2", "3", null]);
@@ -135,22 +135,22 @@ test("with nothing chosen every thread shows, on hold too; the filter shows only
   const view = await sidebar({ threads });
   const { threadFilters } = app.state();
   expect([view.layout(), view.tags("draft"), view.tags("star"), view.pills(), view.panel(), view.filter()?.classList.contains("on")]).toEqual([
-    ["story", "star", "# Today", "draft", "# This week", "report", "# Earlier", "paused", "loose", "—", "Wakes", "Archived"], "fiction · work", "Fiction", [], null, false,
+    ["story", "star", "# Today", "draft", "# This week", "report", "# Earlier", "paused", "loose", "—", "Archived"], "fiction · work", "Fiction", [], null, false,
   ]);
   expect(view.named("paused")?.querySelector(".sidebar-item")?.classList.contains("held"), "a thread on hold is drawn dimmer").toBe(true);
   await click(view.filter());
   expect(view.options(), "most used first, an archived thread's tags left out, and On hold last, each with the threads it has").toEqual(["Fiction 3", "work• 2", "On hold 1"]);
   expect([...view.host.querySelectorAll(".filter-show")].map((each) => [each.querySelector(":scope > svg")?.getAttribute("width") ?? null, each.querySelector(".sr-only:last-child")?.textContent]), "On hold alone has an icon").toEqual([[null, "(3 threads)"], [null, "(2 threads)"], ["13", "(1 thread)"]]);
   await toggle(view, "Fiction", "show");
-  expect([view.layout(), view.pills(), view.options()[0], view.filter()?.classList.contains("on")]).toEqual([["story", "star", "# Today", "draft", "# Earlier", "paused", "—", "Wakes", "Archived"], ["+Fiction"], "+Fiction 3", true]);
+  expect([view.layout(), view.pills(), view.options()[0], view.filter()?.classList.contains("on")]).toEqual([["story", "star", "# Today", "draft", "# Earlier", "paused", "—", "Archived"], ["+Fiction"], "+Fiction 3", true]);
   expect([view.tags("draft"), view.tags("star")], "a tag shown alone isn't repeated on its rows").toEqual(["work", null]);
   await toggle(view, "work", "show");
   expect([view.layout().slice(1, 7), view.tags("draft"), threadFilters.of("ada")], "either tag").toEqual([["star", "# Today", "draft", "# This week", "report", "# Earlier"], "fiction · work", { show: ["Fiction", "work"], hide: [] }]);
   await toggle(view, "On hold", "hide");
-  expect([view.layout(), view.pills()]).toEqual([["story", "star", "# Today", "draft", "# This week", "report", "—", "Wakes", "Archived"], ["+Fiction", "+work", "-On hold"]]);
+  expect([view.layout(), view.pills()]).toEqual([["story", "star", "# Today", "draft", "# This week", "report", "—", "Archived"], ["+Fiction", "+work", "-On hold"]]);
   await toggle(view, "Fiction", "hide");
   expect([view.layout(), view.pills(), view.options()], "struck out, it is no longer ticked, and a favorite with it goes too").toEqual([
-    ["story", "# This week", "report", "—", "Wakes", "Archived"], ["+work", "-Fiction", "-On hold"], ["-Fiction 3", "+work• 2", "-On hold 1"],
+    ["story", "# This week", "report", "—", "Archived"], ["+work", "-Fiction", "-On hold"], ["-Fiction 3", "+work• 2", "-On hold 1"],
   ]);
   await view.rerender({ threads: [...threads] });
   expect(view.pills(), "the choice is kept").toEqual(["+work", "-Fiction", "-On hold"]);
@@ -160,10 +160,10 @@ test("with nothing chosen every thread shows, on hold too; the filter shows only
   await toggle(view, "On hold", "hide");
   expect([view.pills(), view.host.querySelector(".filter-pills"), threadFilters.of("ada")], "undone, there is nothing to show").toEqual([[], null, { show: [], hide: [] }]);
   await toggle(view, "On hold", "show");
-  expect(view.layout()).toEqual(["story", "star", "# Earlier", "paused", "—", "Wakes", "Archived"]);
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "paused", "—", "Archived"]);
   await toggle(view, "work", "hide");
   await click(view.host.querySelector(".filter-pills-clear"));
-  expect([view.pills(), view.layout().length, threadFilters.of("ada")]).toEqual([[], 12, { show: [], hide: [] }]);
+  expect([view.pills(), view.layout().length, threadFilters.of("ada")]).toEqual([[], 11, { show: [], hide: [] }]);
   await toggle(view, "work", "show");
   await toggle(view, "On hold", "hide");
   const clear = view.panel()?.querySelector<HTMLButtonElement>(".filter-clear");
@@ -182,22 +182,22 @@ test("the open thread stays in view whatever is chosen, and a choice with nothin
   const view = await sidebar({ threads, thread: "paused" });
   const choose = async (show: string[], hide: string[] = []) => { await acting(() => { threadFilters.choose("ada", { show, hide }); }); };
   await choose([], [ON_HOLD]);
-  expect(view.layout(), "the open thread on hold stays").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "Wakes"]);
+  expect(view.layout(), "the open thread on hold stays").toEqual(["story", "star", "# Earlier", "side", "paused"]);
   await choose(["work"]);
-  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "paused", "—", "Wakes"]);
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "paused"]);
   await view.rerender({ threads, thread: "story" });
-  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side", "—", "Wakes"]);
+  expect(view.layout()).toEqual(["story", "star", "# Earlier", "side"]);
   await choose(["notes"]);
-  expect(view.layout(), "the favorite has it, so nothing is missing").toEqual(["story", "star", "—", "Wakes"]);
+  expect(view.layout(), "the favorite has it, so nothing is missing").toEqual(["story", "star"]);
   await choose(["solo"]);
-  expect(view.layout(), "a tag only the wakes thread has").toEqual(["story", "star", "(No threads match these filters.)", "—", "Wakes"]);
+  expect(view.layout(), "a tag only the wakes thread has").toEqual(["story", "star", "(No threads match these filters.)"]);
   await choose([], ["notes"]);
-  expect(view.layout(), "struck out, the favorite goes").toEqual(["story", "# Earlier", "side", "paused", "—", "Wakes"]);
+  expect(view.layout(), "struck out, the favorite goes").toEqual(["story", "# Earlier", "side", "paused"]);
   await view.rerender({ threads, thread: "star" });
-  expect(view.layout(), "unless it is open").toEqual(["story", "star", "# Earlier", "side", "paused", "—", "Wakes"]);
+  expect(view.layout(), "unless it is open").toEqual(["story", "star", "# Earlier", "side", "paused"]);
   await choose([ON_HOLD]);
   await view.rerender({ threads: [HOME, thread("wakes", { wakes: true, tags: ["solo"] })], thread: "story" });
-  expect([view.pills(), view.layout()], "nothing on hold any more, so nothing chosen").toEqual([[], ["story", "(No other threads yet.)", "—", "Wakes"]]);
+  expect([view.pills(), view.layout()], "nothing on hold any more, so nothing chosen").toEqual([[], ["story", "(No other threads yet.)"]]);
 });
 
 test("the filter opens a panel by its button, moves through it with the arrows, and shuts on Escape, a click outside or the button again", async () => {
@@ -309,53 +309,24 @@ test("a tag's dot counts only the threads it would bring into view, and the filt
   expect(dot(), "a thread with no tags is kept out too; a favorite is not").toEqual([true, "(unread in threads the filter hides)"]);
 });
 
-test("Wakes sits below the line, ahead of the archived group, where the wakes thread's row was, and the wakes thread has no row of its own", async () => {
-  const threads = [HOME, thread("side"), thread("wakes", { wakes: true, tags: ["work"], favorite: "2026-11-02T00:00:00Z", last_active: daysAgo(0) })];
-  const view = await sidebar({ threads });
-  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "Wakes"]);
-  expect(view.named("wakes")).toBeUndefined();
-  await view.rerender({ threads: [...threads, thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
-  expect(view.layout().slice(-3)).toEqual(["—", "Wakes", "Archived"]);
-  await view.rerender({ threads: [HOME] });
-  expect(view.layout(), "the row is there before any wake has run").toEqual(["story", "(No other threads yet.)", "—", "Wakes"]);
-});
-
-test("scheduled conversations sit below the line under Scheduled, schedules by name and the one-offs last, an archived one with the archived, and none means no group", async () => {
+test("the wakes thread and the scheduled conversations have no rows in the list, an archived scheduled one stays with the archived, and the line shows only above the archived group", async () => {
   const feed = (id: string, extra: Partial<ThreadView> = {}) => thread(id, { feed: true, last_active: daysAgo(0), ...extra });
-  const threads = [HOME, thread("side"), feed("one-offs", { label: "One-offs" }), feed("tide", { schedule: "tide" }), feed("lamp", { label: "Lamp", schedule: "lamp" }), feed("bell", { schedule: "bell", archived: "2026-11-02T00:00:00Z" })];
+  const threads = [HOME, thread("side"), thread("wakes", { wakes: true, tags: ["work"], favorite: "2026-11-02T00:00:00Z", last_active: daysAgo(0) }), feed("one-offs", { label: "One-offs" }), feed("lamp", { label: "Lamp", schedule: "lamp", favorite: "2026-11-03T00:00:00Z" })];
   const view = await sidebar({ threads });
-  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "# Scheduled", "All scheduled", "Lamp", "tide", "One-offs", "Wakes", "Archived"]);
-  const group = view.host.querySelector(".sidebar-list [role=group]:has(> .thread-group-name)");
-  const heading = [...view.host.querySelectorAll(".thread-group-name")].find((each) => each.textContent === "Scheduled");
-  expect([heading?.id !== "" && heading?.id !== undefined, view.host.querySelector(`[aria-labelledby="${heading?.id ?? ""}"]`)?.querySelectorAll(".thread-row").length, present(group)]).toEqual([true, 4, true]);
-  await view.rerender({ threads: [HOME, thread("side")] });
-  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "Wakes"]);
-});
-
-test("All scheduled heads the Scheduled group, counts the unread runs of the conversations under it, and opens the page of all their runs, where no thread row is marked open", async () => {
-  const { navigate } = await import("../../src/browser/app/route.ts");
-  app.restores.push(() => { navigate({ view: "chat" }); });
-  const feed = (id: string, extra: Partial<ThreadView> = {}) => thread(id, { feed: true, schedule: id, last_active: daysAgo(0), ...extra });
-  const view = await sidebar({ threads: [HOME, feed("lamp", { unread: 2 }), feed("oil", { unread: 1 }), feed("bell", { unread: 4, archived: "2026-11-02T00:00:00Z" })] });
-  const all = () => view.named("All scheduled")?.querySelector<HTMLElement>(".sidebar-item");
-  expect([all()?.textContent, all()?.getAttribute("aria-current"), all()?.querySelector("svg")?.getAttribute("width")]).toEqual(["All scheduled3(3 unread messages)", null, "14"]);
-  expect(view.named("story")?.querySelector(".sidebar-item")?.getAttribute("aria-current")).toBe("page");
-  await click(all());
-  expect([location.hash, all()?.getAttribute("aria-current"), all()?.classList.contains("on"), view.named("story")?.querySelector(".sidebar-item")?.getAttribute("aria-current") ?? null]).toEqual(["#scheduled", "page", true, null]);
-  await acting(() => { all()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-  expect(location.hash).toBe("#scheduled");
-  await acting(() => { navigate({ view: "chat" }); });
-  await view.rerender({ threads: [HOME, feed("lamp"), feed("oil")], thread: "lamp" });
-  expect(view.named("All scheduled")?.querySelector(".sidebar-unread")).toBeNull();
+  expect([view.layout(), view.named("wakes"), view.named("Lamp")]).toEqual([["story", "# Earlier", "side"], undefined, undefined]);
+  await view.rerender({ threads: [...threads, feed("bell", { schedule: "bell", archived: "2026-11-02T00:00:00Z" })], thread: "bell" });
+  expect(view.layout()).toEqual(["story", "# Earlier", "side", "—", "Archived", "bell"]);
+  await view.rerender({ threads: [HOME] });
+  expect(view.layout()).toEqual(["story", "(No other threads yet.)"]);
 });
 
 test("archived threads sit last in a group that starts shut and counts them, shut still shows the open one, and opened lists them latest first", async () => {
   const threads = [HOME, thread("side"), thread("gone", { archived: "2026-11-02T00:00:00Z" }), thread("long-gone", { archived: "2026-11-01T00:00:00Z" })];
   const view = await sidebar({ threads });
   const group = () => view.host.querySelector<HTMLButtonElement>(".sidebar-list button.system");
-  expect([view.layout(), group()?.getAttribute("aria-expanded"), group()?.textContent, group()?.querySelector("svg")?.getAttribute("width")]).toEqual([["story", "# Earlier", "side", "—", "Wakes", "Archived"], "false", "Archived2(2 threads)", "14"]);
+  expect([view.layout(), group()?.getAttribute("aria-expanded"), group()?.textContent, group()?.querySelector("svg")?.getAttribute("width")]).toEqual([["story", "# Earlier", "side", "—", "Archived"], "false", "Archived2(2 threads)", "14"]);
   await click(group());
-  expect([view.layout(), group()?.getAttribute("aria-expanded"), app.state().openGroups.of("ada").has("archived")]).toEqual([["story", "# Earlier", "side", "—", "Wakes", "Archived", "gone", "long-gone"], "true", true]);
+  expect([view.layout(), group()?.getAttribute("aria-expanded"), app.state().openGroups.of("ada").has("archived")]).toEqual([["story", "# Earlier", "side", "—", "Archived", "gone", "long-gone"], "true", true]);
   await click(group());
   await view.rerender({ thread: "long-gone" });
   expect(view.layout().slice(-2)).toEqual(["Archived", "long-gone"]);
@@ -368,7 +339,7 @@ test("archived threads sit last in a group that starts shut and counts them, shu
   await settle();
   expect(sent(since, "unarchive_thread")).toEqual([{ name: "long-gone" }]);
   await view.rerender({ threads: [HOME, thread("side")] });
-  expect([group(), view.layout().slice(-2)], "no archived threads, no group, and the line stays for Wakes").toEqual([null, ["—", "Wakes"]]);
+  expect([group(), view.layout()], "no archived threads, no group and no line").toEqual([null, ["story", "# Earlier", "side"]]);
 });
 
 test("a thread's menu makes it a favorite or not and opens its tags, and a thread on hold offers to resume", async () => {
@@ -437,4 +408,92 @@ test("a thread with an unsent message in this tab shows it, unless it is the ope
   await acting(() => browserDraft(JSON.stringify(["ada", "other"])).save({ text: "x", images: [] }));
   await settle();
   expect(marked(), "another tab's drafts aren't shown").toEqual([]);
+});
+
+describe("the sidebar's Scheduled entry", () => {
+  const VIEW: WakesView = { character: "ada", home: "story", wakes_on: true, stopped: false, dormant: false, wakes_left: 3, folders: "ada's workspace", attention: false, running: null, schedules: [], problems: [], asked: [], recent: [] };
+  const RUNNING = { since: "2026-11-18T11:20:00.000Z", stopping: false, sealed: false, thread: "lamp", set_off: { schedules: ["lamp"], by_hand: false } };
+  const feed = (id: string, extra: Partial<ThreadView> = {}) => thread(id, { feed: true, schedule: id, last_active: daysAgo(0), ...extra });
+
+  async function entry(view: WakesView | undefined, over: Partial<ChromeSnapshot> = {}, mobile = false) {
+    const { forgetWakes } = await import("../../src/browser/wakes/store.ts");
+    forgetWakes();
+    app.restores.push(forgetWakes);
+    const { navigate } = await import("../../src/browser/app/route.ts");
+    app.restores.push(() => { navigate({ view: "chat" }); });
+    const asked: string[] = [];
+    app.answer((request) => {
+      const name = String(request["name"]);
+      if (name === "presence") return { statuses: [], history: [] };
+      if (name !== "wakes") return undefined;
+      asked.push(name);
+      return view ?? HOLD;
+    });
+    const { Sidebar, WAKES_DOT_EVERY_MS } = await import("../../src/browser/sidebar/Sidebar.tsx");
+    const { chromeOf } = await import("../../src/browser/chrome.ts");
+    const closed: string[] = [];
+    const element = (next: Partial<ChromeSnapshot>) => <Sidebar state={{ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME], ...over, ...next }} mobile={mobile} close={() => { closed.push("closed"); }} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />;
+    const shown = await mount(element({}));
+    await settle();
+    const item = () => shown.host.querySelector<HTMLButtonElement>(".sidebar-nav .sidebar-nav-item");
+    const current = () => [item()?.classList.contains("on"), item()?.getAttribute("aria-current") ?? null];
+    return { ...shown, asked, closed, item, current, every: WAKES_DOT_EVERY_MS, rerender: async (next: Partial<ChromeSnapshot>) => { await shown.update(element(next)); await settle(); } };
+  }
+
+  test("it sits above the threads and opens the Scheduled page, where it is the current place, as it is on a schedule's page and in a scheduled conversation, and it closes the drawer on a phone", async () => {
+    const { navigate } = await import("../../src/browser/app/route.ts");
+    const view = await entry(VIEW, { threads: [HOME, thread("side"), feed("lamp"), thread("wakes", { wakes: true })] });
+    const nav = view.host.querySelector(".sidebar-nav");
+    expect([view.every, view.asked, nav?.getAttribute("aria-label"), nav?.nextElementSibling?.className, view.item()?.textContent, view.item()?.getAttribute("title"), view.item()?.querySelector("svg")?.getAttribute("width"), view.current()]).toEqual([
+      60_000, ["wakes"], "Sections", "sidebar-list", "Scheduled", "Schedules, and what each run did", "16", [false, null],
+    ]);
+    const shownThreads = () => [...view.host.querySelectorAll(".sidebar-item.thread.on .sidebar-name")].map((each) => each.textContent);
+    expect(shownThreads()).toEqual(["story"]);
+    await click(view.item());
+    expect([location.hash, view.current(), view.closed, shownThreads()], "no thread is on screen there, so none is marked as shown").toEqual(["#scheduled", [true, "page"], [], []]);
+    await acting(() => { navigate({ view: "schedule", name: "lamp" }); });
+    expect(view.current()).toEqual([true, "page"]);
+    await acting(() => { navigate({ view: "settings", page: "usage" }); });
+    expect([view.current(), shownThreads()], "not while a settings page is open, which leaves the thread marked as it always has").toEqual([[false, null], ["story"]]);
+    await acting(() => { navigate({ view: "chat" }); });
+    await view.rerender({ thread: "lamp" });
+    expect(view.current(), "a scheduled conversation is part of Scheduled").toEqual([true, "page"]);
+    await view.rerender({ thread: "wakes" });
+    expect(view.current(), "and so is the thread where the working of wakes is kept").toEqual([true, "page"]);
+    await view.rerender({ thread: "side" });
+    expect([view.current(), shownThreads()]).toEqual([[false, null], ["side"]]);
+    await view.unmount();
+    const phone = await entry(VIEW, {}, true);
+    await click(phone.item());
+    expect([location.hash, phone.closed]).toEqual(["#scheduled", ["closed"]]);
+  });
+
+  test("it counts the unread runs of the scheduled conversations, not an archived one's, and carries a dot when something there needs a look and a spinner while a wake runs, each said to a screen reader", async () => {
+    const counted = await entry(VIEW, { threads: [HOME, feed("lamp", { unread: 2 }), feed("oil", { unread: 1 }), feed("bell", { unread: 4, archived: "2026-11-02T00:00:00Z" }), thread("side", { unread: 5 })] });
+    expect([counted.item()?.querySelector(".sidebar-unread")?.textContent, counted.item()?.textContent]).toEqual(["3(3 unread messages)", "Scheduled3(3 unread messages)"]);
+    await counted.rerender({ thread: "lamp" });
+    expect(counted.item()?.querySelector(".sidebar-unread")?.textContent, "the open conversation's runs are being read").toBe("1(1 unread message)");
+    await counted.rerender({ threads: [HOME, feed("lamp")] });
+    expect(counted.item()?.querySelector(".sidebar-unread")).toBeNull();
+    await counted.unmount();
+    const marks = async (view: WakesView | undefined) => {
+      const shown = await entry(view);
+      const item = shown.item();
+      const made = [item?.querySelector(".wk-side-dot") !== null, item?.querySelector(".spinner.wk-side-spinner") !== null, [...(item?.querySelectorAll(".sr-only") ?? [])].map((each) => each.textContent), item?.getAttribute("title")];
+      await shown.unmount();
+      return made;
+    };
+    expect([await marks(VIEW), await marks({ ...VIEW, attention: true }), await marks({ ...VIEW, running: RUNNING }), await marks({ ...VIEW, attention: true, running: RUNNING }), await marks(undefined)]).toEqual([
+      [false, false, [], "Schedules, and what each run did"],
+      [true, false, ["(something there needs a look)"], "Something under Scheduled needs a look"],
+      [false, true, ["(a wake is running)"], "Schedules, and what each run did"],
+      [true, true, ["(a wake is running)", "(something there needs a look)"], "Something under Scheduled needs a look"],
+      [false, false, [], "Schedules, and what each run did"],
+    ]);
+  });
+
+  test("with no character there is no Scheduled entry and nothing is asked", async () => {
+    const view = await entry(VIEW, { character: null, thread: null, threads: [] });
+    expect([view.item(), view.host.querySelector(".sidebar-nav"), view.asked]).toEqual([null, null, []]);
+  });
 });

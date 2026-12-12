@@ -1,7 +1,8 @@
 .shell {
+  position: relative;
   height: 100dvh;
   display: flex;
-  overflow: hidden;
+  overflow: clip;
   background: var(--bg);
 }
 
@@ -446,9 +447,11 @@ button.sidebar-search:hover {
 }
 
 .sidebar-list {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -964,6 +967,55 @@ button.sidebar-search:hover {
   font-size: var(--text-base);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.topbar-crumb {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--text-base);
+  white-space: nowrap;
+}
+
+.topbar-crumb:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.shell[data-layout="mobile"] .topbar-crumb,
+.shell[data-layout="mobile"] .topbar-crumb + .topbar-separator {
+  display: none;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  margin: -4px 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sidebar-nav-item {
+  min-height: 36px;
+  font-size: var(--text-md);
+}
+
+.sidebar-nav-item > svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.sidebar-nav-item.on > svg {
+  color: var(--accent);
+}
+
+.sidebar-nav-item .wk-side-dot,
+.sidebar-nav-item .wk-side-spinner {
+  margin-left: 0;
 }
 
 .shell[data-layout="mobile"] .topbar-title {

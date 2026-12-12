@@ -64,12 +64,25 @@ test("the palette opens on everything with its first entry picked and small icon
   const view = await palette(await chrome());
   await settle();
   expect(view.checked()).toEqual([["Everything", "true"], ["Shortcuts", "false"], ["Settings keys", "false"]]);
-  expect(view.labels().slice(3, 6), "the threads come before the commands, and Wakes after the threads").toEqual(["Open Wakes", "New thread", "Thread settings"]);
+  expect(view.labels().slice(3, 6), "the threads come before the commands, and Scheduled after the threads").toEqual(["Open Scheduled", "New thread", "Thread settings"]);
   expect([view.picked(), view.lit()]).toEqual([["Open lamp-a"], ["Open lamp-a"]]);
   expect([...view.host.querySelectorAll(".picker-search svg, [role=option] svg")].map((icon) => icon.getAttribute("width")).filter((width) => width !== "16")).toEqual([]);
   expect(asked(since, "config_schema")).toEqual([]);
   await view.search("zzz");
   expect([view.labels(), view.empty()]).toEqual([[], "Nothing matches."]);
+});
+
+test("Open Scheduled says what is there and opens the Scheduled page, and with no character it isn't offered", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); });
+  let closed = 0;
+  const view = await palette(await chrome(), () => { closed += 1; });
+  const entry = [...view.host.querySelectorAll("[role=option]")].find((item) => item.querySelector(".palette-label")?.textContent === "Open Scheduled");
+  expect(entry?.querySelector(".palette-detail")?.textContent).toBe("ada · schedules and what each run did");
+  await view.choose("Open Scheduled");
+  expect([location.hash, closed]).toEqual(["#scheduled", 1]);
+  await view.rerender(await chrome({ character: null, thread: null, threads: [] }));
+  expect(view.labels()).not.toContain("Open Scheduled");
 });
 
 test("with nothing typed the threads come first: the one visited before this one, then the rest newest first and archived last, each with its unread count, and not the open one", async () => {
@@ -78,7 +91,7 @@ test("with nothing typed the threads come first: the one visited before this one
   noteVisit("ada", "story");
   const threads = [HOME, { ...lamp("a"), last_active: "2026-11-05T00:00:00Z", unread: 3 }, { ...lamp("b"), last_active: "2026-11-09T00:00:00Z" }, lamp("c"), { ...lamp("d"), archived: "2026-11-10T00:00:00Z", last_active: "2026-11-11T00:00:00Z" }];
   const view = await palette(await chrome({ threads }));
-  expect(view.labels().slice(0, 6)).toEqual(["Open lamp-c", "Open lamp-b", "Open lamp-a", "Open lamp-d", "Open Wakes", "New thread"]);
+  expect(view.labels().slice(0, 6)).toEqual(["Open lamp-c", "Open lamp-b", "Open lamp-a", "Open lamp-d", "Open Scheduled", "New thread"]);
   const shown = [...view.host.querySelectorAll("[role=option]")].slice(0, 4).map((item) => [item.querySelector(".sidebar-unread [aria-hidden]")?.textContent ?? null, item.querySelector(".palette-detail")?.textContent]);
   expect(shown).toEqual([[null, "ada"], [null, "ada"], ["3", "ada"], [null, "ada · archived"]]);
   expect(view.host.querySelectorAll("[role=option] .sidebar-unread"), "only threads with unread replies count them").toHaveLength(1);

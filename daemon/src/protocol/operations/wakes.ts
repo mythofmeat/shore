@@ -11,6 +11,7 @@ export type ScheduleState = Static<typeof ScheduleState>;
 export const ScheduleShown = Type.Object({
   name: Type.String(),
   file: Type.String(),
+  when: Type.String(),
   does: Type.String(),
   wakes: Type.Boolean(),
   thread: Omittable(Type.String()),
@@ -93,7 +94,7 @@ export const WakesView = Type.Object({
 });
 export type WakesView = Static<typeof WakesView>;
 
-export const ScheduledFeedArgs = Type.Object({ before: Type.Optional(Nullable(Type.String())), count: Type.Optional(Nullable(U32({ minimum: 1 }))) }, { additionalProperties: false });
+export const ScheduledFeedArgs = Type.Object({ before: Type.Optional(Nullable(Type.String())), count: Type.Optional(Nullable(U32({ minimum: 1 }))), thread: Type.Optional(Nullable(Type.String())) }, { additionalProperties: false });
 export type ScheduledFeedArgs = Static<typeof ScheduledFeedArgs>;
 
 export const FeedRunShown = Type.Object({

@@ -609,7 +609,7 @@ test("a schedule Shore can't read is not run by hand either: `--run` is refused 
   }, named);
 });
 
-test("a schedule whose file is taken away just as it is run from the Wakes page is refused as no schedule of hers", async () => {
+test("a schedule whose file is taken away just as it is run from the Scheduled page is refused as no schedule of hers", async () => {
   await withCharacter(async ({ workspace, say, command }) => {
     await put(workspace, "mail.md", fileOf(["at: 08:00"], "Read the mail."));
     await say("hello");
@@ -627,7 +627,7 @@ test("a schedule whose file is taken away just as it is run from the Wakes page 
   }, named);
 });
 
-test("when Shore can't look for her schedules at all, the Wakes page says so rather than breaking", async () => {
+test("when Shore can't look for her schedules at all, the Scheduled page says so rather than breaking", async () => {
   await withCharacter(async ({ say, command }) => {
     await say("hello");
     const spy = spyOn(CharacterTriggers.prototype, "view").mockResolvedValue({ enabled: true, problems: [], listed: undefined, triggers: [] });
@@ -640,7 +640,7 @@ test("when Shore can't look for her schedules at all, the Wakes page says so rat
   }, named);
 });
 
-test("a schedule whose file Shore can no longer read by the time it is run from the Wakes page is refused in the words of its status", async () => {
+test("a schedule whose file Shore can no longer read by the time it is run from the Scheduled page is refused in the words of its status", async () => {
   await withCharacter(async ({ workspace, say, command }) => {
     await put(workspace, "mail.md", fileOf(["at: 08:00"], "Read the mail."));
     await say("hello");
