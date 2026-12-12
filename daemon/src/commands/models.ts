@@ -340,9 +340,12 @@ export function listModels(ctx: ModelsContext, args: OperationInput<"list_models
     (e) => e.hidden && !favorites.has(e.resolved.qualifiedName),
   ).length;
 
+  const { threadModel: _model, threadEffort: _effort, ...unthreaded } = ctx;
+  const characterDefault = ctx.characterName === undefined ? undefined : activeName(unthreaded);
   return {
     models: modelsByProvider(shown, favorites),
     active: activeName(ctx) ?? null,
+    ...(characterDefault === undefined ? {} : { character_default: characterDefault }),
     roles: modelRoles(ctx),
     include_hidden: includeHidden,
     favorites_only: favoritesOnly,

@@ -86,6 +86,7 @@ interface ThreadForkOrigin {
 export interface ThreadRecord {
   id: string;
   label?: string;
+  auto_label?: true;
   purpose?: string;
   pins?: string[];
   created_at: string;
@@ -597,6 +598,7 @@ export async function ensureThreads(
 
 export interface NewThread {
   label?: string;
+  auto_label?: true;
   purpose?: string;
   pins?: readonly string[];
   chat_model?: string;
@@ -731,6 +733,7 @@ export async function createThread(
     ...(options.created_by === undefined ? {} : { created_by: options.created_by }),
     compaction: options.compaction ?? false,
     ...(options.label === undefined ? {} : { label: options.label }),
+    ...(options.auto_label === true && options.label === undefined ? { auto_label: true as const } : {}),
     ...(options.purpose === undefined ? {} : { purpose: options.purpose }),
     ...(pins.length === 0 ? {} : { pins }),
     ...(options.chat_model === undefined ? {} : { chat_model: options.chat_model }),
@@ -774,7 +777,7 @@ export async function setHomeThread(
   return next;
 }
 
-type ThreadSetting = "label" | "purpose" | "pins" | "chat_model" | "reasoning_effort" | "locked" | "on_hold" | "tags" | "favorite" | "archived";
+type ThreadSetting = "label" | "auto_label" | "purpose" | "pins" | "chat_model" | "reasoning_effort" | "locked" | "on_hold" | "tags" | "favorite" | "archived";
 
 function requireNotArchived(record: ThreadRecord, character: string, doing: string): void {
   if (record.archived !== undefined) throw new ThreadError("archived", `thread ${JSON.stringify(record.id)} for ${character} is archived, so it can't ${doing}; unarchive it first`);
@@ -806,7 +809,33 @@ export async function setThreadLabel(
   label: string | undefined,
   now: string,
 ): Promise<ThreadsIndex> {
-  return await setThreadField(data, character, id, "label", label, now);
+  const index = await ensureThreads(data, character, now);
+  const next = replaceThread(index, named(requireThread(index, character, id), label));
+  await writeThreadsIndex(data, character, next);
+  return next;
+}
+
+function named(record: ThreadRecord, label: string | undefined): ThreadRecord {
+  return withSetting(withSetting(record, "auto_label", undefined), "label", label);
+}
+
+export function awaitsAutoLabel(record: Pick<ThreadRecord, "auto_label" | "label"> | undefined): boolean {
+  return record?.auto_label === true && record.label === undefined;
+}
+
+export async function setAutoLabel(
+  data: string,
+  character: string,
+  id: string,
+  label: string,
+  now: string,
+): Promise<ThreadsIndex | undefined> {
+  const index = await ensureThreads(data, character, now);
+  const record = threadRecord(index, id);
+  if (record === undefined || !awaitsAutoLabel(record)) return undefined;
+  const next = replaceThread(index, { ...record, label });
+  await writeThreadsIndex(data, character, next);
+  return next;
 }
 
 export async function setThreadPurpose(
@@ -954,7 +983,7 @@ export async function editThreadAsCharacter(
 ): Promise<ThreadsIndex> {
   const index = await ensureThreads(data, character, now);
   let record = requireEditableByCharacter(index, character, id);
-  if (edit.label !== undefined) record = withSetting(record, "label", edit.label ?? undefined);
+  if (edit.label !== undefined) record = named(record, edit.label ?? undefined);
   if (edit.purpose !== undefined) record = withSetting(record, "purpose", edit.purpose ?? undefined);
   if (edit.pins !== undefined) {
     if (record.feed === true) throw threadRefusal("is_feed", "threads_feed_pins", { thread: id });

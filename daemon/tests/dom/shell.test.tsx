@@ -142,7 +142,9 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
 
   const thread = await shell();
   await press("O", { ...MOD, shiftKey: true });
-  expect([thread.dialog(), thread.layout()[1]]).toEqual(["New thread with ada", "open"]);
+  await frame();
+  expect([thread.dialog(), location.hash, document.querySelector(".empty-title")?.textContent, document.activeElement?.id, thread.layout()[1]]).toEqual([undefined, "#new", "New thread with ada", "message-composer", "open"]);
+  await acting(() => { navigate({ view: "chat" }); });
   await thread.unmount();
 
   const settings = await shell();

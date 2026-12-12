@@ -38,7 +38,7 @@ function SidebarToggle({ open, mobile, toggle, unread }: { open: boolean; mobile
   </span>;
 }
 
-function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean }) {
+function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile, fresh }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean; fresh: boolean }) {
   const [dialog, setDialog] = useState<ConversationDialog | "gallery" | null>(null);
   useEffect(() => {
     const open = (event: Event) => { const name = (event as CustomEvent<string>).detail; if (["take", "system", "compact", "gallery"].includes(name)) setDialog(name as ConversationDialog | "gallery"); };
@@ -73,10 +73,10 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chro
       <div className="topbar-title">
         <span className="topbar-name">{state.opening?.character ?? state.character}</span>
         {shownThread?.feed === true ? <><span className="topbar-separator">/</span><button type="button" className="topbar-crumb" onClick={() => navigate({ view: "scheduled", tab: "schedules" })}>Scheduled</button></> : null}
-        {state.thread === null || (state.opening !== null && state.opening.thread === null) ? null : <><span className="topbar-separator">/</span><button type="button" className="topbar-thread" title="Thread settings" aria-label={`${shownThread === undefined ? state.thread : threadLabel(shownThread)}. Thread settings`} disabled={!ready || state.opening !== null} onClick={() => openThreadDialog("settings", threadId)}>{shownThread === undefined ? state.thread : threadLabel(shownThread)}</button></>}
+        {fresh ? <><span className="topbar-separator">/</span><span className="topbar-thread">New thread</span></> : state.thread === null || (state.opening !== null && state.opening.thread === null) ? null : <><span className="topbar-separator">/</span><button type="button" className="topbar-thread" title="Thread settings" aria-label={`${shownThread === undefined ? state.thread : threadLabel(shownThread)}. Thread settings`} disabled={!ready || state.opening !== null} onClick={() => openThreadDialog("settings", threadId)}>{shownThread === undefined ? state.thread : threadLabel(shownThread)}</button></>}
       </div>
-      {mobile ? null : <><ContextChip state={state} open={() => setDialog("compact")} /><BudgetChip state={state} /></>}
-      <Menu label="Thread options" items={items} />
+      {mobile || fresh ? null : <><ContextChip state={state} open={() => setDialog("compact")} /><BudgetChip state={state} /></>}
+      {fresh ? null : <Menu label="Thread options" items={items} />}
     </>}
     {dialog === "gallery" ? <GalleryDialog close={() => setDialog(null)} /> : dialog === null ? null : <ConversationDialogs dialog={dialog} state={state} close={() => setDialog(null)} />}
   </header>;
@@ -122,7 +122,19 @@ export function keptNote(open: Pick<ThreadView, "wakes" | "feed" | "archived" | 
   return `A scheduled conversation. ${runs} To answer something here, choose Respond in… on that message and write in a chat thread.`;
 }
 
-export function Chat({ state, sidebarOpen, toggleSidebar, mobile }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean }) {
+function NewThread({ state, character, mobile }: { state: ChromeSnapshot; character: string; mobile: boolean }) {
+  const info = state.characters.find((item) => item.name === character);
+  return <>
+    <div className="transcript-wrap"><div className="empty">
+      <Avatar name={character} avatar={info?.avatar} size={56} />
+      <p className="empty-title">{`New thread with ${character}`}</p>
+      <p className="empty-text">Your first message starts it and gives it its name.</p>
+    </div></div>
+    <Composer key={`new:${character}`} state={state} character={character} mobile={mobile} fresh />
+  </>;
+}
+
+export function Chat({ state, sidebarOpen, toggleSidebar, mobile, fresh = false }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean; fresh?: boolean }) {
   useEffect(() => {
     readMarks.check();
     const unsubscribe = workspace.subscribe(readMarks.check);
@@ -136,8 +148,14 @@ export function Chat({ state, sidebarOpen, toggleSidebar, mobile }: { state: Chr
   }, []);
   const open = state.threads.find((thread) => thread.id === state.thread);
   const kept = readOnlyThread(open);
+  if (fresh) return <>
+    <ChatTopbar state={state} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} fresh />
+    <ConnectionBanner state={state} />
+    <HaltBanner state={state} />
+    {state.character === null ? <NoCharacter state={state} /> : <NewThread state={state} character={state.character} mobile={mobile} />}
+  </>;
   return <>
-    <ChatTopbar state={state} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} />
+    <ChatTopbar state={state} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} fresh={false} />
     <ConnectionBanner state={state} />
     <HaltBanner state={state} />
     {open?.on_hold === true ? <div className="banner" role="status">{open.feed === true ? `On hold. ${state.character ?? ""} doesn't see this scheduled conversation, and its schedule doesn't wake them until it is resumed.` : `On hold. ${state.character ?? ""} doesn't see this thread, and no wake runs in it. Writing here resumes it.`}

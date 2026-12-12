@@ -1,0 +1,1 @@
+Above is the first message {{user}} sent {{char}} in a new thread{{#if cut}}, cut short{{/if}}. Write a title for the thread: a few words that say what it is about, in the language of the message, with no quotation marks and no full stop. Reply with only the title.

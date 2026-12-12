@@ -48,11 +48,12 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const shownThread = state.threads.find((thread) => thread.id === state.thread);
   const place = shownThread === undefined ? state.thread ?? "main" : threadLabel(shownThread);
   useEffect(() => {
-    const title = route.view === "settings" ? "Settings · Shore" : state.character === null ? "Shore" : `${route.view === "scheduled" ? "Scheduled" : route.view === "schedule" ? route.name : place} · ${state.character}`;
+    const title = route.view === "settings" ? "Settings · Shore" : state.character === null ? "Shore" : `${route.view === "scheduled" ? "Scheduled" : route.view === "schedule" ? route.name : route.view === "new" ? "New thread" : place} · ${state.character}`;
     document.title = unread > 0 ? `(${String(unread)}) ${title}` : title;
     return () => { document.title = "Shore"; };
   }, [route, state.character, place, unread]);
   const toggle = () => { if (mobile) setDrawer(!drawer); else setExpanded(!expanded); };
+  const newThread = () => { setDrawer(false); navigate({ view: "new" }); requestAnimationFrame(() => document.getElementById("message-composer")?.focus()); };
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]") !== null) return;
@@ -64,7 +65,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       switch (action) {
         case "palette": setDialog("palette"); break;
         case "focus": navigate({ view: "chat" }); requestAnimationFrame(() => document.getElementById("message-composer")?.focus()); break;
-        case "new-thread": if (state.character !== null && state.status === "ready") setDialog("thread"); break;
+        case "new-thread": if (state.character !== null) newThread(); break;
         case "sidebar": toggle(); break;
         case "settings": openSettings(); break;
         case "help": navigate({ view: "settings", page: "keyboard" }); break;
@@ -89,17 +90,17 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   });
   return <div className="shell" data-sidebar={open ? "open" : "closed"} data-layout={mobile ? "mobile" : "desktop"}>
     {mobile && drawer ? <button type="button" className="scrim" aria-label="Close sidebar" tabIndex={-1} onClick={closeDrawer} /> : null}
-    {open ? <Sidebar state={state} mobile={mobile} close={closeDrawer} collapse={() => setExpanded(false)} newCharacter={() => setDialog("character")} newThread={() => setDialog("thread")} openSwitcher={() => setDialog("palette")} openCharacters={() => setDialog("characters")} /> : null}
+    {open ? <Sidebar state={state} mobile={mobile} close={closeDrawer} collapse={() => setExpanded(false)} newCharacter={() => setDialog("character")} newThread={newThread} openSwitcher={() => setDialog("palette")} openCharacters={() => setDialog("characters")} /> : null}
     <div className="main">
       {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} />
         : route.view === "scheduled" ? <ScheduledPage tab={route.tab} state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />
         : route.view === "schedule" ? <SchedulePage name={route.name} state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />
-        : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} />}
+        : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} fresh={route.view === "new"} />}
     </div>
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}
     {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}
     {dialog === "thread" && state.character !== null ? <NewThreadDialog character={state.character} taken={state.threads.map((thread) => thread.id)} close={() => setDialog(null)} /> : null}
-    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} newThread={() => setDialog("thread")} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
+    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} newThread={newThread} newThreadWithSettings={() => setDialog("thread")} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     {tagDialog === null ? null : <TagDialogs request={tagDialog} close={() => setTagDialog(null)} />}
     <PurgeDialogs />

@@ -19,6 +19,8 @@ import { ModelChip } from "./models.tsx";
 import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote } from "./quote.ts";
 import { droppedNotice } from "./sending.ts";
 import { responding, useResponding } from "./respond.tsx";
+import { newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
+import { NewThreadChips } from "./new_thread_chips.tsx";
 import type { default as VimEditorView, VimInput } from "./VimEditor.tsx";
 
 const IMAGE_TYPES: readonly (string | null | undefined)[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -47,8 +49,8 @@ async function readAttachment(file: File): Promise<ImageUpload> {
 
 export const vimEditorModule: { loaded: typeof VimEditorView | undefined; load: () => Promise<{ default: typeof VimEditorView }> } = { loaded: undefined, load: () => import("./VimEditor.tsx") };
 
-export function Composer({ state, character, mobile }: { state: ChromeSnapshot; character: string; mobile: boolean }) {
-  const key = JSON.stringify([state.character, state.thread]);
+export function Composer({ state, character, mobile, fresh = false }: { state: ChromeSnapshot; character: string; mobile: boolean; fresh?: boolean }) {
+  const key = fresh ? newThreadDraft(character) : JSON.stringify([state.character, state.thread]);
   const [store] = useState(() => browserDraft(key));
   const [draft, setDraft] = useState<DraftContent>({ text: "", images: [] });
   const current = useRef(draft);
@@ -65,13 +67,14 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
   const files = useRef<HTMLInputElement>(null);
   const active = useConversationActive({ character: state.character, thread: state.thread });
   const replying = useWorkspaceValue((live) => live.streams.some((stream) => !stream.final));
-  const streaming = active || replying;
+  const streaming = !fresh && (active || replying);
   const [stopping, setStopping] = useState(false);
   useEffect(() => { if (!streaming) setStopping(false); }, [streaming]);
   const request = state.requests.find((item) => item.name === "message");
   const halted = state.halt?.halted === true;
   const ready = state.status === "ready" && request?.available !== false && !halted;
-  const answering = useResponding(state.character, state.thread);
+  const respondingHere = useResponding(state.character, state.thread);
+  const answering = fresh ? undefined : respondingHere;
 
   const change = async (next: DraftContent): Promise<void> => {
     current.current = next; setDraft(next);
@@ -138,7 +141,15 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
       await change({ ...value, images });
     } catch (error) { toasts.show(errorText(error), "error"); }
   };
-  const send = async () => {
+  const start = async () => {
+    const submitted = current.current;
+    if (!loaded || !ready || submitting.current) return;
+    if (submitted.text.trim() === "" && submitted.images.length === 0) return;
+    try { checkAttachments(submitted.images); } catch (error) { toasts.show(errorText(error), "error"); return; }
+    submitting.current = true;
+    try { await startThread(character, submitted, state.threads.map((thread) => thread.id)); } catch (error) { toasts.show(errorText(error), "error"); } finally { submitting.current = false; }
+  };
+  const sendHere = async () => {
     const submitted = current.current;
     if (!loaded || !ready || submitting.current) return;
     if (submitted.text.trim() === "" && submitted.images.length === 0) return;
@@ -187,9 +198,15 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
       await restore(errorText(error));
     }
   };
+  const send = fresh ? start : sendHere;
+  useEffect(() => {
+    if (fresh || !loaded || !ready || state.opening !== null) return;
+    if (takeFirstMessage(key)) void send();
+  }, [loaded, ready, state.opening]);
   const submits = (mod: boolean, shift = false, alt = false) => mod || (!mobile && enterSends() && !shift && !alt);
   const boxKey = (event: KeyInput): boolean => {
     const action = boxAction(event, currentBindings());
+    if (fresh) return false;
     if (action === "stop") {
       if (streaming) { setStopping(true); conversation.cancel(); }
       else document.querySelector<HTMLElement>(".transcript")?.focus();
@@ -240,8 +257,7 @@ export function Composer({ state, character, mobile }: { state: ChromeSnapshot; 
       <div className="composer-bar">
         <IconButton icon="attach" label="Attach files" disabled={!loaded} onClick={() => files.current?.click()} />
         <input ref={files} type="file" multiple hidden onChange={(event) => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void attach(list); }} />
-        <ModelChip state={state} />
-        <EffortChip state={state} />
+        {fresh ? <NewThreadChips state={state} character={character} /> : <><ModelChip state={state} /><EffortChip state={state} /></>}
         <span className="composer-status">{unsaved ? "Draft not saved in this browser" : ""}</span>
         {streaming ? <button type="button" className="stop" disabled={stopping} onClick={() => { setStopping(true); conversation.cancel(); }}>{stopping ? <><span className="spinner chip-spinner" aria-hidden="true" />Stopping…</> : <><Icon name="stop" size={14} />Stop</>}</button>
           : <button type="button" className="send" aria-label="Send" title={halted ? "Shore is stopped" : "Send"} disabled={empty || !ready} onClick={() => void send()}><Icon name="send" /></button>}

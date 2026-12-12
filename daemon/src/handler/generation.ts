@@ -71,8 +71,9 @@ import {
 } from "./persistence.ts";
 import { failedReplyBlocks, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
-import { homeThreadOf, isWakeOpener, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
+import { awaitsAutoLabel, homeThreadOf, isWakeOpener, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
 import { liveThread } from "./commands.ts";
+import type { ThreadTitles } from "./thread_title.ts";
 import {
   appendUserTurn,
   archiveTrimmedTurns,
@@ -158,6 +159,7 @@ export interface GenerationDeps {
   emitEvent: (message: ServerMessage) => void;
   mcpRegistry: Pick<McpRegistry, "toolDefsFiltered" | "call">;
   compaction: CompactionRunner;
+  threadTitles?: Pick<ThreadTitles, "name">;
   newlyCrossedUsageBudgetWarnings: PersistContext["newlyCrossedUsageBudgetWarnings"];
   newlyCrossedPlanLimitWarnings: PersistContext["newlyCrossedPlanLimitWarnings"];
   ledgerPath?: string;
@@ -355,6 +357,7 @@ async function runGenerationCore(
       ...(status === undefined ? {} : { presence: status }),
       ...(responds === undefined ? {} : { responds_to: responds }),
     });
+    if (!regen && awaitsAutoLabel(deps.registry.listThreads(charName).find((record) => record.id === engine.thread))) deps.threadTitles?.name(charName, engine.thread, params.body.text);
     const said = responds === undefined ? undefined : engine.messages().findLast((each) => each.responds_to?.msg_id === responds.msg_id);
     if (said?.responds_to !== undefined) noteResponse(characterDataDir(deps.dataDir, charName), said.responds_to.thread, { thread: engine.thread, msg_id: said.msg_id });
     if (arrival.cold) {

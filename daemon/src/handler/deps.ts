@@ -3,6 +3,7 @@ import { HISTORY_DB_FILE } from "../engine/history_store.ts";
 import { firstUnreadReply } from "../engine/threads.ts";
 import { onSegmentArchive } from "../memory/compaction/archive.ts";
 import { SegmentLabels } from "../memory/compaction/label.ts";
+import { ThreadTitles } from "./thread_title.ts";
 import { shoreLog } from "../log.ts";
 
 import { compactionGenerate } from "../autonomy/in_process.ts";
@@ -105,6 +106,7 @@ export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
       ...runtime.mcp.callView(),
     },
     compaction: chatCompactionRunner(a),
+    threadTitles: nameNewThreads(a),
     newlyCrossedUsageBudgetWarnings: usageBudgetWarnings(ledgerPath, usage, a.now),
     newlyCrossedPlanLimitWarnings: planLimitWarnings(ledgerPath, usage, a.now),
     ledgerPath,
@@ -223,6 +225,24 @@ export function labelNewSegments(a: GenerationAssembly): { stop: () => void; set
     ...(a.env === undefined ? {} : { env: a.env }),
   }));
   return { stop: onSegmentArchive(join(runtime.config.dirs.data, HISTORY_DB_FILE), labels.hook), settled: () => labels.settled() };
+}
+
+export function nameNewThreads(a: GenerationAssembly): ThreadTitles {
+  const { runtime } = a;
+  return new ThreadTitles(() => ({
+    config: (character) => runtime.registry.effectiveConfig(character),
+    generate: compactionGenerate({
+      providers: a.providers,
+      config: runtime.config,
+      ...(a.env === undefined ? {} : { env: a.env }),
+    }),
+    label: async (character, thread, label) => {
+      const named = await runtime.registry.setAutoLabel(character, thread, label);
+      if (named !== undefined) a.emitEvent({ type: "threads_changed", character, thread });
+      return named !== undefined;
+    },
+    ...(a.env === undefined ? {} : { env: a.env }),
+  }));
 }
 
 export function usageBudgetWarnings(

@@ -30,8 +30,16 @@ export async function createCharacter(page: Page, name: string): Promise<void> {
   await expect(page.locator(".topbar-name")).toHaveText(name);
 }
 
+export async function openNewThreadDialog(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /^Find a thread or command/ }).click();
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("searchbox", { name: "Search commands" }).fill("New thread with settings");
+  await palette.getByRole("option", { name: /^New thread with settings…/ }).click();
+  await expect(palette).toBeHidden();
+}
+
 export async function createThread(page: Page, character: string, name: string): Promise<void> {
-  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await openNewThreadDialog(page);
   const dialog = page.getByRole("dialog", { name: `New thread with ${character}` });
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, createThread, send, signIn, watchPage } from "./helpers.ts";
+import { createCharacter, createThread, openNewThreadDialog, send, signIn, watchPage } from "./helpers.ts";
 
 interface Spacing { lineHeight: string; paddingTop: string; paddingBottom: string; borderTopWidth: string; borderBottomWidth: string }
 interface TextBox { rows: number; offsetHeight: number; ownerDocument: { defaultView: { getComputedStyle: (box: TextBox) => Spacing } | null } }
@@ -292,7 +292,7 @@ test("with nothing chosen threads on hold show among the rest, drawn dimmer; the
   await measure("narrowest phone");
 
   await page.getByRole("button", { name: "New thread", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: `New thread with ${long}` })).toBeVisible();
+  await expect(page.locator(".empty-title")).toHaveText(`New thread with ${long}`);
   await finish();
 });
 
@@ -414,6 +414,35 @@ test("the context chip sits in the top bar without widening it, at the largest t
   await finish();
 });
 
+test("New thread opens an empty page where its model can be chosen, and the first message there makes the thread on that model, opens it with the reply, and the thread is named from that message", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await expect(page).toHaveURL(/#new$/);
+  await expect(page.locator(".empty-title")).toHaveText("New thread with wren");
+  await expect(page.locator(".topbar-thread")).toHaveText("New thread");
+  const box = page.getByLabel("Message", { exact: true });
+  await expect(box).toBeFocused();
+  await expect(page.locator(".model-chip")).toHaveText("claude-opus-4-8");
+  await page.locator(".model-chip").click();
+  const picker = page.getByRole("dialog", { name: "Model for the new thread" });
+  await picker.getByRole("option", { name: /^anthropic:fast-fixture/ }).click();
+  await expect(picker).toBeHidden();
+  await expect(page.locator(".model-chip")).toHaveText("fast-fixture");
+  await box.fill("Could you sort the lighthouse photos?");
+  await box.press("Enter");
+  await expect(page.locator("article.message.assistant").last()).toContainText("Could you sort the lighthouse photos?");
+  await expect(page).toHaveURL(/\/workspace\/wren\/could-you-sort-the-lighthouse$/);
+  await expect(page.locator(".topbar-thread")).toHaveText("Sorting the lighthouse photos");
+  await expect(page.locator(".model-chip")).toHaveText("fast-fixture");
+  await expect(page.getByRole("navigation", { name: "wren threads" }).getByText("Sorting the lighthouse photos")).toBeVisible();
+  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("");
+  await expect(page.locator(".model-chip"), "the next new thread starts from the character's default again").toHaveText("claude-opus-4-8");
+  await finish();
+});
+
 test("a dialog's text boxes are as many lines tall as their rows, at the default and the largest text size", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
@@ -425,7 +454,7 @@ test("a dialog's text boxes are as many lines tall as their rows, at the default
       await page.reload();
       await expect(page.locator(".topbar-thread")).toHaveText("notes");
     }
-    await page.getByRole("button", { name: "New thread", exact: true }).click();
+    await openNewThreadDialog(page);
     const fresh = page.getByRole("dialog", { name: "New thread with tern" });
     await expect(fresh).toBeVisible();
     await expectTextBoxesAsTallAsTheirRows(page, `New thread at the ${size} size`);

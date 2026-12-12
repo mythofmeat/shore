@@ -14,6 +14,7 @@ export type CharacterInfoArgs = Static<typeof CharacterInfoArgs>;
 export const CreateThreadArgs = Type.Object({
   name: Type.String(),
   label: Type.Optional(Nullable(Type.String())),
+  auto_label: Type.Optional(Nullable(Type.Boolean())),
   purpose: Type.Optional(Nullable(Type.String())),
   pins: Type.Optional(Nullable(Type.Array(Type.String()))),
   model: Type.Optional(Nullable(Type.String())),
@@ -71,6 +72,7 @@ export type ThreadForkOrigin = Static<typeof ThreadForkOrigin>;
 export const ThreadView = Type.Object({
   id: Type.String(),
   label: Omittable(Type.String()),
+  auto_label: Omittable(Type.Boolean()),
   purpose: Omittable(Type.String()),
   pins: Omittable(Type.Array(Type.String())),
   created_at: Type.String(),

@@ -146,6 +146,15 @@ describe("the list of models", () => {
     expect(listModels(await world({ providers: ["[providers.anthropic]", 'api_key_env = "K"'] }), {}).active).toBeNull();
   });
 
+  test("a character's own default stays beside the open thread's model, for a new thread to start from, and with no character there is none", async () => {
+    const ada = await world({ character: "ada", chat: "anthropic:claude-x" });
+    const side = { ...ada, thread: "side", threadModel: "anthropic:claude-y", threadEffort: "low" };
+    expect([listModels(side, {}).active, listModels(side, {}).character_default]).toEqual(["anthropic:claude-y", "anthropic:claude-x"]);
+    switchModel(ada, { name: "anthropic:claude-w" });
+    expect(listModels(side, {}).character_default).toBe("anthropic:claude-w");
+    expect("character_default" in listModels(await world({ chat: "anthropic:claude-x" }), {})).toBe(false);
+  });
+
   test("a preferences file that can't be read is refused saying why", async () => {
     const ctx = await world();
     const path = globalPreferencesPath(ctx.dataDir);

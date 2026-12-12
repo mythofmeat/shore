@@ -35,6 +35,7 @@ import {
   resolveThreadPins,
   setHomeThread,
   setThreadPins,
+  setAutoLabel,
   setThreadLabel,
   setThreadCompaction,
   setThreadLocked,
@@ -405,6 +406,17 @@ export class CharacterRegistry {
         ),
       signal,
     );
+  }
+
+  async setAutoLabel(
+    name: string,
+    id: string,
+    label: string,
+  ): Promise<ThreadsIndex | undefined> {
+    return await this.#withThreadIndex(name, async () => {
+      const next = await setAutoLabel(this.#dataDir, name, id, label, new Date().toISOString());
+      return next === undefined ? undefined : this.#remember(name, next);
+    });
   }
 
   async setThreadPurpose(

@@ -21,7 +21,7 @@ async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapsho
 
 async function palette(state: ChromeSnapshot, closed: () => void = () => {}) {
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
-  const element = (next: ChromeSnapshot) => <Palette state={next} close={closed} newThread={() => {}} newCharacter={() => {}} openCharacters={() => {}} />;
+  const element = (next: ChromeSnapshot) => <Palette state={next} close={closed} newThread={() => {}} newThreadWithSettings={() => {}} newCharacter={() => {}} openCharacters={() => {}} />;
   const view = await mount(element(state));
   const options = () => [...view.host.querySelectorAll<HTMLButtonElement>("[role=option]")];
   const label = (item: Element) => item.querySelector(".palette-label")?.textContent ?? "";
@@ -64,7 +64,7 @@ test("the palette opens on everything with its first entry picked and small icon
   const view = await palette(await chrome());
   await settle();
   expect(view.checked()).toEqual([["Everything", "true"], ["Shortcuts", "false"], ["Settings keys", "false"]]);
-  expect(view.labels().slice(3, 6), "the threads come before the commands, and Scheduled after the threads").toEqual(["Open Scheduled", "New thread", "Thread settings"]);
+  expect(view.labels().slice(3, 6), "the threads come before the commands, and Scheduled after the threads").toEqual(["Open Scheduled", "New thread", "New thread with settings…"]);
   expect([view.picked(), view.lit()]).toEqual([["Open lamp-a"], ["Open lamp-a"]]);
   expect([...view.host.querySelectorAll(".picker-search svg, [role=option] svg")].map((icon) => icon.getAttribute("width")).filter((width) => width !== "16")).toEqual([]);
   expect(asked(since, "config_schema")).toEqual([]);

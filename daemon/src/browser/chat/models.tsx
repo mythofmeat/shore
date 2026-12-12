@@ -104,8 +104,8 @@ async function applyModel(state: ChromeSnapshot, target: ModelTarget, model: str
   }
 }
 
-export function ModelPicker({ state, close, target: initial, changed, scopes = true, current, pick }: {
-  state: ChromeSnapshot; close: () => void; target?: ModelTarget; changed?: () => void | Promise<void>; scopes?: boolean; current?: string | null; pick?: (model: string | null) => void;
+export function ModelPicker({ state, close, target: initial, changed, scopes = true, current, pick, title }: {
+  state: ChromeSnapshot; close: () => void; target?: ModelTarget; changed?: () => void | Promise<void>; scopes?: boolean; current?: string | null; pick?: (model: string | null) => void; title?: string;
 }) {
   const [hidden, setHidden] = useState(false);
   const [favorites, setFavorites] = useState(false);
@@ -155,7 +155,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
     }
   };
   const resettable = pick !== undefined || target.kind !== "thread" || thread?.chat_model !== undefined;
-  return <Dialog title={scopes ? "Choose a model" : `Model for ${targetLabel(target, state.character).toLowerCase()}`} close={close} wide>
+  return <Dialog title={title ?? (scopes ? "Choose a model" : `Model for ${targetLabel(target, state.character).toLowerCase()}`)} close={close} wide>
     {scopes ? <div className="segmented" role="radiogroup" aria-label="Apply to">
       <button type="button" role="radio" aria-checked={target.kind === "thread"} onClick={() => setTarget({ kind: "thread" })}>This thread</button>
       <button type="button" role="radio" aria-checked={target.kind === "character"} onClick={() => setTarget({ kind: "character" })}>{state.character ?? "Character"}’s default</button>

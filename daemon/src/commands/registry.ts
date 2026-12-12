@@ -528,6 +528,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Create thread", effects: ["history_write"],
     fields: {
       name: { label: "New thread ID" }, label: { label: "Label" },
+      auto_label: { label: "Name from first message", hint: "With no label, the thread's chat model names it from the first message sent in it" },
       purpose: { label: "Purpose", multiline: true, hint: "What the thread is for; the character sees it in this thread" },
       pins: { label: "Prompt files", hint: "Workspace paths, [[links]] or !commands kept in this thread's prompt" },
       model: { label: "Chat model", choices: "models" }, compaction: { label: "Enable scheduled compaction" },

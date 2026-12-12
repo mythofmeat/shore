@@ -227,6 +227,7 @@ export async function newThread(ctx: ThreadContext, args: Args): Promise<ThreadL
   const fromSchedule = optionalText(args["from_schedule"], "from_schedule");
   const options: NewThread = {
     ...(label === undefined ? {} : { label }),
+    ...(args["auto_label"] === true && label === undefined ? { auto_label: true as const } : {}),
     ...(purpose === undefined ? {} : { purpose }),
     ...(pins === undefined ? {} : { pins }),
     ...(model === undefined ? {} : { chat_model: model }),

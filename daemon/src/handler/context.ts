@@ -112,7 +112,7 @@ async function threadPrompt<P extends ThreadPin>(
     home: homeThread(index),
     created_at: record.created_at,
     started_by_you: record.created_by === "character",
-    label: record.label,
+    label: record.auto_label === true ? undefined : record.label,
     purpose: record.purpose,
     pins: await loadPins(texts, characterDataDir, workspace, record.id, record.pins ?? []),
   };

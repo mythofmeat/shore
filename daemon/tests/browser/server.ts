@@ -189,7 +189,8 @@ const provider: SidecarProvider = {
       await new Promise<void>((resolve) => { if (signal?.aborted) resolve(); else signal?.addEventListener("abort", () => resolve(), { once: true }); });
       return;
     }
-    const text = `Answer ${String(generation)}: ${question}`;
+    const titling = request.context?.call_type === "label" && question.includes("Write a title for the thread");
+    const text = titling ? "“Sorting the lighthouse photos.”" : `Answer ${String(generation)}: ${question}`;
     yield { type: "text", text };
     yield { type: "done", content: text, finish_reason: "end_turn", usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
   },

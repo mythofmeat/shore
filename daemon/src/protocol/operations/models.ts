@@ -75,6 +75,7 @@ export type ModelRole = Static<typeof ModelRole>;
 export const ModelListing = Type.Object({
   models: Dict(Type.Array(Ref(ModelSummary))),
   active: Nullable(Type.String()),
+  character_default: Omittable(Type.String()),
   roles: Type.Array(Ref(ModelRole)),
   include_hidden: Type.Boolean(),
   favorites_only: Type.Boolean(),

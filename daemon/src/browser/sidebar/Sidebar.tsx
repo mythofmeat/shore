@@ -19,8 +19,9 @@ import { ActiveFilters, ThreadFilterButton } from "./ThreadFilter.tsx";
 import { ThreadRow, UnreadBadge } from "./ThreadRow.tsx";
 import { useWakes } from "../wakes/store.ts";
 
-export function threadLabel(thread: Pick<ThreadView, "id" | "label">): string {
-  return thread.label !== undefined && thread.label !== "" ? thread.label : thread.id;
+export function threadLabel(thread: Pick<ThreadView, "id" | "label" | "auto_label">): string {
+  if (thread.label !== undefined && thread.label !== "") return thread.label;
+  return thread.auto_label === true ? "New thread" : thread.id;
 }
 
 function useUnsentDrafts(): ReadonlySet<string> {
@@ -81,7 +82,7 @@ function ThreadList({ state, shownThread, ready, select }: { state: ChromeSnapsh
   const focused = useWindowFocused();
   const now = useNow();
   const view = useRoute().view;
-  const chatShown = view !== "scheduled" && view !== "schedule";
+  const chatShown = view !== "scheduled" && view !== "schedule" && view !== "new";
   const sections = threadSections(state.threads, filter, shownThread, now);
   const unreadOf = (thread: ThreadView) => shownUnread(thread, state.thread, focused);
   const replyingIn = (thread: ThreadView) => thread.id !== state.thread && conversation.activeIn({ character: state.character, thread: thread.id });
