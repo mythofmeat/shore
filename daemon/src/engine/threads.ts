@@ -468,21 +468,22 @@ export async function ensureFeedThread(
   schedule: string | undefined,
   now: string,
   files: readonly string[] = [],
-): Promise<{ index: ThreadsIndex; thread: string; created: boolean }> {
+): Promise<{ index: ThreadsIndex; thread: string; changed: boolean }> {
   const index = await ensureThreads(data, character, now);
   const pins = threadPins(files);
   const kept = feedOf(index, schedule);
   if (kept !== undefined) {
+    if ((threadRecord(index, kept)?.pins ?? []).join("\n") === pins.join("\n")) return { index, thread: kept, changed: false };
     const next: ThreadsIndex = { ...index, threads: index.threads.map((each) => each.id === kept ? { ...withoutPins(each), ...(pins.length === 0 ? {} : { pins }) } : each) };
     await writeThreadsIndex(data, character, next);
-    return { index: next, thread: kept, created: false };
+    return { index: next, thread: kept, changed: true };
   }
   const id = feedIdFor(index, schedule);
   const record: ThreadRecord = { id, label: schedule ?? ASKED_FEED_LABEL, created_at: now, compaction: false, feed: true, ...(schedule === undefined ? {} : { schedule: scheduleKey(schedule) }), ...(pins.length === 0 ? {} : { pins }) };
   const next: ThreadsIndex = { ...index, ...(schedule === undefined ? { asked: id } : {}), threads: [...index.threads, record] };
   await writeThreadsIndex(data, character, next);
   startReadMarkBefore(data, character, id, Date.parse(now));
-  return { index: next, thread: id, created: true };
+  return { index: next, thread: id, changed: true };
 }
 
 function withoutPins(record: ThreadRecord): ThreadRecord {

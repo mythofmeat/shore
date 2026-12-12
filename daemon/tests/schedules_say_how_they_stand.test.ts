@@ -182,7 +182,7 @@ test("a schedule whose scheduled conversation is on hold runs no check and says 
     await say("hello");
     expect(shown(script.replies.at(-1))[0]).toEndWith('posts in its own scheduled conversation, "beds". Next check Friday 2026-10-30 · 12:10 PM.]');
 
-    expect(await runtime.registry.ensureFeedThread("ada", "beds")).toEqual({ thread: "beds", created: true });
+    expect(await runtime.registry.ensureFeedThread("ada", "beds")).toEqual({ thread: "beds", changed: true });
     await command("thread_hold", { name: "beds", on_hold: true });
     expect(await stands(runtime, "beds")).toBe('waiting: its scheduled conversation "beds" is on hold');
     await looks(runtime, 11);

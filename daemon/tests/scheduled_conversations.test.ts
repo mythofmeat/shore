@@ -158,9 +158,10 @@ test("a schedule's files are its scheduled conversation's prompt files, from its
   });
 });
 
-test("a schedule's files that change are its scheduled conversation's next prompt files, and none leaves it none", async () => {
+test("a schedule's files that change are its scheduled conversation's next prompt files, and none leaves it none, and the browser is told each time they change", async () => {
   await withCharacter(async (h) => {
-    const { runtime, workspace, say, script } = h;
+    const { runtime, workspace, say, script, events } = h;
+    const told = () => events.filter((event) => event.type === "threads_changed" && event.thread === "pond").length;
     await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n  files: [fish.md]\n---\nFeed the fish.\n");
     await put(workspace, "fish.md", "Three koi.");
     await put(workspace, "weeds.md", "Duckweed everywhere.");
@@ -168,14 +169,18 @@ test("a schedule's files that change are its scheduled conversation's next promp
     await fires(runtime, 10);
     expect(record(h, "pond")?.pins).toEqual(["fish.md"]);
     expect(promptOf(script.wakes[0])).toContain("Three koi.");
-    await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n  files: [weeds.md]\n---\nFeed the fish.\n");
+    const made = told();
     await fires(runtime, 20);
-    expect(record(h, "pond")?.pins).toEqual(["weeds.md"]);
+    expect([made > 0, told()], "a wake with the same files changes nothing").toEqual([true, made]);
+    await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n  files: [weeds.md]\n---\nFeed the fish.\n");
+    await fires(runtime, 30);
+    expect([record(h, "pond")?.pins, told()]).toEqual([["weeds.md"], made + 1]);
     const second = promptOf(script.wakes.findLast((request) => request.context?.call_type === "wake"));
     expect([second.includes("Duckweed everywhere."), second.includes("Three koi.")]).toEqual([true, false]);
+    await say("keep going");
     await put(workspace, "pond.md", "---\nscheduled:\n  every: 10m\n  cooldown: 0s\n---\nFeed the fish.\n");
-    await fires(runtime, 30);
-    expect(record(h, "pond")?.pins).toBeUndefined();
+    await fires(runtime, 40);
+    expect([record(h, "pond")?.pins, told()]).toEqual([undefined, made + 2]);
     expect(promptOf(script.wakes.findLast((request) => request.context?.call_type === "wake"))).not.toContain("Duckweed everywhere.");
   });
 });

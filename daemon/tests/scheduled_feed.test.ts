@@ -1,13 +1,17 @@
 import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { runsIn, scheduledFeed, type FeedSource } from "../src/autonomy/scheduled_feed.ts";
+import { FEED_PAGE, runsIn, scheduledFeed, type FeedSource } from "../src/autonomy/scheduled_feed.ts";
+import { scheduledFeedPage } from "../src/commands/wakes.ts";
 import { markThreadRead, type ThreadRecord } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { ScheduledFeed } from "../src/protocol/operations.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { restoreTestEnv } from "./support/env.ts";
+import { outcomeOf } from "./support/outcome.ts";
+import { testTmp } from "./support/tmp.ts";
 import { fires, withCharacter, type Harness } from "./support/wakes.ts";
 
 afterAll(restoreTestEnv);
@@ -102,4 +106,18 @@ test("runs at the same moment are kept in order by their conversation's name and
   expect(await order("oil-2", 2)).toEqual(["oil-1"]);
   expect(await order("lamp-1", 1)).toEqual(["oil-2"]);
   expect([(await scheduledFeed(source, "ada", undefined, 3)).more, (await scheduledFeed(source, "ada", undefined, 2)).more], "a page that holds the last run says there are no more").toEqual([false, true]);
+});
+
+test("a page holds twenty runs unless asked for another count, a picture a run sent comes with its data while the record keeps none, and without a character registry there is no feed", async () => {
+  const folder = mkdtempSync(testTmp("shore-feed-picture-"));
+  const picture = join(folder, "flame.png");
+  writeFileSync(picture, Buffer.from("89504e470d0a1a0a", "hex"));
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 10, minute)).toISOString();
+  const sent: Message = { ...message("sent-0", "assistant", "autonomous", at(0)), images: [{ path: picture }] };
+  const messages = [...Array.from({ length: 21 }, (_, minute) => message(`open-${String(minute)}`, "user", "autonomous", at(minute))), sent];
+  const source: FeedSource = { threads: () => [{ id: "lamp", created_at: at(0), compaction: false, feed: true }], messages: async () => await Promise.resolve(messages), firstUnread: () => undefined };
+  const page = await scheduledFeedPage(source, "ada", {});
+  expect([FEED_PAGE, page.runs.length, page.more, (await scheduledFeedPage(source, "ada", { count: 21 })).more]).toEqual([20, 20, true, false]);
+  expect([page.runs[0]?.sent[0]?.images[0]?.data, sent.images[0]?.data]).toEqual([Buffer.from("89504e470d0a1a0a", "hex").toString("base64"), undefined]);
+  expect(await outcomeOf(scheduledFeedPage(undefined, "ada", {}))).toThrow("the scheduled feed needs a character registry, and this one has none");
 });

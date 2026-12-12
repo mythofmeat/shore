@@ -983,6 +983,6 @@ test("a schedule's conversation is made with its folder, even over one an earlie
   mkdirSync(threadDataDir(data, "ada", "lamp"), { recursive: true });
   const made = await ensureFeedThread(data, "ada", "lamp", now);
   const asked = await ensureFeedThread(data, "ada", undefined, now);
-  expect([made.thread, made.created, asked.thread, existsSync(threadDataDir(data, "ada", "one-offs")), threadReadMark(data, "ada", "lamp")]).toEqual(["lamp", true, "one-offs", true, Date.parse(now) - 1]);
-  expect((await ensureFeedThread(data, "ada", "Lamp", now)).created).toBe(false);
+  expect([made.thread, made.changed, asked.thread, existsSync(threadDataDir(data, "ada", "one-offs")), threadReadMark(data, "ada", "lamp")]).toEqual(["lamp", true, "one-offs", true, Date.parse(now) - 1]);
+  expect((await ensureFeedThread(data, "ada", "Lamp", now)).changed).toBe(false);
 });

@@ -214,11 +214,11 @@ export class CharacterRegistry {
     return feedIdFor(this.#threads.get(name), schedule);
   }
 
-  async ensureFeedThread(name: string, schedule: string | undefined, files?: readonly string[]): Promise<{ thread: string; created: boolean }> {
+  async ensureFeedThread(name: string, schedule: string | undefined, files?: readonly string[]): Promise<{ thread: string; changed: boolean }> {
     return await this.#withThreadIndex(name, async () => {
-      const { index, thread, created } = await ensureFeedThread(this.#dataDir, name, schedule, new Date().toISOString(), files);
+      const { index, thread, changed } = await ensureFeedThread(this.#dataDir, name, schedule, new Date().toISOString(), files);
       this.#remember(name, index);
-      return { thread, created };
+      return { thread, changed };
     });
   }
 

@@ -71,10 +71,10 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
     const first = wake.fired[0];
     if (first === undefined || this.#sealed(character, wake.thread) || first.seal === true) return wake.thread;
     const { file } = first;
-    const { thread, created } = file === undefined
+    const { thread, changed } = file === undefined
       ? await this.#deps.registry.ensureFeedThread(character, undefined)
       : await this.#deps.registry.ensureFeedThread(character, first.name, schedulePromptFiles({ file, files: first.files ?? [] }).slice(1));
-    if (created) this.#deps.emitEvent?.({ type: "threads_changed", character, thread });
+    if (changed) this.#deps.emitEvent?.({ type: "threads_changed", character, thread });
     return thread;
   }
 

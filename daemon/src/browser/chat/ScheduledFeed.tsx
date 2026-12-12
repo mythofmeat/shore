@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FeedRunShown, RunningWakeShown, ThreadView } from "../../protocol/operations.ts";
+import type { FeedRunShown, RunningWakeShown, ScheduledFeed as ScheduledFeedPage, ThreadView } from "../../protocol/operations.ts";
 import type { Message } from "../../protocol/types.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
@@ -72,8 +72,8 @@ function newestRunOf(runs: readonly FeedRunShown[], thread: string): FeedRunShow
 export function ScheduledFeed({ state, sidebarOpen, toggleSidebar, mobile }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean }) {
   const [image, setImage] = useState<{ source: string; caption: string }>();
   const openImage = useCallback<OpenImage>((source, caption) => setImage({ source, caption }), []);
-  const [runs, setRuns] = useState<FeedRunShown[]>();
-  const [more, setMore] = useState(false);
+  const [page, setPage] = useState<ScheduledFeedPage>();
+  const runs = page?.runs;
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const shown = useRef(FEED_RUNS);
@@ -85,9 +85,7 @@ export function ScheduledFeed({ state, sidebarOpen, toggleSidebar, mobile }: { s
   const ready = state.status === "ready";
   const character = state.character;
   const load = useCallback(async () => {
-    const page = await workspace.actions.run("scheduled_feed", { count: shown.current });
-    setRuns(page.runs);
-    setMore(page.more);
+    setPage(await workspace.actions.run("scheduled_feed", { count: shown.current }));
     setError("");
   }, []);
   useEffect(() => {
@@ -106,7 +104,7 @@ export function ScheduledFeed({ state, sidebarOpen, toggleSidebar, mobile }: { s
   const earlier = () => {
     setLoading(true);
     workspace.actions.run("scheduled_feed", { before: runs?.at(-1)?.opener.msg_id ?? null, count: FEED_RUNS })
-      .then((page) => { setRuns((now) => [...now ?? [], ...page.runs]); setMore(page.more); shown.current += page.runs.length; })
+      .then((next) => { setPage((now) => ({ runs: [...now?.runs ?? [], ...next.runs], more: next.more })); shown.current += next.runs.length; })
       .catch((failure: unknown) => { setError(errorText(failure)); })
       .finally(() => { setLoading(false); });
   };
@@ -129,11 +127,11 @@ export function ScheduledFeed({ state, sidebarOpen, toggleSidebar, mobile }: { s
         <p className="wk-lede">Every run of every scheduled conversation, newest first. Open one to see it where it ran.</p>
         {character === null ? <p className="wk-none">Choose a character in the sidebar first: scheduled conversations belong to a character.</p>
           : error !== "" ? <p className="form-error" role="alert">{error}</p>
-          : runs === undefined ? <div className="wk-none"><Spinner label="Loading the runs" /></div>
-          : runs.length === 0 ? <p className="wk-none">No schedule has run yet.</p>
+          : page === undefined ? <div className="wk-none"><Spinner label="Loading the runs" /></div>
+          : page.runs.length === 0 ? <p className="wk-none">No schedule has run yet.</p>
           : <>
-            {runs.map((run) => <Run key={run.opener.msg_id} run={run} feed={feeds.find((thread) => thread.id === run.thread)} running={runningOf(run)} character={character} ready={ready} openImage={openImage} stopped={refresh} />)}
-            {more ? <div className="load-earlier">{loading ? <Spinner label="Loading earlier runs" /> : <button type="button" className="button ghost" onClick={earlier}>Earlier runs</button>}</div> : null}
+            {page.runs.map((run) => <Run key={run.opener.msg_id} run={run} feed={feeds.find((thread) => thread.id === run.thread)} running={runningOf(run)} character={character} ready={ready} openImage={openImage} stopped={refresh} />)}
+            {page.more ? <div className="load-earlier">{loading ? <Spinner label="Loading earlier runs" /> : <button type="button" className="button ghost" onClick={earlier}>Earlier runs</button>}</div> : null}
           </>}
       </div>
     </main>

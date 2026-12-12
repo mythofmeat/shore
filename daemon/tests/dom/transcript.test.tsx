@@ -443,6 +443,33 @@ test("a link to a message in a compacted part of its thread opens that part and 
   expect([link.segment(), link.scrolled, link.pending()]).toEqual([4, ["k_2"], undefined]);
 });
 
+test("a link looks again once its look is over, when the page that look loaded was drawn while it ran and lacked the message", async () => {
+  let held: Record<string, unknown> | undefined;
+  const earlier = { messages: [message("k_2"), message("k_3", "user")], cursor: 0, next_before: 0, has_more_before: false, total_turns: 9, segment: segment(4), previous_segment: null, next_segment: null };
+  app.answer((request) => {
+    if (request["name"] === "segments") return { character: "ada", found: [{ msg_id: "k_2", copies: [{ thread: "story", segment: 4, excluded: false }] }] };
+    if (request["name"] !== "history_page") return undefined;
+    if ((request["args"] as { before?: number }).before !== undefined) return earlier;
+    held = request;
+    return HOLD;
+  });
+  const link = await linked({ thread: "story", msgId: "k_2" });
+  await settle(20);
+  expect([link.asked("history_page"), link.pending() !== undefined]).toEqual([[{ segment: 4, turns: 32 }], true]);
+  const { flushSync } = await import("react-dom");
+  const workspace = app.state().workspace;
+  const drawNow = workspace.subscribe(() => { if (workspace.getSnapshot().segmentView?.messages.some((each) => each.msg_id === "k_5") === true) flushSync(() => {}); });
+  app.restores.push(drawNow);
+  await acting(async () => {
+    app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "history_page", data: { ...earlier, messages: [message("k_5", "user"), message("k_6")], next_before: 7, has_more_before: true } });
+    app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
+    await Bun.sleep(20);
+  });
+  drawNow();
+  await settle(20);
+  expect([link.asked("history_page"), link.scrolled, link.pending()]).toEqual([[{ segment: 4, turns: 32 }, { segment: 4, before: 7, turns: 32 }], ["k_2"], undefined]);
+});
+
 test("a link to a run or an asking looks in the latest earlier part that began by then, and gives up once that part has no more pages or the lookup fails", async () => {
   const began = (index: number, first: string | null): SegmentSummary => ({ ...segment(index), first_message_at: first });
   let listed: unknown = { character: "ada", thread: "story", count: 4, segments: [began(1, "2026-11-01T10:00:00.000Z"), began(3, "2026-11-10T10:00:00.000Z"), began(2, "2026-11-05T10:00:00.000Z"), began(5, null), began(4, "2026-11-20T10:00:00.000Z")] };

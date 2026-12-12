@@ -828,15 +828,26 @@ test("the list says a schedule that waits for something has its next run when th
   expect(after?.kept).toEqual({});
 });
 
-test("a schedule for status changes keeps the statuses on when Shore first sees it, so its first check is told what changed since", async () => {
-  const w = await world({ "status.md": md(["when: status_changed", "check: status.sh"]), "tide.md": md(["every: 1h", "check: tide.sh"]) });
+test("a schedule for status changes keeps the statuses on when Shore first sees it, so its first check is told what changed since, and one waiting for quiet doesn't", async () => {
+  const w = await world({ "status.md": md(["when: status_changed", "check: status.sh"]), "tide.md": md(["every: 1h", "check: tide.sh"]), "quiet.md": md(["when: user_quiet", "after: 8h", "check: quiet.sh"]) });
   w.statuses = ["home"];
   await w.at(0);
-  expect([recordsIn(w.dir)["status"]?.["statusesSeen"], recordsIn(w.dir)["tide"]?.["statusesSeen"]]).toEqual([["home"], undefined]);
+  expect([recordsIn(w.dir)["status"]?.["statusesSeen"], recordsIn(w.dir)["tide"]?.["statusesSeen"], recordsIn(w.dir)["quiet"]?.["statusesSeen"]]).toEqual([["home"], undefined, undefined]);
   w.statuses = ["home", "asleep"];
   await w.at(1);
   expect(recordsIn(w.dir)["status"]?.["statusesSeen"]).toEqual(["home"]);
   await w.triggers.statusChanged();
   await w.at(2);
   expect(w.handed).toEqual([["status", ["home"]]]);
+});
+
+test("a schedule told of its news before Shore has looked at it counts one run once it runs: a status schedule told of a change, and a follower that appeared as its chore printed", async () => {
+  const w = await world({ "status.md": STATUS, "tide.md": TIDE_CHORE });
+  await w.triggers.statusChanged();
+  w.checks["tide"] = { kind: "fired", output: "The tide is out." };
+  await w.at(0);
+  w.files["wave.md"] = md(["follows: tide"], "The tide has turned.");
+  await w.at(60);
+  await w.at(61);
+  expect([w.woke.map((each) => each.name), recordsIn(w.dir)["status"]?.["fired"], recordsIn(w.dir)["wave"]?.["fired"]]).toEqual([["status", "wave"], 1, 1]);
 });

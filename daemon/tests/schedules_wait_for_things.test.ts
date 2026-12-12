@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { firedOf, fires, textOf, withCharacter, withTriggers } from "./support/wakes.ts";
+import { at, firedOf, fires, textOf, turnsOf, withCharacter, withTriggers } from "./support/wakes.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -59,4 +59,18 @@ test("a schedule that follows another runs once that one's wake is over", async 
     expect([await firedOf(runtime, "lamp"), await firedOf(runtime, "wick")]).toEqual([1, 1]);
     expect(textOf(script.wakes.at(-1) as SidecarRequest)).toContain("Check the wick.");
   });
+});
+
+test("a failed wake of a schedule that waits for something is told without a time it comes due again, since none is known", async () => {
+  await withCharacter(async ({ runtime, script, workspace, say, command }) => {
+    await writeFile(join(workspace, "status.md"), schedule(["when: status_changed"], "A status changed."));
+    await say("hello");
+    await fires(runtime, 1);
+    script.fails = new Error("the provider hung up");
+    await command("presence", { on: ["asleep"] });
+    await fires(runtime, 2);
+    at(3);
+    await say("one");
+    expect((turnsOf(script.replies.at(-1)).at(-1)?.[1] ?? "").split("|")).toEqual(['[Their status: "asleep" for 2 minutes]', '[The wake of "status" at Friday 2026-10-30 · 12:02 PM failed: the provider hung up.]', "one"]);
+  }, withTriggers);
 });
