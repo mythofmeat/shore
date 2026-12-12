@@ -1,6 +1,6 @@
 {
   "name": "@shore/daemon",
-  "version": "4.82.5",
+  "version": "4.82.6",
   "private": true,
   "type": "module",
   "scripts": {
