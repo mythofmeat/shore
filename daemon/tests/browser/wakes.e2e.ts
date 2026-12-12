@@ -96,7 +96,7 @@ test("a schedule's wakes run in its own scheduled conversation, listed apart fro
   await lamp.getByRole("button", { name: "lamp", exact: true }).click();
   await lamp.getByRole("button", { name: "Run once now", exact: true }).click();
   await expect(page.locator(".wk-wake").first().locator(".out")).toHaveText("Sent 1 message", { timeout: 20_000 });
-  await expect(scheduled.locator(".sidebar-name")).toHaveText(["lamp"]);
+  await expect(scheduled.locator(".sidebar-name")).toHaveText(["All scheduled", "lamp"]);
   await scheduled.getByText("lamp", { exact: true }).click();
   await expect(page.locator(".topbar-name")).toHaveText("ada");
   const head = page.locator(".feed-head");
@@ -130,12 +130,24 @@ test("a schedule's wakes run in its own scheduled conversation, listed apart fro
   const beacon = scheduleRow(page, "beacon");
   await beacon.getByRole("button", { name: "beacon", exact: true }).click();
   await beacon.getByRole("button", { name: "Run once now", exact: true }).click();
-  await expect(scheduled.locator(".sidebar-name")).toHaveText(["beacon", "lamp"], { timeout: 20_000 });
+  await expect(scheduled.locator(".sidebar-name")).toHaveText(["All scheduled", "beacon", "lamp"], { timeout: 20_000 });
   await scheduled.getByText("beacon", { exact: true }).click();
   await expect(head).toContainText("A wake is running here", { timeout: 20_000 });
   await head.getByRole("button", { name: "Stop this wake", exact: true }).click();
   await expect(head.locator("code")).toHaveText("beacon.md", { timeout: 20_000 });
   await page.evaluate("location.hash = '#wakes'");
   await expect(page.locator(".wk-wake").first().locator(".out")).toHaveText("Stopped by you");
+
+  await scheduled.getByText("All scheduled", { exact: true }).click();
+  await expect(page).toHaveURL(/#scheduled$/);
+  await expect(page).toHaveTitle("All scheduled · ada");
+  const runs = page.locator(".feed-run");
+  await expect(runs.locator(".feed-run-name")).toHaveText(["beacon", "lamp"]);
+  await expect(runs.nth(1).locator(".feed-sent")).toContainText("The wick is trimmed, and the oil should last until Thursday.");
+  await runs.nth(1).locator(".feed-fold > summary").first().click();
+  await expect(runs.nth(1).locator(".feed-fold .prose").first()).toContainText("Trim the lamp and say how it burns.");
+  await runs.nth(1).locator(".feed-run-name").click();
+  await expect(page).not.toHaveURL(/#scheduled$/);
+  await expect(head.locator("code")).toHaveText("lamp.md");
   await finish();
 });
