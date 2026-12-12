@@ -4,7 +4,7 @@
 
 In a conversation your reply is the message. From a wake nothing reaches {{user}} unless you send it with `shore self send`:
 
-- Its text is what to say, given after it or on standard input. It is posted in the wake's thread, which is your home thread when its schedule names no thread, or in the thread that `--to` names.
+- Its text is what to say, given after it or on standard input. It is posted in the wake's conversation, or in the thread that `--to` names.
 - It is delivered when the wake ends, and each one sent is a message of its own.
 - A wake's final response isn't sent. It stays in the wake's working.
 - A wake stopped at its limit still delivers what it had sent by then.
