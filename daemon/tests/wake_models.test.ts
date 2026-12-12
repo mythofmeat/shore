@@ -181,7 +181,7 @@ test("a wake whose request can't be built, or that a budget holds back, leaves i
     expect(script.wakes).toEqual([]);
     expect(await thread("show")).toEqual([]);
     expect(runtime.autonomy.log("ada", 100).map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
-      ["tick_fired", 'Woken in "show" by trigger "show"'],
+      ["tick_fired", 'Woken in "show" by schedule "show"'],
       ["call_failed", "Wake could not build its request: MissingApiKey: API key environment variable SHORE_NO_SUCH_KEY is not set"],
     ]);
   });
@@ -195,7 +195,7 @@ test("a wake whose request can't be built, or that a budget holds back, leaves i
     expect(script.wakes).toEqual([]);
     expect(await thread("show")).toEqual([]);
     expect(runtime.autonomy.log("ada", 100).map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
-      ["tick_fired", 'Woken in "show" by trigger "show"'],
+      ["tick_fired", 'Woken in "show" by schedule "show"'],
       ["budget_paused", 'Wake paused before round 0 — budget "beats" is over its month limit ($0.00/$0.00); resets 2026-11-01 12:00 AM'],
     ]);
   }, (app) => {

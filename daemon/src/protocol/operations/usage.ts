@@ -2,7 +2,7 @@ import { Type, type Static } from "typebox";
 import { Enum, F64, Nullable, OneOf, Ref, Tagged, Usize } from "../schema.ts";
 import { PayloadVersion1 } from "./catalogue.ts";
 
-export const UsageDimension = Enum(["model", "provider", "call_type", "kind", "api_key", "cost_source", "trigger"]);
+export const UsageDimension = Enum(["model", "provider", "call_type", "kind", "api_key", "cost_source", "schedule"]);
 export type UsageDimension = Static<typeof UsageDimension>;
 
 export const UsageBudgetPeriod = Enum(["hour", "day", "week", "month"]);

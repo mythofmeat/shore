@@ -41,10 +41,10 @@ test("the ledger records which schedules set off each of a wake's calls, a wake 
     } finally {
       ledger.close();
     }
-    const grouped = await command("usage", { group_by: "trigger" });
+    const grouped = await command("usage", { group_by: "schedule" });
     if (grouped.type !== "command_output") throw new Error(`usage answered ${grouped.type}`);
     const report = grouped.data as { mode: string; dimension: string; summary: { group: string; call_count: number }[] };
-    expect([report.mode, report.dimension, Object.fromEntries(report.summary.map((row) => [row.group, row.call_count]))]).toEqual(["summary_by", "trigger", { none: 3, "tide-table": 2, lamp: 2 }]);
+    expect([report.mode, report.dimension, Object.fromEntries(report.summary.map((row) => [row.group, row.call_count]))]).toEqual(["summary_by", "schedule", { none: 3, "tide-table": 2, lamp: 2 }]);
   });
 });
 
@@ -180,7 +180,7 @@ test("a wake posting in a chat thread the user edits while it runs goes on, and 
     ]);
     expect(stored(await thread("show")).map(([role]) => role)).toEqual(["user", "assistant", "user", "assistant"]);
     expect(runtime.autonomy.log("ada", 100).filter((event) => event.kind !== "tool_use").map((event) => [event.kind, event.detail]).slice(-2)).toEqual([
-      ["tick_fired", 'Woken in "show" by trigger "show"'],
+      ["tick_fired", 'Woken in "show" by schedule "show"'],
       ["message_sent", "Autonomous message sent: Part one."],
     ]);
   });

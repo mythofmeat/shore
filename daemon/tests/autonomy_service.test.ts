@@ -138,7 +138,7 @@ test("what came due together wakes the character once for each thread, home for 
     { thread: "ring", fired: ["song", "verse"], limitMs: 45 * MINUTE },
     { thread: "garden", fired: ["weeds"], limitMs: 12 * MINUTE },
   ]);
-  expect(woken()).toEqual(['Woken in "main" by trigger "lamp", "tide", "door"', 'Woken in "ring" by trigger "song", "verse"', 'Woken in "garden" by trigger "weeds"']);
+  expect(woken()).toEqual(['Woken in "main" by schedules "lamp", "tide", "door"', 'Woken in "ring" by schedules "song", "verse"', 'Woken in "garden" by schedule "weeds"']);
   await service.runDue();
   expect(ran).toHaveLength(3);
 });
@@ -470,7 +470,7 @@ test("the log says what woke the character: schedules by name, and a wake it ask
   service.wakeFor("ada", fired("song", { thread: "ring" }));
   service.requestWake("ada", asked("ring"), WORDS);
   await service.runDue();
-  expect(woken()).toEqual(['Woken in "ring" by trigger "song"', 'Woken in "ring" by a hand-off from "main"']);
+  expect(woken()).toEqual(['Woken in "ring" by schedule "song"', 'Woken in "ring" by a hand-off from "main"']);
 });
 
 const WORDS: Words = { texts: new Texts(), user: "User", clock: (instant) => new Date(instant).toISOString(), length: (ms) => `${String(ms / MINUTE)} minutes` };

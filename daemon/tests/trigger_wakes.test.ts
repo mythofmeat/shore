@@ -68,7 +68,7 @@ test("each schedule wakes the character in its own scheduled conversation with w
       "[Current time: ",
     ].join("\n\n"));
     expect(textOf(script.wakes[2] as SidecarRequest)).toContain(`${required(triggerFiredNote(new Texts(), lamp, hostZone()))}\n\n[Current time: `);
-    expect(events()).toEqual(['Woken in "one-offs" by a start by hand', 'Woken in "tide-table" by trigger "tide-table"', 'Woken in "lamp" by trigger "lamp"']);
+    expect(events()).toEqual(['Woken in "one-offs" by a start by hand', 'Woken in "tide-table" by schedule "tide-table"', 'Woken in "lamp" by schedule "lamp"']);
 
     script.wakes.length = 0;
     at(21);
@@ -80,7 +80,7 @@ test("each schedule wakes the character in its own scheduled conversation with w
     expect(runtime.autonomy.wakeFor("ada", { ...tide, at: T0 + 24 * 60 * MINUTE })).toBe("queued");
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
-    expect(events().at(-1)).toBe('Woken in "tide-table" by trigger "tide-table"');
+    expect(events().at(-1)).toBe('Woken in "tide-table" by schedule "tide-table"');
     expect(runtime.autonomy.wakeFor("nobody", lamp)).toBeUndefined();
   }, (app) => { app.wakes.max_idle_wakes = 10; });
 });
@@ -363,7 +363,7 @@ test("a schedule that comes due while a wake is writing its last words isn't los
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
     expect(textOf(script.wakes[0] as SidecarRequest)).toContain('[Your schedule "lamp" came due at Friday 2026-10-30 · 12:11 PM]\n\n[This is its file, `lamp.md`:]\n\nTrim the lamp.');
-    expect(runtime.autonomy.log("ada", 100).map((event) => event.detail)).toContain('Woken in "lamp" by trigger "lamp"');
+    expect(runtime.autonomy.log("ada", 100).map((event) => event.detail)).toContain('Woken in "lamp" by schedule "lamp"');
 
     script.wakes.length = 0;
     at(13);

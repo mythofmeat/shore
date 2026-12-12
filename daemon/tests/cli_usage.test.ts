@@ -339,7 +339,7 @@ describe("running shore usage", () => {
       [["usage", "export"], { export_csv: true }],
       [["usage", "export", "--tsv"], { export_tsv: true }],
       [["usage", "by", "model"], { group_by: "model" }],
-      [["usage", "by", "trigger"], { group_by: "trigger" }],
+      [["usage", "by", "schedule"], { group_by: "schedule" }],
       [["usage", "by", "cost-source"], { group_by: "cost_source" }],
       [["usage", "budgets"], { budget: true }],
       [["usage", "anomalies"], { anomalies: true }],
@@ -386,7 +386,7 @@ describe("running shore usage", () => {
     const daemon = answering(() => summaryReport());
     const ran = await daemon.run(["usage", "by", "colour"]);
     expect(ran.code).toBe(2);
-    expect(ran.stderr).toContain("invalid value 'colour' for '<DIMENSION>'\n  [possible values: model, provider, call-type, kind, api-key, cost-source, trigger]");
+    expect(ran.stderr).toContain("invalid value 'colour' for '<DIMENSION>'\n  [possible values: model, provider, call-type, kind, api-key, cost-source, schedule]");
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -429,7 +429,7 @@ describe("completing usage command lines", () => {
     expect(await offered("usage --api-key ")).toEqual(["usage-api-keys"]);
     expect(await offered("usage --model ")).toEqual(["usage-models"]);
     expect(await offered("usage --call-type ")).toEqual(["call-types"]);
-    expect(await offered("usage by ")).toEqual(["model", "provider", "call-type", "kind", "api-key", "cost-source", "trigger"]);
+    expect(await offered("usage by ")).toEqual(["model", "provider", "call-type", "kind", "api-key", "cost-source", "schedule"]);
     expect(await offered("usage cache --last ")).toEqual(["today", "week", "month", "all"]);
   });
 });
