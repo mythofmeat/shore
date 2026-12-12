@@ -7,7 +7,7 @@ import { appendWrapUpNudge, setOffLine, spanPhrase, triggerFiredNote, type WireM
 import { firedBy } from "../src/autonomy/runner.ts";
 import { wakeStoppedNote, wakeWrapUpText, wrapUpMsFor } from "../src/autonomy/wake.ts";
 import { dispatchTool, type ToolContext } from "../src/tools/dispatch.ts";
-import { wakeInThreadRequest } from "../src/tools/wake_in_thread.ts";
+import { handleWakeInThread, wakeInThreadRequest } from "../src/tools/wake_in_thread.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { createThread } from "../src/engine/threads.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -91,6 +91,7 @@ test("a wake says what set it off: its schedules, the turn that handed it over, 
   expect(triggerFiredNote(new Texts(), { ...show, reason: "", from: "main", asked: 2 }, "UTC")).toBe('[You asked for this wake of your schedule "show" from "main" at Friday 2026-10-30 · 12:00 PM]');
   expect(setOffLine(new Texts(), { ...show, printed: "high tide" }, "UTC")).toBe('[Your schedule "show" came due at Friday 2026-10-30 · 12:00 PM, and its check printed: high tide]');
   expect(setOffLine(new Texts(), show, "UTC")).toBe('[Your schedule "show" came due at Friday 2026-10-30 · 12:00 PM]');
+  expect(setOffLine(new Texts(), { ...show, byHand: true }, "UTC")).toBe('[Your schedule "show" was started by hand at Friday 2026-10-30 · 12:00 PM, from the Wakes page]');
   expect(setOffLine(new Texts(), handed, "UTC")).toBe('[You asked for this wake from "own-time" at Friday 2026-10-30 · 12:01 PM: Carry on.]');
 });
 
@@ -111,6 +112,11 @@ test("an asked wake needs its text and a thread's id, is for the thread it is as
   expect(refusal(() => ask({ to: "ring", text: "r", limit: "soon" }))).toContain('--limit must be a length of time, like "45m" or "2h"');
   expect(refusal(() => ask({ to: "ring", text: "r", limit: "59s" }))).toContain("--limit can't be shorter than a minute");
 });
+test("where Shore gives a turn no way to ask for a wake or call one off, the character is told so", async () => {
+  expect(await handleWakeInThread(new Texts(), { call_off: 1 }, {}, "eve", "UTC", T0).catch(String)).toBe("ToolIoError: io: a wake can't be called off from here");
+  expect(await handleWakeInThread(new Texts(), { text: "r" }, {}, "eve", "UTC", T0).catch(String)).toBe("ToolIoError: io: a wake can't be asked for from here: one you asked for can't ask for another");
+});
+
 test("a hand-off's `when` is a local date with a 24-hour or 12-hour time, or a length of time from now, in minutes, hours or days", () => {
   const HOUR = 60 * MINUTE;
   const startsAt = (when: unknown, timeZone = "UTC"): number | undefined => wakeInThreadRequest(new Texts(), { text: "r", when }, T0, timeZone).startsAt;

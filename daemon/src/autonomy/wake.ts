@@ -11,12 +11,12 @@ import { formatWallClock, lengthPhrase, nearMessageBudget, statusesText } from "
 import { Texts } from "../texts/texts.ts";
 import { sealedThreads, type SealedThread } from "../engine/sealed_list.ts";
 import { NO_PRIOR_CONTEXT } from "../engine/segments.ts";
-import { homeThread, readThreadsIndex, threadActivities, threadActivityNow, threadAway, threadsTheCharacterSees, type ThreadsIndex } from "../engine/threads.ts";
+import { homeThread, readThreadsIndex, threadActivities, threadAway, threadsTheCharacterSees, type ThreadsIndex } from "../engine/threads.ts";
 import type { Message } from "../engine/types.ts";
 import { buildChatShapeRequestFromDisk } from "../handler/context.ts";
 import { inReadingOrder, type SentMessage } from "../handler/wire_messages.ts";
 import { required } from "../util/required.ts";
-import { cacheTtlSecs, thinkingEnabled } from "../llm/request.ts";
+import { thinkingEnabled } from "../llm/request.ts";
 import { pictureProblems, type PictureSender } from "../handler/pictures.ts";
 import type { ToolConversation } from "../handler/tool_context.ts";
 import { archiveTrimmedTurns } from "../handler/turn.ts";
@@ -261,13 +261,10 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const userName = resolveDisplayName(config.app.chat, deps.env);
     const wrapUpMs = wrapUpMsFor(wake.limitMs);
     const workspace = characterWorkspace(config, character);
-    const lastUser = Date.parse(threadActivityNow(config.dirs.data, character, thread).last_user ?? "");
-    if (thread !== home && !(nowMs - lastUser < cacheTtlSecs(resolved) * 1000)) {
-      try {
-        await withConversation(threadDir, "update", async () => { await applyDeferredEdits(characterDir, workspace, thread); });
-      } catch (error) {
-        shoreLog.warn(`shore: could not refresh the prompt files of ${character}/${thread} before a wake: ${String(error)}`);
-      }
+    try {
+      await withConversation(threadDir, "update", async () => { await applyDeferredEdits(characterDir, workspace, thread); });
+    } catch (error) {
+      shoreLog.warn(`shore: could not refresh the prompt files of ${character}/${thread} before a wake: ${String(error)}`);
     }
     const kept = index?.threads.find((each) => each.id === thread);
     const feed = kept?.feed === true ? kept.label ?? kept.id : undefined;
@@ -377,7 +374,6 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
       ...(deps.native === undefined ? {} : { native: (tools) => required(deps.native)(tools, { ...conversation, recordWorkspaceWrite: recorder.track, sendMessage: outbox.send }) }),
       generate: (call, phase, loopSignal) => deps.generate(call, phase, AbortSignal.any([signal, loopSignal])),
       persist: async (round) => {
-        signal.throwIfAborted();
         words.heard(round);
         await engine.appendMessage(ours(roundMessage(round, request, deps)));
       },
@@ -411,8 +407,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     const here = waiting.filter((each) => each.thread === thread);
     const away = waiting.filter((each) => each.thread !== thread);
     noteOutcome(character, loop, here.length === 0 && away.length === 0, note);
-    let sent: Message | undefined;
-    for (const sending of here) sent = await postMessage(character, request, sending, heard, note, { thread, engine, wake: wakeOf }, pictures) ?? sent;
+    for (const sending of here) await postMessage(character, request, sending, heard, note, { thread, engine, wake: wakeOf }, pictures);
     afterwards = async () => {
       const setOffLines = wake.fired.flatMap((firing) => setOffLine(texts, firing, timeZone) ?? []);
       await postElsewhere(away, { character, from: thread, turn: "wake", wake: setOffLines.length === 0 ? wakeOf : { ...wakeOf, set_off: setOffLines.join("\n\n") }, footprint: { data: config.dirs.data, turn: wakeTurn(wakeOf.at) }, engine: async (name) => await deps.engine(character, name) }, request, heard, note, pictures);
@@ -425,7 +420,7 @@ export async function runWake(character: string, config: LoadedConfig, wake: Wak
     }
 
     const endedAt = deps.now?.() ?? Date.now();
-    recordWakeEnd(characterDir, thread, record, { startedAt: nowMs, endedAt, limitMs: wake.limitMs, loop, words, sent: sent !== undefined || here.length > 0 || away.length > 0 });
+    recordWakeEnd(characterDir, thread, record, { startedAt: nowMs, endedAt, limitMs: wake.limitMs, loop, words, sent: here.length > 0 || away.length > 0 });
     stoppedByUser = ending?.why === "user";
 
     const settings = config.app.compaction;

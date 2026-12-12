@@ -10,6 +10,7 @@ import { conversationOf, writeConversation } from "../src/storage/conversations.
 import { Texts } from "../src/texts/texts.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv } from "./support/env.ts";
+import { rejectionOf } from "./support/outcome.ts";
 import { MINUTE, T0, at, byHand, textOf, withCharacter, type Harness } from "./support/wakes.ts";
 import { withWakesThread } from "./support/wakes_thread.ts";
 
@@ -123,6 +124,23 @@ test("the files a deleted wake changed stay once a later wake may rest on them",
   }, withBash);
 });
 
+test("deleting a wake takes every line it left in the wake log, the one saying what woke it included, and leaves the next wake's lines", async () => {
+  await withCharacter(async ({ runtime, say, wakeNow, thread, command }) => {
+    const lines = (): string[] => runtime.autonomy.log("ada", 100).filter((event) => event.kind !== "wake").map((event) => `${event.timestamp} ${event.kind}`);
+    await say("hello");
+    at(10);
+    await wakeNow();
+    const first = lines();
+    at(20);
+    await wakeNow();
+    const both = lines();
+    expect(first.length).toBeGreaterThan(1);
+    const opening = required((await thread(ASKED_FEED)).filter(isWakeOpener).at(0));
+    expect(await command("delete_wake", { ref: opening.msg_id }, ASKED_FEED)).toMatchObject({ type: "command_output" });
+    expect(lines()).toEqual(both.slice(first.length));
+  });
+});
+
 async function keptAsBefore(h: Harness, marked = true): Promise<{ opening: Message; sent: Message }> {
   const ran = await h.thread(ASKED_FEED);
   const first = required(ran[0]);
@@ -161,7 +179,7 @@ test("a wake an older Shore kept in the wakes thread is deleted from there and o
   });
 });
 
-test("a wake from before wakes were marked is deleted from the wakes thread out of the thread its opening names, from its opening there on", async () => {
+test("a wake from before wakes were marked can't be regenerated as a reply, and is deleted from the wakes thread out of the thread its opening names, from its opening there on", async () => {
   await withCharacter(async (h) => {
     await h.say("hello");
     const before = (await h.thread("main")).map((message) => message.msg_id);
@@ -170,6 +188,9 @@ test("a wake from before wakes were marked is deleted from the wakes thread out 
     await h.wakeNow();
     const { opening, sent } = await keptAsBefore(h, false);
     expect([...await h.thread("main"), ...await h.thread("wakes")].filter((message) => message.wake !== undefined)).toEqual([]);
+    const kept = await h.thread("main");
+    expect(((await rejectionOf(h.regenerate("main"))) as Error).name).toBe("WakeTurnError");
+    expect(await h.thread("main")).toEqual(kept);
     expect(await h.command("delete_wake", { ref: opening.msg_id }, "wakes")).toMatchObject({ type: "command_output", data: { threads: [
       { thread: "main", deleted: ["m_legacy_opening", sent.msg_id] },
       { thread: "wakes", deleted: [opening.msg_id, expect.any(String), expect.any(String), expect.any(String)] },

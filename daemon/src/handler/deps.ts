@@ -97,7 +97,6 @@ export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
     autonomy: turnAutonomy(a.autonomy, runtime.cache),
     runningWake: (character) => runtime.autonomy.runningWake(character),
     scheduleNews: async (character, words) => await runtime.triggers.news(character, words),
-    userActiveIn: (character, thread) => { runtime.autonomy.userActiveIn(character, thread); },
     notifier: runtime.notifier,
     diagnostics: a.diagnostics,
     emitEvent: a.emitEvent,

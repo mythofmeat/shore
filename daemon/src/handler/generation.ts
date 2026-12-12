@@ -153,7 +153,6 @@ export interface GenerationDeps {
   autonomy: TurnAutonomy & PersistContext["autonomy"];
   runningWake?: (character: string) => RunningWake | undefined;
   scheduleNews?: (character: string, words: Words) => Promise<string[]>;
-  userActiveIn?: (character: string, thread: string) => void;
   notifier: PersistContext["notifier"];
   diagnostics: GenerationDiagnostics;
   emitEvent: (message: ServerMessage) => void;
@@ -222,7 +221,6 @@ export async function runGeneration(
     await deps.registry.resumeThread?.(params.charName, engine.thread);
     deps.emitEvent({ type: "threads_changed", character: params.charName, thread: engine.thread });
   }
-  deps.userActiveIn?.(params.charName, engine.thread);
   return await withLogFields({ character: params.charName, thread: engine.thread }, async () => await withConversation(threadDataDir(deps.dataDir, params.charName, engine.thread), "turn", async (signal) => {
   params = { ...params, signal };
   const delivery = new OrderedDelivery(params.send);

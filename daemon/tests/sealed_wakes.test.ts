@@ -10,7 +10,7 @@ import { threadActivityNow } from "../src/engine/threads.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import type { WakesView } from "../src/protocol/operations.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { outcomeOf } from "./support/outcome.ts";
+import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { required } from "../src/util/required.ts";
 import { at, lastToolResult, stored, textOf, turnsOf, wakeShown, withCharacter, wroteLast, type Harness } from "./support/wakes.ts";
 
@@ -255,6 +255,21 @@ test("at its time the seal comes off: the thread joins the user's list with what
     await runtime.autonomy.runDue();
     expect(script.wakes).toHaveLength(2);
   }, undefined, root);
+});
+
+test("the wake a seal coming off starts is its own turn in that thread, which the user can't regenerate, and the thread is left as it was", async () => {
+  await withCharacter(async (h) => {
+    const { runtime, script, regenerate, thread } = h;
+    await sealsGift(h);
+    script.sends = "Open the card."; script.closing = "Gave it.";
+    at(20 * 60);
+    await runtime.autonomy.runDue();
+    const gift = await thread("gift");
+    expect(gift.at(-1)?.content).toBe("Open the card.");
+    const refusal = await rejectionOf(regenerate("gift"));
+    expect([(refusal as Error).name, (refusal as Error).message]).toEqual(["WakeTurnError", "The last turn here is a wake of ada's own, not a reply to you, so there is nothing to regenerate. Write to ada instead."]);
+    expect(await thread("gift")).toEqual(gift);
+  });
 });
 
 test("with the character's wakes switched off a seal still comes off at its time, and nothing wakes", async () => {

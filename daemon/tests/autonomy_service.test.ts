@@ -161,16 +161,14 @@ test("while Shore is stopped no wake runs, nor idle compaction or a seal's openi
   expect(compactions).toHaveLength(1);
 });
 
-test("a wake starts at its time though the user has just written in its thread, home included, and runs on while they write", async () => {
+test("a wake starts at its time though the user has just written, and runs on while they write", async () => {
   const { service, ran, during } = await world();
-  during.run = (wake) => {
-    service.userActiveIn("ada", wake.thread);
+  during.run = () => {
     service.onUserMessage("ada", 1, T0);
     return { events: [] };
   };
-  service.userActiveIn("ada", "ring");
+  service.onUserMessage("ada", 1, T0);
   service.wakeFor("ada", fired("song", { thread: "ring" }));
-  service.userActiveIn("ada", "main");
   service.wakeFor("ada", fired("lamp"));
   await service.runDue();
   expect(ran.map((each) => each.thread)).toEqual(["ring", "main"]);
@@ -324,20 +322,27 @@ test("nothing is archived while a reply is being written, and the archive waits 
   expect(archives).toEqual(["ada"]);
 });
 
-test("a running wake hears when the user writes to the character in another thread, and not when they write in its own", async () => {
+test("a running wake hears that the user wrote to the character, in their home thread or another, once however often they write while it runs", async () => {
   const { service, during } = await world();
   const heard: string[][] = [];
-  during.run = (wake, hooks) => {
-    service.userActiveIn("ada", wake.thread === "main" ? "garden" : wake.thread);
+  during.run = (_wake, hooks) => {
     service.onUserMessage("ada", 1, T0);
+    service.onUserActivityElsewhere("ada", T0);
+    heard.push(hooks.news().map((item) => item.kind));
+    service.onUserActivityElsewhere("ada", T0);
     heard.push(hooks.news().map((item) => item.kind));
     return { events: [] };
   };
   service.wakeFor("ada", fired("lamp"));
   await service.runDue();
+  during.run = (_wake, hooks) => {
+    service.onUserActivityElsewhere("ada", T0);
+    heard.push(hooks.news().map((item) => item.kind));
+    return { events: [] };
+  };
   service.wakeFor("ada", fired("song", { thread: "ring" }));
   await service.runDue();
-  expect(heard).toEqual([["user_wrote"], []]);
+  expect(heard).toEqual([["user_wrote"], [], ["user_wrote"]]);
 });
 
 test("stopping the wake of a character Shore doesn't know stops nothing", async () => {
@@ -345,11 +350,10 @@ test("stopping the wake of a character Shore doesn't know stops nothing", async 
   expect([service.stopWake("nobody"), service.stopWake("ada")]).toEqual([false, false]);
 });
 
-test("a running wake she asked for hears when the user writes to the character in another thread", async () => {
+test("a running wake she asked for hears when the user writes to the character", async () => {
   const { service, during } = await world();
   const heard: string[][] = [];
   during.run = (_wake, hooks) => {
-    service.userActiveIn("ada", "garden");
     service.onUserMessage("ada", 1, T0);
     heard.push(hooks.news().map((item) => item.kind));
     return { events: [] };

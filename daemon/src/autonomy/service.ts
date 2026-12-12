@@ -259,10 +259,6 @@ export class AutonomyService {
     return this.#entries.get(character)?.runner.log.wakes(limit) ?? [];
   }
 
-  userActiveIn(character: string, thread: string): void {
-    this.#entries.get(character)?.runner.userActiveIn(thread, this.#now());
-  }
-
   runningWake(character: string): RunningWake | undefined {
     return this.#entries.get(character)?.runner.runningWake;
   }
