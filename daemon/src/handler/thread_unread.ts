@@ -1,6 +1,6 @@
 import { shoreLog } from "../log.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
-import { isUnreadReply, markThreadRead, readThreadsIndex, startReadMarkBefore, threadActivityNow, threadRecord } from "../engine/threads.ts";
+import { isUnreadReply, markThreadRead, markThreadUnread, readThreadsIndex, startReadMarkBefore, threadActivityNow, threadRecord } from "../engine/threads.ts";
 import type { ThreadReads } from "../commands/threads.ts";
 import type { ThreadUnread } from "../protocol/operations.ts";
 import type { ServerMessage } from "../protocol/server.ts";
@@ -34,6 +34,11 @@ export class ThreadUnreadTracker implements ThreadReads {
 
   markRead(character: string, thread: string, through: number): ThreadUnread {
     markThreadRead(this.#data, character, thread, Math.min(through, this.#now()));
+    return this.#announce(character, thread);
+  }
+
+  markUnread(character: string, thread: string, from: number): ThreadUnread {
+    markThreadUnread(this.#data, character, thread, from);
     return this.#announce(character, thread);
   }
 

@@ -286,6 +286,7 @@ export async function threadModel(ctx: ThreadContext, args: Args): Promise<Threa
 
 export interface ThreadReads {
   markRead(character: string, thread: string, through: number): ThreadUnread;
+  markUnread(character: string, thread: string, from: number): ThreadUnread;
 }
 
 export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): ThreadUnread {
@@ -298,6 +299,19 @@ export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, arg
   if (Number.isNaN(at)) throw invalidRequest("through must be a timestamp, like the one on the last message read");
   if (reads === undefined) throw internalError("this daemon keeps no read state for threads");
   return reads.markRead(ctx.character, id, at);
+}
+
+export function markUnread(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): ThreadUnread {
+  const id = requiredId(args);
+  if (!ctx.registry.listThreads(ctx.character).some((t) => t.id === id)) {
+    throw notFound(`Thread not found: ${id}`);
+  }
+  const from = optionalText(args["from"], "from");
+  if (from === undefined) throw invalidRequest("Missing required argument: from");
+  const at = Date.parse(from);
+  if (Number.isNaN(at)) throw invalidRequest("from must be a timestamp, like the one on the reply to keep unread");
+  if (reads === undefined) throw internalError("this daemon keeps no read state for threads");
+  return reads.markUnread(ctx.character, id, at);
 }
 
 function requestedTurns(value: unknown): number | undefined {

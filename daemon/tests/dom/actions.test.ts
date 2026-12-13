@@ -132,6 +132,31 @@ describe("thread actions", () => {
     expect(toasts()).toEqual([["read failed", "error"]]);
   });
 
+  test("marking a reply unread sends its time for the open thread and holds the thread unread there, and lets go of it with the reason when that fails", async () => {
+    const { actions, state, toasts } = await load();
+    const held = spyOn(state.readMarks, "hold");
+    const released = spyOn(state.readMarks, "release");
+    restores.push(() => { held.mockRestore(); released.mockRestore(); });
+    const { character, thread } = state.workspace.getSnapshot();
+    if (character === null || thread === null) throw new Error("no open thread");
+    answer = (request) => request["name"] === "mark_thread_unread" ? { character, thread, unread: 1 } : catalogue(request);
+    const before = socket.sent.length;
+    await actions.markUnreadFrom({ timestamp: "2026-11-10T00:00:00Z" });
+    expect(sentSince(before)).toMatchObject([{ name: "mark_thread_unread", args: { name: thread, from: "2026-11-10T00:00:00Z" } }]);
+    expect([held.mock.calls, released.mock.calls.length, toasts()]).toEqual([[[character, thread]], 0, [["Marked unread until you come back to this thread", "info"]]]);
+    answer = (request) => { if (request["name"] === "mark_thread_unread") throw new Error("unread failed"); return catalogue(request); };
+    await actions.markUnreadFrom({ timestamp: "2026-11-10T00:00:00Z" });
+    expect([released.mock.calls.length, toasts().at(-1)]).toEqual([1, ["unread failed", "error"]]);
+    const snapshot = state.workspace.getSnapshot();
+    for (const open of [{ character: null }, { thread: null }]) {
+      const away = spyOn(state.workspace, "getSnapshot").mockReturnValue({ ...snapshot, ...open });
+      const quiet = socket.sent.length;
+      await actions.markUnreadFrom({ timestamp: "2026-11-10T00:00:00Z" });
+      away.mockRestore();
+      expect([sentSince(quiet), held.mock.calls.length], `with ${JSON.stringify(open)} there is no thread to mark`).toEqual([[], 2]);
+    }
+  });
+
   test("pinning a thread shows the daemon's listing, or relists with the reason", async () => {
     const { actions, state, toasts } = await load();
     const pinned = { ...LISTING, threads: [{ ...side, pinned: "2026-11-27T10:00:00Z" }, story] };

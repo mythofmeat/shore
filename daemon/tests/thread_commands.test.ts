@@ -9,6 +9,7 @@ import {
   forkThread,
   listThreads,
   markRead,
+  markUnread,
   newThread,
   switchThread,
   threadCompaction,
@@ -182,6 +183,24 @@ describe("marking a thread read", () => {
     const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {} });
     expect(await refusal(() => markRead(user, reads, { name: "nowhere" }))).toEqual(["not_found", "Thread not found: nowhere"]);
     expect(await refusal(() => markRead(user, undefined, { name: "main" }))).toEqual(["internal_error", "this daemon keeps no read state for threads"]);
+  });
+});
+
+describe("marking a thread unread", () => {
+  test("from a reply counts it and every reply after it as unread, even with a message of the user's between them, and needs a time that parses", async () => {
+    const { user, dataDir } = await ada();
+    const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {}, now: () => Date.parse(at(59)) });
+    markRead(user, reads, { name: "main" });
+    expect(markUnread(user, reads, { name: "main", from: at(2) })).toEqual({ character: "ada", thread: "main", unread: 2, last_active: at(4) });
+    expect(await refusal(() => markUnread(user, reads, { name: "main" }))).toEqual(["invalid_request", "Missing required argument: from"]);
+    expect(await refusal(() => markUnread(user, reads, { name: "main", from: "yesterday" }))).toEqual(["invalid_request", "from must be a timestamp, like the one on the reply to keep unread"]);
+  });
+
+  test("is refused for a thread that isn't there, and by a daemon that keeps no read state", async () => {
+    const { user, dataDir } = await ada();
+    const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {} });
+    expect(await refusal(() => markUnread(user, reads, { name: "nowhere", from: at(2) }))).toEqual(["not_found", "Thread not found: nowhere"]);
+    expect(await refusal(() => markUnread(user, undefined, { name: "main", from: at(2) }))).toEqual(["internal_error", "this daemon keeps no read state for threads"]);
   });
 });
 

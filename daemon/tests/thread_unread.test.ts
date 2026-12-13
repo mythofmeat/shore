@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { shoreLog } from "../src/log.ts";
 import { join } from "node:path";
 import { mkdirSync, mkdtempSync } from "node:fs";
-import { createThread, markThreadRead } from "../src/engine/threads.ts";
+import { createThread, firstUnreadReply, markThreadRead, threadReadMark } from "../src/engine/threads.ts";
 import { ThreadUnreadTracker } from "../src/handler/thread_unread.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
@@ -35,7 +35,7 @@ async function tracked(lines: Message[], readThrough: number) {
     await Bun.sleep(5);
     return [...sent];
   };
-  return { tracker, sent, announced };
+  return { tracker, sent, announced, data };
 }
 
 test("a thread's unread count carries the reply that made it unread, and nothing for any other message", async () => {
@@ -89,6 +89,24 @@ test("only a new message with a character, a time and a thread that exists is fo
   } finally {
     warned.mockRestore();
   }
+});
+
+test("a reply marked unread counts with every reply after it until the thread is read past it, and the thread opens on it", async () => {
+  const older = said(2, "the beans are up");
+  const later = said(4, "and the peas");
+  const lines = [asked(1, "how is the garden?"), older, asked(3, "lovely"), later, asked(5, "thanks")];
+  const { tracker, sent, announced, data } = await tracked(lines, 5);
+  await announced(lines[4] ?? older);
+  sent.length = 0;
+  expect(tracker.markUnread("ada", "garden", Date.parse(at(2)))).toEqual({ character: "ada", thread: "garden", unread: 2, last_active: at(5) });
+  expect(sent, "every client hears, with no reply to notify about").toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 2, last_active: at(5) }]);
+  expect(firstUnreadReply(data, "ada", "garden", lines), "the thread opens at the marked reply").toBe(lines.indexOf(older));
+  expect(threadReadMark(data, "ada", "garden"), "the mark sits just before the reply").toBe(Date.parse(at(2)) - 1);
+  expect(tracker.markRead("ada", "garden", Date.parse(at(1))).unread, "a read from before the mark leaves it").toBe(2);
+  expect(tracker.markUnread("ada", "garden", Date.parse(at(4))).unread, "a later reply moves the mark to it").toBe(1);
+  expect(tracker.markRead("ada", "garden", Date.parse(at(4))).unread, "reading past it ends it, and a reply the user answered counts as read again").toBe(0);
+  expect(tracker.markUnread("ada", "garden", Date.parse(at(4))).unread).toBe(1);
+  expect(tracker.markRead("ada", "garden", Date.parse(at(3))).unread, "a read before the marked reply leaves it unread").toBe(1);
 });
 
 test("a reply already read, a wake's working that isn't for the user, or a mark of reading carries no reply", async () => {

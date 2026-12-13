@@ -16,7 +16,7 @@ import { ToolAccessResult } from "./operations/tool_access.ts";
 import { TextListing } from "./operations/texts.ts";
 import { ProviderArgs, ProviderModelsArgs, ProviderStatus, ProviderListing, ProviderPresetListing, AddProviderArgs, UpdateProviderArgs, ProviderChanged, ProviderRemoved, AddCredentialArgs, UpdateCredentialArgs, CredentialArgs, OrderCredentialsArgs, SelectCredentialArgs, SetCredentialLimitArgs, StartSignInArgs, SignInStarted, FinishSignInArgs, SignInCancelled, CredentialTested, ProviderModelListing, ProviderRefreshed, ProvidersRefreshed } from "./operations/providers.ts";
 import { ConversationLogArgs, HistoryPageArgs, GetMessageArgs, EditMessageArgs, DeleteMessagesArgs, PurgeArgs, Purged, ListAlternativesArgs, SelectAlternativeArgs, InjectSystemArgs, ConversationPage, MessageEdited, MessagesDeleted, AlternativeListing, AlternativeSelected, MarkArgs, UnmarkArgs, ListMarksArgs, MarkListing, MarkChanged, MarkReportArgs, MarkReport, SystemInjected } from "./operations/messages.ts";
-import { EmptyOperationArgs, NamedOperationArgs, CharacterInfoArgs, CreateThreadArgs, SwitchCharacterArgs, SwitchThreadArgs, ThreadLabelArgs, WorkspaceFileListing, ThreadPromptView, AllThreads, ThreadContextUse, ThreadPinArgs, ThreadProjectArgs, ThreadCompactionArgs, ThreadModelArgs, ThreadEffortArgs, MarkThreadReadArgs, ForkThreadArgs, CharacterListing, CharacterCreated, CharacterDetails, CharacterSelection, ThreadSelection, ThreadUnread, ThreadListing, ThreadForkResult } from "./operations/threads.ts";
+import { EmptyOperationArgs, NamedOperationArgs, CharacterInfoArgs, CreateThreadArgs, SwitchCharacterArgs, SwitchThreadArgs, ThreadLabelArgs, WorkspaceFileListing, ThreadPromptView, AllThreads, ThreadContextUse, ThreadPinArgs, ThreadProjectArgs, ThreadCompactionArgs, ThreadModelArgs, ThreadEffortArgs, MarkThreadReadArgs, MarkThreadUnreadArgs, ForkThreadArgs, CharacterListing, CharacterCreated, CharacterDetails, CharacterSelection, ThreadSelection, ThreadUnread, ThreadListing, ThreadForkResult } from "./operations/threads.ts";
 
 export * from "./operations/catalogue.ts";
 export * from "./operations/archives.ts";
@@ -127,6 +127,7 @@ export const operationContracts = {
   thread_model: { input: ThreadModelArgs, output: ThreadListing },
   thread_effort: { input: ThreadEffortArgs, output: ThreadListing },
   mark_thread_read: { input: MarkThreadReadArgs, output: ThreadUnread },
+  mark_thread_unread: { input: MarkThreadUnreadArgs, output: ThreadUnread },
 };
 
 export const OperationResponse = Responses(operationContracts);

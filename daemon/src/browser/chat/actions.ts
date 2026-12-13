@@ -2,7 +2,7 @@ import type { ThreadView, WorkspaceRewind } from "../../protocol/operations.ts";
 import type { Message } from "../../protocol/types.ts";
 import { workspaceNote } from "./workspace_note.ts";
 import { toasts } from "../ui/toast.tsx";
-import { conversation, errorText, streamReplies, workspace } from "../app/state.ts";
+import { conversation, errorText, readMarks, streamReplies, workspace } from "../app/state.ts";
 import { swipeState } from "./transcript.ts";
 
 export async function swipe(message: Message, direction: "prev" | "next", last: boolean): Promise<void> {
@@ -54,6 +54,19 @@ export async function unarchiveThread(thread: Pick<ThreadView, "id" | "archived_
     if (name !== undefined && open && !listing.threads.some((each) => each.id === thread.id)) await workspace.openThread(name);
   } catch (error) {
     await workspace.refreshThreads();
+    toasts.show(errorText(error), "error");
+  }
+}
+
+export async function markUnreadFrom(message: Pick<Message, "timestamp">): Promise<void> {
+  const { character, thread } = workspace.getSnapshot();
+  if (character === null || thread === null) return;
+  readMarks.hold(character, thread);
+  try {
+    await workspace.actions.run("mark_thread_unread", { name: thread, from: message.timestamp });
+    toasts.show("Marked unread until you come back to this thread");
+  } catch (error) {
+    readMarks.release();
     toasts.show(errorText(error), "error");
   }
 }

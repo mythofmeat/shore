@@ -320,6 +320,33 @@ describe("read marks", () => {
     expect(view.marked).toHaveLength(3);
   });
 
+  test("a thread held unread isn't marked read while it stays open, and is once the user has left it and comes back", () => {
+    const view = workspaceWith({});
+    const marks = new ReadMarks(view.workspace, () => true);
+    marks.check();
+    expect(view.marked).toHaveLength(1);
+    marks.hold("ada", "main");
+    marks.check();
+    view.set({ messages: [{ timestamp: "2026-11-10T09:05:00Z" }] });
+    marks.check();
+    expect(view.marked, "nothing more while it is held").toHaveLength(1);
+    view.set({ character: "bo", threads: [{ id: "main", unread: 0 }] });
+    marks.check();
+    view.set({ character: "ada", threads: [{ id: "main", unread: 2 }] });
+    marks.check();
+    expect(view.marked, "another character's thread is leaving it too").toHaveLength(2);
+    marks.hold("ada", "main");
+    view.set({ thread: "side", threads: [{ id: "side", unread: 0 }] });
+    marks.check();
+    view.set({ thread: "main", threads: [{ id: "main", unread: 2 }] });
+    marks.check();
+    expect(view.marked.at(-1), "coming back marks it read through the same message as before").toEqual(["mark_thread_read", { name: "main", through: "2026-11-10T09:05:00Z" }]);
+    marks.hold("ada", "main");
+    marks.release();
+    marks.check();
+    expect(view.marked, "and so does letting go of it").toHaveLength(4);
+  });
+
   test("nothing is marked without a conversation, while reading an old segment, with nothing unread or no messages", () => {
     for (const state of [{ character: null }, { thread: null }, { segmentView: { segment: 1 } }, { threads: [{ id: "main", unread: 0 }] }, { threads: [] }, { messages: [] }, { status: "connecting" }]) {
       const view = workspaceWith(state);

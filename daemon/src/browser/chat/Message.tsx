@@ -18,7 +18,7 @@ import { markScope, MarkChips, MarkEditor, MarkToggles, RowMarkEditor, usePhrase
 import { shownAttempt } from "./reply_marks.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../engine/interrupted_note.ts";
 import { activityHeadline, blockViews, bodyItems, chatLogMessageId, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
-import { showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
+import { markUnreadFrom, showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import { everyWords } from "../pages/ActivityPage.tsx";
 import { threadLabel } from "../sidebar/order.ts";
@@ -336,6 +336,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   const notes = display.notes === "on" ? message.notes ?? [] : [];
   const copy = () => { void copyText(message.content).then(() => toasts.show("Copied")).catch((error: unknown) => toasts.show(errorText(error), "error")); };
   const reply = () => { void conversation.regenerate({}, streamReplies()).catch((error: unknown) => toasts.show(errorText(error), "error")); };
+  const unread = () => { void markUnreadFrom(message); };
   const answer = last && !assistant;
   const take = last && assistant;
   if (message.origin === "autonomous" && message.role === "user" && woken !== undefined) return <WakeCard wake={woken} character={character} text={message.content} />;
@@ -359,6 +360,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
     { label: "Edit", icon: "edit", onSelect: () => setMode("edit") },
     ...(answer ? [{ label: "Generate reply", icon: "send" as const, onSelect: reply, disabled: busy }] : []),
     ...(take ? [{ label: "Another take…", icon: "shuffle" as const, onSelect: () => openConversationDialog("take"), disabled: busy }] : []),
+    ...(assistant ? [{ label: "Mark unread", icon: "dot" as const, onSelect: unread }] : []),
     { label: "Delete", icon: "trash", onSelect: () => setMode("delete"), danger: true },
   ];
   const time = display.timestamps === "off" ? "" : timeLabel(message.timestamp);
@@ -371,6 +373,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
         <IconButton icon="edit" label="Edit" onClick={() => setMode("edit")} />
         {answer ? <IconButton icon="send" label="Generate reply" disabled={busy} onClick={reply} /> : null}
         {take ? <IconButton icon="shuffle" label="Another take…" disabled={busy} onClick={() => openConversationDialog("take")} /> : null}
+        {assistant ? <IconButton icon="dot" label="Mark unread" onClick={unread} /> : null}
         <IconButton icon="trash" label="Delete" onClick={() => setMode("delete")} />
       </>}
     </div> : null}

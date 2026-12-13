@@ -83,6 +83,27 @@ async function rowAction(page: Page, label: string, item: string): Promise<void>
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
+test("a reply marked unread keeps its thread's dot after the user leaves it, until they come back to it", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "teal");
+  await createThread(page, "teal", "later");
+  const reply = page.locator("article.message.assistant:not(.streaming)").last();
+  await reply.hover();
+  await reply.getByRole("button", { name: "Mark unread", exact: true }).click();
+  await expect(page.getByText("Marked unread until you come back to this thread")).toBeVisible();
+  const row = page.locator(".sidebar-list .thread-row", { has: page.getByText("later", { exact: true }) });
+  await createThread(page, "teal", "elsewhere");
+  await expect(row.locator(".unread-dot"), "the thread left behind keeps its dot").toBeVisible();
+  await expect(row.locator(".sidebar-item > .sr-only")).toHaveText("(1 unread message)");
+  await row.locator(".sidebar-item").click();
+  await expect(page.locator(".topbar-thread")).toHaveText("later");
+  await page.locator(".sidebar-list .thread-row", { has: page.getByText("elsewhere", { exact: true }) }).locator(".sidebar-item").click();
+  await expect(page.locator(".topbar-thread")).toHaveText("elsewhere");
+  await expect(row.locator(".unread-dot"), "coming back to it read it").toHaveCount(0);
+  await finish();
+});
+
 test("a pinned row's pin, name, unsent mark and unread dot sit on one line inside it, the dot only while there are unread messages, and on hover the options button leaves the marks showing, at the largest text and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   const long = "a-thread-whose-name-runs-on-well-past-the-sidebar";

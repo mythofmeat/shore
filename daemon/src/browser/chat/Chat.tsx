@@ -120,6 +120,7 @@ export function Chat({ state, sidebarOpen, toggleSidebar, mobile, fresh = false,
       unsubscribe();
       removeEventListener("focus", readMarks.check);
       document.removeEventListener("visibilitychange", readMarks.check);
+      readMarks.release();
     };
   }, []);
   const open = state.threads.find((thread) => thread.id === state.thread);

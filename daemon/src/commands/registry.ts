@@ -22,7 +22,7 @@ import { internalError, invalidRequest } from "./errors.ts";
 import { characterInfo, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
-import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, threadCompaction, threadHome, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
+import { allThreads, archiveThread, forkThread, listThreads, markRead, markUnread, newThread, switchThread, threadCompaction, threadHome, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
 import { cancelAlarm, createProject, editProject, listAlarms, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
@@ -595,6 +595,10 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Mark thread read", effects: ["runtime_write"],
     fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last message shown; omit for everything so far" } },
   }, (context, args) => markRead(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
+  mark_thread_unread: register("mark_thread_unread", {
+    ...threadPresentation, label: "Mark thread unread", effects: ["runtime_write"],
+    fields: { name: threadName, from: { label: "Unread from", hint: "Timestamp of the reply to keep unread; it and every reply after it count as unread until the thread is read again" } },
+  }, (context, args) => markUnread(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
 };
 
 export function isRegisteredOperation(name: string): name is OperationName {

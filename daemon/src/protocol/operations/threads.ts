@@ -141,6 +141,12 @@ export const MarkThreadReadArgs = Type.Object({
 }, { additionalProperties: false });
 export type MarkThreadReadArgs = Static<typeof MarkThreadReadArgs>;
 
+export const MarkThreadUnreadArgs = Type.Object({
+  name: Type.String(),
+  from: Type.String(),
+}, { additionalProperties: false });
+export type MarkThreadUnreadArgs = Static<typeof MarkThreadUnreadArgs>;
+
 export const ForkThreadArgs = Type.Object({
   name: Type.String(),
   from: Type.Optional(Nullable(Type.String())),
