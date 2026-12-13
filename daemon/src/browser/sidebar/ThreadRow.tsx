@@ -40,7 +40,7 @@ export function ThreadRow({ thread, label, current, unread, drafted, replying, o
 }) {
   const menu = useRowMenu();
   const open = () => { if (ready && !menu.swallowClick()) select(); };
-  return <div className={`thread-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
+  return <div className={`menu-row thread-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
     <div role="button" tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
       title={rowTitle(thread, label)}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>

@@ -70,7 +70,7 @@ export function ProjectItem({ row, current, unread, ready, open, move }: { row: 
   const menu = useRowMenu();
   const name = row.project.name;
   const items: MenuItem[] = [{ label: row.project.folder === undefined ? "Move to folder…" : "Move to another folder…", icon: "move", onSelect: move, disabled: !ready }];
-  return <div className={`thread-row project-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
+  return <div className={`menu-row project-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
     <button type="button" className={`sidebar-item thread project-item ${current ? "on" : ""} ${unread ? "unread" : ""}`} aria-current={current ? "page" : undefined} disabled={!ready} onClick={() => { if (!menu.swallowClick()) open(); }}>
       <span className="sidebar-icon" aria-hidden="true"><Icon name="folder" size={14} /></span>
       <span className="sidebar-name">{name}</span>
@@ -100,7 +100,7 @@ export function FolderItem({ character, folder, open, holdsCurrent, unread, read
     { label: "Remove folder", icon: "close", onSelect: empty, disabled: !ready || busy },
   ];
   return <div className="project-folder">
-    <div className={`thread-row folder-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
+    <div className={`menu-row folder-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
       <button type="button" className={`sidebar-item thread folder-item ${!open && holdsCurrent ? "on" : ""} ${!open && unread ? "unread" : ""}`} aria-expanded={open}
         title={`${folder.name}: ${projectsIn(count)}`} onClick={() => { if (!menu.swallowClick()) openFolders.set(character, folder.name, !open); }}>
         <span className="sidebar-icon" aria-hidden="true"><Icon name={open ? "chevronDown" : "chevronRight"} size={14} /></span>

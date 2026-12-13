@@ -260,7 +260,7 @@ button.sidebar-search:hover {
   color: var(--text-3);
 }
 
-.thread-row {
+.menu-row {
   position: relative;
   display: flex;
   align-items: center;
@@ -269,13 +269,13 @@ button.sidebar-search:hover {
   user-select: none;
 }
 
-.thread-row .sidebar-item {
+.menu-row .sidebar-item {
   flex: 1;
   min-width: 0;
   cursor: pointer;
 }
 
-.thread-row .sidebar-item[aria-disabled="true"] {
+.menu-row .sidebar-item[aria-disabled="true"] {
   cursor: default;
 }
 
@@ -288,22 +288,22 @@ button.sidebar-search:hover {
   background: var(--surface-3);
 }
 
-.thread-row:hover .thread-more,
-.thread-row:focus-within .thread-more,
-.thread-row.menu-open .thread-more {
+.menu-row:hover .thread-more,
+.menu-row:focus-within .thread-more,
+.menu-row.menu-open .thread-more {
   opacity: 1;
 }
 
 @media (hover: hover) {
-  .thread-row:hover .sidebar-item,
-  .thread-row:focus-within .sidebar-item,
-  .thread-row.menu-open .sidebar-item {
+  .menu-row:hover .sidebar-item,
+  .menu-row:focus-within .sidebar-item,
+  .menu-row.menu-open .sidebar-item {
     padding-right: 34px;
   }
 
-  .shell[data-layout="mobile"] .thread-row:hover .sidebar-item,
-  .shell[data-layout="mobile"] .thread-row:focus-within .sidebar-item,
-  .shell[data-layout="mobile"] .thread-row.menu-open .sidebar-item {
+  .shell[data-layout="mobile"] .menu-row:hover .sidebar-item,
+  .shell[data-layout="mobile"] .menu-row:focus-within .sidebar-item,
+  .shell[data-layout="mobile"] .menu-row.menu-open .sidebar-item {
     padding-right: calc(var(--touch) + 8px);
   }
 }

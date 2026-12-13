@@ -29,7 +29,7 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}, mobile = false) {
   const view = await mount(element({}));
   await settle();
   const list = () => view.host.querySelector(".sidebar-list");
-  const rows = () => [...(list()?.querySelectorAll(".thread-row:not(.project-row):not(.folder-row)") ?? [])];
+  const rows = () => [...(list()?.querySelectorAll(".thread-row") ?? [])];
   const named = (name: string) => rows().find((row) => row.querySelector(".sidebar-name")?.textContent === name);
   const projectRow = (name: string) => [...(list()?.querySelectorAll<HTMLButtonElement>(".project-item") ?? [])].find((row) => row.querySelector(".sidebar-name")?.textContent === name);
   return {
@@ -37,7 +37,7 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}, mobile = false) {
     steps,
     rerender: async (next: Partial<ChromeSnapshot>) => { await view.update(element(next)); await settle(); },
     names: () => rows().map((row) => row.querySelector(".sidebar-name")?.textContent),
-    layout: () => [...(list()?.querySelectorAll(".thread-group-name, .thread-row:not(.project-row):not(.folder-row), .project-item, .folder-item, button.system, .sidebar-empty") ?? [])].map((part) =>
+    layout: () => [...(list()?.querySelectorAll(".thread-group-name, .thread-row, .project-item, .folder-item, button.system, .sidebar-empty") ?? [])].map((part) =>
       part.matches(".thread-group-name") ? `# ${part.textContent ?? ""}` : part.matches(".sidebar-empty") ? `(${part.textContent ?? ""})`
         : part.matches(".folder-item") ? `${part.getAttribute("aria-expanded") === "true" ? "v" : ">"} ${part.querySelector(".sidebar-name")?.textContent ?? ""}`
         : part.matches(".project-item") ? `${part.closest(".folder-projects") === null ? "" : "  "}▸ ${part.querySelector(".sidebar-name")?.textContent ?? ""}` : part.querySelector(".sidebar-name")?.textContent),
