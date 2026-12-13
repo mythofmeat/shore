@@ -6,6 +6,7 @@ import type { LoadedConfig } from "../config/loader.ts";
 import { characterDataDir } from "../config/dirs.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
 import { configView, resolveActiveModelAndOverlay } from "../config/preferences.ts";
+import { readProjects } from "../engine/projects.ts";
 import { threadActivityNow, threadChoiceOf, threadContextTokens, type ThreadRecord } from "../engine/threads.ts";
 import { previewThreadPrompt } from "../handler/context.ts";
 import { resolveGenerationModel } from "../handler/setup.ts";
@@ -36,7 +37,7 @@ function resolvedFor(ctx: ThreadPromptContext, thread: string): ReturnType<typeo
     configView(ctx.config),
     ctx.character,
     findEffectiveModel,
-    threadChoiceOf(ctx.threads, thread),
+    threadChoiceOf(ctx.threads, thread, readProjects(ctx.dataDir, ctx.character).projects),
   );
   return resolveGenerationModel(model, ctx.config, overlay);
 }

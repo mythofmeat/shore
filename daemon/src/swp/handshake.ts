@@ -8,6 +8,7 @@ import type { LoadedConfig } from "../config/loader.ts";
 import { firstChatModel } from "../config/models.ts";
 import { configView, resolveChatModelForCharacter } from "../config/preferences.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
+import { readProjects } from "../engine/projects.ts";
 import { threadModelOf, type ThreadRecord } from "../engine/threads.ts";
 
 export const SWP_V1 = 1;
@@ -150,7 +151,7 @@ export async function buildSessionHistorySnapshot(
   return {
     messages: history.messages,
     previousSegment: history.previous_segment ?? null,
-    config: historyConfigSnapshot(config, chatModelFor(config, selectedCharacter, threadModelOf(registry.listThreads(selectedCharacter), thread))),
+    config: historyConfigSnapshot(config, chatModelFor(config, selectedCharacter, threadModelOf(registry.listThreads(selectedCharacter), thread, readProjects(config.dirs.data, selectedCharacter).projects))),
     selectedCharacter: history.selected_character ?? selectedCharacter,
     selectedThread: thread,
     revision: history.revision,

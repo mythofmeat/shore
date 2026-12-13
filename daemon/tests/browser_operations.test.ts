@@ -175,6 +175,8 @@ describe("how the settings pages word things", () => {
     expect(sourceLabel("character", null)).toBe("Chosen for this character");
     expect(sourceLabel("inherits chat (opus)", null)).toBe("Same as chat (opus)");
     expect(sourceLabel("thread story", null)).toBe("Chosen for thread story");
+    expect(sourceLabel("project Album club", null)).toBe("Chosen for project Album club");
+    expect(sourceLabel("inherits project Album club", null)).toBe("Same as project Album club");
     expect(sourceLabel("first in catalog", null)).toBe("First model in the catalog");
     expect(sourceLabel("thread-default", "ada")).toBe("Uses ada’s default");
     expect(sourceLabel("thread-default", null)).toBe("Uses the character’s default");

@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
+import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, projectModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
 import { projectFiles } from "../src/engine/projects.ts";
 import { readFileSync, readFile } from "./support/stored_files.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -720,7 +720,7 @@ describe("reading a character's thread index", () => {
 
   test("gives a thread's chosen model, not another thread's", () => {
     const records: ThreadRecord[] = [{ id: "main", created_at: NOW, compaction: true, chat_model: "anthropic:one" }, { id: "side", created_at: NOW, compaction: false, chat_model: "anthropic:two" }];
-    expect([threadModelOf(records, "side"), threadModelOf(records, "gone")]).toEqual(["anthropic:two", undefined]);
+    expect([threadModelOf(records, "side", []), threadModelOf(records, "gone", [])]).toEqual(["anthropic:two", undefined]);
   });
 
   test("gives a thread's own model and effort, each only when it has one, and neither for a thread that isn't there", () => {
@@ -730,9 +730,27 @@ describe("reading a character's thread index", () => {
       { id: "both", created_at: NOW, compaction: false, chat_model: "anthropic:two", reasoning_effort: "low" },
       { id: "bare", created_at: NOW, compaction: false },
     ];
-    expect(["main", "side", "both", "bare", "gone"].map((id) => threadChoiceOf(records, id))).toStrictEqual([
+    expect(["main", "side", "both", "bare", "gone"].map((id) => threadChoiceOf(records, id, []))).toStrictEqual([
       { model: "anthropic:one" }, { effort: "high" }, { model: "anthropic:two", effort: "low" }, {}, {},
     ]);
+  });
+
+  test("gives a thread without a model of its own its project's, and a thread with one or in a project without one keeps to its own or the character's", () => {
+    const projects = [{ id: "club", name: "Album club", chat_model: "anthropic:fable" }, { id: "plain", name: "Plain" }];
+    const records: ThreadRecord[] = [
+      { id: "in-club", created_at: NOW, compaction: false, project: "club", reasoning_effort: "high" },
+      { id: "own", created_at: NOW, compaction: false, project: "club", chat_model: "anthropic:one" },
+      { id: "in-plain", created_at: NOW, compaction: false, project: "plain" },
+      { id: "loose", created_at: NOW, compaction: false },
+      { id: "lost", created_at: NOW, compaction: false, project: "gone" },
+    ];
+    expect(["in-club", "own", "in-plain", "loose", "lost"].map((id) => threadChoiceOf(records, id, projects))).toStrictEqual([
+      { model: "anthropic:fable", effort: "high" }, { model: "anthropic:one" }, {}, {}, {},
+    ]);
+    expect(["in-club", "own", "in-plain"].map((id) => projectModelOf(records.find((record) => record.id === id), projects))).toStrictEqual([
+      { project: "Album club", model: "anthropic:fable" }, { project: "Album club", model: "anthropic:fable" }, undefined,
+    ]);
+    expect(projectModelOf(undefined, projects)).toBeUndefined();
   });
 });
 

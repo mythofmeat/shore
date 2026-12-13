@@ -35,6 +35,7 @@ export interface CommandSession {
   activeModel: string | undefined;
   thread?: string;
   threadModel?: string;
+  projectModel?: { project: string; model: string };
   threadEffort?: string;
   runtime: ConfigRuntime;
   signal?: AbortSignal;

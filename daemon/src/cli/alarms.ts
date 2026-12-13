@@ -37,6 +37,7 @@ export function projectFacts(project: ProjectView): string {
     project.name,
     project.folder === undefined ? [] : [`in ${project.folder}`],
     count === 0 ? [] : [`${String(count)} file${count === 1 ? "" : "s"}`],
+    project.chat_model === undefined ? [] : [project.chat_model],
     project.archived === undefined ? [] : ["archived"],
   ].flat().join(DOT);
 }
@@ -68,6 +69,7 @@ function files(invocation: Invocation): string[] | undefined {
 function edited(invocation: Invocation): OperationInput<"edit_project"> {
   const instructions = cleared(invocation, "instructions");
   const folder = cleared(invocation, "folder");
+  const model = cleared(invocation, "model");
   const archive = flag(invocation, "archive") ? true : flag(invocation, "no-archive") ? false : undefined;
   const changed = files(invocation);
   return {
@@ -76,6 +78,7 @@ function edited(invocation: Invocation): OperationInput<"edit_project"> {
     ...(folder === undefined ? {} : { folder }),
     ...(instructions === undefined ? {} : { instructions }),
     ...(changed === undefined ? {} : { files: changed }),
+    ...(model === undefined ? {} : { model }),
     ...(archive === undefined ? {} : { archived: archive }),
   };
 }
@@ -84,6 +87,7 @@ const JSON_OPTION = { long: "json", help: "Output raw JSON", inherited: true };
 const PROJECT = { name: "ID", help: "The project's id, as `shore project` lists it", completes: "projects" } as const;
 const FOLDER = { long: "folder", value: "FOLDER", help: "The folder it's listed in, to keep a long list tidy", completes: "project-folders" } as const;
 const INSTRUCTIONS = { long: "instructions", value: "TEXT", help: "What every thread in the project is told, in the system prompt" };
+const MODEL = { long: "model", value: "MODEL", help: "A chat model for every thread in the project that hasn't one of its own", completes: "models" } as const;
 const FILE = { long: "file", value: "FILE", repeats: true, help: "A file every thread in the project sees: a workspace path, a [[link]], or a command starting with !; repeat for more", completes: "workspace-files" } as const;
 
 export const ALARM: CommandSpec = {
@@ -113,25 +117,27 @@ export const PROJECT_COMMAND: CommandSpec = {
       about: "Start a project",
       examples: ["shore project new 'Album club' --instructions 'One album a week.' --file album-club/so-far.md"],
       args: [{ name: "NAME", help: "The project's name" }],
-      options: [FOLDER, INSTRUCTIONS, FILE],
+      options: [FOLDER, INSTRUCTIONS, FILE, MODEL],
       run: shown("create_project", (invocation) => ({
         name: text(invocation, "name") ?? "",
         ...(text(invocation, "folder") === undefined ? {} : { folder: text(invocation, "folder") ?? null }),
         ...(text(invocation, "instructions") === undefined ? {} : { instructions: text(invocation, "instructions") ?? null }),
         ...(list(invocation, "file").length === 0 ? {} : { files: [...list(invocation, "file")] }),
+        ...(text(invocation, "model") === undefined ? {} : { model: text(invocation, "model") ?? null }),
       }), projectList),
     },
     {
       name: "set",
-      about: "Rename a project, move it to a folder, change its instructions or files, or archive it",
-      more: "Archiving a project leaves its threads as they are.",
-      examples: ["shore project set album-club --file album-club/so-far.md --file album-club/rules.md", "shore project set album-club --archive"],
+      about: "Rename a project, move it to a folder, change its instructions, files or model, or archive it",
+      more: "Archiving a project leaves its threads as they are. A thread with a model of its own keeps it whatever the project's is.",
+      examples: ["shore project set album-club --file album-club/so-far.md --file album-club/rules.md", "shore project set album-club --model anthropic:claude-fable-5-2", "shore project set album-club --archive"],
       args: [PROJECT],
       options: [
         { long: "name", value: "NAME", help: "Its new name" },
         ...clearable(FOLDER, "Take it out of its folder"),
         ...clearable(INSTRUCTIONS, "Clear the instructions"),
         ...clearable({ ...FILE, help: "A file to replace the ones it has; repeat for more" }, "Clear the files", "no-files"),
+        ...clearable(MODEL, "Go back to the character's default model"),
         ...toggle("archive", "Archive it", "Bring it back from the archive"),
       ],
       run: shown("edit_project", edited, projectList),

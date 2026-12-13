@@ -25,7 +25,8 @@ export type ProjectChange =
   | { at: string; by: ProjectAuthor; instructions: "set" | "changed" | "cleared" }
   | { at: string; by: ProjectAuthor; added: string[]; removed: string[] }
   | { at: string; by: ProjectAuthor; archived: boolean }
-  | { at: string; by: ProjectAuthor; folder: string };
+  | { at: string; by: ProjectAuthor; folder: string }
+  | { at: string; by: ProjectAuthor; model: string };
 
 export interface ProjectRecord {
   id: string;
@@ -33,6 +34,7 @@ export interface ProjectRecord {
   folder?: string;
   instructions?: string;
   files?: string[];
+  chat_model?: string;
   created_at: string;
   created_by: ProjectAuthor;
   archived?: string;
@@ -243,6 +245,7 @@ export interface NewProject {
   folder?: string | undefined;
   instructions?: string | undefined;
   files?: readonly string[] | undefined;
+  chat_model?: string | undefined;
   by: ProjectAuthor;
   archived?: string | undefined;
 }
@@ -259,6 +262,7 @@ export function withNewProject(index: ProjectsIndex, project: NewProject, now: s
     ...(folder === undefined ? {} : { folder }),
     ...(instructions === "" ? {} : { instructions }),
     ...(files.length === 0 ? {} : { files }),
+    ...(project.chat_model === undefined ? {} : { chat_model: project.chat_model }),
     created_at: now,
     created_by: project.by,
     ...(project.archived === undefined ? {} : { archived: project.archived }),
@@ -272,6 +276,7 @@ export interface ProjectEdit {
   folder?: string | null | undefined;
   instructions?: string | null | undefined;
   files?: readonly string[] | undefined;
+  chat_model?: string | null | undefined;
   archived?: boolean | undefined;
 }
 
@@ -326,6 +331,11 @@ export function withProjectEdit(index: ProjectsIndex, ref: string, edit: Project
       next = files.length === 0 ? rest : { ...rest, files };
       changes.push({ at: now, by, added, removed });
     }
+  }
+  if (edit.chat_model !== undefined && (edit.chat_model ?? undefined) !== record.chat_model) {
+    const { chat_model: _was, ...rest } = next;
+    next = edit.chat_model === null ? rest : { ...rest, chat_model: edit.chat_model };
+    changes.push({ at: now, by, model: edit.chat_model ?? "" });
   }
   if (edit.archived !== undefined && edit.archived !== (record.archived !== undefined)) {
     const { archived: _was, ...rest } = next;

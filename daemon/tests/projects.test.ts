@@ -232,6 +232,28 @@ describe("editing a project", () => {
   });
 });
 
+describe("a project's model", () => {
+  test("is kept when the project is made with one, after its files, and left out when it isn't", () => {
+    const made = withNewProject(index(), { name: "Club", files: ["a.md"], chat_model: "anthropic:fable", by: "user" }, NOW).project;
+    expect([Object.keys(made), made.chat_model]).toEqual([["id", "name", "files", "chat_model", "created_at", "created_by", "history"], "anthropic:fable"]);
+    expect(withNewProject(index(), { name: "Club", by: "user" }, NOW).project).not.toHaveProperty("chat_model");
+  });
+
+  test("is set, changed and cleared by an edit, each recorded with the model it went to, and the same model again changes nothing", () => {
+    const bare = index(project("club", "Club"));
+    const set = withProjectEdit(bare, "club", { chat_model: "anthropic:fable" }, "user", LATER);
+    expect([set.project.chat_model, set.changes]).toEqual(["anthropic:fable", [{ at: LATER, by: "user", model: "anthropic:fable" }]]);
+    expect(withProjectEdit(set.index, "club", { chat_model: "anthropic:opus" }, "character", LATER)).toMatchObject({ project: { chat_model: "anthropic:opus" }, changes: [{ by: "character", model: "anthropic:opus" }] });
+    const cleared = withProjectEdit(set.index, "club", { chat_model: null }, "user", LATER);
+    expect([Object.keys(cleared.project), cleared.changes]).toEqual([["id", "name", "created_at", "created_by", "history"], [{ at: LATER, by: "user", model: "" }]]);
+    expect([
+      withProjectEdit(set.index, "club", { chat_model: "anthropic:fable" }, "user", LATER).changes,
+      withProjectEdit(bare, "club", { chat_model: null }, "user", LATER).changes,
+      withProjectEdit(set.index, "club", {}, "user", LATER).project.chat_model,
+    ]).toEqual([[], [], "anthropic:fable"]);
+  });
+});
+
 describe("a project's folder", () => {
   test("is a name trimmed with its runs of space made one, none when empty, and refused when too long or holding a control character", () => {
     expect([cleanFolderName("  rp \t stuff\n "), cleanFolderName(" \n "), cleanFolderName(null), cleanFolderName(undefined), cleanFolderName("x".repeat(MAX_FOLDER_NAME_LENGTH))?.length]).toEqual(["rp stuff", undefined, undefined, undefined, 40]);

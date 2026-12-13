@@ -6,7 +6,7 @@ import { IconButton, Spinner } from "../ui/controls.tsx";
 import { Field, fieldLabel } from "../ui/Field.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { errorText, workspace } from "../app/state.ts";
-import { flattenModels, ModelPicker, shortModel, targetLabel, useModelListing, type ModelTarget } from "../chat/models.tsx";
+import { flattenModels, ModelPicker, shortModel, targetLabel, threadProject, useModelListing, type ModelTarget } from "../chat/models.tsx";
 import { SettingRow, SettingsSection } from "./layout.tsx";
 import { NeedsCharacter, useAction, useOperation } from "./shared.tsx";
 import { sourceLabel } from "./format.ts";
@@ -110,6 +110,7 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
   const info = useOperation(state, "model_info", inspectArgs(inspect), [listing]);
   if (state.character === null) return <NeedsCharacter />;
   const thread = state.threads.find((item) => item.id === state.thread);
+  const project = threadProject(state.projects, thread);
   const role = (name: string) => listing?.roles.find((item) => item.role === name);
   const chat = role("chat");
   const row = (target: ModelTarget, model: string | null | undefined, source: string | null | undefined) => <SettingRow key={target.kind} label={targetLabel(target, state.character)} description={sourceLabel(source, state.character)}>
@@ -120,7 +121,8 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
     <SettingsSection title="Chat">
       <div className="rows">
         {row({ kind: "character" }, chat?.model, chat?.source)}
-        {state.thread === null ? null : row({ kind: "thread" }, thread?.chat_model ?? null, thread?.chat_model === undefined ? `thread-default` : `thread ${state.thread}`)}
+        {project === undefined || project.archived !== undefined ? null : row({ kind: "project", id: project.id, name: project.name }, project.chat_model ?? null, project.chat_model === undefined ? "thread-default" : `project ${project.name}`)}
+        {state.thread === null ? null : row({ kind: "thread" }, thread?.chat_model ?? null, thread?.chat_model === undefined ? project?.chat_model === undefined ? "thread-default" : `inherits project ${project.name}` : `thread ${state.thread}`)}
       </div>
     </SettingsSection>
     <SettingsSection title="Model details" actions={<select className="select" aria-label="Show details for" value={inspectValue(inspect)} onChange={(event) => {

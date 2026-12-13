@@ -24,6 +24,11 @@ const thread = (id: string, more: Partial<ThreadView> = {}): ThreadView => ({ id
 const project = (id: string, name: string, more: Partial<ProjectView> = {}): ProjectView => ({ id, name, files: [], created_at: AT, created_by: "user", history: [], ...more });
 const alarm = (id: number, more: Partial<AlarmView> = {}): AlarmView => ({ id, at: AT, note: `Note ${String(id)}`, created_at: AT, created_by: "character", ...more });
 
+const MODELS = {
+  models: { anthropic: [{ name: "fable", qualified_name: "anthropic:fable", sdk: "anthropic", model_id: "fable", source: "static", hidden: false, favorite: false }] },
+  active: null, roles: [], include_hidden: false, favorites_only: false, favorite_count: 0, hidden_count: 0,
+};
+
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   return { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "main", threads: [], projects: [], alarms: [], requests: [], opening: null, ...over };
@@ -75,6 +80,7 @@ describe("the words for a project's history", () => {
       by({ added: ["a.md"] }), by({ added: ["a.md", "b.md"] }), by({ added: ["a.md", "b.md", "c.md"], removed: ["d.md"] }), by({ removed: ["d.md", "e.md"] }),
       by({ added: [], removed: [] }), by({}),
       by({ folder: "rp" }), by({ folder: "" }, "character"),
+      by({ model: "anthropic:fable" }), by({ model: "" }, "character"),
     ]).toEqual([
       "You made the project", "ada made the project", "You renamed it “Lawn”",
       "You added the instructions", "ada changed the instructions", "You cleared the instructions",
@@ -82,6 +88,7 @@ describe("the words for a project's history", () => {
       "You added a.md", "You added a.md and b.md", "You added a.md, b.md and c.md and took out d.md", "You took out d.md and e.md",
       "You reordered the files", "You reordered the files",
       "You moved it to rp", "ada took it out of its folder",
+      "You set the model to fable", "ada cleared the model",
     ]);
   });
 });
@@ -195,6 +202,28 @@ describe("a project's page", () => {
     expect(app.state().workspace.getSnapshot().projects.map((each) => each.name)).toEqual(["Lawn"]);
   });
 
+  test("says which model its threads use, and its dialog sends a model only when it changes, null to go back to the character's", async () => {
+    const garden = project("garden", "Garden", { chat_model: "anthropic:fable" });
+    answer((request) => request["name"] === "list_models" ? MODELS : request["name"] === "edit_project" ? { character: "ada", projects: [garden] } : undefined);
+    const view = await render("project", { projects: [garden] });
+    expect(view.text(".pg-sub")).toEqual([`Started ${day(AT)}. Its threads use fable unless they have a model of their own.`]);
+    const dialog = () => document.querySelector("dialog");
+    const save = async () => {
+      const since = app.socket().sent.length;
+      await click(button(dialog() ?? document, "Save"));
+      await until(() => dialog() === null, "the dialog closing");
+      return asked(since, "edit_project");
+    };
+    await click(button(view.host, "Edit project"));
+    expect(await save()).toEqual([{ id: "garden", name: "Garden", folder: null, instructions: null, files: [] }]);
+    await click(button(view.host, "Edit project"));
+    await click(button(dialog() ?? document, "Model: anthropic:fable. Change model"));
+    await until(() => document.querySelector("[role='option']") !== null, "the models being listed");
+    await click(button(document, "Use ada’s default"));
+    expect(button(dialog() ?? document, "Model: ada’s default. Change model").textContent).toBe("ada’s default");
+    expect(await save()).toEqual([{ id: "garden", name: "Garden", folder: null, instructions: null, files: [], model: null }]);
+  });
+
   test("that isn't there says so, or that the projects are still loading", async () => {
     const view = await render("project", {}, "nothing");
     expect([view.crumbs(), view.text(".pg-none")]).toEqual([["ada", "/", "Project"], ["Loading…"]]);
@@ -210,7 +239,7 @@ describe("a new project", () => {
     const route = () => parseRoute(location.hash);
     answer((request) => request["name"] === "create_project" ? { character: "ada", projects: [project("old", "Old"), project("lawn-club", "Lawn club")] } : undefined);
     const closed: string[] = [];
-    await mount(<ProjectDialog close={() => { closed.push("closed"); }} />);
+    await mount(<ProjectDialog state={await chrome()} close={() => { closed.push("closed"); }} />);
     const dialog = () => document.querySelector("dialog");
     expect(dialog()?.querySelector("h2")?.textContent).toBe("New project");
     expect(button(dialog() ?? document, "Create").disabled).toBe(true);
@@ -229,11 +258,30 @@ describe("a new project", () => {
     expect(route()).toEqual({ view: "project", id: "lawn-club" });
   });
 
+  test("is given a model from the picker, which the dialog sends only when it is one", async () => {
+    const { ProjectDialog } = await import("../../src/browser/pages/ProjectPage.tsx");
+    answer((request) => request["name"] === "list_models" ? MODELS : request["name"] === "create_project" ? { character: "ada", projects: [project("lawn", "Lawn")] } : undefined);
+    const closed: string[] = [];
+    await mount(<ProjectDialog state={await chrome()} close={() => { closed.push("closed"); }} />);
+    const dialogs = () => [...document.querySelectorAll("dialog")];
+    await type(document.querySelector("dialog input"), "Lawn");
+    expect(dialogs().length, "the picker waits to be asked for").toBe(1);
+    await click(button(document, "Model: ada’s default. Change model"));
+    await until(() => document.querySelector("[role='option']") !== null, "the models being listed");
+    expect([dialogs().map((each) => each.querySelector("h2")?.textContent), document.querySelector("[role=radiogroup]")], "the model is the project's alone, so there is nothing else to choose it for").toEqual([["New project", "Model for the project"], null]);
+    await click(document.querySelector("[role='option']"));
+    expect([dialogs().length, button(document, "Model: anthropic:fable. Change model").textContent]).toEqual([1, "fable"]);
+    const since = app.socket().sent.length;
+    await click(button(document, "Create"));
+    await until(() => closed.length === 1, "the dialog closing");
+    expect(asked(since, "create_project")).toEqual([{ name: "Lawn", instructions: "", files: [], model: "anthropic:fable" }]);
+  });
+
   test("that is refused says why and stays open", async () => {
     const { ProjectDialog } = await import("../../src/browser/pages/ProjectPage.tsx");
     answer((request) => request["name"] === "create_project" ? new Error("taken") : undefined);
     const closed: string[] = [];
-    await mount(<ProjectDialog close={() => { closed.push("closed"); }} />);
+    await mount(<ProjectDialog state={await chrome()} close={() => { closed.push("closed"); }} />);
     await type(document.querySelector("dialog input"), "Lawn");
     await click(button(document, "Create"));
     await until(() => document.querySelector("dialog [role='alert']") !== null, "the refusal");

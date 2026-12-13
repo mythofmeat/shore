@@ -10,7 +10,7 @@ import { namedThread } from "../../util/thread_names.ts";
 import type { ThreadDialogRequest } from "../app/intents.ts";
 import { moveThread } from "./actions.ts";
 import { Form, useSubmit } from "./dialogs.tsx";
-import { ModelPicker, shortModel } from "./models.tsx";
+import { ModelPicker, shortModel, threadProject } from "./models.tsx";
 
 async function saveThreadSettings(thread: ThreadView, values: { label: string; model: string | null; compaction: boolean }): Promise<undefined> {
   const name = thread.id;
@@ -31,12 +31,14 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
   const [viewing, setViewing] = useState(false);
   const prompt = useOperation(state, "thread_prompt", { name: thread.id }, [], true);
   const character = state.character ?? "The character";
+  const project = threadProject(state.projects, thread);
+  const inherited = project?.chat_model === undefined ? `${character}’s default` : `${project.name}’s model, ${shortModel(project.chat_model)}`;
   return <Form title="Thread settings" close={close} busy={busy} error={error} action="Save" submit={() => run(async () => await saveThreadSettings(thread, { label, model, compaction }))}>
     <label className="field"><span>Label</span><input className="input" data-autofocus value={label} placeholder={thread.id} onChange={(event) => setLabel(event.target.value)} /></label>
     <p className="form-hint">Leave empty to show the thread’s name, “{thread.id}”.</p>
     <div className="field">
       <span>Model</span>
-      <button type="button" className="button thread-model" aria-label={`Model: ${model ?? `${character}’s default`}. Change model`} onClick={() => setPicking(true)}><span className="mono">{model === null ? `${character}’s default` : shortModel(model)}</span></button>
+      <button type="button" className="button thread-model" aria-label={`Model: ${model ?? inherited}. Change model`} onClick={() => setPicking(true)}><span className="mono">{model === null ? inherited : shortModel(model)}</span></button>
     </div>
     <WhenLongField compaction={compaction} setCompaction={setCompaction} />
     <div className="pin-actions"><button type="button" className="button" disabled={prompt.data === undefined} onClick={() => setViewing(true)}>What {character} sees…</button></div>

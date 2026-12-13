@@ -60,6 +60,7 @@ import {
 } from "./persistence.ts";
 import { failedReplyBlocks, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
+import { readProjects } from "../engine/projects.ts";
 import { awaitsAutoLabel, homeThreadOf, isWakeOpener, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
 import { liveThread } from "./commands.ts";
 import type { ThreadTitles } from "./thread_title.ts";
@@ -277,7 +278,7 @@ async function runGenerationCore(
     charName,
     (view, cacheDir, name, includeHidden) =>
       findEffectiveModel(view, cacheDir, name, includeHidden),
-    threadChoiceOf(deps.registry.listThreads(charName), engine.thread),
+    threadChoiceOf(deps.registry.listThreads(charName), engine.thread, readProjects(deps.dataDir, charName).projects),
   );
   const resolved = resolveGenerationModel(activeModel, config, overlay);
 

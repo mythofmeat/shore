@@ -55,6 +55,7 @@ export interface ModelsContext {
   activeModel: string | undefined;
   thread?: string;
   threadModel?: string;
+  projectModel?: { project: string; model: string };
   threadEffort?: string;
   configPath?: string;
   runtime?: ConfigRuntime;
@@ -104,9 +105,9 @@ export function effectiveChatModel(
   return resolveChatModelForCharacter(configView(config), character, findEffective, thread, preferences);
 }
 
-export function sessionThread(ctx: Pick<ModelsContext, "threadModel" | "threadEffort">): ThreadChoice {
+export function sessionThread(ctx: Pick<ModelsContext, "threadModel" | "projectModel" | "threadEffort">): ThreadChoice {
   return {
-    ...modelChoice(ctx.threadModel),
+    ...modelChoice(ctx.threadModel ?? ctx.projectModel?.model),
     ...(ctx.threadEffort === undefined ? {} : { effort: ctx.threadEffort }),
   };
 }
@@ -166,13 +167,18 @@ function qualify(ctx: ModelsContext, name: string): string {
   }
 }
 
+function chatSource(ctx: ModelsContext): string {
+  if (ctx.threadModel !== undefined) return `thread ${ctx.thread ?? ""}`.trim();
+  return ctx.projectModel === undefined ? "character" : `project ${ctx.projectModel.project}`;
+}
+
 function chatRole(ctx: ModelsContext): ModelRole {
   const resolved = effectiveChatModel(ctx.config, ctx.characterName, sessionThread(ctx), ctx.preferences);
   if (resolved !== undefined) {
     return {
       role: "chat",
       model: resolved.qualifiedName,
-      source: ctx.threadModel === undefined ? "character" : `thread ${ctx.thread ?? ""}`.trim(),
+      source: chatSource(ctx),
     };
   }
   const fallback = ctx.config.app.chat.model;
@@ -272,7 +278,7 @@ export function listModels(ctx: ModelsContext, args: OperationInput<"list_models
     (e) => e.hidden && !favorites.has(e.resolved.qualifiedName),
   ).length;
 
-  const { threadModel: _model, threadEffort: _effort, ...unthreaded } = ctx;
+  const { threadModel: _model, projectModel: _project, threadEffort: _effort, ...unthreaded } = ctx;
   const characterDefault = ctx.characterName === undefined ? undefined : activeName(unthreaded);
   return {
     models: modelsByProvider(shown, favorites),
@@ -388,7 +394,7 @@ export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_mod
     provider: resolved.providerKey,
     model_id: resolved.modelId,
     changed: true,
-    ...(ctx.threadModel === undefined ? {} : { shadowed_by_thread: ctx.thread ?? null }),
+    ...(sessionThread(ctx).model === undefined ? {} : { shadowed_by_thread: ctx.thread ?? null }),
   };
 }
 

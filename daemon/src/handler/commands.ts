@@ -20,7 +20,8 @@ import { runRegisteredOperation, isRegisteredOperation, commandOperations, comma
 import { operationPolicy } from "../operations/policy.ts";
 import { HALTED_MESSAGE, type Halt } from "../halt.ts";
 import { parseOperationInput, parseOperationResult } from "../operations/contracts.ts";
-import { threadModelOf, type ThreadRecord } from "../engine/threads.ts";
+import { projectModelOf, type ThreadRecord } from "../engine/threads.ts";
+import { readProjects } from "../engine/projects.ts";
 import { afterConfigurationCommand, afterCommand, type DispatchRuntime } from "./command_dispatch.ts";
 import type { HandshakeProvider } from "../swp/handshake.ts";
 import type { SessionRouter } from "../swp/session.ts";
@@ -237,9 +238,10 @@ function characterSession(
       findEffectiveModel(view, cacheDir, name, includeHidden),
   );
 
-  const threads = deps.registry.listThreads(character);
-  const threadModel = threadModelOf(threads, thread);
-  const threadEffort = threads.find((record) => record.id === thread)?.reasoning_effort;
+  const record = deps.registry.listThreads(character).find((each) => each.id === thread);
+  const threadModel = record?.chat_model;
+  const projectModel = projectModelOf(record, readProjects(deps.dataDir, character).projects);
+  const threadEffort = record?.reasoning_effort;
 
   return {
     config,
@@ -249,6 +251,7 @@ function characterSession(
     activeModel: saved?.qualifiedName,
     thread,
     ...(threadModel === undefined ? {} : { threadModel }),
+    ...(projectModel === undefined ? {} : { projectModel }),
     ...(threadEffort === undefined ? {} : { threadEffort }),
     runtime: deps.runtime,
     signal,

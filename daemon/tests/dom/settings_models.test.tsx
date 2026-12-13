@@ -77,6 +77,21 @@ describe("the models page", () => {
     expect(choices(section(threadless.host, "Chat")).length).toBe(1);
   });
 
+  test("a thread in a project has a row for the project's model, and a thread without one of its own says it has the project's", async () => {
+    serve();
+    const club = { id: "club", name: "Album club", files: [], chat_model: "anthropic:haiku", created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] };
+    const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true, project: "club" }];
+    const view = await page({ threads, projects: [club] });
+    expect(choices(section(view.host, "Chat")).slice(1)).toEqual([["Project Album club", "anthropic:haiku", "Chosen for project Album club"], ["This thread", "Not set", "Same as project Album club"]]);
+    await click(settingRow(view.host, "Project Album club").querySelector("button"));
+    expect(document.querySelector("dialog h2")?.textContent).toBe("Model for project Album club");
+    const { chat_model: _model, ...bare } = club;
+    const unset = await page({ threads, projects: [bare] });
+    expect(choices(section(unset.host, "Chat")).slice(1)).toEqual([["Project Album club", "Not set", "Uses ada’s default"], ["This thread", "Not set", "Uses ada’s default"]]);
+    const archived = await page({ threads, projects: [{ ...club, archived: "2026-11-02T00:00:00Z" }] });
+    expect(choices(section(archived.host, "Chat")).map(([label]) => label)).toEqual(["ada’s default", "This thread"]);
+  });
+
   test("model details follow the chat, or any model, and only the chat has settings", async () => {
     serve({ model_info: (args) => args["name"] === "anthropic:haiku" ? info("anthropic:haiku", { supports_images: false, base_url: "https://proxy.example", top_p: 0.9 }) : info("anthropic:opus") });
     const before = app.socket().sent.length;

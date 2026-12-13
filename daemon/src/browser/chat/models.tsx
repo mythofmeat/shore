@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { ModelListing, ModelSummary } from "../../protocol/operations.ts";
+import type { ModelListing, ModelSummary, ProjectView, ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog, IconButton, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -7,7 +7,11 @@ import { toasts } from "../ui/toast.tsx";
 import { CONVERSATION_DIALOG_EVENT } from "../app/intents.ts";
 import { errorText, workspace } from "../app/state.ts";
 
-export type ModelTarget = { kind: "thread"; id?: string } | { kind: "character" };
+export type ModelTarget = { kind: "thread"; id?: string } | { kind: "project"; id: string; name: string } | { kind: "character" };
+
+export function threadProject(projects: readonly ProjectView[], thread: Pick<ThreadView, "project"> | undefined): ProjectView | undefined {
+  return thread?.project === undefined ? undefined : projects.find((each) => each.id === thread.project);
+}
 
 export function useModelListing(state: ChromeSnapshot, includeHidden = false, favoritesOnly = false): { listing: ModelListing | undefined; refresh: () => void; reload: () => Promise<ModelListing>; error: string } {
   const [listing, setListing] = useState<ModelListing>();
@@ -85,6 +89,7 @@ export function flattenModels(listing: ModelListing | undefined): ModelSummary[]
 export function targetLabel(target: ModelTarget, character: string | null): string {
   switch (target.kind) {
     case "thread": return target.id === undefined ? "This thread" : `Thread ${target.id}`;
+    case "project": return `Project ${target.name}`;
     case "character": return `${character ?? "Character"}’s default`;
   }
 }
@@ -92,6 +97,7 @@ export function targetLabel(target: ModelTarget, character: string | null): stri
 async function applyModel(state: ChromeSnapshot, target: ModelTarget, model: string | null, includeHidden: boolean): Promise<void> {
   switch (target.kind) {
     case "thread": await workspace.actions.run("thread_model", { name: target.id ?? state.thread ?? "", model }); break;
+    case "project": workspace.noteProjects((await workspace.actions.run("edit_project", { id: target.id, model })).projects); break;
     case "character":
       if (model === null) await workspace.actions.run("reset_model", {});
       else await workspace.actions.run("switch_model", { name: model, include_hidden: includeHidden });
@@ -107,7 +113,11 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const { listing, refresh, error } = useModelListing(state, hidden, favorites);
   const [query, setQuery] = useState("");
   const thread = state.threads.find((item) => item.id === state.thread);
-  const [target, setTarget] = useState<ModelTarget>(initial ?? (thread?.chat_model === undefined ? { kind: "character" } : { kind: "thread" }));
+  const project = threadProject(state.projects, thread);
+  const projectScope: Extract<ModelTarget, { kind: "project" }> | undefined = project === undefined || project.archived !== undefined ? undefined : { kind: "project", id: project.id, name: project.name };
+  const [target, setTarget] = useState<ModelTarget>(initial ?? (thread?.chat_model !== undefined ? { kind: "thread" } : project?.chat_model !== undefined && projectScope !== undefined ? projectScope : { kind: "character" }));
+  const subject = target.kind === "thread" && target.id !== undefined ? state.threads.find((item) => item.id === target.id) : thread;
+  const inherited = threadProject(state.projects, subject);
   const [busy, setBusy] = useState(false);
   const needle = query.trim().toLowerCase();
   const models = useMemo(() => flattenModels(listing).filter((model) => model.qualified_name.toLowerCase().includes(needle) || model.name.toLowerCase().includes(needle)), [listing, needle]);
@@ -129,7 +139,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   };
   const choose = async (model: string | null) => {
     if (pick !== undefined) { pick(model); close(); return; }
-    if ((target.kind === "thread" && (target.id ?? state.thread) === state.thread) || target.kind === "character") { chooseForChat(model); return; }
+    if ((target.kind === "thread" && (target.id ?? state.thread) === state.thread) || target.kind === "character" || (target.kind === "project" && thread?.chat_model === undefined)) { chooseForChat(model); return; }
     setBusy(true);
     try {
       await applyModel(state, target, model, hidden);
@@ -149,10 +159,14 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
       toasts.show(errorText(failure), "error");
     }
   };
-  const resettable = pick !== undefined || target.kind !== "thread" || thread?.chat_model !== undefined;
-  return <Dialog title={title ?? (scopes ? "Choose a model" : `Model for ${targetLabel(target, state.character).toLowerCase()}`)} close={close} wide>
+  const resettable = pick !== undefined || target.kind === "character"
+    || (target.kind === "thread" ? subject?.chat_model !== undefined : state.projects.find((each) => each.id === target.id)?.chat_model !== undefined);
+  const resetLabel = target.kind === "character" ? "Use the configured default"
+    : target.kind === "thread" && inherited?.chat_model !== undefined ? `Use ${inherited.name}’s model` : `Use ${state.character ?? "the character"}’s default`;
+  return <Dialog title={title ?? (scopes ? "Choose a model" : target.kind === "project" ? `Model for project ${target.name}` : `Model for ${targetLabel(target, state.character).toLowerCase()}`)} close={close} wide>
     {scopes ? <div className="segmented" role="radiogroup" aria-label="Apply to">
       <button type="button" role="radio" aria-checked={target.kind === "thread"} onClick={() => setTarget({ kind: "thread" })}>This thread</button>
+      {projectScope === undefined ? null : <button type="button" role="radio" aria-checked={target.kind === "project"} onClick={() => setTarget(projectScope)}>This project</button>}
       <button type="button" role="radio" aria-checked={target.kind === "character"} onClick={() => setTarget({ kind: "character" })}>{state.character ?? "Character"}’s default</button>
     </div> : null}
     <p className="form-text">Currently using <span className="mono">{active ?? "the configured default"}</span>.</p>
@@ -163,7 +177,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
     </div>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     <div className="picker-list" role="listbox" aria-label="Models">
-      {resettable ? <button type="button" className="picker-item" disabled={busy} onClick={() => void choose(null)}><span className="picker-name">{target.kind === "thread" ? `Use ${state.character ?? "the character"}’s default` : "Use the configured default"}</span></button> : null}
+      {resettable ? <button type="button" className="picker-item" disabled={busy} onClick={() => void choose(null)}><span className="picker-name">{resetLabel}</span></button> : null}
       {listing === undefined ? <div className="picker-empty"><Spinner label="Loading models" /></div> : models.length === 0 ? <p className="picker-empty">{favorites ? "No favorite models yet. Star a model to add it." : "No models match."}</p> : models.map((model) =>
         <div key={model.qualified_name} className={`picker-row ${model.qualified_name === active ? "on" : ""}`}>
           <button type="button" role="option" aria-selected={model.qualified_name === active} className="picker-item" disabled={busy} onClick={() => void choose(model.qualified_name)}>

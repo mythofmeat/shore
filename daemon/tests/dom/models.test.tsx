@@ -328,7 +328,7 @@ test("a choice for the chat closes the picker at once, while one for another thr
 
   expect(await choose({ kind: "thread" }, "openai:gpt")).toEqual({ waiting: { seen: ["closed"], options: shown(false) }, seen: ["closed", "changed"], asked: [["thread_model", { name: "story", model: "openai:gpt" }]] });
   expect(await choose({ kind: "character" }, null)).toEqual({ waiting: { seen: ["closed"], options: shown(false, "Use the configured default") }, seen: ["closed", "changed"], asked: [["reset_model", {}]] });
-  expect(await choose({ kind: "thread", id: "side" }, "anthropic:haiku")).toEqual({ waiting: { seen: [], options: shown(true) }, seen: ["changed", "closed"], asked: [["thread_model", { name: "side", model: "anthropic:haiku" }]] });
+  expect(await choose({ kind: "thread", id: "side" }, "anthropic:haiku")).toEqual({ waiting: { seen: [], options: shown(true, "Use ada’s default") }, seen: ["changed", "closed"], asked: [["thread_model", { name: "side", model: "anthropic:haiku" }]] });
   expect(toasts()).toEqual([
     ["This thread now uses gpt", "info"], ["ada’s default now uses the default model", "info"], ["Thread side now uses haiku", "info"],
   ]);
@@ -343,7 +343,7 @@ test("a choice for elsewhere that fails says why and leaves the picker open to t
   await settle();
   await click(option(view.host, "openai:gpt"));
   await settle();
-  expect([closed, toasts(), options(view.host).map(([, disabled]) => disabled)]).toEqual([0, [["the thread is busy", "error"]], [false, false, false]]);
+  expect([closed, toasts(), options(view.host).map(([, disabled]) => disabled)]).toEqual([0, [["the thread is busy", "error"]], [false, false, false, false]]);
 });
 
 test("a picker that hands its choice back saves nothing, closes, offers the default, and marks the model it was given", async () => {
@@ -379,4 +379,68 @@ test("a reload of the models clears an earlier failure", async () => {
   failing = false;
   await acting(async () => { await hook.current().reload(); });
   expect([hook.current().error, hook.current().listing?.active]).toEqual(["", "anthropic:opus"]);
+});
+
+test("in a thread of a project the picker can choose for the project, starts there when the project has a model and the thread hasn't, and a thread of it goes back to the project's model", async () => {
+  const toasts = await toastSpy();
+  const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
+  const club = { id: "club", name: "Album club", files: [], chat_model: "anthropic:haiku", created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  const story = { ...STORY, project: "club" };
+  const side = { ...SIDE, project: "club" };
+  const { chat_model: _model, ...unset } = club;
+  serve({ list_models: () => listing("anthropic:haiku"), edit_project: () => ({ character: "ada", projects: [{ ...club, chat_model: "anthropic:opus" }] }) });
+  const scopes = () => [...document.body.querySelectorAll("[role=radiogroup][aria-label='Apply to'] [role=radio]")].map((item) => [item.textContent, item.getAttribute("aria-checked")]);
+  const radio = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("[role=radio]")].find((item) => item.textContent === label) ?? null;
+  const closed: string[] = [];
+  const view = await mount(<ModelPicker state={await chrome({ threads: [story, side], projects: [club] })} close={() => { closed.push("closed"); }} />);
+  await settle();
+  expect([scopes(), options(view.host)[0]?.[0]]).toEqual([[["This thread", "false"], ["This project", "true"], ["ada’s default", "false"]], "Use ada’s default"]);
+  await click(radio("This thread"));
+  expect(options(view.host)[0]?.[0], "the thread has no model of its own to clear").toBe("anthropic:haiku");
+  await click(radio("This project"));
+  const since = app.socket().sent.length;
+  await click(option(view.host, "anthropic:opus"));
+  await settle();
+  expect([closed, named(since, ["edit_project", "thread_model"]), app.state().workspace.getSnapshot().projects.map((each) => each.chat_model), toasts()]).toEqual([
+    ["closed"], [["edit_project", { id: "club", model: "anthropic:opus" }]], ["anthropic:opus"], [["Project Album club now uses opus", "info"]],
+  ]);
+  await view.unmount();
+
+  const own = await mount(<ModelPicker state={await chrome({ threads: [story, side], projects: [club] })} target={{ kind: "thread", id: "side" }} scopes={false} close={() => {}} />);
+  await settle();
+  expect(options(own.host)[0]?.[0]).toBe("Use Album club’s model");
+  await own.unmount();
+  const project = await mount(<ModelPicker state={await chrome({ threads: [story, side], projects: [club] })} target={{ kind: "project", id: "club", name: "Album club" }} scopes={false} close={() => {}} />);
+  await settle();
+  expect([dialogs().at(-1), options(project.host)[0]?.[0]]).toEqual(["Model for project Album club", "Use ada’s default"]);
+  await project.unmount();
+  const bare = await mount(<ModelPicker state={await chrome({ threads: [story, side], projects: [unset] })} target={{ kind: "project", id: "club", name: "Album club" }} scopes={false} close={() => {}} />);
+  await settle();
+  expect(options(bare.host)[0]?.[0], "a project without a model has none to clear").toBe("anthropic:haiku");
+  await bare.unmount();
+
+  const archived = await mount(<ModelPicker state={await chrome({ threads: [story, side], projects: [{ ...club, archived: "2026-11-03T00:00:00Z" }] })} close={() => {}} />);
+  await settle();
+  expect(scopes().map(([label]) => label), "an archived project can't be changed").toEqual(["This thread", "ada’s default"]);
+  await archived.unmount();
+});
+
+test("a model chosen for the project of a thread that uses it closes the picker at once, and one for the project of a thread with its own model waits until it is saved", async () => {
+  const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
+  const club = { id: "club", name: "Album club", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  const radio = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("[role=radio]")].find((item) => item.textContent === label) ?? null;
+  const choose = async (thread: string) => {
+    serve({ list_models: () => listing("anthropic:haiku"), edit_project: () => HOLD });
+    const closed: string[] = [];
+    const view = await mount(<ModelPicker state={await chrome({ thread, threads: [{ ...STORY, project: "club" }, { ...SIDE, project: "club" }], projects: [club] })} close={() => { closed.push("closed"); }} />);
+    await settle();
+    await click(radio("This project"));
+    await click(option(view.host, "anthropic:opus"));
+    await settle();
+    const waiting = [...closed];
+    await reply("edit_project", { character: "ada", projects: [{ ...club, chat_model: "anthropic:opus" }] });
+    await view.unmount();
+    return [waiting, closed];
+  };
+  expect([await choose("story"), await choose("side")]).toEqual([[["closed"], ["closed"]], [[], ["closed"]]]);
 });

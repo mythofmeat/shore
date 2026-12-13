@@ -39,6 +39,8 @@ export function sourceLabel(source: string | null | undefined, character: string
   if (source === "character") return `Chosen for ${character ?? "this character"}`;
   if (source.startsWith("inherits chat")) return `Same as chat${source.slice("inherits chat".length)}`;
   if (source.startsWith("thread ")) return `Chosen for thread ${source.slice(7)}`;
+  if (source.startsWith("project ")) return `Chosen for project ${source.slice(8)}`;
+  if (source.startsWith("inherits project ")) return `Same as project ${source.slice(17)}`;
   if (source === "first in catalog") return "First model in the catalog";
   if (source === "thread-default") return `Uses ${character ?? "the character"}’s default`;
   if (/^[\w.]+\.model$/.test(source)) return `From the configuration (${source})`;

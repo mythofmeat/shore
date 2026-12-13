@@ -21,6 +21,7 @@ import { archiveAndRetain } from "../memory/compaction/archive.ts";
 import { moveThreadStorage } from "./thread_rename.ts";
 import { Texts, type TextValues } from "../texts/texts.ts";
 import type { ThreadChoice } from "../config/preferences.ts";
+import { readProjects, type ProjectRecord } from "./projects.ts";
 
 export const MAX_THREAD_ID_LENGTH = 64;
 
@@ -127,23 +128,33 @@ export function requireNameFree(index: ThreadsIndex, character: string, id: stri
   if (taken !== undefined && taken.archived === undefined) throw threadRefusal("exists", "threads_exists", { thread: JSON.stringify(id), character });
 }
 
+export type ProjectModels = readonly Pick<ProjectRecord, "id" | "name" | "chat_model">[];
+
+export function projectModelOf(record: Pick<ThreadRecord, "project"> | undefined, projects: ProjectModels): { project: string; model: string } | undefined {
+  const project = record?.project === undefined ? undefined : projects.find((each) => each.id === record.project);
+  return project?.chat_model === undefined ? undefined : { project: project.name, model: project.chat_model };
+}
+
 export function threadModelOf(
   records: readonly ThreadRecord[],
   thread: string,
+  projects: ProjectModels,
 ): string | undefined {
-  return records.find((t) => t.id === thread)?.chat_model;
+  return threadChoiceOf(records, thread, projects).model;
 }
 
 export function threadChoiceOf(
   records: readonly ThreadRecord[],
   thread: string,
+  projects: ProjectModels,
 ): ThreadChoice {
-  return threadChoice(records.find((t) => t.id === thread));
+  return threadChoice(records.find((t) => t.id === thread), projects);
 }
 
-export function threadChoice(record: ThreadRecord | undefined): ThreadChoice {
+export function threadChoice(record: ThreadRecord | undefined, projects: ProjectModels): ThreadChoice {
+  const model = record?.chat_model ?? projectModelOf(record, projects)?.model;
   return {
-    ...(record?.chat_model === undefined ? {} : { model: record.chat_model }),
+    ...(model === undefined ? {} : { model }),
     ...(record?.reasoning_effort === undefined ? {} : { effort: record.reasoning_effort }),
   };
 }
@@ -682,7 +693,7 @@ export async function threadChatChoice(
 ): Promise<ThreadChoice> {
   const index = await readThreadsIndex(data, character);
   if (index === undefined) return {};
-  return threadChoice(threadRecord(index, thread ?? homeThread(index)));
+  return threadChoice(threadRecord(index, thread ?? homeThread(index)), readProjects(data, character).projects);
 }
 
 export interface ArchiveThreadOptions {

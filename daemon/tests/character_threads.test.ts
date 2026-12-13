@@ -49,3 +49,39 @@ test("making a project and cancelling an alarm from a client tells every client 
     ]);
   }, (app) => { app.tools.enabled = ["read"]; });
 });
+
+test("a project's model is used by every thread in it without a model of its own, wakes included, and is named as where the chat model comes from", async () => {
+  await withCharacter(async ({ data, script, say, command, runtime }) => {
+    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    try {
+      script.closing = "";
+      const made = await command("create_project", { name: "Garden", model: "pinned" });
+      expect(made).toMatchObject({ type: "command_output", data: { projects: [{ id: "garden", chat_model: "chat.pinned" }] } });
+      await command("create_thread", { name: "beds", project: "garden" });
+      await say("what goes in first?", "beds");
+      await say("and here?");
+      expect(script.replies.map((request) => request.model)).toEqual(["claude-pinned", "claude-fixture"]);
+      const chat = async (thread: string) => {
+        const listed = await command("list_models", {}, thread) as { data: { active: string; roles: { role: string; source: string }[] } };
+        return [listed.data.active, listed.data.roles.find((role) => role.role === "chat")?.source];
+      };
+      expect([await chat("beds"), await chat("main")]).toEqual([["chat.pinned", "project Garden"], ["chat.fixture", "character"]]);
+
+      writeAlarms(data, "ada", { version: 1, next_id: 2, alarms: [{ id: 1, at: new Date(T0 - 60_000).toISOString(), note: "Water the beds", project: "garden", created_at: new Date(T0 - 3_600_000).toISOString(), created_by: "character" }] });
+      await runtime.alarms.ring("ada", T0);
+      expect([runtime.registry.listThreads("ada").find((each) => each.id === "water-the-beds")?.project, [...new Set(script.wakes.map((request) => request.model))]]).toEqual(["garden", ["claude-pinned"]]);
+
+      await command("thread_model", { name: "beds", model: "fixture" });
+      await say("and now?", "beds");
+      expect([script.replies.at(-1)?.model, await chat("beds")]).toEqual(["claude-fixture", ["chat.fixture", "thread beds"]]);
+
+      expect(await command("edit_project", { id: "garden", model: "nothing-like-it" })).toMatchObject({ type: "error" });
+      const cleared = await command("edit_project", { id: "garden", model: "" }) as { data: { projects: object[] } };
+      expect(cleared.data.projects[0]).not.toHaveProperty("chat_model");
+      await command("thread_model", { name: "beds", model: null });
+      expect(await chat("beds")).toEqual(["chat.fixture", "character"]);
+    } finally {
+      notified.mockRestore();
+    }
+  });
+});

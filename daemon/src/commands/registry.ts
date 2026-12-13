@@ -23,6 +23,8 @@ import { characterInfo, createCharacter, listCharacters, switchCharacter } from 
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
 import { allThreads, archiveThread, forkThread, listThreads, markRead, markUnread, newThread, switchThread, threadCompaction, threadHome, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
+import { threadModelOf } from "../engine/threads.ts";
+import { readProjects } from "../engine/projects.ts";
 import { cancelAlarm, createProject, editProject, listAlarms, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
@@ -182,6 +184,11 @@ const threadPresentation = {
 } as const;
 const threadName = { label: "Thread", choices: "threads" } as const;
 const projectField = { label: "Project", hint: "Its id, as list_projects gives it" } as const;
+const projectModelField = (hint: string) => ({ label: "Chat model", choices: "models", hint: `The model every thread in it uses unless the thread has its own; ${hint}` } as const);
+
+function withProjectModel<T extends { model?: string | null }>(session: CommandSession, args: T): T {
+  return typeof args.model === "string" && args.model.trim() !== "" ? { ...args, model: qualifiedModelName(session, args.model.trim()) } : args;
+}
 const conversationPresentation = {
   category: "Conversation", scope: "character", prerequisites: [], effects: ["read"], confirmation: "none",
 } as const;
@@ -550,23 +557,25 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   list_projects: register("list_projects", { ...threadPresentation, label: "List projects", fields: {} },
     (context) => listProjects(projectsContext(context))),
   create_project: register("create_project", {
-    ...threadPresentation, label: "Make a project", effects: ["history_write"],
+    ...threadPresentation, label: "Make a project", effects: ["history_write", "model_selection"],
     fields: {
       name: { label: "Name" }, folder: { label: "Folder", hint: "The folder it's listed in; omit for none" },
       instructions: { label: "Instructions", multiline: true, hint: "Go into the prompt of every thread in it" },
       files: { label: "Files", hint: "Workspace paths or !commands whose text goes into the prompt of every thread in it" },
+      model: projectModelField("omit for the character's default"),
     },
-  }, async (context, args) => await createProject(projectsContext(context), args)),
+  }, async (context, args) => await createProject(projectsContext(context), withProjectModel(context.session, args))),
   edit_project: register("edit_project", {
-    ...threadPresentation, label: "Change a project", effects: ["history_write"],
+    ...threadPresentation, label: "Change a project", effects: ["history_write", "model_selection"],
     fields: {
       id: projectField, name: { label: "Name", hint: "Omit to keep it" },
       folder: { label: "Folder", hint: "The folder it's listed in; omit to keep it, empty takes it out of its folder" },
       instructions: { label: "Instructions", multiline: true, hint: "Omit to keep them; empty clears them" },
       files: { label: "Files", hint: "The files it has from now on; omit to keep them" },
+      model: projectModelField("omit to keep it; empty goes back to the character's default"),
       archived: { label: "Archived", hint: "An archived project leaves your list and the character's overview" },
     },
-  }, async (context, args) => await editProject(projectsContext(context), args)),
+  }, async (context, args) => await editProject(projectsContext(context), withProjectModel(context.session, args))),
   rename_project_folder: register("rename_project_folder", {
     ...threadPresentation, label: "Rename a folder of projects", effects: ["history_write"],
     fields: {
@@ -586,7 +595,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     fields: { name: threadName, effort: { label: "Reasoning effort", hint: "One of the levels the thread's model offers; leave empty to use the character's setting for that model" } },
   }, async (context, args) => {
     const listing = await threadListingContext(context.deps, engineOf(context), context.session);
-    const own = listing.registry.listThreads(listing.character).find((record) => record.id === args.name)?.chat_model;
+    const own = threadModelOf(listing.registry.listThreads(listing.character), args.name, readProjects(context.session.dataDir, listing.character).projects);
     const asked = args.effort?.trim() ?? "";
     const effort = asked === "" ? undefined : threadEffortValue(context.session, own, asked);
     return threadEffort(listing, { name: args.name, ...(effort === undefined ? {} : { effort }) });

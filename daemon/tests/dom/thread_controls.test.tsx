@@ -249,6 +249,11 @@ test("a thread's settings open on what the thread has, save nothing that wasn't 
   await click(button(picker ?? document.body, "Close"));
   expect(dialogs()).toEqual(["Thread settings"]);
   await plain.unmount();
+
+  const club = { id: "club", name: "Album club", files: [], chat_model: "anthropic:haiku", created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  const inProject = await mount(<ThreadDialogs state={{ ...state, threads: [HOME, { ...SIDE, project: "club" }], projects: [club] }} request={{ kind: "settings", thread: "side" }} close={() => {}} />);
+  expect([model(), document.body.querySelector(".thread-model")?.getAttribute("aria-label")]).toEqual(["Album club’s model, haiku", "Model: Album club’s model, haiku. Change model"]);
+  await inProject.unmount();
   await quiet();
 });
 
