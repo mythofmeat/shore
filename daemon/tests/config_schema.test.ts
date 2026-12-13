@@ -177,8 +177,8 @@ describe("config set on disk", () => {
     const secret = refusalOf(() => config(ctx, { key: "mcp.search.env.REGION", value: "my-private-region" }));
     expect(secret.message.startsWith("mcp.search.env.REGION = <redacted> was rejected: ")).toBe(true);
     expect(secret.message).not.toContain("my-private-region");
-    const plain = refusalOf(() => config(ctx, { key: "compaction.idle_after", value: "6h" }));
-    expect(plain.message.startsWith('compaction.idle_after = "6h" was rejected: ')).toBe(true);
+    const plain = refusalOf(() => config(ctx, { key: "compaction.archive_after", value: "6h" }));
+    expect(plain.message.startsWith('compaction.archive_after = "6h" was rejected: ')).toBe(true);
     expect(await readFile(ctx.configPath, "utf8")).toBe(before);
   });
 
@@ -186,7 +186,7 @@ describe("config set on disk", () => {
     const ctx = await world("", [["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"]]);
     await writeFile(join(ctx.config.dirs.config, "conf.d", "10-local.toml"), "[tools\n");
     await rm(ctx.configPath);
-    expect(refusalOf(() => config(ctx, { key: "compaction.idle_after", value: "6h" })).message).toContain("was rejected");
+    expect(refusalOf(() => config(ctx, { key: "compaction.archive_after", value: "6h" })).message).toContain("was rejected");
     expect(await Bun.file(ctx.configPath).exists()).toBe(false);
   });
 
@@ -205,20 +205,20 @@ describe("config set on disk", () => {
     ctx.activeModel = undefined;
     expect(config(ctx, { key: "chat.model", value: "anthropic:claude-one" })).toMatchObject({ masked_by_preference: null });
     ctx.activeModel = "anthropic:claude-two";
-    expect(config(ctx, { key: "compaction.idle_after", value: "6h" })).toMatchObject({ masked_by_preference: null });
+    expect(config(ctx, { key: "compaction.archive_after", value: "6h" })).toMatchObject({ masked_by_preference: null });
   });
 
   test("clearing a key removes it from the file that holds it and says when there was nothing to clear", async () => {
-    const ctx = await world("[compaction]\nidle_after = \"6h\"\n");
-    expect(clearConfigKey(ctx, "compaction.idle_after")).toMatchObject({ set: "compaction.idle_after", action: "removed" });
+    const ctx = await world("[compaction]\narchive_after = \"6h\"\n");
+    expect(clearConfigKey(ctx, "compaction.archive_after")).toMatchObject({ set: "compaction.archive_after", action: "removed" });
     expect(await readFile(ctx.configPath, "utf8")).toBe("[compaction]\n");
-    expect(clearConfigKey(ctx, " compaction . idle_after ")).toMatchObject({ set: "compaction.idle_after", action: "absent" });
+    expect(clearConfigKey(ctx, " compaction . archive_after ")).toMatchObject({ set: "compaction.archive_after", action: "absent" });
   });
 
   test("reading a key walks into tables and reports a key that isn't there", async () => {
-    const ctx = await world("[compaction]\nidle_after = \"6h\"\n");
-    expect(config(ctx, { key: "compaction.idle_after" })).toMatchObject({ key: "compaction.idle_after", config: "6h" });
-    for (const key of ["compaction.nope", "compaction.idle_after.deeper", "compaction.idle_after.deeper.still"]) {
+    const ctx = await world("[compaction]\narchive_after = \"6h\"\n");
+    expect(config(ctx, { key: "compaction.archive_after" })).toMatchObject({ key: "compaction.archive_after", config: "6h" });
+    for (const key of ["compaction.nope", "compaction.archive_after.deeper", "compaction.archive_after.deeper.still"]) {
       expect(refusalOf(() => config(ctx, { key })).message).toBe(`Config section not found: ${key}`);
     }
   });
@@ -351,9 +351,9 @@ describe("config set on disk", () => {
     const ctx = await world("[wakes]\nenabled = true\n", [
       ["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"],
     ]);
-    const result = config(ctx, { key: "compaction.idle_after", value: "6h" }) as { file: string };
+    const result = config(ctx, { key: "compaction.archive_after", value: "6h" }) as { file: string };
     expect(result.file).toBe(ctx.configPath);
-    expect(await readFile(ctx.configPath, "utf8")).toContain('idle_after = "6h"');
+    expect(await readFile(ctx.configPath, "utf8")).toContain('archive_after = "6h"');
   });
 });
 

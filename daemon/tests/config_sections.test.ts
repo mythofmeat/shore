@@ -26,7 +26,7 @@ async function reading(): Promise<{ write: (toml: string) => Promise<void>; read
     read: () => {
       const { compaction } = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} }).app;
       return [
-        compaction.enabled, compaction.label_segments, Number(compaction.idle_after.asSecs()),
+        compaction.enabled, compaction.label_segments,
         Number(compaction.archive_after.asSecs()), compaction.min_turns, compaction.max_turns, compaction.max_context_tokens,
         compaction.keep_recent_turns, compaction.git_push,
       ];
@@ -34,16 +34,16 @@ async function reading(): Promise<{ write: (toml: string) => Promise<void>; read
   };
 }
 
-test("[compaction] is read under the names in the file, and a new install compacts after two idle hours and pushes nothing", async () => {
+test("[compaction] is read under the names in the file, a new install archives nothing for being idle and pushes nothing, and the idle_after a config may still hold is passed over", async () => {
   const { write, read } = await reading();
   await write('[chat]\ndisplay_name = "eve"\n');
-  expect(read()).toEqual([true, true, 7200, 0, 12, 30, 200_000, 2, false]);
+  expect(read()).toEqual([true, true, 0, 12, 30, 200_000, 2, false]);
 
   await write([
     "[compaction]", "enabled = false", "label_segments = false", 'idle_after = "40m"',
     'archive_after = "3d"', "min_turns = 4", "max_turns = 40", "max_context_tokens = 500000", "keep_recent_turns = 0", "git_push = true", "",
   ].join("\n"));
-  expect(read()).toEqual([false, false, 2400, 259_200, 4, 40, 500_000, 0, true]);
+  expect(read()).toEqual([false, false, 259_200, 4, 40, 500_000, 0, true]);
 
   await write("[compaction]\nwrite_memory = false\n");
   expect(read).toThrow("unknown field `compaction.write_memory`");
@@ -60,8 +60,6 @@ test("[compaction] is read under the names in the file, and a new install compac
 
 test("a compaction setting that can't work is refused, naming the key as the file has it", async () => {
   const { write, read } = await reading();
-  await write('[compaction]\nidle_after = "1500ms"\n');
-  expect(read).toThrow("compaction.idle_after is 1500ms. Idle thresholds must be a whole number of seconds: the compaction triggers truncate to seconds before comparing, so a value like `1.5s` would fire early. Use `1s` or `2s`.");
   await write('[compaction]\narchive_after = "2500ms"\n');
   expect(read).toThrow("compaction.archive_after is 2500ms. Idle thresholds must be a whole number of seconds: the compaction triggers truncate to seconds before comparing, so a value like `1.5s` would fire early. Use `2s` or `3s`.");
   await write("[compaction]\nmin_turns = 2\nkeep_recent_turns = 2\n");
@@ -69,7 +67,7 @@ test("a compaction setting that can't work is refused, naming the key as the fil
   await write("[compaction]\nmin_turns = 20\nmax_turns = 10\n");
   expect(read).toThrow("compaction.max_turns (10) must be >= min_turns (20)");
 
-  await write('[compaction]\nenabled = false\nidle_after = "1500ms"\nmin_turns = 20\nmax_turns = 10\n');
+  await write('[compaction]\nenabled = false\narchive_after = "1500ms"\nmin_turns = 20\nmax_turns = 10\n');
   expect(read()[0]).toBe(false);
 });
 

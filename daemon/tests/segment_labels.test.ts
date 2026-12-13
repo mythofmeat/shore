@@ -357,26 +357,21 @@ test("archiving a side thread labels the segment it makes", async () => {
   });
 });
 
-test("a conversation compacted for being idle is labelled, and one archived after a long idle stretch is not", async () => {
-  await world(async ({ runtime, settled, segments, say, of }) => {
+test("a conversation compacted by hand is labelled, and one archived after a long idle stretch is not", async () => {
+  await world(async ({ runtime, command, settled, segments, say, of }) => {
     await say("and the door?");
-    const start = Date.now();
-    setSystemTime(new Date(start + HOUR));
-    await runtime.autonomy.runDue();
+    await command("compact", { keep_turns: 1 });
     await settled();
     expect(segments()).toEqual([{ idx: 0, label: "Lighting the lamp" }]);
     expect(of("label").map(blocksOf), "only the turns archived are written out, not the one kept").toEqual([[FIRST_TURN, PROMPT]]);
 
-    setSystemTime(new Date(start + 30 * HOUR));
+    setSystemTime(new Date(Date.now() + 30 * HOUR));
     await runtime.autonomy.runDue();
     await settled();
     expect(segments()).toEqual([{ idx: 0, label: "Lighting the lamp" }, { idx: 1, label: undefined }]);
     expect(of("label")).toHaveLength(1);
   }, (app) => {
     app.compaction.enabled = true;
-    app.compaction.keep_recent_turns = 1;
-    app.compaction.min_turns = 2;
-    app.compaction.idle_after = ConfigDuration.fromSecs(50 * 60);
     app.compaction.archive_after = ConfigDuration.fromSecs(24 * 60 * 60);
   });
 });

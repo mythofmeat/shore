@@ -131,22 +131,22 @@ export function turnAutonomy(
     backfillActivity: (character, timestamps) => {
       bridge.backfillActivity(character, timestamps);
     },
-    onUserMessage: (character, turnCount) => {
-      bridge.onUserMessage(character, turnCount);
+    onUserMessage: (character) => {
+      bridge.onUserMessage(character);
     },
     onUserActivityElsewhere: (character) => {
       bridge.onUserActivityElsewhere(character);
     },
     shouldCompactNow: (character, turnCount, contextTokens, crowded) =>
       bridge.shouldCompactNow(character, turnCount, contextTokens, crowded),
-    onCompactionComplete: (character, retained) => {
-      bridge.onCompactionComplete(character, retained);
+    onCompactionComplete: (character) => {
+      bridge.onCompactionComplete(character);
     },
     onCompactionFailed: (character) => {
       bridge.onCompactionFailed(character);
     },
-    notifyAssistantMessage: (character, turnCount) => {
-      bridge.onAssistantMessage(character, turnCount);
+    notifyAssistantMessage: (character) => {
+      bridge.onAssistantMessage(character);
     },
     notifyLastRequest: (character, request, keepalive, thread) => {
       cache.set(character, request as SidecarRequest, keepalive, true, thread);

@@ -17,7 +17,7 @@ export interface CompactEngine {
 }
 
 interface CompactAutonomy {
-  onCompactionComplete(character: string, turnCount: number): void;
+  onCompactionComplete(character: string): void;
 }
 
 export interface CompactContext {
@@ -66,7 +66,7 @@ export async function compact(
       `(dry_run=${String(outcome.dryRun)}, compacted_turns=${String(outcome.compactedTurns)}, ` +
       `retained_turns=${String(outcome.retainedTurns)})`,
   );
-  if (!outcome.dryRun) await completeCompaction(engine, ctx, character, outcome.retainedTurns);
+  if (!outcome.dryRun) await completeCompaction(engine, ctx, character);
   return {
     status: "rotated",
     character,
@@ -80,7 +80,6 @@ async function completeCompaction(
   engine: CompactEngine,
   ctx: CompactContext,
   character: string,
-  retainedTurns: number,
 ): Promise<void> {
-  if (engine.thread === undefined || engine.thread === await homeThreadOf(ctx.config.dirs.data, character)) ctx.autonomy.onCompactionComplete(character, retainedTurns);
+  if (engine.thread === undefined || engine.thread === await homeThreadOf(ctx.config.dirs.data, character)) ctx.autonomy.onCompactionComplete(character);
 }

@@ -26,12 +26,11 @@ export interface PersistEngine {
   appendMessage(msg: Message): Promise<void>;
   replaceAfterLastUserTurn(newMessages: Message[]): Promise<number>;
   currentRevision(): number;
-  userTurnCount(): number;
 }
 
 interface PersistAutonomy {
   notifyLastRequest(character: string, request: WireRequest, keepalive: KeepaliveArming, thread?: string): void;
-  notifyAssistantMessage(character: string, turnCount: number): void;
+  notifyAssistantMessage(character: string): void;
 }
 
 export interface WireRequest {
@@ -114,7 +113,7 @@ export async function persistAndNotify(
     pings: params.keepalivePings,
     cachedTokens: cachedPrefixTokens(result.context_usage ?? result.usage),
   }, engine.thread);
-  ctx.autonomy.notifyAssistantMessage(charName, engine.userTurnCount());
+  ctx.autonomy.notifyAssistantMessage(charName);
 
   if (params.wake !== true) ctx.notifier.notifyMessageComplete(`Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages));
   await emitUsageBudgetWarnings(ctx, charName, request.rid);

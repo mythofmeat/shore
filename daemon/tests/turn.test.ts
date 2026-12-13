@@ -233,14 +233,13 @@ describe("what a turn decides from its body and its result", () => {
   });
 
   test("the character's own time hears of a fresh message with content, and not of a regenerate or an empty body", () => {
-    const heard: [string, number][] = [];
-    const rec = recorder({ onUserMessage: (character, turns) => { heard.push([character, turns]); } });
-    const engine = { userTurnCount: () => 3 } as unknown as Parameters<typeof notifyUserMessageIfFresh>[1];
-    notifyUserMessageIfFresh(rec.ctx, engine, "ada", { text: "again", images: [], image_data: [] }, true);
-    notifyUserMessageIfFresh(rec.ctx, engine, "ada", { text: "", images: [], image_data: [] }, false);
+    const heard: string[] = [];
+    const rec = recorder({ onUserMessage: (character) => { heard.push(character); } });
+    notifyUserMessageIfFresh(rec.ctx, "ada", { text: "again", images: [], image_data: [] }, true);
+    notifyUserMessageIfFresh(rec.ctx, "ada", { text: "", images: [], image_data: [] }, false);
     expect(heard).toEqual([]);
-    notifyUserMessageIfFresh(rec.ctx, engine, "ada", { text: "hello", images: [], image_data: [] }, false);
-    expect(heard).toEqual([["ada", 3]]);
+    notifyUserMessageIfFresh(rec.ctx, "ada", { text: "hello", images: [], image_data: [] }, false);
+    expect(heard).toEqual(["ada"]);
   });
 
   test("the context a reply used is its input and both kinds of cache, held to what fits in 64 bits", () => {

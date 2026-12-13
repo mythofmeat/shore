@@ -32,9 +32,6 @@ class Thread {
   currentRevision(): number {
     return 7;
   }
-  userTurnCount(): number {
-    return 1;
-  }
 }
 
 interface World {
@@ -44,7 +41,7 @@ interface World {
   notified: unknown[][];
   completed: unknown[][];
   lastRequests: WireRequest[];
-  replied: [string, number][];
+  replied: string[];
 }
 
 function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?: (character: string, call: PlanCall) => Promise<PlanLimitWarningEvent[]> } = {}): World {
@@ -53,14 +50,14 @@ function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?
   const notified: unknown[][] = [];
   const completed: unknown[][] = [];
   const lastRequests: WireRequest[] = [];
-  const replied: [string, number][] = [];
+  const replied: string[] = [];
   let ids = 0;
   const ctx: PersistContext = {
     emitEvent: (message) => { events.push(message); },
     sendDirect: (message) => { frames.push(message); },
     autonomy: {
       notifyLastRequest: (_character, request) => { lastRequests.push(request); },
-      notifyAssistantMessage: (character, turnCount) => { replied.push([character, turnCount]); },
+      notifyAssistantMessage: (character) => { replied.push(character); },
     },
     notifier: {
       notify: (...args: unknown[]) => { notified.push(args); },
@@ -151,7 +148,7 @@ describe("a reply that is kept", () => {
     }));
     expect(thread.kept.map((message) => [message.role, message.attempt])).toEqual([["assistant", "at_2"], ["user", undefined], ["assistant", "at_2"]]);
     expect(lastRequests.map((request) => request.messages.map((message) => message.content.map((block) => block.type === "text" ? block.text : block.type)))).toEqual([[["Leave me a note"], ["Here you go."]]]);
-    expect(replied).toEqual([["ada", 1]]);
+    expect(replied).toEqual(["ada"]);
 
     const unmarked = new Thread();
     await persistAndNotify(world().ctx, unmarked, params({ toolIntermediateMessages: [call] }));

@@ -183,10 +183,10 @@ export class AutonomyService {
     return failed;
   }
 
-  onUserMessage(character: string, turnCount: number, localAt: number): void {
+  onUserMessage(character: string, localAt: number): void {
     const runner = this.#entries.get(character)?.runner;
     if (runner === undefined) return;
-    runner.onUserMessage(turnCount, this.#now());
+    runner.onUserMessage(this.#now());
     runner.recordUserActivity(localAt);
   }
 
@@ -202,16 +202,16 @@ export class AutonomyService {
     return this.#entries.get(character)?.runner.activityStats(this.#now(), localAt, days);
   }
 
-  onAssistantMessage(character: string, turnCount: number): void {
-    this.#entries.get(character)?.runner.onAssistantMessage(turnCount, this.#now());
+  onAssistantMessage(character: string): void {
+    this.#entries.get(character)?.runner.onAssistantMessage(this.#now());
   }
 
-  onCompactionComplete(character: string, turnCount: number): void {
-    this.#entries.get(character)?.runner.onCompactionComplete(turnCount, this.#now());
+  onCompactionComplete(character: string): void {
+    this.#entries.get(character)?.runner.onCompactionOver(this.#now());
   }
 
   onCompactionFailed(character: string): void {
-    this.#entries.get(character)?.runner.onCompactionFailed(this.#now());
+    this.#entries.get(character)?.runner.onCompactionOver(this.#now());
   }
 
   shouldCompactNow(

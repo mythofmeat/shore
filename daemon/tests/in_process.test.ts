@@ -93,18 +93,17 @@ function said(id: string, role: Message["role"], text: string, extra: Partial<Me
   return { msg_id: id, role, content: text, images: [], content_blocks: [{ type: "text", text }], timestamp: "2026-11-18T10:00:00.000Z", ...extra };
 }
 
-test("an idle compaction with nothing to compact says so, and after a deep-idle archive the conversation Shore holds is read again from disk and the user is told, each holding background work off while it runs", async () => {
+test("after a deep-idle archive the conversation Shore holds is read again from disk and the user is told, holding background work off while it runs", async () => {
   await withWorld(async ({ runtime, config, executor, notices, foreground }) => {
-    expect(await executor.runCompaction("ada", "idle")).toEqual({ failed: "Compaction skipped: empty_or_changed" });
     const talk = [said("a", "user", "is the lamp lit"), said("b", "assistant", "it is"), said("c", "user", "and the door"), said("d", "assistant", "shut"), said("e", "assistant", "a note from a wake", { origin: "autonomous" })];
     await mkdir(join(config.dirs.data, "ada", "threads", "main"), { recursive: true });
     writeConversation(conversationOf(config.dirs.data, "ada", "main"), talk.map((message) => `${JSON.stringify(message)}\n`).join(""));
     const engine = await runtime.registry.getOrCreate("ada");
     expect(engine.messages()).toHaveLength(5);
-    expect(await executor.runDeepArchive("ada")).toEqual({ turnCount: 0, deepArchiveDone: true });
+    expect(await executor.runDeepArchive("ada")).toEqual({ deepArchiveDone: true });
     expect(engine.messages().map((message) => message.msg_id)).toEqual(["e"]);
-    expect(notices).toEqual([["Shore - ada", "Idle conversation compacted (4 messages)"]]);
-    expect(foreground).toEqual(["held", "let go", "held", "let go"]);
+    expect(notices).toEqual([["Shore - ada", "Idle conversation archived (4 messages)"]]);
+    expect(foreground).toEqual(["held", "let go"]);
   });
 });
 

@@ -36,7 +36,7 @@ export function deepArchiveNotification(
 ): { title: string; body: string } {
   return {
     title: `Shore - ${character}`,
-    body: `Idle conversation compacted (${archivable} messages)`,
+    body: `Idle conversation archived (${archivable} messages)`,
   };
 }
 
@@ -135,7 +135,7 @@ async function archiveIdle(
   );
   await repoint(character, deps, "deep_idle_archive");
 
-  return { turnCount: 0, deepArchiveDone: true };
+  return { deepArchiveDone: true };
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));

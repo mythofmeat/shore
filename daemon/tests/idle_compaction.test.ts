@@ -16,11 +16,9 @@ import { MINUTE, T0, archivedIn, at, compactByHand, keepNothing, repliedAt, turn
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
 
-function compactsWhenIdle(app: AppConfig): void {
+function archivesWhenIdle(app: AppConfig): void {
   app.compaction.enabled = true;
-  app.compaction.keep_recent_turns = 0;
-  app.compaction.min_turns = 1;
-  app.compaction.idle_after = ConfigDuration.fromSecs(50 * 60);
+  app.compaction.archive_after = ConfigDuration.fromSecs(50 * 60);
 }
 
 async function setAlarm(runtime: Harness["runtime"], data: string, minute: number, note: string): Promise<void> {
@@ -31,28 +29,24 @@ async function setAlarm(runtime: Harness["runtime"], data: string, minute: numbe
 const shownIn = async (thread: (id: string) => Promise<readonly Message[]>): Promise<string[][]> =>
   (await thread("main")).map((message) => [message.role, message.origin ?? "", message.content]);
 
-test("a reply the user never saw stays in home through idle compaction and the deep-idle archive after it", async () => {
+test("a reply the user never saw stays in home through the deep-idle archive", async () => {
   await withCharacter(async ({ runtime, data, script, say, thread }) => {
     markThreadRead(data, "ada", "main", T0 - MINUTE);
     await repliedAt(1, script, () => say("is the lamp lit?"));
     const unseen = [["assistant", "", "reply to: is the lamp lit?"]];
 
-    at(60);
+    at(25 * 60);
     await runtime.autonomy.runDue();
     expect(archivedIn(data)).toBe(1);
     expect(await shownIn(thread)).toEqual(unseen);
-
-    at(25 * 60);
-    await runtime.autonomy.runDue();
-    expect(await shownIn(thread)).toEqual(unseen);
     expect(threadActivityNow(data, "ada", "main").unread).toBe(1);
   }, (app) => {
-    compactsWhenIdle(app);
+    archivesWhenIdle(app);
     app.compaction.archive_after = ConfigDuration.fromSecs(24 * 60 * 60);
   });
 });
 
-test("an idle conversation is compacted and later archived, which is announced", async () => {
+test("a quiet conversation isn't compacted for being quiet, and is archived whole once archive_after has passed, which is announced", async () => {
   await withCharacter(async ({ runtime, data, script, say, thread }) => {
     const announced: unknown[][] = [];
     runtime.notifier.notify = (...told) => { announced.push(told); };
@@ -60,90 +54,68 @@ test("an idle conversation is compacted and later archived, which is announced",
     await say("and the door?");
     markThreadRead(data, "ada", "main", T0 + MINUTE);
 
-    at(49);
+    at(12 * 60);
+    await runtime.autonomy.runDue();
+    expect([archivedIn(data), await shownIn(thread)], "half a day's quiet compacts nothing").toEqual([0, [
+      ["user", "", "is the lamp lit?"], ["assistant", "", "reply to: is the lamp lit?"], ["user", "", "and the door?"], ["assistant", "", "reply to: and the door?"],
+    ]]);
+
+    at(24 * 60 - 1);
     await runtime.autonomy.runDue();
     expect(archivedIn(data)).toBe(0);
 
-    at(50);
-    await runtime.autonomy.runDue();
-    expect(archivedIn(data)).toBe(1);
-    expect(await shownIn(thread)).toEqual([["user", "", "and the door?"], ["assistant", "", "reply to: and the door?"]]);
-
-    at(24 * 60 + 49);
-    await runtime.autonomy.runDue();
-    expect(await shownIn(thread)).toHaveLength(2);
-
-    at(24 * 60 + 50);
+    at(24 * 60);
     await runtime.autonomy.runDue();
     expect(await shownIn(thread)).toEqual([]);
-    expect(archivedIn(data)).toBe(2);
-    expect(announced.filter(([kind]) => kind === "compaction_complete")).toEqual([["compaction_complete", "Shore - ada", "Idle conversation compacted (2 messages)"]]);
+    expect(archivedIn(data)).toBe(1);
+    expect(announced.filter(([kind]) => kind === "compaction_complete")).toEqual([["compaction_complete", "Shore - ada", "Idle conversation archived (4 messages)"]]);
     expect(script.wakes).toEqual([]);
   }, (app) => {
-    compactsWhenIdle(app);
-    app.compaction.keep_recent_turns = 1;
-    app.compaction.min_turns = 2;
+    archivesWhenIdle(app);
     app.compaction.archive_after = ConfigDuration.fromSecs(24 * 60 * 60);
   });
 });
 
-test("the wait before an idle conversation is compacted runs from the end of the character's reply, not from the user's message", async () => {
+test("the wait before a quiet conversation is archived runs from the end of the character's reply, not from the user's message, and goes on across a restart", async () => {
+  let root = "";
   await withCharacter(async ({ runtime, data, script, say }) => {
-    const compactions = (): number => archivedIn(data);
+    root = dirname(data);
     await repliedAt(20, script, () => say("is the lamp lit?"));
     at(69);
     await runtime.autonomy.runDue();
-    expect(compactions()).toBe(0);
-    at(70);
-    await runtime.autonomy.runDue();
-    expect(compactions()).toBe(1);
-  }, compactsWhenIdle);
-});
+    expect(archivedIn(data)).toBe(0);
+  }, archivesWhenIdle);
 
-test("an idle conversation is compacted once the user has written min_turns turns in it, before or after a restart", async () => {
-  const fewTurns = (app: AppConfig): void => {
-    compactsWhenIdle(app);
-    app.compaction.min_turns = 3;
-  };
-  const compactions = (data: string): number => archivedIn(data);
-  let root = "";
-  await withCharacter(async ({ runtime, data, say }) => {
-    root = dirname(data);
-    await say("one");
-    at(4);
-    await say("two");
-    at(60);
-    await runtime.autonomy.runDue();
-    expect(compactions(data)).toBe(0);
-  }, fewTurns);
-
-  at(120);
-  await withCharacter(async ({ runtime, data, say }) => {
-    await runtime.autonomy.register(registrationFor("ada", runtime.registry.effectiveConfig("ada")));
-    await runtime.autonomy.runDue();
-    expect(compactions(data)).toBe(0);
-
-    at(121);
-    await say("three");
-    at(180);
-    await runtime.autonomy.runDue();
-    expect(compactions(data)).toBe(1);
-  }, fewTurns, root);
-
-  at(0);
-  await withCharacter(async ({ data, say }) => {
-    root = dirname(data);
-    for (const [minute, turn] of [[0, "one"], [1, "two"], [2, "three"]] as const) {
-      at(minute);
-      await say(turn);
-    }
-  }, fewTurns);
-  at(120);
+  at(69);
   await withCharacter(async ({ runtime, data }) => {
     await runtime.autonomy.register(registrationFor("ada", runtime.registry.effectiveConfig("ada")));
     await runtime.autonomy.runDue();
-    expect(compactions(data)).toBe(1);
-  }, fewTurns, root);
+    expect(archivedIn(data), "a restart doesn't start the wait again").toBe(0);
+    at(70);
+    await runtime.autonomy.runDue();
+    expect(archivedIn(data)).toBe(1);
+  }, archivesWhenIdle, root);
+});
+
+test("a quiet conversation is archived once, and again only after the user has written in it and it has gone quiet again", async () => {
+  await withCharacter(async ({ runtime, data, say }) => {
+    await say("is the lamp lit?");
+    at(50);
+    await runtime.autonomy.runDue();
+    expect(archivedIn(data)).toBe(1);
+    at(200);
+    await runtime.autonomy.runDue();
+    expect(archivedIn(data), "nothing new to archive is left alone").toBe(1);
+
+    at(210);
+    await say("and the door?");
+    at(259);
+    await runtime.autonomy.runDue();
+    expect(archivedIn(data)).toBe(1);
+    at(260);
+    await runtime.autonomy.runDue();
+    expect(archivedIn(data)).toBe(2);
+  }, archivesWhenIdle);
 });
 
 test("a side thread trimmed for room without compaction keeps its newest reply while the user hasn't read it", async () => {

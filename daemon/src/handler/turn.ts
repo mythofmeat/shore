@@ -40,10 +40,10 @@ export interface TurnAutonomy {
   ensureState(character: string, config: LoadedConfig): boolean;
   needsActivityBackfill(character: string): boolean;
   backfillActivity(character: string, timestamps: readonly Date[]): void;
-  onUserMessage(character: string, turnCount: number): void;
+  onUserMessage(character: string): void;
   onUserActivityElsewhere?(character: string): void;
   shouldCompactNow(character: string, turnCount: number, contextTokens: number, crowded: boolean): boolean;
-  onCompactionComplete(character: string, retained: number): void;
+  onCompactionComplete(character: string): void;
   onCompactionFailed(character: string): void;
 }
 
@@ -166,13 +166,12 @@ export async function ensureAndBackfillAutonomy(
 
 export function notifyUserMessageIfFresh(
   ctx: TurnContext,
-  engine: TurnEngine,
   charName: string,
   body: TurnBody,
   regen: boolean,
 ): void {
   if (regen || !bodyHasContent(body)) return;
-  ctx.autonomy.onUserMessage(charName, engine.userTurnCount());
+  ctx.autonomy.onUserMessage(charName);
 }
 
 const U64_MAX = 18_446_744_073_709_551_615n;
@@ -255,7 +254,7 @@ export async function compactAfterTurn(
     ctx.autonomy.onCompactionFailed(charName);
     return;
   }
-  ctx.autonomy.onCompactionComplete(charName, completion.retained);
+  ctx.autonomy.onCompactionComplete(charName);
 }
 
 export async function archiveTrimmedTurns(

@@ -13,7 +13,6 @@ export function runnerConfigFor(config: LoadedConfig): AutonomyRunnerConfig {
     compactionEnabled: compaction.enabled,
     minTurns: compaction.min_turns,
     maxTurns: compaction.max_turns,
-    idleTriggerSecs: Number(compaction.idle_after.asSecs()),
     archiveAfterSecs: Number(compaction.archive_after.asSecs()),
     maxContextTokens: compaction.max_context_tokens,
   };
@@ -22,11 +21,8 @@ export function runnerConfigFor(config: LoadedConfig): AutonomyRunnerConfig {
 async function restoredIdle(dataDir: string, character: string): Promise<RestoredIdle | undefined> {
   try {
     const thread = await homeThreadOf(dataDir, character);
-    const { user_turns: turns, last_active: lastActive } = threadActivityNow(dataDir, character, thread);
-    return {
-      turnCount: turns,
-      ...(lastActive === undefined ? {} : { lastActivityAt: Date.parse(lastActive) }),
-    };
+    const lastActive = threadActivityNow(dataDir, character, thread).last_active;
+    return lastActive === undefined ? {} : { lastActivityAt: Date.parse(lastActive) };
   } catch (e) {
     shoreLog.warn(`shore: could not restore ${character}'s idle state: ${String(e)}`);
     return undefined;
@@ -94,10 +90,10 @@ export class TurnAutonomyBridge {
     });
   }
 
-  onUserMessage(character: string, turnCount: number): void {
+  onUserMessage(character: string): void {
     const localAt = localWallClock(this.#now(), this.#zone);
     this.#after(character, () => {
-      this.#service.onUserMessage(character, turnCount, localAt);
+      this.#service.onUserMessage(character, localAt);
     });
   }
 
@@ -122,9 +118,9 @@ export class TurnAutonomyBridge {
     }
   }
 
-  onAssistantMessage(character: string, turnCount: number): void {
+  onAssistantMessage(character: string): void {
     this.#after(character, () => {
-      this.#service.onAssistantMessage(character, turnCount);
+      this.#service.onAssistantMessage(character);
     });
   }
 
@@ -132,9 +128,9 @@ export class TurnAutonomyBridge {
     return this.#service.shouldCompactNow(character, turnCount, contextTokens, crowded) ?? false;
   }
 
-  onCompactionComplete(character: string, retained: number): void {
+  onCompactionComplete(character: string): void {
     this.#after(character, () => {
-      this.#service.onCompactionComplete(character, retained);
+      this.#service.onCompactionComplete(character);
     });
   }
 

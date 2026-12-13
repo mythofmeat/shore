@@ -98,7 +98,7 @@ describe("an archive after a turn", () => {
       told,
       ctx: { autonomy: {
         shouldCompactNow: () => compact,
-        onCompactionComplete: (character: string, retained: number) => { told.push(`${character} complete, ${String(retained)} kept`); },
+        onCompactionComplete: (character: string) => { told.push(`${character} complete`); },
         onCompactionFailed: (character: string) => { told.push(`${character} failed`); },
       } },
     };
@@ -111,7 +111,7 @@ describe("an archive after a turn", () => {
     };
   }
 
-  test("tells the wake runner it finished and how many turns it kept, or that it didn't, whether it was skipped or threw", async () => {
+  test("tells the wake runner it finished, or that it didn't, whether it was skipped or threw", async () => {
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
       const done = autonomy();
@@ -120,7 +120,7 @@ describe("an archive after a turn", () => {
       await compactAfterTurn(skipped.ctx, "ada", CONFIG, "main", runner(async () => ({ kind: "skipped", reason: "empty_or_changed" })));
       const threw = autonomy();
       await compactAfterTurn(threw.ctx, "ada", CONFIG, "main", runner(() => Promise.reject(new Error("busy"))));
-      expect([done.told, skipped.told, threw.told]).toEqual([["ada complete, 2 kept"], ["ada failed"], ["ada failed"]]);
+      expect([done.told, skipped.told, threw.told]).toEqual([["ada complete"], ["ada failed"], ["ada failed"]]);
       expect(warned.mock.calls.map(([line]) => String(line))).toEqual(["shore: compaction after a turn failed for ada/main: Error: busy"]);
     } finally {
       warned.mockRestore();
@@ -142,12 +142,12 @@ describe("an archive after a turn", () => {
   test("finished or failed, is passed on to the wake runner", () => {
     const told: string[] = [];
     const bridge = {
-      onCompactionComplete: (character: string, retained: number) => { told.push(`${character} complete, ${String(retained)} kept`); },
+      onCompactionComplete: (character: string) => { told.push(`${character} complete`); },
       onCompactionFailed: (character: string) => { told.push(`${character} failed`); },
     } as unknown as TurnAutonomyBridge;
     const wired = turnAutonomy(bridge, { set: () => {} });
-    wired.onCompactionComplete("ada", 2);
+    wired.onCompactionComplete("ada");
     wired.onCompactionFailed("ada");
-    expect(told).toEqual(["ada complete, 2 kept", "ada failed"]);
+    expect(told).toEqual(["ada complete", "ada failed"]);
   });
 });

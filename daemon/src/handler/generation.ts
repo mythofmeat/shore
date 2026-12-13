@@ -338,7 +338,7 @@ async function runGenerationCore(
       }
     }
 
-    notifyUserMessageIfFresh(turnCtx, engine, charName, body, regen);
+    notifyUserMessageIfFresh(turnCtx, charName, body, regen);
 
     built = await buildGenerationRequest({
       engine,

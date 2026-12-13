@@ -1,10 +1,8 @@
 import { shoreLog } from "../log.ts";
 
-import { runIdleCompaction } from "./idle_compaction.ts";
 import { runDeepIdleArchive } from "./deep_archive.ts";
 import type { LastRequestCache } from "../cache/last_request.ts";
 import type { AutonomyActionResult, AutonomyExecutor } from "./runner.ts";
-import type { CompactionReason } from "./tick.ts";
 import type { CharacterRegistry } from "../characters.ts";
 import { rustJoin } from "../config/dirs.ts";
 import type { LoadedConfig } from "../config/loader.ts";
@@ -35,17 +33,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
 
   async ringAlarms(character: string, now: number): Promise<void> {
     await this.#deps.alarms?.ring(character, now);
-  }
-
-  async runCompaction(character: string, _reason: CompactionReason): Promise<AutonomyActionResult> {
-    return await this.#withForeground(async () => {
-      const config = this.#deps.registry.effectiveConfig(character);
-      return await runIdleCompaction(character, {
-        config,
-        cache: this.#deps.cache,
-        rebuild: this.#deps.rebuild,
-      });
-    });
   }
 
   async runDeepArchive(character: string): Promise<AutonomyActionResult> {

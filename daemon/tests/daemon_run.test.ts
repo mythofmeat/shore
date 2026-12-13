@@ -696,7 +696,7 @@ describe("going down", () => {
   });
 });
 
-const IDLE_CONFIG = `${MODEL_CONFIG}[tools]\nenabled = ["bash"]\n[wakes]\nenabled = true\n[compaction]\nidle_after = "1s"\nmin_turns = 2\nkeep_recent_turns = 0\n`;
+const IDLE_CONFIG = `${MODEL_CONFIG}[tools]\nenabled = ["bash"]\n[wakes]\nenabled = true\n[compaction]\narchive_after = "1s"\n`;
 const PAST_IDLE_MS = 1_100;
 
 async function talk(client: Client, texts: readonly string[]): Promise<void> {
@@ -721,7 +721,7 @@ describe("a daemon that stays up", () => {
     router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, emitEvent: () => {}, ...(log === undefined ? {} : { log }),
   });
 
-  test("a conversation left idle after a command and its last reply compacts without a restart, and the chat log index takes in what was archived", async () => {
+  test("a conversation left idle after a command and its last reply is archived without a restart, and the chat log index takes in what was archived", async () => {
     const place = await layout(IDLE_CONFIG);
     const daemon = await start(place, [], { anthropic: scriptedProvider("noted") });
     const client = await Client.open(daemon, "ada");
@@ -732,7 +732,7 @@ describe("a daemon that stays up", () => {
 
     await daemon.runtime.autonomy.runDue();
 
-    await until(() => threadActivityNow(daemon.runtime.config.dirs.data, "ada", "main").turns === 0, "the idle conversation compacting");
+    await until(() => threadActivityNow(daemon.runtime.config.dirs.data, "ada", "main").turns === 0, "the idle conversation being archived");
     expect(threadActivityNow(daemon.runtime.config.dirs.data, "ada", "main").last_active, "the thread still sorts by when it was last used").toBeDefined();
     const index = daemon.runtime.historyIndex;
     await untilAsync(async () => {
@@ -779,7 +779,7 @@ describe("coming back up", () => {
     running.length = 0;
   }
 
-  test("a conversation left idle compacts once the daemon is back, without anyone saying anything", async () => {
+  test("a conversation left idle is archived once the daemon is back, without anyone saying anything", async () => {
     const place = await layout(IDLE_CONFIG);
     const provider = scriptedProvider("noted");
     const first = await start(place, [], { anthropic: provider });
@@ -792,7 +792,7 @@ describe("coming back up", () => {
 
     await start(place, [], { anthropic: provider });
 
-    await until(() => threadActivityNow(data, "ada", "main").turns === 0, "the idle conversation compacting");
+    await until(() => threadActivityNow(data, "ada", "main").turns === 0, "the idle conversation being archived");
   });
 });
 

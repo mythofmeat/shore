@@ -4,7 +4,6 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
 import { deepArchivePlan, runDeepIdleArchive, type DeepArchiveDeps } from "../src/autonomy/deep_archive.ts";
-import { runIdleCompaction } from "../src/autonomy/idle_compaction.ts";
 import type { LastRequestCache } from "../src/cache/last_request.ts";
 import { defaultAppConfig } from "../src/config/app.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
@@ -66,17 +65,17 @@ describe("a deep-idle archive", () => {
 
   test("archives, reloads the conversation, says so, and rebuilds the cached request", async () => {
     const w = await world([...TALK, WAKE]);
-    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ turnCount: 0, deepArchiveDone: true });
+    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ deepArchiveDone: true });
     expect(w.active()).toBe(`${JSON.stringify(WAKE)}\n`);
     expect(w.happened).toEqual([
-      ["notify", "Shore - ada", "Idle conversation compacted (4 messages)"], ["invalidate", "ada", "deep_idle_archive"], ["reprime", "ada"],
+      ["notify", "Shore - ada", "Idle conversation archived (4 messages)"], ["invalidate", "ada", "deep_idle_archive"], ["reprime", "ada"],
     ]);
   });
 
   test("then applies the edits the character put off and lets the next compaction start", async () => {
     const w = await world([...TALK, WAKE]);
     await queueDeferredEdit(join(w.data, "ada"), "SOUL.md");
-    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ turnCount: 0, deepArchiveDone: true });
+    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ deepArchiveDone: true });
     expect(await pendingDeferredEditPaths(join(w.data, "ada"))).toEqual([]);
     const next = tryBeginCompaction(w.data, "ada");
     expect(next).toBeDefined();
@@ -118,25 +117,6 @@ describe("a deep-idle archive", () => {
         write.mockRestore();
       }
       expect([unread.happened, held.happened, full.happened]).toEqual([[], [], []]);
-    } finally {
-      warned.mockRestore();
-    }
-  });
-});
-
-describe("an idle compaction", () => {
-  test("says why it didn't archive: nothing to archive, or another compaction holding the character", async () => {
-    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
-    try {
-      const empty = await world([]);
-      expect(await runIdleCompaction("ada", empty.deps)).toEqual({ failed: "Compaction skipped: empty_or_changed" });
-      const held = await world();
-      const guard = tryBeginCompaction(held.data, "ada");
-      try {
-        expect(await runIdleCompaction("ada", held.deps)).toEqual({ failed: "Compaction already running for ada" });
-      } finally {
-        guard?.release();
-      }
     } finally {
       warned.mockRestore();
     }

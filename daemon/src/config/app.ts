@@ -605,7 +605,6 @@ function imageSettingsProblem(settings: ImageOverride | ImageSettings): string |
 export interface CompactionConfig {
   enabled: boolean;
   label_segments: boolean;
-  idle_after: ConfigDuration;
   archive_after: ConfigDuration;
   min_turns: number;
   max_turns: number;
@@ -617,7 +616,6 @@ export interface CompactionConfig {
 export const defaultCompactionConfig = (): CompactionConfig => ({
   enabled: true,
   label_segments: true,
-  idle_after: ConfigDuration.fromSecs(7200),
   archive_after: ConfigDuration.fromSecs(0),
   min_turns: 12,
   max_turns: 30,
@@ -632,7 +630,6 @@ const COMPACTION: StructSpec<CompactionConfig> = {
   fields: {
     enabled: readBool,
     label_segments: readBool,
-    idle_after: readDuration,
     archive_after: readDuration,
     min_turns: readUsize,
     max_turns: readUsize,
@@ -640,6 +637,7 @@ const COMPACTION: StructSpec<CompactionConfig> = {
     keep_recent_turns: readUsize,
     git_push: readBool,
   },
+  retired: ["idle_after"],
 };
 
 function rejectFractionalSeconds(field: string, value: ConfigDuration): string | undefined {
@@ -656,11 +654,6 @@ function rejectFractionalSeconds(field: string, value: ConfigDuration): string |
 export function validateCompaction(compaction: CompactionConfig): string | undefined {
   if (!compaction.enabled) return undefined;
 
-  const idle = rejectFractionalSeconds(
-    "compaction.idle_after",
-    compaction.idle_after,
-  );
-  if (idle !== undefined) return idle;
   const archive = rejectFractionalSeconds(
     "compaction.archive_after",
     compaction.archive_after,

@@ -1,12 +1,11 @@
 import { ActivityTracker, weekdayOf, type ActivityStats } from "./activity.ts";
-import { tickDecision, type CompactionReason, type TickInputs } from "./tick.ts";
+import { tickDecision, type TickInputs } from "./tick.ts";
 import { saveState, type AutonomyStateFile, type PersistedKeepalive } from "./state_file.ts";
 
 export interface CompactionRunnerConfig {
   readonly compactionEnabled: boolean;
   readonly minTurns: number;
   readonly maxTurns: number;
-  readonly idleTriggerSecs: number;
   readonly archiveAfterSecs: number;
   readonly maxContextTokens: number;
 }
@@ -14,13 +13,11 @@ export interface CompactionRunnerConfig {
 export type AutonomyRunnerConfig = CompactionRunnerConfig;
 
 export interface AutonomyActionResult {
-  readonly turnCount?: number | undefined;
   readonly failed?: string | undefined;
   readonly deepArchiveDone?: boolean | undefined;
 }
 
 export interface AutonomyExecutor {
-  runCompaction(character: string, reason: CompactionReason): Promise<AutonomyActionResult>;
   runDeepArchive(character: string): Promise<AutonomyActionResult>;
   ringAlarms?(character: string, now: number): Promise<void>;
 }
@@ -30,12 +27,10 @@ interface RunnerState {
   lastActivityAt: number;
   compactionTriggered: boolean;
   deepArchiveDone: boolean;
-  activeTurnCount: number;
   keepalive: PersistedKeepalive | undefined;
 }
 
 export interface RestoredIdle {
-  readonly turnCount: number;
   readonly lastActivityAt?: number;
 }
 
@@ -73,30 +68,21 @@ export class CharacterAutonomy {
       lastActivityAt: opts.idle?.lastActivityAt ?? opts.now(),
       compactionTriggered: false,
       deepArchiveDone: false,
-      activeTurnCount: opts.idle?.turnCount ?? 0,
       keepalive: opts.restored?.keepalive,
     };
   }
 
-  onUserMessage(turnCount: number, now: number): void {
-    this.#state.activeTurnCount = turnCount;
+  onUserMessage(now: number): void {
     this.#state.lastActivityAt = now;
     this.#state.compactionTriggered = false;
     this.#state.deepArchiveDone = false;
   }
 
-  onAssistantMessage(turnCount: number, now: number): void {
-    this.#state.activeTurnCount = turnCount;
+  onAssistantMessage(now: number): void {
     this.#state.lastActivityAt = now;
   }
 
-  onCompactionComplete(newTurnCount: number, now: number): void {
-    this.#state.activeTurnCount = newTurnCount;
-    this.#state.compactionTriggered = false;
-    this.#state.lastActivityAt = now;
-  }
-
-  onCompactionFailed(now: number): void {
+  onCompactionOver(now: number): void {
     this.#state.compactionTriggered = false;
     this.#state.lastActivityAt = now;
   }
@@ -147,10 +133,7 @@ export class CharacterAutonomy {
       compactionEnabled: c.compactionEnabled,
       compactionTriggered: s.compactionTriggered,
       deepArchiveDone: s.deepArchiveDone,
-      activeTurnCount: s.activeTurnCount,
-      minTurns: c.minTurns,
       idleSecs: Math.trunc((now - s.lastActivityAt) / 1000),
-      idleTriggerSecs: c.idleTriggerSecs,
       archiveAfterSecs: c.archiveAfterSecs,
     };
   }
@@ -161,23 +144,14 @@ export class CharacterAutonomy {
       await this.#executor.ringAlarms?.(this.#character, now);
       if (foreground) return;
       const decision = tickDecision(this.inputs(now));
-      if (decision.compaction !== undefined) {
-        this.#applyCompaction(await this.#executor.runCompaction(this.#character, decision.compaction));
-      }
       if (decision.deepArchive && this.#stillIdleEnoughToArchive()) {
         const result = await this.#executor.runDeepArchive(this.#character);
-        this.#applyCompaction(result);
+        this.onCompactionOver(this.#now());
         if (result.deepArchiveDone ?? result.failed === undefined) this.#state.deepArchiveDone = true;
       }
     } finally {
       await this.persist();
     }
-  }
-
-  #applyCompaction(result: AutonomyActionResult): void {
-    const now = this.#now();
-    if (result.failed === undefined && result.turnCount !== undefined) this.onCompactionComplete(result.turnCount, now);
-    else this.onCompactionFailed(now);
   }
 
   #stillIdleEnoughToArchive(): boolean {

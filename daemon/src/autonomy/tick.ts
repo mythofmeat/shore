@@ -1,48 +1,24 @@
-export type CompactionReason = "idle";
-
 export interface TickInputs {
   readonly compactionEnabled: boolean;
   readonly compactionTriggered: boolean;
   readonly deepArchiveDone: boolean;
-  readonly activeTurnCount: number;
-  readonly minTurns: number;
   readonly idleSecs: number;
-  readonly idleTriggerSecs: number;
   readonly archiveAfterSecs: number;
 }
 
 export interface TickDecision {
-  readonly compaction: CompactionReason | undefined;
   readonly deepArchive: boolean;
 }
 
 export function tickDecision(i: TickInputs): TickDecision {
-  const compaction = compactionReason(i);
-
   return {
-    compaction,
     deepArchive:
       i.compactionEnabled &&
       i.archiveAfterSecs > 0 &&
-      compaction === undefined &&
       !i.compactionTriggered &&
       !i.deepArchiveDone &&
       i.idleSecs >= i.archiveAfterSecs,
   };
-}
-
-function compactionReason(i: TickInputs): CompactionReason | undefined {
-  if (!(i.compactionEnabled && !i.compactionTriggered)) {
-    return undefined;
-  }
-  if (
-    i.activeTurnCount >= i.minTurns &&
-    i.idleTriggerSecs > 0 &&
-    i.idleSecs >= i.idleTriggerSecs
-  ) {
-    return "idle";
-  }
-  return undefined;
 }
 
 export interface DayWindow {

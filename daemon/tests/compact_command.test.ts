@@ -4,7 +4,6 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
 import { compact, type CompactContext } from "../src/commands/compact.ts";
-import { runIdleCompaction } from "../src/autonomy/idle_compaction.ts";
 import { commandCatalogue } from "../src/commands/registry.ts";
 import { operationPolicy } from "../src/operations/policy.ts";
 import { required } from "../src/util/required.ts";
@@ -79,7 +78,7 @@ async function world(threads = HOME_ONLY): Promise<{ config: LoadedConfig; data:
 function command(config: LoadedConfig, told: string[] = []): CompactContext {
   return {
     config,
-    autonomy: { onCompactionComplete: (character, retained) => { told.push(`${character} kept ${String(retained)}`); } },
+    autonomy: { onCompactionComplete: (character) => { told.push(character); } },
     run: {},
   };
 }
@@ -97,7 +96,7 @@ describe("compacting from a command", () => {
     expect(await compact(engine("main"), command(w.config, told), { keep_turns: 1, dry_run: true })).toMatchObject({ dry_run: true, compacted_turns: 1 });
     expect([w.archived("main"), told]).toEqual([0, []]);
     await compact(engine(), command(w.config, told), {});
-    expect([w.archived("main"), told]).toEqual([1, ["ada kept 0"]]);
+    expect([w.archived("main"), told]).toEqual([1, ["ada"]]);
   });
 
   test("re-points the cached request only when it archived the home thread", async () => {
@@ -219,13 +218,6 @@ describe("an archive after a turn", () => {
     const v = await world();
     await compactionRunner({ cache: without.fake, rebuild }).run("ada", v.config, undefined);
     expect(without.calls).toEqual([["invalidate", "ada", "compaction"], ["reprime", "ada", "no env"]]);
-  });
-
-  test("an idle archive of home says how many turns it kept, and rebuilds the cached request", async () => {
-    const w = await world({ main: TALK });
-    const repointed = cache();
-    expect(await runIdleCompaction("ada", { config: w.config, cache: repointed.fake, rebuild })).toEqual({ turnCount: 0 });
-    expect(repointed.calls).toEqual([["invalidate", "ada", "idle_compaction"], ["reprime", "ada", "no env"]]);
   });
 
   test("with no cached request to keep, archives without trying to rebuild one", async () => {
