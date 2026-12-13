@@ -187,11 +187,64 @@ describe("the app's state", () => {
 
 const EVERYWHERE = {
   "shore.theme": "fog", "shore.font-size": "large", "shore.stream": "false", "shore.enter-sends": "false", "shore.vim-mode": "true",
-  "shore.characters.pinned": JSON.stringify(["bo"]),
+  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.open-folders": JSON.stringify({ ada: ["rp"] }),
   "shore.view.v1.timestamps": "off", "shore.view.v1.thinking": "off", "shore.view.v1.tools": "off",
   "shore.view.v1.images": "off", "shore.view.v1.metadata": "on", "shore.view.v1.usage": "always", "shore.view.v1.budget": "pace", "shore.view.v1.notes": "off",
 };
 const PER_BROWSER = { "shore.notify": "true", "shore.sidebar": "false", "shore.settings-page": "usage" };
+
+describe("which project folders are open", () => {
+  const storage = (raw: string | null) => {
+    const values = new Map<string, string>(raw === null ? [] : [["shore.projects.open-folders", raw]]);
+    return { values, getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
+  };
+
+  test("are read from storage when made, kept per character by the folder's name in lower case, and written back", async () => {
+    const { OpenFolders } = await load();
+    const kept = storage(JSON.stringify({ ada: ["rp"], bo: ["games"] }));
+    const folders = new OpenFolders(kept);
+    expect([folders.of("ada"), folders.of("bo"), folders.of("cy"), folders.isOpen("ada", "RP"), folders.isOpen("ada", "games")]).toEqual([["rp"], ["games"], [], true, false]);
+    folders.set("ada", "Games", true);
+    folders.set("bo", "games", false);
+    expect(kept.values.get("shore.projects.open-folders")).toBe(JSON.stringify({ ada: ["rp", "games"] }));
+  });
+
+  test("are read again only when storage changed, telling each listener until it stops listening", async () => {
+    const { OpenFolders } = await load();
+    const kept = storage(null);
+    const folders = new OpenFolders(kept);
+    let told = 0;
+    const stop = folders.subscribe(() => { told += 1; });
+    folders.reload();
+    expect(told, "nothing changed").toBe(0);
+    kept.values.set("shore.projects.open-folders", JSON.stringify({ ada: ["rp"] }));
+    folders.reload();
+    folders.reload();
+    expect([told, folders.of("ada")]).toEqual([1, ["rp"]]);
+    stop();
+    kept.values.set("shore.projects.open-folders", JSON.stringify({ ada: [] }));
+    folders.reload();
+    expect([told, folders.of("ada")]).toEqual([1, []]);
+  });
+
+  test("leave out what isn't a list of names under a character, and anything unreadable opens nothing", async () => {
+    const { OpenFolders } = await load();
+    const read = (raw: string) => {
+      const kept = storage(raw);
+      const folders = new OpenFolders(kept);
+      folders.set("cy", "x", true);
+      return kept.values.get("shore.projects.open-folders");
+    };
+    expect([read(JSON.stringify({ ada: ["rp", 3, null], bo: "games" })), read(JSON.stringify(["rp"])), read(JSON.stringify("rp")), read("null"), read("{")]).toEqual([
+      JSON.stringify({ ada: ["rp"], bo: [], cy: ["x"] }), JSON.stringify({ cy: ["x"] }), JSON.stringify({ cy: ["x"] }), JSON.stringify({ cy: ["x"] }), JSON.stringify({ cy: ["x"] }),
+    ]);
+    const kept = storage(JSON.stringify({ ada: ["rp"] }));
+    const folders = new OpenFolders(kept);
+    kept.values.set("shore.projects.open-folders", "{");
+    folders.reload();
+    expect(folders.of("ada"), "storage that can no longer be read opens nothing").toEqual([]);
+  });
+});
 
 describe("settings the daemon keeps", () => {
   test("a browser at a new address starts with them once it is signed in, and shows them without a reload", async () => {
@@ -208,7 +261,7 @@ describe("settings the daemon keeps", () => {
     expect(Object.fromEntries(Object.keys({ ...EVERYWHERE, ...PER_BROWSER }).map((key) => [key, localStorage.getItem(key)]))).toEqual({ ...EVERYWHERE, ...PER_BROWSER });
     expect([state.themes.getSnapshot(), document.documentElement.dataset["theme"], state.fontSizes.getSnapshot(), vim.current()[0]]).toEqual(["fog", "fog", "large", true]);
     expect(state.display.getSnapshot().values).toEqual({ timestamps: "off", thinking: "off", tools: "off", images: "off", metadata: "on", usage: "always", budget: "pace", notes: "off" });
-    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names()]).toEqual([false, false, true, ["bo"]]);
+    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.openFolders.of("ada")]).toEqual([false, false, true, ["bo"], ["rp"]]);
     expect(keptSettings.saves).toEqual([]);
     await vim.unmount();
   });

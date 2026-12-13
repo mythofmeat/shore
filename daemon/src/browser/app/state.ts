@@ -167,7 +167,7 @@ export function usePinnedCharacters(): readonly string[] | null {
 
 const NO_FOLDERS: readonly string[] = [];
 
-class OpenFolders {
+export class OpenFolders {
   readonly #listeners = new Set<() => void>();
   #raw: string | null = null;
   #open: Readonly<Record<string, readonly string[]>> = {};

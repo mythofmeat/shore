@@ -74,12 +74,14 @@ describe("the words for a project's history", () => {
       by({ archived: true }), by({ archived: false }),
       by({ added: ["a.md"] }), by({ added: ["a.md", "b.md"] }), by({ added: ["a.md", "b.md", "c.md"], removed: ["d.md"] }), by({ removed: ["d.md", "e.md"] }),
       by({ added: [], removed: [] }), by({}),
+      by({ folder: "rp" }), by({ folder: "" }, "character"),
     ]).toEqual([
       "You made the project", "ada made the project", "You renamed it “Lawn”",
       "You added the instructions", "ada changed the instructions", "You cleared the instructions",
       "You archived it", "You unarchived it",
       "You added a.md", "You added a.md and b.md", "You added a.md, b.md and c.md and took out d.md", "You took out d.md and e.md",
       "You reordered the files", "You reordered the files",
+      "You moved it to rp", "ada took it out of its folder",
     ]);
   });
 });
@@ -213,6 +215,7 @@ describe("a new project", () => {
     expect(dialog()?.querySelector("h2")?.textContent).toBe("New project");
     expect(button(dialog() ?? document, "Create").disabled).toBe(true);
     const [name, folder, instructions, files] = [...(dialog()?.querySelectorAll("input, textarea") ?? [])];
+    expect([name?.getAttribute("data-autofocus"), folder?.getAttribute("data-autofocus") ?? null], "the name has the focus, not the folder").toEqual(["true", null]);
     await type(name, "   ");
     expect(button(dialog() ?? document, "Create").disabled).toBe(true);
     await type(name, " Lawn club ");

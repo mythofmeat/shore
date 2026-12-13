@@ -201,6 +201,20 @@ test("the new project dialog goes when there is no longer a character to make it
   expect(view.dialog()).toBeUndefined();
 });
 
+test("a folder's New project here… opens the new project dialog with the folder filled in, and the plain New project with none", async () => {
+  const { openFolders } = app.state();
+  app.restores.push(() => { openFolders.set("ada", "rp", false); });
+  const project = { id: "saltmarsh", name: "Saltmarsh", folder: "rp", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  const view = await shell({ projects: [project] });
+  const folderBox = () => [...document.body.querySelectorAll<HTMLInputElement>("dialog input")][1];
+  await click(view.host.querySelector("[aria-label='Options for the folder rp']"));
+  await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === "New project here…"));
+  expect([view.dialog(), folderBox()?.value, [...document.body.querySelectorAll("dialog datalist option")].map((option) => option.getAttribute("value"))]).toEqual(["New project", "rp", ["rp"]]);
+  await click([...document.body.querySelectorAll<HTMLButtonElement>("dialog button")].find((each) => each.textContent === "Cancel"));
+  await click(view.host.querySelector("[aria-label='New project']"));
+  expect([view.dialog(), folderBox()?.value]).toEqual(["New project", ""]);
+});
+
 test("the help key is a key typed into a box while typing, and other keys are left to the page", async () => {
   await shell();
   const box = document.body.querySelector("#message-composer");

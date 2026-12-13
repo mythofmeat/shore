@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 
 import type { ProjectView, ThreadView } from "../../src/protocol/operations.ts";
@@ -159,12 +159,29 @@ test("projects in a folder sit under it, folders first by name and shut until op
   expect(view.layout().slice(0, 3), "open is kept by the folder's name in any case").toEqual(["# Projects", "v RP", "  ▸ Saltmarsh"]);
 });
 
-test("a folder's menu starts a project in it, renames it or takes its projects out, and a project's menu moves it to a folder", async () => {
-  const { openFolders } = app.state();
-  app.restores.push(() => { for (const name of ["rp", "roleplay"]) openFolders.set("ada", name, false); });
-  const projects = [project("saltmarsh", "Saltmarsh", { folder: "rp" }), project("homepage", "Homepage"), project("magic", "Magic", { folder: "games" })];
-  const view = await sidebar({ threads: [HOME], projects });
-  app.answer((request) => ["rename_project_folder", "edit_project"].includes(String(request["name"])) ? { character: "ada", projects } : undefined);
+test("a folder's menu starts a project in it, renames it or takes its projects out, and a project's menu moves it to a folder, each saying what it did", async () => {
+  const { openFolders, workspace } = app.state();
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  const shown = spyOn(toasts, "show");
+  app.restores.push(() => { shown.mockRestore(); for (const name of ["rp", "roleplay", "games"]) openFolders.set("ada", name, false); });
+  const said = () => shown.mock.calls.map(([message, tone]) => tone === undefined ? message : [message, tone]);
+  const saltmarsh = project("saltmarsh", "Saltmarsh", { folder: "rp" });
+  const homepage = project("homepage", "Homepage");
+  const magic = project("magic", "Magic", { folder: "games" });
+  const view = await sidebar({ threads: [HOME], projects: [saltmarsh, homepage, magic] });
+  const answers: Record<string, ProjectView[]> = {
+    "rp>Roleplay": [{ ...saltmarsh, folder: "Roleplay" }, homepage, magic],
+    "rp>GAMES": [{ ...saltmarsh, folder: "games" }, homepage, magic],
+    "games>": [saltmarsh, homepage, project("magic", "Magic")],
+    "homepage>GAMES": [saltmarsh, { ...homepage, folder: "games" }, magic],
+    "saltmarsh>": [project("saltmarsh", "Saltmarsh"), homepage, magic],
+  };
+  app.answer((request) => {
+    const args = request["args"] as Record<string, string | null | undefined> | undefined;
+    const key = request["name"] === "rename_project_folder" ? `${args?.["from"] ?? ""}>${args?.["to"] ?? ""}` : request["name"] === "edit_project" ? `${args?.["id"] ?? ""}>${args?.["folder"] ?? ""}` : undefined;
+    return key === undefined ? undefined : { character: "ada", projects: answers[key] ?? [] };
+  });
+  const noted = () => workspace.getSnapshot().projects.map((each) => [each.id, each.folder ?? null]);
   const choose = async (label: string, item: string) => { await click((await view.menu(label)).find((each) => each.textContent === item)); await settle(); };
   const dialog = () => document.querySelector("dialog");
   expect((await view.menu("Options for the folder rp")).map((item) => item.textContent)).toEqual(["New project here…", "Rename folder…", "Remove folder"]);
@@ -173,26 +190,62 @@ test("a folder's menu starts a project in it, renames it or takes its projects o
   await acting(() => { openFolders.set("ada", "rp", true); });
   const since = app.socket().sent.length;
   await choose("Options for the folder rp", "Rename folder…");
-  expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector("input")?.value]).toEqual(["Rename rp", "rp"]);
+  expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector("input")?.value, button(dialog() ?? document, "Rename").disabled]).toEqual(["Rename rp", "rp", true]);
+  await type(dialog()?.querySelector("input"), "   ");
+  expect(button(dialog() ?? document, "Rename").disabled, "nor to no name").toBe(true);
   await type(dialog()?.querySelector("input"), " Roleplay ");
   await click(button(dialog() ?? document, "Rename"));
   await settle();
   expect([sent(since, "rename_project_folder"), openFolders.isOpen("ada", "roleplay"), openFolders.isOpen("ada", "rp")], "an open folder stays open under its new name").toEqual([[{ from: "rp", to: "Roleplay" }], true, false]);
+  expect([said(), noted()]).toEqual([["Renamed rp to Roleplay"], [["saltmarsh", "Roleplay"], ["homepage", null], ["magic", "games"]]]);
+  await choose("Options for the folder rp", "Rename folder…");
+  await type(dialog()?.querySelector("input"), "GAMES");
+  await click(button(dialog() ?? document, "Rename"));
+  await settle();
+  expect(said().at(-1), "putting it with another folder says that folder's name as the daemon spells it").toBe("Renamed rp to games");
+  await acting(() => { openFolders.set("ada", "games", true); });
   await choose("Options for the folder games", "Remove folder");
-  expect(sent(since, "rename_project_folder")).toEqual([{ from: "rp", to: "Roleplay" }, { from: "games", to: null }]);
+  expect([sent(since, "rename_project_folder").at(-1), openFolders.isOpen("ada", "games"), said().at(-1), noted()]).toEqual([{ from: "games", to: null }, false, "Took 1 project out of games", [["saltmarsh", "rp"], ["homepage", null], ["magic", null]]]);
   expect((await view.menu("Options for Homepage")).map((item) => item.textContent)).toEqual(["Move to folder…"]);
   await choose("Options for Homepage", "Move to folder…");
-  expect([dialog()?.querySelector("h2")?.textContent, [...(dialog()?.querySelectorAll("datalist option") ?? [])].map((option) => option.getAttribute("value"))]).toEqual(["Move Homepage", ["games", "rp"]]);
+  const folderBox = () => dialog()?.querySelector("input");
+  expect([dialog()?.querySelector("h2")?.textContent, folderBox()?.getAttribute("data-autofocus"), [...(dialog()?.querySelectorAll("datalist option") ?? [])].map((option) => option.getAttribute("value"))]).toEqual(["Move Homepage", "true", ["games", "rp"]]);
   expect(button(dialog() ?? document, "Move").disabled, "moving nowhere new can't be sent").toBe(true);
-  await type(dialog()?.querySelector("input"), "GAMES");
+  await type(folderBox(), "GAMES");
   await click(button(dialog() ?? document, "Move"));
   await settle();
+  expect([said().at(-1), noted()], "it says the folder as the daemon spells it").toEqual(["Moved Homepage to games", [["saltmarsh", "rp"], ["homepage", "games"], ["magic", "games"]]]);
   await acting(() => { openFolders.set("ada", "rp", true); });
   await choose("Options for Saltmarsh", "Move to another folder…");
-  await type(dialog()?.querySelector("input"), "   ");
+  await type(folderBox(), "   ");
   await click(button(dialog() ?? document, "Move"));
   await settle();
   expect(sent(since, "edit_project")).toEqual([{ id: "homepage", folder: "GAMES" }, { id: "saltmarsh", folder: null }]);
+  expect([said().at(-1), noted()[0]]).toEqual(["Took Saltmarsh out of its folder", ["saltmarsh", null]]);
+  await view.rerender({ status: "connecting" });
+  const items = await view.menu("Options for the folder rp");
+  expect(items.map((item) => [item.textContent, item.disabled || item.getAttribute("aria-disabled") === "true"]), "nothing in a folder's menu works until the page is connected").toEqual([["New project here…", true], ["Rename folder…", true], ["Remove folder", true]]);
+});
+
+test("a folder's row counts its projects in words and points its arrow by whether it is open, and a folder's and a project's options button marks its row while the menu is open", async () => {
+  const { openFolders } = app.state();
+  const { iconsIn } = await import("./icons.tsx");
+  app.restores.push(() => { for (const name of ["rp", "games"]) openFolders.set("ada", name, false); });
+  const view = await sidebar({ threads: [HOME, thread("road", { project: "saltmarsh", unread: 1 })], projects: [project("saltmarsh", "Saltmarsh", { folder: "rp" }), project("cyrodiil", "Cyrodiil", { folder: "rp" }), project("magic", "Magic", { folder: "games" })] });
+  const row = (name: string) => [...view.host.querySelectorAll(".folder-row")].find((each) => each.querySelector(".sidebar-name")?.textContent === name);
+  const item = (name: string) => row(name)?.querySelector(".folder-item") ?? undefined;
+  expect([item("rp")?.getAttribute("title"), item("rp")?.querySelector(".sr-only")?.textContent, item("games")?.getAttribute("title"), item("games")?.querySelector(".sr-only")?.textContent]).toEqual(["rp: 2 projects", "(2 projects)", "games: 1 project", "(1 project)"]);
+  expect([await iconsIn(item("rp") ?? document.createElement("div")), present(item("rp")?.querySelector(".unread-dot")), present(item("games")?.querySelector(".unread-dot"))]).toEqual([["chevronRight 14"], true, false]);
+  await click(item("rp"));
+  expect([await iconsIn(item("rp") ?? document.createElement("div")), present(item("rp")?.querySelector(".unread-dot"))], "an open folder leaves the dot to its project").toEqual([["chevronDown 14"], false]);
+  for (const [box, label] of [[() => row("rp"), "Options for the folder rp"], [() => view.host.querySelector(".project-row"), "Options for Saltmarsh"]] as const) {
+    const more = box()?.querySelector<HTMLElement>(".thread-more");
+    expect([await iconsIn(more ?? document.createElement("div")), more?.getAttribute("aria-label"), more?.getAttribute("aria-expanded"), box()?.classList.contains("menu-open")]).toEqual([["more 16"], label, "false", false]);
+    await click(more);
+    expect([more?.getAttribute("aria-expanded"), box()?.classList.contains("menu-open"), document.body.querySelector("[role=menu]")?.getAttribute("aria-label")]).toEqual(["true", true, label]);
+    await acting(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect([more?.getAttribute("aria-expanded"), box()?.classList.contains("menu-open"), present(document.body.querySelector("[role=menu]"))], "and lets go of it once the menu shuts").toEqual(["false", false, false]);
+  }
 });
 
 test("Archived counts the archived threads and projects together, opens its page, and is left out when nothing is archived", async () => {
