@@ -205,7 +205,7 @@ test("pinned threads lead, then a row for each project, then the rest by day; th
   await expect(archive).toBeHidden();
   const list = page.getByRole("navigation", { name: `${long} threads` });
   const archived = list.locator("button.system");
-  await expect(list.locator(".thread-group-name")).toHaveText(["Pinned", "Projects", "Today"]);
+  await expect(list.locator(".thread-group-name")).toHaveText(["Projects", "Pinned", "Today"]);
   await expect(list.locator(".thread-row .sidebar-name"), "a project's threads are left to its page").toHaveText(["kept", "loose", "main"]);
   await expect(list.locator(".project-item .sidebar-name")).toHaveText(["Shelf"]);
   await expect(archived.locator(".sidebar-count")).toHaveText("1");

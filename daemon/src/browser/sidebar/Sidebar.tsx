@@ -60,10 +60,6 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
   const projectItem = (each: ProjectRow) => <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={projectUnread(each)}
     open={() => openPage({ view: "project", id: each.project.id })} move={() => setDialog({ kind: "move", project: each.project })} />;
   return <nav className="sidebar-list" aria-label={`${character} threads`}>
-    {sections.pinned.length === 0 ? null : <div className="thread-group" role="group" aria-labelledby={`${groupId}-pinned`}>
-      <SideLabel id={`${groupId}-pinned`}>Pinned</SideLabel>
-      {sections.pinned.map(row)}
-    </div>}
     <div className="thread-group" role="group" aria-labelledby={`${groupId}-projects`}>
       <SideLabel id={`${groupId}-projects`} action={<IconButton icon="plus" size={14} className="side-label-action" label="New project" disabled={!ready} onClick={() => newProject()} />}>Projects</SideLabel>
       {sections.folders.map((folder) => <FolderItem key={folder.name} character={character} folder={folder} open={open.includes(folder.name.toLowerCase())} ready={ready}
@@ -72,6 +68,10 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
       {sections.projects.map(projectItem)}
       {sections.folders.length === 0 && sections.projects.length === 0 ? <p className="sidebar-empty">No projects yet.</p> : null}
     </div>
+    {sections.pinned.length === 0 ? null : <div className="thread-group" role="group" aria-labelledby={`${groupId}-pinned`}>
+      <SideLabel id={`${groupId}-pinned`}>Pinned</SideLabel>
+      {sections.pinned.map(row)}
+    </div>}
     <FolderDialogs dialog={dialog} character={character} projects={state.projects} folders={folderNames(state.projects)} close={() => setDialog(null)} />
     {sections.groups.map((group, index) => <div key={group.name} className="thread-group" role="group" aria-labelledby={`${groupId}-${String(index)}`}>
       <SideLabel id={`${groupId}-${String(index)}`}>{group.name}</SideLabel>

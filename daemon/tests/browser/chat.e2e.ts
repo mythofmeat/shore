@@ -325,7 +325,7 @@ test("compacting from the palette starts on Enter and compacts all but the turns
   await check();
 });
 
-test("a thread's menu in the sidebar renames, pins and archives it without opening it, home can't be archived, and archiving the open thread lands on home", async ({ page }) => {
+test("a thread's menu in the sidebar renames, pins and archives it without opening it, archiving the open thread lands on home, and home can be archived once another thread is there", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "plover");
@@ -336,7 +336,7 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await threads.getByRole("button", { name: "main", exact: true }).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Options for main" });
   await expect(menu.getByRole("menuitem")).toHaveText(["Pin", "Rename", "Move to project…", "Archive"]);
-  await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
@@ -352,7 +352,7 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
 
   await threads.getByRole("button", { name: "Everyday", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Pin" }).click();
-  await expect(threads.locator(".thread-group-name").first()).toHaveText("Pinned");
+  await expect(threads.locator(".thread-group-name").nth(1)).toHaveText("Pinned");
   await expect(threads.locator(".thread-row .sidebar-name")).toHaveText(["Everyday", "side"]);
   await expect(page.locator(".topbar-thread")).toHaveText("side");
 
@@ -366,10 +366,20 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await expect(threads.getByRole("button", { name: "side", exact: true })).toHaveCount(0);
   await send(page, "after the archive");
   await expect(page.locator("article.message.user").last()).toContainText("after the archive");
+
+  await createThread(page, "plover", "later");
+  await threads.getByRole("button", { name: "Everyday", exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  const home = page.getByRole("dialog", { name: "Archive “Everyday”?" });
+  await expect(home).toContainText("the most recently active of the others becomes home");
+  await home.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(home).toBeHidden();
+  await expect(threads.locator(".thread-row .sidebar-name")).toHaveText(["later"]);
+  await expect(page.locator(".topbar-thread")).toHaveText("later");
   await finish();
 });
 
-test("pinned threads lead, a project's threads stay off the list, Alt and the arrows follow the list as shown, and a new message in a project's thread lights its project's row", async ({ page }) => {
+test("the projects lead and pinned threads follow, a project's threads stay off the list, Alt and the arrows follow the list as shown, and a new message in a project's thread lights its project's row", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "marten");
@@ -382,6 +392,7 @@ test("pinned threads lead, a project's threads stay off the list, Alt and the ar
   await threads.getByRole("button", { name: "first", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Pin" }).click();
   await expect(rows()).toHaveText(["first", "third", "second", "main"]);
+  await expect(threads.locator(".thread-group-name")).toHaveText(["Projects", "Pinned", "Today"]);
 
   await createProject(page, "Stories");
   await threads.getByRole("button", { name: "second", exact: true }).click({ button: "right" });
