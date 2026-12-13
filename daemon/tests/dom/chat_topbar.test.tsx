@@ -89,7 +89,7 @@ test("the thread menu leaves redoing a reply to the reply itself, with a reply t
   const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
   const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
   const view = await chat(await chrome({ thread: "side" }));
-  const offered = ["Thread settings…", "Images…", "Compact context…", "Fork…", "Roll back…", "Pin", "Rename…", "Move to project…", "Make home", "Archive…"];
+  const offered = ["Thread settings…", "Images…", "Compact context…", "Fork…", "Roll back…", "Pin", "Rename…", "Move to project…", "Archive…"];
   expect(await labels(view)).toEqual(offered);
   await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
   expect(await labels(view)).toEqual(offered);

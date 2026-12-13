@@ -91,30 +91,6 @@ describe("thread actions", () => {
   const side = { id: "side", created_at: "2026-11-01T00:00:00Z", compaction: true, home: false, current: false, unread: 3 };
   const threads = [story, side];
 
-  test("making a thread home shows it at once, asks the daemon, relists, and says so by its label or id", async () => {
-    const { actions, state, toasts } = await load();
-    state.workspace.noteThreads(threads);
-    const relisted = { ...LISTING, threads: threads.map((thread) => ({ ...thread, home: thread.id === "side" })), home: "side" };
-    answer = (request) => request["name"] === "thread_home" ? relisted : request["name"] === "list_threads" ? relisted : catalogue(request);
-    const before = socket.sent.length;
-    const making = actions.makeHome(side);
-    expect(state.workspace.getSnapshot().threads.map((thread) => thread.home)).toEqual([false, true]);
-    await making;
-    expect(sentSince(before).map((request) => request["name"])).toEqual(["thread_home", "list_threads"]);
-    expect(sentSince(before)[0]).toMatchObject({ args: { name: "side" } });
-    await actions.makeHome(story);
-    expect(toasts()).toEqual([["“side” is now the home thread", "info"], ["“The story” is now the home thread", "info"]]);
-  });
-
-  test("a thread that cannot be made home is relisted and the reason shown", async () => {
-    const { actions, toasts } = await load();
-    answer = (request) => { if (request["name"] === "thread_home") throw new Error("no such thread"); return catalogue(request); };
-    const before = socket.sent.length;
-    await actions.makeHome({ id: "gone" });
-    expect(sentSince(before).map((request) => request["name"])).toEqual(["thread_home", "list_threads"]);
-    expect(toasts()).toEqual([["no such thread", "error"]]);
-  });
-
   test("marking a thread read clears its count at once, and relists with the reason when it fails", async () => {
     const { actions, state, toasts } = await load();
     state.workspace.noteThreads(threads);

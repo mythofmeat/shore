@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
-import { makeHome } from "../chat/actions.ts";
 import { readOnlyThread, threadsByCharacter } from "../sidebar/order.ts";
 import { threadLabel } from "../sidebar/order.ts";
 import { UnreadBadge } from "../sidebar/ThreadRow.tsx";
@@ -43,7 +42,6 @@ export function Palette({ state, close, newThread, newProject, newCharacter, ope
         id: `thread-dialog:${kind}`, icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); openThreadDialog(kind, current); }),
         label: { settings: "Thread settings", rename: "Rename thread", move: "Move thread to a project", fork: "Fork thread", archive: "Archive thread" }[kind],
       }))),
-      ...(openThread === undefined || openThread.home || readOnlyThread(openThread) ? [] : [{ id: "make-home", label: "Make home", icon: "home" as const, group: "Thread", run: run(() => { void makeHome(openThread); }) }]),
       ...([...(readOnlyThread(openThread) ? [] : ["take"] as const), "system", "compact", "gallery", "model"] as const).map((name) => ({
         id: `dialog:${name}`, icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(() => openConversationDialog(name)); }),
         label: { take: "Another take", system: "Add system message", compact: "Compact context", gallery: "Images", model: "Choose a model" }[name],

@@ -331,13 +331,11 @@ describe("the workspace", () => {
     expect(link.state().threads).toEqual([thread("direct")]);
   });
 
-  test("threads can be noted as read, as home, or replaced", () => {
+  test("threads can be noted as read, or replaced", () => {
     const link = rig();
     link.workspace.noteThreads([thread("main", { unread: 2 }), thread("side", { unread: 3 })]);
     link.workspace.noteThreadRead("side");
     expect(link.state().threads).toEqual([thread("main", { unread: 2 }), thread("side", { unread: 0 })]);
-    link.workspace.noteHomeThread("side");
-    expect(link.state().threads.map((item) => item.home)).toEqual([false, true]);
   });
 
   test("opening a thread or character says where it is going until the conversation arrives", async () => {

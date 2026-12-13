@@ -268,9 +268,6 @@ export class Workspace {
   noteThreadRead(id: string): void {
     this.#patch({ threads: this.#state.threads.map((thread) => thread.id === id ? { ...thread, unread: 0 } : thread) });
   }
-  noteHomeThread(id: string): void {
-    this.#patch({ threads: this.#state.threads.map((thread) => ({ ...thread, home: thread.id === id })) });
-  }
   async openThread(name: string): Promise<void> {
     await this.#open({ character: this.#state.character, thread: name }, async () => { await this.actions.run("switch_thread", { name, resync: true }); });
   }

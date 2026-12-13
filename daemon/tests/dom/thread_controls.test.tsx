@@ -94,39 +94,7 @@ test("a thread's settings show whether it compacts or trims when it gets long, a
   await trimming.unmount();
 });
 
-test("a thread that isn't home can be made home from its options once the daemon is ready, and the home thread has no such option", async () => {
-  app.answer(answered("thread_home"));
-  const { Chat } = await import("../../src/browser/chat/Chat.tsx");
-  const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
-  const elsewhere = { ...chrome, threads: chrome.threads.map((thread) => ({ ...thread, home: false })) };
-  const option = async (state: typeof chrome) => {
-    const view = await mount(<Chat state={state} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
-    await settle();
-    await click(button(view.host, "Thread options"));
-    return { view, item: [...view.host.querySelectorAll<HTMLButtonElement>(".topbar [role=menuitem]")].find((item) => item.textContent === "Make home") };
-  };
-
-  const home = await option(chrome);
-  expect(home.item).toBeUndefined();
-  await home.view.unmount();
-
-  const waiting = await option({ ...elsewhere, status: "connecting" });
-  expect(waiting.item?.disabled).toBe(true);
-  await waiting.view.unmount();
-
-  const side = await option(elsewhere);
-  expect(side.item?.disabled).toBe(false);
-  const since = app.socket().sent.length;
-  await click(side.item);
-  await settle();
-  expect(asked(since, "thread_home")).toEqual([{ name: "story" }]);
-  await side.view.unmount();
-  await quiet();
-});
-
-test("the palette offers to make the open thread home unless it already is, and opens the reasoning effort menu in the chat from wherever the user is", async () => {
-  app.answer(answered("thread_home"));
+test("the palette never offers to make a thread home, and opens the reasoning effort menu in the chat from wherever the user is", async () => {
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const { navigate } = await import("../../src/browser/app/route.ts");
@@ -137,16 +105,11 @@ test("the palette offers to make the open thread home unless it already is, and 
   const palette = async (state: typeof chrome) => await mount(<Palette state={state} close={() => {}} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const option = (host: HTMLElement, label: string) => [...host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith(label));
 
-  const home = await palette(chrome);
-  expect(option(home.host, "Make home")).toBeUndefined();
-  await home.unmount();
-
-  const side = await palette(elsewhere);
-  const since = app.socket().sent.length;
-  await click(option(side.host, "Make home"));
-  await settle();
-  expect(asked(since, "thread_home")).toEqual([{ name: "story" }]);
-  await side.unmount();
+  for (const state of [chrome, elsewhere]) {
+    const shown = await palette(state);
+    expect(option(shown.host, "Make home")).toBeUndefined();
+    await shown.unmount();
+  }
   await quiet();
 
   let opened = 0;

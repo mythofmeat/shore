@@ -20,18 +20,6 @@ export function showWorkspaceNote(rewind: WorkspaceRewind | undefined): void {
   if (note !== undefined) toasts.show(note);
 }
 
-export async function makeHome(thread: Pick<ThreadView, "id" | "label">): Promise<void> {
-  try {
-    workspace.noteHomeThread(thread.id);
-    await workspace.actions.run("thread_home", { name: thread.id });
-    await workspace.refreshThreads();
-    toasts.show(`“${thread.label ?? thread.id}” is now the home thread`);
-  } catch (error) {
-    await workspace.refreshThreads();
-    toasts.show(errorText(error), "error");
-  }
-}
-
 export async function pinThread(thread: Pick<ThreadView, "id">, pinned: boolean): Promise<void> {
   try {
     workspace.applyThreadListing(await workspace.actions.run("thread_pin", { name: thread.id, pinned }));

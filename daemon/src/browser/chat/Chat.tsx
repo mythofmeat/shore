@@ -6,7 +6,7 @@ import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
 import { threadLabel } from "../sidebar/order.ts";
 import { readMarks, useConversationActive, workspace } from "../app/state.ts";
-import { makeHome, pinThread, unarchiveThread } from "./actions.ts";
+import { pinThread, unarchiveThread } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import { readOnlyThread } from "../sidebar/order.ts";
 import { ContextChip } from "./context_use.tsx";
@@ -64,7 +64,6 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile, fresh, project 
       { label: "Rename…", icon: "edit" as const, onSelect: () => openThreadDialog("rename", threadId), disabled: !ready },
       { label: "Move to project…", icon: "move" as const, onSelect: () => openThreadDialog("move", threadId), disabled: !ready },
     ]),
-    ...(thread === undefined || thread.home || readOnlyThread(thread) ? [] : [{ label: "Make home", icon: "home" as const, onSelect: () => { void makeHome(thread); }, disabled: !ready }]),
     thread?.archived === undefined
       ? { label: "Archive…", icon: "archive", onSelect: () => openThreadDialog("archive", threadId), disabled: !ready, danger: true }
       : { label: "Unarchive", icon: "archive", onSelect: () => { void unarchiveThread(thread); }, disabled: !ready },
