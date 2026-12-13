@@ -18,6 +18,8 @@ jobs:
       sha: ${{ steps.pr.outputs.pull-request-head-sha }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: dev
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
@@ -29,6 +31,7 @@ jobs:
         with:
           token: ${{ secrets.DEPS_PR_TOKEN }}
           branch: deps/update
+          base: dev
           delete-branch: true
           commit-message: "chore(deps): update"
           title: "chore(deps): update"
@@ -64,6 +67,6 @@ jobs:
             exit 1
           fi
           if ! gh pr merge "$PR" --squash --match-head-commit "$SHA"; then
-            echo "::error::#$PR could not be merged as $SHA; if main moved, update the branch and merge it by hand."
+            echo "::error::#$PR could not be merged as $SHA; if dev moved, update the branch and merge it by hand."
             exit 1
           fi

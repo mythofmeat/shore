@@ -175,6 +175,33 @@ jobs:
             echo "::warning::v$VERSION is merged and tagged, but release/v$VERSION couldn't be deleted."
           fi
 
+  dev:
+    needs: [version, merge]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          fetch-depth: 0
+      - env:
+          VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ needs.merge.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
+          if ! git merge --no-edit -m "chore(release): dev takes v$VERSION from main" "$TAG"; then
+            git merge --abort
+            echo "::warning::v$VERSION is released, but it couldn't be merged into dev on its own; merge main into dev by hand."
+            exit 0
+          fi
+          if ! git push origin HEAD:dev; then
+            echo "::warning::v$VERSION is released, but dev moved while it was being merged in; merge main into dev by hand."
+          fi
+
   packages:
     needs: merge
     uses: ./.github/workflows/package.yml
