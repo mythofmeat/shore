@@ -1,4 +1,4 @@
-import { afterAll, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import { writeAlarms } from "../src/engine/alarms.ts";
 import { NotificationService } from "../src/notifications.ts";
@@ -6,6 +6,7 @@ import { restoreTestEnv } from "./support/env.ts";
 import { T0, withCharacter } from "./support/character_world.ts";
 
 afterAll(restoreTestEnv);
+afterEach(() => setSystemTime());
 
 test("an alarm going off wakes the character in a new thread named from its note, tells every client the alarms and that thread changed, and passes on what the character wrote there", async () => {
   await withCharacter(async ({ runtime, data, events, script }) => {

@@ -1,4 +1,4 @@
-import { afterAll, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import { writeAlarms } from "../src/engine/alarms.ts";
 import { NotificationService } from "../src/notifications.ts";
@@ -8,6 +8,7 @@ import { shellCall } from "./support/self.ts";
 import { until } from "./support/until.ts";
 
 afterAll(restoreTestEnv);
+afterEach(() => setSystemTime());
 
 test("a thread the character starts with only its first message is named by the model, and every client hears when it is", async () => {
   await withCharacter(async ({ runtime, script, say, fromReplies }) => {
