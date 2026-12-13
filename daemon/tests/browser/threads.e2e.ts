@@ -404,7 +404,7 @@ test("a dialog's text boxes are as many lines tall as their rows, at the default
     await expectTextBoxesAsTallAsTheirRows(page, `New project at the ${size} size`);
     await page.keyboard.press("Escape");
     await expect(fresh).toBeHidden();
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("button", { name: "Edit project", exact: true }).click();
     const editing = page.getByRole("dialog", { name: "Edit Notes" });
     await expect(editing).toBeVisible();
     await expectTextBoxesAsTallAsTheirRows(page, `Edit Notes at the ${size} size`);

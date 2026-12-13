@@ -108,7 +108,7 @@ describe("a project's page", () => {
     expect(view.text(".pg-title")).toEqual(["Garden"]);
     expect(view.text(".pg-sub")).toEqual([`Started ${day(AT)} by ada.`]);
     expect(view.text(".pg-actions")).toEqual(["New thread in Garden"]);
-    expect(view.text(".pg-h2")).toEqual(["Threads3", "Alarms", "Added to every thread in GardenEdit"]);
+    expect([view.text(".pg-title-row .button"), view.text(".pg-h2")], "the project is edited from beside its name, not from beside what it adds").toEqual([["Edit project"], ["Threads3", "Alarms", "Added to every thread in Garden"]]);
     expect(view.rows("Threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent, row.querySelector(".unread-dot") !== null])).toEqual([
       ["New thread", `${day(AT)} · 12 turns`, true],
       ["quiet", "No messages yet", false],
@@ -163,7 +163,7 @@ describe("a project's page", () => {
     await until(() => view.toasts().length === 1, "the refusal");
     expect(view.toasts()).toEqual([[expect.any(String), "error"]]);
     await view.rerender({ status: "connecting" });
-    expect([button(view.host, "New thread in Garden").disabled, button(view.host, "Edit").disabled, button(view.host, "Archive this project").disabled]).toEqual([true, true, true]);
+    expect([button(view.host, "New thread in Garden").disabled, button(view.host, "Edit project").disabled, button(view.host, "Archive this project").disabled]).toEqual([true, true, true]);
   });
 
   test("marks a thread with even one unread message", async () => {
@@ -178,7 +178,7 @@ describe("a project's page", () => {
     expect(view.crumbs(), "a project in a folder names the folder before it").toEqual(["ada", "/", "Beds", "/", "Garden"]);
     const dialog = () => document.querySelector("dialog");
     expect(dialog()).toBeNull();
-    await click(button(view.host, "Edit"));
+    await click(button(view.host, "Edit project"));
     expect(dialog()?.querySelector("h2")?.textContent).toBe("Edit Garden");
     const [name, folder, instructions, files] = [...(dialog()?.querySelectorAll("input, textarea") ?? [])];
     expect([(name as HTMLInputElement).value, (folder as HTMLInputElement).value, (instructions as HTMLTextAreaElement).value, (files as HTMLTextAreaElement).value]).toEqual(["Garden", "Beds", "Water.", "a.md"]);
@@ -420,7 +420,7 @@ describe("every page's icons", () => {
       projects: [project("garden", "Garden", { instructions: "Water often.", files: ["notes/plan.md", "!date"] })],
       alarms: [alarm(1, { project: "garden" })],
     });
-    expect(await iconsIn(garden.host)).toEqual(["plus 15", "folder 22", "chat 16", "alarm 15", "chat 13", "edit 14", "info 14", "edit 14", "terminal 14"]);
+    expect(await iconsIn(garden.host)).toEqual(["plus 15", "folder 22", "edit 14", "chat 16", "alarm 15", "chat 13", "info 14", "edit 14", "terminal 14"]);
     const activity = await render("activity", {
       threads: [thread("lamp", { label: "The lamp" }), thread("one", { wake: { alarm: 1, note: "n", at: ago(1000), set: AT } }), thread("two", { quiet: true, wake: { alarm: 1, note: "n", at: ago(2000), set: AT } })],
       alarms: [alarm(1, { created_in: "lamp", check: "test -f dry", failed: { at: AT, text: "exit 1" } })],

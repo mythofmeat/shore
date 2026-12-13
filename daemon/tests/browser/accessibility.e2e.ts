@@ -47,7 +47,7 @@ for (const theme of ["default", "fog"]) {
     await expect(page.locator(".topbar-thread")).toHaveText("main");
     await createProject(page, "Garden");
     await check("project page");
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("button", { name: "Edit project", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Edit Garden" })).toBeVisible();
     await check("project dialog");
     await page.keyboard.press("Escape");

@@ -73,7 +73,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
   });
   return <Page frame={frame} label={project.name} crumbs={[...(project.folder === undefined ? [] : [{ label: project.folder }]), { label: project.name }]} actions={archived ? undefined
     : <button type="button" className="button primary small" disabled={!ready} onClick={() => navigate({ view: "new", project: project.id })}><Icon name="plus" size={15} />New thread in {project.name}</button>}>
-    <PageTitle icon="folder" title={project.name}>Started {shortDay(project.created_at, now)}{project.created_by === "character" ? ` by ${character}` : ""}.{archived ? " Archived: its threads stay as they are." : ""}</PageTitle>
+    <PageTitle icon="folder" title={project.name} action={archived ? undefined : <button type="button" className="button small" disabled={!ready} onClick={() => setEditing(true)}><Icon name="edit" size={14} />Edit project</button>}>Started {shortDay(project.created_at, now)}{project.created_by === "character" ? ` by ${character}` : ""}.{archived ? " Archived: its threads stay as they are." : ""}</PageTitle>
     <div className="pg-grid">
       <div>
         <Section title="Threads" count={String(threads.length)}>
@@ -91,7 +91,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
         </Section>
       </div>
       <div>
-        <Section title={`Added to every thread in ${project.name}`} action={archived ? undefined : <button type="button" className="button small ghost" disabled={!ready} onClick={() => setEditing(true)}><Icon name="edit" size={14} />Edit</button>}>
+        <Section title={`Added to every thread in ${project.name}`}>
           <div className="pg-card pg-rows">
             {project.instructions === undefined ? <p className="pg-empty">No instructions.</p> : <div className="pg-instructions"><div className="pg-kv"><Icon name="info" size={14} />Instructions</div>{project.instructions}</div>}
             {project.files.map((file) => <div key={file} className="pg-file"><Icon name={file.startsWith("!") ? "terminal" : "edit"} size={14} /><span className="mono">{file}</span></div>)}

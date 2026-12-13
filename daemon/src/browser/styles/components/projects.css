@@ -36,6 +36,23 @@
   letter-spacing: -0.01em;
 }
 
+.pg-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0 0 6px;
+}
+
+.pg-title-row .pg-title {
+  min-width: 0;
+  margin: 0;
+}
+
+.pg-title-row > .button {
+  margin-left: auto;
+}
+
 .pg-title svg {
   color: var(--text-3);
 }

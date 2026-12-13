@@ -31,9 +31,10 @@ export function openThreadNamed(thread: string): void {
   perform(() => workspace.openThread(thread));
 }
 
-export function PageTitle({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) {
+export function PageTitle({ icon, title, action, children }: { icon: IconName; title: string; action?: ReactNode; children?: ReactNode }) {
+  const heading = <h1 className="pg-title"><Icon name={icon} size={22} />{title}</h1>;
   return <>
-    <h1 className="pg-title"><Icon name={icon} size={22} />{title}</h1>
+    {action === undefined ? heading : <div className="pg-title-row">{heading}{action}</div>}
     {children === undefined ? null : <p className="pg-sub">{children}</p>}
   </>;
 }
