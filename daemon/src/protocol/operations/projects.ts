@@ -16,12 +16,14 @@ export const ProjectChangeView = Type.Object({
   added: Omittable(Type.Array(Type.String())),
   removed: Omittable(Type.Array(Type.String())),
   archived: Omittable(Type.Boolean()),
+  folder: Omittable(Type.String()),
 });
 export type ProjectChangeView = Static<typeof ProjectChangeView>;
 
 export const ProjectView = Type.Object({
   id: Type.String(),
   name: Type.String(),
+  folder: Omittable(Type.String()),
   instructions: Omittable(Type.String()),
   files: Type.Array(Type.String()),
   created_at: Type.String(),
@@ -36,6 +38,7 @@ export type ProjectListing = Static<typeof ProjectListing>;
 
 export const CreateProjectArgs = Type.Object({
   name: Type.String(),
+  folder: Type.Optional(Nullable(Type.String())),
   instructions: Type.Optional(Nullable(Type.String())),
   files: Type.Optional(Nullable(Type.Array(Type.String()))),
 }, { additionalProperties: false });
@@ -44,11 +47,18 @@ export type CreateProjectArgs = Static<typeof CreateProjectArgs>;
 export const EditProjectArgs = Type.Object({
   id: Type.String(),
   name: Type.Optional(Nullable(Type.String())),
+  folder: Type.Optional(Nullable(Type.String())),
   instructions: Type.Optional(Nullable(Type.String())),
   files: Type.Optional(Nullable(Type.Array(Type.String()))),
   archived: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
 export type EditProjectArgs = Static<typeof EditProjectArgs>;
+
+export const RenameProjectFolderArgs = Type.Object({
+  from: Type.String(),
+  to: Type.Optional(Nullable(Type.String())),
+}, { additionalProperties: false });
+export type RenameProjectFolderArgs = Static<typeof RenameProjectFolderArgs>;
 
 export const AlarmFailure = Type.Object({ at: Type.String(), text: Type.String() });
 export type AlarmFailure = Static<typeof AlarmFailure>;

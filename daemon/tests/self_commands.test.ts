@@ -182,6 +182,25 @@ test("shore self project edit names what changed, or says nothing did, and needs
   }
 });
 
+test("shore self project puts a project in a folder when it makes or edits one, takes it out with an empty folder, and lists the folder it is in", async () => {
+  const asked: unknown[] = [];
+  const filed = project("saltmarsh", "Saltmarsh", { folder: "rp" });
+  const { ctx } = turn({
+    newProject: async (request) => { asked.push(request); return project("saltmarsh", request.name, request.folder === undefined ? {} : { folder: request.folder }); },
+    projects: () => [{ project: filed, threads: 2 }, { project: project("garden", "Garden", { folder: "Home", archived: AT }), threads: 0 }],
+    editProject: async (ref, edit) => { asked.push([ref, edit]); return { project: edit.folder === null ? project("saltmarsh", "Saltmarsh") : { ...filed, folder: edit.folder ?? "rp" }, changed: true }; },
+  });
+  expect((await runSelfCommand("project", { action: "new", name: "Saltmarsh", folder: "rp" }, ctx)).output).toStartWith("Made the project Saltmarsh (saltmarsh) in the folder rp. Start a thread");
+  expect((await runSelfCommand("project", { action: "edit", project: "saltmarsh", folder: "Stories" }, ctx)).output).toStartWith("Changed Saltmarsh: it's in the folder Stories now.");
+  expect((await runSelfCommand("project", { action: "edit", project: "saltmarsh", folder: "" }, ctx)).output).toStartWith("Changed Saltmarsh: it's in no folder now.");
+  expect(asked).toEqual([
+    { name: "Saltmarsh", folder: "rp", instructions: undefined, files: [] },
+    ["saltmarsh", { name: undefined, folder: "Stories", instructions: undefined, files: undefined, add: [], remove: [] }],
+    ["saltmarsh", { name: undefined, folder: null, instructions: undefined, files: undefined, add: [], remove: [] }],
+  ]);
+  expect((await runSelfCommand("project", { action: "list" }, ctx)).output).toBe("Saltmarsh (saltmarsh), in the folder rp: 2 threads\nGarden (garden), in the folder Home, archived: 0 threads");
+});
+
 test("what the alarms and projects refuse is said in their own words, and anything else as an error", async () => {
   const { ctx } = turn({
     cancelAlarm: async (id) => { throw new AlarmError("not_found", "gone", { name: "alarms_not_found", values: { id: String(id) } }); },

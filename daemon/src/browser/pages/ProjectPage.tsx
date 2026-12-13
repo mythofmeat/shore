@@ -5,8 +5,8 @@ import { workspace } from "../app/state.ts";
 import { Form, useSubmit } from "../chat/dialogs.tsx";
 import { PinsField, threadPinList } from "../chat/thread_prompt.tsx";
 import { useAction } from "../settings/shared.tsx";
-import { projectThreads } from "../sidebar/order.ts";
-import { threadLabel } from "../sidebar/Sidebar.tsx";
+import { FolderField } from "../sidebar/folders.tsx";
+import { folderNames, projectThreads, threadLabel } from "../sidebar/order.ts";
 import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
 import { AlarmRow } from "./ActivityPage.tsx";
@@ -23,21 +23,24 @@ export function changeWords(change: ProjectChangeView, character: string): strin
   if (change.renamed !== undefined) return `${who} renamed it “${change.renamed}”`;
   if (change.instructions !== undefined) return `${who} ${{ set: "added", changed: "changed", cleared: "cleared" }[change.instructions]} the instructions`;
   if (change.archived !== undefined) return `${who} ${change.archived ? "archived" : "unarchived"} it`;
+  if (change.folder !== undefined) return change.folder === "" ? `${who} took it out of its folder` : `${who} moved it to ${change.folder}`;
   const added = change.added ?? [];
   const removed = change.removed ?? [];
   const parts = [added.length === 0 ? [] : [`added ${listed(added)}`], removed.length === 0 ? [] : [`took out ${listed(removed)}`]].flat();
   return parts.length === 0 ? `${who} reordered the files` : `${who} ${parts.join(" and ")}`;
 }
 
-export function ProjectDialog({ project, close }: { project?: ProjectView; close: () => void }) {
+export function ProjectDialog({ project, folder: startIn, folders = [], close }: { project?: ProjectView; folder?: string | undefined; folders?: readonly string[]; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [name, setName] = useState(project?.name ?? "");
+  const [folder, setFolder] = useState(project?.folder ?? startIn ?? "");
+  const filed = folder.trim() === "" ? null : folder.trim();
   const [instructions, setInstructions] = useState(project?.instructions ?? "");
   const [files, setFiles] = useState((project?.files ?? []).join("\n"));
   return <Form title={project === undefined ? "New project" : `Edit ${project.name}`} close={close} busy={busy} error={error} action={project === undefined ? "Create" : "Save"} disabled={name.trim() === ""} submit={() => run(async () => {
     const listing = project === undefined
-      ? await workspace.actions.run("create_project", { name: name.trim(), instructions: instructions.trim(), files: threadPinList(files) })
-      : await workspace.actions.run("edit_project", { id: project.id, name: name.trim(), instructions: instructions.trim() === "" ? null : instructions.trim(), files: threadPinList(files) });
+      ? await workspace.actions.run("create_project", { name: name.trim(), ...(filed === null ? {} : { folder: filed }), instructions: instructions.trim(), files: threadPinList(files) })
+      : await workspace.actions.run("edit_project", { id: project.id, name: name.trim(), folder: filed, instructions: instructions.trim() === "" ? null : instructions.trim(), files: threadPinList(files) });
     workspace.noteProjects(listing.projects);
     if (project === undefined) {
       const made = listing.projects.find((each) => each.name === name.trim());
@@ -46,6 +49,7 @@ export function ProjectDialog({ project, close }: { project?: ProjectView; close
     return undefined;
   })}>
     <label className="field"><span>Name</span><input className="input" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label>
+    <FolderField value={folder} change={setFolder} folders={folders} />
     <label className="field"><span>Instructions <span className="muted">(optional)</span></span><textarea className="input textarea" rows={4} value={instructions} placeholder="What every thread in the project should know" onChange={(event) => setInstructions(event.target.value)} /></label>
     <PinsField label="Files" value={files} change={setFiles} note="optional, one per line" hint="Added to every thread in the project: a workspace path or [[link]], or a shell command after a ! whose output is shown instead." />
   </Form>;
@@ -67,7 +71,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
     workspace.noteProjects((await workspace.actions.run("edit_project", { id: project.id, archived: on })).projects);
     return on ? `Archived ${project.name}` : `Unarchived ${project.name}`;
   });
-  return <Page frame={frame} label={project.name} crumbs={[{ label: project.name }]} actions={archived ? undefined
+  return <Page frame={frame} label={project.name} crumbs={[...(project.folder === undefined ? [] : [{ label: project.folder }]), { label: project.name }]} actions={archived ? undefined
     : <button type="button" className="button primary small" disabled={!ready} onClick={() => navigate({ view: "new", project: project.id })}><Icon name="plus" size={15} />New thread in {project.name}</button>}>
     <PageTitle icon="folder" title={project.name}>Started {shortDay(project.created_at, now)}{project.created_by === "character" ? ` by ${character}` : ""}.{archived ? " Archived: its threads stay as they are." : ""}</PageTitle>
     <div className="pg-grid">
@@ -97,6 +101,6 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
         <p className="pg-aside"><button type="button" className="link-button" disabled={!ready || busy} onClick={() => archive(!archived)}>{archived ? "Unarchive this project" : "Archive this project"}</button></p>
       </div>
     </div>
-    {editing ? <ProjectDialog project={project} close={() => setEditing(false)} /> : null}
+    {editing ? <ProjectDialog project={project} folders={folderNames(state.projects)} close={() => setEditing(false)} /> : null}
   </Page>;
 }

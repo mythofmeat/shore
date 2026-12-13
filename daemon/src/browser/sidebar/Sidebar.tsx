@@ -7,18 +7,14 @@ import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { navigate, openSettings, useRoute, type Route } from "../app/route.ts";
-import { conversation, perform, useActiveRequests, usePinnedCharacters, workspace } from "../app/state.ts";
+import { conversation, perform, useActiveRequests, useOpenFolders, usePinnedCharacters, workspace } from "../app/state.ts";
 import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { pinnedAmong, sidebarCharacters } from "./characters.ts";
-import { shownUnread, threadSections, threadsByCharacter, totalUnread, type ProjectRow } from "./order.ts";
+import { FolderDialogs, FolderItem, ProjectItem, type FolderDialogKind } from "./folders.tsx";
+import { folderNames, shownUnread, threadLabel, threadSections, threadsByCharacter, totalUnread, type ProjectRow } from "./order.ts";
 import { useNow } from "./row_time.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
 import { ThreadRow } from "./ThreadRow.tsx";
-
-export function threadLabel(thread: Pick<ThreadView, "id" | "label" | "auto_label">): string {
-  if (thread.label !== undefined && thread.label !== "") return thread.label;
-  return thread.auto_label === true ? "New thread" : thread.id;
-}
 
 function useUnsentDrafts(): ReadonlySet<string> {
   const [unsent, setUnsent] = useState<ReadonlySet<string>>(() => new Set());
@@ -43,17 +39,11 @@ function ActivityNav({ open }: { open: () => void }) {
   </nav>;
 }
 
-function ProjectItem({ row, current, unread, ready, open }: { row: ProjectRow; current: boolean; unread: boolean; ready: boolean; open: () => void }) {
-  return <button type="button" className={`sidebar-item thread project-item ${current ? "on" : ""} ${unread ? "unread" : ""}`} aria-current={current ? "page" : undefined} disabled={!ready} onClick={open}>
-    <span className="sidebar-icon" aria-hidden="true"><Icon name="folder" size={14} /></span>
-    <span className="sidebar-name">{row.project.name}</span>
-    {unread ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">(unread messages)</span></> : null}
-  </button>;
-}
-
-function ThreadList({ state, shownThread, ready, select, openPage, newProject }: { state: ChromeSnapshot; shownThread: string | null; ready: boolean; select: (name: string) => void; openPage: (route: Route) => void; newProject: () => void }) {
+function ThreadList({ state, shownThread, ready, select, openPage, newProject }: { state: ChromeSnapshot; shownThread: string | null; ready: boolean; select: (name: string) => void; openPage: (route: Route) => void; newProject: (folder?: string) => void }) {
   const character = state.character ?? "";
   const groupId = useId();
+  const open = useOpenFolders(character);
+  const [dialog, setDialog] = useState<FolderDialogKind | null>(null);
   const unsent = useUnsentDrafts();
   const focused = useWindowFocused();
   const now = useNow();
@@ -66,16 +56,23 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
     opening={state.opening?.thread === thread.id && thread.id !== state.thread} ready={ready} select={() => select(thread.id)} />;
   const openThread = state.threads.find((thread) => thread.id === shownThread);
   const projectShown = (id: string) => route.view === "project" ? route.id === id : route.view === "new" ? route.project === id : chatShown && openThread?.project === id;
+  const projectUnread = (each: ProjectRow) => each.threads.some((thread) => unreadOf(thread) > 0);
+  const projectItem = (each: ProjectRow) => <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={projectUnread(each)}
+    open={() => openPage({ view: "project", id: each.project.id })} move={() => setDialog({ kind: "move", project: each.project })} />;
   return <nav className="sidebar-list" aria-label={`${character} threads`}>
     {sections.pinned.length === 0 ? null : <div className="thread-group" role="group" aria-labelledby={`${groupId}-pinned`}>
       <SideLabel id={`${groupId}-pinned`}>Pinned</SideLabel>
       {sections.pinned.map(row)}
     </div>}
     <div className="thread-group" role="group" aria-labelledby={`${groupId}-projects`}>
-      <SideLabel id={`${groupId}-projects`} action={<IconButton icon="plus" size={14} className="side-label-action" label="New project" disabled={!ready} onClick={newProject} />}>Projects</SideLabel>
-      {sections.projects.map((each) => <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={each.threads.some((thread) => unreadOf(thread) > 0)} open={() => openPage({ view: "project", id: each.project.id })} />)}
-      {sections.projects.length === 0 ? <p className="sidebar-empty">No projects yet.</p> : null}
+      <SideLabel id={`${groupId}-projects`} action={<IconButton icon="plus" size={14} className="side-label-action" label="New project" disabled={!ready} onClick={() => newProject()} />}>Projects</SideLabel>
+      {sections.folders.map((folder) => <FolderItem key={folder.name} character={character} folder={folder} open={open.includes(folder.name.toLowerCase())} ready={ready}
+        holdsCurrent={folder.rows.some((each) => projectShown(each.project.id))} unread={folder.rows.some(projectUnread)}
+        rename={() => setDialog({ kind: "rename", folder: folder.name })} newProject={() => newProject(folder.name)}>{folder.rows.map(projectItem)}</FolderItem>)}
+      {sections.projects.map(projectItem)}
+      {sections.folders.length === 0 && sections.projects.length === 0 ? <p className="sidebar-empty">No projects yet.</p> : null}
     </div>
+    <FolderDialogs dialog={dialog} character={character} projects={state.projects} folders={folderNames(state.projects)} close={() => setDialog(null)} />
     {sections.groups.map((group, index) => <div key={group.name} className="thread-group" role="group" aria-labelledby={`${groupId}-${String(index)}`}>
       <SideLabel id={`${groupId}-${String(index)}`}>{group.name}</SideLabel>
       {group.threads.map(row)}
@@ -129,7 +126,7 @@ function ConnectionStatus({ status }: { status: ChromeSnapshot["status"] }) {
 }
 
 export function Sidebar({ state, mobile, close, collapse, newCharacter, newThread, newProject, openSwitcher, openCharacters }: {
-  state: ChromeSnapshot; mobile: boolean; close: () => void; collapse: () => void; newCharacter: () => void; newThread: () => void; newProject: () => void; openSwitcher: () => void; openCharacters: () => void;
+  state: ChromeSnapshot; mobile: boolean; close: () => void; collapse: () => void; newCharacter: () => void; newThread: () => void; newProject: (folder?: string) => void; openSwitcher: () => void; openCharacters: () => void;
 }) {
   useActiveRequests();
   const [bindings] = useKeyBindings();
@@ -162,7 +159,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
       <p className="sidebar-empty">No characters yet.</p>
       <button type="button" className="sidebar-item" onClick={newCharacter}><Icon name="plus" /><span className="sidebar-name">New character</span></button>
     </> : null}</div>
-      : <ThreadList state={state} shownThread={shownThread} ready={ready} select={selectThread} openPage={openPage} newProject={() => { if (mobile) close(); newProject(); }} />}
+      : <ThreadList state={state} shownThread={shownThread} ready={ready} select={selectThread} openPage={openPage} newProject={(folder) => { if (mobile) close(); newProject(folder); }} />}
     <div className="sidebar-footer">
       <button type="button" className="sidebar-item" onClick={() => { openSettings(); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>
       <ConnectionStatus status={state.status} />

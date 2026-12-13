@@ -48,9 +48,10 @@ export const ENTER_SENDS_KEY = "shore.enter-sends";
 export const VIM_MODE_KEY = "shore.vim-mode";
 export const SIDEBAR_KEY = "shore.sidebar";
 const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
+const OPEN_FOLDERS_KEY = "shore.projects.open-folders";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, OPEN_FOLDERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
   perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
@@ -61,7 +62,7 @@ export const browserPush = new BrowserPush(browserPushPlatform(), workspace.conn
 export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
 
 function reloadStored(): void {
-  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload();
+  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); openFolders.reload();
   storedChanged();
 }
 
@@ -162,6 +163,47 @@ export const pinnedCharacters = new PinnedCharacters(kept);
 
 export function usePinnedCharacters(): readonly string[] | null {
   return useSyncExternalStore(pinnedCharacters.subscribe, pinnedCharacters.names);
+}
+
+const NO_FOLDERS: readonly string[] = [];
+
+class OpenFolders {
+  readonly #listeners = new Set<() => void>();
+  #raw: string | null = null;
+  #open: Readonly<Record<string, readonly string[]>> = {};
+  constructor(readonly storage: Pick<Storage, "getItem" | "setItem">) { this.reload(); }
+  subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
+  reload(): void {
+    const raw = this.storage.getItem(OPEN_FOLDERS_KEY);
+    if (raw === this.#raw) return;
+    this.#raw = raw;
+    try {
+      const parsed: unknown = JSON.parse(raw ?? "{}");
+      const entries = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? Object.entries(parsed) : [];
+      this.#open = Object.fromEntries(entries.map(([character, names]) => [character, Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : []]));
+    } catch { this.#open = {}; }
+    for (const listener of this.#listeners) listener();
+  }
+  of = (character: string): readonly string[] => this.#open[character] ?? NO_FOLDERS;
+  isOpen(character: string, folder: string): boolean {
+    return this.of(character).includes(folder.toLowerCase());
+  }
+  set(character: string, folder: string, open: boolean): void {
+    const key = folder.toLowerCase();
+    const rest = this.of(character).filter((name) => name !== key);
+    const next = open ? [...rest, key] : rest;
+    const { [character]: _was, ...others } = this.#open;
+    this.#open = next.length === 0 ? others : { ...others, [character]: next };
+    this.#raw = JSON.stringify(this.#open);
+    try { this.storage.setItem(OPEN_FOLDERS_KEY, this.#raw); } catch {}
+    for (const listener of this.#listeners) listener();
+  }
+}
+
+export const openFolders = new OpenFolders(kept);
+
+export function useOpenFolders(character: string): readonly string[] {
+  return useSyncExternalStore(openFolders.subscribe, () => openFolders.of(character));
 }
 
 export function errorText(error: unknown): string {

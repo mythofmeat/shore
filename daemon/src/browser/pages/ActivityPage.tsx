@@ -1,7 +1,7 @@
 import type { AlarmView, ProjectView, ThreadView, ThreadWakeView } from "../../protocol/operations.ts";
 import { workspace } from "../app/state.ts";
 import { useAction } from "../settings/shared.tsx";
-import { threadLabel } from "../sidebar/Sidebar.tsx";
+import { threadLabel } from "../sidebar/order.ts";
 import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
 import { dayAndTime, openThreadNamed, Page, PageTitle, Section, shortDay, type Frame } from "./Page.tsx";

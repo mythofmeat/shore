@@ -13,6 +13,8 @@ export const MAX_PROJECT_FILES = 20;
 
 export const MAX_PROJECT_NAME_LENGTH = 80;
 
+export const MAX_FOLDER_NAME_LENGTH = 40;
+
 const MAX_PROJECT_ID_LENGTH = 48;
 
 export type ProjectAuthor = "user" | "character";
@@ -22,11 +24,13 @@ export type ProjectChange =
   | { at: string; by: ProjectAuthor; renamed: string }
   | { at: string; by: ProjectAuthor; instructions: "set" | "changed" | "cleared" }
   | { at: string; by: ProjectAuthor; added: string[]; removed: string[] }
-  | { at: string; by: ProjectAuthor; archived: boolean };
+  | { at: string; by: ProjectAuthor; archived: boolean }
+  | { at: string; by: ProjectAuthor; folder: string };
 
 export interface ProjectRecord {
   id: string;
   name: string;
+  folder?: string;
   instructions?: string;
   files?: string[];
   created_at: string;
@@ -40,7 +44,7 @@ export interface ProjectsIndex {
   projects: ProjectRecord[];
 }
 
-export type ProjectErrorKind = "invalid_name" | "invalid_files" | "exists" | "not_found" | "archived";
+export type ProjectErrorKind = "invalid_name" | "invalid_folder" | "invalid_files" | "exists" | "not_found" | "archived";
 
 export class ProjectError extends Error {
   constructor(
@@ -100,6 +104,30 @@ export function cleanProjectName(raw: string): string {
   if (name.length > MAX_PROJECT_NAME_LENGTH) throw refusal("invalid_name", "projects_name_long", { max: String(MAX_PROJECT_NAME_LENGTH) });
   if (/\p{Cc}/u.test(name)) throw refusal("invalid_name", "projects_name_control");
   return name;
+}
+
+export function cleanFolderName(raw: string | null | undefined): string | undefined {
+  const name = (raw ?? "").trim().replace(/\s+/g, " ");
+  if (name === "") return undefined;
+  if (name.length > MAX_FOLDER_NAME_LENGTH) throw refusal("invalid_folder", "projects_folder_long", { max: String(MAX_FOLDER_NAME_LENGTH) });
+  if (/\p{Cc}/u.test(name)) throw refusal("invalid_folder", "projects_folder_control");
+  return name;
+}
+
+function sameFolder(folder: string | undefined, name: string): boolean {
+  return folder !== undefined && folder.toLowerCase() === name.toLowerCase();
+}
+
+function filedAs(projects: readonly ProjectRecord[], raw: string | null | undefined): string | undefined {
+  const name = cleanFolderName(raw);
+  if (name === undefined) return undefined;
+  return projects.find((project) => sameFolder(project.folder, name))?.folder ?? name;
+}
+
+export function projectFolders(index: ProjectsIndex): string[] {
+  const names = new Map<string, string>();
+  for (const project of index.projects) if (project.folder !== undefined && !names.has(project.folder.toLowerCase())) names.set(project.folder.toLowerCase(), project.folder);
+  return [...names.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
 
 function slug(name: string): string {
@@ -212,6 +240,7 @@ export async function resolveProjectFiles(
 
 export interface NewProject {
   name: string;
+  folder?: string | undefined;
   instructions?: string | undefined;
   files?: readonly string[] | undefined;
   by: ProjectAuthor;
@@ -221,11 +250,13 @@ export interface NewProject {
 export function withNewProject(index: ProjectsIndex, project: NewProject, now: string): { index: ProjectsIndex; project: ProjectRecord } {
   const name = cleanProjectName(project.name);
   requireNameFree(index, name);
+  const folder = filedAs(index.projects, project.folder);
   const files = projectFiles(project.files ?? []);
   const instructions = project.instructions?.trim() ?? "";
   const record: ProjectRecord = {
     id: newProjectId(index, name),
     name,
+    ...(folder === undefined ? {} : { folder }),
     ...(instructions === "" ? {} : { instructions }),
     ...(files.length === 0 ? {} : { files }),
     created_at: now,
@@ -238,6 +269,7 @@ export function withNewProject(index: ProjectsIndex, project: NewProject, now: s
 
 export interface ProjectEdit {
   name?: string | undefined;
+  folder?: string | null | undefined;
   instructions?: string | null | undefined;
   files?: readonly string[] | undefined;
   archived?: boolean | undefined;
@@ -270,6 +302,14 @@ export function withProjectEdit(index: ProjectsIndex, ref: string, edit: Project
     next = { ...next, name };
     changes.push({ at: now, by, renamed: name });
   }
+  if (edit.folder !== undefined) {
+    const folder = filedAs(index.projects, edit.folder);
+    if (folder !== record.folder) {
+      const { folder: _was, ...rest } = next;
+      next = folder === undefined ? rest : { ...rest, folder };
+      changes.push({ at: now, by, folder: folder ?? "" });
+    }
+  }
   const instructions = editedInstructions(record, edit.instructions);
   if (instructions !== undefined) {
     const { instructions: _was, ...rest } = next;
@@ -294,4 +334,19 @@ export function withProjectEdit(index: ProjectsIndex, ref: string, edit: Project
   }
   const project = { ...next, history: [...record.history, ...changes] };
   return { index: { ...index, projects: index.projects.map((each) => each.id === record.id ? project : each) }, project, changes };
+}
+
+export function withFolderRenamed(index: ProjectsIndex, from: string, to: string | null | undefined, by: ProjectAuthor, now: string): { index: ProjectsIndex; moved: number } {
+  const wanted = from.trim().replace(/\s+/g, " ");
+  const inside = (project: ProjectRecord) => sameFolder(project.folder, wanted);
+  if (!index.projects.some(inside)) throw refusal("not_found", "projects_folder_not_found", { folder: JSON.stringify(wanted) });
+  const folder = filedAs(index.projects.filter((project) => !inside(project)), to);
+  let moved = 0;
+  const projects = index.projects.map((project): ProjectRecord => {
+    if (!inside(project) || project.folder === folder) return project;
+    moved += 1;
+    const { folder: _was, ...rest } = project;
+    return { ...rest, ...(folder === undefined ? {} : { folder }), history: [...project.history, { at: now, by, folder: folder ?? "" }] };
+  });
+  return { index: { ...index, projects }, moved };
 }

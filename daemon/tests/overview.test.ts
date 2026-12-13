@@ -52,7 +52,7 @@ const garden = () => [
 
 const projects = () => [
   project("garden", "Garden", "09-03", { instructions: "Water daily.", files: ["notes.md", "!date"] }),
-  project("lawn", "Lawn", "09-02"),
+  project("lawn", "Lawn", "09-02", { folder: "Outside" }),
   project("old", "Old", "09-04", { archived: day("10-20") }),
   project("empty", "Empty", "10-20"),
   project("bare", "Bare", "09-01"),
@@ -74,7 +74,7 @@ describe("the overview of a character's threads, projects and alarms", () => {
       pinned: [{ id: "d", at: day("10-02") }, { id: "c", project: "Garden", at: day("10-05") }],
       projects: [
         { id: "empty", name: "Empty", threads: 0 },
-        { id: "lawn", name: "Lawn", threads: 1, newest: { id: "l1", label: "Mow", project: "Lawn", at: day("10-06") } },
+        { id: "lawn", name: "Lawn", folder: "Outside", threads: 1, newest: { id: "l1", label: "Mow", project: "Lawn", at: day("10-06") } },
         { id: "garden", name: "Garden", threads: 3, newest: { id: "c", project: "Garden", at: day("10-05") } },
         { id: "bare", name: "Bare", threads: 0 },
       ],
@@ -131,7 +131,7 @@ Pinned
 
 Projects
 - Empty: 0 threads
-- Lawn: 1 thread, newest "Mow", Tuesday 2026-10-06 · 12:00 AM
+- Lawn (folder Outside): 1 thread, newest "Mow", Tuesday 2026-10-06 · 12:00 AM
 - Garden: 3 threads, newest "c", Monday 2026-10-05 · 12:00 AM
 - Bare: 0 threads
 
@@ -148,7 +148,7 @@ Everything you and Mara have written, in every thread, is in the sqlite database
   shore self thread new [--project P] "message"      start a thread with Mara
   shore self alarm add WHEN [--project P] [--every E] [--check CMD] "note"
   shore self alarm list  ·  shore self alarm cancel ID
-  shore self project new NAME  ·  shore self project edit NAME  ·  shore self project list
+  shore self project new NAME [--folder F]  ·  shore self project edit NAME  ·  shore self project list
 Mara sees a project's threads on the project's page, and other threads in their list.
 When an alarm wakes you, you're in a new thread of your own, in the alarm's project if it has one. Write in it and it's marked new for Mara. Write nothing and they won't see it unless they go looking.`);
   });

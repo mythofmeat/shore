@@ -5,7 +5,7 @@ import { workspace } from "../app/state.ts";
 import { unarchiveThread } from "../chat/actions.ts";
 import { useAction } from "../settings/shared.tsx";
 import { archivedOf } from "../sidebar/order.ts";
-import { threadLabel } from "../sidebar/Sidebar.tsx";
+import { threadLabel } from "../sidebar/order.ts";
 import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
 import { openThreadNamed, Page, PageTitle, Section, shortDay, type Frame } from "./Page.tsx";

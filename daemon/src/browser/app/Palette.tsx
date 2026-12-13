@@ -4,7 +4,7 @@ import { Dialog } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { makeHome } from "../chat/actions.ts";
 import { readOnlyThread, threadsByCharacter } from "../sidebar/order.ts";
-import { threadLabel } from "../sidebar/Sidebar.tsx";
+import { threadLabel } from "../sidebar/order.ts";
 import { UnreadBadge } from "../sidebar/ThreadRow.tsx";
 import { previousVisit, switcherThreads } from "./recent.ts";
 import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch } from "./intents.ts";
@@ -53,7 +53,7 @@ export function Palette({ state, close, newThread, newProject, newCharacter, ope
     const pages = state.character === null ? [] : [
       { id: "activity", label: "Open Activity", detail: `${state.character} · alarms and wakes`, icon: "activity" as const, group: "Threads", run: run(() => navigate({ view: "activity" })) },
       { id: "archived", label: "Open Archived", detail: `${state.character} · archived threads and projects`, icon: "archive" as const, group: "Threads", run: run(() => navigate({ view: "archived" })) },
-      ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: "Project", icon: "folder" as const, group: "Threads", run: run(() => navigate({ view: "project", id: project.id })) })),
+      ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: project.folder === undefined ? "Project" : `Project in ${project.folder}`, icon: "folder" as const, group: "Threads", run: run(() => navigate({ view: "project", id: project.id })) })),
     ];
     return [
       ...threads,

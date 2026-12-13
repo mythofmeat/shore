@@ -222,6 +222,10 @@ import t__tools__self__project_changed from "../../prompts/tools/self/project_ch
 import t__tools__self__change_name from "../../prompts/tools/self/change_name.md" with { type: "text" };
 import t__tools__self__change_instructions from "../../prompts/tools/self/change_instructions.md" with { type: "text" };
 import t__tools__self__change_files from "../../prompts/tools/self/change_files.md" with { type: "text" };
+import t__tools__self__change_folder from "../../prompts/tools/self/change_folder.md" with { type: "text" };
+import t__tools__self__folder_long from "../../prompts/tools/self/folder_long.md" with { type: "text" };
+import t__tools__self__folder_control from "../../prompts/tools/self/folder_control.md" with { type: "text" };
+import t__tools__self__folder_not_found from "../../prompts/tools/self/folder_not_found.md" with { type: "text" };
 import t__tools__self__project_unchanged from "../../prompts/tools/self/project_unchanged.md" with { type: "text" };
 import t__tools__self__project_line from "../../prompts/tools/self/project_line.md" with { type: "text" };
 import t__tools__self__project_none from "../../prompts/tools/self/project_none.md" with { type: "text" };
@@ -324,7 +328,7 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
     alarms: "the alarms, soonest first, one overview_alarm line each, when there are any",
   }),
   text("overview_thread", engine__overview_thread, "A thread in the overview.", { thread: "its id", label: "its label, when it has one", project: "its project, when it is in one", when: `when it was last active: ${WHEN}` }),
-  text("overview_project", engine__overview_project, "A project in the overview.", { name: "its name", count: "how many threads are in it", one: "set when that is one", newest: "its newest thread's label", when: `when that thread was last active: ${WHEN}` }),
+  text("overview_project", engine__overview_project, "A project in the overview.", { name: "its name", folder: "the folder it is in, when it is in one", count: "how many threads are in it", one: "set when that is one", newest: "its newest thread's label", when: `when that thread was last active: ${WHEN}` }),
   text("overview_alarm", engine__overview_alarm, "An alarm in the overview.", { id: "its number", when: `when it goes off next: ${WHEN}`, every: "how often it repeats, like 1d or 2h, when it does", project: "its project, when it has one", note: "its note, on one line and cut short" }),
   text("overview_more", engine__overview_more, "After the overview's threads or alarms, when there are more than it lists.", { count: "how many more" }),
   must("alarm_wake", engine__alarm_wake, "The message that opens the thread an alarm wakes the character in.", {
@@ -613,18 +617,22 @@ export const SELF_TEXTS: readonly TextSpec[] = [
   must("alarms_note_empty", t__tools__self__note_empty, "shore self alarm add's error for an alarm with no note."),
   must("alarms_note_long", t__tools__self__note_long, "shore self alarm add's error for a note that is too long.", { max: "how long a note can be" }),
   must("alarms_not_found", t__tools__self__alarm_not_found, "shore self alarm cancel's error for an alarm there isn't.", { id: "the number given" }),
-  text("self_project_made", t__tools__self__project_made, "What shore self project new answers once it makes a project.", { name: "its name", project: "its id", files: "its files, with \", \" between them, when it has any" }),
+  text("self_project_made", t__tools__self__project_made, "What shore self project new answers once it makes a project.", { name: "its name", project: "its id", folder: "the folder it is in, when it is in one", files: "its files, with \", \" between them, when it has any" }),
   text("self_project_changed", t__tools__self__project_changed, "What shore self project edit answers once it changes a project.", { name: "its name", changes: "what changed, as the self_change_ texts have it, with \"; \" between them" }),
   text("self_change_name", t__tools__self__change_name, "In self_project_changed, for a new name.", { name: "the new name" }),
   text("self_change_instructions", t__tools__self__change_instructions, "In self_project_changed, for its instructions.", { set: "set when it had none before", cleared: "set when it has none now" }),
   text("self_change_files", t__tools__self__change_files, "In self_project_changed, for its files.", { files: "its files now, with \", \" between them, when it has any" }),
+  text("self_change_folder", t__tools__self__change_folder, "In self_project_changed, for the folder it is in.", { folder: "the folder it is in now, when it is in one" }),
   text("self_project_unchanged", t__tools__self__project_unchanged, "What shore self project edit answers when nothing changed.", { name: "its name" }),
-  text("self_project_line", t__tools__self__project_line, "One project in what shore self project list answers.", { name: "its name", project: "its id", archived: "set when it is archived", count: "how many threads are in it", one: "set when that is one", instructions: "its instructions, when it has any", files: "its files, with \", \" between them, when it has any" }),
+  text("self_project_line", t__tools__self__project_line, "One project in what shore self project list answers.", { name: "its name", project: "its id", folder: "the folder it is in, when it is in one", archived: "set when it is archived", count: "how many threads are in it", one: "set when that is one", instructions: "its instructions, when it has any", files: "its files, with \", \" between them, when it has any" }),
   text("self_project_none", t__tools__self__project_none, "What shore self project list answers when there are no projects."),
   must("self_project_no_name", t__tools__self__project_no_name, "shore self project edit's error when no project is named."),
   must("projects_name_empty", t__tools__self__name_empty, "The error for a project with no name."),
   must("projects_name_long", t__tools__self__name_long, "The error for a project name that is too long.", { max: "how long a name can be" }),
   must("projects_name_control", t__tools__self__name_control, "The error for a project name with control characters."),
+  must("projects_folder_long", t__tools__self__folder_long, "The error for a folder name that is too long.", { max: "how long a folder name can be" }),
+  must("projects_folder_control", t__tools__self__folder_control, "The error for a folder name with control characters."),
+  must("projects_folder_not_found", t__tools__self__folder_not_found, "The error for a folder no project is in.", { folder: "what was given, in quotes" }),
   must("projects_not_found", t__tools__self__project_not_found, "The error for a project there isn't.", { project: "what was given, in quotes" }),
   must("projects_exists", t__tools__self__project_exists, "The error for a project name another project has.", { project: "the name, in quotes" }),
   must("projects_archived", t__tools__self__project_archived, "The error for changing or using an archived project.", { project: "its name, in quotes", user: "the user's name" }),

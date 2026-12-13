@@ -2,7 +2,13 @@ import type { ProjectView, ThreadView } from "../../protocol/operations.ts";
 
 export interface ThreadGroup { name: string; threads: ThreadView[] }
 export interface ProjectRow { project: ProjectView; threads: ThreadView[] }
-export interface ThreadSections { pinned: ThreadView[]; projects: ProjectRow[]; groups: ThreadGroup[]; archived: number }
+export interface ProjectFolder { name: string; rows: ProjectRow[] }
+export interface ThreadSections { pinned: ThreadView[]; folders: ProjectFolder[]; projects: ProjectRow[]; groups: ThreadGroup[]; archived: number }
+
+export function threadLabel(thread: Pick<ThreadView, "id" | "label" | "auto_label">): string {
+  if (thread.label !== undefined && thread.label !== "") return thread.label;
+  return thread.auto_label === true ? "New thread" : thread.id;
+}
 
 export function readOnlyThread(thread: Pick<ThreadView, "archived"> | undefined): boolean {
   return thread?.archived !== undefined;
@@ -79,6 +85,29 @@ export function projectRows(projects: readonly ProjectView[], threads: readonly 
   return projects.filter((project) => project.archived === undefined).map((project) => ({ project, threads: projectThreads(threads, project.id) }));
 }
 
+function byName(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { sensitivity: "base" });
+}
+
+export function folderNames(projects: readonly ProjectView[]): string[] {
+  const names = new Map<string, string>();
+  for (const { folder } of projects) if (folder !== undefined && !names.has(folder.toLowerCase())) names.set(folder.toLowerCase(), folder);
+  return [...names.values()].sort(byName);
+}
+
+export function projectFolders(rows: readonly ProjectRow[]): { folders: ProjectFolder[]; unfiled: ProjectRow[] } {
+  const folders = new Map<string, ProjectFolder>();
+  const unfiled: ProjectRow[] = [];
+  for (const row of rows) {
+    const name = row.project.folder;
+    if (name === undefined) { unfiled.push(row); continue; }
+    const folder = folders.get(name.toLowerCase()) ?? { name, rows: [] };
+    folder.rows.push(row);
+    folders.set(name.toLowerCase(), folder);
+  }
+  return { folders: [...folders.values()].sort((a, b) => byName(a.name, b.name)), unfiled };
+}
+
 export function looseOf(threads: readonly ThreadView[], open: string | null): ThreadView[] {
   return threads.filter((thread) => loose(thread, open)).sort(newestFirst);
 }
@@ -88,9 +117,11 @@ export function archivedOf(threads: readonly ThreadView[]): ThreadView[] {
 }
 
 export function threadSections(threads: readonly ThreadView[], projects: readonly ProjectView[], open: string | null, now: number): ThreadSections {
+  const { folders, unfiled } = projectFolders(projectRows(projects, threads));
   return {
     pinned: pinnedOf(threads),
-    projects: projectRows(projects, threads),
+    folders,
+    projects: unfiled,
     groups: byDate(looseOf(threads, open), now),
     archived: archivedOf(threads).length + projects.filter((project) => project.archived !== undefined).length,
   };

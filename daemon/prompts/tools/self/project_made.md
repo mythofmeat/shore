@@ -1,1 +1,1 @@
-Made the project {{name}} ({{project}}).{{#if files}} Its files: {{files}}.{{/if}} Start a thread in it with shore self thread new --project {{project}}, or set an alarm in it with --project {{project}}.
+Made the project {{name}} ({{project}}){{#if folder}} in the folder {{folder}}{{/if}}.{{#if files}} Its files: {{files}}.{{/if}} Start a thread in it with shore self thread new --project {{project}}, or set an alarm in it with --project {{project}}.

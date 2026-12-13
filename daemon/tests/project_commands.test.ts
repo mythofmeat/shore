@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 
 import { CommandError } from "../src/commands/errors.ts";
-import { cancelAlarm, createProject, editProject, listAlarms, listProjects, type ProjectsContext } from "../src/commands/projects.ts";
+import { cancelAlarm, createProject, editProject, listAlarms, listProjects, renameProjectFolder, type ProjectsContext } from "../src/commands/projects.ts";
 import { changeAlarms, withNewAlarm } from "../src/engine/alarms.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -54,6 +54,23 @@ test("an edit sets and clears instructions, archives, and says the projects chan
   expect(await refusal(() => createProject(failing.ctx, { name: "Garden", files: ["beds.md"] }))).toBe(broken);
   expect(await refusal(() => editProject(failing.ctx, { id: "garden", files: ["beds.md"] }))).toBe(broken);
   expect(failing.told).toEqual([]);
+});
+
+test("a project's folder is given when it is made, changed or cleared by an edit, and renamed with every project in it; a folder no project is in is not found, and a bad name is refused", async () => {
+  const { ctx, told } = await context();
+  await createProject(ctx, { name: "Saltmarsh", folder: " rp " });
+  await createProject(ctx, { name: "Garden", folder: null });
+  const moved = await editProject(ctx, { id: "garden", folder: "RP" });
+  expect(moved.projects.map((each) => each.folder)).toEqual(["rp", "rp"]);
+  expect(moved.projects[1]?.history.at(-1)).toEqual({ at: NOW, by: "user", folder: "rp" });
+  const renamed = await renameProjectFolder(ctx, { from: "rp", to: "Roleplay" });
+  expect(renamed.projects.map((each) => each.folder)).toEqual(["Roleplay", "Roleplay"]);
+  expect((await editProject(ctx, { id: "garden", folder: null })).projects.map((each) => each.folder)).toEqual(["Roleplay", undefined]);
+  expect((await renameProjectFolder(ctx, { from: "roleplay" })).projects.map((each) => each.folder)).toEqual([undefined, undefined]);
+  expect(told).toEqual(["projects", "projects", "projects", "projects", "projects", "projects"]);
+  expect(await refusal(() => renameProjectFolder(ctx, { from: "rp", to: "x" }))).toEqual(["not_found", "There is no folder \"rp\"."]);
+  expect(await refusal(() => editProject(ctx, { id: "garden", folder: "x".repeat(41) }))).toEqual(["invalid_request", "A folder's name can be at most 40 characters."]);
+  expect(told.length).toBe(6);
 });
 
 test("alarms are listed soonest first, and cancelling one takes it out and says the alarms changed, or says it isn't there", async () => {

@@ -35,6 +35,7 @@ export function projectFacts(project: ProjectView): string {
   const count = project.files.length;
   return [
     project.name,
+    project.folder === undefined ? [] : [`in ${project.folder}`],
     count === 0 ? [] : [`${String(count)} file${count === 1 ? "" : "s"}`],
     project.archived === undefined ? [] : ["archived"],
   ].flat().join(DOT);
@@ -66,11 +67,13 @@ function files(invocation: Invocation): string[] | undefined {
 
 function edited(invocation: Invocation): OperationInput<"edit_project"> {
   const instructions = cleared(invocation, "instructions");
+  const folder = cleared(invocation, "folder");
   const archive = flag(invocation, "archive") ? true : flag(invocation, "no-archive") ? false : undefined;
   const changed = files(invocation);
   return {
     id: text(invocation, "id") ?? "",
     ...(text(invocation, "name") === undefined ? {} : { name: text(invocation, "name") ?? null }),
+    ...(folder === undefined ? {} : { folder }),
     ...(instructions === undefined ? {} : { instructions }),
     ...(changed === undefined ? {} : { files: changed }),
     ...(archive === undefined ? {} : { archived: archive }),
@@ -79,6 +82,7 @@ function edited(invocation: Invocation): OperationInput<"edit_project"> {
 
 const JSON_OPTION = { long: "json", help: "Output raw JSON", inherited: true };
 const PROJECT = { name: "ID", help: "The project's id, as `shore project` lists it", completes: "projects" } as const;
+const FOLDER = { long: "folder", value: "FOLDER", help: "The folder it's listed in, to keep a long list tidy", completes: "project-folders" } as const;
 const INSTRUCTIONS = { long: "instructions", value: "TEXT", help: "What every thread in the project is told, in the system prompt" };
 const FILE = { long: "file", value: "FILE", repeats: true, help: "A file every thread in the project sees: a workspace path, a [[link]], or a command starting with !; repeat for more", completes: "workspace-files" } as const;
 
@@ -109,26 +113,49 @@ export const PROJECT_COMMAND: CommandSpec = {
       about: "Start a project",
       examples: ["shore project new 'Album club' --instructions 'One album a week.' --file album-club/so-far.md"],
       args: [{ name: "NAME", help: "The project's name" }],
-      options: [INSTRUCTIONS, FILE],
+      options: [FOLDER, INSTRUCTIONS, FILE],
       run: shown("create_project", (invocation) => ({
         name: text(invocation, "name") ?? "",
+        ...(text(invocation, "folder") === undefined ? {} : { folder: text(invocation, "folder") ?? null }),
         ...(text(invocation, "instructions") === undefined ? {} : { instructions: text(invocation, "instructions") ?? null }),
         ...(list(invocation, "file").length === 0 ? {} : { files: [...list(invocation, "file")] }),
       }), projectList),
     },
     {
       name: "set",
-      about: "Rename a project, change its instructions or files, or archive it",
+      about: "Rename a project, move it to a folder, change its instructions or files, or archive it",
       more: "Archiving a project leaves its threads as they are.",
       examples: ["shore project set album-club --file album-club/so-far.md --file album-club/rules.md", "shore project set album-club --archive"],
       args: [PROJECT],
       options: [
         { long: "name", value: "NAME", help: "Its new name" },
+        ...clearable(FOLDER, "Take it out of its folder"),
         ...clearable(INSTRUCTIONS, "Clear the instructions"),
         ...clearable({ ...FILE, help: "A file to replace the ones it has; repeat for more" }, "Clear the files", "no-files"),
         ...toggle("archive", "Archive it", "Bring it back from the archive"),
       ],
       run: shown("edit_project", edited, projectList),
+    },
+    {
+      name: "folder",
+      about: "Rename a folder of projects, or take its projects out of it",
+      commands: [
+        {
+          name: "rename",
+          about: "Rename a folder",
+          more: "The name of another folder puts the two together.",
+          examples: ["shore project folder rename rp roleplay"],
+          args: [{ name: "FOLDER", help: "The folder's name", completes: "project-folders" }, { name: "NAME", help: "Its new name" }],
+          run: shown("rename_project_folder", (invocation) => ({ from: text(invocation, "folder") ?? "", to: text(invocation, "name") ?? "" }), projectList),
+        },
+        {
+          name: "remove",
+          about: "Take every project out of a folder",
+          more: "The projects stay as they are, in no folder.",
+          args: [{ name: "FOLDER", help: "The folder's name", completes: "project-folders" }],
+          run: shown("rename_project_folder", (invocation) => ({ from: text(invocation, "folder") ?? "", to: null }), projectList),
+        },
+      ],
     },
   ],
   run: shown("list_projects", () => ({}), projectList),

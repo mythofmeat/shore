@@ -42,6 +42,11 @@ describe("each alarm and project command line sends the daemon exactly this comm
     [["project", "set", "club"], "edit_project", { id: "club" }],
     [["project", "set", "club", "--name", "Club", "--instructions", "Two a week.", "--file", "a.md", "--archive"], "edit_project", { id: "club", name: "Club", instructions: "Two a week.", files: ["a.md"], archived: true }],
     [["project", "set", "club", "--no-instructions", "--no-files", "--no-archive"], "edit_project", { id: "club", instructions: null, files: [], archived: false }],
+    [["project", "new", "Album club", "--folder", "Clubs"], "create_project", { name: "Album club", folder: "Clubs" }],
+    [["project", "set", "club", "--folder", "Clubs"], "edit_project", { id: "club", folder: "Clubs" }],
+    [["project", "set", "club", "--no-folder"], "edit_project", { id: "club", folder: null }],
+    [["project", "folder", "rename", "Clubs", "Societies"], "rename_project_folder", { from: "Clubs", to: "Societies" }],
+    [["project", "folder", "remove", "Clubs"], "rename_project_folder", { from: "Clubs", to: null }],
   ];
   for (const [argv, name, body] of cases) {
     test(argv.join(" "), async () => {
@@ -51,6 +56,12 @@ describe("each alarm and project command line sends the daemon exactly this comm
       expect(daemon.calls.map((call): unknown[] => [call.name, call.body])).toEqual([[name, body]]);
     });
   }
+
+  test("renaming a folder needs its new name, and nothing is sent without one", async () => {
+    const daemon = answering(() => PROJECTS);
+    expect([(await daemon.run(["project", "folder", "rename", "Clubs"])).code, (await daemon.run(["project", "folder", "remove"])).code]).toEqual([2, 2]);
+    expect(daemon.calls).toEqual([]);
+  });
 
   test("an alarm is cancelled by a whole number, and nothing is sent for anything else", async () => {
     const daemon = answering(() => ALARMS);

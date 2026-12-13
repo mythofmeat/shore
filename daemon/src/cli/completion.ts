@@ -144,6 +144,7 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       if (completes === "texts") return (await connection.operation("texts", {}, terminal)).texts.map((entry) => ({ value: entry.name, help: entry.place }));
       if (completes === "sections") return (await connection.operation("status", {}, terminal)).sections.map((value) => ({ value }));
       if (completes === "projects") return (await connection.operation("list_projects", {}, terminal)).projects.filter((project) => project.archived === undefined).map((project) => ({ value: project.id, help: project.name }));
+      if (completes === "project-folders") return [...new Set((await connection.operation("list_projects", {}, terminal)).projects.flatMap((project) => project.folder === undefined ? [] : [project.folder]))].map((value) => ({ value }));
       if (completes === "usage-providers" || completes === "usage-api-keys" || completes === "usage-models" || completes === "call-types") return await usageCandidates(connection, terminal, completes);
       if (completes === "tools") return toolCandidates(await connection.operation("tools", {}, terminal));
       if (completes === "tool-arguments") {

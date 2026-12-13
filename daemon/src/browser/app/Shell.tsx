@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
-import { Sidebar, threadLabel } from "../sidebar/Sidebar.tsx";
-import { sortThreads, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
+import { Sidebar } from "../sidebar/Sidebar.tsx";
+import { folderNames, sortThreads, threadLabel, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
 import { Chat } from "../chat/Chat.tsx";
 import { PurgeDialogs } from "../chat/purge.tsx";
 import { Settings } from "../settings/Settings.tsx";
@@ -37,6 +37,8 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const [drawer, setDrawer] = useState(false);
   const [dialog, setDialog] = useState<"character" | "characters" | "project" | "palette" | null>(null);
   const [threadDialog, setThreadDialog] = useState<ThreadDialogRequest | null>(null);
+  const [projectFolder, setProjectFolder] = useState<string | undefined>(undefined);
+  const newProject = (folder?: string) => { setProjectFolder(folder); setDialog("project"); };
   const unread = unreadEverywhere(state, useWindowFocused());
   useEffect(() => {
     const open = (event: Event) => { setThreadDialog((event as CustomEvent<ThreadDialogRequest>).detail); };
@@ -98,7 +100,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   });
   return <div className="shell" data-sidebar={open ? "open" : "closed"} data-layout={mobile ? "mobile" : "desktop"}>
     {mobile && drawer ? <button type="button" className="scrim" aria-label="Close sidebar" tabIndex={-1} onClick={closeDrawer} /> : null}
-    {open ? <Sidebar state={state} mobile={mobile} close={closeDrawer} collapse={() => setExpanded(false)} newCharacter={() => setDialog("character")} newThread={newThread} newProject={() => setDialog("project")} openSwitcher={() => setDialog("palette")} openCharacters={() => setDialog("characters")} /> : null}
+    {open ? <Sidebar state={state} mobile={mobile} close={closeDrawer} collapse={() => setExpanded(false)} newCharacter={() => setDialog("character")} newThread={newThread} newProject={newProject} openSwitcher={() => setDialog("palette")} openCharacters={() => setDialog("characters")} /> : null}
     <div className="main">
       {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} />
         : route.view === "activity" ? <ActivityPage frame={frame} />
@@ -108,8 +110,8 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     </div>
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}
     {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}
-    {dialog === "project" && state.character !== null ? <ProjectDialog close={() => setDialog(null)} /> : null}
-    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} newThread={newThread} newProject={() => setDialog("project")} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
+    {dialog === "project" && state.character !== null ? <ProjectDialog folder={projectFolder} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
+    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} newThread={newThread} newProject={() => newProject()} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     <PurgeDialogs />
     <Toasts />

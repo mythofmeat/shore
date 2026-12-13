@@ -19,12 +19,14 @@ export interface NewAlarmRequest {
 
 export interface NewProjectRequest {
   name: string;
+  folder?: string | undefined;
   instructions?: string | undefined;
   files: readonly string[];
 }
 
 export interface ProjectEditRequest {
   name?: string | undefined;
+  folder?: string | null | undefined;
   instructions?: string | null | undefined;
   files?: readonly string[] | undefined;
   add: readonly string[];

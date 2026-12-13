@@ -254,14 +254,15 @@ describe("one lookup per completion", () => {
   test("models are offered favourites first, described by their provider, and folders and workspace files by name", async () => {
     const summary = (name: string, favorite: boolean): Record<string, unknown> => ({ name, qualified_name: `x:${name}`, sdk: "x", model_id: name, source: "static", hidden: false, favorite });
     const models = { models: { anthropic: [summary("sonnet", false), summary("opus", true)], openrouter: [summary("qwen", false), summary("kimi", true)] }, active: null, roles: [], include_hidden: false, favorites_only: false, favorite_count: 2, hidden_count: 0 };
-    const project = (id: string, name: string, archived?: string) => ({ id, name, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...(archived === undefined ? {} : { archived }) });
-    const projects = { character: "ada", projects: [project("garden", "Garden"), project("old", "Old", "2026-11-02T00:00:00Z"), project("lamp", "Lamp")] };
+    const project = (id: string, name: string, archived?: string, folder?: string) => ({ id, name, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...(archived === undefined ? {} : { archived }), ...(folder === undefined ? {} : { folder }) });
+    const projects = { character: "ada", projects: [project("garden", "Garden", undefined, "Home"), project("old", "Old", "2026-11-02T00:00:00Z", "Attic"), project("lamp", "Lamp", undefined, "Home"), project("rose", "Rose")] };
     const { fetcher, asked } = conversing({ list_models: models, workspace_files: { files: ["notes/plan.md", "SOUL.md"] }, list_projects: projects });
     const lookup = daemonLookup(captured(home()), fetcher);
     expect(await lookup("models", { given: new Map() })).toEqual([{ value: "opus", help: "anthropic" }, { value: "kimi", help: "openrouter" }, { value: "sonnet", help: "anthropic" }, { value: "qwen", help: "openrouter" }]);
     expect(await lookup("workspace-files", { given: new Map() })).toEqual([{ value: "notes/plan.md" }, { value: "SOUL.md" }]);
-    expect(await lookup("projects", { given: new Map() })).toEqual([{ value: "garden", help: "Garden" }, { value: "lamp", help: "Lamp" }]);
-    expect(asked).toEqual(["/api/hello", "/api/op/list_models", "/api/op/workspace_files", "/api/op/list_projects"]);
+    expect(await lookup("projects", { given: new Map() })).toEqual([{ value: "garden", help: "Garden" }, { value: "lamp", help: "Lamp" }, { value: "rose", help: "Rose" }]);
+    expect(await lookup("project-folders", { given: new Map() }), "each folder once, archived projects' included").toEqual([{ value: "Home" }, { value: "Attic" }]);
+    expect(asked).toEqual(["/api/hello", "/api/op/list_models", "/api/op/workspace_files", "/api/op/list_projects", "/api/op/list_projects"]);
   });
 
   test("a repeated option goes on offering its values", async () => {

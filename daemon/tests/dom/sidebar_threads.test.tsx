@@ -4,7 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import type { ProjectView, ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
-import { acting, click, mount } from "./dom.ts";
+import { acting, button, click, mount, type } from "./dom.ts";
 import { replace } from "./daemon.ts";
 
 const app = useApp();
@@ -19,16 +19,17 @@ const HOME = thread("story", { home: true, current: true, unread: 5, last_active
 async function sidebar(over: Partial<ChromeSnapshot> = {}, mobile = false) {
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const { navigate } = await import("../../src/browser/app/route.ts");
+  const { navigate, replaceRoute } = await import("../../src/browser/app/route.ts");
+  replaceRoute({ view: "chat" });
   app.restores.push(() => { navigate({ view: "chat" }); });
   app.answer((request) => request["name"] === "thread_pin" ? { character: "ada", threads: [HOME], home: "story", current: "story" } : undefined);
   const steps: string[] = [];
   const make = (next: Partial<ChromeSnapshot>): ChromeSnapshot => ({ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME], projects: [], ...over, ...next });
-  const element = (next: Partial<ChromeSnapshot>) => <Sidebar state={make(next)} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} newProject={() => steps.push("new project")} openSwitcher={() => {}} openCharacters={() => {}} />;
+  const element = (next: Partial<ChromeSnapshot>) => <Sidebar state={make(next)} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} newProject={(folder) => steps.push(folder === undefined ? "new project" : `new project in ${folder}`)} openSwitcher={() => {}} openCharacters={() => {}} />;
   const view = await mount(element({}));
   await settle();
   const list = () => view.host.querySelector(".sidebar-list");
-  const rows = () => [...(list()?.querySelectorAll(".thread-row") ?? [])];
+  const rows = () => [...(list()?.querySelectorAll(".thread-row:not(.project-row):not(.folder-row)") ?? [])];
   const named = (name: string) => rows().find((row) => row.querySelector(".sidebar-name")?.textContent === name);
   const projectRow = (name: string) => [...(list()?.querySelectorAll<HTMLButtonElement>(".project-item") ?? [])].find((row) => row.querySelector(".sidebar-name")?.textContent === name);
   return {
@@ -36,8 +37,10 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}, mobile = false) {
     steps,
     rerender: async (next: Partial<ChromeSnapshot>) => { await view.update(element(next)); await settle(); },
     names: () => rows().map((row) => row.querySelector(".sidebar-name")?.textContent),
-    layout: () => [...(list()?.querySelectorAll(".thread-group-name, .thread-row, .project-item, button.system, .sidebar-empty") ?? [])].map((part) =>
-      part.matches(".thread-group-name") ? `# ${part.textContent ?? ""}` : part.matches(".sidebar-empty") ? `(${part.textContent ?? ""})` : part.matches(".project-item") ? `▸ ${part.querySelector(".sidebar-name")?.textContent ?? ""}` : part.querySelector(".sidebar-name")?.textContent),
+    layout: () => [...(list()?.querySelectorAll(".thread-group-name, .thread-row:not(.project-row):not(.folder-row), .project-item, .folder-item, button.system, .sidebar-empty") ?? [])].map((part) =>
+      part.matches(".thread-group-name") ? `# ${part.textContent ?? ""}` : part.matches(".sidebar-empty") ? `(${part.textContent ?? ""})`
+        : part.matches(".folder-item") ? `${part.getAttribute("aria-expanded") === "true" ? "v" : ">"} ${part.querySelector(".sidebar-name")?.textContent ?? ""}`
+        : part.matches(".project-item") ? `${part.closest(".folder-projects") === null ? "" : "  "}▸ ${part.querySelector(".sidebar-name")?.textContent ?? ""}` : part.querySelector(".sidebar-name")?.textContent),
     named,
     projectRow,
     archived: () => list()?.querySelector<HTMLButtonElement>("button.system"),
@@ -132,6 +135,64 @@ test("a project's row opens its page, and is the place shown there, on the new-t
   await click(phone.projectRow("Stories"));
   await click(phone.host.querySelector("[aria-label='New project']"));
   expect([location.hash, phone.steps]).toEqual(["#project/stories", ["close", "close", "new project"]]);
+});
+
+test("projects in a folder sit under it, folders first by name and shut until opened, and a shut folder shows the unread and open project inside it", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const { kept, openFolders } = app.state();
+  app.restores.push(() => { for (const name of ["rp", "games"]) openFolders.set("ada", name, false); });
+  const projects = [project("saltmarsh", "Saltmarsh", { folder: "rp" }), project("homepage", "Homepage"), project("magic", "Magic", { folder: "games" }), project("cyrodiil", "Cyrodiil", { folder: "rp" })];
+  const view = await sidebar({ threads: [HOME, thread("road", { project: "cyrodiil", unread: 2 })], projects });
+  const folder = (name: string) => [...view.host.querySelectorAll(".folder-item")].find((row) => row.querySelector(".sidebar-name")?.textContent === name);
+  expect(view.layout()).toEqual(["# Projects", "> games", "> rp", "▸ Homepage", "# Today", "story"]);
+  expect([folder("rp")?.classList.contains("unread"), folder("rp")?.querySelector(".sidebar-count")?.textContent, folder("games")?.classList.contains("unread")], "a shut folder counts its projects and carries the dot of one inside").toEqual([true, "2", false]);
+  await acting(() => { navigate({ view: "project", id: "saltmarsh" }); });
+  expect([folder("rp")?.classList.contains("on"), folder("games")?.classList.contains("on")], "and is marked while one of its projects is open").toEqual([true, false]);
+  await click(folder("rp"));
+  expect(view.layout()).toEqual(["# Projects", "> games", "v rp", "  ▸ Saltmarsh", "  ▸ Cyrodiil", "▸ Homepage", "# Today", "story"]);
+  expect([folder("rp")?.classList.contains("on"), folder("rp")?.classList.contains("unread"), view.projectRow("Saltmarsh")?.classList.contains("on"), view.projectRow("Cyrodiil")?.classList.contains("unread")], "an open folder leaves both to its projects").toEqual([false, false, true, true]);
+  expect(JSON.parse(kept.getItem("shore.projects.open-folders") ?? "null"), "which folders are open is kept").toEqual({ ada: ["rp"] });
+  await click(folder("rp"));
+  expect(view.layout().slice(0, 3)).toEqual(["# Projects", "> games", "> rp"]);
+  await view.rerender({ projects: [project("saltmarsh", "Saltmarsh", { folder: "RP" })] });
+  await acting(() => { openFolders.set("ada", "rp", true); });
+  expect(view.layout().slice(0, 3), "open is kept by the folder's name in any case").toEqual(["# Projects", "v RP", "  ▸ Saltmarsh"]);
+});
+
+test("a folder's menu starts a project in it, renames it or takes its projects out, and a project's menu moves it to a folder", async () => {
+  const { openFolders } = app.state();
+  app.restores.push(() => { for (const name of ["rp", "roleplay"]) openFolders.set("ada", name, false); });
+  const projects = [project("saltmarsh", "Saltmarsh", { folder: "rp" }), project("homepage", "Homepage"), project("magic", "Magic", { folder: "games" })];
+  const view = await sidebar({ threads: [HOME], projects });
+  app.answer((request) => ["rename_project_folder", "edit_project"].includes(String(request["name"])) ? { character: "ada", projects } : undefined);
+  const choose = async (label: string, item: string) => { await click((await view.menu(label)).find((each) => each.textContent === item)); await settle(); };
+  const dialog = () => document.querySelector("dialog");
+  expect((await view.menu("Options for the folder rp")).map((item) => item.textContent)).toEqual(["New project here…", "Rename folder…", "Remove folder"]);
+  await choose("Options for the folder rp", "New project here…");
+  expect(view.steps).toEqual(["new project in rp"]);
+  await acting(() => { openFolders.set("ada", "rp", true); });
+  const since = app.socket().sent.length;
+  await choose("Options for the folder rp", "Rename folder…");
+  expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector("input")?.value]).toEqual(["Rename rp", "rp"]);
+  await type(dialog()?.querySelector("input"), " Roleplay ");
+  await click(button(dialog() ?? document, "Rename"));
+  await settle();
+  expect([sent(since, "rename_project_folder"), openFolders.isOpen("ada", "roleplay"), openFolders.isOpen("ada", "rp")], "an open folder stays open under its new name").toEqual([[{ from: "rp", to: "Roleplay" }], true, false]);
+  await choose("Options for the folder games", "Remove folder");
+  expect(sent(since, "rename_project_folder")).toEqual([{ from: "rp", to: "Roleplay" }, { from: "games", to: null }]);
+  expect((await view.menu("Options for Homepage")).map((item) => item.textContent)).toEqual(["Move to folder…"]);
+  await choose("Options for Homepage", "Move to folder…");
+  expect([dialog()?.querySelector("h2")?.textContent, [...(dialog()?.querySelectorAll("datalist option") ?? [])].map((option) => option.getAttribute("value"))]).toEqual(["Move Homepage", ["games", "rp"]]);
+  expect(button(dialog() ?? document, "Move").disabled, "moving nowhere new can't be sent").toBe(true);
+  await type(dialog()?.querySelector("input"), "GAMES");
+  await click(button(dialog() ?? document, "Move"));
+  await settle();
+  await acting(() => { openFolders.set("ada", "rp", true); });
+  await choose("Options for Saltmarsh", "Move to another folder…");
+  await type(dialog()?.querySelector("input"), "   ");
+  await click(button(dialog() ?? document, "Move"));
+  await settle();
+  expect(sent(since, "edit_project")).toEqual([{ id: "homepage", folder: "GAMES" }, { id: "saltmarsh", folder: null }]);
 });
 
 test("Archived counts the archived threads and projects together, opens its page, and is left out when nothing is archived", async () => {

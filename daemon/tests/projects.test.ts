@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
-  changeProjects, cleanProjectName, findProject, MAX_PROJECT_FILES, MAX_PROJECT_NAME_LENGTH, newProjectId, pinnedCommand, ProjectError, projectErrorText, projectFiles,
-  projectsFile, readProjects, refuseCommandFiles, requireLiveProject, requireProject, resolveProjectFiles, withNewProject, withProjectEdit, writeProjects,
+  changeProjects, cleanFolderName, cleanProjectName, findProject, MAX_FOLDER_NAME_LENGTH, MAX_PROJECT_FILES, MAX_PROJECT_NAME_LENGTH, newProjectId, pinnedCommand, ProjectError, projectErrorText, projectFiles,
+  projectFolders, projectsFile, readProjects, refuseCommandFiles, requireLiveProject, requireProject, resolveProjectFiles, withFolderRenamed, withNewProject, withProjectEdit, writeProjects,
   type LocateFiles, type ProjectChange, type ProjectRecord, type ProjectsIndex,
 } from "../src/engine/projects.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -229,6 +229,62 @@ describe("editing a project", () => {
     const back = withProjectEdit(archived.index, "garden", { archived: false, name: "Back" }, "user", NOW);
     expect([back.project.archived, back.project.name, back.changes]).toEqual([undefined, "Back", [{ at: NOW, by: "user", renamed: "Back" }, { at: NOW, by: "user", archived: false }]]);
     expect(refusal(() => withProjectEdit(kept, "nope", {}, "user", LATER))?.kind).toBe("not_found");
+  });
+});
+
+describe("a project's folder", () => {
+  test("is a name trimmed with its runs of space made one, none when empty, and refused when too long or holding a control character", () => {
+    expect([cleanFolderName("  rp \t stuff\n "), cleanFolderName(" \n "), cleanFolderName(null), cleanFolderName(undefined), cleanFolderName("x".repeat(MAX_FOLDER_NAME_LENGTH))?.length]).toEqual(["rp stuff", undefined, undefined, undefined, 40]);
+    expect(refusal(() => cleanFolderName("x".repeat(MAX_FOLDER_NAME_LENGTH + 1)))).toEqual({ kind: "invalid_folder", name: "projects_folder_long", message: "A folder's name can be at most 40 characters." });
+    expect(refusal(() => cleanFolderName("a\u0007b"))).toEqual({ kind: "invalid_folder", name: "projects_folder_control", message: "A folder's name can't have control characters in it." });
+  });
+
+  test("is given when the project is made, spelled as a folder already there in any case", () => {
+    const made = withNewProject(index(project("saltmarsh", "Saltmarsh", { folder: "RP" })), { name: "Cyrodiil", folder: " rp ", by: "character" }, LATER).project;
+    const loose = withNewProject(index(), { name: "Lawn", folder: "  ", by: "user" }, LATER).project;
+    expect([made.folder, made.history, "folder" in loose]).toEqual(["RP", [{ at: LATER, by: "character", made: true }], false]);
+  });
+
+  test("is changed by an edit, which records where it went, and an empty one takes it out", () => {
+    const start = index(project("garden", "Garden"), project("roses", "Roses", { folder: "Flowers" }));
+    const moved = withProjectEdit(start, "garden", { folder: "flowers" }, "character", LATER);
+    expect([moved.project.folder, moved.changes]).toEqual(["Flowers", [{ at: LATER, by: "character", folder: "Flowers" }]]);
+    const out = withProjectEdit(moved.index, "garden", { folder: null }, "user", LATER);
+    expect(["folder" in out.project, out.changes, withProjectEdit(moved.index, "garden", { folder: "" }, "user", LATER).changes]).toEqual([false, [{ at: LATER, by: "user", folder: "" }], [{ at: LATER, by: "user", folder: "" }]]);
+    expect([withProjectEdit(moved.index, "garden", { folder: "FLOWERS" }, "user", LATER).changes, withProjectEdit(start, "garden", { folder: null }, "user", LATER).changes, withProjectEdit(start, "garden", {}, "user", LATER).changes], "the same folder, none for one in none, or no folder given changes nothing").toEqual([[], [], []]);
+  });
+
+  test("names are listed once each, in the first spelling, sorted without regard to case", () => {
+    expect(projectFolders(index(project("a", "A", { folder: "rp" }), project("b", "B"), project("c", "C", { folder: "Games" }), project("d", "D", { folder: "RP" }), project("e", "E", { folder: "au" })))).toEqual(["au", "Games", "rp"]);
+  });
+});
+
+describe("renaming a folder", () => {
+  const start = () => index(
+    project("a", "A", { folder: "rp" }), project("b", "B", { folder: "RP", archived: NOW }), project("c", "C", { folder: "Games" }), project("d", "D"),
+  );
+
+  test("moves every project in it, archived ones too, and records the move in each", () => {
+    const { index: after, moved } = withFolderRenamed(start(), " Rp ", "Roleplay", "user", LATER);
+    expect([moved, after.projects.map((each) => each.folder), after.projects.map((each) => each.history.at(-1))]).toEqual([
+      2, ["Roleplay", "Roleplay", "Games", undefined],
+      [{ at: LATER, by: "user", folder: "Roleplay" }, { at: LATER, by: "user", folder: "Roleplay" }, { at: NOW, by: "user", made: true }, { at: NOW, by: "user", made: true }],
+    ]);
+  });
+
+  test("into the name of another folder puts the two together under that one's spelling, and a new case of its own name respells it", () => {
+    expect(withFolderRenamed(start(), "games", "RP", "user", LATER).index.projects.map((each) => each.folder)).toEqual(["rp", "RP", "rp", undefined]);
+    expect(withFolderRenamed(start(), "games", "GAMES", "user", LATER).index.projects.map((each) => each.folder)).toEqual(["rp", "RP", "GAMES", undefined]);
+  });
+
+  test("to nothing takes its projects out of it", () => {
+    const { index: after, moved } = withFolderRenamed(start(), "rp", null, "user", LATER);
+    expect([moved, after.projects.map((each) => "folder" in each), after.projects[0]?.history.at(-1)]).toEqual([2, [false, false, true, false], { at: LATER, by: "user", folder: "" }]);
+  });
+
+  test("refuses a folder no project is in, and a new name that isn't one", () => {
+    expect(refusal(() => withFolderRenamed(start(), "lewd", "x", "user", LATER))).toEqual({ kind: "not_found", name: "projects_folder_not_found", message: "There is no folder \"lewd\"." });
+    expect(refusal(() => withFolderRenamed(start(), "rp", "a\u0001", "user", LATER))?.name).toBe("projects_folder_control");
   });
 });
 

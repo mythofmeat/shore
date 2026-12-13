@@ -4,7 +4,7 @@ import { Dialog } from "../ui/controls.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { conversation, errorText, replyMarks, streamReplies, useConversationActive, workspace } from "../app/state.ts";
 import { useReplyMarks } from "./marks.tsx";
-import { threadLabel } from "../sidebar/Sidebar.tsx";
+import { threadLabel } from "../sidebar/order.ts";
 import { compactionSummary } from "./transcript.ts";
 import { ContextLimits } from "./context_use.tsx";
 

@@ -91,6 +91,7 @@ async function project(input: Record<string, unknown>, ctx: ToolContext): Promis
       return listed.map(({ project: each, threads }) => texts.always("self_project_line", {
         name: each.name,
         project: each.id,
+        folder: each.folder,
         archived: each.archived === undefined ? undefined : "yes",
         count: String(threads),
         one: threads === 1 ? "yes" : undefined,
@@ -102,10 +103,12 @@ async function project(input: Record<string, unknown>, ctx: ToolContext): Promis
       const ref = given(input, "project");
       if (ref === undefined || ref.trim() === "") throw new ToolIoError(texts.always("self_project_no_name"));
       const instructions = input["instructions"];
+      const folder = input["folder"];
       const files = input["files"];
       const before = actions(ctx).projects().find(({ project: each }) => each.id === ref || each.name.toLowerCase() === ref.trim().toLowerCase())?.project;
       const { project: after, changed } = await actions(ctx).editProject(ref, {
         name: given(input, "name"),
+        folder: typeof folder === "string" ? folder === "" ? null : folder : undefined,
         instructions: typeof instructions === "string" ? instructions === "" ? null : instructions : undefined,
         files: Array.isArray(files) ? words(input, "files") : undefined,
         add: words(input, "add"),
@@ -114,6 +117,7 @@ async function project(input: Record<string, unknown>, ctx: ToolContext): Promis
       if (!changed) return texts.always("self_project_unchanged", { name: after.name });
       const changes = [
         before !== undefined && before.name !== after.name ? texts.always("self_change_name", { name: after.name }) : undefined,
+        before !== undefined && before.folder !== after.folder ? texts.always("self_change_folder", { folder: after.folder }) : undefined,
         before !== undefined && before.instructions !== after.instructions
           ? texts.always("self_change_instructions", { set: before.instructions === undefined ? "yes" : undefined, cleared: after.instructions === undefined ? "yes" : undefined })
           : undefined,
@@ -122,8 +126,8 @@ async function project(input: Record<string, unknown>, ctx: ToolContext): Promis
       return texts.always("self_project_changed", { name: after.name, changes: changes.join("; ") });
     }
     default: {
-      const made = await actions(ctx).newProject({ name: given(input, "name") ?? "", instructions: given(input, "instructions"), files: words(input, "files") });
-      return texts.always("self_project_made", { name: made.name, project: made.id, files: fileList(made) });
+      const made = await actions(ctx).newProject({ name: given(input, "name") ?? "", folder: given(input, "folder"), instructions: given(input, "instructions"), files: words(input, "files") });
+      return texts.always("self_project_made", { name: made.name, project: made.id, folder: made.folder, files: fileList(made) });
     }
   }
 }

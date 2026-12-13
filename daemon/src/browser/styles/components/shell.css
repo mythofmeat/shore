@@ -733,3 +733,7 @@ button.topbar-thread:hover:not(:disabled) {
 button.topbar-thread:disabled {
   cursor: default;
 }
+
+.folder-projects .sidebar-item.thread {
+  padding-left: 26px;
+}

@@ -5,7 +5,7 @@ import { conversation, workspace } from "../app/state.ts";
 import { useOperation } from "../settings/shared.tsx";
 import { ThreadPromptDialog } from "./thread_prompt.tsx";
 import { WhenLongField } from "../sidebar/dialogs.tsx";
-import { threadLabel } from "../sidebar/Sidebar.tsx";
+import { threadLabel } from "../sidebar/order.ts";
 import { namedThread } from "../../util/thread_names.ts";
 import type { ThreadDialogRequest } from "../app/intents.ts";
 import { moveThread } from "./actions.ts";

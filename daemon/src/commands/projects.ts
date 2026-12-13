@@ -1,5 +1,5 @@
 import { AlarmError, changeAlarms, readAlarms, upcoming, withoutAlarm } from "../engine/alarms.ts";
-import { changeProjects, ProjectError, readProjects, withNewProject, withProjectEdit, type ProjectRecord } from "../engine/projects.ts";
+import { changeProjects, ProjectError, readProjects, withFolderRenamed, withNewProject, withProjectEdit, type ProjectRecord } from "../engine/projects.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ProjectView } from "../protocol/operations.ts";
 import { invalidRequest, notFound } from "./errors.ts";
@@ -23,6 +23,7 @@ function projectView(project: ProjectRecord): ProjectView {
   return {
     id: project.id,
     name: project.name,
+    ...(project.folder === undefined ? {} : { folder: project.folder }),
     ...(project.instructions === undefined ? {} : { instructions: project.instructions }),
     files: project.files ?? [],
     created_at: project.created_at,
@@ -44,7 +45,7 @@ export async function createProject(ctx: ProjectsContext, args: OperationInput<"
   try {
     const files = await ctx.resolveFiles(args.files ?? []);
     await changeProjects(ctx.data, ctx.character, (index) => {
-      const made = withNewProject(index, { name: args.name, instructions: args.instructions ?? undefined, files, by: "user" }, stamp(ctx));
+      const made = withNewProject(index, { name: args.name, folder: args.folder ?? undefined, instructions: args.instructions ?? undefined, files, by: "user" }, stamp(ctx));
       return { index: made.index, value: undefined };
     });
   } catch (error) {
@@ -60,12 +61,23 @@ export async function editProject(ctx: ProjectsContext, args: OperationInput<"ed
     await changeProjects(ctx.data, ctx.character, (index) => {
       const made = withProjectEdit(index, args.id, {
         name: args.name ?? undefined,
+        folder: args.folder,
         instructions: args.instructions,
         files,
         archived: args.archived ?? undefined,
       }, "user", stamp(ctx));
       return { index: made.index, value: undefined };
     });
+  } catch (error) {
+    throw refused(error);
+  }
+  ctx.changed?.("projects");
+  return listProjects(ctx);
+}
+
+export async function renameProjectFolder(ctx: ProjectsContext, args: OperationInput<"rename_project_folder">): Promise<OperationResult<"rename_project_folder">> {
+  try {
+    await changeProjects(ctx.data, ctx.character, (index) => ({ index: withFolderRenamed(index, args.from, args.to, "user", stamp(ctx)).index, value: undefined }));
   } catch (error) {
     throw refused(error);
   }

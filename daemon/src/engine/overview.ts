@@ -21,6 +21,7 @@ export interface OverviewThread {
 export interface OverviewProject {
   id: string;
   name: string;
+  folder?: string;
   threads: number;
   newest?: OverviewThread;
 }
@@ -97,7 +98,7 @@ export async function overviewOf(data: string, character: string, thread: string
   const live = projectList.filter((project) => project.archived === undefined).map((project): { at: string; view: OverviewProject } => {
     const inside = visible.filter((record) => record.project === project.id).map((record) => listed(record, at(record), projects)).sort(newestFirst);
     const newest = inside[0];
-    return { at: newest?.at ?? project.created_at, view: { id: project.id, name: project.name, threads: inside.length, ...(newest === undefined ? {} : { newest }) } };
+    return { at: newest?.at ?? project.created_at, view: { id: project.id, name: project.name, ...(project.folder === undefined ? {} : { folder: project.folder }), threads: inside.length, ...(newest === undefined ? {} : { newest }) } };
   }).sort(newestFirst).map(({ view }) => view);
   const alarms = upcoming(readAlarms(data, character)).map((alarm): OverviewAlarm => {
     const project = alarm.project === undefined ? undefined : projects.get(alarm.project)?.name;
@@ -158,6 +159,7 @@ export function renderOverview(texts: Texts, overview: Overview, user: string, t
     pinned: rows(overview.pinned.map((thread) => threadRow(texts, thread, timeZone))),
     projects: rows(overview.projects.map((project) => texts.render("overview_project", {
       name: project.name,
+      folder: project.folder,
       count: String(project.threads),
       one: project.threads === 1 ? "yes" : undefined,
       newest: project.newest === undefined ? undefined : project.newest.label ?? project.newest.id,

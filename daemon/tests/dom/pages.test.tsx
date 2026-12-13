@@ -170,23 +170,26 @@ describe("a project's page", () => {
   });
 
   test("is edited in a dialog that sends the name, instructions and files, and clears instructions left empty", async () => {
-    const garden = project("garden", "Garden", { instructions: "Water.", files: ["a.md"] });
+    const garden = project("garden", "Garden", { folder: "Beds", instructions: "Water.", files: ["a.md"] });
     answer((request) => request["name"] === "edit_project" ? { character: "ada", projects: [{ ...garden, name: "Lawn" }] } : undefined);
-    const view = await render("project", { projects: [garden] });
+    const view = await render("project", { projects: [garden, project("roses", "Roses", { folder: "Flowers" })] });
+    expect(view.crumbs(), "a project in a folder names the folder before it").toEqual(["ada", "/", "Beds", "/", "Garden"]);
     const dialog = () => document.querySelector("dialog");
     expect(dialog()).toBeNull();
     await click(button(view.host, "Edit"));
     expect(dialog()?.querySelector("h2")?.textContent).toBe("Edit Garden");
-    const [name, instructions, files] = [...(dialog()?.querySelectorAll("input, textarea") ?? [])];
-    expect([(name as HTMLInputElement).value, (instructions as HTMLTextAreaElement).value, (files as HTMLTextAreaElement).value]).toEqual(["Garden", "Water.", "a.md"]);
+    const [name, folder, instructions, files] = [...(dialog()?.querySelectorAll("input, textarea") ?? [])];
+    expect([(name as HTMLInputElement).value, (folder as HTMLInputElement).value, (instructions as HTMLTextAreaElement).value, (files as HTMLTextAreaElement).value]).toEqual(["Garden", "Beds", "Water.", "a.md"]);
+    expect([...(dialog()?.querySelectorAll("datalist option") ?? [])].map((option) => option.getAttribute("value")), "the folder field offers the folders there are").toEqual(["Beds", "Flowers"]);
     expect([instructions?.getAttribute("rows"), files?.getAttribute("rows")]).toEqual(["4", "3"]);
     await type(name, "  Lawn ");
+    await type(folder, "  ");
     await type(instructions, "   ");
     await type(files, " a.md \n\n !date ");
     const since = app.socket().sent.length;
     await click(button(dialog() ?? document, "Save"));
     await until(() => dialog() === null, "the dialog closing");
-    expect(asked(since, "edit_project")).toEqual([{ id: "garden", name: "Lawn", instructions: null, files: ["a.md", "!date"] }]);
+    expect(asked(since, "edit_project")).toEqual([{ id: "garden", name: "Lawn", folder: null, instructions: null, files: ["a.md", "!date"] }]);
     expect(app.state().workspace.getSnapshot().projects.map((each) => each.name)).toEqual(["Lawn"]);
   });
 
@@ -209,16 +212,17 @@ describe("a new project", () => {
     const dialog = () => document.querySelector("dialog");
     expect(dialog()?.querySelector("h2")?.textContent).toBe("New project");
     expect(button(dialog() ?? document, "Create").disabled).toBe(true);
-    const [name, instructions, files] = [...(dialog()?.querySelectorAll("input, textarea") ?? [])];
+    const [name, folder, instructions, files] = [...(dialog()?.querySelectorAll("input, textarea") ?? [])];
     await type(name, "   ");
     expect(button(dialog() ?? document, "Create").disabled).toBe(true);
     await type(name, " Lawn club ");
+    await type(folder, " Clubs ");
     await type(instructions, "  Mow.  ");
     await type(files, "notes.md");
     const since = app.socket().sent.length;
     await click(button(dialog() ?? document, "Create"));
     await until(() => closed.length === 1, "the dialog closing");
-    expect(asked(since, "create_project")).toEqual([{ name: "Lawn club", instructions: "Mow.", files: ["notes.md"] }]);
+    expect(asked(since, "create_project")).toEqual([{ name: "Lawn club", folder: "Clubs", instructions: "Mow.", files: ["notes.md"] }]);
     expect(route()).toEqual({ view: "project", id: "lawn-club" });
   });
 

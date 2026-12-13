@@ -23,7 +23,7 @@ import { characterInfo, createCharacter, listCharacters, switchCharacter } from 
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
 import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, threadCompaction, threadHome, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
-import { cancelAlarm, createProject, editProject, listAlarms, listProjects, type ProjectsContext } from "./projects.ts";
+import { cancelAlarm, createProject, editProject, listAlarms, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
@@ -552,7 +552,8 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   create_project: register("create_project", {
     ...threadPresentation, label: "Make a project", effects: ["history_write"],
     fields: {
-      name: { label: "Name" }, instructions: { label: "Instructions", multiline: true, hint: "Go into the prompt of every thread in it" },
+      name: { label: "Name" }, folder: { label: "Folder", hint: "The folder it's listed in; omit for none" },
+      instructions: { label: "Instructions", multiline: true, hint: "Go into the prompt of every thread in it" },
       files: { label: "Files", hint: "Workspace paths or !commands whose text goes into the prompt of every thread in it" },
     },
   }, async (context, args) => await createProject(projectsContext(context), args)),
@@ -560,11 +561,19 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Change a project", effects: ["history_write"],
     fields: {
       id: projectField, name: { label: "Name", hint: "Omit to keep it" },
+      folder: { label: "Folder", hint: "The folder it's listed in; omit to keep it, empty takes it out of its folder" },
       instructions: { label: "Instructions", multiline: true, hint: "Omit to keep them; empty clears them" },
       files: { label: "Files", hint: "The files it has from now on; omit to keep them" },
       archived: { label: "Archived", hint: "An archived project leaves your list and the character's overview" },
     },
   }, async (context, args) => await editProject(projectsContext(context), args)),
+  rename_project_folder: register("rename_project_folder", {
+    ...threadPresentation, label: "Rename a folder of projects", effects: ["history_write"],
+    fields: {
+      from: { label: "Folder", hint: "The folder's name now" },
+      to: { label: "New name", hint: "Its new name, which may be another folder's to merge the two; empty takes its projects out of it" },
+    },
+  }, async (context, args) => await renameProjectFolder(projectsContext(context), args)),
   thread_model: register("thread_model", {
     ...threadPresentation, label: "Set thread model", effects: ["model_selection"],
     fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" } },

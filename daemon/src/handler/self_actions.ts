@@ -113,7 +113,7 @@ export function selfActions(deps: SelfActionDeps, character: string, from: strin
     async newProject(request) {
       const files = await registry.resolveProjectFiles(character, request.files, true);
       const project = await changeProjects(data, character, (index) => {
-        const made = withNewProject(index, { name: request.name, instructions: request.instructions, files, by: "character" }, new Date(now()).toISOString());
+        const made = withNewProject(index, { name: request.name, folder: request.folder, instructions: request.instructions, files, by: "character" }, new Date(now()).toISOString());
         return { index: made.index, value: made.project };
       });
       projectsChanged();
@@ -126,7 +126,7 @@ export function selfActions(deps: SelfActionDeps, character: string, from: strin
       const changesFiles = edit.files !== undefined || edit.add.length > 0 || edit.remove.length > 0;
       const files = changesFiles ? await registry.resolveProjectFiles(character, listed, true, before.files ?? []) : undefined;
       const result = await changeProjects(data, character, (index) => {
-        const made = withProjectEdit(index, before.id, { name: edit.name, instructions: edit.instructions, files }, "character", new Date(now()).toISOString());
+        const made = withProjectEdit(index, before.id, { name: edit.name, folder: edit.folder, instructions: edit.instructions, files }, "character", new Date(now()).toISOString());
         return { index: made.index, value: { project: made.project, changed: made.changes.length > 0 } };
       });
       if (result.changed) projectsChanged();

@@ -32,6 +32,7 @@ async function messageText(invocation: Invocation): Promise<string> {
   return (await invocation.terminal.readInput()).replace(/\n$/, "");
 }
 
+const FOLDER_HELP = "The folder it is listed in for the user, to keep a long list of projects tidy. Use one that is there already, or name a new one";
 const FILE_HELP = "A file the project adds to its threads' prompt: a workspace path, a [[link]], or !command for what a command prints; repeat for more";
 
 const THREAD: CommandSpec = {
@@ -115,24 +116,28 @@ const PROJECT: CommandSpec = {
       examples: ["shore self project new Saltmarsh --instructions 'Stay in the story.' --file rp/saltmarsh/world.md --file rp/saltmarsh/cast.md"],
       args: [{ name: "NAME", help: "Its name", hyphens: true }],
       options: [
+        { long: "folder", value: "FOLDER", help: FOLDER_HELP, hyphens: true },
         { long: "instructions", value: "TEXT", help: "What every thread in it should know or do", hyphens: true },
         { long: "file", value: "FILE", help: FILE_HELP, repeats: true },
       ],
       run: async (invocation) => await ask(invocation, "project", {
         action: "new",
         name: text(invocation, "name"),
+        ...optional("folder", text(invocation, "folder")),
         ...optional("instructions", text(invocation, "instructions")),
         files: [...list(invocation, "file")],
       }),
     },
     {
       name: "edit",
-      about: "Change a project's name, instructions or files",
+      about: "Change a project's name, folder, instructions or files",
       more: "Give only what should change. --file replaces the whole list; --add-file and --remove-file change one at a time. Threads already open see a change after a long pause or after they compact.",
       examples: ["shore self project edit Saltmarsh --add-file rp/saltmarsh/so-far.md"],
       args: [{ name: "PROJECT", help: "The project, by name or id", hyphens: true }],
       options: [
         { long: "name", value: "NAME", help: "A new name", hyphens: true },
+        { long: "folder", value: "FOLDER", help: FOLDER_HELP, hyphens: true, conflicts: ["no-folder"] },
+        { long: "no-folder", help: "Take it out of its folder" },
         { long: "instructions", value: "TEXT", help: "New instructions", hyphens: true, conflicts: ["no-instructions"] },
         { long: "no-instructions", help: "Clear the instructions" },
         { long: "file", value: "FILE", help: FILE_HELP, repeats: true, conflicts: ["no-files", "add-file", "remove-file"] },
@@ -143,10 +148,12 @@ const PROJECT: CommandSpec = {
       run: async (invocation) => {
         const files = list(invocation, "file");
         const instructions = cleared(invocation, "instructions");
+        const folder = cleared(invocation, "folder");
         await ask(invocation, "project", {
           action: "edit",
           project: text(invocation, "project"),
           ...optional("name", text(invocation, "name")),
+          ...(folder === undefined ? {} : { folder: folder ?? "" }),
           ...(instructions === undefined ? {} : { instructions: instructions ?? "" }),
           ...(files.length > 0 || flag(invocation, "no-files") ? { files: [...files] } : {}),
           add: [...list(invocation, "add-file")],

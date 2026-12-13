@@ -98,4 +98,7 @@ test("shore self project new, edit and list pass on what they are given, clearin
   expect(await asked(["project", "edit", "Saltmarsh", "--no-instructions", "--no-files"])).toEqual(["project", { action: "edit", project: "Saltmarsh", instructions: "", files: [], add: [], remove: [] }]);
   expect(await asked(["project", "edit", "Saltmarsh", "--add-file", "b.md", "--remove-file", "a.md"])).toEqual(["project", { action: "edit", project: "Saltmarsh", add: ["b.md"], remove: ["a.md"] }]);
   expect(await asked(["project", "list"])).toEqual(["project", { action: "list" }]);
+  expect(await asked(["project", "new", "Saltmarsh", "--folder", "-rp-"])).toEqual(["project", { action: "new", name: "Saltmarsh", folder: "-rp-", files: [] }]);
+  expect(await asked(["project", "edit", "Saltmarsh", "--folder", "Stories"])).toEqual(["project", { action: "edit", project: "Saltmarsh", folder: "Stories", add: [], remove: [] }]);
+  expect(await asked(["project", "edit", "Saltmarsh", "--no-folder"])).toEqual(["project", { action: "edit", project: "Saltmarsh", folder: "", add: [], remove: [] }]);
 });

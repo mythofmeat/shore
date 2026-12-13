@@ -21,7 +21,7 @@ import { activityHeadline, blockViews, bodyItems, chatLogMessageId, formatToolIn
 import { showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import { everyWords } from "../pages/ActivityPage.tsx";
-import { threadLabel } from "../sidebar/Sidebar.tsx";
+import { threadLabel } from "../sidebar/order.ts";
 
 const OPENER = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]/;
 

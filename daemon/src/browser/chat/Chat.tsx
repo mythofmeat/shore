@@ -4,7 +4,7 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
-import { threadLabel } from "../sidebar/Sidebar.tsx";
+import { threadLabel } from "../sidebar/order.ts";
 import { readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { makeHome, pinThread, unarchiveThread } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
